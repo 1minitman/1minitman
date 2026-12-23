@@ -9,6 +9,8 @@ import {
   AdminPriceCreateSchema,
   AdminBillingReasonSchema,
   AdminDriftResyncSchema,
+  AdminSubscriptionActionSchema,
+  AdminSubscriptionChangeSchema,
   AdminReconciliationExplainSchema,
   AdminReconciliationItemSchema,
   AdminUserIdParamSchema,
@@ -535,6 +537,65 @@ export const adminBillingReconciliationExplainRoute = createRoute({
   },
 });
 
+// ---------------------------------------------------------------------- A19 subscription actions
+
+// A web (Flutterwave) subscription's cancel, resume, pause, unpause and plan change (P-0875;
+// TRX-077, TRX-650; GAP-MOD10-03; coordinator rulings of 23 Dec 2026), under
+// `billing.subscriptions` (reason, re-auth). Each is handed to `billing.sync` (202), which tells
+// Flutterwave first and then records it. A store-billed subscription is the member's to change in
+// the store: 409 `illegal_state`, as is a state the action does not apply to, or another change
+// still pending. The member is not told yet (GAP-MOD10-103: no template; production waits for it).
+
+const SUBSCRIPTION_ACTION_TEXT = {
+  cancel:
+    'Cancels at the period end, as a member’s own cancel does: Flutterwave stops charging, access runs to the period end, the reason recorded is `admin_request`. Only a live plan not already cancelled.',
+  resume:
+    'Undoes a cancel or a scheduled downgrade before the period ends: Flutterwave charges again on the plan, and the scheduled change is dropped.',
+  pause:
+    'Stops charging: Flutterwave has no pause, so the subscription is cancelled there and ours is `paused` (`paused_reason` `admin`). No credit for the paused days. A subscription paused by a suspension is MOD-05’s.',
+  unpause:
+    'Ends an admin pause: Flutterwave charges again if it was charging, and the status before the pause comes back. A suspension’s pause is lifted by MOD-05 only.',
+  change:
+    'Schedules a downgrade at the period end (gold to premium), as a member’s own does. An upgrade is the member’s to pay: 409.',
+} as const;
+
+const subscriptionAction = <B extends z.ZodType>(
+  action: keyof typeof SUBSCRIPTION_ACTION_TEXT,
+  schema: B,
+) =>
+  createRoute({
+    ...write('billing.subscriptions'),
+    path: `/billing/subscriptions/{id}/${action}`,
+    summary: `${action[0]!.toUpperCase()}${action.slice(1)} a web subscription`,
+    description: `${SUBSCRIPTION_ACTION_TEXT[action]} Audited \`billing.subscription.${action}\` with the reason.`,
+    request: {
+      params: AdminBillingIdParamSchema,
+      headers: IdempotencyHeadersSchema,
+      body: { content: json(schema), required: true },
+    },
+    responses: {
+      // `billing.subscriptions` asks for a fresh step-up (re-auth), as `billing.refund` does.
+      ...problemResponses(...WRITE_PROBLEMS, 'illegal_state', 'reauth_required'),
+      202: {
+        description: 'The change, handed to `billing.sync`.',
+        headers: noStore,
+        content: json(AdminSubscriptionActionSchema),
+      },
+    },
+  });
+
+export const adminSubscriptionCancelRoute = subscriptionAction('cancel', AdminBillingReasonSchema);
+export const adminSubscriptionResumeRoute = subscriptionAction('resume', AdminBillingReasonSchema);
+export const adminSubscriptionPauseRoute = subscriptionAction('pause', AdminBillingReasonSchema);
+export const adminSubscriptionUnpauseRoute = subscriptionAction(
+  'unpause',
+  AdminBillingReasonSchema,
+);
+export const adminSubscriptionChangeRoute = subscriptionAction(
+  'change',
+  AdminSubscriptionChangeSchema,
+);
+
 // ---------------------------------------------------------------------- A21 changes (P-0528)
 
 const CHANGE_PROBLEMS = [
@@ -661,6 +722,11 @@ export const ADMIN_BILLING_ROUTES = [
   adminBillingWebhookReplayRoute,
   adminBillingDriftResyncRoute,
   adminBillingReconciliationExplainRoute,
+  adminSubscriptionCancelRoute,
+  adminSubscriptionResumeRoute,
+  adminSubscriptionPauseRoute,
+  adminSubscriptionUnpauseRoute,
+  adminSubscriptionChangeRoute,
   adminPriceCreateRoute,
   adminPriceCloseRoute,
   adminMatrixUpdateRoute,

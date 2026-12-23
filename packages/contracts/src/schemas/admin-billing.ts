@@ -709,3 +709,41 @@ export const AdminRevenueExportSchema = z
   })
   .refine(inRange, RANGE_RULE)
   .openapi('AdminRevenueExport');
+
+// ---------------------------------------------------------------------- A19 subscription actions
+
+/**
+ * The admin actions on a web (Flutterwave) subscription (MOD-10, P-0875; TRX-077, TRX-650;
+ * GAP-MOD10-03; coordinator rulings of 23 Dec 2026). A store-billed one is changed by the member in
+ * the store. Each is handed to `billing.sync`, which tells Flutterwave first and then records it.
+ */
+export const ADMIN_SUBSCRIPTION_ACTIONS = [
+  'cancel',
+  'resume',
+  'pause',
+  'unpause',
+  'change',
+] as const;
+
+/** A plan change: a downgrade only, scheduled at the period end (an upgrade is the member's to pay). */
+export const AdminSubscriptionChangeSchema = z
+  .object({
+    reason: AdminReasonSchema,
+    plan: z.enum(['premium', 'gold']).meta({
+      description: 'The plan from the period end: a lower plan than the current one.',
+    }),
+  })
+  .strict()
+  .openapi('AdminSubscriptionChange');
+
+export const AdminSubscriptionActionSchema = z
+  .object({
+    subscription_id: uuid,
+    action: z.enum(ADMIN_SUBSCRIPTION_ACTIONS),
+    /** `billing.sync` applies it on its next run: Flutterwave first, then the subscription row. */
+    status: z.literal('requested'),
+    /** The hand-off `billing.sync` applies (a `webhook_events` row; A19's webhooks list shows it). */
+    hand_off_id: uuid,
+    requested_at: z.iso.datetime({ offset: true }),
+  })
+  .openapi('AdminSubscriptionAction');

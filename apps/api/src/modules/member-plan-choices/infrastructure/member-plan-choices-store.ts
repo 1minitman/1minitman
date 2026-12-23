@@ -134,6 +134,16 @@ const billingTx = (
     return found.map((row) => row.id);
   },
 
+  async savedLapseChoice(subscriptionId) {
+    const [row] = await rows<LapseChoiceRow>(
+      tx,
+      sql`SELECT ${CHOICE_COLUMNS} FROM lapse_choices
+           WHERE user_id = ${memberId}::uuid AND subscription_id = ${subscriptionId}::uuid
+           ORDER BY saved_at DESC LIMIT 1`,
+    );
+    return row ?? null;
+  },
+
   async replaceLapseChoice(input): Promise<LapseChoiceRow> {
     await tx.execute(sql`
       DELETE FROM lapse_choices

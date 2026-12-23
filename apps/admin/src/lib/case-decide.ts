@@ -192,3 +192,37 @@ export const draftFromMacro = (macro: SafetyMacro, note: string): DecideDraft =>
   macroId: macro.id,
   macroMessageKey: macro.member_message_key,
 });
+
+// A chargeback review case (MOD-10 rule 23, P-0870; P-0872, coordinator rulings of 23 Dec 2026):
+// the case suggests a restriction with reason `chargeback`; nothing applies it but a moderator.
+
+/** The suggestion still applies: the case suggests one and its dispute is still lost. */
+export const suggestionApplies = (item: Pick<AdminCaseDetail, 'suggestion' | 'dispute'>) =>
+  Boolean(item.suggestion) && item.dispute?.status === 'lost';
+
+/**
+ * What "Use the suggestion" fills: the decision and the reason code only, never the reviewer's
+ * reason, note, length or scope (Q1). Null when the suggestion no longer applies (Q3), or when
+ * the reasons this reviewer may give do not offer `chargeback` for a restriction (Q1).
+ */
+export const suggestionDraft = (
+  item: Pick<AdminCaseDetail, 'suggestion' | 'dispute'>,
+  reasons: readonly CaseReason[],
+): DecideDraft | null => {
+  if (!suggestionApplies(item) || !item.suggestion) return null;
+  const decision = item.suggestion.action;
+  const code = item.suggestion.reason_code;
+  if (!reasonsFor(reasons, decision).some((reason) => reason.code === code)) return null;
+  return { ...emptyDraft(), decision, reasonCode: code };
+};
+
+/**
+ * A restriction or suspension with no length has no end date (the API's open-ended sanction):
+ * the confirmation says so plainly first (Q2), so none is applied without end by accident.
+ */
+export const isOpenEnded = (draft: Pick<DecideDraft, 'decision' | 'durationHours'>) =>
+  draft.decision !== '' && TIMED_DECISIONS.has(draft.decision) && draft.durationHours.trim() === '';
+
+/** US cents as dollars with two decimals ("$9.75"). */
+export const usdFromCents = (cents: number) =>
+  `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

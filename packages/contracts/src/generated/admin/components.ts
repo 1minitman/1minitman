@@ -1632,6 +1632,26 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminSubscriptionAction: {
+            /** Format: uuid */
+            subscription_id: string;
+            /** @enum {string} */
+            action: "cancel" | "resume" | "pause" | "unpause" | "change";
+            /** @enum {string} */
+            status: "requested";
+            /** Format: uuid */
+            hand_off_id: string;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        AdminSubscriptionChange: {
+            reason: string;
+            /**
+             * @description The plan from the period end: a lower plan than the current one.
+             * @enum {string}
+             */
+            plan: "premium" | "gold";
+        };
         AdminBillingExport: {
             /** @enum {string} */
             kind: "transactions" | "subscriptions" | "invoices";
@@ -4609,6 +4629,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
@@ -4633,6 +4654,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];

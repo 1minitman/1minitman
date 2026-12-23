@@ -106,6 +106,39 @@ export const createMemberPlanChoices = (deps: {
   const now = deps.now ?? (() => new Date());
 
   /** `PUT /v1/me/lapse-choices` (BL6). */
+  /**
+   * `GET /v1/me/lapse-choices` (BL6 read-back; P-0900, TRX-675): the role after the lapse and its
+   * limits (`role_after_lapse`, so a Black Badge member's are right), the saved choice or null, and
+   * `hide_until`: the saved choice's, else what a save now would get, null while
+   * `lapse.hide_extras_days` is unset. No lapse coming: 409, as the PUT answers.
+   */
+  const readLapseChoices = (memberId: string) =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      const lapsing = await tx.lapsingSubscription();
+      if (!lapsing) {
+        throw new ProblemError('illegal_state', {
+          detail: 'No plan is about to lapse: nothing to choose yet.',
+        });
+      }
+      const toRole = await tx.roleAfterLapse(lapsing.id, lapsing.lapseAt);
+      const [limits, choice, hideDays] = await Promise.all([
+        tx.limitsOf(toRole),
+        tx.savedLapseChoice(lapsing.id),
+        tx.hideExtrasDays(),
+      ]);
+      const hideUntil =
+        choice?.hide_until ??
+        (hideDays === null ? null : hideUntilOf(lapsing.lapseAt, hideDays, now()).toISOString());
+      return {
+        subscription_id: lapsing.id,
+        lapse_at: lapsing.lapseAt.toISOString(),
+        to_role: toRole,
+        limits,
+        choice,
+        hide_until: hideUntil,
+      };
+    });
+
   const saveLapseChoices = (memberId: string, input: LapseChoicesInput): Promise<LapseChoiceRow> =>
     deps.store.inTransaction(memberId, async (tx) => {
       await tx.lockMedia();
@@ -288,6 +321,7 @@ export const createMemberPlanChoices = (deps: {
     });
 
   return {
+    readLapseChoices,
     saveLapseChoices,
     saveInternational,
     acknowledgeBriefing,

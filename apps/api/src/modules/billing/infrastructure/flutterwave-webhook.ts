@@ -35,6 +35,12 @@ export const HAND_OFF_PREFIXES = [
   'erasure_cancel:',
   // P-0513: a web trial's grant.
   'trial_start:',
+  // P-0875: an A19 admin's subscription action.
+  'admin_cancel:',
+  'admin_resume:',
+  'admin_pause:',
+  'admin_unpause:',
+  'admin_change:',
 ] as const;
 
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */

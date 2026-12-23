@@ -27,7 +27,13 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { AdminEventInput } from '../../../platform/realtime';
 import { auditContextFrom, type ApprovalEngine } from '../../admin-access';
-import { BadCursorError, flagPatchKind, remoteValueProblem } from '../domain/config-admin';
+import {
+  BadCursorError,
+  flagPatchKind,
+  registrySpec,
+  remoteValueProblem,
+  urlValueProblem,
+} from '../domain/config-admin';
 import {
   CONFIG_CHANGED_EVENT,
   type ConfigAdminRepository,
@@ -246,7 +252,11 @@ export const mountConfigAdminRoutes = (router: Router, deps: ConfigAdminDeps): R
     const row = await repository.getRemote(key);
     if (!row) return refuse({ code: 'not_found' });
     if (String(row.version) !== expectedVersion(c)) return stale();
-    const problem = remoteValueProblem(row as never, value) ?? detectThresholdsProblem(key, value);
+    const problem =
+      remoteValueProblem(row as never, value) ??
+      detectThresholdsProblem(key, value) ??
+      // P-0902 (TRX-677): a `*_url` key holds an https URL.
+      urlValueProblem(key, value, registrySpec(key));
     if (problem) return fieldRefusal('value', problem);
     const permission = row.permission_key as string;
     if (!(REMOTE_CONFIG_PERMISSIONS as readonly string[]).includes(permission)) {

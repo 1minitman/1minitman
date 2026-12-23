@@ -12,6 +12,93 @@ export const WEBHOOK_REPLAY_ACTION = 'billing.webhook.replay';
 export const DRIFT_RESYNC_ACTION = 'billing.drift.resync';
 export const RECONCILIATION_EXPLAIN_ACTION = 'billing.reconciliation.explain';
 
+/**
+ * A19's actions on a web (Flutterwave) subscription (P-0875; TRX-077, TRX-650; GAP-MOD10-03;
+ * coordinator rulings of 23 Dec 2026). Each is checked here against the row, then handed to
+ * `billing.sync` as the member's own changes are (P-0516) and MOD-05's pause and resume are
+ * (0127): Flutterwave is told first, then the row and its event are written, in one transaction
+ * there. The `source` is the worker's apply path; `uncancel` is this task's.
+ */
+export type SubscriptionAction = 'cancel' | 'resume' | 'pause' | 'unpause' | 'change';
+const HAND_OFF_SOURCE: Record<SubscriptionAction, string> = {
+  cancel: 'cancel',
+  resume: 'uncancel',
+  pause: 'pause',
+  unpause: 'resume',
+  change: 'downgrade',
+};
+/** The paid plans in rank order: a change goes down only (Q2). */
+const PLAN_RANK: Record<string, number> = { premium: 1, gold: 2 };
+/** The plain fields of a subscription action's audit row (no personal data). */
+const SUBSCRIPTION_PLAIN = [
+  'status',
+  'plan_code',
+  'cancel_at_period_end',
+  'scheduled_plan_code',
+  'paused_reason',
+  'action',
+  'plan',
+  'hand_off_id',
+];
+
+/** Why an action does not apply to this subscription now, or null when it does. */
+export const subscriptionActionRefusal = (
+  action: SubscriptionAction,
+  sub: {
+    provider: string;
+    status: string;
+    plan_code: string;
+    cancel_at_period_end: boolean;
+    scheduled_plan_code: string | null;
+    paused_reason: string | null;
+    period_ended: boolean;
+  },
+  plan?: string,
+): string | null => {
+  if (sub.provider !== 'flutterwave') {
+    return 'This plan is billed by the store: the member changes or cancels it there.';
+  }
+  const live = sub.status === 'active' || sub.status === 'grace';
+  switch (action) {
+    case 'cancel':
+      if (!live) return `Only a live plan can be cancelled (this one is ${sub.status}).`;
+      // A scheduled downgrade can still become a cancel, as a member's can; a cancel cannot repeat.
+      return sub.cancel_at_period_end && !sub.scheduled_plan_code
+        ? 'The plan is cancelled already: it ends at the period end.'
+        : null;
+    case 'resume':
+      if (!sub.cancel_at_period_end) return 'There is no cancel or scheduled change to undo.';
+      if (sub.status === 'paused') return 'The plan is paused: unpause it instead.';
+      if (sub.period_ended) return 'The period has ended: the member subscribes again.';
+      return null;
+    case 'pause':
+      if (sub.status === 'paused') {
+        return sub.paused_reason === 'admin'
+          ? 'The plan is paused already.'
+          : 'The plan is paused by a suspension (MOD-05).';
+      }
+      return live || sub.status === 'cancelled'
+        ? null
+        : `Only a live plan can be paused (this one is ${sub.status}).`;
+    case 'unpause':
+      if (sub.status !== 'paused') return 'The plan is not paused.';
+      return sub.paused_reason === 'admin'
+        ? null
+        : 'The plan is paused by a suspension: lifting the suspension resumes it (MOD-05).';
+    case 'change': {
+      if (!live) return `Only a live plan can change (this one is ${sub.status}).`;
+      if (sub.cancel_at_period_end)
+        return 'A cancel or a change is scheduled already: resume first.';
+      const from = PLAN_RANK[sub.plan_code];
+      const to = plan ? PLAN_RANK[plan] : undefined;
+      if (from === undefined || to === undefined || to === from) {
+        return 'The plan is the same, or not one a web plan changes between.';
+      }
+      return to > from ? 'An upgrade is the member’s to pay: they upgrade themselves.' : null;
+    }
+  }
+};
+
 const rows = async (tx: Tx, query: SQL) =>
   (await tx.execute(query)) as unknown as Record<string, unknown>[];
 
@@ -109,6 +196,87 @@ export const createAdminBillingWrites = (database: Database) => ({
         role_before: member.role as string,
         role_after: after!.role as string,
         store_resync: 'requested' as const,
+      };
+    }),
+
+  /**
+   * An admin's action on a web subscription (P-0875): checked against the row (409 otherwise),
+   * then one `webhook_events` hand-off per request (its idempotency key), which `billing.sync`
+   * applies. One change at a time: another hand-off for the subscription not yet applied is 409.
+   */
+  requestSubscriptionAction: (
+    context: AuditContext,
+    id: string,
+    action: SubscriptionAction,
+    requestKey: string,
+    plan?: 'premium' | 'gold',
+  ) =>
+    withAuditedAdminTx(database, context, async (tx, audit) => {
+      const [sub] = await rows(
+        tx,
+        sql`SELECT id::text AS id, user_id::text AS user_id, provider::text AS provider,
+                   status::text AS status, plan_code::text AS plan_code, cancel_at_period_end,
+                   scheduled_plan_code::text AS scheduled_plan_code, paused_reason,
+                   (current_period_end IS NOT NULL AND current_period_end <= now()) AS period_ended
+              FROM subscriptions WHERE id = ${id}::uuid FOR UPDATE`,
+      );
+      if (!sub) throw new ProblemError('not_found');
+      const refusal = subscriptionActionRefusal(
+        action,
+        sub as Parameters<typeof subscriptionActionRefusal>[1],
+        plan,
+      );
+      if (refusal) throw new ProblemError('illegal_state', { detail: refusal });
+      const [pending] = await rows(
+        tx,
+        sql`SELECT 1 FROM webhook_events
+             WHERE provider = 'flutterwave' AND status IN ('received', 'processing')
+               AND payload -> 'data' ->> 'subscription_id' = ${id}
+             LIMIT 1`,
+      );
+      if (pending) {
+        throw new ProblemError('illegal_state', {
+          detail: 'Another change to this plan is still being applied: try again shortly.',
+        });
+      }
+      const admin = adminOf(context);
+      const data: Record<string, unknown> = {
+        subscription_id: id,
+        member_id: sub.user_id,
+        requested_by: `admin:${admin}`,
+        ...(action === 'cancel' ? { reasons: ['admin_request'] } : {}),
+        ...(action === 'change' ? { plan } : {}),
+        ...(action === 'pause' || action === 'unpause' ? { paused_reason: 'admin' } : {}),
+      };
+      const source = HAND_OFF_SOURCE[action];
+      const [event] = await rows(
+        tx,
+        sql`INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+            VALUES ('flutterwave', ${`admin_${action}:${id}:${requestKey}`},
+                    ${`subscription.admin_${action}`}, true,
+                    ${JSON.stringify({ source, data })}::jsonb)
+            RETURNING id::text AS id, received_at`,
+      );
+      await audit({
+        action: `billing.subscription.${action}`,
+        targetType: 'subscriptions',
+        targetId: id,
+        before: {
+          status: sub.status,
+          plan_code: sub.plan_code,
+          cancel_at_period_end: sub.cancel_at_period_end,
+          scheduled_plan_code: sub.scheduled_plan_code,
+          paused_reason: sub.paused_reason,
+        },
+        after: { action, ...(plan ? { plan } : {}), hand_off_id: event!.id },
+        plain: SUBSCRIPTION_PLAIN,
+      });
+      return {
+        subscription_id: id,
+        action,
+        status: 'requested' as const,
+        hand_off_id: event!.id as string,
+        requested_at: new Date(event!.received_at as string).toISOString(),
       };
     }),
 

@@ -41,6 +41,7 @@ interface RowRaw {
   owner_nickname: string | null;
   owner_role: string;
   city_id: number | null;
+  city_name: string | null;
   join_rule: string;
   post_rule: string;
   status: string;
@@ -52,7 +53,8 @@ interface RowRaw {
 }
 
 const ROW = sql`g.id::text AS id, g.name, g.description, g.owner_id::text AS owner_id,
-  op.nickname AS owner_nickname, ou.role::text AS owner_role, g.city_id, g.join_rule::text AS join_rule,
+  op.nickname AS owner_nickname, ou.role::text AS owner_role, g.city_id, c.name AS city_name,
+  g.join_rule::text AS join_rule,
   g.post_rule::text AS post_rule, g.status::text AS status, g.member_count, g.max_members::int AS max_members,
   ${iso(sql`g.created_at`)} AS created_at, ${COUNTRY} AS country,
   ((extract(epoch FROM g.created_at) * 1000000)::bigint)::text AS sort_key`;
@@ -65,6 +67,8 @@ const rowView = (r: RowRaw) => ({
   owner_nickname: r.owner_nickname,
   owner_role: r.owner_role,
   city_id: r.city_id,
+  // P-0887: the console names the city without reading the markets catalogue (config.markets).
+  city_name: r.city_name,
   join_rule: r.join_rule,
   post_rule: r.post_rule,
   status: r.status,
