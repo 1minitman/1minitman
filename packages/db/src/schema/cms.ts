@@ -291,6 +291,11 @@ export const mediaLibrary = pgTable('media_library', {
   version: integer().notNull().default(1),
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   sha256: text(),
+  // 0255 (P-0857): cms.media.process's bookkeeping (renditions made, attempts, last error code).
+  processedAt: timestamp('processed_at', TIMESTAMPTZ),
+  processingAttempts: smallint('processing_attempts').notNull().default(0),
+  lastError: text('last_error'),
+  nextAttemptAt: timestamp('next_attempt_at', TIMESTAMPTZ),
 });
 
 /** `redirects.source` CHECK [SQL]. */

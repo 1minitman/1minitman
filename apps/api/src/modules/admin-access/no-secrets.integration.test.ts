@@ -483,6 +483,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cms/redirects': A28_SETTINGS_WRITE,
   'POST /cms/media/upload-url': A28_MEDIA_WRITE,
   'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
+  // P-0857: a reprocess needs a reason and a ready item not yet processed (422 here).
+  'POST /cms/media/{id}/reprocess': A28_MEDIA_WRITE,
   'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
