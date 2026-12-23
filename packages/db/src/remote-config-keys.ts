@@ -3,7 +3,8 @@ import type postgres from 'postgres';
 // The typed remote-config key registry (MOD-02-DB-01). `remote_config` is seeded by the migrations;
 // `pnpm db:config-keys` reads a migrated database and writes src/generated/remote-config-keys.ts,
 // so code names a key the migrations have, and knows its type. Values are not part of the
-// registry: they are admin-managed and read at run time (MOD-02-API-01).
+// registry: they are admin-managed and read at run time (MOD-02-API-01). One fact of a seed is:
+// a text key seeded with the empty text, whose empty value means "none" (P-0902, TRX-677).
 
 /** `remote_config.value_type` (CHECK). */
 export type RemoteConfigValueType = 'int' | 'number' | 'bool' | 'string' | 'json';
@@ -19,6 +20,12 @@ export interface RemoteConfigKeySpec {
   min: number | null;
   max: number | null;
   group: string | null;
+  /**
+   * P-0902 (TRX-677): the migrations seed this text key with `""`, its documented "none" (as
+   * `email.logo_url`: no hosted logo); only such a key may be written back to `""`. Absent
+   * otherwise.
+   */
+  seededEmpty?: true;
 }
 
 /** The TypeScript type of a value of each `value_type`. JSON null means "not set" [SQL]. */
@@ -40,13 +47,16 @@ export interface RemoteConfigKeyRow {
   min_value: string | null;
   max_value: string | null;
   group_key: string | null;
+  /** The value is the empty text; on the freshly migrated database the generator reads, the seed. */
+  seeded_empty: boolean;
 }
 
 /** Reads every key of a migrated database, in key order. */
 export const readRemoteConfigKeys = (sql: postgres.Sql): Promise<RemoteConfigKeyRow[]> =>
   sql<RemoteConfigKeyRow[]>`
     SELECT key, value_type, is_public, permission_key, unit,
-           min_value::text AS min_value, max_value::text AS max_value, group_key
+           min_value::text AS min_value, max_value::text AS max_value, group_key,
+           value = '""'::jsonb AS seeded_empty
       FROM remote_config
      ORDER BY key COLLATE "C"`;
 
@@ -62,6 +72,7 @@ export const specOf = (row: RemoteConfigKeyRow): RemoteConfigKeySpec => ({
   min: numberOrNull(row.min_value),
   max: numberOrNull(row.max_value),
   group: row.group_key,
+  ...(row.seeded_empty ? { seededEmpty: true as const } : {}),
 });
 
 /** A value as a single-quoted literal; a quote or backslash in seeded text is refused. */

@@ -1,3 +1,4 @@
+import { REMOTE_CONFIG_KEYS } from '@1minitman/db';
 import { parseVersion } from './flags';
 
 /**
@@ -36,6 +37,42 @@ export const remoteValueProblem = (
   if (max !== null && value > max) return `At most ${max}`;
   return null;
 };
+
+/** A config key holding a URL (P-0902, TRX-677): a segment of its name ends in `_url`. */
+export const URL_KEY = /(^|\.)[a-z0-9_]*_url(\.|$)/;
+
+/** The longest URL a `*_url` key takes. */
+export const URL_VALUE_MAX = 2048;
+
+/**
+ * P-0902 (TRX-677): a write to a `*_url` key holds an https URL with a host and no user or
+ * password, at most 2048 characters; or `null` (rule 2: not set); or `""` for a key the
+ * migrations seed with `""`, its documented "none" (`seededEmpty` in the generated registry, as
+ * `email.logo_url`). Null for every other key. Any https host is taken (per-key hosts:
+ * GAP-MOD02-150).
+ */
+export const urlValueProblem = (
+  key: string,
+  value: unknown,
+  spec: { seededEmpty?: true } | undefined,
+): string | null => {
+  if (!URL_KEY.test(key) || value === null) return null;
+  if (value === '' && spec?.seededEmpty) return null;
+  const problem = 'An https URL (https://host/...)';
+  if (typeof value !== 'string' || value.length > URL_VALUE_MAX) return problem;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return problem;
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password) return problem;
+  return null;
+};
+
+/** The generated registry's entry for a key (the migrations' seed); undefined for a key it lacks. */
+export const registrySpec = (key: string): { seededEmpty?: true } | undefined =>
+  (REMOTE_CONFIG_KEYS as Record<string, { seededEmpty?: true }>)[key];
 
 /** The `admin.*` keys MOD-01 rule 46 checks beyond their range. */
 export const ADMIN_RULE46_KEYS = [

@@ -813,6 +813,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.footer.legal_name': {
     valueType: 'string',
@@ -822,6 +823,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.footer.registration': {
     valueType: 'string',
@@ -831,6 +833,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.logo_url': {
     valueType: 'string',
@@ -840,6 +843,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'evidence.viewer_idle_minutes': {
     valueType: 'int',
