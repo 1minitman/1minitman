@@ -70,10 +70,9 @@ export type ReportContext = (typeof REPORT_CONTEXTS)[number];
 export type ReportReason = z.infer<typeof MemberReportReasonOptionSchema>;
 export type ReportCreated = z.infer<typeof ReportCreatedSchema>;
 
-/** What H3 sends: about a person (`subject_type` `user`), one of their group messages, or a group. */
+/** What H3 sends: about a person (`subject_type` `user`), or one of their group messages. */
 export interface PersonReport {
-  /** The person, or a group message's sender; null for a group (the API names no member, P-0738). */
-  userId: string | null;
+  userId: string;
   context: ReportContext;
   reasonKey: string;
   details: string | null;
@@ -82,23 +81,21 @@ export interface PersonReport {
   /** The caller's own completed `evidence` uploads (P-0749), at most `REPORT_SCREENSHOTS_MAX`. */
   screenshotIds: readonly string[];
   /**
-   * What is reported when it is not the person: a group message (P-0868; `userId` is its sender)
-   * or a group (P-0869; no `userId`). Absent, the report is about the person (`user`).
+   * What is reported when it is not the person: a group message (P-0868; `userId` is its sender).
+   * Absent, the report is about the person (`user`).
    */
   subject?: ReportSubjectRef;
 }
 
-/** A reported item other than a person: a group message (D13, P-0868) or a group (D13A, P-0869). */
+/** A reported item other than a person (P-0868: a group message, from D13). */
 export interface ReportSubjectRef {
-  type: 'group_message' | 'group';
+  type: 'group_message';
   id: string;
 }
 
 /** The subject a caller named, when it is one H3 reports; otherwise null (the person). */
 export const reportSubjectOf = (type: unknown, id: unknown): ReportSubjectRef | null =>
-  (type === 'group_message' || type === 'group') && typeof id === 'string' && id.length > 0
-    ? { type, id }
-    : null;
+  type === 'group_message' && typeof id === 'string' && id.length > 0 ? { type, id } : null;
 
 export interface ReportCalls {
   /** `GET /v1/options/report-reasons`: the active reasons, in the catalogue's order. */
@@ -135,7 +132,7 @@ export const createReportCalls = (client: SafetyClient): ReportCalls => ({
           body: {
             subject_type: report.subject?.type ?? 'user',
             ...(report.subject ? { subject_id: report.subject.id } : {}),
-            ...(report.userId ? { reported_user_id: report.userId } : {}),
+            reported_user_id: report.userId,
             context: report.context,
             reason_key: report.reasonKey,
             ...(report.details ? { details: report.details } : {}),

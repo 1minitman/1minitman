@@ -155,35 +155,6 @@ test('D13 reports a group message: its subject, from chat actions, with its mess
   );
 });
 
-test('D13A reports a group: no person named, nothing to block (P-0869)', async () => {
-  const GROUP = '0190f0f0-0000-7000-8000-00000000a001';
-  mockParams = {
-    userId: GROUP,
-    context: 'group_info',
-    name: 'Lagos Readers',
-    subjectType: 'group',
-    subjectId: GROUP,
-    alsoBlock: '1',
-  };
-  calls.report.mockResolvedValue({ public_ref: 'R-45', status: 'open' } as never);
-  await show();
-  await toDetails('harass');
-  expect(screen.queryByTestId('h3.alsoBlock')).toBeNull();
-  expect(screen.queryByTestId('h3.includeMessages')).toBeNull();
-  await press('h3.send');
-  expect(calls.report).toHaveBeenCalledWith(
-    expect.objectContaining({
-      userId: null,
-      context: 'group_info',
-      alsoBlock: false,
-      includeMessages: false,
-      subject: { type: 'group', id: GROUP },
-    }),
-    expect.any(String),
-  );
-  expect(screen.queryByTestId('h3.sent.blocked')).toBeNull();
-});
-
 test('an unknown subject type reports the person', async () => {
   mockParams = { userId: USER, context: 'spec_profile', subjectType: 'call', subjectId: 'x' };
   calls.report.mockResolvedValue({ public_ref: 'R-44', status: 'open' } as never);

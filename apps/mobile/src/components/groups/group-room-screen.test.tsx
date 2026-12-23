@@ -457,15 +457,3 @@ describe('D13 for someone not in the group', () => {
     expect(calls.detail).toHaveBeenCalledTimes(2);
   });
 });
-
-describe('D13 header (P-0869)', () => {
-  it('About opens D13A, for members and others alike', async () => {
-    await open();
-    await fireEvent.press(screen.getByTestId('group.about'));
-    expect(mockRouter.push).toHaveBeenCalledWith(`/group/${GID}/about`);
-    await screen.unmount();
-    calls.detail.mockResolvedValue(detail({ my: null }));
-    await open();
-    expect(screen.getByTestId('group.about').props.accessibilityLabel).toBe('About Lagos Readers');
-  });
-});
