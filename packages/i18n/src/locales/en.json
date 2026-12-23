@@ -5530,5 +5530,13 @@
   "web.billing.return.declined": "The payment didn't go through. Nothing was taken.",
   "web.billing.return.tryAgain": "Try again",
   "web.billing.return.notFound": "We couldn't find this payment.",
-  "web.billing.return.home": "Back to billing"
+  "web.billing.return.home": "Back to billing",
+  "maybe.title": "You're both a little curious",
+  "maybe.later": "Later · your intro waits {hours} h {minutes} min",
+  "maybe.oneSidedTitle": "Someone is curious",
+  "maybe.curious.one": "{count} person is a little curious about you",
+  "maybe.curious.other": "{count} people are a little curious about you",
+  "maybe.none": "No one new is curious right now.",
+  "maybe.seeWho": "With the Black Badge, you'll see who.",
+  "maybe.seeInLikes": "See in Likes"
 }
