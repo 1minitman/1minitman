@@ -68,8 +68,8 @@ const POST_BLOCK_KEYS = {
  * coordinator, 23 Dec 2026). Opening reads the room up to its newest message, which clears the
  * unread count D12 shows. Anyone not an active member sees the group's description and rules and
  * Join (`public`), Request to join (`ask`, then "Request sent"), or that it is invite-only; never
- * its messages (coordinator, 23 Dec 2026). Not here: D13A (P-0869), pinning and the other admin
- * tools, meet-up cards (MOD-13), photos and voice (groups send text only).
+ * its messages (coordinator, 23 Dec 2026). Not here: pinning and the other admin
+ * tools, meet-up cards (MOD-13), photos and voice (groups send text only). "About" opens D13A (P-0869).
  */
 export default function GroupRoomScreen() {
   const t = useTranslate();
@@ -269,6 +269,15 @@ export default function GroupRoomScreen() {
           </Text>
         ) : null}
       </View>
+      {group ? (
+        <Button
+          label={t('groups.room.about')}
+          accessibilityLabel={fillMessage(t('groups.room.aboutFor'), { name })}
+          variant="ghost"
+          testID="group.about"
+          onPress={() => router.push(`/group/${id}/about`)}
+        />
+      ) : null}
     </View>
   );
   const frame = (body: ReactNode) => (

@@ -336,9 +336,15 @@ describe('changing a web plan (P-0516)', () => {
       scheduled_plan: 'premium',
       effective_at: '2026-12-31T00:00:00.000Z',
     } as const;
-    expect(await checkout.change(caller, 'premium')).toEqual(scheduled);
+    expect(await checkout.change(caller, 'premium', 'key-1')).toEqual(scheduled);
     expect(changes).toEqual([
-      { kind: 'downgrade', subscriptionId: 'sub-1', memberId: MEMBER, plan: 'premium' },
+      {
+        kind: 'downgrade',
+        subscriptionId: 'sub-1',
+        memberId: MEMBER,
+        plan: 'premium',
+        requestKey: 'key-1',
+      },
     ]);
     expect(links).toEqual([]);
     const applied = harness({
@@ -375,12 +381,31 @@ describe('changing a web plan (P-0516)', () => {
 
   test('cancel is handed to billing.sync with the reasons once each; access to the period end', async () => {
     const { checkout, changes } = harness();
-    expect(await checkout.cancel(caller, ['cost', 'few', 'cost'])).toEqual({
+    expect(await checkout.cancel(caller, ['cost', 'few', 'cost'], 'key-1')).toEqual({
       cancel_at_period_end: true,
       ends_at: '2026-12-31T00:00:00.000Z',
     });
     expect(changes).toEqual([
-      { kind: 'cancel', subscriptionId: 'sub-1', memberId: MEMBER, reasons: ['cost', 'few'] },
+      {
+        kind: 'cancel',
+        subscriptionId: 'sub-1',
+        memberId: MEMBER,
+        reasons: ['cost', 'few'],
+        requestKey: 'key-1',
+      },
+    ]);
+    // P-0875: cancelled already, the same answer and no new hand-off; a scheduled downgrade still
+    // becomes a cancel.
+    const cancelled = harness({ live: { cancelAtPeriodEnd: true, scheduledPlan: null } });
+    expect(await cancelled.checkout.cancel(caller, ['cost'], 'key-2')).toEqual({
+      cancel_at_period_end: true,
+      ends_at: '2026-12-31T00:00:00.000Z',
+    });
+    expect(cancelled.changes).toEqual([]);
+    const downgrading = harness({ live: { cancelAtPeriodEnd: true, scheduledPlan: 'premium' } });
+    await downgrading.checkout.cancel(caller, ['cost'], 'key-3');
+    expect(downgrading.changes).toEqual([
+      expect.objectContaining({ kind: 'cancel', requestKey: 'key-3' }),
     ]);
     // In grace Flutterwave has stopped it already: our fallback id does not matter then.
     const grace = harness({ live: { status: 'grace', flutterwaveActionable: false } });

@@ -8,9 +8,13 @@ import {
   draftProblems,
   emptyDraft,
   fillNote,
+  isOpenEnded,
   macroUsable,
   offeredDecisions,
   reasonsFor,
+  suggestionApplies,
+  suggestionDraft,
+  usdFromCents,
   type AdminCaseDetail,
   type CaseReason,
   type SafetyMacro,
@@ -246,5 +250,73 @@ describe('safety macros in the decide panel (P-0790)', () => {
       scope: ['discovery', 'spotlight'],
       duration_hours: 72,
     });
+  });
+});
+
+// P-0872 (coordinator rulings of 23 Dec 2026): a chargeback review case's suggestion, and the
+// plain "No end date" before an open-ended restriction or suspension.
+describe('A14 chargeback suggestion (P-0872)', () => {
+  const lost = {
+    dispute: {
+      dispute_id: '0191a2b3-c4d5-7e6f-8a9b-7a0000000001',
+      provider_dispute_id: 'FLW-CB-1',
+      transaction_id: '0191a2b3-c4d5-7e6f-8a9b-7a0000000002',
+      amount_usd_cents: 975,
+      status: 'lost' as const,
+      closed_at: '2026-12-22T10:00:00.000Z',
+    },
+    suggestion: {
+      action: 'restrict' as const,
+      source: 'chargeback' as const,
+      reason_code: 'chargeback' as const,
+    },
+  };
+  const CHARGEBACK = reason({
+    code: 'chargeback',
+    allowed_actions: ['dismiss', 'restrict', 'suspend'],
+  });
+
+  it('applies while the dispute is lost; a won or closed one, or no suggestion, does not', () => {
+    expect(suggestionApplies(lost)).toBe(true);
+    expect(suggestionApplies({ ...lost, dispute: { ...lost.dispute, status: 'won' } })).toBe(false);
+    expect(suggestionApplies({ ...lost, dispute: { ...lost.dispute, status: 'closed' } })).toBe(
+      false,
+    );
+    expect(suggestionApplies({ dispute: null, suggestion: null })).toBe(false);
+  });
+
+  it('fills the decision and the reason code only, when the reasons offer chargeback for restrict', () => {
+    expect(suggestionDraft(lost, [...REASONS, CHARGEBACK])).toEqual({
+      ...emptyDraft(),
+      decision: 'restrict',
+      reasonCode: 'chargeback',
+    });
+    // Not offered to this reviewer, or not for a restriction: no button.
+    expect(suggestionDraft(lost, REASONS)).toBeNull();
+    expect(
+      suggestionDraft(lost, [
+        ...REASONS,
+        reason({ code: 'chargeback', allowed_actions: ['dismiss'] }),
+      ]),
+    ).toBeNull();
+    // A dispute no longer lost: no button.
+    expect(
+      suggestionDraft({ ...lost, dispute: { ...lost.dispute, status: 'won' } }, [
+        ...REASONS,
+        CHARGEBACK,
+      ]),
+    ).toBeNull();
+  });
+
+  it('an empty length on a restriction or suspension has no end date; other decisions have none to set', () => {
+    expect(isOpenEnded({ decision: 'restrict', durationHours: '' })).toBe(true);
+    expect(isOpenEnded({ decision: 'suspend', durationHours: '  ' })).toBe(true);
+    expect(isOpenEnded({ decision: 'restrict', durationHours: '72' })).toBe(false);
+    expect(isOpenEnded({ decision: 'warn', durationHours: '' })).toBe(false);
+    expect(isOpenEnded({ decision: '', durationHours: '' })).toBe(false);
+  });
+
+  it('dollars from cents, two decimals', () => {
+    expect([975, 0, 123456].map(usdFromCents)).toEqual(['$9.75', '$0.00', '$1,234.56']);
   });
 });

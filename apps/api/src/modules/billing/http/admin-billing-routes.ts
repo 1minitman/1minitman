@@ -25,6 +25,11 @@ import {
   adminPlansRoute,
   adminPricesRoute,
   adminRevenueReportRoute,
+  adminSubscriptionCancelRoute,
+  adminSubscriptionChangeRoute,
+  adminSubscriptionPauseRoute,
+  adminSubscriptionResumeRoute,
+  adminSubscriptionUnpauseRoute,
   adminTrialsRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -106,6 +111,15 @@ export const mountAdminBillingReadRoutes = (
     'POST',
     '/billing/reconciliation/items/:id/explain',
     deps.guards.requireAdmin('billing.reconcile'),
+    ...once,
+  );
+  // P-0875: A19's actions on a web subscription (reason, re-auth).
+  router.on(
+    'POST',
+    ['cancel', 'resume', 'pause', 'unpause', 'change'].map(
+      (action) => `/billing/subscriptions/:id/${action}`,
+    ),
+    deps.guards.requireAdmin('billing.subscriptions'),
     ...once,
   );
   const manage = deps.guards.requireAdmin('plans.manage');
@@ -217,6 +231,41 @@ export const mountAdminBillingReadRoutes = (
     const { reason, note } = c.req.valid('json');
     const context = auditContextFrom(c, { permissionKey: 'billing.reconcile', reason });
     return send(c, await writes().explainReconciliation(context, c.req.valid('param').id, note));
+  });
+
+  // P-0875: A19's actions on a web subscription, handed to `billing.sync` (202).
+  for (const [route, action] of [
+    [adminSubscriptionCancelRoute, 'cancel'],
+    [adminSubscriptionResumeRoute, 'resume'],
+    [adminSubscriptionPauseRoute, 'pause'],
+    [adminSubscriptionUnpauseRoute, 'unpause'],
+  ] as const) {
+    router.openapi(route, async (c) => {
+      const { reason } = c.req.valid('json');
+      const context = auditContextFrom(c, { permissionKey: 'billing.subscriptions', reason });
+      const key = c.req.valid('header')['idempotency-key'];
+      return c.json(
+        await writes().requestSubscriptionAction(context, c.req.valid('param').id, action, key),
+        202,
+        { 'Cache-Control': 'no-store' },
+      );
+    });
+  }
+  router.openapi(adminSubscriptionChangeRoute, async (c) => {
+    const { reason, plan } = c.req.valid('json');
+    const context = auditContextFrom(c, { permissionKey: 'billing.subscriptions', reason });
+    const key = c.req.valid('header')['idempotency-key'];
+    return c.json(
+      await writes().requestSubscriptionAction(
+        context,
+        c.req.valid('param').id,
+        'change',
+        key,
+        plan,
+      ),
+      202,
+      { 'Cache-Control': 'no-store' },
+    );
   });
 
   // P-0528: A21 changes, asked for approval (202); the executors write on approval.

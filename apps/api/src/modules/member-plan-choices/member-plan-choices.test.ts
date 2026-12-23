@@ -127,6 +127,7 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       Promise.resolve(ids.map((m, i) => ({ id: m, kind: 'photo' as const, main: i === 0 }))),
     mainPhoto: () => Promise.resolve(id(10)),
     ownOpenConversations: (ids) => Promise.resolve([...ids]),
+    savedLapseChoice: () => Promise.resolve(null),
     replaceLapseChoice: (row) => {
       writes.push(`choice:${row.toRole}:${row.hideUntil.toISOString()}`);
       return Promise.resolve({ ...choice, kept_media_ids: [...row.keptMediaIds] });
@@ -619,5 +620,59 @@ describe('recordPendingAction (POST /v1/pending-actions)', () => {
         }),
       ),
     ).toBe('entitlement');
+  });
+});
+
+// P-0900 (TRX-675): BL6's read-back.
+describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
+  const saved: LapseChoiceRow = {
+    subscription_id: id(1),
+    to_role: 'ACTIVE',
+    kept_media_ids: [id(10)],
+    kept_conversation_ids: [],
+    hide_until: new Date(NOW.getTime() + 5 * DAY).toISOString(),
+    saved_at: NOW.toISOString(),
+  };
+
+  test('no lapse coming is 409, as the PUT', async () => {
+    const { service } = fakeStore({ lapsingSubscription: () => Promise.resolve(null) });
+    const error = (await service.readLapseChoices(MEMBER).catch((e: unknown) => e)) as ProblemError;
+    expect(error.code).toBe('illegal_state');
+  });
+
+  test('without a choice: the role after the lapse, its limits, and the hide_until a save now would get', async () => {
+    const { service, writes } = fakeStore();
+    expect(await service.readLapseChoices(MEMBER)).toEqual({
+      subscription_id: id(1),
+      lapse_at: new Date(NOW.getTime() + DAY).toISOString(),
+      to_role: 'ACTIVE',
+      limits: { photos: 3, clips: 1, conversations: 0 },
+      choice: null,
+      // The lapse plus 90 days, held to 90 days from now.
+      hide_until: hideUntilOf(new Date(NOW.getTime() + DAY), 90, NOW).toISOString(),
+    });
+    // A read writes nothing and takes no lock.
+    expect(writes).toEqual([]);
+  });
+
+  test('a saved choice is answered with its own hide_until; with the key unset and none saved, null', async () => {
+    const withChoice = fakeStore({ savedLapseChoice: () => Promise.resolve(saved) });
+    expect(await withChoice.service.readLapseChoices(MEMBER)).toMatchObject({
+      choice: saved,
+      hide_until: saved.hide_until,
+    });
+    const unset = fakeStore({ hideExtrasDays: () => Promise.resolve(null) });
+    expect((await unset.service.readLapseChoices(MEMBER)).hide_until).toBeNull();
+  });
+
+  test('the route: sign-in first, a suspended member refused, 503 without the service, then 200', async () => {
+    const get = (root: ReturnType<typeof app>, token = 'good') =>
+      root.request('/v1/me/lapse-choices', { headers: { Authorization: `Bearer ${token}` } });
+    expect([
+      (await get(app(), 'bad')).status,
+      (await get(app(undefined, 'suspended'))).status,
+      (await get(app())).status,
+      (await get(app(fakeStore().service))).status,
+    ]).toEqual([401, 403, 503, 200]);
   });
 });

@@ -4,6 +4,8 @@ import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
+  CHARGEBACK_CASE,
+  CHARGEBACK_WON_CASE,
   DECIDED_CASE,
   MACRO_BROKEN,
   MACRO_FIRST,
@@ -27,12 +29,13 @@ const open = async (
   page: Page,
   id = MINE_CASE,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
+  cases: { chargebackCases?: boolean; chargebackReason?: boolean } = {},
 ) => {
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: REVIEWER, ...initial });
   answerRbac(console);
   answerApprovals(console);
-  const fake = answerSafetyCases(console);
+  const fake = answerSafetyCases(console, cases);
   await page.goto(`/safety/cases/${id}`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -162,6 +165,8 @@ test.describe('deciding a case (A14, P-0789)', () => {
     await page.getByTestId('case_decide.scope-group_posts').check();
     await page.getByTestId('case_decide.scope-new_conversations').check();
     await page.getByTestId('case_decide.open').click();
+    // P-0872: no length set, so the confirmation says plainly there is no end date.
+    await expect(dialog(page).getByTestId('case_decide.open_ended')).toContainText('No end date');
     await adminReason(page).fill('Spam in groups and new chats');
     await dialog(page).getByRole('button', { name: 'Restrict' }).click();
     await expect(page.getByText('Case decided.')).toBeVisible();
@@ -318,5 +323,80 @@ test.describe('deciding a case (A14, P-0789)', () => {
     expect(del).toHaveLength(1);
     expect(put[0]).toBeTruthy();
     expect(put[0]).not.toEqual(del[0]);
+  });
+});
+
+// P-0872 (MOD-10 rule 23; coordinator rulings of 23 Dec 2026): a chargeback review case shows its
+// lost dispute (never card data) and the suggestion, which a moderator confirms or dismisses.
+test.describe('a chargeback review case (A14, P-0872)', () => {
+  const DECIDE_CB = `POST /admin/v1/cases/${CHARGEBACK_CASE}/decide`;
+
+  test('the dispute and the suggestion; "Use the suggestion" fills the decision and reason only', async ({
+    page,
+  }) => {
+    const { console } = await open(
+      page,
+      CHARGEBACK_CASE,
+      {},
+      { chargebackCases: true, chargebackReason: true },
+    );
+    const block = page.getByTestId('case.chargeback');
+    await expect(block.getByTestId('case.chargeback.dispute')).toHaveText('FLW-CB-101');
+    await expect(block.getByTestId('case.chargeback.amount')).toHaveText('$9.75');
+    await expect(block.getByTestId('case.chargeback.status')).toHaveText('Lost');
+    await expect(block).not.toContainText(/card|last4|4081/i);
+    await expect(page.getByTestId('case.suggestion.text')).toHaveText(
+      'Restrict the member, reason chargeback.',
+    );
+    await expect(page.getByTestId('case.suggestion.stale')).toHaveCount(0);
+
+    await page.getByTestId('case_decide.use_suggestion').click();
+    await expect(page.getByTestId('case_decide.decision')).toHaveValue('restrict');
+    await expect(page.getByTestId('case_decide.reason_code')).toHaveValue('chargeback');
+    // Never the length, the scope or the note.
+    await expect(page.getByTestId('case_decide.duration')).toHaveValue('');
+    await expect(page.getByTestId('case_decide.note')).toHaveValue('');
+    await page.getByTestId('case_decide.duration').fill('720');
+    await page.getByTestId('case_decide.open').click();
+    await expect(dialog(page).getByTestId('case_decide.open_ended')).toHaveCount(0);
+    await expect(adminReason(page)).toHaveValue('');
+    await adminReason(page).fill('Lost chargeback, confirmed with the payment');
+    await dialog(page).getByRole('button', { name: 'Restrict' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE_CB)).toEqual([
+      expect.objectContaining({
+        decision: 'restrict',
+        reason_code: 'chargeback',
+        duration_hours: 720,
+        reason: 'Lost chargeback, confirmed with the payment',
+      }),
+    ]);
+  });
+
+  test('no button when this reviewer’s reasons do not offer chargeback for a restriction', async ({
+    page,
+  }) => {
+    await open(page, CHARGEBACK_CASE, {}, { chargebackCases: true });
+    await expect(page.getByTestId('case.suggestion')).toBeVisible();
+    await expect(page.getByTestId('case_decide.panel')).toBeVisible();
+    await expect(page.getByTestId('case_decide.use_suggestion')).toHaveCount(0);
+  });
+
+  test('a dispute no longer lost: the suggestion says it no longer applies, and no button', async ({
+    page,
+  }) => {
+    await open(page, CHARGEBACK_WON_CASE, {}, { chargebackCases: true, chargebackReason: true });
+    await expect(page.getByTestId('case.chargeback.status')).toHaveText('Won');
+    await expect(page.getByTestId('case.suggestion.stale')).toContainText(
+      'This suggestion no longer applies',
+    );
+    await expect(page.getByTestId('case_decide.use_suggestion')).toHaveCount(0);
+  });
+
+  test('a report case shows neither the dispute nor a suggestion', async ({ page }) => {
+    await open(page, MINE_CASE, {}, { chargebackCases: true, chargebackReason: true });
+    await expect(page.getByTestId('case_decide.panel')).toBeVisible();
+    await expect(page.getByTestId('case.chargeback')).toHaveCount(0);
+    await expect(page.getByTestId('case_decide.use_suggestion')).toHaveCount(0);
   });
 });
