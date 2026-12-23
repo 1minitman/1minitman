@@ -3,6 +3,7 @@ import type { FieldCode } from '@1minitman/contracts';
 import { ProblemError } from '../../../platform/errors';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import { TEXT_FIELD_SURFACES, type ProfileChange } from '../domain/profile';
+import { CAREER_STEP, changeCompletesCareer } from '../domain/upgrade-steps';
 import { parseStrengthWeights, profileStrength, type Strength } from '@1minitman/db';
 import type { MediaSlotRow, ProfileRow, ProfileStore, ProfileTx, StrengthPlan } from './ports';
 
@@ -154,6 +155,8 @@ export const createProfileService = (deps: ProfileServiceDeps) => {
           detail: 'The profile changed since it was read.',
         });
       }
+      // P2 (P-0877): a job title, industry or employer completes the Premium flow's career step.
+      if (changeCompletesCareer(change)) await tx.completeUpgradeSteps(CAREER_STEP);
       await recomputeStrength(tx, plan);
       const profile = await view(tx, plan);
       if (!profile) throw new ProblemError('not_found');

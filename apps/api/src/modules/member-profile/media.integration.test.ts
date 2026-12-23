@@ -515,6 +515,22 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect(enqueued).toEqual([`media.process:${grant.media_id}`]);
       });
 
+      test('P-0877: a completed photo completes both flows’ media step (P4, GD4); a voice prompt completes none', async () => {
+        const stepsOf = async (member: string) =>
+          (
+            await admin.db.execute<{ step: string }>(sql`
+              SELECT flow::text || ':' || step AS step FROM upgrade_progress
+               WHERE user_id = ${member}::uuid ORDER BY flow, step`)
+          ).map((row) => row.step);
+        const member = await newMember();
+        expect(await stepsOf(member)).toEqual([]);
+        await upload(member, 'photo', 41);
+        expect(await stepsOf(member)).toEqual(['premium:media', 'gold:media']);
+        const other = await newMember();
+        await upload(other, 'voice_prompt', 42);
+        expect(await stepsOf(other)).toEqual([]);
+      });
+
       test('the hand-off is in the completing transaction: when it fails, nothing moves', async () => {
         const member = await newMember();
         const body = signedBody('image/jpeg', 1000, 23);

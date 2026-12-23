@@ -43,6 +43,22 @@ import {
   AdminCmsPressPageSchema,
   AdminCmsPressPatchSchema,
   AdminCmsPressSchema,
+  AdminCmsInvestorDocumentCreateSchema,
+  AdminCmsInvestorDocumentListQuerySchema,
+  AdminCmsInvestorDocumentPageSchema,
+  AdminCmsInvestorDocumentPatchSchema,
+  AdminCmsInvestorDocumentSchema,
+  AdminCmsJobCreateSchema,
+  AdminCmsJobListQuerySchema,
+  AdminCmsJobPageSchema,
+  AdminCmsJobPatchSchema,
+  AdminCmsJobSchema,
+  AdminCmsStoryConsentListSchema,
+  AdminCmsStoryCreateSchema,
+  AdminCmsStoryListQuerySchema,
+  AdminCmsStoryPageSchema,
+  AdminCmsStoryPatchSchema,
+  AdminCmsStorySchema,
 } from '../schemas/admin-cms-collections';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import {
@@ -513,4 +529,106 @@ export const ADMIN_CMS_COLLECTION_ROUTES = [
   adminCmsAuthorGetRoute,
   adminCmsAuthorCreateRoute,
   adminCmsAuthorPatchRoute,
+];
+
+// Stories, careers and investors (MOD-15-API-06b, P-0855; TRX-629; plan §4.1, rules 8, 12 and 17;
+// coordinator rulings of 23 Dec 2026). Stories have a locale; jobs and investor documents do not
+// (GAP-MOD15-06), so they take no native review. A story's consent is the couple's: an editor
+// reads it and can withdraw it, never set it. An investor document with figures publishes only
+// after a finance sign-off (`content.finance_signoff`), which any edit clears.
+
+export const adminCmsStoryRoutes = resourceRoutes({
+  noun: 'story',
+  path: '/cms/stories',
+  row: AdminCmsStorySchema,
+  page: AdminCmsStoryPageSchema,
+  listQuery: AdminCmsStoryListQuerySchema,
+  create: AdminCmsStoryCreateSchema,
+  patch: AdminCmsStoryPatchSchema,
+});
+
+export const adminCmsJobRoutes = resourceRoutes({
+  noun: 'job',
+  path: '/cms/careers',
+  row: AdminCmsJobSchema,
+  page: AdminCmsJobPageSchema,
+  listQuery: AdminCmsJobListQuerySchema,
+  create: AdminCmsJobCreateSchema,
+  patch: AdminCmsJobPatchSchema,
+  localised: false,
+});
+
+export const adminCmsInvestorDocumentRoutes = resourceRoutes({
+  noun: 'investor document',
+  path: '/cms/investors',
+  row: AdminCmsInvestorDocumentSchema,
+  page: AdminCmsInvestorDocumentPageSchema,
+  listQuery: AdminCmsInvestorDocumentListQuerySchema,
+  create: AdminCmsInvestorDocumentCreateSchema,
+  patch: AdminCmsInvestorDocumentPatchSchema,
+  localised: false,
+});
+
+export const adminCmsStoryConsentsRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/cms/stories/{id}/consents',
+  summary: "A story's partner confirmations",
+  description:
+    "Each partner's first name, when they confirmed, the text version they approved and any withdrawal. No email address is ever returned.",
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found'),
+    200: {
+      description: 'The confirmations, by partner.',
+      content: { 'application/json': { schema: AdminCmsStoryConsentListSchema } },
+    },
+  },
+});
+
+export const adminCmsStoryWithdrawRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/stories/{id}/withdraw',
+  summary: "Withdraw a story's consent",
+  description:
+    'For a couple who asked: the consent is withdrawn for good, and the story is archived, so the website stops serving it, including the publish snapshot of a story edited since (rule 8). Already withdrawn: 409 `illegal_state`.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id, headers: editHeaders, body: json(AdminCmsStepSchema) },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The story, with its new `ETag`.',
+      content: { 'application/json': { schema: AdminCmsStorySchema } },
+    },
+  },
+});
+
+export const adminCmsInvestorFinanceSignoffRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/investors/{id}/finance-signoff',
+  summary: "Sign off an investor document's figures",
+  description:
+    'Records the caller as `finance_signoff_by` (rule 17). Only a kind with figures (financials, cap_table, report, deck, dd_pack) that is not archived, else 409 `illegal_state`. The version and status do not change; the next edit clears the sign-off.',
+  [ADMIN_PERMISSION_EXTENSION]: 'content.finance_signoff',
+  request: { params: id, headers: editHeaders, body: json(AdminCmsStepSchema) },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The document, with its `ETag`.',
+      content: { 'application/json': { schema: AdminCmsInvestorDocumentSchema } },
+    },
+  },
+});
+
+/** Every A29 stories, careers and investors route of MOD-15-API-06b. */
+export const ADMIN_CMS_STORY_CAREER_INVESTOR_ROUTES = [
+  ...resourceList(adminCmsStoryRoutes),
+  adminCmsStoryConsentsRoute,
+  adminCmsStoryWithdrawRoute,
+  ...resourceList(adminCmsJobRoutes),
+  ...resourceList(adminCmsInvestorDocumentRoutes),
+  adminCmsInvestorFinanceSignoffRoute,
 ];
