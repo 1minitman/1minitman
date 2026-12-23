@@ -294,7 +294,7 @@ describe('MF2 voice notes (P-0863)', () => {
     expect(screen.getByTestId('intro.myVoice')).toHaveTextContent(/Voice note, 0:06/);
   });
 
-  it('a note still processing is sent again, then says so; Type instead goes back', async () => {
+  it('a 422 on the note is final: sent once, not tried again (P-0865)', async () => {
     calls.sendVoice.mockRejectedValue(
       new AppError({
         reason: 'validation',
@@ -302,6 +302,27 @@ describe('MF2 voice notes (P-0863)', () => {
         requestId: 'req-1',
         retry: 'never',
         fields: [{ path: 'media_id', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await fireEvent.press(screen.getByTestId('intro.voice.open'));
+    await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.sendVoice).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/still being checked/)).toBeNull();
+  });
+
+  it('a note still processing is sent again, then says so; Type instead goes back', async () => {
+    calls.sendVoice.mockRejectedValue(
+      new AppError({
+        reason: 'media_not_ready',
+        status: 409,
+        requestId: 'req-1',
+        retry: 'backoff',
+        fields: [],
         upsell: null,
         until: null,
         retryAfterSeconds: null,
