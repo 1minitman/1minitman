@@ -495,6 +495,71 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect(await json(full.res)).toMatchObject({ reason: 'entitlement', limit: cap!.value });
       });
 
+      /** A photo through the flow (upload-url with `upgrade_plan`, the PUT, complete); its slot's hide. */
+      const flowPhoto = async (member: string, plan: string, seed: number) => {
+        const asked = await askUrl(
+          member,
+          { upgrade_plan: plan },
+          signedBody('image/jpeg', 1000, seed),
+        );
+        expect(asked.res.status).toBe(200);
+        const grant = (await asked.res.json()) as Grant;
+        expect((await put(grant, asked.body)).status).toBe(200);
+        expect((await call(member, 'POST', `/v1/media/${grant.media_id}/complete`)).status).toBe(
+          200,
+        );
+        const [row] = await admin.db.execute<{ reason: string | null }>(sql`
+          SELECT hidden_reason AS reason FROM profile_media WHERE media_id = ${grant.media_id}::uuid`);
+        return row!.reason;
+      };
+
+      test('P-0886 (review of #863): the flow upload that brings the member exactly to their own cap stays visible; only the next waits', async () => {
+        const member = await newMember({ role: 'ACTIVE' }); // 3 photos
+        for (const seed of [81, 82]) await upload(member, 'photo', seed);
+        expect(await flowPhoto(member, 'premium', 83)).toBeNull();
+        expect(await flowPhoto(member, 'premium', 84)).toBe('pending_upgrade');
+      });
+
+      test('P-0886 (review of #863): a target plan with no photo limit is still held to the 20 slots', async () => {
+        const [before] = await admin.db.execute<{ value: unknown }>(sql`
+          SELECT value FROM role_entitlements
+           WHERE role = 'SUPER' AND entitlement_key = 'media.photos_max'`);
+        await admin.db.execute(sql`
+          UPDATE role_entitlements SET value = 'null'::jsonb
+           WHERE role = 'SUPER' AND entitlement_key = 'media.photos_max'`);
+        try {
+          const member = await newMember({ role: 'ACTIVE' });
+          // Twenty photo slots of the member's own, as the flow would have left them.
+          for (let position = 1; position <= 20; position += 1) {
+            const [asset] = await admin.db.execute<{ id: string }>(sql`
+              INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                        face_match, moderation_status)
+              VALUES (${member}::uuid, 'photo', ${`t0886/${crypto.randomUUID()}`}, 'image/jpeg',
+                      100, 'active', 'match', 'approved')
+              RETURNING id::text AS id`);
+            await admin.db.execute(sql`
+              INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+              VALUES (${member}::uuid, ${asset!.id}::uuid, 'photo', ${position}, ${position === 1})`);
+          }
+          const refused = await askUrl(member, { upgrade_plan: 'gold' }, bodyOf(500, 91));
+          expect(refused.res.status).toBe(403);
+          expect(await json(refused.res)).toMatchObject({
+            reason: 'entitlement',
+            limit: 20,
+            used: 20,
+          });
+        } finally {
+          await admin.db.execute(sql`
+            UPDATE role_entitlements SET value = ${JSON.stringify(before!.value)}::text::jsonb
+             WHERE role = 'SUPER' AND entitlement_key = 'media.photos_max'`);
+        }
+        // Restored as it was: a number stays a number.
+        const [after] = await admin.db.execute<{ value: unknown }>(sql`
+          SELECT value FROM role_entitlements
+           WHERE role = 'SUPER' AND entitlement_key = 'media.photos_max'`);
+        expect(after!.value).toEqual(before!.value);
+      });
+
       test('P-0886: the flow is ignored for an unverified member, a member already on the plan, and a kind with no slot', async () => {
         const basic = await newMember({ role: 'BASIC' }); // 1 photo
         await upload(basic, 'photo', 71);
