@@ -78,6 +78,12 @@ import {
   type LinkChecker,
 } from '../modules/cms';
 import { mountEventRoutes, type EventIngest } from '../modules/analytics';
+import {
+  mountApplicationsAdminRoutes,
+  mountCareerApplyRoutes,
+  type ApplicationsStore,
+  type ApplyStore,
+} from '../modules/careers';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
@@ -627,6 +633,11 @@ export interface SurfaceDeps {
     /** CMS_PREVIEW_SECRET; empty or absent: creating a preview link answers 503. */
     previewSecret?: string;
   };
+  /**
+   * MOD-15-API-09 part a (P-0859, TRX-633): the website's job application (member API login,
+   * through 0260's definer) and the admin's applications (admin login). Absent: 503.
+   */
+  careers?: { apply?: ApplyStore; applications?: ApplicationsStore };
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
   /**
@@ -1170,6 +1181,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
     mountContactRoutes(router, { forms, ...(deps.contact ? { contact: deps.contact } : {}) });
+    // MOD-15-API-09 part a (P-0859, TRX-633): a job application ([WEB W30]).
+    mountCareerApplyRoutes(router, {
+      forms,
+      ...(deps.careers?.apply ? { store: deps.careers.apply } : {}),
+    });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
@@ -1264,6 +1280,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.cms?.publishing ? { store: deps.cms.publishing } : {}),
       ...(deps.cms?.previewSecret ? { previewSecret: deps.cms.previewSecret } : {}),
+    });
+    // MOD-15-API-09 part a (P-0859, TRX-633): A29's applications and CV access.
+    mountApplicationsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.careers?.applications ? { store: deps.careers.applications } : {}),
     });
     // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
     mountCmsMediaAdminRoutes(router, {
