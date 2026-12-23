@@ -1,7 +1,9 @@
 import {
   internationalPutRoute,
   lapseChoicesPutRoute,
+  pendingActionPostRoute,
   safetyBriefingAckRoute,
+  upgradeRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
@@ -28,6 +30,8 @@ export const mountMemberPlanChoicesRoutes = (
   router.use('/me/lapse-choices', deps.guards.requireMember());
   router.use('/me/international', deps.guards.requireMember());
   router.use('/me/safety-briefing/ack', deps.guards.requireMember());
+  router.use('/upgrade', deps.guards.requireMember());
+  router.use('/pending-actions', deps.guards.requireMember());
   router.openapi(lapseChoicesPutRoute, async (c) =>
     c.json(await service().saveLapseChoices(currentMember(c).memberId, c.req.valid('json')), 200),
   );
@@ -41,6 +45,16 @@ export const mountMemberPlanChoicesRoutes = (
     c.json(
       await service().acknowledgeBriefing(currentMember(c).memberId, c.req.valid('json')),
       200,
+    ),
+  );
+  // P-0877 (TRX-652, GAP-MOD10-01): D15's steps and the paywall's pending action.
+  router.openapi(upgradeRoute, async (c) =>
+    c.json(await service().upgrade(currentMember(c).memberId, c.req.valid('query').plan), 200),
+  );
+  router.openapi(pendingActionPostRoute, async (c) =>
+    c.json(
+      await service().recordPendingAction(currentMember(c).memberId, c.req.valid('json')),
+      201,
     ),
   );
   return router;

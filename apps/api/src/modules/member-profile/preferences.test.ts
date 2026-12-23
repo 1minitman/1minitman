@@ -233,10 +233,16 @@ describe('checkPreferences (TRX-068)', () => {
 
 /** A store in memory: records what the service asked for. */
 const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
-  const calls: { counts: CountQuery[]; strength: number; replaced: unknown[] } = {
+  const calls: {
+    counts: CountQuery[];
+    strength: number;
+    replaced: unknown[];
+    steps: string[];
+  } = {
     counts: [],
     strength: 0,
     replaced: [],
+    steps: [],
   };
   let current = saved;
   const tx: PreferencesTx = {
@@ -258,6 +264,10 @@ const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
       return Promise.resolve();
     },
     preferences: () => Promise.resolve(current),
+    completeUpgradeSteps: (steps) => {
+      calls.steps.push(...steps.map((s) => `${s.flow}:${s.step}`));
+      return Promise.resolve();
+    },
     dealbreakerOptions: () => Promise.resolve([{ setKey: 'smoking', ids: [700] }]),
     countMatches: (query) => {
       calls.counts.push(query);
@@ -287,6 +297,24 @@ describe('the service', () => {
     });
     expect(calls.replaced).toEqual([[{ setKey: 'smoking', optionIds: [700] }]]);
     expect(calls.strength).toBe(1);
+    // No premium section answered: P1 is not done (P-0877).
+    expect(calls.steps).toEqual([]);
+  });
+
+  test('P-0877: answering a premium section completes the Premium flow’s lifestyle step; clearing one does not', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    await service.saveAnswers(MEMBER, { drinking: [] });
+    expect(calls.steps).toEqual([]);
+    await service.saveAnswers(MEMBER, { smoking: ['never'], drinking: ['socially'] });
+    expect(calls.steps).toEqual(['premium:lifestyle']);
+  });
+
+  test('P-0877: saved preferences complete the Premium flow’s preferences step', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    await service.savePreferences(MEMBER, prefs({ age_min: 25 }));
+    expect(calls.steps).toEqual(['premium:preferences']);
   });
 
   test('a refused answer writes nothing and recomputes nothing', async () => {

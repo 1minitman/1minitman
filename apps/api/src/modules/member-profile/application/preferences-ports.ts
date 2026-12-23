@@ -1,5 +1,6 @@
 import type { Catalogue, SetWrite, Writer } from '../domain/options';
 import type { PreferencesDocument, PreferencesWrite } from '../domain/preferences';
+import type { UpgradeStepRef } from '../domain/upgrade-steps';
 import type { Strength } from '@1minitman/db';
 import type { StrengthPlan } from './ports';
 
@@ -26,6 +27,8 @@ export interface PreferencesTx {
   replaceAnswers(writes: readonly SetWrite[]): Promise<void>;
   answers(): Promise<Record<string, string[]>>;
   writePreferences(write: PreferencesWrite): Promise<void>;
+  /** Records upgrade flow steps as done, once each (P-0877). */
+  completeUpgradeSteps(steps: readonly UpgradeStepRef[]): Promise<void>;
   preferences(): Promise<PreferencesDocument | null>;
   dealbreakerOptions(): Promise<{ setKey: string; ids: number[] }[]>;
   countMatches(query: CountQuery): Promise<number>;

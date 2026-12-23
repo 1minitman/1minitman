@@ -652,11 +652,11 @@ describe('D9 photos (P-0817)', () => {
 
   it('a photo still processing: the same send is tried again, then left to the member', async () => {
     const processing = new AppError({
-      reason: 'validation',
-      status: 422,
+      reason: 'media_not_ready',
+      status: 409,
       requestId: 'req-1',
-      retry: 'never',
-      fields: [{ path: 'attachments.0', code: 'invalid_format', message: 'x' }],
+      retry: 'backoff',
+      fields: [],
       upsell: null,
       until: null,
       retryAfterSeconds: null,
@@ -681,6 +681,30 @@ describe('D9 photos (P-0817)', () => {
     await flush();
     expect(calls.send.mock.calls.at(-1)![1]).toMatchObject({ clientMsgId: key, images: ['m1'] });
     expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+  });
+
+  it('a 422 on the photos is final: sent once, not tried again (P-0865)', async () => {
+    calls.send.mockRejectedValue(
+      new AppError({
+        reason: 'validation',
+        status: 422,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [{ path: 'attachments.0', code: 'invalid_format', message: 'x' }],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    await addPhoto('m1');
+    await sendNow();
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 5)));
+    expect(calls.send).toHaveBeenCalledTimes(1);
+    const key = calls.send.mock.calls[0]![1].clientMsgId;
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).not.toHaveTextContent(
+      /still being checked/,
+    );
   });
 
   it('a text send never waits for photos, even on an attachments refusal', async () => {
@@ -756,13 +780,13 @@ describe('D9 photos (P-0817)', () => {
 });
 
 describe('D9 voice notes (P-0863)', () => {
-  const VOICE = (url: string | null) => ({
+  const VOICE = (url: string | null, durationMs: number | null = null) => ({
     id: '0190f0f0-0000-7000-8000-0000000aa0f1',
     media_id: '0190f0f0-0000-7000-8000-0000000bb0f1',
     position: 0,
     url,
     url_expires_at: null,
-    duration_ms: null,
+    duration_ms: durationMs,
   });
 
   it('the recorder is for chat_voice, capped by chat.voice_max_seconds (60 s unless set)', async () => {
@@ -799,11 +823,11 @@ describe('D9 voice notes (P-0863)', () => {
   it('a note still processing is sent again with the same ids, then left to the member', async () => {
     calls.send.mockRejectedValue(
       new AppError({
-        reason: 'validation',
-        status: 422,
+        reason: 'media_not_ready',
+        status: 409,
         requestId: 'req-1',
-        retry: 'never',
-        fields: [{ path: 'attachments', code: 'not_allowed', message: 'x' }],
+        retry: 'backoff',
+        fields: [],
         upsell: null,
         until: null,
         retryAfterSeconds: null,
@@ -827,12 +851,19 @@ describe('D9 voice notes (P-0863)', () => {
         msg(3, OTHER, {
           kind: 'voice',
           body: null,
-          attachments: [VOICE('https://m.example.test/n.m4a')],
+          attachments: [VOICE('https://m.example.test/n.m4a', 4_200)],
         }),
         msg(2, OTHER, { kind: 'voice', body: null, attachments: [VOICE(null)] }),
       ]),
     );
     await open();
+    // Its length from the attachment's duration_ms (P-0862); none known, none shown.
+    expect(screen.getByTestId(`chat.voice.${msg(3, OTHER).id}`)).toHaveTextContent(
+      /^Voice note, 0:05/,
+    );
+    expect(screen.getByTestId(`chat.voice.${msg(2, OTHER).id}.none`)).not.toHaveTextContent(
+      /\d:\d/,
+    );
     expect(screen.getByTestId(`chat.voice.${msg(3, OTHER).id}.play`).props.accessibilityLabel).toBe(
       "Play Amaka's voice note",
     );

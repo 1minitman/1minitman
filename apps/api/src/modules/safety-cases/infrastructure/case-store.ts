@@ -33,7 +33,11 @@ import { offLadder, readLadder, suggestLadderStep } from '../../safety-ladder';
 import {
   caseReasonDecisions,
   caseVisible,
+  CHARGEBACK_CASE,
+  CHARGEBACK_SUGGESTION,
+  isChargebackCase,
   isSafetyCaseKind,
+  restrictionSourceOf,
   routeDecision,
   SAFETY_CASE_KINDS,
 } from '../domain/cases';
@@ -135,6 +139,12 @@ type ViewRow = {
   public_ref: string | null;
   reason_key: string | null;
   severity: number | null;
+  dispute_id: string | null;
+  provider_dispute_id: string | null;
+  transaction_id: string | null;
+  amount_usd_cents: number | null;
+  dispute_status: string | null;
+  dispute_closed_at: string | null;
   claimed_by: string | null;
   claimed_by_name: string | null;
   claimed_at: string | null;
@@ -155,6 +165,9 @@ const VIEW_COLUMNS = sql`moderation_cases.id, moderation_cases.kind::text AS kin
   COALESCE(u.deleted_at IS NOT NULL, false) AS erased,
   moderation_cases.source_table, moderation_cases.source_id,
   r.public_ref, r.reason_key, r.severity,
+  d.id::text AS dispute_id, d.provider_dispute_id, d.transaction_id::text AS transaction_id,
+  d.amount_usd_cents::int AS amount_usd_cents, d.status::text AS dispute_status,
+  ${iso(sql`d.closed_at`)} AS dispute_closed_at,
   moderation_cases.claimed_by, a.display_name AS claimed_by_name,
   ${iso(sql`moderation_cases.claimed_at`)} AS claimed_at,
   moderation_cases.decision::text AS decision,
@@ -169,7 +182,11 @@ const VIEW_JOINS = sql`
   LEFT JOIN admin_users a ON a.id = moderation_cases.claimed_by
   LEFT JOIN reports r
          ON moderation_cases.source_table = 'reports' AND r.id = moderation_cases.source_id
-  LEFT JOIN report_reasons rr ON rr.key = r.reason_key`;
+  LEFT JOIN report_reasons rr ON rr.key = r.reason_key
+  LEFT JOIN disputes d
+         ON moderation_cases.kind = ${CHARGEBACK_CASE.kind}::case_kind_t
+        AND moderation_cases.source_table = ${CHARGEBACK_CASE.sourceTable}
+        AND d.id = moderation_cases.source_id`;
 
 const toView = (row: ViewRow): CaseView => ({
   id: row.id,
@@ -191,6 +208,24 @@ const toView = (row: ViewRow): CaseView => ({
     row.public_ref && row.reason_key && row.severity !== null
       ? { public_ref: row.public_ref, reason_key: row.reason_key, severity: row.severity }
       : null,
+  dispute:
+    row.dispute_id &&
+    row.provider_dispute_id !== null &&
+    row.transaction_id &&
+    row.amount_usd_cents !== null &&
+    row.dispute_status
+      ? {
+          dispute_id: row.dispute_id,
+          provider_dispute_id: row.provider_dispute_id,
+          transaction_id: row.transaction_id,
+          amount_usd_cents: row.amount_usd_cents,
+          status: row.dispute_status as NonNullable<CaseView['dispute']>['status'],
+          closed_at: row.dispute_closed_at,
+        }
+      : null,
+  // Rule 23: a chargeback review case suggests the chargeback restriction, even once the
+  // dispute row is gone; the moderator confirms it (sanction) or dismisses it.
+  suggestion: isChargebackCase(row) ? CHARGEBACK_SUGGESTION : null,
   claimed_by:
     row.claimed_by && row.claimed_by_name
       ? { admin_id: row.claimed_by, display_name: row.claimed_by_name }
@@ -784,6 +819,11 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
                   ...(suggestion ? { ladderSuggestion: suggestion } : {}),
                   ...(leaves && input.off_ladder_reason
                     ? { offLadderReason: input.off_ladder_reason }
+                    : {}),
+                  // MOD-10 rule 23 (P-0870): the confirmed chargeback suggestion.
+                  ...(restrictionSourceOf({ kind: row.kind, source_table: source.source_table }) ===
+                  'chargeback'
+                    ? { restrictionSource: 'chargeback' as const }
                     : {}),
                 },
                 audit,

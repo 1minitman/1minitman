@@ -43,6 +43,10 @@ catalog:
 # native projects. plist 5 is ESM-only; simple-plist's `require` loads it on Node >= 22.12.
 # parse5 (GHSA-wp8c-jm64-5g84; P-0821) is test tooling only: jest-expo's jsdom environment
 # (jsdom 26 and @types/jsdom). parse5 8 is ESM-only; jsdom 26's `require` loads it on Node >= 22.12.
+# domutils (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr; P-0873), fixed only in 4.1.0, reaches the
+# tree through css-select: svgo (the website's Astro build) and react-native-svg's `css` entry,
+# which the app never imports (Metro bundles only what is imported). domutils 4 is ESM-only;
+# css-select's `require` loads it on Node >= 22.12.
 overrides:
   '@esbuild-kit/core-utils>esbuild': ^0.25.0
   '@expo/fingerprint>minimatch': ^11.0.1
@@ -50,6 +54,7 @@ overrides:
   'simple-plist>plist': ^5.0.1
   '@types/jsdom>parse5': ^8.1.1
   'jsdom@26>parse5': ^8.1.1
+  'css-select>domutils': ^4.1.0
 
 # pnpm 10 runs install scripts only for packages listed here.
 onlyBuiltDependencies:
