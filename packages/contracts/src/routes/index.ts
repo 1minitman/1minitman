@@ -63,6 +63,7 @@ export * from './admin-member-360';
 export * from './admin-member-directory';
 export * from './events';
 export * from './admin-billing';
+export * from './admin-payouts';
 export * from './member-safety';
 export * from './admin-safety';
 export * from './admin-network';

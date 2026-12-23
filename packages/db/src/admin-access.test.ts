@@ -250,7 +250,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     // 93: 0221 (P-0757) adds privacy.rectify.
     // 94: 0252 (P-0855) adds content.finance_signoff.
     // 95: 0254 (P-0875) adds billing.subscriptions.
-    expect(count?.n).toBe(95);
+    // 96: 0257 (P-0876) adds billing.payouts.import.
+    expect(count?.n).toBe(96);
   });
 
   test('MOD-01 section 3.1: the admin-access permissions carry their flags and seeded holders', async () => {
