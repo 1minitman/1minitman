@@ -1,0 +1,10 @@
+{
+  "admin.queue.overdue": "Overdue",
+  "admin.queue.sla_minutes": "{minutes} m",
+  "admin.queue.sla_hours": "{hours} h {minutes} m",
+  "admin.queue.sla_due_in": "Due in {time}",
+  "admin.queue.sla_overdue_by": "Overdue by {time}",
+  "admin.queue.claim_reason": "Reason",
+  "admin.queue.claim_reason_hint": "Recorded in the audit log with this change.",
+  "admin.queue.claim_reason_error": "Enter a reason of at least 5 characters."
+}

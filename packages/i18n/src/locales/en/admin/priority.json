@@ -1,0 +1,7 @@
+{
+  "admin.priority.1": "Lowest",
+  "admin.priority.2": "Low",
+  "admin.priority.3": "Normal",
+  "admin.priority.4": "High",
+  "admin.priority.5": "Urgent"
+}

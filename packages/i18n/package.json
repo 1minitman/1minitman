@@ -5,11 +5,13 @@
   "type": "module",
   "description": "Locales (en, pcm, fr) and message catalogues shared by the app, website and API.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./files": "./src/files.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test",
+    "i18n:split": "bun scripts/split.ts"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
