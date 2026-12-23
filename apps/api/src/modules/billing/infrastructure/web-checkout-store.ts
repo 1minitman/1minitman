@@ -127,7 +127,7 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
         : { subscription_id: change.subscriptionId, member_id: change.memberId, plan: change.plan };
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
-      VALUES ('flutterwave', ${`${change.kind}:${change.subscriptionId}`},
+      VALUES ('flutterwave', ${`${change.kind}:${change.subscriptionId}:${change.requestKey}`},
               ${`subscription.${change.kind}`}, true,
               ${JSON.stringify({ source: change.kind, data })}::jsonb)
       ON CONFLICT (provider, event_id) DO NOTHING`);
