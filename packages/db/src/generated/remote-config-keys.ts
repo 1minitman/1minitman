@@ -427,6 +427,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.web_app_url': {
+    valueType: 'string',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'billing',
+  },
   'block.rematch_hours': {
     valueType: 'int',
     isPublic: false,
