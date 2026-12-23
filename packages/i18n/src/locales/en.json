@@ -5428,5 +5428,18 @@
   "chat.failed.blocked": "Not sent. This conversation isn't available any more.",
   "chat.failed.restricted": "Not sent. Your account is restricted.",
   "chat.failed.rateLimited": "Not sent. You're sending too fast. Try again in {seconds} s.",
-  "chat.failed.seeWhy": "See why"
+  "chat.failed.seeWhy": "See why",
+  "help.chat.open": "Chat with support",
+  "help.chat.title": "Chat with support",
+  "help.chat.empty": "Ask us anything. A person from our team will reply here.",
+  "help.chat.message": "Message",
+  "help.chat.you": "You",
+  "help.chat.support": "Support",
+  "help.chat.sending": "Sending…",
+  "help.chat.waiting": "Waiting to send",
+  "help.chat.sent": "Sent · we'll notify you when we reply",
+  "help.chat.failed": "Not sent",
+  "help.chat.delete": "Delete",
+  "help.chat.solved": "This chat is marked solved. Write to us to reopen it.",
+  "help.chat.offline": "You're offline. Your message sends when you're back online."
 }
