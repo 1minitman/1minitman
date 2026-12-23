@@ -2,6 +2,7 @@ import { Button, Notice } from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { Frame } from './auth/frame';
 import { BadgeCard } from './billing/badge-card';
+import { ChoosePlan } from './billing/choose-plan';
 import { Payments } from './billing/payments';
 import { PlanCard } from './billing/plan-card';
 import { WEB_PAYMENTS_FLAG } from './lib/billing';
@@ -26,7 +27,11 @@ export const Home = ({ accountStatus }: { accountStatus: AccountStatus }) => {
       {/* P-0904: BL1 and BL2 are reads, shown whatever the flag says (coordinator, 23 Dec 2026). */}
       <PlanCard />
       {webPayments ? (
-        <BadgeCard />
+        <>
+          <BadgeCard />
+          {/* P-0905: starting Premium or Gold, for a member with no live plan. */}
+          <ChoosePlan />
+        </>
       ) : (
         <p className="text-fg-2" data-testid="home.notOpen">
           {t('web.billing.notOpen')}

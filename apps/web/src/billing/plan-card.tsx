@@ -17,12 +17,15 @@ import { call, problemMessage, problemOf, retryUnlessRefused } from '../lib/prob
 
 const planName = (plan: 'free' | 'premium' | 'gold') => t(`plan.${plan}`);
 
+/** BL1's read, shared with the plan offers (P-0905): one request, one cache entry. */
+export const billingQuery = {
+  queryKey: ['billing'],
+  retry: retryUnlessRefused,
+  queryFn: () => call(api.GET('/v1/me/billing')) as Promise<BillingSummary>,
+};
+
 export const PlanCard = () => {
-  const billing = useQuery({
-    queryKey: ['billing'],
-    retry: retryUnlessRefused,
-    queryFn: () => call(api.GET('/v1/me/billing')) as Promise<BillingSummary>,
-  });
+  const billing = useQuery(billingQuery);
   const data = billing.data;
   const banner = data ? bannerLineOf(data, planName) : null;
   const card = data ? cardLineOf(data.payment_method) : null;
