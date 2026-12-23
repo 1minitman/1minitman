@@ -1,0 +1,4 @@
+{
+  "w07.title": "New application: {role}",
+  "w07.body": "{name} applied for {role}. Open it here: {link}"
+}

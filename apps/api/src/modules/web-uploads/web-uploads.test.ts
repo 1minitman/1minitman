@@ -31,6 +31,11 @@ const SEEDED = {
   urlTtlSeconds: 600,
   contactTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic'],
   evidenceTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'application/pdf'],
+  // P-0859 (0260): a CV is a PDF or a Word document.
+  cvTypes: [
+    'application/pdf',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ],
 };
 
 describe('the limits', () => {
@@ -41,6 +46,7 @@ describe('the limits', () => {
       mimeTypes: {
         contact_attachment: SEEDED.contactTypes,
         safety_evidence: SEEDED.evidenceTypes,
+        cv: SEEDED.cvTypes,
       },
     });
     const wild = parseLimits({
@@ -52,7 +58,7 @@ describe('the limits', () => {
     expect(wild).toEqual({
       maxBytes: 5_242_880,
       urlTtlSeconds: 60,
-      mimeTypes: { contact_attachment: ['image/png'], safety_evidence: [] },
+      mimeTypes: { contact_attachment: ['image/png'], safety_evidence: [], cv: [] },
     });
     expect(
       parseLimits({
@@ -70,10 +76,13 @@ describe('the limits', () => {
     expect(pdfRefused('production', 'safety_evidence', 'image/png')).toBe(false);
     expect(pdfRefused('production', 'contact_attachment', 'application/pdf')).toBe(false);
     expect(pdfRefused('production', 'safety_evidence', 'application/pdf', true)).toBe(false);
-    expect([formOf('contact_attachment'), formOf('safety_evidence')]).toEqual([
+    expect([formOf('contact_attachment'), formOf('safety_evidence'), formOf('cv')]).toEqual([
       'contact',
       'safety_report',
+      'careers_apply',
     ]);
+    // P-0859: a PDF CV is not refused (it opens only after a clean scan, as a download).
+    expect(pdfRefused('production', 'cv', 'application/pdf')).toBe(false);
   });
 });
 

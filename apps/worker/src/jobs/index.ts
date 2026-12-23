@@ -94,6 +94,12 @@ import { shareLinksExpire } from './share-links-expire';
 import { contentSchedule } from './content-schedule';
 import { sitePublish } from './site-publish';
 import { siteRebuild } from './site-rebuild';
+import { createCmsMediaProcess } from './cms-media-process';
+import { mediaExpiry } from './media-expiry';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { storiesWithdraw } from './stories-withdraw';
+import { careersClose } from './careers-close';
+import { createApplicationsPurge } from './applications-purge';
 import { newsletterPurge } from './newsletter-purge';
 import { quotaReset } from './quota-reset';
 import { createContactRetention } from './contact-retention';
@@ -169,6 +175,18 @@ export const jobs: JobDefinition[] = [
   contentSchedule,
   siteRebuild,
   sitePublish,
+  // MOD-15-WRK-01b (P-0857, TRX-631): the CMS library's renditions through the PLACEHOLDER
+  // transcoder (off in production until GAP-MOD04-04: there images stay unprocessed and do not
+  // publish), and the daily licence and consent expiry.
+  createCmsMediaProcess({
+    storage: mediaStorageFromProcess,
+    providers: placeholderProvidersFromProcess,
+    notifier: postgresFailureNotifier,
+  }) as JobDefinition,
+  mediaExpiry,
+  // MOD-15-WRK-02b (P-0858, TRX-632): withdrawn stories offline within 24 h, closed jobs archived.
+  storiesWithdraw,
+  careersClose,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
   quotaReset,
@@ -306,6 +324,11 @@ export const jobs: JobDefinition[] = [
     storage: webUploadStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
+  // MOD-15-WRK-02b (P-0858, TRX-632): job applications past retention, with their CVs.
+  createApplicationsPurge({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }) as JobDefinition,
   helpStaleReview,
   // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).
   restrictionsExpire,

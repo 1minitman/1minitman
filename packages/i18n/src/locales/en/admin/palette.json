@@ -1,0 +1,14 @@
+{
+  "admin.palette.title": "Command palette",
+  "admin.palette.placeholder": "Go to a page or action",
+  "admin.palette.input_label": "Search pages and actions",
+  "admin.palette.results": "Pages and actions",
+  "admin.palette.empty": "Nothing matches \"{query}\".",
+  "admin.palette.hint": "Up and down arrows to move, Enter to open, Esc to close.",
+  "admin.palette.count": "Results: {count}",
+  "admin.palette.action_theme_light": "Theme: light",
+  "admin.palette.action_theme_dark": "Theme: dark",
+  "admin.palette.action_theme_system": "Theme: same as this device",
+  "admin.palette.action_density_comfortable": "Density: comfortable",
+  "admin.palette.action_density_compact": "Density: compact"
+}

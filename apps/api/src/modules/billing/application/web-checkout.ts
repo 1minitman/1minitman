@@ -40,6 +40,11 @@ export interface WebCheckoutStore {
    * new, while a cancel after an admin's resume is a new hand-off.
    */
   handOffChange(change: PlanChange): Promise<void>;
+  /**
+   * When a period started at `at` ends: one month on, by the database's own month arithmetic, as
+   * `billing.sync` sets a new web period (P-0885).
+   */
+  nextRenewal(at: Date): Promise<Date>;
 }
 
 export interface LivePlan {
@@ -117,6 +122,26 @@ export interface WebCheckout {
     requestKey?: string,
   ): Promise<{ cancel_at_period_end: true; ends_at: string }>;
   retryRenewal(caller: Caller): Promise<CheckoutStarted>;
+  /** GD5's preview of `change` (P-0885): the same checks and amounts, and nothing started. */
+  preview(caller: Caller, plan: 'premium' | 'gold'): Promise<ProrationPreview>;
+}
+
+export interface ProrationPreview {
+  plan: 'premium' | 'gold';
+  current_plan: 'premium' | 'gold';
+  kind: 'upgrade' | 'downgrade';
+  current_price_usd_cents: number;
+  /** The new plan's price today; null for a downgrade whose price is not set. */
+  new_price_usd_cents: number | null;
+  /** Upgrade: the unused part of the current plan; downgrade: null (nothing is due). */
+  credit_usd_cents: number | null;
+  due_usd_cents: number | null;
+  /** When the amounts were worked out: they shrink as the period runs. */
+  as_of: string;
+  /** Upgrade: when the new plan renews if paid now; downgrade: null. */
+  next_renewal_at: string | null;
+  /** Downgrade: the end of the paid period, when the lower plan is offered; upgrade: null. */
+  effective_at: string | null;
 }
 
 export interface PlanChanged {
@@ -130,6 +155,17 @@ export interface PlanChanged {
 }
 
 const RANK = { premium: 1, gold: 2 } as const;
+
+type Quote =
+  | { kind: 'scheduled'; live: LivePlan }
+  | { kind: 'downgrade'; live: LivePlan }
+  | {
+      kind: 'upgrade';
+      live: LivePlan;
+      price: { priceId: string; amountUsdCents: number; providerProductId: string };
+      creditUsdCents: number;
+      dueUsdCents: number;
+    };
 
 /** A Flutterwave payment-plan id the owner has not loaded yet (GAP-MOD10-12, GAP-MOD10-49). */
 const notLoaded = (id: string) => id.startsWith('TBD:');
@@ -192,6 +228,55 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
     effective_at: live.periodEnd.toISOString(),
   });
 
+  /**
+   * What a change to `plan` would be at `at` (P-0885): the checks and amounts `change` acts on and
+   * `preview` shows, so the two cannot disagree. In order: no live plan (404), a store plan (409),
+   * a failed renewal (402), a plan set to end (409, unless this downgrade is the one scheduled),
+   * the current plan (422); a downgrade needs a Flutterwave subscription we can act on (503); an
+   * upgrade needs the new price loaded (503) and something due (422).
+   */
+  const quote = async (memberId: string, plan: 'premium' | 'gold', at: Date): Promise<Quote> => {
+    const live = await webPlan(memberId);
+    if (live.status === 'grace') throw new ProblemError('payment_declined');
+    if (live.cancelAtPeriodEnd) {
+      // Asking again for the downgrade already scheduled answers it again.
+      if (live.scheduledPlan === plan) return { kind: 'scheduled', live };
+      throw new ProblemError('subscription_ending');
+    }
+    if (plan === live.plan) {
+      throw new ProblemError('validation', {
+        errors: [{ path: 'plan', code: 'not_allowed', message: 'That is the current plan' }],
+      });
+    }
+    if (RANK[plan] < RANK[live.plan]) {
+      // Rule 7: at the period end. Flutterwave cannot move a subscription to a cheaper plan, so
+      // the current one stops renewing and the lower plan is offered then (GAP-MOD10-55).
+      if (!live.flutterwaveActionable) {
+        throw new ProblemError('dependency_unavailable');
+      }
+      return { kind: 'downgrade', live };
+    }
+    const price = await deps.store.price(`${plan}_monthly`);
+    if (!price || notLoaded(price.providerProductId)) {
+      throw new ProblemError('dependency_unavailable');
+    }
+    const { creditUsdCents, dueUsdCents } = prorate({
+      currentPriceUsdCents: live.priceUsdCents,
+      newPriceUsdCents: price.amountUsdCents,
+      periodStart: live.periodStart,
+      periodEnd: live.periodEnd,
+      at,
+    });
+    // Flutterwave cannot take a payment of nothing; prices are admin-managed (A21), so a new
+    // price at or below the unused credit is refused rather than started free.
+    if (dueUsdCents <= 0) {
+      throw new ProblemError('validation', {
+        errors: [{ path: 'plan', code: 'not_allowed', message: 'Nothing is due for this change' }],
+      });
+    }
+    return { kind: 'upgrade', live, price, creditUsdCents, dueUsdCents };
+  };
+
   return {
     async checkout(caller) {
       const { client, facts, email, webUrl } = await ready(caller);
@@ -214,24 +299,10 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
 
     async change(caller, plan, requestKey = crypto.randomUUID()) {
       const { client, email, webUrl } = await ready(caller);
-      const live = await webPlan(caller.memberId);
-      if (live.status === 'grace') throw new ProblemError('payment_declined');
-      if (live.cancelAtPeriodEnd) {
-        // Asking again for the downgrade already scheduled answers it again.
-        if (live.scheduledPlan === plan) return downgraded(live, plan);
-        throw new ProblemError('subscription_ending');
-      }
-      if (plan === live.plan) {
-        throw new ProblemError('validation', {
-          errors: [{ path: 'plan', code: 'not_allowed', message: 'That is the current plan' }],
-        });
-      }
-      if (RANK[plan] < RANK[live.plan]) {
-        // Rule 7: at the period end. Flutterwave cannot move a subscription to a cheaper plan, so
-        // the current one stops renewing and the lower plan is offered then (GAP-MOD10-55).
-        if (!live.flutterwaveActionable) {
-          throw new ProblemError('dependency_unavailable');
-        }
+      const quoted = await quote(caller.memberId, plan, now());
+      const live = quoted.live;
+      if (quoted.kind === 'scheduled') return downgraded(live, plan);
+      if (quoted.kind === 'downgrade') {
         await deps.store.handOffChange({
           kind: 'downgrade',
           subscriptionId: live.id,
@@ -243,26 +314,7 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
       }
       // Rule 7: now, prorated (TRX-079). The first payment of the new plan's subscription is the
       // amount due; once it is verified, billing.sync switches the plan and stops the old one.
-      const price = await deps.store.price(`${plan}_monthly`);
-      if (!price || notLoaded(price.providerProductId)) {
-        throw new ProblemError('dependency_unavailable');
-      }
-      const { creditUsdCents, dueUsdCents } = prorate({
-        currentPriceUsdCents: live.priceUsdCents,
-        newPriceUsdCents: price.amountUsdCents,
-        periodStart: live.periodStart,
-        periodEnd: live.periodEnd,
-        at: now(),
-      });
-      // Flutterwave cannot take a payment of nothing; prices are admin-managed (A21), so a new
-      // price at or below the unused credit is refused rather than started free.
-      if (dueUsdCents <= 0) {
-        throw new ProblemError('validation', {
-          errors: [
-            { path: 'plan', code: 'not_allowed', message: 'Nothing is due for this change' },
-          ],
-        });
-      }
+      const { price, creditUsdCents, dueUsdCents } = quoted;
       const started = await link(
         caller,
         client,
@@ -303,6 +355,44 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
         requestKey,
       });
       return answer;
+    },
+
+    async preview(caller, plan) {
+      // The same gates as `change` (coordinator, 23 Dec 2026): a web session, Flutterwave set up,
+      // an e-mail address; so the preview never offers a change `change` would refuse.
+      await ready(caller);
+      const at = now();
+      const quoted = await quote(caller.memberId, plan, at);
+      const live = quoted.live;
+      const base = {
+        plan,
+        current_plan: live.plan,
+        current_price_usd_cents: live.priceUsdCents,
+        as_of: at.toISOString(),
+      };
+      if (quoted.kind !== 'upgrade') {
+        // The lower plan is offered at its price then; today's, when there is one, is a guide.
+        // `change` needs no price for a downgrade, so neither does its preview.
+        const lower = await deps.store.price(`${plan}_monthly`);
+        return {
+          ...base,
+          kind: 'downgrade',
+          new_price_usd_cents: lower?.amountUsdCents ?? null,
+          credit_usd_cents: null,
+          due_usd_cents: null,
+          next_renewal_at: null,
+          effective_at: live.periodEnd.toISOString(),
+        };
+      }
+      return {
+        ...base,
+        kind: 'upgrade',
+        new_price_usd_cents: quoted.price.amountUsdCents,
+        credit_usd_cents: quoted.creditUsdCents,
+        due_usd_cents: quoted.dueUsdCents,
+        next_renewal_at: (await deps.store.nextRenewal(at)).toISOString(),
+        effective_at: null,
+      };
     },
 
     async retryRenewal(caller) {

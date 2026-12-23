@@ -104,6 +104,18 @@ export const ConfigBootstrapSchema = z
          * client shows it flagged "Not confirmed" (rule 21). Always false with no number.
          */
         emergency_number_verified: z.boolean(),
+        /**
+         * P-0916 (TRX-691, GAP-MOD10-109): `countries.allows_international`, whether members in
+         * this country may use international discovery.
+         */
+        allows_international: z.boolean(),
+        /** `countries.is_launch_market`: whether the country is a launch market. */
+        is_launch_market: z.boolean(),
+        /**
+         * `countries.default_market_status` ([WEB W18], OD-09): the market status of a city of this
+         * country that is not in the city list; null when none is set.
+         */
+        default_market_status: z.enum(['beta', 'waitlist']).nullable(),
       }),
     ),
     i18n: z.object(

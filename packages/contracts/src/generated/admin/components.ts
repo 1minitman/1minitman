@@ -105,6 +105,32 @@ export interface components {
             noindex?: boolean;
             breadcrumb_label?: string;
         };
+        AdminApplication: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            job_id: string;
+            reference: string;
+            full_name: string;
+            email_masked: string;
+            current_location: string | null;
+            /** @enum {string|null} */
+            right_to_work: "yes" | "no" | "needs_sponsorship" | null;
+            /** @enum {string} */
+            status: "received" | "reviewing" | "interview" | "offer" | "hired" | "not_progressed" | "withdrawn";
+            /** Format: date-time */
+            consent_at: string;
+            consent_future_roles: boolean;
+            /** Format: date-time */
+            retention_until: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string|null} */
+            cv_scan_status: "pending" | "clean" | "infected" | "rejected_type" | null;
+            internal_notes: string | null;
+            /** @description The `ETag` an edit sends back. */
+            version: string;
+        };
         AdminCatalogueLanguage: {
             code: string;
             name_key: string;
@@ -1665,6 +1691,50 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminPayoutPage: {
+            items: components["schemas"]["AdminPayout"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPayout: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            provider_payout_id: string;
+            amount_usd_cents: number;
+            fees_usd_cents: number | null;
+            currency: string;
+            amount_minor: number | null;
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** Format: date */
+            arrival_date: string | null;
+            /** @enum {string} */
+            status: "pending" | "in_transit" | "paid" | "failed" | "cancelled";
+            source_file: string | null;
+            /** Format: date-time */
+            imported_at: string;
+        };
+        AdminPayoutImportResult: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            rows: number;
+            inserted: number;
+            updated: number;
+            unchanged: number;
+        };
+        AdminPayoutImport: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            file_name: string;
+            csv: string;
+            reason: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
@@ -2730,6 +2800,24 @@ export interface components {
             /** Format: date-time */
             finished_at: string | null;
         };
+        AdminApplicationPatch: {
+            reason: string;
+            /** @enum {string} */
+            status?: "received" | "reviewing" | "interview" | "offer" | "hired" | "not_progressed" | "withdrawn";
+            internal_notes?: string | null;
+        };
+        AdminApplicationCv: {
+            /**
+             * Format: uri
+             * @description A signed GET that downloads the CV (`Content-Disposition: attachment`), never shown inline.
+             */
+            url: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminApplicationCvRequest: {
+            reason: string;
+        };
         AdminCmsMediaUpload: {
             /** Format: uuid */
             media_id: string;
@@ -2800,6 +2888,10 @@ export interface components {
             archived_at: string | null;
             /** @enum {string} */
             status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
             version: number;
             etag: string;
             /** Format: uuid */
@@ -3817,6 +3909,13 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AdminApplicationList: {
+            items: components["schemas"]["AdminApplication"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
@@ -4629,6 +4728,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
@@ -4653,6 +4753,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];

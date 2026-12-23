@@ -9,7 +9,7 @@ import {
   PROBLEM_CODES,
 } from './errors/registry';
 import { declaredProblemCodes } from './test-support/openapi';
-import { readRepoFile } from './test-support/sources';
+import { readEnglishCatalogue } from './test-support/sources';
 
 /*
  * Every code a client can meet has an English message (1MM-STD-13 section 5.2, GAP-STD13-03):
@@ -17,10 +17,7 @@ import { readRepoFile } from './test-support/sources';
  * code an operation declares. Later codes arrive with the route that returns them.
  */
 
-const catalogue = JSON.parse(readRepoFile('packages/i18n/src/locales/en.json')) as Record<
-  string,
-  string
->;
+const catalogue = readEnglishCatalogue();
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1] ?? '');
 
 describe('error messages in the en catalogue', () => {

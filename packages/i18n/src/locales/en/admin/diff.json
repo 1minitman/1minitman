@@ -1,0 +1,10 @@
+{
+  "admin.diff.field": "Setting",
+  "admin.diff.before": "Now",
+  "admin.diff.after": "After approval",
+  "admin.diff.added": "added",
+  "admin.diff.removed": "removed",
+  "admin.diff.changed": "changed",
+  "admin.diff.unchanged": "unchanged",
+  "admin.diff.not_set": "Not set"
+}

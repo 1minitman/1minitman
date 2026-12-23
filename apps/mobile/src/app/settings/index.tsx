@@ -12,6 +12,7 @@ import { session } from '@/lib/auth/session';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
+import { LAPSE_KEY, lapseCalls } from '@/lib/lapse';
 import {
   linkedProviders,
   ME_KEY,
@@ -48,6 +49,8 @@ export default function Settings() {
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
+  // BL6 (P-0898): offered only while a lapse is coming; otherwise the API answers 409 and no row shows.
+  const lapse = useQuery({ queryKey: LAPSE_KEY, queryFn: lapseCalls.view, retry: false });
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -114,6 +117,14 @@ export default function Settings() {
                 onPress={open('plan')}
                 testID="settings.plan"
               />
+              {lapse.data ? (
+                <Row
+                  label={t('billing.lapse.row')}
+                  value=""
+                  onPress={() => router.push('/billing/lapse')}
+                  testID="settings.lapse"
+                />
+              ) : null}
               <Row
                 label={t('settings.email')}
                 value={me.data.email}

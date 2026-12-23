@@ -47,6 +47,13 @@ export const MediaUploadRequestSchema = z
     bytes: z.number().int().min(1).max(MEDIA_MAX_BYTES_CEILING),
     /** SHA-256 of the file, 64 lower-case hex characters; checked again on complete. */
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    /**
+     * P4 and GD4 (P-0886, TRX-661; TRX-068): the plan the member is upgrading to. Honoured for a
+     * verified member below that plan, for a photo or clip: the cap is that plan's, and what lands
+     * above the current cap stays hidden (`pending_upgrade`) until the plan is held, or is deleted
+     * after `media.pending_upgrade_days`. Otherwise ignored, and the current cap applies.
+     */
+    upgrade_plan: z.enum(['premium', 'gold']).optional(),
   })
   .strict()
   .openapi('MediaUploadRequest');

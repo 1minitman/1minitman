@@ -5,6 +5,7 @@ import Settings from '@/app/settings';
 import { securityCalls } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors';
+import { lapseCalls } from '@/lib/lapse';
 import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
 
 // MOD-03-MOB-08b: D17 against a stand-in API and router, in the catalogue's words (board M-D17).
@@ -14,6 +15,10 @@ jest.mock('@/lib/auth/session', () => ({ session: { signOut: jest.fn() } }));
 jest.mock('@/lib/auth/security', () => ({
   ...jest.requireActual('@/lib/auth/security'),
   securityCalls: { sessions: jest.fn() },
+}));
+jest.mock('@/lib/lapse', () => ({
+  ...jest.requireActual('@/lib/lapse'),
+  lapseCalls: { view: jest.fn(), save: jest.fn() },
 }));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
@@ -26,6 +31,7 @@ jest.mock('@/lib/settings', () => ({
 }));
 
 const calls = jest.mocked(settingsCalls);
+const lapseView = jest.mocked(lapseCalls.view);
 const sessions = jest.mocked(securityCalls.sessions);
 const signOut = jest.mocked(session.signOut);
 const AT = '2026-12-12T10:00:00.000Z';
@@ -102,9 +108,38 @@ beforeEach(() => {
   calls.settings.mockResolvedValue(SETTINGS);
   calls.signInMethods.mockResolvedValue([method('password')]);
   sessions.mockResolvedValue([session1('s1', true), session1('s2', false), session1('s3', false)]);
+  lapseView.mockRejectedValue(
+    new AppError({
+      reason: 'illegal_state',
+      status: 409,
+      requestId: 'req-1',
+      retry: 'never',
+      fields: [],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    }),
+  );
 });
 
 describe('D17 settings', () => {
+  it('no lapse coming: no "Choose what to keep"; one coming: the row opens BL6 (P-0898)', async () => {
+    await open();
+    expect(screen.queryByTestId('settings.lapse')).toBeNull();
+    await screen.unmount();
+    lapseView.mockResolvedValue({
+      subscription_id: '0190f0f0-0000-7000-8000-0000000000c1',
+      lapse_at: AT,
+      to_role: 'ACTIVE',
+      limits: { photos: 6, clips: 1, conversations: 3 },
+      choice: null,
+      hide_until: null,
+    });
+    await open();
+    await fireEvent.press(await screen.findByTestId('settings.lapse'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/lapse');
+  });
+
   it('shows the rows the API backs, and hides the sections it does not yet', async () => {
     await open();
     expect(screen.getByText('Settings')).toBeOnTheScreen();

@@ -1,0 +1,20 @@
+{
+  "admin.shortcuts.title": "Keyboard shortcuts",
+  "admin.shortcuts.keys": "Keys",
+  "admin.shortcuts.action": "Action",
+  "admin.shortcuts.then": "then",
+  "admin.shortcuts.palette": "Open the command palette",
+  "admin.shortcuts.help": "Show this list",
+  "admin.shortcuts.close": "Close a drawer, dialog or the palette",
+  "admin.shortcuts.go_overview": "Go to Overview",
+  "admin.shortcuts.go_members": "Go to Members",
+  "admin.shortcuts.go_badges": "Go to Black Badge review",
+  "admin.shortcuts.go_cases": "Go to Cases",
+  "admin.shortcuts.go_support": "Go to Support inbox",
+  "admin.shortcuts.go_approvals": "Go to Approvals",
+  "admin.shortcuts.next_row": "Next row in a list",
+  "admin.shortcuts.previous_row": "Previous row in a list",
+  "admin.shortcuts.open_row": "Open the focused row",
+  "admin.shortcuts.off_note": "Single-key shortcuts are off. Turn them on in Preferences.",
+  "admin.shortcuts.search": "Search"
+}

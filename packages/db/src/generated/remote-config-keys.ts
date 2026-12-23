@@ -391,6 +391,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.payouts_import_max_rows': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rows',
+    min: 1,
+    max: 50000,
+    group: 'billing',
+  },
   'billing.refund_approval_threshold_usd_cents': {
     valueType: 'int',
     isPublic: false,
@@ -427,6 +436,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.web_app_url': {
+    valueType: 'string',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'billing',
+  },
   'block.rematch_hours': {
     valueType: 'int',
     isPublic: false,
@@ -453,6 +471,24 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'chat',
+  },
+  'careers.application_retention_months': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'months',
+    min: 1,
+    max: 120,
+    group: 'cms',
+  },
+  'careers.future_roles_retention_months': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'months',
+    min: 1,
+    max: 120,
+    group: 'cms',
   },
   'cases.age_check_due_days': {
     valueType: 'int',
@@ -795,6 +831,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.footer.legal_name': {
     valueType: 'string',
@@ -804,6 +841,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.footer.registration': {
     valueType: 'string',
@@ -813,6 +851,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'email.logo_url': {
     valueType: 'string',
@@ -822,6 +861,7 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'notifications',
+    seededEmpty: true,
   },
   'evidence.viewer_idle_minutes': {
     valueType: 'int',
@@ -1073,6 +1113,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'days',
     min: 1,
     max: 3650,
+    group: 'presence',
+  },
+  'media.pending_upgrade_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 365,
     group: 'presence',
   },
   'media.review_sla_hours': {
@@ -1652,6 +1701,15 @@ export const REMOTE_CONFIG_KEYS = {
     group: 'forms',
   },
   'web_uploads.mime_types.contact_attachment': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
+  'web_uploads.mime_types.cv': {
     valueType: 'json',
     isPublic: false,
     permissionKey: 'config.remote',

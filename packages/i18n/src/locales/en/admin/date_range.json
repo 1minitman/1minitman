@@ -1,0 +1,12 @@
+{
+  "admin.date_range.last_24_hours": "Last 24 hours",
+  "admin.date_range.today": "Today",
+  "admin.date_range.last_7_days": "7 days",
+  "admin.date_range.last_30_days": "30 days",
+  "admin.date_range.last_90_days": "90 days",
+  "admin.date_range.this_month": "This month",
+  "admin.date_range.custom": "Custom",
+  "admin.date_range.from": "From",
+  "admin.date_range.to": "To",
+  "admin.date_range.utc": "UTC"
+}

@@ -6,7 +6,7 @@ import { PublicFormEnvelopeSchema } from './public-forms';
 // attached until the scan marks it clean (MOD-14-WRK-01; API-07 refuses anything else).
 
 /** The purposes this module uploads for (`web_uploads.purpose` CHECK, plan §3 line 78). */
-export const WEB_UPLOAD_PURPOSES = ['contact_attachment', 'safety_evidence'] as const;
+export const WEB_UPLOAD_PURPOSES = ['contact_attachment', 'safety_evidence', 'cv'] as const;
 export const WebUploadPurposeSchema = z.enum(WEB_UPLOAD_PURPOSES).meta({ id: 'WebUploadPurpose' });
 export type WebUploadPurpose = z.infer<typeof WebUploadPurposeSchema>;
 
