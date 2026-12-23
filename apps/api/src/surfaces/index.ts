@@ -46,6 +46,8 @@ import {
   type AdminBillingStore,
   type AdminBillingWrites,
   type MemberBillingStore,
+  mountPayoutsRoutes,
+  type Payouts,
 } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
@@ -704,6 +706,8 @@ export interface SurfaceDeps {
   adminBilling?: AdminBillingStore;
   /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
   adminBillingWrites?: AdminBillingWrites;
+  /** P-0876 (TRX-651): A23 payouts, the CSV import and the list. Absent, each answers 503. */
+  payouts?: Payouts;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -1215,6 +1219,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
       idempotency: deps.idempotency,
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // P-0876 (TRX-651): A23 payouts.
+    mountPayoutsRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.payouts ? { payouts: deps.payouts } : {}),
+      idempotency: deps.idempotency,
     });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,
