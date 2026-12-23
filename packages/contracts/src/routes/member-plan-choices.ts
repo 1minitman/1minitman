@@ -135,7 +135,8 @@ export const upgradeRoute = createRoute({
     'safety_briefing, media, pay), each done once its own write has saved it, `pay` once the plan ' +
     'is held, and the first not done. A member who holds the plan or a higher one gets `held` ' +
     'and no steps. With the plan held, the open pending action for that gate is delivered once: ' +
-    'this read completes it and the app performs it.',
+    'an app read completes it and the app performs it; a web read shows it and leaves it open ' +
+    '(P-0919).',
   request: { query: UpgradeQuerySchema },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),

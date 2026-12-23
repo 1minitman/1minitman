@@ -478,7 +478,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
     });
     const error = (await service
-      .upgrade(MEMBER, 'premium')
+      .upgrade(MEMBER, 'premium', 'app')
       .catch((e: unknown) => e)) as ProblemError;
     expect([error.code, (error.details as { upsell?: string }).upsell]).toEqual([
       'entitlement',
@@ -491,7 +491,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       upgradeSteps: () => Promise.resolve(['career', 'lifestyle', 'pay']),
       openPendingAction: () => Promise.resolve(open),
     });
-    const view = await service.upgrade(MEMBER, 'premium');
+    const view = await service.upgrade(MEMBER, 'premium', 'app');
     expect(view).toEqual({
       plan: 'premium',
       held: false,
@@ -520,11 +520,23 @@ describe('upgrade (GET /v1/upgrade)', () => {
     const { service } = fakeStore({
       upgradeSteps: () => Promise.resolve(['international', 'safety_briefing', 'media']),
     });
-    const view = await service.upgrade(MEMBER, 'gold');
+    const view = await service.upgrade(MEMBER, 'gold', 'app');
     expect([view.steps.map((s) => `${s.step}:${s.done}`), view.next]).toEqual([
       ['international:true', 'safety_briefing:true', 'media:true', 'pay:false'],
       'pay',
     ]);
+  });
+
+  test('P-0919 (GAP-MOD10-110): a web read shows the open action of a held plan and leaves it open; only the app completes it', async () => {
+    const { service, writes } = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const web = await service.upgrade(MEMBER, 'premium', 'web');
+    expect([web.held, web.pending_action?.kind]).toEqual([true, 'open_chat']);
+    expect(writes).toEqual([]);
+    await service.upgrade(MEMBER, 'premium', 'app');
+    expect(writes).toEqual([`completed:${id(40)}`]);
   });
 
   test('a held plan: no steps, and the open action delivered once (completed by this read)', async () => {
@@ -532,7 +544,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
       openPendingAction: () => Promise.resolve(open),
     });
-    const premium = await service.upgrade(MEMBER, 'premium');
+    const premium = await service.upgrade(MEMBER, 'premium', 'app');
     expect([premium.held, premium.steps, premium.next, premium.pending_action?.kind]).toEqual([
       true,
       [],
@@ -544,8 +556,8 @@ describe('upgrade (GET /v1/upgrade)', () => {
     const classic = fakeStore({
       standing: () => Promise.resolve({ role: 'CLASSIC', verified: true }),
     });
-    expect((await classic.service.upgrade(MEMBER, 'gold')).held).toBe(false);
-    expect((await classic.service.upgrade(MEMBER, 'premium')).held).toBe(true);
+    expect((await classic.service.upgrade(MEMBER, 'gold', 'app')).held).toBe(false);
+    expect((await classic.service.upgrade(MEMBER, 'premium', 'app')).held).toBe(true);
   });
 });
 
