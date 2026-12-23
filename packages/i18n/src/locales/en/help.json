@@ -31,5 +31,18 @@
   "help.article.voted": "Thanks for telling us.",
   "help.article.fallback": "This article is shown in English.",
   "help.article.notFound": "This article isn't available any more.",
-  "help.allTopics": "All topics"
+  "help.allTopics": "All topics",
+  "help.chat.open": "Chat with support",
+  "help.chat.title": "Chat with support",
+  "help.chat.empty": "Ask us anything. A person from our team will reply here.",
+  "help.chat.message": "Message",
+  "help.chat.you": "You",
+  "help.chat.support": "Support",
+  "help.chat.sending": "Sending…",
+  "help.chat.waiting": "Waiting to send",
+  "help.chat.sent": "Sent · we'll notify you when we reply",
+  "help.chat.failed": "Not sent",
+  "help.chat.delete": "Delete",
+  "help.chat.solved": "This chat is marked solved. Write to us to reopen it.",
+  "help.chat.offline": "You're offline. Your message sends when you're back online."
 }
