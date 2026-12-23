@@ -1532,6 +1532,7 @@ export interface components {
             upgrade_progress: components["schemas"]["UpgradeProgress"];
             presence_pref: components["schemas"]["Presence"];
             status_note: string | null;
+            unread: components["schemas"]["MeUnread"];
         };
         Profile: {
             nickname: string;
@@ -1566,6 +1567,12 @@ export interface components {
         };
         /** @enum {string} */
         Presence: "online" | "away" | "dnd" | "invisible";
+        MeUnread: {
+            chats: number;
+            likes: number;
+            activity: number;
+            requests: number;
+        };
         MeEntitlements: {
             /** @enum {string} */
             role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
