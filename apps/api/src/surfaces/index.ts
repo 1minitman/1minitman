@@ -126,6 +126,7 @@ import {
   type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
+  type UnreadCounts,
   webSessionGuard,
 } from '../modules/member-identity';
 import {
@@ -721,6 +722,8 @@ export interface SurfaceDeps {
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
   memberStatus?: MemberStatusService;
+  /** P-0882 (TRX-035): the tab badges' counts on `GET /v1/me`. Absent: every count 0. */
+  memberUnread?: UnreadCounts;
   /** P-0437: the live presence follows a saved status at once. */
   statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
@@ -827,6 +830,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
       ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
+      ...(deps.memberUnread ? { unread: deps.memberUnread } : {}),
     });
     mountProfileRoutes(router, {
       guards: deps.auth.member,

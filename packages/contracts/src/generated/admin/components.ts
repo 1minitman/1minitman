@@ -2800,6 +2800,10 @@ export interface components {
             archived_at: string | null;
             /** @enum {string} */
             status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
             version: number;
             etag: string;
             /** Format: uuid */
@@ -4629,6 +4633,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
@@ -4653,6 +4658,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];

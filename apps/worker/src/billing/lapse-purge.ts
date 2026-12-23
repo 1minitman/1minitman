@@ -13,6 +13,10 @@ import { sql } from 'drizzle-orm';
 //   slot order, instead of losing it (coordinator, 15 Dec 2026);
 // - every other due slot is removed and its asset soft-deleted (`deleted_at`, `purge_after` now),
 //   as a member's own delete leaves it, for the object purge (GAP-MOD10-90).
+// Media an upgrade flow took above the cap (`hidden_reason = 'pending_upgrade'`, P-0886, TRX-661)
+// is handled the same way once its `hidden_until` (the upload plus `media.pending_upgrade_days`)
+// has passed without the upgrade: what fits the member's role now comes back, the rest goes.
+// Another hide (moderation, the member's own) is never touched.
 // Then `lapse_choices` rows are deleted 90 days after their `hide_until` (MOD-10 plan §3.1:
 // "90 days after `hide_until`", [DD §10]), under the same hold check.
 
@@ -54,7 +58,7 @@ const purgeMember = async (
   // The member's slots are locked first, so a save or an upload in flight waits for this.
   const due = await tx.execute<DueSlot>(sql`
     SELECT media_id::text AS media_id, kind::text AS kind FROM profile_media
-     WHERE user_id = ${memberId}::uuid AND hidden_reason = 'plan_lapsed' AND NOT is_main
+     WHERE user_id = ${memberId}::uuid AND hidden_reason IN ('plan_lapsed', 'pending_upgrade') AND NOT is_main
        AND hidden_until <= ${at}::timestamptz
      ORDER BY kind, position
      FOR UPDATE`);
@@ -131,7 +135,8 @@ export const runLapsePurge = async (
   for (;;) {
     const page = await database.sql<{ user_id: string }[]>`
       SELECT DISTINCT user_id::text AS user_id FROM profile_media
-       WHERE hidden_reason = 'plan_lapsed' AND NOT is_main AND hidden_until <= ${at}::timestamptz
+       WHERE hidden_reason IN ('plan_lapsed', 'pending_upgrade') AND NOT is_main
+         AND hidden_until <= ${at}::timestamptz
          AND user_id > ${after}::uuid ${scoped}
        ORDER BY 1 LIMIT ${PURGE_BATCH}`;
     for (const { user_id: memberId } of page) {

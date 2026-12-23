@@ -445,20 +445,68 @@ describe.skipIf(!ready)('the media library on PostgreSQL (P-0769)', () => {
     expect(rows[2]!.after).toMatchObject({ credit: 'Studio', archived: true });
   });
 
-  test('Q1: the publish validator refuses an item not ready; a ready one passes rule 6', async () => {
+  test('Q1: the publish validator refuses an item not ready, and (P-0857) a ready image not yet processed; a processed one passes rule 6', async () => {
     const { body } = await upload();
     const pending = String(body.media_id);
     const done = await readyItem();
-    const issues = await withAdminTx(database, async (tx) => {
-      const check = async (mediaId: string) =>
-        rule6(
-          await publishFacts(tx, 'site_blocks', {
-            id: crypto.randomUUID(),
-            content: { illustration: mediaId },
-          }),
-        ).map((i) => i.reason);
-      return { pending: await check(pending), done: await check(done) };
+    const check = () =>
+      withAdminTx(database, async (tx) => {
+        const reasons = async (mediaId: string) =>
+          rule6(
+            await publishFacts(tx, 'site_blocks', {
+              id: crypto.randomUUID(),
+              content: { illustration: mediaId },
+            }),
+          ).map((i) => i.reason);
+        return { pending: await reasons(pending), done: await reasons(done) };
+      });
+    expect(await check()).toEqual({ pending: ['media_not_ready'], done: ['media_unprocessed'] });
+    // What cms.media.process records when it has made the renditions (worker, P-0857).
+    await database.db.execute(sql`
+      UPDATE media_library SET processed_at = now() WHERE id = ${done}::uuid`);
+    expect(await check()).toEqual({ pending: ['media_not_ready'], done: [] });
+  });
+
+  test('P-0857: a ready item not processed is queued again (attempts and error cleared, audited); a processed or uploading one is 409', async () => {
+    const id = await readyItem();
+    await database.db.execute(sql`
+      UPDATE media_library
+         SET processing_attempts = 3, last_error = 'transcode_failed', next_attempt_at = now()
+       WHERE id = ${id}::uuid`);
+    const requeued = await call(editor, 'POST', `/cms/media/${id}/reprocess`, { reason: REASON });
+    expect(requeued.status).toBe(200);
+    expect(await json(requeued)).toMatchObject({
+      processing_attempts: 0,
+      last_error: null,
+      processed_at: null,
     });
-    expect(issues).toEqual({ pending: ['media_not_ready'], done: [] });
+    const [row] = (await database.db.execute(sql`
+      SELECT next_attempt_at FROM media_library WHERE id = ${id}::uuid`)) as unknown as {
+      next_attempt_at: unknown;
+    }[];
+    expect(row!.next_attempt_at).toBeNull();
+    expect((await audit(id)).map((r) => r.action)).toContain('cms.media.reprocess');
+
+    await database.db.execute(
+      sql`UPDATE media_library SET processed_at = now() WHERE id = ${id}::uuid`,
+    );
+    expect(
+      (await call(editor, 'POST', `/cms/media/${id}/reprocess`, { reason: REASON })).status,
+    ).toBe(409);
+    const { body } = await upload();
+    expect(
+      (
+        await call(editor, 'POST', `/cms/media/${String(body.media_id)}/reprocess`, {
+          reason: REASON,
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await call(editor, 'POST', `/cms/media/${crypto.randomUUID()}/reprocess`, {
+          reason: REASON,
+        })
+      ).status,
+    ).toBe(404);
   });
 });

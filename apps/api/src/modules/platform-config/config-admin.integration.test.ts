@@ -836,6 +836,34 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       }
     });
 
+    test('P-0902 (TRX-677): a *_url key takes an https URL or null; "" only where the seed is ""', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      for (const [key, value] of [
+        ['billing.apple_refund_url', 'http://reportaproblem.apple.com'],
+        ['billing.store_manage_url.app_store', 'javascript:alert(1)'],
+        ['billing.store_manage_url.google_play', ''],
+        ['email.logo_url', 'https://user:pw@cdn.example.com/logo.png'],
+      ] as const) {
+        const res = await ask(key, value);
+        expect({ key, status: res.status }).toEqual({ key, status: 422 });
+        expect(JSON.stringify(await json(res))).toContain('An https URL');
+      }
+      for (const [key, value] of [
+        ['billing.apple_refund_url', 'https://reportaproblem.apple.com'],
+        ['billing.store_manage_url.google_play', null],
+        ['email.logo_url', ''],
+        ['email.logo_url', 'https://cdn.example.com/logo.png'],
+      ] as const) {
+        const res = await ask(key, value);
+        expect({ key, value, status: res.status }).toEqual({ key, value, status: 202 });
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      }
+    });
+
     test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
       // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
       // they would leave the warning equal to the timeout. The second waits for the first's lock
