@@ -62,16 +62,18 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     await Promise.all([member.close(), admin.close(), owner.end()]);
   });
 
-  const job = async (open = true) => {
+  const job = async (open = true, external = false) => {
     const [row] = await owner.begin(async (tx) => {
       await tx`SET LOCAL session_replication_role = replica`;
       return tx<{ id: string }[]>`
         INSERT INTO careers_jobs (slug, title, team, location, employment_type, description_md,
                                   status, published_at, live_revision_id, closes_at,
-                                  hiring_manager_email)
+                                  hiring_manager_email, apply_method, external_url)
         VALUES (${`p0859-${run}-${jobs.length}`}, 'Synthetic role', 'Ops', 'Lagos', 'full_time',
                 'Body', 'published', now(), ${crypto.randomUUID()}::uuid,
-                now() + ${open ? '30 days' : '-1 hour'}::interval, 'hiring@example.test')
+                now() + ${open ? '30 days' : '-1 hour'}::interval, 'hiring@example.test',
+                ${external ? 'external_url' : 'internal_form'},
+                ${external ? 'https://jobs.example.test/apply' : null})
         RETURNING id::text AS id`;
     });
     jobs.push(row!.id);
@@ -172,13 +174,19 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     ]);
   });
 
-  test('rule 20 and [WEB W30]: a closed job, the same address within 30 days, and a CV not clean are refused; nothing is written', async () => {
+  test('rule 20 and [WEB W30]: a closed job, an external-apply job, the same address within 30 days, and a CV not clean are refused; nothing is written or queued', async () => {
     const open = await job();
     const closed = await job(false);
+    const external = await job(true, true);
     await applyStore().apply(input(open, await cv(), `twice.${run}@example.test`), quiet);
     expect(await refusal(applyStore().apply(input(closed, await cv()), quiet))).toBe(
       'expired:job_closed',
     );
+    expect(
+      await refusal(
+        applyStore().apply(input(external, await cv(), `ext.${run}@example.test`), quiet),
+      ),
+    ).toBe('expired:job_closed');
     expect(
       await refusal(
         applyStore().apply(input(open, await cv(), `TWICE.${run}@example.test`), quiet),
@@ -190,8 +198,13 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
       ),
     ).toBe('media_not_ready:upload_not_clean');
     const [count] = await owner<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM job_applications WHERE job_id = ANY(${[open, closed]}::uuid[])`;
+      SELECT count(*)::int AS n FROM job_applications
+       WHERE job_id = ANY(${[open, closed, external]}::uuid[])`;
     expect(count!.n).toBe(1);
+    const [queued] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM notifications n JOIN job_applications a ON a.id = n.recipient_ref_id
+       WHERE a.job_id = ANY(${[open, closed, external]}::uuid[])`;
+    expect(queued!.n).toBe(2);
   });
 
   test('admin: a page with the email masked; an edit behind its tag, audited; a stale tag 412', async () => {

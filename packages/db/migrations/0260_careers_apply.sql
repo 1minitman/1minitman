@@ -55,8 +55,10 @@ BEGIN
 
   -- Locked, so two sends of one form are checked one after the other (rule 20).
   SELECT * INTO v_job FROM public.careers_jobs WHERE id = p_job_id FOR UPDATE;
+  -- A job that sends applicants to an external page (apply_method 'external_url') takes none here.
   IF NOT FOUND OR NOT (v_job.status = 'published' OR v_job.live_revision_id IS NOT NULL)
-     OR v_job.status = 'archived' OR v_job.closes_at IS NULL OR v_job.closes_at <= now() THEN
+     OR v_job.status = 'archived' OR v_job.closes_at IS NULL OR v_job.closes_at <= now()
+     OR v_job.apply_method <> 'internal_form' THEN
     RETURN QUERY SELECT 'job_closed'::text, NULL::text, NULL::text, NULL::text;
     RETURN;
   END IF;
