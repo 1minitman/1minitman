@@ -236,7 +236,7 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     expect((await store.livePlan(user))?.flutterwaveActionable).toBe(false);
   });
 
-  test('P-0516 handOffChange: one stored event per subscription and kind', async () => {
+  test('P-0516 handOffChange: one stored event per request (P-0875: keyed on the member’s Idempotency-Key)', async () => {
     const store = postgresWebCheckoutStore(database);
     const user = await member();
     const subscriptionId = crypto.randomUUID();
@@ -245,22 +245,39 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       subscriptionId,
       memberId: user,
       reasons: ['cost'],
+      requestKey: 'key-a',
     });
-    await store.handOffChange({ kind: 'cancel', subscriptionId, memberId: user, reasons: ['met'] });
+    // The same request again (a retry): nothing new.
+    await store.handOffChange({
+      kind: 'cancel',
+      subscriptionId,
+      memberId: user,
+      reasons: ['met'],
+      requestKey: 'key-a',
+    });
+    // Another request: its own hand-off (a cancel after an admin's resume).
+    await store.handOffChange({
+      kind: 'cancel',
+      subscriptionId,
+      memberId: user,
+      reasons: ['few'],
+      requestKey: 'key-b',
+    });
     await store.handOffChange({
       kind: 'downgrade',
       subscriptionId,
       memberId: user,
       plan: 'premium',
+      requestKey: 'key-c',
     });
     const rows = await owner<{ event_id: string; event_type: string; payload: unknown }[]>`
       SELECT event_id, event_type, payload FROM webhook_events
-       WHERE provider = 'flutterwave' AND event_id LIKE ${`%:${subscriptionId}`}
+       WHERE provider = 'flutterwave' AND event_id LIKE ${`%:${subscriptionId}:%`}
        ORDER BY event_id`;
     handOffIds.push(...rows.map((r) => r.event_id));
     expect([...rows]).toEqual([
       {
-        event_id: `cancel:${subscriptionId}`,
+        event_id: `cancel:${subscriptionId}:key-a`,
         event_type: 'subscription.cancel',
         payload: {
           source: 'cancel',
@@ -268,7 +285,15 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
         },
       },
       {
-        event_id: `downgrade:${subscriptionId}`,
+        event_id: `cancel:${subscriptionId}:key-b`,
+        event_type: 'subscription.cancel',
+        payload: {
+          source: 'cancel',
+          data: { subscription_id: subscriptionId, member_id: user, reasons: ['few'] },
+        },
+      },
+      {
+        event_id: `downgrade:${subscriptionId}:key-c`,
         event_type: 'subscription.downgrade',
         payload: {
           source: 'downgrade',

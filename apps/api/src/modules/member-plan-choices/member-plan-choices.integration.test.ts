@@ -163,6 +163,39 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-0900: GET /v1/me/lapse-choices reads back the role after the lapse with its limits, then the saved choice; no lapse is 409', async () => {
+    const lapseAt = new Date(Date.now() + 3 * DAY);
+    const { member, subscription } = await lapsingPremium(lapseAt);
+    const limitOf = async (key: string) =>
+      (
+        await owner<{ value: number | null }[]>`
+          SELECT value FROM role_entitlements WHERE role = 'ACTIVE' AND entitlement_key = ${key}`
+      )[0]?.value ?? null;
+    const expectedLimits = {
+      photos: await limitOf('media.photos_max'),
+      clips: await limitOf('media.clips_max'),
+      conversations: await limitOf('chat.open_conversations'),
+    };
+    const before = await billing.readLapseChoices(member);
+    expect({ ...before, hide_until: typeof before.hide_until }).toEqual({
+      subscription_id: subscription,
+      lapse_at: lapseAt.toISOString(),
+      // A verified (Black Badge) member keeps ACTIVE's limits after Premium, not BASIC's.
+      to_role: 'ACTIVE',
+      limits: expectedLimits,
+      choice: null,
+      hide_until: 'string',
+    });
+    const [main] = await media(member, 1);
+    const saved = await billing.saveLapseChoices(member, {
+      kept_media_ids: [main!],
+      kept_conversation_ids: [],
+    });
+    const after = await billing.readLapseChoices(member);
+    expect([after.choice, after.hide_until]).toEqual([saved, saved.hide_until]);
+    expect(await refusal(billing.readLapseChoices(await newMember()))).toBe('illegal_state');
+  });
+
   test('BL6 refusals: no lapse coming (none, or renewing), over a limit, the main photo dropped, not own media or open chat', async () => {
     const { member } = await lapsingPremium(new Date(Date.now() + 5 * DAY));
     const [main, p2, p3, p4] = await media(member, 4);

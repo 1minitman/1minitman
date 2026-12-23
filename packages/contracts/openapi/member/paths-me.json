@@ -1599,6 +1599,100 @@
       }
     },
     "/v1/me/lapse-choices": {
+      "get": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "What the plan lapse will keep (BL6)",
+        "description": "Only while a lapse is coming, as the PUT (409 `illegal_state` otherwise): the role after the lapse and its limits (`media.photos_max`, `media.clips_max`, `chat.open_conversations`; null is no limit), the saved choice or null, and `hide_until`: the saved one, else what a save now would get, null while `lapse.hide_extras_days` is unset.",
+        "responses": {
+          "200": {
+            "description": "The lapse and the choice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LapseChoicesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "Member billing"
@@ -9407,8 +9501,83 @@
           "premium_only"
         ]
       },
-      "LapseChoices": {
+      "LapseChoicesView": {
         "type": "object",
+        "properties": {
+          "subscription_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i"
+          },
+          "lapse_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to_role": {
+            "type": "string",
+            "enum": [
+              "BASIC",
+              "PENDING_REVIEW",
+              "ACTIVE",
+              "CLASSIC",
+              "SUPER"
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "photos": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "clips": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "conversations": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "photos",
+              "clips",
+              "conversations"
+            ]
+          },
+          "choice": {
+            "$ref": "#/components/schemas/LapseChoices"
+          },
+          "hide_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "subscription_id",
+          "lapse_at",
+          "to_role",
+          "limits",
+          "choice",
+          "hide_until"
+        ]
+      },
+      "LapseChoices": {
+        "type": [
+          "object",
+          "null"
+        ],
         "properties": {
           "subscription_id": {
             "type": "string",

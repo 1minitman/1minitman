@@ -5,6 +5,7 @@ import {
   InternationalSchema,
   LapseChoicesPutSchema,
   LapseChoicesSchema,
+  LapseChoicesViewSchema,
   SafetyBriefingAckPutSchema,
   SafetyBriefingAckSchema,
   PendingActionPostSchema,
@@ -49,6 +50,22 @@ export const lapseChoicesPutRoute = createRoute({
       'illegal_state',
     ),
     200: { description: 'The saved choices.', content: json(LapseChoicesSchema) },
+  },
+});
+
+export const lapseChoicesGetRoute = createRoute({
+  ...member,
+  method: 'get',
+  path: '/me/lapse-choices',
+  summary: 'What the plan lapse will keep (BL6)',
+  description:
+    'Only while a lapse is coming, as the PUT (409 `illegal_state` otherwise): the role after the ' +
+    'lapse and its limits (`media.photos_max`, `media.clips_max`, `chat.open_conversations`; null ' +
+    'is no limit), the saved choice or null, and `hide_until`: the saved one, else what a save ' +
+    'now would get, null while `lapse.hide_extras_days` is unset.',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable', 'illegal_state'),
+    200: { description: 'The lapse and the choice.', content: json(LapseChoicesViewSchema) },
   },
 });
 
