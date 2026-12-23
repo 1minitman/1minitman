@@ -92,6 +92,29 @@ export const adminCmsMediaCompleteRoute = createRoute({
   },
 });
 
+export const adminCmsMediaReprocessRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/media/{id}/reprocess',
+  summary: 'Queue a media item for processing again',
+  description:
+    'For a ready item that `cms.media.process` has not processed (it gave up after three ' +
+    'attempts, or is waiting to retry): clears its attempts, error and wait, so the job takes it ' +
+    'within a minute. An image or illustration publishes only once processed. 409 ' +
+    '`illegal_state` for an item not ready or already processed. Audited as `cms.media.reprocess` ' +
+    '(P-0857, TRX-631).',
+  [ADMIN_PERMISSION_EXTENSION]: PERMISSION,
+  request: {
+    params: id,
+    headers: IdempotencyHeadersSchema,
+    body: json(AdminCmsMediaCompleteSchema),
+  },
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'not_found', 'illegal_state'),
+    200: { description: 'The item.', content: mediaContent },
+  },
+});
+
 export const adminCmsMediaListRoute = createRoute({
   ...common,
   method: 'get',
@@ -154,6 +177,7 @@ export const adminCmsMediaPatchRoute = createRoute({
 export const ADMIN_CMS_MEDIA_ROUTES = [
   adminCmsMediaUploadRoute,
   adminCmsMediaCompleteRoute,
+  adminCmsMediaReprocessRoute,
   adminCmsMediaListRoute,
   adminCmsMediaReadRoute,
   adminCmsMediaPatchRoute,

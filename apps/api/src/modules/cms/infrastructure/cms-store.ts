@@ -714,7 +714,8 @@ export const publishFacts = async (
   if (ids.size > 0) {
     const rows = (await tx.execute(sql`
       SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
-             expires_at, archived_at, status, licence, internal_only
+             expires_at, archived_at, status, licence, internal_only,
+             processed_at IS NOT NULL AS processed
         FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
     for (const m of rows) {
       media.set(String(m.id), {
@@ -727,6 +728,7 @@ export const publishFacts = async (
         expiresAt: dateOrNull(m.expires_at),
         archivedAt: dateOrNull(m.archived_at),
         ready: m.status === 'ready',
+        processed: m.processed === true,
         licence: String(m.licence),
         internalOnly: m.internal_only === true,
       });

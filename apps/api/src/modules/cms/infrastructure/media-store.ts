@@ -98,6 +98,11 @@ export interface MediaQuery {
 export interface CmsMediaService {
   upload(context: AuditContext, input: MediaUploadInput): Promise<Row>;
   complete(context: AuditContext, id: string): Promise<Row>;
+  /**
+   * P-0857 (TRX-631): puts a ready item that `cms.media.process` has not processed back in its
+   * queue (attempts, error and back-off cleared). 409 for an item not ready or already processed.
+   */
+  reprocess(context: AuditContext, id: string): Promise<Row>;
   list(query: MediaQuery): Promise<{ items: Row[]; nextCursor: string | null }>;
   read(id: string): Promise<Row & { usage: MediaUsage[] }>;
   patch(context: AuditContext, id: string, token: string, fields: Row): Promise<Row>;
@@ -116,6 +121,7 @@ const ITEM = sql`m.id::text AS id, m.kind, m.mime_type, m.bytes, m.width, m.heig
   m.licence_ref, m.consent_ref, m.model_release_ref, m.is_real_member_or_model,
   m.focal_point[0] AS focal_x, m.focal_point[1] AS focal_y, m.dark_variant_id::text AS dark_variant_id,
   m.renditions, m.internal_only, m.expires_at, m.archived_at, m.status, m.version,
+  m.processed_at, m.processing_attempts, m.last_error,
   m.uploaded_by::text AS uploaded_by, m.created_at, m.updated_at`;
 
 const instantOrNull = (value: unknown) =>
@@ -150,6 +156,9 @@ const itemOf = (row: Row, usageCount: number): Row => ({
   expires_at: instantOrNull(row.expires_at),
   archived_at: instantOrNull(row.archived_at),
   status: row.status,
+  processed_at: instantOrNull(row.processed_at),
+  processing_attempts: Number(row.processing_attempts ?? 0),
+  last_error: row.last_error ?? null,
   version: Number(row.version),
   etag: String(row.version),
   uploaded_by: row.uploaded_by ?? null,
@@ -427,6 +436,37 @@ export const createCmsMediaService = (deps: CmsMediaDeps): CmsMediaService => {
       if (!matchesSignature(declaration.contentType, digest.head)) return reject('type_mismatch');
       const ready = await settle(context, id, 'ready');
       return itemOf(ready, (await usageCounts(database.db, [id])).get(id) ?? 0);
+    },
+
+    async reprocess(context, id) {
+      const row = await withAuditedAdminTx(database, context, async (tx, audit) => {
+        const [current] = (await tx.execute(sql`
+          SELECT status, processed_at, processing_attempts, last_error FROM media_library
+           WHERE id = ${id}::uuid FOR UPDATE`)) as unknown as Row[];
+        if (!current) throw new ProblemError('not_found');
+        if (current.status !== 'ready' || current.processed_at !== null) {
+          throw new ProblemError('illegal_state', {
+            detail: 'Only a ready item not yet processed can be queued again.',
+          });
+        }
+        await tx.execute(sql`
+          UPDATE media_library
+             SET processing_attempts = 0, last_error = NULL, next_attempt_at = NULL
+           WHERE id = ${id}::uuid`);
+        await audit({
+          action: 'cms.media.reprocess',
+          targetType: 'media_library',
+          targetId: id,
+          before: {
+            processing_attempts: Number(current.processing_attempts),
+            last_error: current.last_error ?? null,
+          },
+          after: { processing_attempts: 0, last_error: null },
+          plain: ['processing_attempts', 'last_error'],
+        });
+        return rowOf(tx, id);
+      });
+      return itemOf(row, (await usageCounts(database.db, [id])).get(id) ?? 0);
     },
 
     async list(query) {

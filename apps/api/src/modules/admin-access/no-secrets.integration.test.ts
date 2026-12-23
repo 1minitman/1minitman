@@ -80,7 +80,7 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
-import { createAdminBillingWrites } from '../billing';
+import { createAdminBillingWrites, createPayouts } from '../billing';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCatalogueModule } from '../safety-catalogue';
@@ -350,6 +350,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'PUT /entitlements/matrix':
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /billing/payouts/import':
+    'A23 payouts import (P-0876): it needs a canonical payouts CSV of one provider and a reason, which the scan does not send; its answer is a provider and four counts, never admin, session or factor data; proved in admin-billing.integration.test.ts; it answers here with 422',
   'POST /billing/exports':
     'A19 export (MOD-10-API-10d): billing.export needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
@@ -483,6 +485,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cms/redirects': A28_SETTINGS_WRITE,
   'POST /cms/media/upload-url': A28_MEDIA_WRITE,
   'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
+  // P-0857: a reprocess needs a reason and a ready item not yet processed (422 here).
+  'POST /cms/media/{id}/reprocess': A28_MEDIA_WRITE,
   'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
@@ -1070,6 +1074,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-10-API-10a: the admin billing reads, scanned like every other read.
       adminBilling: createAdminBillingStore(database),
       adminBillingWrites: createAdminBillingWrites(database),
+      payouts: createPayouts(database),
       adminGroups: {
         groups: createGroupsAdmin({
           store: postgresGroupsAdminStore(database),
