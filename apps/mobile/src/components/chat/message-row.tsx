@@ -126,7 +126,7 @@ export const MessageRow = ({
         {voice ? (
           <VoicePlayer
             url={message.attachments[0]?.url ?? null}
-            durationMs={null}
+            durationMs={message.attachments[0]?.duration_ms ?? null}
             label={
               mine ? t('chat.voice.mine') : fillMessage(t('chat.voice.label'), { name: senderName })
             }
