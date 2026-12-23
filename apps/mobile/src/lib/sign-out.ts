@@ -8,6 +8,7 @@ import { CONFIG_CACHE, resetToPublicConfig } from './config';
 import { outbox } from './outbox';
 import { kv } from './storage/kv';
 import { secureStore } from './storage/secure';
+import { useSupportOutboxStore } from './support';
 
 /**
  * The local clean-up of a sign-out (1MM-STD-12 section 3.5): nothing of the previous member may
@@ -43,6 +44,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => useDeckStore.getState().reset());
   // The menu is where sign-out is pressed: it does not stay open over the sign-in screen.
   step(() => useMenuStore.getState().hide());
+  // Messages to support the server refused are this member's words (P-0878).
+  step(() => useSupportOutboxStore.setState({ refused: [] }));
 
   if (failures.length > 0) throw failures[0];
 };
