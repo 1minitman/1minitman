@@ -230,6 +230,7 @@ import {
   simSwapSignalFor,
   postgresAccountStatus,
   postgresEntitlementSource,
+  postgresUnreadCounts,
   redisEntitlementCache,
 } from './modules/member-identity';
 import {
@@ -364,6 +365,7 @@ import {
 import {
   createAdminBillingStore,
   createAdminBillingWrites,
+  createPayouts,
   registerBillingChangeExecutors,
   createMemberBillingStore,
   invoiceStorageFromEnv,
@@ -1476,6 +1478,8 @@ const app = createApp({
     adminBilling: createAdminBillingStore(adminDatabase),
     // MOD-10-API-10b: the A19 writes (replay, resync, Mark explained).
     adminBillingWrites: createAdminBillingWrites(adminDatabase),
+    // P-0876 (TRX-651): A23 payouts, on the admin login.
+    payouts: createPayouts(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
@@ -1599,6 +1603,11 @@ const app = createApp({
         });
       }
     },
+    // P-0882 (TRX-035): the tab badges on GET /v1/me; new likes exactly as GET /v1/likes/summary.
+    memberUnread: postgresUnreadCounts(database, {
+      newLikes: async (memberId) =>
+        (await postgresLikesReader(database).summary(memberId)).new_likes,
+    }),
     memberStatus: createMemberStatus({
       store: postgresStatusStore(database),
       entitlements: memberEntitlements,

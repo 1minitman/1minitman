@@ -382,6 +382,18 @@ export const createOutbox = ({
       };
     },
 
+    /**
+     * Takes one item out unsent, when the member deletes it (ES6, P-0883). True when it was still
+     * queued. One already on its way in a run may still arrive: the server's replay check then
+     * keeps it to one.
+     */
+    discard(id: string): boolean {
+      const queued = read();
+      if (!queued.some((item) => item.id === id)) return false;
+      write(queued.filter((item) => item.id !== id));
+      return true;
+    },
+
     /** Everything queued, held items included. */
     pending: (): readonly OutboxItem[] => read(),
 

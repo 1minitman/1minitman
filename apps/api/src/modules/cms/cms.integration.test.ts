@@ -875,6 +875,8 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       archivedAt: new Date('2026-12-01T00:00:00Z'),
       // 0237 (P-0769): a row inserted without the API's complete check is still uploading.
       ready: false,
+      // 0255 (P-0857): nor has cms.media.process seen it.
+      processed: false,
       // P-0855: the licence (a story's own photo, Q3) and whether it stays off the public CDN (Q6).
       licence: 'owned',
       internalOnly: false,

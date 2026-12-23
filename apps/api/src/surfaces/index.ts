@@ -46,6 +46,8 @@ import {
   type AdminBillingStore,
   type AdminBillingWrites,
   type MemberBillingStore,
+  mountPayoutsRoutes,
+  type Payouts,
 } from '../modules/billing';
 import type { Bucket, ObjectStorage } from '../platform/storage';
 import { SURFACES, WEBHOOKS_BASE_PATH, type SurfaceName } from '@1minitman/contracts';
@@ -126,6 +128,7 @@ import {
   type SignInMethods,
   type SignInModule,
   type TokenRoutesDeps,
+  type UnreadCounts,
   webSessionGuard,
 } from '../modules/member-identity';
 import {
@@ -717,10 +720,14 @@ export interface SurfaceDeps {
   adminBilling?: AdminBillingStore;
   /** MOD-10-API-10b: the A19 writes. Absent, each answers 503 after its guard. */
   adminBillingWrites?: AdminBillingWrites;
+  /** P-0876 (TRX-651): A23 payouts, the CSV import and the list. Absent, each answers 503. */
+  payouts?: Payouts;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
   memberStatus?: MemberStatusService;
+  /** P-0882 (TRX-035): the tab badges' counts on `GET /v1/me`. Absent: every count 0. */
+  memberUnread?: UnreadCounts;
   /** P-0437: the live presence follows a saved status at once. */
   statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
@@ -827,6 +834,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.member,
       ...(deps.memberProfile ? { profile: deps.memberProfile } : {}),
       ...(deps.memberStatus ? { status: deps.memberStatus } : {}),
+      ...(deps.memberUnread ? { unread: deps.memberUnread } : {}),
     });
     mountProfileRoutes(router, {
       guards: deps.auth.member,
@@ -1230,6 +1238,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.adminBillingWrites ? { writes: deps.adminBillingWrites } : {}),
       idempotency: deps.idempotency,
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+    });
+    // P-0876 (TRX-651): A23 payouts.
+    mountPayoutsRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.payouts ? { payouts: deps.payouts } : {}),
+      idempotency: deps.idempotency,
     });
     mountCmsAdminRoutes(router, {
       guards: deps.auth.admin,

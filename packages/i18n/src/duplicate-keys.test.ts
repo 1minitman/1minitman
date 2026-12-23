@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { englishFiles } from './files';
 
 // JSON.parse keeps the last of two equal keys and says nothing, so a merge that adds a key twice
 // silently replaces the earlier copy. These tests read the raw text instead.
@@ -77,13 +78,16 @@ const duplicateKeys = (text: string): Duplicate[] => {
 };
 
 const localesDir = join(import.meta.dir, 'locales');
-const catalogues = readdirSync(localesDir)
-  .filter((name) => name.endsWith('.json'))
-  .sort();
+// P-0918 (TRX-693): English is one file per namespace under `en/`; pcm and fr are one file each.
+const catalogues = [
+  ...readdirSync(localesDir).filter((name) => name.endsWith('.json')),
+  ...englishFiles(localesDir).map((file) => `en/${file}`),
+].sort();
 
 describe('no key appears twice in one object', () => {
   test('every locale catalogue is checked', () => {
-    expect(catalogues).toEqual(['en.json', 'fr.json', 'pcm.json']);
+    expect(catalogues.filter((name) => !name.startsWith('en/'))).toEqual(['fr.json', 'pcm.json']);
+    expect(catalogues.filter((name) => name.startsWith('en/')).length).toBeGreaterThan(100);
   });
 
   test.each(catalogues)('%s has no duplicate key', (name) => {

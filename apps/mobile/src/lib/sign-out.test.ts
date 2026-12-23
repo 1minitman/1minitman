@@ -4,6 +4,7 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
+import { useChatOutboxStore } from './chat-outbox';
 import { OVERLAY_KEYS } from './catalogue';
 import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
 import { CONFIG } from './config.test-support';
@@ -66,6 +67,20 @@ describe('clearLocalData', () => {
     useDeckStore.getState().done('0190f0f0-0000-7000-8000-0000000000d1');
     await clearLocalData(new QueryClient());
     expect(useDeckStore.getState().gone.size).toBe(0);
+  });
+
+  it("forgets the chat messages the outbox could not send: the member's words (P-0883)", async () => {
+    useChatOutboxStore.setState({
+      dropped: [
+        {
+          conversationId: 'c',
+          text: { clientMsgId: 'k', body: 'Private', replyTo: null },
+          error: null,
+        },
+      ],
+    });
+    await clearLocalData(new QueryClient());
+    expect(useChatOutboxStore.getState().dropped).toEqual([]);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {

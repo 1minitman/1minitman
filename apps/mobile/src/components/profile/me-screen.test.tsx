@@ -73,6 +73,7 @@ const ME: Me = {
   // GET /v1/me's D2 status (GAP-MOD07-41, P-0729).
   presence_pref: 'online',
   status_note: null,
+  unread: { chats: 0, likes: 0, activity: 0, requests: 0 },
 };
 const SETTINGS = { show_plan_ring: true } as MemberSettings;
 
