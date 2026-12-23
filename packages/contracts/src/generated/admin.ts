@@ -25,6 +25,7 @@ import type { paths as paths_cases } from './admin/paths-cases';
 import type { paths as paths_catalogues } from './admin/paths-catalogues';
 import type { paths as paths_cms } from './admin/paths-cms';
 import type { paths as paths_cms_collections } from './admin/paths-cms-collections';
+import type { paths as paths_cms_stories_careers_investors } from './admin/paths-cms-stories-careers-investors';
 import type { paths as paths_config } from './admin/paths-config';
 import type { paths as paths_consent_receipts } from './admin/paths-consent-receipts';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
@@ -91,6 +92,7 @@ export interface paths
     paths_catalogues,
     paths_cms,
     paths_cms_collections,
+    paths_cms_stories_careers_investors,
     paths_config,
     paths_consent_receipts,
     paths_email_suppressions,
