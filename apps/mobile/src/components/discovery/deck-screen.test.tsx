@@ -17,7 +17,7 @@ import { useMenuStore } from '@/stores/menu';
 // MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
 jest.mock('@/components/set-up/first-run-coach', () => ({ FirstRunCoach: () => null }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
-const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), setParams: jest.fn() };
 let mockParams: { tab?: string } = {};
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
@@ -275,6 +275,26 @@ describe('D1 My Specs', () => {
     await screen.findByText('Amaka, 26');
     expect(calls.deck).toHaveBeenCalledWith('international');
     expect(calls.deck).not.toHaveBeenCalledWith('for_you');
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ tab: undefined });
+  });
+
+  it('already open on For you, a later tab=international from GD6 still moves it (P-0915)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => (
+      <GestureHandlerRootView>
+        <QueryClientProvider client={client}>
+          <SpecsScreen />
+        </QueryClientProvider>
+      </GestureHandlerRootView>
+    );
+    await render(tree());
+    await screen.findByText('Amaka, 26');
+    expect(calls.deck).not.toHaveBeenCalledWith('international');
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
+    mockParams = { tab: 'international' };
+    await screen.rerender(tree());
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledWith('international'));
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ tab: undefined });
   });
 
   it('another failure says so and can be tried again', async () => {

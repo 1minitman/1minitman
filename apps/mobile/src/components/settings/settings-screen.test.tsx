@@ -1,10 +1,16 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import {
+  focusManager,
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import Settings from '@/app/settings';
 import { securityCalls } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors';
+import { profileCalls, type MeEntitlements } from '@/lib/profile';
 import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
 import { upgradeCalls, type UpgradeView } from '@/lib/upgrade';
 
@@ -20,6 +26,10 @@ jest.mock('@/lib/upgrade', () => ({
   ...jest.requireActual('@/lib/upgrade'),
   upgradeCalls: { view: jest.fn(), acknowledgeBriefing: jest.fn() },
 }));
+jest.mock('@/lib/profile', () => ({
+  ...jest.requireActual('@/lib/profile'),
+  profileCalls: { entitlements: jest.fn() },
+}));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
   settingsCalls: {
@@ -32,6 +42,7 @@ jest.mock('@/lib/settings', () => ({
 
 const calls = jest.mocked(settingsCalls);
 const goldFlow = jest.mocked(upgradeCalls.view);
+const entitlements = jest.mocked(profileCalls.entitlements);
 const sessions = jest.mocked(securityCalls.sessions);
 const signOut = jest.mocked(session.signOut);
 const AT = '2026-12-12T10:00:00.000Z';
@@ -70,6 +81,13 @@ const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {})
   removable: true,
   ...extra,
 });
+const held = (plan: MeEntitlements['plan']): MeEntitlements => ({
+  role: plan === 'free' ? 'ACTIVE' : plan === 'premium' ? 'CLASSIC' : 'SUPER',
+  plan,
+  is_verified: plan === 'gold',
+  is_restricted: false,
+  entitlements: {},
+});
 const session1 = (id: string, current: boolean) => ({
   id,
   auth_method: 'password' as const,
@@ -105,6 +123,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.me.mockResolvedValue(ME);
+  entitlements.mockResolvedValue(held('free'));
   // An unverified member: the Gold flow is refused, so GD3's row stays hidden.
   goldFlow.mockRejectedValue(refusal('entitlement'));
   calls.settings.mockResolvedValue(SETTINGS);
@@ -317,7 +336,54 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
 
   it("a Gold member sees it without reading the flow (that read would use up GD6's action)", async () => {
     calls.me.mockResolvedValue({ ...ME, plan: 'gold', is_verified: true });
+    entitlements.mockResolvedValue(held('gold'));
     await open();
+    expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
+    expect(goldFlow).not.toHaveBeenCalled();
+  });
+
+  it('nor when the entitlements are already Gold and /v1/me still says Premium (just paid on the web)', async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'premium', is_verified: true });
+    entitlements.mockResolvedValue(held('gold'));
+    await open();
+    expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
+    expect(goldFlow).not.toHaveBeenCalled();
+  });
+
+  it('the flow is read once: not again when the app comes back to the foreground', async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'premium', is_verified: true });
+    entitlements.mockResolvedValue(held('premium'));
+    await open();
+    await waitFor(() => expect(goldFlow).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(entitlements.mock.calls.length).toBeGreaterThan(1));
+    expect(goldFlow).toHaveBeenCalledTimes(1);
+    focusManager.setFocused(undefined);
+  });
+
+  it('nor when the connection comes back', async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'premium', is_verified: true });
+    entitlements.mockResolvedValue(held('premium'));
+    await open();
+    await waitFor(() => expect(goldFlow).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await waitFor(() => expect(entitlements.mock.calls.length).toBeGreaterThan(1));
+    expect(goldFlow).toHaveBeenCalledTimes(1);
+  });
+
+  it('waits for the entitlements before reading the flow', async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'premium', is_verified: true });
+    let answer: (value: MeEntitlements) => void = () => undefined;
+    entitlements.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open();
+    expect(goldFlow).not.toHaveBeenCalled();
+    await act(async () => answer(held('gold')));
     expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
     expect(goldFlow).not.toHaveBeenCalled();
   });

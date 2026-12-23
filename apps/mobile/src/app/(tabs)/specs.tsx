@@ -59,6 +59,17 @@ export default function SpecsScreen() {
   const [tab, setTab] = useState<OfferedTab>(
     asked === 'international' ? 'international' : 'for_you',
   );
+  // D1 is usually mounted already under GD6, so a later `?tab=` is followed too (adjusted while
+  // rendering, React's pattern for state that follows a prop), and the param is then cleared so the
+  // same request can come again after the member has changed tab.
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked === 'international') setTab('international');
+  }
+  useEffect(() => {
+    if (asked !== undefined) router.setParams({ tab: undefined });
+  }, [asked, router]);
   const deck = useQuery({ queryKey: deckKey(tab), queryFn: () => discoveryCalls.deck(tab) });
   // The queue is derived: the page read, the pages fetched after it, less what was reacted to.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());

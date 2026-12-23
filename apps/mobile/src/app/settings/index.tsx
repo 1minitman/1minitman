@@ -21,6 +21,7 @@ import {
   SIGN_IN_METHODS_KEY,
   type MemberSettings,
 } from '@/lib/settings';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
 import { showsBriefingRow, upgradeCalls, upgradeKey } from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
@@ -51,10 +52,17 @@ export default function Settings() {
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
   // GD3's row (P-0915): a Gold member, or one whose Gold flow lists the briefing. The flow is read
   // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
+  // The entitlements decide it as well, since they turn Gold (and open GD6) before /v1/me does;
+  // and the read is never repeated on focus or reconnect, which is how the app returns from paying
+  // on the web.
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const plan = entitlements.data?.plan === 'gold' ? 'gold' : me.data?.plan;
   const goldFlow = useQuery({
     queryKey: upgradeKey('gold'),
     queryFn: () => upgradeCalls.view('gold'),
-    enabled: me.data !== undefined && me.data.plan !== 'gold',
+    enabled: me.data !== undefined && entitlements.data !== undefined && plan !== 'gold',
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     retry: false,
   });
   const [failure, setFailure] = useState<string | null>(null);
@@ -205,7 +213,7 @@ export default function Settings() {
                 onPress={open('partnerPreferences')}
                 testID="settings.partnerPreferences"
               />
-              {me.data && showsBriefingRow(me.data.plan, goldFlow.data) ? (
+              {me.data && plan && showsBriefingRow(plan, goldFlow.data) ? (
                 <Row
                   label={t('settings.safetyBriefing')}
                   value=""
