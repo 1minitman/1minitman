@@ -18,7 +18,9 @@
 --    expired, internal, not ready, or an image not processed) become null, so the site never links
 --    a file it may not show (Q3: an expired hero or Open Graph image does not take the page down;
 --    media.expiry alerts the editor). content_live_export() is 0253's, copied from #852's head,
---    with that one call added; its search_path, REVOKE and grant are restated.
+--    with that call added and, in its media part, an image or illustration listed only once
+--    processed (its original, metadata intact, never reaches the build; review of #857); its
+--    search_path, REVOKE and grant are restated.
 --
 -- Run notes
 --   * Safe on a live database: nullable columns and a column with a constant default (no
@@ -152,12 +154,15 @@ BEGIN
       FROM public.media_library m
      WHERE m.status = 'ready' AND m.archived_at IS NULL AND NOT m.internal_only
        AND (m.expires_at IS NULL OR m.expires_at > now())
+       -- 0255: an image or illustration only once processed (its renditions made, the original's
+       -- metadata never handed to the build).
+       AND (m.kind NOT IN ('image', 'illustration') OR m.processed_at IS NOT NULL)
      ORDER BY m.id;
 END;
 $$;
 
 COMMENT ON FUNCTION content_live_export(text) IS
-  'P-0856 (TRX-630, TRX-021, TRX-023): the website build''s content for one locale: each live item''s published snapshot (never a draft; investors excluded; withdrawn stories never), site settings, unexpired redirects, countries, active categories and authors, ready public media; public keys only. P-0857 (TRX-631, 0255): a hero or Open Graph image that is no longer usable is null. Member API only (the route checks the build token first).';
+  'P-0856 (TRX-630, TRX-021, TRX-023): the website build''s content for one locale: each live item''s published snapshot (never a draft; investors excluded; withdrawn stories never), site settings, unexpired redirects, countries, active categories and authors, ready public media; public keys only. P-0857 (TRX-631, 0255): a hero or Open Graph image that is no longer usable is null, and an image or illustration is listed only once processed. Member API only (the route checks the build token first).';
 
 REVOKE ALL ON FUNCTION content_drop_unusable_media(text, jsonb) FROM PUBLIC;
 REVOKE ALL ON FUNCTION content_live_export(text) FROM PUBLIC;

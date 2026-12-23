@@ -156,6 +156,30 @@ describe.skipIf(!ready)('0255 · CMS media processing (P-0857)', () => {
     expect(seen.story).toEqual({ image_id: seen.cases.expired });
   });
 
+  test('review of #857: the export lists an image or illustration only once processed; other kinds as before', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const ids = {
+        processedImage: await media(tx),
+        unprocessedImage: await media(tx, { processed: false }),
+        unprocessedIllustration: await media(tx, { kind: 'illustration', processed: false }),
+        unprocessedVideo: await media(tx, { kind: 'video', processed: false }),
+      };
+      await tx.unsafe('SAVEPOINT s');
+      await tx.unsafe('SET LOCAL ROLE app_api');
+      const rows = await tx<{ entity_id: string }[]>`
+        SELECT entity_id FROM content_live_export('en') WHERE entity_type = 'media_library'`;
+      await tx.unsafe('RESET ROLE');
+      const listed = new Set(rows.map((r) => r.entity_id));
+      return Object.fromEntries(Object.entries(ids).map(([name, id]) => [name, listed.has(id)]));
+    });
+    expect(seen).toEqual({
+      processedImage: true,
+      unprocessedImage: false,
+      unprocessedIllustration: false,
+      unprocessedVideo: true,
+    });
+  });
+
   test('through the export as the member API: a live page keeps its text and loses an expired Open Graph image', async () => {
     const seen = await rolledBack(async (tx) => {
       const [people] = await tx<{ editor: string; approver: string }[]>`
