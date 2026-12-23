@@ -183,6 +183,46 @@ describe.skipIf(!url)('MOD-05 sanctions from MOD-09 cases and appeals (P-0650)',
     expect(signals).toContain(`${memberId}:restricted`);
   });
 
+  test('rule 23 (P-0870): a restriction confirmed on a chargeback review case is sourced chargeback; a suspension there stays the moderator’s', async () => {
+    const restricted = await memberWithCase();
+    expect(
+      (
+        await decide({
+          caseId: restricted.caseId,
+          memberId: restricted.memberId,
+          action: 'restrict',
+          reasonCode: 'chargeback',
+          memberMessageKey: 'sanction.chargeback',
+          durationHours: 24,
+          restrictionSource: 'chargeback',
+        })
+      ).kind,
+    ).toBe('applied');
+    const sourceOf = async (memberId: string) =>
+      (
+        await database.db.execute<{ kind: string; source: string; reason_code: string }>(sql`
+          SELECT kind::text AS kind, source, reason_code FROM account_restrictions
+           WHERE user_id = ${memberId}::uuid`)
+      ).map((row) => ({ ...row }));
+    expect(await sourceOf(restricted.memberId)).toEqual([
+      { kind: 'restricted', source: 'chargeback', reason_code: 'chargeback' },
+    ]);
+
+    const suspended = await memberWithCase();
+    await decide({
+      caseId: suspended.caseId,
+      memberId: suspended.memberId,
+      action: 'suspend',
+      reasonCode: 'chargeback',
+      memberMessageKey: 'sanction.chargeback',
+      durationHours: 168,
+      restrictionSource: 'chargeback',
+    });
+    expect(await sourceOf(suspended.memberId)).toEqual([
+      { kind: 'suspended', source: 'moderator', reason_code: 'chargeback' },
+    ]);
+  });
+
   test('a case transaction that rolls back after the sanction leaves no restriction, no N21, no ledger row and no deny-list entry; afterCommit never runs', async () => {
     const { memberId, caseId } = await memberWithCase();
     const before = { denied: denied.length, signals: signals.length, billing: billing.length };
