@@ -125,6 +125,8 @@ import {
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
   postgresCmsStore,
+  postgresPublicContentStore,
+  postgresPublishingStore,
   registerCmsExecutors,
 } from './modules/cms';
 import {
@@ -1276,6 +1278,14 @@ const app = createApp({
       store: postgresRedirectCountStore(database),
       logger: logger.child({ module: 'redirect-events' }),
     },
+    // MOD-15-API-07 (P-0856, TRX-630): the build's export and preview drafts, as the member API
+    // through 0253's definers (never the admin login on a public route); no token or secret: 503.
+    publicContent: {
+      buildToken: env.CMS_BUILD_TOKEN,
+      previewSecret: env.CMS_PREVIEW_SECRET,
+      store: postgresPublicContentStore(database),
+      logger: logger.child({ module: 'cms-public' }),
+    },
     // MOD-11-API-07 (P-0559, TRX-344): the website newsletter (double opt-in, W03 by the outbox).
     newsletter: postgresNewsletterStore({
       database,
@@ -1833,6 +1843,9 @@ const app = createApp({
       // MOD-15-API-06a (P-0854): journal categories and authors; rule 16's guarded link check.
       collections: postgresCmsCollectionsStore(adminDatabase),
       linkChecker: createLinkChecker(),
+      // MOD-15-API-07 (P-0856): preview links (no secret: 503) and the publish runs list.
+      publishing: postgresPublishingStore(adminDatabase),
+      previewSecret: env.CMS_PREVIEW_SECRET,
     },
   },
 });

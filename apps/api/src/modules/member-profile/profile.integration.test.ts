@@ -135,6 +135,20 @@ describe.skipIf(!memberUrl || !adminUrl)('the member profile on PostgreSQL (MOD-
     expect(profile.profile_strength).toBe(20);
   });
 
+  test('P-0877: setting a job title completes P2 (premium career); other fields do not', async () => {
+    const stepsOf = async (member: string) =>
+      (
+        await admin.db.execute<{ step: string }>(sql`
+          SELECT flow::text || ':' || step AS step FROM upgrade_progress
+           WHERE user_id = ${member}::uuid`)
+      ).map((row) => row.step);
+    const id = await newMember();
+    await service.update(id, 1, { bio: 'Love jollof and long walks' });
+    expect(await stepsOf(id)).toEqual([]);
+    await service.update(id, 2, { job_title: 'Engineer' });
+    expect(await stepsOf(id)).toEqual(['premium:career']);
+  });
+
   test('a stale version is 412 and changes nothing', async () => {
     const id = await newMember();
     await service.update(id, 1, { bio: 'First' });

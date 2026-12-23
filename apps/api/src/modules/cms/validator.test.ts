@@ -136,12 +136,27 @@ describe('the publish validator', () => {
   });
 
   test('rule 8: a story needs both partners, active consent and its reference', () => {
-    const story = (row: Record<string, unknown>) =>
-      base({ table: 'stories', sections: undefined, row });
+    // P-0855: a story also has the couple's locale and their approved text (Q1, Q2).
+    const story = (row: Record<string, unknown>) => ({
+      ...base({
+        table: 'stories',
+        sections: undefined,
+        row: { locale: 'en', consented_locales: ['en'], approved_text_version: 2, ...row },
+      }),
+      storyConsents: [1, 2].map((partnerNo) => ({
+        partnerNo,
+        confirmedAt: new Date(),
+        textApprovedVersion: 2,
+        withdrawnAt: null,
+      })),
+    });
     expect(
       codes(
         story({ consent_status: 'withdrawn', both_consented_at: new Date(), consent_ref: 'c' }),
       ),
+    ).toEqual(['8:story_consent']);
+    expect(
+      codes(story({ consent_status: 'active', both_consented_at: null, consent_ref: 'c' })),
     ).toEqual(['8:story_consent']);
     expect(
       codes(story({ consent_status: 'active', both_consented_at: new Date(), consent_ref: 'c' })),
@@ -461,5 +476,160 @@ describe('the publish validator: FAQs, press and the journal (P-0854)', () => {
     expect(faq({ topics: ['offer'] }, true)).toEqual([]);
     expect(faq({ answer_md: 'Try ' + ['All', 'Access'].join(' ') })).toEqual(['11:banned_term']);
     expect(faq({ question: 'Is it a ' + 'lottery?' })).toEqual(['10:prize_content']);
+  });
+});
+
+describe('the publish validator: stories, careers and investors (P-0855)', () => {
+  const P1 = '0190a000-0000-7000-8000-0000000000a1';
+  const P2 = '0190a000-0000-7000-8000-0000000000a2';
+  const own = { licence: 'owned', consentRef: 'release-1' };
+  const partner = (partnerNo: number, values: Record<string, unknown> = {}) => ({
+    partnerNo,
+    confirmedAt: new Date('2026-12-01T00:00:00Z'),
+    textApprovedVersion: 3,
+    withdrawnAt: null,
+    ...values,
+  });
+  /** A story that passes every rule; each case changes one thing. */
+  const story = (row: Record<string, unknown> = {}, overrides: Partial<PublishFacts> = {}) =>
+    base({
+      table: 'stories',
+      sections: undefined,
+      row: {
+        locale: 'en',
+        title: 'How we met',
+        body_md: 'A walk in the park.',
+        consent_status: 'active',
+        both_consented_at: new Date('2026-12-01T00:00:00Z'),
+        consent_ref: 'release-1',
+        consented_locales: ['en', 'fr'],
+        approved_text_version: 3,
+        image_id: P1,
+        photo_ids: [P2],
+        fallback_to_en: false,
+        ...row,
+      },
+      media: new Map([media(P1, own), media(P2, own)]),
+      storyConsents: [partner(1), partner(2)],
+      ...overrides,
+    });
+
+  test('a clean story passes', () => {
+    expect(codes(story())).toEqual([]);
+  });
+
+  test('Q1: only in a locale the couple agreed to', () => {
+    expect(codes(story({ locale: 'pcm', native_reviewed_by: 'x' }))).toEqual(['8:story_locale']);
+    expect(codes(story({ locale: 'fr' }))).toEqual([]);
+  });
+
+  test('Q2: both partners approved this text version, neither withdrawn', () => {
+    expect(codes(story({ approved_text_version: null }))).toEqual(['8:story_text']);
+    expect(
+      codes(story({}, { storyConsents: [partner(1), partner(2, { textApprovedVersion: 2 })] })),
+    ).toEqual(['8:story_text']);
+    expect(
+      codes(story({}, { storyConsents: [partner(1), partner(2, { confirmedAt: null })] })),
+    ).toEqual(['8:story_text']);
+    expect(codes(story({}, { storyConsents: [partner(1)] }))).toEqual(['8:story_text']);
+    expect(
+      codes(story({}, { storyConsents: [partner(1), partner(2, { withdrawnAt: new Date() })] })),
+    ).toEqual(['8:story_text']);
+  });
+
+  test("Q3: the image and photos are the couple's own: an image, owned, with its consent", () => {
+    const with_ = (id: string, values: Partial<MediaFacts>) =>
+      story(
+        {},
+        { media: new Map([media(P1, own), media(P2, own), media(id, { ...own, ...values })]) },
+      );
+    expect(codes(with_(P1, { kind: 'illustration' }))).toEqual(['8:story_media']);
+    expect(codes(with_(P2, { licence: 'commercial' }))).toEqual(['8:story_media']);
+    // No consent reference: rule 6 (a person's photo) and rule 8 both refuse it.
+    expect(codes(with_(P2, { consentRef: null }))).toEqual(['6:media_consent', '8:story_media']);
+  });
+
+  test("#851: the couple's names show only with their first_names scope", () => {
+    expect(codes(story({ couple_display_names: 'Ada and Tunde' }))).toEqual(['8:story_names']);
+    expect(
+      codes(
+        story({
+          couple_display_names: 'Ada and Tunde',
+          consent_scopes: ['text', 'photos'],
+        }),
+      ),
+    ).toEqual(['8:story_names']);
+    expect(
+      codes(
+        story({
+          couple_display_names: 'Ada and Tunde',
+          consent_scopes: ['text', 'photos', 'first_names'],
+        }),
+      ),
+    ).toEqual([]);
+    expect(codes(story({ couple_display_names: '' }))).toEqual([]);
+    expect(codes(story({ couple_display_names: null }))).toEqual([]);
+  });
+
+  test("rule 11 reads a story's pull quote and a job's lists", () => {
+    const banned = 'renews';
+    expect(codes(story({ pull_quote: `Black Badge ${banned} monthly` }))).not.toEqual([]);
+    const job = base({
+      table: 'careers_jobs',
+      sections: undefined,
+      row: { closes_at: '2027-01-01 00:00:00+00', requirements: [`A Black Badge that ${banned}`] },
+    });
+    expect(validatePublish(job).some((i) => i.rule === 11 && i.path === 'requirements.0')).toBe(
+      true,
+    );
+  });
+
+  test('rule 12 (Q4): a closing time already passed, or one that does not read, is refused', () => {
+    const job = (closes_at: unknown) =>
+      base({ table: 'careers_jobs', sections: undefined, row: { closes_at } });
+    expect(codes(job('2026-12-15 12:00:00+00'))).toEqual(['12:job_closed']);
+    expect(codes(job('not a time'))).toEqual(['12:job_closed']);
+    expect(codes(job('2026-12-15 12:00:01+00'))).toEqual([]);
+  });
+
+  test('rule 17 (Q5): figures need a finance sign-off; other kinds do not', () => {
+    const doc = (row: Record<string, unknown>) =>
+      base({
+        table: 'investor_documents',
+        sections: undefined,
+        row: { visibility: 'public', title: 'Q4', ...row },
+        approver: { legal: true, safety: false },
+      });
+    for (const kind of ['financials', 'cap_table', 'report', 'deck', 'dd_pack']) {
+      expect({ kind, codes: codes(doc({ kind })) }).toEqual({
+        kind,
+        codes: ['17:finance_signoff'],
+      });
+      expect(codes(doc({ kind, finance_signoff_by: 'admin' }))).toEqual([]);
+    }
+    expect(codes(doc({ kind: 'update' }))).toEqual([]);
+    expect(codes(doc({ kind: 'faq' }))).toEqual([]);
+    // Rule 9 still wants a legal approver for any investor document.
+    expect(
+      codes({ ...doc({ kind: 'update' }), approver: { legal: false, safety: false } }),
+    ).toEqual(['9:legal_review']);
+  });
+
+  test('rule 17 (Q6): a gated document uses internal-only media; a public one may not', () => {
+    const doc = (visibility: string, internalOnly: boolean) =>
+      base({
+        table: 'investor_documents',
+        sections: undefined,
+        row: { kind: 'update', visibility, file_id: P1, attachment_ids: [P2] },
+        approver: { legal: true, safety: false },
+        media: new Map([media(P1, { internalOnly }), media(P2, { internalOnly })]),
+      });
+    expect(codes(doc('gated', false))).toEqual(['17:gated_media_public', '17:gated_media_public']);
+    expect(validatePublish(doc('gated', false)).map((i) => i.path)).toEqual([
+      'file_id',
+      'attachment_ids.0',
+    ]);
+    expect(codes(doc('gated', true))).toEqual([]);
+    expect(codes(doc('public', false))).toEqual([]);
   });
 });

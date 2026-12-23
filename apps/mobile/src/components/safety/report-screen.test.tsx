@@ -125,6 +125,45 @@ test('sends a person report with the context, trimmed details and one key; shows
   expect(mockRouter.back).toHaveBeenCalled();
 });
 
+test('D13 reports a group message: its subject, from chat actions, with its messages (P-0868)', async () => {
+  const MESSAGE = '0190f0f0-0000-7000-8000-00000000c003';
+  mockParams = {
+    userId: USER,
+    context: 'chat_actions',
+    name: 'Tunde',
+    subjectType: 'group_message',
+    subjectId: MESSAGE,
+  };
+  calls.report.mockResolvedValue({ public_ref: 'R-43', status: 'open' } as never);
+  await show();
+  await toDetails('harass');
+  // From a conversation: the "attach messages" switch shows, on by default.
+  expect(screen.getByTestId('h3.includeMessages')).toBeOnTheScreen();
+  await press('h3.send');
+  expect(calls.report).toHaveBeenCalledWith(
+    {
+      userId: USER,
+      context: 'chat_actions',
+      reasonKey: 'harass',
+      details: null,
+      includeMessages: true,
+      alsoBlock: false,
+      screenshotIds: [],
+      subject: { type: 'group_message', id: MESSAGE },
+    },
+    expect.stringMatching(/^[0-9a-f-]{36}$/),
+  );
+});
+
+test('an unknown subject type reports the person', async () => {
+  mockParams = { userId: USER, context: 'spec_profile', subjectType: 'call', subjectId: 'x' };
+  calls.report.mockResolvedValue({ public_ref: 'R-44', status: 'open' } as never);
+  await show();
+  await toDetails();
+  await press('h3.send');
+  expect(calls.report.mock.calls[0]![0]).not.toHaveProperty('subject');
+});
+
 test('a retry after a failure reuses the same Idempotency-Key', async () => {
   calls.report.mockRejectedValueOnce(refusal('internal', 500));
   calls.report.mockResolvedValueOnce({ public_ref: 'R-7', status: 'open' } as never);

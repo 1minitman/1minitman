@@ -14,6 +14,7 @@ import { PriorityValue } from '../review-queue/priority-value';
 import { SlaCell } from '../review-queue/sla-cell';
 import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQuery1 } from '../safety/case-queries';
+import { ChargebackBlock } from '../safety/chargeback-block';
 import { CaseFlags, CaseRecord } from '../safety/case-record';
 import { DecidePanel } from '../safety/decide-panel';
 import { PageHeader } from '../shell/page-header';
@@ -182,6 +183,7 @@ function CaseHeaderPage() {
         </dl>
       </section>
       <CaseFlags item={item} />
+      <ChargebackBlock item={item} />
       {canClaim && canDecide(item, me?.admin.id) ? (
         <DecidePanel key={item.id} item={item} />
       ) : (
