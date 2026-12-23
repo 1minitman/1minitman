@@ -74,7 +74,87 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
       logger: { warn: (message) => warnings.push(message) },
     });
     await alerts.signInAlerts.afterFailure({ caller, adminId: null });
+    expect(await alerts.drain(1_000)).toBe(0);
     expect(warnings).toEqual(['security alert not announced']);
+  });
+
+  test('a failure answers before its rules run, and they finish in the background (rule 8, P-0914)', async () => {
+    let release!: () => void;
+    let ran = 0;
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          ran += 1;
+          await new Promise<void>((resolve) => (release = resolve));
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    // The answer's wait ends with the rules still running.
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    expect(ran).toBe(1);
+    expect(await alerts.drain(20)).toBe(1);
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+  });
+
+  test('20 failures at once for one admin run at most one alert transaction at a time, none lost', async () => {
+    let running = 0;
+    let most = 0;
+    let calls = 0;
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          calls += 1;
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          running -= 1;
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    await Promise.all(
+      Array.from({ length: 20 }, () => alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' })),
+    );
+    expect(await alerts.drain(1_000)).toBe(0);
+    // The first, then one more for the 19 that came while it ran, with the latest of them.
+    expect(most).toBe(1);
+    expect(calls).toBe(2);
+    // Once they end, the next failure runs the rules again (they re-read the counts).
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    expect(await alerts.drain(1_000)).toBe(0);
+    expect(calls).toBe(3);
+  });
+
+  test('another admin, or the unknown e-mails, run beside it; unknown e-mails share one run', async () => {
+    let running = 0;
+    let most = 0;
+    let calls = 0;
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          calls += 1;
+          running += 1;
+          most = Math.max(most, running);
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          running -= 1;
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    await Promise.all([
+      alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' }),
+      alerts.signInAlerts.afterFailure({ caller, adminId: 'x2' }),
+      alerts.signInAlerts.afterFailure({ caller, adminId: null }),
+      alerts.signInAlerts.afterFailure({ caller, adminId: null }),
+    ]);
+    expect(await alerts.drain(1_000)).toBe(0);
+    // x1, x2 and the unknown e-mails' first run side by side; the second unknown one after it.
+    expect([calls, most]).toEqual([4, 3]);
   });
 
   test('a viewer without admins.manage sees only their own alerts', async () => {

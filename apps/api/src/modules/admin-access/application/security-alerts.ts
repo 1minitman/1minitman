@@ -150,8 +150,58 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     }
   };
 
+  /**
+   * A failed step's rules run off the answer's clock (rule 8; P-0914): awaiting them made a known
+   * e-mail answer later than an unknown one, since only an admin's failures are counted and, past
+   * the threshold, take an audited transaction with an advisory lock. The answer now waits for
+   * neither path's rules. One run per admin at a time (one for all unknown e-mails), so an attack
+   * cannot pile up transactions: failures arriving while it runs ask for one more run after it,
+   * with the latest of them, which re-reads the counts. None is lost, and an alert is raised once
+   * per window anyway.
+   */
+  type Run = { done: Promise<void>; next: Parameters<SignInAlerts['afterFailure']>[0] | null };
+  const running = new Map<string, Run>();
+  const start = (key: string, input: Parameters<SignInAlerts['afterFailure']>[0]) => {
+    const run: Run = { done: Promise.resolve(), next: null };
+    run.done = guarded('after_failure', () => repo.afterFailure(input)).finally(() => {
+      running.delete(key);
+      if (run.next) start(key, run.next);
+    });
+    running.set(key, run);
+  };
+  const afterFailure: SignInAlerts['afterFailure'] = (input) => {
+    const key = input.adminId ?? 'no_admin';
+    const current = running.get(key);
+    if (current) current.next = input;
+    else start(key, input);
+    return Promise.resolve();
+  };
+
+  /**
+   * Waits for the failed steps' rules still running, up to `timeoutMs`, for a graceful
+   * shutdown; returns how many were still running when it gave up (they are then dropped).
+   */
+  const drain = async (timeoutMs: number): Promise<number> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    try {
+      while (running.size > 0) {
+        const done = await Promise.race([
+          Promise.all([...running.values()].map((run) => run.done)),
+          timedOut,
+        ]);
+        if (done === 'timeout') return running.size;
+      }
+      return 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const signInAlerts: SignInAlerts = {
-    afterFailure: (input) => guarded('after_failure', () => repo.afterFailure(input)),
+    afterFailure,
     afterSignIn: (input) => guarded('after_sign_in', () => repo.afterSignIn(input)),
   };
 
@@ -214,7 +264,7 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     };
   };
 
-  return { signInAlerts, list, access, respond };
+  return { signInAlerts, drain, list, access, respond };
 };
 
 export type SecurityAlerts = ReturnType<typeof createSecurityAlerts>;
