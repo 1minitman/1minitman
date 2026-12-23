@@ -108,3 +108,89 @@ export const barrel = (files: readonly string[]): string =>
     'export default en;',
     '',
   ].join('\n');
+
+export interface LegacyMerge {
+  /** The namespace files' catalogue with the old file's new keys added. */
+  merged: Strings;
+  /** Keys only the old file had: added, each last in its namespace file. */
+  added: string[];
+  /** Keys in both with a different text, taken from the old file because they were named. */
+  taken: string[];
+  /** Keys in both with a different text, not named: nothing may be written. */
+  conflicts: string[];
+}
+
+/**
+ * Folds a leftover pre-split `en.json` into the namespace files (P-0921, TRX-696). A branch made
+ * before the split carries the whole old catalogue, so its copy of a key develop has since changed is
+ * stale: a key the files already hold keeps their text. Only a key the files lack is added. A key in
+ * both with a different text is a conflict unless it is named in `take` (the branch really changed
+ * it), so nothing is reverted silently.
+ */
+export const mergeLegacy = (
+  current: Strings,
+  legacy: Strings,
+  take: ReadonlySet<string> = new Set(),
+): LegacyMerge => {
+  const merged: Strings = { ...current };
+  const added: string[] = [];
+  const taken: string[] = [];
+  const conflicts: string[] = [];
+  for (const [key, value] of Object.entries(legacy)) {
+    if (!(key in current)) {
+      merged[key] = value;
+      added.push(key);
+    } else if (current[key] !== value) {
+      if (take.has(key)) {
+        merged[key] = value;
+        taken.push(key);
+      } else {
+        conflicts.push(key);
+      }
+    }
+  }
+  return { merged, added, taken, conflicts };
+};
+
+export type SplitResult =
+  | { ok: true; keys: number; files: number; added: string[]; taken: string[]; legacy: boolean }
+  | { ok: false; conflicts: string[]; unknownTakes: string[] };
+
+/**
+ * `pnpm i18n:split` on `dir` (P-0921): with a leftover `en.json`, folds it in by `mergeLegacy`, then
+ * writes the files and the barrel and removes `en.json`; with a conflict, or a `take` key `en.json`
+ * lacks, writes nothing. With no `en.json`, rewrites the files and the barrel.
+ */
+export const splitLegacy = (
+  dir = LOCALES_DIR,
+  take: ReadonlySet<string> = new Set(),
+): SplitResult => {
+  const legacyPath = join(dir, 'en.json');
+  const current: Strings = englishFiles(dir).length > 0 ? readCatalogue('en', dir) : {};
+  if (!existsSync(legacyPath)) {
+    writeCatalogue('en', current, dir);
+    return {
+      ok: true,
+      keys: Object.keys(current).length,
+      files: englishFiles(dir).length,
+      added: [],
+      taken: [],
+      legacy: false,
+    };
+  }
+  const old = JSON.parse(readFileSync(legacyPath, 'utf8')) as Strings;
+  const { merged, added, taken, conflicts } = mergeLegacy(current, old, take);
+  const unknownTakes = [...take].filter((key) => !(key in old));
+  if (conflicts.length > 0 || unknownTakes.length > 0)
+    return { ok: false, conflicts, unknownTakes };
+  writeCatalogue('en', merged, dir);
+  rmSync(legacyPath);
+  return {
+    ok: true,
+    keys: Object.keys(merged).length,
+    files: englishFiles(dir).length,
+    added,
+    taken,
+    legacy: true,
+  };
+};
