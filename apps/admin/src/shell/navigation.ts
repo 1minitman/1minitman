@@ -145,7 +145,15 @@ export const NAVIGATION: NavGroup[] = [
         label: 'admin.nav.revenue_subscriptions',
         to: '/revenue/subscriptions',
         // P-0888: A19's ledger pages share the item (their tabs switch between them).
-        pages: ['/revenue/subscriptions', '/revenue/transactions', '/revenue/invoices'],
+        pages: [
+          '/revenue/subscriptions',
+          '/revenue/transactions',
+          '/revenue/invoices',
+          // P-0911: A19's operations.
+          '/revenue/drift',
+          '/revenue/webhooks',
+          '/revenue/reconciliation',
+        ],
         module: 'A19',
         milestone: 'M5',
         permission: 'billing.read',
