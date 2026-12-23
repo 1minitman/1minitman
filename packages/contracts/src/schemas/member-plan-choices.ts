@@ -45,6 +45,30 @@ export const LapseChoicesSchema = z
   })
   .openapi('LapseChoices');
 
+/** `GET /v1/me/lapse-choices` (BL6 read-back; P-0900, TRX-675). */
+export const LapseChoicesViewSchema = z
+  .object({
+    subscription_id: IdSchema,
+    /** When the plan lapses: the period end, or the grace end. */
+    lapse_at: TimestampSchema,
+    /** The role after the lapse (`role_after_lapse`). */
+    to_role: z.enum(MEMBER_ROLE_VALUES),
+    /** That role's limits from `role_entitlements`; null is no limit. */
+    limits: z.object({
+      photos: z.number().int().nonnegative().nullable(),
+      clips: z.number().int().nonnegative().nullable(),
+      conversations: z.number().int().nonnegative().nullable(),
+    }),
+    /** The saved choice for this lapse, or null. */
+    choice: LapseChoicesSchema.nullable(),
+    /**
+     * The saved choice's, else what a save now would get (the lapse plus
+     * `lapse.hide_extras_days`, at most 90 days from now); null while that key is unset.
+     */
+    hide_until: TimestampSchema.nullable(),
+  })
+  .openapi('LapseChoicesView');
+
 export const InternationalPutSchema = z
   .object({
     countries: z
