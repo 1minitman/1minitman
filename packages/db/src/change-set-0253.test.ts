@@ -477,6 +477,51 @@ describe.skipIf(!ready)('0253 · content export and preview (P-0856)', () => {
     expect(find(seen.after, 'stories', seen.story)).toBeUndefined();
   });
 
+  test('media: a ready public item is exported; an internal-only one never is (review of #852)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const made: Record<string, string> = {};
+      for (const internal of [false, true]) {
+        const id = crypto.randomUUID();
+        await tx`
+          INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
+                                     licence_ref, status, internal_only)
+          VALUES (${id}::uuid, ${`cms/${id}/f.pdf`}, 'document', 'application/pdf', 1, 'alt.x',
+                  'owned', 'LOG-1', 'ready', ${internal})`;
+        made[internal ? 'internal' : 'public'] = id;
+      }
+      const ids = new Set(
+        rows(await exportOf(tx, 'en'))
+          .filter((r) => r.entity_type === 'media_library')
+          .map((r) => r.entity_id),
+      );
+      return { public: ids.has(made.public!), internal: ids.has(made.internal!) };
+    });
+    expect(seen).toEqual({ public: true, internal: false });
+  });
+
+  test('preview: a story whose consent was withdrawn is null; one still consented is shown (review of #852)', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const story = async (withdrawn: boolean) => {
+        const [row] = await tx<{ id: string }[]>`
+          INSERT INTO stories (slug, locale, title, body_md, consent_status, withdrawn_at)
+          VALUES (${`p0856-pv-${withdrawn ? 'w' : 'a'}-${run}`}, 'en', 'Synthetic story', 'Body',
+                  ${withdrawn ? 'withdrawn' : 'active'},
+                  ${withdrawn ? new Date().toISOString() : null}::timestamptz)
+          RETURNING id::text AS id`;
+        return row!.id;
+      };
+      return {
+        withdrawn: await previewOf(tx, 'stories', await story(true), 'en'),
+        active: await previewOf(tx, 'stories', await story(false), 'en'),
+      };
+    });
+    expect(seen.withdrawn).toBeNull();
+    expect(seen.active).toMatchObject({
+      entity_type: 'stories',
+      data: { title: 'Synthetic story' },
+    });
+  });
+
   test('an unknown locale is refused (22023)', async () => {
     const out = await rolledBack((tx) => exportOf(tx, 'de'));
     expect(out).toBe('22023');

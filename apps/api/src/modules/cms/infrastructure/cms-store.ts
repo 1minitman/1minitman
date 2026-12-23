@@ -1,11 +1,12 @@
 import type { FieldError } from '@1minitman/contracts';
-import type { CmsWorkflowStep } from '@1minitman/contracts';
+import { CMS_INVESTOR_FIGURE_KINDS, type CmsWorkflowStep } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
-import { collectionIssues, linkCheckCleared } from '../domain/collections';
+import { clearedByEdit, collectionIssues } from '../domain/collections';
 import {
   blockIssues,
+  contentIssue,
   contentToken,
   LOCALISED_TABLES,
   mapDatabaseRefusal,
@@ -22,6 +23,7 @@ import {
   type MediaFacts,
   type PublishFacts,
   type SectionFacts,
+  type StoryConsentFacts,
 } from '../domain/validator';
 import { queuePublishRun } from './publish-queue';
 
@@ -123,20 +125,90 @@ export const ARTICLE_FIELDS = [
   'fallback_to_en',
 ] as const;
 
+/**
+ * Stories, careers and investors' editable fields (MOD-15-API-06b, P-0855). A story's consent
+ * columns are the couple's (set by the consent flow, withdrawn by its own route); an investor
+ * document's `kind` is set once and its `finance_signoff_by` by its own route.
+ */
+export const STORY_FIELDS = [
+  'slug',
+  'title',
+  'body_md',
+  'image_id',
+  'couple_display_names',
+  'city',
+  'met_year',
+  'pull_quote',
+  'photo_ids',
+  'tags',
+  'seo',
+  'translation_group_id',
+  'fallback_to_en',
+] as const;
+export const JOB_FIELDS = [
+  'slug',
+  'title',
+  'team',
+  'location',
+  'employment_type',
+  'remote_policy',
+  'description_md',
+  'summary',
+  'responsibilities',
+  'requirements',
+  'nice_to_have',
+  'benefits',
+  'hiring_process',
+  'salary_min',
+  'salary_max',
+  'salary_currency',
+  'salary_period',
+  'city',
+  'country',
+  'applicant_countries',
+  'apply_method',
+  'external_url',
+  'hiring_manager_email',
+  'apply_email',
+  'closes_at',
+  'seo',
+] as const;
+export const INVESTOR_FIELDS = [
+  'visibility',
+  'title',
+  'summary',
+  'doc_date',
+  'body_md',
+  'file_id',
+  'attachment_ids',
+  'legal_review_ref',
+  'slug',
+  'seo',
+] as const;
+
 const FIELDS: Record<ContentTable, readonly string[]> = {
   site_pages: PAGE_FIELDS,
   site_blocks: BLOCK_FIELDS,
   faqs: FAQ_FIELDS,
   press_items: PRESS_FIELDS,
   journal_articles: ARTICLE_FIELDS,
+  stories: STORY_FIELDS,
+  careers_jobs: JOB_FIELDS,
+  investor_documents: INVESTOR_FIELDS,
 };
 /** The audit verb of each table (`cms.page.*`, `cms.block.*`, `cms.faq.*` …). */
-export const NOUN: Record<ContentTable, 'page' | 'block' | 'faq' | 'press' | 'article'> = {
+export const NOUN: Record<
+  ContentTable,
+  'page' | 'block' | 'faq' | 'press' | 'article' | 'story' | 'job' | 'investor_document'
+> = {
   site_pages: 'page',
   site_blocks: 'block',
   faqs: 'faq',
   press_items: 'press',
   journal_articles: 'article',
+  stories: 'story',
+  careers_jobs: 'job',
+  investor_documents: 'investor_document',
 };
 
 /** A Postgres array literal of plain values, each quoted (`{"a","b"}`). */
@@ -144,6 +216,10 @@ const pgArray = (value: unknown): string =>
   `{${(Array.isArray(value) ? value : [])
     .map((item) => `"${String(item).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`)
     .join(',')}}`;
+
+/** A jsonb value, or SQL NULL for null (a CHECK such as `jsonb_typeof(x) = 'array'` wants NULL). */
+const jsonbOrNull = (value: unknown): SQL =>
+  value === null || value === undefined ? sql`NULL::jsonb` : sql`${JSON.stringify(value)}::jsonb`;
 
 /** Columns cast on write. */
 const CASTS: Record<string, (value: unknown) => SQL> = {
@@ -158,13 +234,28 @@ const CASTS: Record<string, (value: unknown) => SQL> = {
   related_ids: (value) => sql`${pgArray(value)}::uuid[]`,
   published_on: (value) => sql`${value}::date`,
   link_checked_at: (value) => sql`${value}::timestamptz`,
+  // Stories, careers and investors (P-0855).
+  photo_ids: (value) => sql`${pgArray(value)}::uuid[]`,
+  applicant_countries: (value) => sql`${pgArray(value)}::iso_country[]`,
+  responsibilities: jsonbOrNull,
+  requirements: jsonbOrNull,
+  nice_to_have: jsonbOrNull,
+  benefits: jsonbOrNull,
+  hiring_process: jsonbOrNull,
+  closes_at: (value) => sql`${value}::timestamptz`,
+  doc_date: (value) => sql`${value}::date`,
 };
 
-/** A list's type filter, by table: the page template, the kind, an FAQ topic, a category. */
+/**
+ * A list's type filter, by table: the page template, the kind, an FAQ topic, a category, a
+ * story's city, a job's team.
+ */
 const typeFilter = (table: ContentTable, value: string): SQL => {
   if (table === 'site_pages') return sql`template = ${value}`;
   if (table === 'faqs') return sql`${value} = ANY(topics)`;
   if (table === 'journal_articles') return sql`category_id = ${Number(value)}`;
+  if (table === 'stories') return sql`city = ${value}`;
+  if (table === 'careers_jobs') return sql`team = ${value}`;
   return sql`kind = ${value}`;
 };
 
@@ -188,6 +279,11 @@ export const CMS_TIME_COLUMNS: ReadonlySet<string> = new Set([
   'visible_until',
   // A press item's last link check (P-0854).
   'link_checked_at',
+  // A story's consent and a partner's confirmation, a job's closing time (P-0855).
+  'both_consented_at',
+  'withdrawn_at',
+  'confirmed_at',
+  'closes_at',
 ]);
 
 /** Postgres `timestamptz` text (`2026-12-16 12:00:00.1+00`): date, time, fraction, offset. */
@@ -340,6 +436,27 @@ const PLAIN = [
   'medical_or_legal_review',
   'reviewer_id',
   'is_featured',
+  // Stories, careers and investors (P-0855): ids, flags and the job's terms. A story's text,
+  // names and city, a job's description and its staff email addresses stay out.
+  'image_id',
+  'photo_ids',
+  'consent_status',
+  'approved_text_version',
+  'employment_type',
+  'remote_policy',
+  'salary_min',
+  'salary_max',
+  'salary_currency',
+  'salary_period',
+  'country',
+  'applicant_countries',
+  'apply_method',
+  'external_url',
+  'closes_at',
+  'visibility',
+  'doc_date',
+  'legal_review_ref',
+  'finance_signoff_by',
   'status',
   'version',
   'kind',
@@ -413,6 +530,18 @@ export interface CmsStore {
     token: string,
     check: { url: string; status: number; outcome: string },
   ): Promise<StoreResult<Row>>;
+  /** A story's partner confirmations, without any email (P-0855); null when there is no story. */
+  storyConsents(id: string): Promise<Row[] | null>;
+  /**
+   * Withdraws a story's consent for good (P-0855): a published or scheduled story is archived, so
+   * the website stops serving it (rule 8).
+   */
+  withdrawStory(context: AuditContext, id: string, token: string): Promise<StoreResult<Row>>;
+  /**
+   * Records the caller's finance sign-off of an investor document's figures (rule 17, Q5; P-0855).
+   * The version and status do not change.
+   */
+  financeSignoff(context: AuditContext, id: string, token: string): Promise<StoreResult<Row>>;
 }
 
 export interface ListQuery {
@@ -560,9 +689,12 @@ export const publishFacts = async (
         : (sections ?? []).map((s) => s.content),
   );
   if (typeof row.og_image_id === 'string') ids.add(row.og_image_id);
-  // The A29 collections' own media columns (P-0854).
-  for (const column of ['hero_image_id', 'file_id', 'logo_id']) {
+  // The A29 collections' own media columns (P-0854; a story's image, P-0855).
+  for (const column of ['hero_image_id', 'file_id', 'logo_id', 'image_id']) {
     if (typeof row[column] === 'string') ids.add(row[column]);
+  }
+  for (const id of Array.isArray(row.photo_ids) ? row.photo_ids : []) {
+    if (typeof id === 'string') ids.add(id);
   }
   for (const id of Array.isArray(row.attachment_ids) ? row.attachment_ids : []) {
     if (typeof id === 'string') ids.add(id);
@@ -582,7 +714,7 @@ export const publishFacts = async (
   if (ids.size > 0) {
     const rows = (await tx.execute(sql`
       SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
-             expires_at, archived_at, status, processed_at IS NOT NULL AS processed
+             expires_at, archived_at, status, licence, internal_only
         FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
     for (const m of rows) {
       media.set(String(m.id), {
@@ -595,7 +727,8 @@ export const publishFacts = async (
         expiresAt: dateOrNull(m.expires_at),
         archivedAt: dateOrNull(m.archived_at),
         ready: m.status === 'ready',
-        processed: m.processed === true,
+        licence: String(m.licence),
+        internalOnly: m.internal_only === true,
       });
     }
   }
@@ -627,6 +760,20 @@ export const publishFacts = async (
          AND live_revision_id IS NOT NULL LIMIT 1`)) as unknown as unknown[];
     enFallbackPublished = en.length > 0;
   }
+  // A story's partner confirmations (rule 8; P-0855).
+  let storyConsents: StoryConsentFacts[] | undefined;
+  if (table === 'stories') {
+    const partners = (await tx.execute(sql`
+      SELECT partner_no, confirmed_at, text_approved_version, withdrawn_at FROM story_consents
+       WHERE story_id = ${String(row.id)}::uuid ORDER BY partner_no`)) as unknown as Row[];
+    storyConsents = partners.map((p) => ({
+      partnerNo: Number(p.partner_no),
+      confirmedAt: dateOrNull(p.confirmed_at),
+      textApprovedVersion:
+        p.text_approved_version === null ? null : Number(p.text_approved_version),
+      withdrawnAt: dateOrNull(p.withdrawn_at),
+    }));
+  }
   const prices = (await tx.execute(sql`
     SELECT DISTINCT amount_usd_cents AS cents FROM v_public_plan_prices`)) as unknown as {
     cents: number;
@@ -648,6 +795,7 @@ export const publishFacts = async (
     now: new Date(),
     linkCheckMaxAgeDays: await configNumber(tx, 'cms.press.link_check_max_age_days', 7),
     authorPhotoId,
+    ...(storyConsents ? { storyConsents } : {}),
   };
 };
 
@@ -698,6 +846,9 @@ export const postgresCmsStore = (database: Database): CmsStore => {
     const status = options.forceDraft ? 'draft' : statusAfterEdit(row.status as ContentStatus);
     const set: Row = {
       ...fields,
+      // What the edit no longer keeps (a link check, a couple's text approval, a finance
+      // sign-off), on a save and on a restore alike (P-0854, P-0855).
+      ...clearedByEdit(table, row, fields),
       version: Number(row.version) + 1,
       updated_by: adminOf(context) ?? null,
       // A review of the old text does not cover the new one (rule 3); a table with no locale has
@@ -820,12 +971,7 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         if (fields.is_featured === true) {
           await refuseSecondFeatured(tx, table, id, { ...row, ...fields });
         }
-        return serialise(
-          await applyEdit(tx, audit, context, table, row, {
-            ...fields,
-            ...linkCheckCleared(table, row, fields),
-          }),
-        );
+        return serialise(await applyEdit(tx, audit, context, table, row, fields));
       }),
 
     async sections(pageId) {
@@ -878,6 +1024,23 @@ export const postgresCmsStore = (database: Database): CmsStore => {
             code: 'illegal_state',
             detail: `${step} is not allowed from ${String(row.status)}`,
           });
+        }
+        // A job is scheduled only to publish before it closes (rule 12, Q4; P-0855).
+        if (step === 'schedule' && table === 'careers_jobs') {
+          const closes = row.closes_at ? new Date(row.closes_at as string | Date).getTime() : NaN;
+          if (!(closes > new Date(options.publishAt!).getTime())) {
+            refuse({
+              ok: false,
+              code: 'validation',
+              errors: fieldErrorsOf([
+                contentIssue(
+                  'closes_at',
+                  'job_closes_before_publish',
+                  'The job closes before it would publish',
+                ),
+              ]),
+            });
+          }
         }
         if (step === 'publish') {
           const issues = validatePublish(await publishFacts(tx, table, row));
@@ -1046,6 +1209,113 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           targetId: id,
           before: { link_status: row.link_status ?? null },
           after: { link_status: check.status, outcome: check.outcome },
+          plain: PLAIN,
+        });
+        return serialise(after);
+      }),
+
+    async storyConsents(id) {
+      if (!(await readRow(db, 'stories', id))) return null;
+      const rows = (await db.execute(sql`
+        SELECT id, partner_no, first_name, confirmed_at, text_approved_version, withdrawn_at,
+               created_at
+          FROM story_consents WHERE story_id = ${id}::uuid ORDER BY partner_no`)) as unknown as Row[];
+      return rows.map(serialise2);
+    },
+
+    withdrawStory: (context, id, token) =>
+      run(database, context, async (tx, audit) => {
+        // The couple's consent covers every locale of their story (ruling on #851's hold, 23 Dec
+        // 2026): every row of its translation group is withdrawn with it. The group's rows are
+        // locked in id order, so two withdrawals in one group cannot deadlock.
+        const [first] = (await tx.execute(sql`
+          SELECT translation_group_id::text AS group_id FROM stories
+           WHERE id = ${id}::uuid`)) as unknown as { group_id: string | null }[];
+        if (!first) refuse({ ok: false, code: 'not_found' });
+        const group = first!.group_id;
+        const rows = (await tx.execute(sql`
+          SELECT * FROM stories
+           WHERE id = ${id}::uuid
+              OR (${group}::uuid IS NOT NULL AND translation_group_id = ${group}::uuid)
+           ORDER BY id FOR UPDATE`)) as unknown as Row[];
+        const row = rows.find((r) => String(r.id) === id);
+        if (
+          !row ||
+          contentToken(row as { version: number; status: string }) !== token ||
+          ((row.translation_group_id as string | null) ?? null) !== group
+        ) {
+          refuse({
+            ok: false,
+            code: 'precondition_failed',
+            detail: 'The resource changed since it was read.',
+          });
+        }
+        if (row!.consent_status === 'withdrawn') {
+          refuse({ ok: false, code: 'illegal_state', detail: 'The consent is already withdrawn.' });
+        }
+        for (const story of rows.filter((r) => r.consent_status !== 'withdrawn')) {
+          const storyId = String(story.id);
+          // Any row not archived is archived: a published one, and an edited one whose publish
+          // snapshot is still served (B2), both go offline (the guard clears `live_revision_id`).
+          const live = story.live_revision_id !== null && story.live_revision_id !== undefined;
+          await tx.execute(sql`
+            UPDATE stories SET consent_status = 'withdrawn', withdrawn_at = now(),
+                   status = 'archived'
+             WHERE id = ${storyId}::uuid`);
+          const after = (await readRow(tx, 'stories', storyId))!;
+          if (live) {
+            await writeRevision(
+              tx,
+              'stories',
+              storyId,
+              'unpublish',
+              'archived',
+              editable('stories', after),
+              adminOf(context),
+            );
+            await queuePublishRun(tx, {
+              entityType: 'stories',
+              entityId: storyId,
+              version: Number(after.version),
+              trigger: 'unpublish',
+              startedBy: adminOf(context),
+            });
+          }
+          await audit({
+            action: 'cms.story.withdraw',
+            targetType: 'stories',
+            targetId: storyId,
+            before: { consent_status: story.consent_status, status: story.status },
+            after: { consent_status: 'withdrawn', status: after.status },
+            plain: PLAIN,
+          });
+        }
+        return serialise((await readRow(tx, 'stories', id))!);
+      }),
+
+    financeSignoff: (context, id, token) =>
+      run(database, context, async (tx, audit) => {
+        const row = await lockCurrent(tx, 'investor_documents', id, token);
+        if (!(CMS_INVESTOR_FIGURE_KINDS as readonly string[]).includes(String(row.kind))) {
+          refuse({
+            ok: false,
+            code: 'illegal_state',
+            detail: 'Only a document with figures takes a finance sign-off.',
+          });
+        }
+        if (row.status === 'archived') {
+          refuse({ ok: false, code: 'illegal_state', detail: 'The document is archived.' });
+        }
+        await tx.execute(sql`
+          UPDATE investor_documents SET finance_signoff_by = ${adminOf(context) ?? null}::uuid
+           WHERE id = ${id}::uuid`);
+        const after = (await readRow(tx, 'investor_documents', id))!;
+        await audit({
+          action: 'cms.investor_document.finance_signoff',
+          targetType: 'investor_documents',
+          targetId: id,
+          before: { finance_signoff_by: row.finance_signoff_by ?? null },
+          after: { finance_signoff_by: after.finance_signoff_by },
           plain: PLAIN,
         });
         return serialise(after);
