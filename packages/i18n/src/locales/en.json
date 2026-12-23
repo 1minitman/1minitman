@@ -5295,5 +5295,20 @@
   "groups.topic.travel": "Travel",
   "groups.topic.sport": "Sport",
   "groups.topic.culture": "Culture",
-  "groups.topic.other": "Other"
+  "groups.topic.other": "Other",
+  "groups.room.join": "Join",
+  "groups.room.ask": "Request to join",
+  "groups.room.inviteOnly": "This group is joined by invitation only.",
+  "groups.room.joinUpsell": "Joining groups needs the Black Badge.",
+  "groups.room.membersOnly": "Only members see the conversation.",
+  "groups.room.rules": "Group rules",
+  "groups.room.paused": "This group is paused, so nothing new can be posted.",
+  "groups.room.adminsOnly": "Only the owner and admins post in this group.",
+  "groups.room.upsell": "Posting in groups needs Premium.",
+  "groups.room.unavailable": "This group isn't available.",
+  "groups.room.empty": "No messages yet.",
+  "groups.room.pinned": "Pinned",
+  "groups.room.meetup": "A meet-up was shared",
+  "groups.room.system": "Group update",
+  "groups.room.report": "Report message"
 }

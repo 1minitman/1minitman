@@ -3,11 +3,14 @@ import {
   adminCmsBlockDeleteRoute,
   adminCmsBlockRoutes,
   adminCmsFaqRoutes,
+  adminCmsInvestorDocumentRoutes,
+  adminCmsJobRoutes,
   adminCmsJournalArticleRoutes,
   adminCmsPageRoutes,
   adminCmsPressRoutes,
   adminCmsSectionsGetRoute,
   adminCmsSectionsPutRoute,
+  adminCmsStoryRoutes,
 } from '@1minitman/contracts/routes';
 import { CMS_WORKFLOW_STEPS, type CmsWorkflowStep } from '@1minitman/contracts';
 import type { Context } from 'hono';
@@ -55,6 +58,9 @@ const unwired: CmsStore = {
   restore: down,
   deleteBlock: down,
   recordLinkCheck: down,
+  storyConsents: down,
+  withdrawStory: down,
+  financeSignoff: down,
 };
 
 /** A store refusal as the problem it is. */
@@ -115,8 +121,11 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
     table: ContentTable,
     routes: typeof adminCmsPageRoutes,
     base: string,
-    /** The list query key that filters by type: a template, a kind, a topic, a category. */
-    typeFilter: 'template' | 'kind' | 'topic' | 'category_id',
+    /**
+     * The list query key that filters by type: a template, a kind, a topic, a category, a story's
+     * city, a job's team.
+     */
+    typeFilter: 'template' | 'kind' | 'topic' | 'category_id' | 'city' | 'team',
   ) => {
     const one = `${base}/:id`;
     router.on('GET', base, guards.requireAdmin('content.manage'));
@@ -142,6 +151,8 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
         kind?: string;
         topic?: string;
         category_id?: number;
+        city?: string;
+        team?: string;
       };
       const page = await store.list(table, {
         limit: query.limit,
@@ -235,6 +246,15 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
     adminCmsJournalArticleRoutes as typeof adminCmsPageRoutes,
     '/cms/journal/articles',
     'category_id',
+  );
+  // Stories, careers and investors (MOD-15-API-06b, P-0855).
+  resource('stories', adminCmsStoryRoutes as typeof adminCmsPageRoutes, '/cms/stories', 'city');
+  resource('careers_jobs', adminCmsJobRoutes as typeof adminCmsPageRoutes, '/cms/careers', 'team');
+  resource(
+    'investor_documents',
+    adminCmsInvestorDocumentRoutes as typeof adminCmsPageRoutes,
+    '/cms/investors',
+    'kind',
   );
 
   router.on('GET', '/cms/pages/:id/sections', guards.requireAdmin('content.manage'));

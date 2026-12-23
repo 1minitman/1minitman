@@ -96,6 +96,15 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        AdminCmsSeo: {
+            title?: string;
+            description?: string;
+            /** Format: uuid */
+            og_image?: string;
+            canonical_override?: string;
+            noindex?: boolean;
+            breadcrumb_label?: string;
+        };
         AdminCatalogueLanguage: {
             code: string;
             name_key: string;
@@ -1998,6 +2007,26 @@ export interface components {
                 reason_key: string;
                 severity: number;
             } | null;
+            dispute: {
+                /** Format: uuid */
+                dispute_id: string;
+                provider_dispute_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                amount_usd_cents: number;
+                /** @enum {string} */
+                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+                /** Format: date-time */
+                closed_at: string | null;
+            } | null;
+            suggestion: {
+                /** @enum {string} */
+                action: "restrict";
+                /** @enum {string} */
+                source: "chargeback";
+                /** @enum {string} */
+                reason_code: "chargeback";
+            } | null;
             claimed_by: {
                 /** Format: uuid */
                 admin_id: string;
@@ -2054,6 +2083,26 @@ export interface components {
                 public_ref: string;
                 reason_key: string;
                 severity: number;
+            } | null;
+            dispute: {
+                /** Format: uuid */
+                dispute_id: string;
+                provider_dispute_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                amount_usd_cents: number;
+                /** @enum {string} */
+                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+                /** Format: date-time */
+                closed_at: string | null;
+            } | null;
+            suggestion: {
+                /** @enum {string} */
+                action: "restrict";
+                /** @enum {string} */
+                source: "chargeback";
+                /** @enum {string} */
+                reason_code: "chargeback";
             } | null;
             claimed_by: {
                 /** Format: uuid */
@@ -2634,6 +2683,53 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsPreviewLink: {
+            token: string;
+            path: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminCmsPreviewLinkCreate: {
+            reason: string;
+            /** @enum {string} */
+            entity_type: "site_pages" | "site_blocks" | "stories" | "careers_jobs" | "press_items" | "help_articles" | "legal_documents" | "faqs" | "journal_articles";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        AdminCmsPublishRunList: {
+            items: components["schemas"]["AdminCmsPublishRun"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            deployer: {
+                configured: boolean;
+                notice: string | null;
+            };
+        };
+        AdminCmsPublishRun: {
+            /** Format: uuid */
+            id: string;
+            entity_type: string;
+            entity_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+            /** @enum {string} */
+            trigger: "publish" | "unpublish" | "schedule" | "rebuild" | "settings";
+            steps: unknown[];
+            error: string | null;
+            /** Format: uuid */
+            started_by: string | null;
+            /** Format: date-time */
+            queued_at: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         AdminCmsMediaUpload: {
             /** Format: uuid */
             media_id: string;
@@ -3103,15 +3199,6 @@ export interface components {
             seo?: components["schemas"]["AdminCmsSeo"];
             reason: string;
         };
-        AdminCmsSeo: {
-            title?: string;
-            description?: string;
-            /** Format: uuid */
-            og_image?: string;
-            canonical_override?: string;
-            noindex?: boolean;
-            breadcrumb_label?: string;
-        };
         AdminCmsPressPatch: {
             title?: string;
             outlet?: string | null;
@@ -3330,6 +3417,405 @@ export interface components {
             consent_ref?: string | null;
             is_active?: boolean;
             reason: string;
+        };
+        AdminCmsStoryList: {
+            items: components["schemas"]["AdminCmsStory"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsStory: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            body_md: string;
+            /** Format: uuid */
+            image_id: string | null;
+            couple_display_names: string | null;
+            city: string | null;
+            met_year: number | null;
+            pull_quote: string | null;
+            photo_ids: string[];
+            tags: string[];
+            seo: {
+                [key: string]: unknown;
+            };
+            /** @description The couple's signed release; set by the consent flow, never by an editor. */
+            consent_ref: string | null;
+            /** Format: date-time */
+            both_consented_at: string | null;
+            /** @enum {string} */
+            consent_status: "active" | "withdrawn";
+            /** @description The locales the couple agreed to; a story publishes only in one of them (Q1). */
+            consented_locales: ("en" | "pcm" | "fr")[];
+            consent_scopes: ("text" | "photos" | "first_names" | "social")[];
+            /** @description The text version both partners approved. An edit of the title, the body or the pull quote clears it; publishing needs it, with each partner having approved that version (Q2). */
+            approved_text_version: number | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            translation_group_id: string | null;
+            /** Format: uuid */
+            native_reviewed_by: string | null;
+            /** Format: date-time */
+            native_reviewed_at: string | null;
+            fallback_to_en: boolean;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsStoryCreate: {
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            title: string;
+            body_md: string;
+            /** Format: uuid */
+            image_id?: string | null;
+            couple_display_names?: string | null;
+            city?: string | null;
+            met_year?: number | null;
+            pull_quote?: string | null;
+            photo_ids?: string[];
+            tags?: string[];
+            seo?: components["schemas"]["AdminCmsSeo"];
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsStoryPatch: {
+            slug?: string;
+            title?: string;
+            body_md?: string;
+            /** Format: uuid */
+            image_id?: string | null;
+            couple_display_names?: string | null;
+            city?: string | null;
+            met_year?: number | null;
+            pull_quote?: string | null;
+            photo_ids?: string[];
+            tags?: string[];
+            seo?: components["schemas"]["AdminCmsSeo"];
+            /** Format: uuid */
+            translation_group_id?: string | null;
+            fallback_to_en?: boolean;
+            reason: string;
+        };
+        AdminCmsJobList: {
+            items: components["schemas"]["AdminCmsJob"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsJob: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            title: string;
+            team: string;
+            location: string;
+            /** @enum {string} */
+            employment_type: "full_time" | "part_time" | "contract" | "internship";
+            /** @enum {string|null} */
+            remote_policy: "onsite" | "hybrid" | "remote" | null;
+            description_md: string;
+            summary: string | null;
+            responsibilities: string[] | null;
+            requirements: string[] | null;
+            nice_to_have: string[] | null;
+            benefits: string[] | null;
+            hiring_process: string[] | null;
+            salary_min: number | null;
+            salary_max: number | null;
+            salary_currency: string | null;
+            /** @enum {string|null} */
+            salary_period: "year" | "month" | "hour" | null;
+            city: string | null;
+            country: string | null;
+            applicant_countries: string[];
+            /** @enum {string} */
+            apply_method: "internal_form" | "external_url";
+            external_url: string | null;
+            /** @description Internal only: never on the website. */
+            hiring_manager_email: string | null;
+            apply_email: string | null;
+            /**
+             * Format: date-time
+             * @description A job publishes only with a closing time still ahead (rule 12, Q4); scheduling needs it after `publish_at`.
+             */
+            closes_at: string | null;
+            seo: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsJobCreate: {
+            slug: string;
+            title: string;
+            team: string;
+            location: string;
+            /** @enum {string} */
+            employment_type: "full_time" | "part_time" | "contract" | "internship";
+            /** @enum {string|null} */
+            remote_policy?: "onsite" | "hybrid" | "remote" | null;
+            description_md: string;
+            summary?: string | null;
+            responsibilities?: string[] | null;
+            requirements?: string[] | null;
+            nice_to_have?: string[] | null;
+            benefits?: string[] | null;
+            hiring_process?: string[] | null;
+            salary_min?: number | null;
+            salary_max?: number | null;
+            salary_currency?: string | null;
+            /** @enum {string|null} */
+            salary_period?: "year" | "month" | "hour" | null;
+            city?: string | null;
+            country?: string | null;
+            applicant_countries?: string[];
+            /** @enum {string} */
+            apply_method?: "internal_form" | "external_url";
+            external_url?: string | null;
+            /** Format: email */
+            hiring_manager_email?: string | null;
+            /** Format: email */
+            apply_email?: string | null;
+            /** Format: date-time */
+            closes_at?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsJobPatch: {
+            slug?: string;
+            title?: string;
+            team?: string;
+            location?: string;
+            /** @enum {string} */
+            employment_type?: "full_time" | "part_time" | "contract" | "internship";
+            /** @enum {string|null} */
+            remote_policy?: "onsite" | "hybrid" | "remote" | null;
+            description_md?: string;
+            summary?: string | null;
+            responsibilities?: string[] | null;
+            requirements?: string[] | null;
+            nice_to_have?: string[] | null;
+            benefits?: string[] | null;
+            hiring_process?: string[] | null;
+            salary_min?: number | null;
+            salary_max?: number | null;
+            salary_currency?: string | null;
+            /** @enum {string|null} */
+            salary_period?: "year" | "month" | "hour" | null;
+            city?: string | null;
+            country?: string | null;
+            applicant_countries?: string[];
+            /** @enum {string} */
+            apply_method?: "internal_form" | "external_url";
+            external_url?: string | null;
+            /** Format: email */
+            hiring_manager_email?: string | null;
+            /** Format: email */
+            apply_email?: string | null;
+            /** Format: date-time */
+            closes_at?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsInvestorDocumentList: {
+            items: components["schemas"]["AdminCmsInvestorDocument"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminCmsInvestorDocument: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "update" | "deck" | "report" | "faq" | "financials" | "cap_table" | "dd_pack";
+            /**
+             * @description A gated document has no public URL; its file and attachments must be internal-only media (rule 17, Q6).
+             * @enum {string}
+             */
+            visibility: "public" | "gated";
+            title: string;
+            summary: string | null;
+            /** Format: date */
+            doc_date: string | null;
+            body_md: string | null;
+            /** Format: uuid */
+            file_id: string | null;
+            attachment_ids: string[];
+            legal_review_ref: string | null;
+            /**
+             * Format: uuid
+             * @description Who signed off its figures (`content.finance_signoff`); any edit clears it. Kinds with figures publish only with it (rule 17).
+             */
+            finance_signoff_by: string | null;
+            slug: string | null;
+            seo: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @enum {string} */
+            status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
+            version: number;
+            /** @description Send in `If-Match` to change this row. */
+            etag: string;
+            /**
+             * Format: uuid
+             * @description The publish snapshot the website serves; a newer draft never replaces it.
+             */
+            live_revision_id: string | null;
+            live_version: string | null;
+            /** Format: date-time */
+            submitted_at: string | null;
+            /** Format: uuid */
+            approved_by: string | null;
+            /** Format: date-time */
+            approved_at: string | null;
+            /** Format: uuid */
+            published_by: string | null;
+            /** Format: date-time */
+            published_at: string | null;
+            /** Format: date-time */
+            publish_at: string | null;
+            /** Format: date-time */
+            unpublish_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            review_comment: string | null;
+            /** Format: uuid */
+            updated_by: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AdminCmsInvestorDocumentCreate: {
+            /** @enum {string} */
+            kind: "update" | "deck" | "report" | "faq" | "financials" | "cap_table" | "dd_pack";
+            /** @enum {string} */
+            visibility?: "public" | "gated";
+            title: string;
+            summary?: string | null;
+            /** Format: date */
+            doc_date?: string | null;
+            body_md?: string | null;
+            /** Format: uuid */
+            file_id?: string | null;
+            attachment_ids?: string[];
+            legal_review_ref?: string | null;
+            slug?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsInvestorDocumentPatch: {
+            /** @enum {string} */
+            visibility?: "public" | "gated";
+            title?: string;
+            summary?: string | null;
+            /** Format: date */
+            doc_date?: string | null;
+            body_md?: string | null;
+            /** Format: uuid */
+            file_id?: string | null;
+            attachment_ids?: string[];
+            legal_review_ref?: string | null;
+            slug?: string | null;
+            seo?: components["schemas"]["AdminCmsSeo"];
+            reason: string;
+        };
+        AdminCmsStoryConsentList: {
+            items: components["schemas"]["AdminCmsStoryConsent"][];
+        };
+        AdminCmsStoryConsent: {
+            /** Format: uuid */
+            id: string;
+            partner_no: number;
+            first_name: string;
+            /** Format: date-time */
+            confirmed_at: string | null;
+            text_approved_version: number | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];

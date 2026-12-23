@@ -157,6 +157,11 @@ export interface SanctionLink {
   caseId?: string;
   ladderSuggestion?: unknown;
   offLadderReason?: string;
+  /**
+   * MOD-10 rule 23 (P-0870): a restriction a moderator confirms on a chargeback review case is
+   * sourced `chargeback`; every other A11 or case sanction is the moderator's.
+   */
+  restrictionSource?: 'chargeback';
 }
 
 /**
@@ -221,7 +226,9 @@ export const createSanctionInTx = async (
         INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code,
                                           member_message_key, action_id, ends_at)
         VALUES (${memberId}::uuid, ${kind}::restriction_kind_t,
-                ${`{${[...new Set(scope)].join(',')}}`}::text[], 'moderator', ${input.reasonCode},
+                ${`{${[...new Set(scope)].join(',')}}`}::text[],
+                ${kind === 'restricted' ? (link.restrictionSource ?? 'moderator') : 'moderator'},
+                ${input.reasonCode},
                 ${messageKey}, ${action!.id}::uuid, ${end ? end.toISOString() : null}::timestamptz)
         RETURNING ${RETURNING}`);
   const status = await settleAccountStatus(tx, memberId, member.status);

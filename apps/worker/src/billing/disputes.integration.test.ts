@@ -9,6 +9,7 @@ import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { createBillingDisputesSync } from '../jobs/billing-disputes-sync';
 import { recordingLogger } from '../platform/test-support';
+import { CHARGEBACK_CASE_SLA_KEY, DEFAULT_CHARGEBACK_CASE_SLA_MINUTES } from './chargeback-case';
 import {
   CHARGEBACK_UNMATCHED_TYPE,
   DISPUTE_DUE_TYPE,
@@ -78,6 +79,10 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     await owner`DELETE FROM admin_user_roles WHERE admin_id = ${admin}::uuid`;
     await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
     if (users.length > 0) {
+      // P-0870: the chargeback review cases this file's lost disputes opened.
+      await owner`DELETE FROM moderation_cases WHERE source_table = 'disputes' AND source_id IN
+                    (SELECT d.id FROM disputes d JOIN transactions t ON t.id = d.transaction_id
+                      WHERE t.user_id = ANY(${users}::uuid[]))`;
       await owner`DELETE FROM disputes WHERE transaction_id IN
                     (SELECT id FROM transactions WHERE user_id = ANY(${users}::uuid[]))`;
       await owner`DELETE FROM transactions WHERE user_id = ANY(${users}::uuid[])`;
@@ -251,6 +256,115 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     expect(account!.status).toBe('active');
   });
 
+  /** The chargeback review cases a dispute opened (P-0870), with what a moderator sees first. */
+  const casesOf = async (providerId: string) =>
+    (
+      await owner<
+        {
+          kind: string;
+          subject: string | null;
+          country: string | null;
+          status: string;
+          priority: number;
+          sla_minutes: number;
+          auto_decided: boolean;
+        }[]
+      >`
+        SELECT c.kind::text AS kind, c.subject_user_id::text AS subject,
+               c.country::text AS country, c.status::text AS status, c.priority,
+               (extract(epoch FROM c.sla_due_at - c.created_at) / 60)::int AS sla_minutes,
+               c.auto_decided
+          FROM moderation_cases c JOIN disputes d ON d.id = c.source_id
+         WHERE c.source_table = 'disputes' AND d.provider_dispute_id = ${providerId}`
+    ).map((r) => ({ ...r }));
+  const restrictionsOf = async (user: string) =>
+    (
+      await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM account_restrictions WHERE user_id = ${user}::uuid`
+    )[0]!.n;
+  const noticesOf = async (user: string) =>
+    (
+      await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM notifications WHERE user_id = ${user}::uuid`
+    )[0]!.n;
+
+  test('rule 23 (P-0870): a lost dispute opens one chargeback review case for its member; nothing is applied', async () => {
+    const a = await paid();
+    await owner`UPDATE users SET country = 'NG' WHERE id = ${a.user}::uuid`;
+    const cb = chargeback(a.flw, 'initiated');
+    only(cb.id);
+    expect((await sync()).casesOpened).toBe(0);
+    expect(await casesOf(cb.id)).toEqual([]);
+    shown.set(cb.id, { ...cb, status: 'lost', dueDate: null });
+    expect((await sync()).casesOpened).toBeGreaterThanOrEqual(1);
+    expect(await casesOf(cb.id)).toEqual([
+      {
+        kind: 'payment_risk',
+        subject: a.user,
+        country: 'NG',
+        status: 'queued',
+        priority: 3,
+        sla_minutes: DEFAULT_CHARGEBACK_CASE_SLA_MINUTES,
+        auto_decided: false,
+      },
+    ]);
+    // Only suggested: no restriction, no notice, the account as it was.
+    expect(await restrictionsOf(a.user)).toBe(0);
+    expect(await noticesOf(a.user)).toBe(0);
+    const [account] = await owner<{ status: string }[]>`
+      SELECT status::text AS status FROM users WHERE id = ${a.user}::uuid`;
+    expect(account!.status).toBe('active');
+    // One per dispute: the next run opens none for it.
+    await sync();
+    expect(await casesOf(cb.id)).toHaveLength(1);
+  });
+
+  test('rule 23 (P-0870): the case is due after billing.chargeback_case_sla_minutes; a won or open dispute opens none', async () => {
+    const [before] = await owner<{ value: unknown }[]>`
+      SELECT value FROM remote_config WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+    await owner`UPDATE remote_config SET value = '90'::jsonb WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+    try {
+      const lost = chargeback((await paid()).flw, 'lost', { dueDate: null });
+      const won = chargeback((await paid()).flw, 'won', { dueDate: null });
+      const open = chargeback((await paid()).flw, 'initiated');
+      only(lost.id, won.id, open.id);
+      await sync();
+      expect((await casesOf(lost.id)).map((c) => c.sla_minutes)).toEqual([90]);
+      expect(await casesOf(won.id)).toEqual([]);
+      expect(await casesOf(open.id)).toEqual([]);
+    } finally {
+      // As stored: owner.json keeps a number a number (a stringified one would be the string "1440").
+      await owner`UPDATE remote_config SET value = ${owner.json(before!.value as postgres.JSONValue)}
+                   WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+      const [after] = await owner<{ value: unknown }[]>`
+        SELECT value FROM remote_config WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+      expect([after!.value, typeof after!.value]).toEqual([before!.value, 'number']);
+    }
+  });
+
+  test('rule 23 (P-0870): a lost dispute with no case yet gets one at the next run, even with Flutterwave unset; an erased member gets none', async () => {
+    const a = await paid();
+    const cb = chargeback(a.flw, 'initiated');
+    only(cb.id);
+    await sync();
+    // Lost before P-0870 shipped, or a run that stopped after saving.
+    await owner`
+      UPDATE disputes SET status = 'lost', closed_at = now() WHERE provider_dispute_id = ${cb.id}`;
+    expect(await casesOf(cb.id)).toEqual([]);
+    expect((await sync(false)).casesOpened).toBeGreaterThanOrEqual(1);
+    expect(await casesOf(cb.id)).toHaveLength(1);
+
+    const gone = await paid();
+    const erased = chargeback(gone.flw, 'initiated');
+    only(erased.id);
+    await sync();
+    await owner`UPDATE users SET deleted_at = now() WHERE id = ${gone.user}::uuid`;
+    shown.set(erased.id, { ...erased, status: 'lost', dueDate: null });
+    await sync();
+    expect((await dispute(erased.id))?.status).toBe('lost');
+    expect(await casesOf(erased.id)).toEqual([]);
+  });
+
   test('an open dispute within a day of its due date alerts once; later or applied ones do not', async () => {
     const soon = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(12) });
     const later = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(72) });
@@ -378,6 +492,26 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     expect(await run([knownEvent])).toMatchObject({ processed: 1 });
     expect(decided).toEqual([]);
     expect(await dispute(known.id)).toMatchObject({ status: 'under_review', submitted: true });
+  });
+
+  test('rule 23 (P-0870): a decision Flutterwave already shows lost records it and opens the case, once', async () => {
+    const a = await paid();
+    const cb = chargeback(a.flw, 'initiated');
+    only(cb.id);
+    await sync();
+    const eventId = await decide(cb.id, 'declined');
+    shown.set(cb.id, { ...cb, status: 'lost' });
+    decided.length = 0;
+    expect(await run([eventId])).toMatchObject({ processed: 1 });
+    expect(decided).toEqual([]);
+    expect(await dispute(cb.id)).toMatchObject({ status: 'lost', closed: true });
+    expect(await casesOf(cb.id)).toMatchObject([
+      { kind: 'payment_risk', subject: a.user, status: 'queued' },
+    ]);
+    expect(await restrictionsOf(a.user)).toBe(0);
+    expect(await again(eventId)).toMatchObject({ processed: 1 });
+    await sync();
+    expect(await casesOf(cb.id)).toHaveLength(1);
   });
 
   test('Flutterwave asking us to slow down (429) is retried, never left to an admin', async () => {

@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { DISPUTE_STATUSES } from './dispute-status';
 import { AdminReasonSchema } from './admin';
 import { cursorPage, directedListQuerySchema } from './pagination';
 import { boundedText } from './text';
@@ -93,13 +94,7 @@ export const AdminRefundListSchema = z
 // (`billing.disputes`, with a reason), once, and `billing.sync` sends that to Flutterwave. A lost
 // dispute only suggests a restriction (rule 23). The evidence pack is P-0525's.
 
-export const DISPUTE_STATUSES = [
-  'needs_response',
-  'under_review',
-  'won',
-  'lost',
-  'closed',
-] as const;
+export { DISPUTE_STATUSES };
 
 export const AdminDisputeSchema = z
   .object({
