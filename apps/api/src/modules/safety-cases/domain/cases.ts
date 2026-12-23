@@ -4,12 +4,44 @@ import type { Scope } from '../../admin-access';
 // A14 cases as rules without a database (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21;
 // TRX-279). The claim mechanics are the shared review queue's (MOD-04-API-05, R29).
 
-/** The case kinds A14 reviews, each its own queue (key = kind = the `queue` scope value). */
-export const SAFETY_CASE_KINDS = ['report', 'safety_escalation', 'abuse_rule_hit'] as const;
+/**
+ * The case kinds A14 reviews, each its own queue (key = kind = the `queue` scope value).
+ * `payment_risk` holds the chargeback review cases (MOD-10 rule 23, P-0870).
+ */
+export const SAFETY_CASE_KINDS = [
+  'report',
+  'safety_escalation',
+  'abuse_rule_hit',
+  'payment_risk',
+] as const;
 export type SafetyCaseKind = (typeof SAFETY_CASE_KINDS)[number];
 
 export const isSafetyCaseKind = (kind: string): kind is SafetyCaseKind =>
   (SAFETY_CASE_KINDS as readonly string[]).includes(kind);
+
+/**
+ * MOD-10 rule 23 (P-0870; TRX-645; GAP-MOD10-100, the owner's decision of 23 Dec 2026): the case
+ * a lost card dispute opens (the worker's `billing.disputes_sync` and `billing.sync`), one per
+ * dispute. It suggests a restriction with source `chargeback`; nothing is applied until a
+ * moderator confirms it through the `sanction` decision, or dismisses it.
+ */
+export const CHARGEBACK_CASE = { kind: 'payment_risk', sourceTable: 'disputes' } as const;
+
+export const isChargebackCase = (row: { kind: string; source_table: string }): boolean =>
+  row.kind === CHARGEBACK_CASE.kind && row.source_table === CHARGEBACK_CASE.sourceTable;
+
+/** What a chargeback review case suggests (the seeded sanction reason `chargeback`). */
+export const CHARGEBACK_SUGGESTION = {
+  action: 'restrict',
+  source: 'chargeback',
+  reason_code: 'chargeback',
+} as const;
+
+/** The `account_restrictions.source` a case's confirmed restriction carries. */
+export const restrictionSourceOf = (row: {
+  kind: string;
+  source_table: string;
+}): 'chargeback' | 'moderator' => (isChargebackCase(row) ? 'chargeback' : 'moderator');
 
 /** The permission a reviewer holds to work an A14 queue (also the routes' claim permission). */
 export const QUEUE_PERMISSION = 'cases.claim';

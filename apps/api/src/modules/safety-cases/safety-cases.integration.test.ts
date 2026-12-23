@@ -56,6 +56,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     memberId: string;
     suggested?: string;
     offLadderReason?: string;
+    restrictionSource?: string;
   }[] = [];
   let global: Who;
   let other: Who;
@@ -65,6 +66,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   let lagos: Who;
   let resting: Who;
   let mediaQueue: Who;
+  let paymentQueue: Who;
   let n = 0;
 
   const makeAdmin = async (
@@ -191,6 +193,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     await database.db.execute(sql`
       UPDATE admin_users SET status = 'suspended' WHERE id = ${resting.adminId}::uuid`);
     mediaQueue = await makeAdmin('media', { kind: 'queue', value: 'media_review' });
+    paymentQueue = await makeAdmin('payments', { kind: 'queue', value: 'payment_risk' });
     const base = testAppDeps();
     const config = { getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback) };
     const hub = {
@@ -210,6 +213,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
             ? { suggested: (request.ladderSuggestion as { step: { action: string } }).step.action }
             : {}),
           ...(request.offLadderReason ? { offLadderReason: request.offLadderReason } : {}),
+          ...(request.restrictionSource ? { restrictionSource: request.restrictionSource } : {}),
         });
         return Promise.resolve({ kind: 'applied', actionId: crypto.randomUUID() });
       },
@@ -272,6 +276,11 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
           await tx.execute(sql`
             DELETE FROM moderation_cases c WHERE c.subject_user_id = ANY(${ids})
                AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.case_id = c.id)`);
+          // P-0870: the lost disputes behind the chargeback review cases, and their payments.
+          await tx.execute(sql`
+            DELETE FROM disputes WHERE transaction_id IN
+              (SELECT id FROM transactions WHERE user_id = ANY(${ids}))`);
+          await tx.execute(sql`DELETE FROM transactions WHERE user_id = ANY(${ids})`);
           await tx.execute(sql`
             DELETE FROM reports r WHERE r.reporter_id = ANY(${ids})
                AND NOT EXISTS (SELECT 1 FROM moderation_cases c
@@ -500,6 +509,149 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(
       (await call(heardIsland, 'POST', `/cases/${open.caseId}/claim`, { reason })).status,
     ).toBe(404);
+  });
+
+  /**
+   * A lost card dispute's chargeback review case, as the worker opens it (MOD-10 rule 23, P-0870):
+   * a $9.75 web payment, its lost dispute and the `payment_risk` case on `disputes`.
+   */
+  const chargebackCase = async (country = 'NG') => {
+    const memberId = await member(country);
+    const [price] = await database.db.execute<{ id: string; product: number }>(sql`
+      SELECT pr.id::text AS id, p.id::int AS product
+        FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE pr.provider = 'flutterwave' AND pr.valid_to IS NULL ORDER BY p.id LIMIT 1`);
+    const flw = `cas${run}${n}`;
+    const [payment] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                idempotency_key, kind, status, amount_usd_cents, payment_method,
+                                environment)
+      VALUES (${memberId}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, 'flutterwave',
+              ${flw}, ${`flutterwave:${flw}`}, 'purchase', 'succeeded', 975, 'card', 'sandbox')
+      RETURNING id::text AS id`);
+    const providerId = `cb${run}${n}`;
+    const [dispute] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO disputes (transaction_id, provider_dispute_id, reason, amount_usd_cents, status,
+                            closed_at)
+      VALUES (${payment!.id}::uuid, ${providerId}, 'Synthetic chargeback', 975, 'lost', now())
+      RETURNING id::text AS id`);
+    const [kase] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, priority,
+                                    country, sla_due_at)
+      VALUES ('payment_risk', ${memberId}::uuid, 'disputes', ${dispute!.id}::uuid, 3, ${country},
+              now() + interval '24 hours')
+      RETURNING id::text AS id`);
+    return {
+      memberId,
+      transactionId: payment!.id,
+      disputeId: dispute!.id,
+      providerId,
+      caseId: kase!.id,
+    };
+  };
+
+  test('rule 23 (P-0870): a chargeback review case lists on A14 with the dispute’s ids and amount and the suggested chargeback restriction; a report case has neither', async () => {
+    const kase = await chargebackCase('GH');
+    expect(await listIds(global, '&kind=payment_risk&country=GH')).toContain(kase.caseId);
+    const res = await call(global, 'GET', `/cases/${kase.caseId}`);
+    expect(res.status).toBe(200);
+    const detail = await json(res);
+    expect(detail).toMatchObject({
+      id: kase.caseId,
+      kind: 'payment_risk',
+      status: 'queued',
+      subject: { user_id: kase.memberId, erased: false },
+      source_table: 'disputes',
+      source_id: kase.disputeId,
+      report: null,
+      dispute: {
+        dispute_id: kase.disputeId,
+        provider_dispute_id: kase.providerId,
+        transaction_id: kase.transactionId,
+        amount_usd_cents: 975,
+        status: 'lost',
+        closed_at: expect.any(String),
+      },
+      suggestion: { action: 'restrict', source: 'chargeback', reason_code: 'chargeback' },
+    });
+    // The ids and amount only: no card data, no Flutterwave text.
+    expect(Object.keys(detail.dispute as Json).sort()).toEqual([
+      'amount_usd_cents',
+      'closed_at',
+      'dispute_id',
+      'provider_dispute_id',
+      'status',
+      'transaction_id',
+    ]);
+    expect(JSON.stringify(detail)).not.toContain('Synthetic chargeback');
+    const report = await reportCase({ country: 'GH' });
+    expect(await json(await call(global, 'GET', `/cases/${report.caseId}`))).toMatchObject({
+      dispute: null,
+      suggestion: null,
+    });
+  });
+
+  test('rule 23 (P-0870): a moderator confirms the suggestion through the normal sanction path, sourced chargeback; a report case’s restriction is the moderator’s', async () => {
+    const kase = await chargebackCase();
+    expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+    const res = await decide(
+      global,
+      kase.caseId,
+      {
+        decision: 'restrict',
+        reason_code: 'chargeback',
+        member_message_key: 'sanction.chargeback',
+        duration_hours: 24,
+      },
+      sanctionApp,
+    );
+    expect(res.status).toBe(200);
+    expect(applied).toContainEqual({
+      action: 'restrict',
+      memberId: kase.memberId,
+      restrictionSource: 'chargeback',
+    });
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'decided', decision: 'restrict' });
+
+    const report = await reportCase();
+    expect((await claim(global, report.caseId, sanctionApp)).status).toBe(200);
+    expect(
+      (
+        await decide(
+          global,
+          report.caseId,
+          { decision: 'restrict', member_message_key: 'sanction.harassment', duration_hours: 24 },
+          sanctionApp,
+        )
+      ).status,
+    ).toBe(200);
+    expect(applied).toContainEqual({ action: 'restrict', memberId: report.reported });
+  });
+
+  test('rule 23 (P-0870): dismissing a chargeback review case applies nothing', async () => {
+    const kase = await chargebackCase();
+    expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+    const before = applied.length;
+    const res = await decide(
+      global,
+      kase.caseId,
+      { decision: 'dismiss', reason_code: 'chargeback' },
+      sanctionApp,
+    );
+    expect(res.status).toBe(200);
+    expect(applied).toHaveLength(before);
+    expect(await caseOf(kase.caseId)).toMatchObject({ status: 'decided', decision: 'dismiss' });
+    const [restrictions] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM account_restrictions WHERE user_id = ${kase.memberId}::uuid`);
+    expect(restrictions!.n).toBe(0);
+  });
+
+  test('rule 15 (P-0870): the payment_risk queue is its own: its reviewer sees and claims the case; the report queue’s gets 404', async () => {
+    const kase = await chargebackCase();
+    expect(await listIds(paymentQueue)).toContain(kase.caseId);
+    expect(await listIds(reportQueue)).not.toContain(kase.caseId);
+    expect((await call(reportQueue, 'GET', `/cases/${kase.caseId}`)).status).toBe(404);
+    expect((await claim(paymentQueue, kase.caseId)).status).toBe(200);
   });
 
   test('A13 cases never show here (other queues are 404)', async () => {
