@@ -1,0 +1,273 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import { randomBytes } from 'node:crypto';
+import postgres from 'postgres';
+import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import { ProblemError } from '../../platform/errors';
+import type { ObjectStorage } from '../../platform/storage/port';
+import type { AuditContext } from '../admin-access';
+import { CV_URL_SECONDS, postgresApplicationsStore, postgresApplyStore } from '.';
+import { NAME_PARAM_COLUMN, RECIPIENT_COLUMN } from './infrastructure/apply-store';
+
+// MOD-15-API-09 part a (P-0859; TRX-633; MOD-15 rule 20) on PostgreSQL. The apply store runs as
+// the member and public API login through 0260's definer: a live, open job takes an application
+// with its clean CV attached and queues W06 and W07; a closed job, a second application within 30
+// days and a CV not clean are refused. The applications store runs as the admin login: a page with
+// the email masked, an edit behind its tag (audited), and a clean CV opened as a signed download
+// (an attachment, audited as a reveal); a CV not clean stays closed.
+
+const memberUrl = process.env.DATABASE_URL;
+const adminUrl = process.env.ADMIN_DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+
+describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-0859)', () => {
+  let member: Database;
+  let admin: Database;
+  let owner: postgres.Sql;
+  let adminId = '';
+  const run = crypto.randomUUID().slice(0, 8);
+  const jobs: string[] = [];
+  const uploads: string[] = [];
+  const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
+  const quiet = { warn() {} };
+  const signed: unknown[] = [];
+  const storage = {
+    presignDownload: (ref: unknown, options: unknown) => {
+      signed.push({ ref, options });
+      return { url: 'https://r2.example.test/signed', expiresAt: new Date('2027-01-01T00:00:00Z') };
+    },
+  } as unknown as ObjectStorage;
+
+  beforeAll(async () => {
+    member = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 2 });
+    admin = createDatabase({ url: adminUrl!, surface: 'admin', appEnv: 'local', max: 2 });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`p0859.${run}@example.com`}, 'Test Recruiter', 'Recruiter', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    adminId = a!.id;
+  });
+  afterAll(async () => {
+    await owner`DELETE FROM notifications WHERE recipient_ref_id IN (
+                  SELECT id FROM job_applications WHERE job_id = ANY(${jobs}::uuid[]))`;
+    await owner`DELETE FROM job_applications WHERE job_id = ANY(${jobs}::uuid[])`;
+    await owner`DELETE FROM web_uploads WHERE id = ANY(${uploads}::uuid[])`;
+    await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM careers_jobs WHERE id = ANY(${jobs}::uuid[])`;
+    });
+    await owner`DELETE FROM admin_audit_log WHERE admin_id = ${adminId}::uuid`.catch(() => {});
+    await owner`DELETE FROM admin_users WHERE id = ${adminId}::uuid`.catch(() => {});
+    await Promise.all([member.close(), admin.close(), owner.end()]);
+  });
+
+  const job = async (open = true) => {
+    const [row] = await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return tx<{ id: string }[]>`
+        INSERT INTO careers_jobs (slug, title, team, location, employment_type, description_md,
+                                  status, published_at, live_revision_id, closes_at,
+                                  hiring_manager_email)
+        VALUES (${`p0859-${run}-${jobs.length}`}, 'Synthetic role', 'Ops', 'Lagos', 'full_time',
+                'Body', 'published', now(), ${crypto.randomUUID()}::uuid,
+                now() + ${open ? '30 days' : '-1 hour'}::interval, 'hiring@example.test')
+        RETURNING id::text AS id`;
+    });
+    jobs.push(row!.id);
+    return row!.id;
+  };
+  const cv = async (scan: 'clean' | 'pending' = 'clean') => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO web_uploads (purpose, storage_key, mime_type, bytes, scan_status, scanned_at,
+                               upload_url_expires_at)
+      VALUES ('cv', ${`web/cv/${crypto.randomUUID()}`}, 'application/pdf', 1024, ${scan},
+              ${scan === 'pending' ? null : new Date().toISOString()}::timestamptz,
+              now() + interval '10 minutes')
+      RETURNING id::text AS id`;
+    uploads.push(row!.id);
+    return row!.id;
+  };
+  const applyStore = () => postgresApplyStore(member, cipher);
+  const input = (jobId: string, cvId: string, email = `ada.${run}@example.test`) => ({
+    jobId,
+    fullName: 'Ada Obi',
+    email,
+    cvUploadId: cvId,
+    consentFutureRoles: false,
+    locale: 'en' as const,
+  });
+  const refusal = async (promise: Promise<unknown>) => {
+    try {
+      await promise;
+      return 'accepted';
+    } catch (error) {
+      if (!(error instanceof ProblemError)) throw error;
+      return `${error.code}:${(error.details as { detail?: string } | undefined)?.detail ?? ''}`;
+    }
+  };
+  const context = (reason: string): AuditContext => ({
+    actorKind: 'admin',
+    adminId,
+    permissionKey: 'applications.read',
+    reason,
+  });
+
+  test('an application to an open job: written with its CV attached, W06 and W07 queued, the J-n reference answered', async () => {
+    const jobId = await job();
+    const cvId = await cv();
+    const { reference } = await applyStore().apply(input(jobId, cvId), quiet);
+    expect(reference).toMatch(/^J-\d+$/);
+    const [row] = await owner<Record<string, unknown>[]>`
+      SELECT a.status, a.email::text AS email, a.consent_future_roles, u.attached_to_type,
+             u.attached_to_id::text = a.id::text AS attached
+        FROM job_applications a JOIN web_uploads u ON u.id = a.cv_upload_id
+       WHERE a.reference = ${reference}`;
+    expect(row).toEqual({
+      status: 'received',
+      email: `ada.${run}@example.test`,
+      consent_future_roles: false,
+      attached_to_type: 'job_applications',
+      attached: true,
+    });
+    const sent = await owner<{ template_code: string; recipient_kind: string }[]>`
+      SELECT n.template_code, n.recipient_kind FROM notifications n
+        JOIN job_applications a ON a.id = n.recipient_ref_id
+       WHERE a.reference = ${reference} ORDER BY n.template_code`;
+    expect([...sent]).toEqual([
+      { template_code: 'W06', recipient_kind: 'applicant' },
+      { template_code: 'W07', recipient_kind: 'contact' },
+    ]);
+    // Each sealed value opens as delivery opens it: for its column and the row's recipient_ref_id.
+    const rows = await owner<
+      {
+        template_code: string;
+        ref: string;
+        recipient_enc: Uint8Array;
+        params: Record<string, string>;
+      }[]
+    >`SELECT n.template_code, n.recipient_ref_id::text AS ref, n.recipient_enc, n.params
+        FROM notifications n JOIN job_applications a ON a.id = n.recipient_ref_id
+       WHERE a.reference = ${reference} ORDER BY n.template_code`;
+    const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+    const opened = await Promise.all(
+      rows.map(async (n) => ({
+        code: n.template_code,
+        to: text(await cipher.decrypt(RECIPIENT_COLUMN, n.ref, n.recipient_enc)),
+        role: n.params.role,
+        name: n.params.name_enc
+          ? text(
+              await cipher.decrypt(
+                NAME_PARAM_COLUMN,
+                n.ref,
+                Buffer.from(n.params.name_enc, 'base64'),
+              ),
+            )
+          : null,
+      })),
+    );
+    expect(opened).toEqual([
+      { code: 'W06', to: `ada.${run}@example.test`, role: 'Synthetic role', name: null },
+      { code: 'W07', to: 'hiring@example.test', role: 'Synthetic role', name: 'Ada Obi' },
+    ]);
+  });
+
+  test('rule 20 and [WEB W30]: a closed job, the same address within 30 days, and a CV not clean are refused; nothing is written', async () => {
+    const open = await job();
+    const closed = await job(false);
+    await applyStore().apply(input(open, await cv(), `twice.${run}@example.test`), quiet);
+    expect(await refusal(applyStore().apply(input(closed, await cv()), quiet))).toBe(
+      'expired:job_closed',
+    );
+    expect(
+      await refusal(
+        applyStore().apply(input(open, await cv(), `TWICE.${run}@example.test`), quiet),
+      ),
+    ).toBe('duplicate:duplicate_recent');
+    expect(
+      await refusal(
+        applyStore().apply(input(open, await cv('pending'), `other.${run}@example.test`), quiet),
+      ),
+    ).toBe('media_not_ready:upload_not_clean');
+    const [count] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM job_applications WHERE job_id = ANY(${[open, closed]}::uuid[])`;
+    expect(count!.n).toBe(1);
+  });
+
+  test('admin: a page with the email masked; an edit behind its tag, audited; a stale tag 412', async () => {
+    const jobId = await job();
+    await applyStore().apply(input(jobId, await cv(), `list.${run}@example.test`), quiet);
+    const store = postgresApplicationsStore(admin, storage);
+    const page = await store.list(jobId, { limit: 25 });
+    expect(page!.items).toHaveLength(1);
+    const item = page!.items[0]!;
+    expect(item).toMatchObject({
+      status: 'received',
+      email_masked: 'l***@example.test',
+      cv_scan_status: 'clean',
+    });
+    expect(JSON.stringify(item)).not.toContain(`list.${run}`);
+    expect(await store.list(crypto.randomUUID(), { limit: 25 })).toBeNull();
+
+    const edited = await store.patch(context('moving it on'), item.id, item.version, {
+      status: 'reviewing',
+      internal_notes: 'Strong CV',
+    });
+    expect(edited).toMatchObject({ status: 'reviewing', internal_notes: 'Strong CV' });
+    expect(edited.version).not.toBe(item.version);
+    expect(
+      await refusal(store.patch(context('again'), item.id, item.version, { status: 'offer' })),
+    ).toBe('precondition_failed:The resource changed since it was read.');
+    const [audit] = await owner<{ action: string; reason: string }[]>`
+      SELECT action, reason FROM admin_audit_log
+       WHERE target_id = ${item.id} AND action = 'cms.application.update'`;
+    expect(audit).toEqual({ action: 'cms.application.update', reason: 'moving it on' });
+  });
+
+  test('rule 20: a clean CV opens as a signed attachment after a reason, audited as a reveal; one not clean stays closed', async () => {
+    const jobId = await job();
+    const cleanCv = await cv();
+    const { reference } = await applyStore().apply(
+      input(jobId, cleanCv, `cv.${run}@example.test`),
+      quiet,
+    );
+    const store = postgresApplicationsStore(admin, storage);
+    const [app] = await owner<{ id: string; key: string }[]>`
+      SELECT a.id::text AS id, u.storage_key AS key FROM job_applications a
+        JOIN web_uploads u ON u.id = a.cv_upload_id WHERE a.reference = ${reference}`;
+    signed.length = 0;
+    const opened = await store.openCv(context('reviewing the CV'), app!.id);
+    expect(opened.url).toBe('https://r2.example.test/signed');
+    expect(signed).toEqual([
+      {
+        ref: { bucket: 'quarantine', key: app!.key },
+        options: {
+          expiresInSeconds: CV_URL_SECONDS,
+          responseContentType: 'application/pdf',
+          responseContentDisposition: `attachment; filename="${reference}.pdf"`,
+        },
+      },
+    ]);
+    const [audit] = await owner<{ action: string; after: Record<string, unknown> }[]>`
+      SELECT action, after FROM admin_audit_log
+       WHERE target_id = ${app!.id} AND action = 'cms.application.cv_open'`;
+    expect(audit!.action).toBe('cms.application.cv_open');
+
+    // The scan regresses (a rescan found it infected): the CV stays closed.
+    await owner`UPDATE web_uploads SET scan_status = 'infected' WHERE id = ${cleanCv}::uuid`;
+    expect(await refusal(store.openCv(context('again'), app!.id))).toBe(
+      'media_not_ready:The CV did not pass its scan.',
+    );
+    expect(await refusal(store.openCv(context('missing'), crypto.randomUUID()))).toBe('not_found:');
+    expect(
+      await refusal(postgresApplicationsStore(admin, null).openCv(context('no storage'), app!.id)),
+    ).toBe('dependency_unavailable:');
+  });
+
+  test('no field key: an application is refused (503), as nothing could tell the applicant', async () => {
+    const jobId = await job();
+    expect(
+      await refusal(postgresApplyStore(member, null).apply(input(jobId, await cv()), quiet)),
+    ).toBe('dependency_unavailable:');
+  });
+});

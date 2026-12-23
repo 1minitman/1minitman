@@ -86,4 +86,5 @@ export * from './plans';
 export * from './admin-cms';
 export * from './admin-cms-settings';
 export * from './admin-cms-media';
+export * from './careers';
 export * from './cms-publishing';

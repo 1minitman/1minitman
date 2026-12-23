@@ -1682,6 +1682,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'forms',
   },
+  'web_uploads.mime_types.cv': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
   'web_uploads.mime_types.safety_evidence': {
     valueType: 'json',
     isPublic: false,
