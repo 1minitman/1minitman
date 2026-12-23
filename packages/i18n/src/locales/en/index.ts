@@ -105,6 +105,7 @@ import ns_ind from './ind.json';
 import ns_intro from './intro.json';
 import ns_journal from './journal.json';
 import ns_likes from './likes.json';
+import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
 import ns_match from './match.json';
 import ns_maybe from './maybe.json';
@@ -296,6 +297,7 @@ const en = {
   ...ns_intro,
   ...ns_journal,
   ...ns_likes,
+  ...ns_likesFilter,
   ...ns_maintenance,
   ...ns_match,
   ...ns_maybe,

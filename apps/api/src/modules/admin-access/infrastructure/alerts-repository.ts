@@ -318,11 +318,6 @@ export const createAlertsRepository = (
       return raised.filter((a): a is RaisedAlert => a !== null);
     },
 
-    async alertPrefix() {
-      const config = await settings(['admin.alerts.prefix']);
-      return networkPrefix(config.get('admin.alerts.prefix'));
-    },
-
     async afterSignIn({ caller, adminId, sessionId, at }) {
       const config = await settings([
         'admin.alerts.lookback_days',

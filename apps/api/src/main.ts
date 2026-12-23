@@ -1885,10 +1885,6 @@ const shutdown = async (signal: string) => {
   await server.stop();
   await stopPolicyReload().catch(() => {});
   // The last partial minute is written before the pool closes; queued Sentry data is sent.
-  // A failed sign-in's alert rules run after its answer (P-0914): they finish before the pool
-  // closes, or are logged as dropped.
-  const dropped = (await adminAccess.signIn?.securityAlerts.drain(2_000)) ?? 0;
-  if (dropped > 0) logger.warn('sign-in alert rules dropped at shutdown', { count: dropped });
   await metricsFlusher.stop().catch(() => {});
   await telemetry.flush(2_000).catch(() => false);
   redisSubscriber.close();

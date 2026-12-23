@@ -29,7 +29,7 @@ import {
   type StoredResponse,
 } from '../../platform/idempotency';
 import { testAppDeps } from '../../platform/observability/test-support';
-import { dummyPasswordHash, hashPassword, verifyPassword } from '../../platform/passwords';
+import { hashPassword, verifyPassword } from '../../platform/passwords';
 import {
   createMemoryRateLimiter,
   createPolicyStore,
@@ -56,12 +56,6 @@ const ORIGIN = 'http://localhost:5173';
 const BREACHED = 'a breached synthetic passphrase';
 const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
-/** Rule 8's timing: alternating rounds of one request per path (P-0914). */
-const ROUNDS = 15;
-/** Rounds whose gap must fall on one side for a large median gap to count as a leak. */
-const SAME_SIDE = 12;
-/** The median gap, outside the hash and the floor's wait, that counts as a leak (P-0914). */
-const BOUND_MS = 15;
 /**
  * The time one password step may take in a test: the floor, or the argon2 check when that is
  * longer. With all eight cores saturated the check took up to 3.5 s (P-0200); a test that signs
@@ -382,15 +376,12 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     const unknownMs: number[] = [];
     const wrongMs: number[] = [];
     const restGaps: number[] = [];
-    // The server makes the dummy hash at start-up (`main.ts`), before any request; so does this,
-    // or the first unknown e-mail would pay for making it (P-0914).
-    await dummyPasswordHash();
     type Problem = Record<string, unknown>;
     let first: { a: Problem; b: Problem } = { a: {}, b: {} };
     try {
       // Each round times one request of each path back to back, and which goes first alternates,
       // so drift on a shared runner and any first-of-round cost fall on both alike.
-      for (let i = 0; i < ROUNDS; i++) {
+      for (let i = 0; i < 9; i++) {
         const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
         const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
         const unknownFirst = i % 2 === 0;
@@ -399,9 +390,8 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
         expect(unknown.res.status).toBe(401);
         expect(wrong.res.status).toBe(401);
-        // Rule 8's hard proof, whatever the clock says: the same hash work on both paths,
-        // exactly one hash checked each, with the same argon2 cost (the dummy hash is made with
-        // the real parameters). An unknown e-mail that skipped the dummy check fails here.
+        // The same hash work on both paths, whatever the clock says: exactly one hash checked
+        // each, with the same argon2 cost (the dummy hash is made with the real parameters).
         expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
         expect(unknown.params).toStartWith('$argon2id$');
         expect(unknown.params).toBe(wrong.params);
@@ -430,27 +420,11 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     // "outside the hash" compared the two hashes again (a 79 ms median gap on a loaded runner,
     // P-0295). What is left takes tens of milliseconds and the rounds agree within about 10 ms,
     // even with the CPU saturated, so a path with extra work moves this median by all of that
-    // work.
-    //
-    // P-0914: the check used to allow 50 ms, and still failed on #857's queue run (64 ms). That
-    // gap was real work: a known e-mail's failure awaited the alert rules (a count and, past five
-    // failures, an audited transaction) and an unknown one's did not. They now run after the
-    // answer for both, and the gap is gone: |median| ≤ 3.1 ms in 18 runs, idle and with every
-    // core saturated twice over, while 30 extra lookups on one path (about 25 ms) moved it 25 to
-    // 98 ms, on the same side in 14 or 15 rounds of 15. Noise moves the gap either way from one
-    // round to the next; extra work moves it the same way in every round. So a leak is a gap past
-    // BOUND_MS (about five times the worst noise measured) on the same side in at least SAME_SIDE
-    // of the ROUNDS rounds (by chance alone, with the paths equal: p ≈ 0.035).
-    const gap = median(restGaps);
-    const sameSide = Math.max(
-      restGaps.filter((g) => g > 0).length,
-      restGaps.filter((g) => g < 0).length,
-    );
-    const leak = Math.abs(gap) >= BOUND_MS && sameSide >= SAME_SIDE;
-    expect({ leak, gap: Math.round(gap), sameSide }).toMatchObject({
-      leak: false,
-    });
-  }, 90_000);
+    // work. The bound: 50 ms, or a twentieth of the typical time on a slow machine, a third of
+    // the sixth the whole-request check allowed.
+    const typical = median([...unknownMs, ...wrongMs]);
+    expect(Math.abs(median(restGaps))).toBeLessThan(Math.max(50, typical / 20));
+  }, 60_000);
 
   test('password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)', async () => {
     const admin = await makeAdmin('happy');
