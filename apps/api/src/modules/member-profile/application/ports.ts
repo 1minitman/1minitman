@@ -77,8 +77,6 @@ export interface MediaAssetRow {
   sha256: string | null;
   storage_key: string;
   deleted_at: Date | null;
-  /** P-0886: the plan an upgrade flow took it for; null outside one. */
-  upgrade_plan: 'premium' | 'gold' | null;
 }
 
 export interface NewUpload {
@@ -86,8 +84,6 @@ export interface NewUpload {
   mimeType: string;
   bytes: number;
   sha256: string;
-  /** P-0886: the plan an honoured `upgrade_plan` names; null outside a flow. */
-  upgradePlan: 'premium' | 'gold' | null;
 }
 
 /**
@@ -98,10 +94,6 @@ export interface MediaTx {
   config(key: string): Promise<unknown>;
   /** Records upgrade flow steps as done, once each (P-0877). */
   completeUpgradeSteps(steps: readonly UpgradeStepRef[]): Promise<void>;
-  /** P-0886: a role's cap from `role_entitlements` (null: no limit; undefined: no row). */
-  roleLimit(role: string, key: string): Promise<number | null | undefined>;
-  /** P-0886: hides a just-appended slot as `pending_upgrade` (0256's `hide_pending_upgrade`). */
-  hidePendingUpgrade(mediaId: string): Promise<void>;
   /**
    * The newest `biometric` consent record is a withdrawal (rule 7: refused when withdrawn). No
    * record at all is not a withdrawal: MOD-06 asks for the grant only after a main photo (P-0671).
