@@ -19,14 +19,22 @@ export type ContentTable =
   // A29 collections (MOD-15-API-06a, P-0854).
   | 'faqs'
   | 'press_items'
-  | 'journal_articles';
+  | 'journal_articles'
+  // Stories, careers and investors (MOD-15-API-06b, P-0855).
+  | 'stories'
+  | 'careers_jobs'
+  | 'investor_documents';
 
-/** The tables kept one row per locale; `press_items` has no locale (GAP-MOD15-06). */
+/**
+ * The tables kept one row per locale; `press_items`, `careers_jobs` and `investor_documents` have
+ * no locale (GAP-MOD15-06).
+ */
 export const LOCALISED_TABLES: ReadonlySet<ContentTable> = new Set([
   'site_pages',
   'site_blocks',
   'faqs',
   'journal_articles',
+  'stories',
 ]);
 
 /** A step's target status and the statuses it starts from (`content_workflow_guard()` [SQL]). */
