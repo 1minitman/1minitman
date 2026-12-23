@@ -391,6 +391,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.payouts_import_max_rows': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rows',
+    min: 1,
+    max: 50000,
+    group: 'billing',
+  },
   'billing.refund_approval_threshold_usd_cents': {
     valueType: 'int',
     isPublic: false,

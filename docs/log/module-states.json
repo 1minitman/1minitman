@@ -80,7 +80,7 @@
     "plan": "execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md",
     "state": "API gate passed",
     "since": "23 Dec 2026",
-    "openGaps": 18,
+    "openGaps": 17,
     "lastEntryBefore": "P-0005"
   },
   "MOD-11": {

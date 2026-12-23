@@ -1665,6 +1665,50 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminPayoutPage: {
+            items: components["schemas"]["AdminPayout"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPayout: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            provider_payout_id: string;
+            amount_usd_cents: number;
+            fees_usd_cents: number | null;
+            currency: string;
+            amount_minor: number | null;
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** Format: date */
+            arrival_date: string | null;
+            /** @enum {string} */
+            status: "pending" | "in_transit" | "paid" | "failed" | "cancelled";
+            source_file: string | null;
+            /** Format: date-time */
+            imported_at: string;
+        };
+        AdminPayoutImportResult: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            rows: number;
+            inserted: number;
+            updated: number;
+            unchanged: number;
+        };
+        AdminPayoutImport: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            file_name: string;
+            csv: string;
+            reason: string;
+        };
         AdminRefundCreate: {
             /** Format: uuid */
             transaction_id: string;
