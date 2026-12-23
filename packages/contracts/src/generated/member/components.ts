@@ -717,6 +717,10 @@ export interface components {
                 default_locale: "en" | "pcm" | "fr";
                 emergency_number: string | null;
                 emergency_number_verified: boolean;
+                allows_international: boolean;
+                is_launch_market: boolean;
+                /** @enum {string|null} */
+                default_market_status: "beta" | "waitlist" | null;
             }[];
             i18n: {
                 en: number;
