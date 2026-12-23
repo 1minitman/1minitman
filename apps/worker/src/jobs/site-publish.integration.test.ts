@@ -100,6 +100,9 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       // The publish snapshots are immutable (a trigger); with triggers off, the owner removes them.
       await tx`SET LOCAL session_replication_role = replica`;
       await tx`DELETE FROM content_revisions WHERE entity_id = ANY(${pages}::text[])`;
+      // With triggers off the foreign key's cascade does not run either: the sections go first,
+      // or orphans are left that a later backup's restore refuses (backups.dump, CI of #852).
+      await tx`DELETE FROM site_page_sections WHERE page_id = ANY(${pages}::uuid[])`;
       await tx`DELETE FROM site_pages WHERE id = ANY(${pages}::uuid[])`;
       await tx`DELETE FROM press_items WHERE id = ANY(${press}::uuid[])`;
       await tx`DELETE FROM journal_articles WHERE id = ANY(${journal}::uuid[])`;
