@@ -4,7 +4,7 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
-import { useSupportOutboxStore } from './support';
+import { useChatOutboxStore } from './chat-outbox';
 import { OVERLAY_KEYS } from './catalogue';
 import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
 import { CONFIG } from './config.test-support';
@@ -69,10 +69,18 @@ describe('clearLocalData', () => {
     expect(useDeckStore.getState().gone.size).toBe(0);
   });
 
-  it("forgets the messages to support the server refused: the member's words (P-0878)", async () => {
-    useSupportOutboxStore.setState({ refused: [{ id: 'x', body: 'Private', error: null }] });
+  it("forgets the chat messages the outbox could not send: the member's words (P-0883)", async () => {
+    useChatOutboxStore.setState({
+      dropped: [
+        {
+          conversationId: 'c',
+          text: { clientMsgId: 'k', body: 'Private', replyTo: null },
+          error: null,
+        },
+      ],
+    });
     await clearLocalData(new QueryClient());
-    expect(useSupportOutboxStore.getState().refused).toEqual([]);
+    expect(useChatOutboxStore.getState().dropped).toEqual([]);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {

@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { session } from '@/lib/auth/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
+import { registerChatSender } from '@/lib/chat-outbox';
 import { registerReactionSender } from '@/lib/discovery';
 import { registerHelpSenders } from '@/lib/help';
 import { registerLocaleSender } from '@/lib/language';
@@ -14,7 +15,6 @@ import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
 import { clearLocalData } from '@/lib/sign-out';
 import { registerStatusSender } from '@/lib/status';
-import { registerSupportSender } from '@/lib/support';
 
 /** Keeps the configuration and the published copy fresh (MOD-02-MOB-01, P-0714). */
 const ConfigKeeper = () => {
@@ -45,8 +45,8 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopLocale = registerLocaleSender();
     // D2's status saved offline (P-0716).
     const stopStatus = registerStatusSender();
-    // H1B's messages to support (P-0878).
-    const stopSupport = registerSupportSender();
+    // D9's text written offline (ES6, P-0883).
+    const stopChat = registerChatSender();
     return () => {
       stopNetwork();
       stopFocus();
@@ -55,7 +55,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
       stopHelp();
       stopLocale();
       stopStatus();
-      stopSupport();
+      stopChat();
     };
   }, []);
 
