@@ -14,8 +14,8 @@ import { api, parseResponse } from './api';
  * D9 the chat thread (MOD-08-MOB-03, P-0813): one conversation's messages, newest first, older
  * pages by `before`; sending with a client id so a retry is a safe replay; reply, delete, one
  * reaction per member, the read mark, and search across conversations for D8. The thread lives in
- * memory only, like the list (1MM-STD-12 §3.3). Messages are never queued: with no connection a
- * send fails visibly (the outbox and ES6 are MOD-08-MOB-04).
+ * memory only, like the list (1MM-STD-12 §3.3). A text written offline waits in the outbox (ES6,
+ * `lib/chat-outbox.ts`, P-0883).
  */
 
 /**
