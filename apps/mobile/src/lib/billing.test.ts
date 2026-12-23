@@ -3,6 +3,7 @@ import {
   createBillingCalls,
   graceDay,
   graceStage,
+  httpsOnly,
   isStoreBilled,
   knownBanner,
   longDate,
@@ -78,6 +79,40 @@ test('where a plan is changed: the store page, or the web app when its address i
   expect(manageUrl(billing({ subscription: null }), WEB)).toBeNull();
   // A store plan is never sent to the web app, even with no store link known.
   expect(manageUrl(billing({ store_manage_url: null }), WEB)).toBeNull();
+});
+
+test('a Google Play plan is a store plan: changed in the store, never on the web', () => {
+  const play = subscription({ billed_via: 'google_play' });
+  expect(isStoreBilled(play)).toBe(true);
+  expect(
+    manageUrl(
+      billing({
+        subscription: play,
+        store_manage_url: 'https://play.example.test/store/account/subscriptions',
+      }),
+      WEB,
+    ),
+  ).toBe('https://play.example.test/store/account/subscriptions');
+  expect(manageUrl(billing({ subscription: play, store_manage_url: null }), WEB)).toBeNull();
+});
+
+test('only an https address is opened; any other is treated as not known', () => {
+  expect(httpsOnly('https://billing.example.test/')).toBe('https://billing.example.test/');
+  for (const url of [
+    'http://billing.example.test/',
+    'javascript:alert(1)',
+    'not a url',
+    '',
+    null,
+  ]) {
+    expect(httpsOnly(url)).toBeNull();
+  }
+  expect(manageUrl(billing({ store_manage_url: 'http://apps.example.test/subs' }), WEB)).toBeNull();
+  const web = billing({
+    subscription: subscription({ billed_via: 'flutterwave' }),
+    store_manage_url: null,
+  });
+  expect(manageUrl(web, 'http://billing.example.test/')).toBeNull();
 });
 
 test('a plan can be cancelled while live and not already ending', () => {

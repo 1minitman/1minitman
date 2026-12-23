@@ -107,7 +107,20 @@ export const storeNameKey = (billedVia: MemberSubscription['billed_via']) =>
 export const manageUrl = (billing: MemberBilling | undefined, webAppUrl: string | null) => {
   const subscription = billing?.subscription ?? null;
   if (!subscription) return null;
-  return isStoreBilled(subscription) ? (billing?.store_manage_url ?? null) : webAppUrl;
+  return httpsOnly(isStoreBilled(subscription) ? (billing?.store_manage_url ?? null) : webAppUrl);
+};
+
+/**
+ * The address only when it is an https URL, else null (the link is then hidden): nothing the app
+ * opens outside itself may be another scheme, as the web's billing links (P-0904).
+ */
+export const httpsOnly = (url: string | null | undefined): string | null => {
+  if (!url) return null;
+  try {
+    return new URL(url).protocol === 'https:' ? url : null;
+  } catch {
+    return null;
+  }
 };
 
 /** Whether the plan can still be cancelled (live, and not already ending). */

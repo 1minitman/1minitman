@@ -12,6 +12,7 @@ import {
   BILLING_WEB_APP_KEY,
   TRIAL_KEY,
   billingCalls,
+  httpsOnly,
   isStoreBilled,
   longDate,
   trialStage,
@@ -37,7 +38,7 @@ export default function Trial() {
   const locale = usePreferencesStore((state) => state.locale);
   const eligibility = useQuery({ queryKey: TRIAL_KEY, queryFn: billingCalls.trial });
   const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
-  const webApp = useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null);
+  const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -48,9 +49,8 @@ export default function Trial() {
 
   const cancel = async () => {
     if (storeTrial) {
-      if (billing.data?.store_manage_url) {
-        void Linking.openURL(billing.data.store_manage_url).catch(() => undefined);
-      }
+      const storeUrl = httpsOnly(billing.data?.store_manage_url);
+      if (storeUrl) void Linking.openURL(storeUrl).catch(() => undefined);
       return;
     }
     setBusy(true);
