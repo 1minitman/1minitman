@@ -1,4 +1,5 @@
 import { createRoute } from '@hono/zod-openapi';
+import { PendingActionSummarySchema } from '../schemas/pending-actions';
 import {
   InternationalPutSchema,
   InternationalSchema,
@@ -6,6 +7,9 @@ import {
   LapseChoicesSchema,
   SafetyBriefingAckPutSchema,
   SafetyBriefingAckSchema,
+  PendingActionPostSchema,
+  UpgradeQuerySchema,
+  UpgradeViewSchema,
 } from '../schemas/member-plan-choices';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 import { memberGuardProblems } from './member-guard';
@@ -100,3 +104,43 @@ export const MEMBER_PLAN_CHOICES_ROUTES = [
   internationalPutRoute,
   safetyBriefingAckRoute,
 ] as const;
+
+// P-0877 (TRX-652; GAP-MOD10-01, TRX-068): D15's steps and the paywall's pending action.
+
+export const upgradeRoute = createRoute({
+  ...member,
+  method: 'get',
+  path: '/upgrade',
+  summary: 'The steps still needed for a plan (D15)',
+  description:
+    'For a verified member (Black Badge); an unverified member gets 403 `entitlement`. The flow’s ' +
+    'steps in order (Premium: lifestyle, career, preferences, media, pay; Gold: international, ' +
+    'safety_briefing, media, pay), each done once its own write has saved it, `pay` once the plan ' +
+    'is held, and the first not done. A member who holds the plan or a higher one gets `held` ' +
+    'and no steps. With the plan held, the open pending action for that gate is delivered once: ' +
+    'this read completes it and the app performs it.',
+  request: { query: UpgradeQuerySchema },
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
+    200: { description: 'The flow.', content: json(UpgradeViewSchema) },
+  },
+});
+
+export const pendingActionPostRoute = createRoute({
+  ...member,
+  method: 'post',
+  path: '/pending-actions',
+  summary: 'Record the action that opened a paywall (P6, GD6)',
+  description:
+    'For a verified member (403 `entitlement` otherwise). The Premium gate takes like, somewhat, ' +
+    'open_profile, open_chat and keep_talking; the Gold gate direct_spec and go_international ' +
+    '(422 `validation` otherwise). Every kind but go_international names its member in ' +
+    '`target_user_id`: another active member neither side has blocked (404 `not_found`). Replaces ' +
+    'the open action of that gate; it expires after 30 days. Delivered once by `GET /v1/upgrade` ' +
+    'when the plan is held.',
+  request: { body: { content: json(PendingActionPostSchema), required: true } },
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement', 'not_found'),
+    201: { description: 'The recorded action.', content: json(PendingActionSummarySchema) },
+  },
+});

@@ -6,6 +6,11 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { checkAnswers, preferenceSetsFor } from '../domain/options';
 import {
+  answersCompleteLifestyle,
+  LIFESTYLE_STEP,
+  PREFERENCES_STEP,
+} from '../domain/upgrade-steps';
+import {
   checkPreferences,
   DEFAULT_PREFERENCES,
   type PreferencesDocument,
@@ -104,6 +109,9 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
       return deps.store.inTransaction(memberId, async (tx) => {
         const [catalogue, writer] = await Promise.all([tx.catalogue(), tx.writer()]);
         await tx.replaceAnswers(checkAnswers(input, catalogue, writer));
+        // P1 (P-0877): a premium section answered completes the Premium flow's lifestyle step.
+        if (answersCompleteLifestyle(input, catalogue))
+          await tx.completeUpgradeSteps(LIFESTYLE_STEP);
         const strength = await tx.recomputeStrength(plan);
         return { answers: await tx.answers(), profile_strength: strength.score };
       });
@@ -121,6 +129,8 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
           tx.writer(),
         ]);
         await tx.writePreferences(checkPreferences(input, catalogue, languages, writer));
+        // P3 (P-0877): saved preferences complete the Premium flow's preferences step.
+        await tx.completeUpgradeSteps(PREFERENCES_STEP);
         return (await tx.preferences()) ?? DEFAULT_PREFERENCES;
       });
     },
