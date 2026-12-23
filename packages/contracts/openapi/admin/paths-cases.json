@@ -2314,6 +2314,85 @@
               "severity"
             ]
           },
+          "dispute": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "dispute_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "provider_dispute_id": {
+                "type": "string"
+              },
+              "transaction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "amount_usd_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "needs_response",
+                  "under_review",
+                  "won",
+                  "lost",
+                  "closed"
+                ]
+              },
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "dispute_id",
+              "provider_dispute_id",
+              "transaction_id",
+              "amount_usd_cents",
+              "status",
+              "closed_at"
+            ]
+          },
+          "suggestion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "restrict"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "source",
+              "reason_code"
+            ]
+          },
           "claimed_by": {
             "type": [
               "object",
@@ -2408,6 +2487,8 @@
           "source_table",
           "source_id",
           "report",
+          "dispute",
+          "suggestion",
           "claimed_by",
           "claimed_at",
           "decision",
@@ -2608,6 +2689,85 @@
               "public_ref",
               "reason_key",
               "severity"
+            ]
+          },
+          "dispute": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "dispute_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "provider_dispute_id": {
+                "type": "string"
+              },
+              "transaction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "amount_usd_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "needs_response",
+                  "under_review",
+                  "won",
+                  "lost",
+                  "closed"
+                ]
+              },
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "dispute_id",
+              "provider_dispute_id",
+              "transaction_id",
+              "amount_usd_cents",
+              "status",
+              "closed_at"
+            ]
+          },
+          "suggestion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "restrict"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "source",
+              "reason_code"
             ]
           },
           "claimed_by": {
@@ -2881,6 +3041,8 @@
           "source_table",
           "source_id",
           "report",
+          "dispute",
+          "suggestion",
           "claimed_by",
           "claimed_at",
           "decision",

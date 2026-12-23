@@ -46,6 +46,10 @@ export const SUBSEGMENT_PARTS = {
     press: 'cms-collections',
     journal: 'cms-collections',
     authors: 'cms-collections',
+    // P-0855: stories, careers and investors, so each part stays under the 500 KB limit.
+    stories: 'cms-stories-careers-investors',
+    careers: 'cms-stories-careers-investors',
+    investors: 'cms-stories-careers-investors',
   },
 };
 

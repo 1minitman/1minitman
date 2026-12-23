@@ -4,6 +4,7 @@ import {
   type FlutterwaveChargebacks,
 } from '@1minitman/billing';
 import type postgres from 'postgres';
+import { openChargebackCases } from './chargeback-case';
 import { disputeStatusOf } from './disputes-sync';
 import { BillingSyncRefusal } from './sync-common';
 
@@ -74,6 +75,8 @@ export const applyDisputeDecision = async (
                                           ELSE evidence_submitted_at END,
              closed_at = CASE WHEN ${final} THEN COALESCE(closed_at, now()) ELSE closed_at END
        WHERE id = ${disputeId}::uuid`;
+    // Rule 23 (P-0870): a lost dispute opens its chargeback review case, in this transaction.
+    if (status === 'lost') await openChargebackCases(tx, disputeId);
   };
 
   try {

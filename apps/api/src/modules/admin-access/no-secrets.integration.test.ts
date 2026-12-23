@@ -257,6 +257,27 @@ const A29_COLLECTION_WRITES = Object.fromEntries([
     'a MOD-15 preview link (P-0856): it needs a reason, an item type, an id and a locale in the body, which the scan does not send, and an existing item; its answer carries the signed token, its path and expiry only, never session, factor or credential data (cms/publishing.integration.test.ts drives it to success); it answers here with 422',
   ],
 ]);
+const A29_STORY_WRITE =
+  'a MOD-15 A29 story, job or investor-document write (P-0855): a create needs a full body and every other write an existing row with its ETag, a withdrawal an existing story and a finance sign-off an investor document with figures, none of which the scan sends or creates; their answers carry content, workflow, consent-status and sign-off fields only, never session, factor, credential or partner email data (cms/stories-careers-investors.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
+const A29_STORY_WRITES = Object.fromEntries([
+  ...(['stories', 'careers', 'investors'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A29_STORY_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A29_STORY_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      ...(kind === 'stories' ? ['native-review'] : []),
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A29_STORY_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A29_STORY_WRITE],
+  ]),
+  ['POST /cms/stories/{id}/withdraw', A29_STORY_WRITE],
+  ['POST /cms/investors/{id}/finance-signoff', A29_STORY_WRITE],
+]);
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A28_WRITE],
@@ -449,6 +470,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /legal/{id}/publish': LEGAL_WRITE,
   ...A28_WRITES,
   ...A29_COLLECTION_WRITES,
+  ...A29_STORY_WRITES,
   'PUT /cms/pages/{id}/sections': A28_WRITE,
   'DELETE /cms/blocks/{id}': A28_WRITE,
   'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
