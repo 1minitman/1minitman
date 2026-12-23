@@ -75,12 +75,14 @@ describe.skipIf(!memberUrl || !workerUrl)('the /me unread counts on PostgreSQL (
              (${c!.id}::uuid, ${other}::uuid, 0, NULL, NULL, NULL)`);
     return c!.id;
   };
-  const request = async (from: string, to: string, expiresIn = '14 days') => {
+  const request = async (from: string, to: string, expiresIn = '14 days', status = 'pending') => {
     const conversation = await chat(to, from, { unread: 0 });
     await worker.db.execute(sql`
-      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status, expires_at)
+      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status, expires_at,
+                               responded_at)
       VALUES (${conversation}::uuid, ${from}::uuid, ${to}::uuid, 'direct_spec', 'hello there',
-              'pending', now() + ${expiresIn}::interval)`);
+              ${status}::dm_status_t, now() + ${expiresIn}::interval,
+              CASE WHEN ${status} IN ('pending', 'filtered', 'expired') THEN NULL ELSE now() END)`);
   };
   const inbox = async (member: string, read: boolean) => {
     await worker.db.execute(sql`
@@ -138,5 +140,20 @@ describe.skipIf(!memberUrl || !workerUrl)('the /me unread counts on PostgreSQL (
     expect(counts.likes).toBe(1 + summary.counts.direct);
     // Another member's counts are their own.
     expect((await counter().counts(others[0]!)).chats).toBe(0);
+  });
+
+  test('requests: only pending ones from a sender the member may see (review of #865)', async () => {
+    const me = await newMember();
+    const [pending, accepted, declined, blocked] = await Promise.all(
+      Array.from({ length: 4 }, () => newMember()),
+    );
+    await request(pending!, me);
+    await request(accepted!, me, '14 days', 'accepted');
+    await request(declined!, me, '14 days', 'declined');
+    await request(blocked!, me);
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${me}::uuid, ${blocked!}::uuid, 'dm_thread')`);
+    expect((await counter().counts(me)).requests).toBe(1);
   });
 });
