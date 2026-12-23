@@ -1860,6 +1860,12 @@
               "null"
             ]
           },
+          "city_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "join_rule": {
             "$ref": "#/components/schemas/GroupJoinRule"
           },
@@ -1889,6 +1895,7 @@
           "owner_nickname",
           "owner_role",
           "city_id",
+          "city_name",
           "join_rule",
           "post_rule",
           "status",
@@ -1954,6 +1961,12 @@
           "city_id": {
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "city_name": {
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -2084,6 +2097,7 @@
           "owner_nickname",
           "owner_role",
           "city_id",
+          "city_name",
           "join_rule",
           "post_rule",
           "status",
