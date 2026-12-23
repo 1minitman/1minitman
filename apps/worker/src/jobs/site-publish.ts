@@ -14,7 +14,7 @@ import {
 // unpublish, a schedule, a rebuild or an applied settings change writes, migration 0250) and builds
 // the site once for all of them: trigger the deploy hook, wait for the build, purge the HTML and
 // Open Graph caches of the changed paths, record the sitemap (the build writes it), smoke-test the
-// home page and the changed items still published (an unpublished page is purged, not
+// home page and the changed items still live (an unpublished page is purged, not
 // smoke-tested). Every step is recorded in `steps` with its timing. On a failure the Pages
 // deployment is rolled back to the one live before (never the database content: Q3), the runs are
 // `rolled_back` (or `failed` when the rollback fails too or there was nothing to roll back to)
@@ -55,11 +55,15 @@ interface Claimed {
   ids: string[];
   /** Purged: every changed path, live or taken down. */
   paths: string[];
-  /** Smoke-tested: the home page and the changed items still published (an unpublished page is gone). */
+  /** Smoke-tested: the home page and the changed items still live (an unpublished page is gone). */
   live: string[];
 }
 
-/** The public path of a run's item, or null (site-wide runs, settings, items without a page). */
+/**
+ * The public path of a run's item, or null (site-wide runs, settings, items without a page). FAQs
+ * have no page of their own: their runs purge '/' only, and the pages that list them wait for a
+ * full rebuild (P-0856; noted for MOD-15-OPS-01).
+ */
 const PATH = sql`CASE r.entity_type
   WHEN 'site_pages' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '', x.slug)
                             FROM site_pages x WHERE x.id::text = r.entity_id)
@@ -69,16 +73,26 @@ const PATH = sql`CASE r.entity_type
                          FROM stories x WHERE x.id::text = r.entity_id)
   WHEN 'careers_jobs' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '/careers/', x.slug)
                               FROM careers_jobs x WHERE x.id::text = r.entity_id)
+  WHEN 'press_items' THEN (SELECT site_path(NULL, '/press/', x.slug)
+                             FROM press_items x WHERE x.id::text = r.entity_id AND x.slug IS NOT NULL)
   END`;
 
-/** Whether a run's item is published now; true for runs without an item page (site-wide, settings). */
+/**
+ * Whether a run's item is live now: it has a live revision (B2: an item being edited stays live at
+ * its snapshot; unpublish and archive clear it), and a story's consent stands. True for runs
+ * without an item page (site-wide, settings).
+ */
 const LIVE = sql`CASE r.entity_type
-  WHEN 'site_pages' THEN (SELECT x.status = 'published' FROM site_pages x WHERE x.id::text = r.entity_id)
-  WHEN 'journal_articles' THEN (SELECT x.status = 'published' FROM journal_articles x
+  WHEN 'site_pages' THEN (SELECT x.live_revision_id IS NOT NULL FROM site_pages x
+                           WHERE x.id::text = r.entity_id)
+  WHEN 'journal_articles' THEN (SELECT x.live_revision_id IS NOT NULL FROM journal_articles x
                                  WHERE x.id::text = r.entity_id)
-  WHEN 'stories' THEN (SELECT x.status = 'published' FROM stories x WHERE x.id::text = r.entity_id)
-  WHEN 'careers_jobs' THEN (SELECT x.status = 'published' FROM careers_jobs x
+  WHEN 'stories' THEN (SELECT x.live_revision_id IS NOT NULL AND x.withdrawn_at IS NULL
+                         FROM stories x WHERE x.id::text = r.entity_id)
+  WHEN 'careers_jobs' THEN (SELECT x.live_revision_id IS NOT NULL FROM careers_jobs x
                              WHERE x.id::text = r.entity_id)
+  WHEN 'press_items' THEN (SELECT x.live_revision_id IS NOT NULL FROM press_items x
+                            WHERE x.id::text = r.entity_id)
   ELSE true
   END`;
 

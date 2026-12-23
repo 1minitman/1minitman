@@ -1035,6 +1035,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PATCH /admin/v1/cms/journal/categories/{id}': mod15('cms.category.update', A29_COLLECTIONS),
   'POST /admin/v1/cms/authors': mod15('cms.author.create', A29_COLLECTIONS),
   'PATCH /admin/v1/cms/authors/{id}': mod15('cms.author.update', A29_COLLECTIONS),
+  // MOD-15-API-07 (P-0856, TRX-630): a signed preview link; nothing is stored but the audit row.
+  'POST /admin/v1/cms/preview-links': mod15(
+    'cms.preview_link.create',
+    'cms/publishing.integration.test.ts',
+  ),
   // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
   // direct, or for maintenance and emergency_numbers a request the engine executes.
   'PUT /admin/v1/cms/settings/{key}': {
@@ -1525,7 +1530,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-06a's 36 A29 collection writes (P-0854): 11 each for FAQs and journal
     // articles, 10 for press items and their link check, a category edit, an author's create and
     // edit.
-    expect(writes.length).toBe(304);
+    // Plus MOD-15-API-07's preview link (P-0856).
+    expect(writes.length).toBe(305);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

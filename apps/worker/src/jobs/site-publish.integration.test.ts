@@ -80,6 +80,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
   let owner: postgres.Sql;
   const runs: string[] = [];
   const pages: string[] = [];
+  const press: string[] = [];
   let admin = '';
 
   beforeAll(async () => {
@@ -99,6 +100,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await tx`SET LOCAL session_replication_role = replica`;
       await tx`DELETE FROM content_revisions WHERE entity_id = ANY(${pages}::text[])`;
       await tx`DELETE FROM site_pages WHERE id = ANY(${pages}::uuid[])`;
+      await tx`DELETE FROM press_items WHERE id = ANY(${press}::uuid[])`;
     });
     if (admin) await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
     await Promise.all([owner.end(), worker.close()]);
@@ -113,18 +115,23 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     return row!.id;
   };
 
-  /** A page (triggers off), in `status`, with `extra` columns. */
+  /**
+   * A page (triggers off), in `status`, with `extra` columns. A published page, or one with
+   * `extra.live` (B2: a published page being edited), has a live revision id, as the publish
+   * snapshot gives it; with triggers off no snapshot row is written.
+   */
   const page = async (slug: string, status: string, extra: Record<string, unknown> = {}) =>
     owner.begin(async (tx) => {
       await tx`SET LOCAL session_replication_role = replica`;
       const [row] = await tx<{ id: string }[]>`
         INSERT INTO site_pages (slug, locale, template, title, status, approved_by, publish_at,
-                                unpublish_at, published_at, archived_at)
+                                unpublish_at, published_at, archived_at, live_revision_id)
         VALUES (${slug}, 'en', 'about', 'Synthetic', ${status}::content_status_t, ${admin}::uuid,
                 ${(extra.publish_at as string | undefined) ?? null}::timestamptz,
                 ${(extra.unpublish_at as string | undefined) ?? null}::timestamptz,
                 ${status === 'published' ? new Date().toISOString() : null}::timestamptz,
-                ${status === 'archived' ? new Date().toISOString() : null}::timestamptz)
+                ${status === 'archived' ? new Date().toISOString() : null}::timestamptz,
+                ${status === 'published' || extra.live ? crypto.randomUUID() : null}::uuid)
         RETURNING id::text AS id`;
       pages.push(row!.id);
       return row!.id;
@@ -241,6 +248,37 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
         'The publish stopped: deploy hook answered 500. There was no earlier deployment to roll back to.',
     });
     expect(failures.map((f) => f.jobId)).toEqual([refused, first]);
+  });
+
+  test('P-0856: a published page being edited is still live and smoke-tested (B2); a press item purges and smoke-tests its /press page', async () => {
+    const editing = `/editing-${letters}`;
+    const slug = `p0856-${letters}`;
+    const [item] = await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return tx<{ id: string }[]>`
+        INSERT INTO press_items (slug, kind, title, status, published_at, live_revision_id)
+        VALUES (${slug}, 'release', 'Synthetic', 'published', now(), ${crypto.randomUUID()}::uuid)
+        RETURNING id::text AS id`;
+    });
+    press.push(item!.id);
+    const ids = [
+      await queued('site_pages', await page(editing, 'draft', { live: true })),
+      await queued('press_items', item!.id),
+    ];
+    const fake = fakeDeployer();
+    await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
+      {},
+      { database: worker, logger: recordingLogger() },
+    );
+    const paths = (prefix: string) =>
+      fake.calls
+        .find((c) => c.startsWith(prefix))
+        ?.split(' ')
+        .slice(1)
+        .sort();
+    expect(paths('purge')).toEqual(['/', editing, `/press/${slug}`].sort());
+    expect(paths('smoke')).toEqual(['/', editing, `/press/${slug}`].sort());
+    for (const id of ids) expect((await run(id)).status).toBe('succeeded');
   });
 
   test('an unpublished item is purged but not smoke-tested: its page is gone; live items and the home page are', async () => {

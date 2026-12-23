@@ -83,6 +83,28 @@ const EnvSchema = z
         message: 'REDIRECT_EVENTS_SECRET needs at least 32 characters when set',
       }),
     /**
+     * The website build's read-only token for `GET /public/v1/content/export` (MOD-15-API-07,
+     * P-0856, TRX-630), sent as `Authorization: Bearer`. Empty: the export answers 503.
+     * `openssl rand -hex 32`; the same value goes in the website build's env (MOD-15-OPS-01).
+     */
+    CMS_BUILD_TOKEN: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || v.length >= ORIGIN_SECRET_MIN_LENGTH, {
+        message: 'CMS_BUILD_TOKEN needs at least 32 characters when set',
+      }),
+    /**
+     * The key CMS preview links are signed with (HMAC-SHA256; MOD-15-API-07, P-0856). Empty:
+     * creating or opening a preview link answers 503. Changing it voids every open link.
+     * `openssl rand -hex 32`; the API alone holds it.
+     */
+    CMS_PREVIEW_SECRET: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || v.length >= ORIGIN_SECRET_MIN_LENGTH, {
+        message: 'CMS_PREVIEW_SECRET needs at least 32 characters when set',
+      }),
+    /**
      * Cloudflare R2, the storage port (MOD-00 plan section 4.1 behaviour 14). Optional until the
      * first caller wires the port in (MOD-04); `r2ConfigFromEnv()` names what is missing then.
      */
