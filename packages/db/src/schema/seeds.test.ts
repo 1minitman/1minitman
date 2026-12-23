@@ -121,7 +121,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0243 (TRX-618, P-0844) adds network.max_range_days, not public, set to 31. 0249 (TRX-628,
     // P-0854) adds cms.press.link_check_max_age_days, not public, set to 7. 0251 (TRX-645,
     // P-0870) adds billing.chargeback_case_sla_minutes, not public, set to 1440 (GAP-MOD10-102).
-    // 0257 (TRX-651, P-0876) adds billing.payouts_import_max_rows, not public, set to 5000.
+    // 0256 (TRX-661, P-0886) adds media.pending_upgrade_days, not public, set to 30 (GAP-MOD10-104).
     expect(row).toEqual({ all: 190, public: 62, notSet: 16 });
     const [snooze] = await admin.db
       .select()

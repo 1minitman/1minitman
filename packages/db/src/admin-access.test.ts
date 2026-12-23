@@ -249,7 +249,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     // 92: 0186 (P-0524) adds billing.reconcile.
     // 93: 0221 (P-0757) adds privacy.rectify.
     // 94: 0252 (P-0855) adds content.finance_signoff.
-    // 95: 0257 (P-0876) adds billing.payouts.import.
+    // 95: 0254 (P-0875) adds billing.subscriptions.
     expect(count?.n).toBe(95);
   });
 
