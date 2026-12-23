@@ -10248,37 +10248,6 @@
         ],
         "additionalProperties": false
       },
-      "AdminCmsSeo": {
-        "type": "object",
-        "properties": {
-          "title": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 70
-          },
-          "description": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 170
-          },
-          "og_image": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "canonical_override": {
-            "type": "string"
-          },
-          "noindex": {
-            "type": "boolean"
-          },
-          "breadcrumb_label": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 30
-          }
-        },
-        "additionalProperties": false
-      },
       "AdminCmsPressPatch": {
         "type": "object",
         "properties": {
