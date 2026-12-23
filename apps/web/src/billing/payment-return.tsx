@@ -4,6 +4,7 @@ import { Frame } from '../auth/frame';
 import { api } from '../lib/api';
 import {
   forgetAttempt,
+  paying,
   nextReturnState,
   POLL_EVERY_MS,
   returnReference,
@@ -24,6 +25,8 @@ export const PaymentReturn = ({ search, home }: { search: string; home: () => vo
     txRef ? { kind: 'confirming', since: Date.now() } : { kind: 'notFound' },
   );
   const live = useRef(true);
+  // P-0905: what the tab was paying for (verify answers only a status), read once.
+  const [purchase] = useState(() => paying(tabStore()));
 
   const ask = useCallback(async () => {
     if (!txRef) return;
@@ -80,7 +83,14 @@ export const PaymentReturn = ({ search, home }: { search: string; home: () => vo
       ) : null}
       {state.kind === 'paid' ? (
         <div data-testid="return.paid">
-          <Notice tone="success" title={t('web.billing.return.paid')} />
+          <Notice
+            tone="success"
+            title={
+              purchase === 'badge'
+                ? t('web.billing.return.paid')
+                : t('web.billing.return.paidPlan', { plan: t(`plan.${purchase}`) })
+            }
+          />
         </div>
       ) : null}
       {state.kind === 'declined' ? (
