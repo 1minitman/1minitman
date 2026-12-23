@@ -34,8 +34,9 @@ import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
  * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
  * "Start your intro" opens D6, and "Skip intro, open chat" (P-0812) shows with `chat.skip_intro`
  * (Premium and Gold): it opens the chat (D9) or says why not
- * (`conversation_limit`; D15 is not built, GAP-MOD07-37). Not here yet: the maybe match's two
- * sides (MF1, MOD-07-MOB-08); a maybe reads as one here.
+ * (`conversation_limit`; D15 is not built, GAP-MOD07-37). A maybe match is MF1's two-sided view
+ * (MOD-07-MOB-08, P-0884): "You're both a little curious", the intro and "Later", which says how
+ * long it waits (the same `intro_expires_at`); the one-sided view is `app/maybe.tsx`.
  */
 export default function MatchScreen() {
   const t = useTranslate();
@@ -120,6 +121,7 @@ export default function MatchScreen() {
 
   const { other, kind, intro_expires_at, intro_session_id: sessionId } = match.data;
   const left = timeLeft(intro_expires_at, now);
+  const maybe = kind === 'maybe';
   const canSkip = sessionId !== null && entitlements.data?.entitlements['chat.skip_intro'] === true;
 
   const skip = async () => {
@@ -142,13 +144,13 @@ export default function MatchScreen() {
   return (
     <SafeAreaView
       className="flex-1 items-center justify-center gap-5 bg-bg px-6"
-      testID="screen.D5"
+      testID={maybe ? 'screen.MF1' : 'screen.D5'}
     >
       <Animated.View style={markStyle} testID="match.mark">
         <PairMark height={96} color={ink} />
       </Animated.View>
       <Text variant="h2" accessibilityRole="header" testID="match.title">
-        {t(kind === 'maybe' ? 'match.titleMaybe' : 'match.title')}
+        {t(maybe ? 'maybe.title' : 'match.title')}
       </Text>
       <View className="items-center gap-2">
         {other.photo_url ? (
@@ -193,6 +195,14 @@ export default function MatchScreen() {
             />
           ) : null}
           {skipFailed ? <ErrorText testID="match.skipFailed">{skipFailed}</ErrorText> : null}
+          {maybe && sessionId ? (
+            <Button
+              label={fillMessage(t('maybe.later'), left)}
+              variant="secondary"
+              testID="maybe.later"
+              onPress={() => router.back()}
+            />
+          ) : null}
           <Button
             label={t('match.keepBrowsing')}
             variant={sessionId ? 'secondary' : 'primary'}
