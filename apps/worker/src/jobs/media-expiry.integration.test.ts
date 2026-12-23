@@ -159,4 +159,22 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
     expect([...(await notices())]).toHaveLength(3);
     expect([...(await runsOf(usesExpired))]).toHaveLength(1);
   });
+
+  test('review of #857: a live story whose expired file is one of its photos (photo_ids) is taken down too', async () => {
+    const expired = await file(past());
+    const story = await insert(
+      (tx) => tx<{ id: string }[]>`
+        INSERT INTO stories (slug, locale, title, body_md, status, updated_by, published_at,
+                             live_revision_id, photo_ids, consent_scopes, consent_ref,
+                             both_consented_at)
+        VALUES (${`p0857-photo-${run}`}, 'en', 'Synthetic', 'Body', 'published', ${editor}::uuid,
+                now(), ${crypto.randomUUID()}::uuid, ARRAY[${expired}::uuid],
+                '{text,photos}', 'consent-synthetic', now())
+        RETURNING id::text AS id`,
+    );
+    stories.push(story);
+    await handle();
+    expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
+    expect([...(await runsOf(story))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
+  });
 });
