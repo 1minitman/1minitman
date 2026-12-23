@@ -160,6 +160,17 @@ export const UpgradeViewSchema = z
         'The open action that opened this paywall. Once the plan is held it is delivered once: ' +
         'this read completes it and the app performs it (no server replay).',
     }),
+    // P-0926 (TRX-701, GAP-MOD10-113): P4/GD4's slots, e.g. "Photos 4 of 20".
+    media_limits: z
+      .object({
+        photos: z.number().int().nonnegative().nullable(),
+        clips: z.number().int().nonnegative().nullable(),
+      })
+      .openapi({
+        description:
+          'The plan’s photo and clip slots (`media.photos_max`, `media.clips_max` for its role in ' +
+          '`role_entitlements`), held or not; null is no limit.',
+      }),
   })
   .openapi('UpgradeView');
 

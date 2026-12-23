@@ -136,7 +136,7 @@ export const upgradeRoute = createRoute({
     'is held, and the first not done. A member who holds the plan or a higher one gets `held` ' +
     'and no steps. With the plan held, the open pending action for that gate is delivered once: ' +
     'an app read completes it and the app performs it; a web read shows it and leaves it open ' +
-    '(P-0919).',
+    '(P-0919). `media_limits` gives the plan’s photo and clip slots (P-0926), held or not.',
   request: { query: UpgradeQuerySchema },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
