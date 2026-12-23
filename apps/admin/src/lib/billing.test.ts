@@ -62,6 +62,10 @@ describe('the searches and their API queries', () => {
     });
     expect(transactionQuery(search)).toEqual({ ...search, sort: 'occurred_at:desc', limit: 50 });
     expect(transactionSearch({ kind: 'gift' })).toEqual({});
+    // #872 review: oldest first, and a subscription id that is not one is dropped.
+    expect(transactionQuery({ oldest: true })).toEqual({ sort: 'occurred_at:asc', limit: 50 });
+    expect(transactionSearch({ subscription_id: 'nope' })).toEqual({});
+    expect(transactionSearch({ subscription_id: 'nope' })).not.toHaveProperty('subscription_id');
   });
 
   it('invoices: member and order; a filter other than the order narrows the list', () => {
