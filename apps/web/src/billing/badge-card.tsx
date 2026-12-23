@@ -2,7 +2,6 @@ import { Button, Notice } from '@1minitman/ui-web';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { attemptKey, badgeStateOf, type BadgeState } from '../lib/billing';
-import { isHttpsUrl } from '../lib/billing-account';
 import { t } from '../lib/i18n';
 import { problemMessage } from '../lib/problem';
 
@@ -37,9 +36,7 @@ export const BadgeCard = () => {
         },
         body: { product: 'black_badge' },
       });
-      // Only an https link leaves the app (review of #874); anything else is a bad answer.
-      if (data && isHttpsUrl(data.checkout_url)) return data;
-      if (data) throw Object.assign(new Error('checkout'), { reason: 'bad_response', status: 200 });
+      if (data) return data;
       const reason = (error as { reason?: unknown } | undefined)?.reason;
       throw Object.assign(new Error('checkout'), {
         reason: typeof reason === 'string' ? reason : `http_${response.status}`,
