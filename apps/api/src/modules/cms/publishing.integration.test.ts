@@ -62,6 +62,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
     const admins: string[] = [];
     const roleIds: string[] = [];
     const pages: string[] = [];
+    const stories: string[] = [];
     const runs: string[] = [];
     const reason = 'checking the draft before review';
 
@@ -179,6 +180,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
 
     afterAll(async () => {
       await owner`DELETE FROM cms_publish_runs WHERE id = ANY(${runs}::uuid[])`;
+      await owner`DELETE FROM stories WHERE id = ANY(${stories}::uuid[])`;
       await owner.begin(async (tx) => {
         // Publish snapshots are immutable (a trigger); with triggers off the owner removes them.
         await tx`SET LOCAL session_replication_role = replica`;
@@ -339,6 +341,26 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)(
         ).status,
       ).toBe(422);
       expect((await adminCall(editor, 'POST', '/cms/preview-links', body, unset)).status).toBe(503);
+    });
+
+    test('a preview link is 404 for an archived item or a story whose consent was withdrawn (review of #852)', async () => {
+      const archived = await page('archived-link', 'Gone', false);
+      await owner`UPDATE site_pages SET status = 'archived', archived_at = now() WHERE id = ${archived}`;
+      const story = async (withdrawn: boolean) => {
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO stories (slug, locale, title, body_md, consent_status, withdrawn_at)
+          VALUES (${`p0856-story-${withdrawn ? 'w' : 'a'}-${run}`}, 'en', 'Synthetic story', 'Body',
+                  ${withdrawn ? 'withdrawn' : 'active'},
+                  ${withdrawn ? new Date().toISOString() : null}::timestamptz)
+          RETURNING id::text AS id`;
+        stories.push(row!.id);
+        return row!.id;
+      };
+      const link = (entity_type: string, id: string) =>
+        adminCall(editor, 'POST', '/cms/preview-links', { reason, entity_type, id, locale: 'en' });
+      expect((await link('site_pages', archived)).status).toBe(404);
+      expect((await link('stories', await story(true))).status).toBe(404);
+      expect((await link('stories', await story(false))).status).toBe(201);
     });
 
     test('GAP-MOD15-07: publish runs, newest queued first, by cursor and status, with the deployer line', async () => {
