@@ -6,6 +6,8 @@ import SignedIn, { SIGNED_IN_HOLD_MS } from '@/app/(auth)/signed-in';
 import VerifyCode from '@/app/(auth)/verify-code';
 import VerifyDevice from '@/app/(auth)/verify-device';
 import { SIGN_IN_LINKS } from '@/lib/auth/sign-in-links';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
 import { AppError } from '@/lib/errors';
@@ -94,10 +96,21 @@ describe('L1 sign in', () => {
     }
   });
 
+  it('phone sign-in (P1) shows only while the public config turns it on (P-0881)', async () => {
+    useConfigStore.setState({ config: CONFIG({ sign_in: { phone: true } }) });
+    await render(<SignIn />);
+    await fireEvent.press(screen.getByTestId('signIn.phone'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/sign-in-phone');
+    await screen.unmount();
+    useConfigStore.setState({ config: CONFIG({ sign_in: { phone: false } }) });
+    await render(<SignIn />);
+    expect(screen.queryByTestId('signIn.phone')).toBeNull();
+    useConfigStore.setState({ config: null });
+  });
+
   it('shows each link once its route exists', async () => {
     Object.assign(SIGN_IN_LINKS, {
       forgot: '/forgot',
-      phone: '/phone',
       google: '/g',
       apple: '/a',
       signUp: '/sign-up',
