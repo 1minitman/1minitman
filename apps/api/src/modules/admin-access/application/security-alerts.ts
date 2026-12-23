@@ -1,4 +1,5 @@
 import type { ProblemCode } from '@1minitman/contracts';
+import { parseAddress } from '../../../platform/ip-rules/match';
 import type { Logger } from '../../../platform/logger';
 import type { Caller, SignInAlerts, SignInState } from './sign-in-ports';
 import type { SessionsEnded } from './sessions';
@@ -85,6 +86,8 @@ export type RespondOutcome =
 export interface AlertsRepository {
   /** Raises `repeated_failures` and `spray` as their thresholds say, once per window each. */
   afterFailure(input: { caller: Caller; adminId: string | null }): Promise<RaisedAlert[]>;
+  /** `admin.alerts.prefix`: the prefix lengths that make one network for the alerts. */
+  alertPrefix(): Promise<{ v4: number; v6: number } | null>;
   /** Raises `new_network`, `new_country` and `offhours_super_admin` for a new session. */
   afterSignIn(input: {
     caller: Caller;
@@ -123,6 +126,32 @@ export interface SecurityAlertsDeps {
 
 type Refusal = { ok: false; code: ProblemCode; details?: Record<string, unknown> };
 
+/** `admin.alerts.prefix` as seeded (migration 0014): one network is a /24 or a /48. */
+export const DEFAULT_ALERT_PREFIX = { v4: 24, v6: 48 } as const;
+/** How long a read of `admin.alerts.prefix` is kept for the alert rules' keys. */
+export const PREFIX_TTL_MS = 60_000;
+
+/**
+ * The network an address is in, cut to the alerts' prefix as the spray rule cuts it: an
+ * IPv4-mapped IPv6 address is its IPv4 address. Not an address: the text itself (or "").
+ */
+export const networkKey = (ip: string | null, cut: { v4: number; v6: number }): string => {
+  const parsed = ip ? parseAddress(ip) : null;
+  if (!parsed) return ip ?? '';
+  const bits = parsed.family === 4 ? 32 : 128;
+  const length = Math.min(Math.max(parsed.family === 4 ? cut.v4 : cut.v6, 0), bits);
+  const network = length === 0 ? 0n : parsed.value >> BigInt(bits - length);
+  return `${parsed.family}:${network.toString(16)}/${length}`;
+};
+
+/**
+ * Failed steps' alert rules running at once, across the server (P-0914; the coordinator's ruling
+ * on the #886 review, 23 Dec 2026).
+ */
+export const RUNS_MAX = 8;
+/** Keys (admin and address) whose failure waits for its alert rules; past it they are dropped. */
+export const PENDING_MAX = 1000;
+
 export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   const now = deps.now ?? (() => new Date());
   const repo = deps.repository;
@@ -150,8 +179,105 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     }
   };
 
+  /**
+   * A failed step's rules run off the answer's clock (rule 8; P-0914): awaiting them made a known
+   * e-mail answer later than an unknown one, since only an admin's failures are counted and, past
+   * the threshold, take an audited transaction with an advisory lock. The answer now waits for
+   * neither path's rules.
+   *
+   * They run keyed by the admin (or "no admin") and the caller's address, one run per key at a
+   * time, at most RUNS_MAX keys at once across the server. A failure arriving while its key waits
+   * or runs leaves the latest input for that key: the repeated-failure count is re-read by each
+   * run, and a failure from one network never replaces another's, so the spray rule sees every
+   * network (#886 review). The network is the caller's address cut to `admin.alerts.prefix`, as
+   * the spray rule cuts it, so a spray from one network is one key however many addresses it
+   * uses (coordinator's ruling, 23 Dec 2026). At most PENDING_MAX keys wait; past that a
+   * failure's rules are dropped and counted in a warning that names no admin or address.
+   */
+  type FailureInput = Parameters<SignInAlerts['afterFailure']>[0];
+  /**
+   * The prefix, read off the answer's clock and kept PREFIX_TTL_MS: `config.changed` reaches only
+   * the replica that made the change, so the time is what reaches every replica. Until the first
+   * read, and when the setting is unusable, the seeded default (/24, /48).
+   */
+  let prefix: { v4: number; v6: number } = DEFAULT_ALERT_PREFIX;
+  let prefixReadAt = -Infinity;
+  let prefixReading = false;
+  const refreshPrefix = () => {
+    if (prefixReading || now().getTime() - prefixReadAt < PREFIX_TTL_MS) return;
+    prefixReading = true;
+    repo
+      .alertPrefix()
+      .then((value) => {
+        prefix = value ?? DEFAULT_ALERT_PREFIX;
+        prefixReadAt = now().getTime();
+      })
+      .catch((error: unknown) =>
+        deps.logger?.warn('security alert rule failed', { rule: 'alert_prefix', error }),
+      )
+      .finally(() => {
+        prefixReading = false;
+      });
+  };
+  const pending = new Map<string, FailureInput>();
+  const active = new Map<string, Promise<void>>();
+  let dropped = 0;
+  const reportDropped = () => {
+    if (dropped === 0) return;
+    deps.logger?.warn('security alert rules dropped', { rule: 'after_failure', count: dropped });
+    dropped = 0;
+  };
+  const pump = () => {
+    for (const [key, input] of pending) {
+      if (active.size >= RUNS_MAX) return;
+      if (active.has(key)) continue;
+      pending.delete(key);
+      const run = guarded('after_failure', () => repo.afterFailure(input)).finally(() => {
+        active.delete(key);
+        if (active.size === 0 && pending.size === 0) reportDropped();
+        pump();
+      });
+      active.set(key, run);
+    }
+  };
+  const afterFailure: SignInAlerts['afterFailure'] = (input) => {
+    refreshPrefix();
+    const key = `${input.adminId ?? 'no_admin'}|${networkKey(input.caller.ip, prefix)}`;
+    if (pending.has(key) || pending.size < PENDING_MAX) {
+      pending.set(key, input);
+      pump();
+    } else {
+      // The first drop of a burst is said at once; the burst's total once the work is done.
+      if (dropped === 0) {
+        deps.logger?.warn('security alert rules dropped', { rule: 'after_failure', count: 1 });
+      }
+      dropped += 1;
+    }
+    return Promise.resolve();
+  };
+
+  /**
+   * Waits for the failed steps' rules still running, up to `timeoutMs`, for a graceful
+   * shutdown; returns how many were still running when it gave up (they are then dropped).
+   */
+  const drain = async (timeoutMs: number): Promise<number> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), timeoutMs);
+    });
+    try {
+      while (active.size > 0 || pending.size > 0) {
+        const done = await Promise.race([Promise.all([...active.values()]), timedOut]);
+        if (done === 'timeout') return active.size + pending.size;
+      }
+      return 0;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
   const signInAlerts: SignInAlerts = {
-    afterFailure: (input) => guarded('after_failure', () => repo.afterFailure(input)),
+    afterFailure,
     afterSignIn: (input) => guarded('after_sign_in', () => repo.afterSignIn(input)),
   };
 
@@ -214,7 +340,7 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     };
   };
 
-  return { signInAlerts, list, access, respond };
+  return { signInAlerts, drain, list, access, respond };
 };
 
 export type SecurityAlerts = ReturnType<typeof createSecurityAlerts>;
