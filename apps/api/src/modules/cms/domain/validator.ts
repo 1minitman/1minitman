@@ -364,9 +364,9 @@ export const rule7 = (facts: PublishFacts): ValidatorIssue[] =>
   });
 
 // Rule 8: a story publishes with both partners' consent, active, with its reference; only in a
-// locale the couple agreed to (Q1); only the text version both partners approved (Q2); and its
+// locale the couple agreed to (Q1); only the text version both partners approved (Q2); its
 // image and photos only the couple's own photos, never an illustration or a stock image (Q3;
-// coordinator rulings of 23 Dec 2026, P-0855).
+// coordinator rulings of 23 Dec 2026, P-0855); and their names only with `first_names` (#851).
 export const rule8 = (facts: PublishFacts): ValidatorIssue[] => {
   if (facts.table !== 'stories') return [];
   const row = facts.row;
@@ -378,6 +378,24 @@ export const rule8 = (facts: PublishFacts): ValidatorIssue[] => {
         'consent_status',
         'story_consent',
         'Both partners confirmed, consent active and a consent reference',
+      ),
+    );
+  }
+  // Their names show only with the couple's `first_names` scope, as photos need `photos` (ruling
+  // on #851's hold, 23 Dec 2026). The scopes are the couple's: the consent flow sets them only
+  // once both partners agreed.
+  const scopes = Array.isArray(row.consent_scopes) ? (row.consent_scopes as unknown[]) : [];
+  if (
+    typeof row.couple_display_names === 'string' &&
+    row.couple_display_names.trim() !== '' &&
+    !scopes.includes('first_names')
+  ) {
+    out.push(
+      issue(
+        8,
+        'couple_display_names',
+        'story_names',
+        'The couple did not agree to their names being shown',
       ),
     );
   }

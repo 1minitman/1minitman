@@ -549,6 +549,28 @@ describe('the publish validator: stories, careers and investors (P-0855)', () =>
     expect(codes(with_(P2, { consentRef: null }))).toEqual(['6:media_consent', '8:story_media']);
   });
 
+  test("#851: the couple's names show only with their first_names scope", () => {
+    expect(codes(story({ couple_display_names: 'Ada and Tunde' }))).toEqual(['8:story_names']);
+    expect(
+      codes(
+        story({
+          couple_display_names: 'Ada and Tunde',
+          consent_scopes: ['text', 'photos'],
+        }),
+      ),
+    ).toEqual(['8:story_names']);
+    expect(
+      codes(
+        story({
+          couple_display_names: 'Ada and Tunde',
+          consent_scopes: ['text', 'photos', 'first_names'],
+        }),
+      ),
+    ).toEqual([]);
+    expect(codes(story({ couple_display_names: '' }))).toEqual([]);
+    expect(codes(story({ couple_display_names: null }))).toEqual([]);
+  });
+
   test("rule 11 reads a story's pull quote and a job's lists", () => {
     const banned = 'renews';
     expect(codes(story({ pull_quote: `Black Badge ${banned} monthly` }))).not.toEqual([]);

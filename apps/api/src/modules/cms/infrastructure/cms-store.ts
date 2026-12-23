@@ -1225,45 +1225,72 @@ export const postgresCmsStore = (database: Database): CmsStore => {
 
     withdrawStory: (context, id, token) =>
       run(database, context, async (tx, audit) => {
-        const row = await lockCurrent(tx, 'stories', id, token);
-        if (row.consent_status === 'withdrawn') {
-          refuse({ ok: false, code: 'illegal_state', detail: 'The consent is already withdrawn.' });
-        }
-        // Any story not archived is archived: a published one, and an edited one whose publish
-        // snapshot is still served (B2), both go offline (the guard clears `live_revision_id`).
-        const live = row.live_revision_id !== null && row.live_revision_id !== undefined;
-        await tx.execute(sql`
-          UPDATE stories SET consent_status = 'withdrawn', withdrawn_at = now(),
-                 status = 'archived'
-           WHERE id = ${id}::uuid`);
-        const after = (await readRow(tx, 'stories', id))!;
-        if (live) {
-          await writeRevision(
-            tx,
-            'stories',
-            id,
-            'unpublish',
-            'archived',
-            editable('stories', after),
-            adminOf(context),
-          );
-          await queuePublishRun(tx, {
-            entityType: 'stories',
-            entityId: id,
-            version: Number(after.version),
-            trigger: 'unpublish',
-            startedBy: adminOf(context),
+        // The couple's consent covers every locale of their story (ruling on #851's hold, 23 Dec
+        // 2026): every row of its translation group is withdrawn with it. The group's rows are
+        // locked in id order, so two withdrawals in one group cannot deadlock.
+        const [first] = (await tx.execute(sql`
+          SELECT translation_group_id::text AS group_id FROM stories
+           WHERE id = ${id}::uuid`)) as unknown as { group_id: string | null }[];
+        if (!first) refuse({ ok: false, code: 'not_found' });
+        const group = first!.group_id;
+        const rows = (await tx.execute(sql`
+          SELECT * FROM stories
+           WHERE id = ${id}::uuid
+              OR (${group}::uuid IS NOT NULL AND translation_group_id = ${group}::uuid)
+           ORDER BY id FOR UPDATE`)) as unknown as Row[];
+        const row = rows.find((r) => String(r.id) === id);
+        if (
+          !row ||
+          contentToken(row as { version: number; status: string }) !== token ||
+          ((row.translation_group_id as string | null) ?? null) !== group
+        ) {
+          refuse({
+            ok: false,
+            code: 'precondition_failed',
+            detail: 'The resource changed since it was read.',
           });
         }
-        await audit({
-          action: 'cms.story.withdraw',
-          targetType: 'stories',
-          targetId: id,
-          before: { consent_status: row.consent_status, status: row.status },
-          after: { consent_status: 'withdrawn', status: after.status },
-          plain: PLAIN,
-        });
-        return serialise(after);
+        if (row!.consent_status === 'withdrawn') {
+          refuse({ ok: false, code: 'illegal_state', detail: 'The consent is already withdrawn.' });
+        }
+        for (const story of rows.filter((r) => r.consent_status !== 'withdrawn')) {
+          const storyId = String(story.id);
+          // Any row not archived is archived: a published one, and an edited one whose publish
+          // snapshot is still served (B2), both go offline (the guard clears `live_revision_id`).
+          const live = story.live_revision_id !== null && story.live_revision_id !== undefined;
+          await tx.execute(sql`
+            UPDATE stories SET consent_status = 'withdrawn', withdrawn_at = now(),
+                   status = 'archived'
+             WHERE id = ${storyId}::uuid`);
+          const after = (await readRow(tx, 'stories', storyId))!;
+          if (live) {
+            await writeRevision(
+              tx,
+              'stories',
+              storyId,
+              'unpublish',
+              'archived',
+              editable('stories', after),
+              adminOf(context),
+            );
+            await queuePublishRun(tx, {
+              entityType: 'stories',
+              entityId: storyId,
+              version: Number(after.version),
+              trigger: 'unpublish',
+              startedBy: adminOf(context),
+            });
+          }
+          await audit({
+            action: 'cms.story.withdraw',
+            targetType: 'stories',
+            targetId: storyId,
+            before: { consent_status: story.consent_status, status: story.status },
+            after: { consent_status: 'withdrawn', status: after.status },
+            plain: PLAIN,
+          });
+        }
+        return serialise((await readRow(tx, 'stories', id))!);
       }),
 
     financeSignoff: (context, id, token) =>

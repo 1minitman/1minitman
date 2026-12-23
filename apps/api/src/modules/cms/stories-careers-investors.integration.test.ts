@@ -518,6 +518,161 @@ describe.skipIf(!url)('MOD-15-API-06b: A29 stories, careers and investors', () =
     expect((await auditOf(id)).slice(-2)).toEqual(['cms.story.update', 'cms.story.withdraw']);
   });
 
+  // #851's holds (coordinator ruling, 23 Dec 2026): the couple's consent covers every locale of
+  // their story, and their names show only with their first_names scope.
+  test('a withdrawal takes every locale of the story offline, each with its own revision, run and audit row', async () => {
+    const publish = async (story: Json, locales: string[]) => {
+      const id = String(story.id);
+      await consent(id, 1, { locales });
+      const submitted = await ok(
+        await call(editor, 'POST', `/cms/stories/${id}/submit`, { reason }, String(story.etag)),
+      );
+      let approved = await ok(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/stories/${id}/approve`,
+          { reason },
+          String(submitted.etag),
+        ),
+      );
+      if (story.locale === 'pcm') {
+        approved = await ok(
+          await call(
+            reviewer,
+            'POST',
+            `/cms/stories/${id}/native-review`,
+            { reason },
+            String(approved.etag),
+          ),
+        );
+      }
+      return ok(
+        await call(
+          reviewer,
+          'POST',
+          `/cms/stories/${id}/publish`,
+          { reason },
+          String(approved.etag),
+        ),
+      );
+    };
+    const en = await newStory();
+    const pcm = await newStory({ locale: 'pcm', title: 'How we take meet' });
+    await database.db.execute(sql`
+      UPDATE stories SET translation_group_id = ${crypto.randomUUID()}::uuid
+       WHERE id = ${String(en.id)}::uuid`);
+    await database.db.execute(sql`
+      UPDATE stories SET translation_group_id =
+             (SELECT translation_group_id FROM stories WHERE id = ${String(en.id)}::uuid)
+       WHERE id = ${String(pcm.id)}::uuid`);
+    const enLive = await publish(
+      await ok(await call(editor, 'GET', `/cms/stories/${String(en.id)}`)),
+      ['en', 'pcm'],
+    );
+    const pcmLive = await publish(
+      await ok(await call(editor, 'GET', `/cms/stories/${String(pcm.id)}`)),
+      ['en', 'pcm'],
+    );
+    expect([enLive.status, pcmLive.status]).toEqual(['published', 'published']);
+
+    const withdrawn = await ok(
+      await call(
+        editor,
+        'POST',
+        `/cms/stories/${String(en.id)}/withdraw`,
+        { reason },
+        String(enLive.etag),
+      ),
+    );
+    expect(withdrawn).toMatchObject({ status: 'archived', consent_status: 'withdrawn' });
+    const rows = await database.db.execute<{
+      id: string;
+      status: string;
+      consent: string;
+      live: string | null;
+    }>(sql`
+      SELECT id::text AS id, status::text AS status, consent_status AS consent,
+             live_revision_id::text AS live
+        FROM stories WHERE id IN (${String(en.id)}::uuid, ${String(pcm.id)}::uuid) ORDER BY locale`);
+    expect([...rows].map(({ status, consent, live }) => ({ status, consent, live }))).toEqual([
+      { status: 'archived', consent: 'withdrawn', live: null },
+      { status: 'archived', consent: 'withdrawn', live: null },
+    ]);
+    for (const story of [en, pcm]) {
+      const id = String(story.id);
+      const [run] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM cms_publish_runs
+         WHERE entity_type = 'stories' AND entity_id = ${id} AND trigger = 'unpublish'`);
+      const [revision] = await database.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM content_revisions
+         WHERE entity_type = 'stories' AND entity_id = ${id} AND kind = 'unpublish'`);
+      expect({
+        id,
+        runs: run!.n,
+        revisions: revision!.n,
+        audit: (await auditOf(id)).at(-1),
+      }).toEqual({
+        id,
+        runs: 1,
+        revisions: 1,
+        audit: 'cms.story.withdraw',
+      });
+    }
+    // The sibling's own withdrawal is now 409: the couple's consent is withdrawn already.
+    const pcmNow = await ok(await call(editor, 'GET', `/cms/stories/${String(pcm.id)}`));
+    expect(
+      (
+        await call(
+          editor,
+          'POST',
+          `/cms/stories/${String(pcm.id)}/withdraw`,
+          { reason },
+          String(pcmNow.etag),
+        )
+      ).status,
+    ).toBe(409);
+  });
+
+  test("the couple's names publish only with their first_names scope", async () => {
+    const story = await newStory({ couple_display_names: 'Ada and Tunde' });
+    const id = String(story.id);
+    await consent(id, 1, { scopes: ['text', 'photos'] });
+    const submitted = await ok(
+      await call(editor, 'POST', `/cms/stories/${id}/submit`, { reason }, String(story.etag)),
+    );
+    const approved = await ok(
+      await call(
+        reviewer,
+        'POST',
+        `/cms/stories/${id}/approve`,
+        { reason },
+        String(submitted.etag),
+      ),
+    );
+    const refused = await call(
+      reviewer,
+      'POST',
+      `/cms/stories/${id}/publish`,
+      { reason },
+      String(approved.etag),
+    );
+    expect(refused.status).toBe(422);
+    expect(await fieldErrors(refused)).toEqual(['couple_display_names']);
+    await consent(id, 1, { scopes: ['text', 'photos', 'first_names'] });
+    expect(
+      (
+        await call(
+          reviewer,
+          'POST',
+          `/cms/stories/${id}/publish`,
+          { reason },
+          String(approved.etag),
+        )
+      ).status,
+    ).toBe(200);
+  });
+
   test("a story's other steps, revisions and a restore, which clears the couple's text approval", async () => {
     const story = await newStory({ title: 'First title' });
     const id = String(story.id);
