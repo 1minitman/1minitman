@@ -147,10 +147,11 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
     try {
       await admin!.db.execute(sql`
         INSERT INTO countries (iso2, name_key, dial_code, emergency_number,
-                               emergency_number_verified_by, emergency_number_verified_at)
-        VALUES ('QM', 'country.qm', '+990', NULL, NULL, NULL),
-               ('QN', 'country.qn', '+991', '199', NULL, NULL),
-               ('QP', 'country.qp', '+992', '112', ${staff!.id}::uuid, now())`);
+                               emergency_number_verified_by, emergency_number_verified_at,
+                               allows_international, is_launch_market, default_market_status)
+        VALUES ('QM', 'country.qm', '+990', NULL, NULL, NULL, true, false, 'waitlist'),
+               ('QN', 'country.qn', '+991', '199', NULL, NULL, false, false, NULL),
+               ('QP', 'country.qp', '+992', '112', ${staff!.id}::uuid, now(), true, true, 'beta')`);
       const rows = (await createPostgresBootstrapSource(database!).countries()).filter((c) =>
         ['QM', 'QN', 'QP'].includes(c.iso2),
       );
@@ -158,6 +159,14 @@ describe.skipIf(!ready)('the config bootstrap reads on PostgreSQL', () => {
         ['QM', null, false],
         ['QN', '199', false],
         ['QP', '112', true],
+      ]);
+      // P-0916 (TRX-691): the market columns as stored.
+      expect(
+        rows.map((c) => [c.iso2, c.allowsInternational, c.isLaunchMarket, c.defaultMarketStatus]),
+      ).toEqual([
+        ['QM', true, false, 'waitlist'],
+        ['QN', false, false, null],
+        ['QP', true, true, 'beta'],
       ]);
     } finally {
       await admin!.db.execute(sql`DELETE FROM countries WHERE iso2 IN ('QM', 'QN', 'QP')`);

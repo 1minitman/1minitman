@@ -1,0 +1,9 @@
+{
+  "match.title": "It's a match!",
+  "match.titleMaybe": "It's a maybe.",
+  "match.countdown": "Your intro is open for {hours} h {minutes} min.",
+  "match.keepBrowsing": "Keep browsing",
+  "match.notFound": "This match isn't available any more.",
+  "match.startIntro": "Start your 1-Minute Intro",
+  "match.skipIntro": "Skip intro, open chat"
+}

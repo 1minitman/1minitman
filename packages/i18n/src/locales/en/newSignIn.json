@@ -1,0 +1,20 @@
+{
+  "newSignIn.securedOthers": "Every other session is signed out too",
+  "newSignIn.confirmed": "Thanks. We’ll remember this device.",
+  "newSignIn.title": "Was this you?",
+  "newSignIn.setPassword": "Set a new password",
+  "newSignIn.yes": "Yes, it was me",
+  "newSignIn.whereValue": "{city} (approximate)",
+  "newSignIn.where": "Where",
+  "newSignIn.securedTitle": "We signed that device out",
+  "newSignIn.caps": "NEW SIGN-IN",
+  "newSignIn.securedDevice": "{device} is signed out",
+  "newSignIn.alertApp": "1MINITMAN · now",
+  "newSignIn.device": "Device",
+  "newSignIn.alert": "The alert you received",
+  "newSignIn.no": "No, secure my account",
+  "newSignIn.securedCaps": "ACCOUNT SECURED",
+  "newSignIn.done": "Done",
+  "newSignIn.securedPassword": "Your password no longer works. Set a new one to sign in again.",
+  "newSignIn.report": "Report this to our safety team"
+}

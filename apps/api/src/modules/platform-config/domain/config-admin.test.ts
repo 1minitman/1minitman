@@ -201,6 +201,8 @@ describe('P-0902 (TRX-677): a *_url key holds an https URL', () => {
       'billing.apple_refund_url',
       'billing.store_manage_url.app_store',
       'billing.store_manage_url.google_play',
+      // 0258 (P-0901, TRX-676): where the app sends a member to pay on the web; null until set.
+      'billing.web_app_url',
       'email.logo_url',
     ]);
     expect(URL_KEY.test('media.variant_url_ttl_seconds')).toBe(false);

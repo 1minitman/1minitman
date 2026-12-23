@@ -1,0 +1,14 @@
+{
+  "h4.title": "Block {name}?",
+  "h4.body": "They won't be able to see you or message you, and they won't be told. You can undo this for a few seconds, or unblock them later.",
+  "h4.confirm": "Block {name}",
+  "h4.cancel": "Cancel",
+  "h4.offline": "You need a connection to block someone.",
+  "h4.someone": "this person",
+  "h4.blocked.title": "{name} is blocked",
+  "h4.blocked.body": "You won't see each other anywhere in the app.",
+  "h4.undo": "Undo",
+  "h4.backToChats": "Back to Chats",
+  "h4.blockAndReport": "Block and report",
+  "h4.blockedList": "Blocked list"
+}
