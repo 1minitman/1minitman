@@ -333,8 +333,12 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
       expect(await casesOf(won.id)).toEqual([]);
       expect(await casesOf(open.id)).toEqual([]);
     } finally {
-      await owner`UPDATE remote_config SET value = ${JSON.stringify(before!.value)}::jsonb
+      // As stored: owner.json keeps a number a number (a stringified one would be the string "1440").
+      await owner`UPDATE remote_config SET value = ${owner.json(before!.value as postgres.JSONValue)}
                    WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+      const [after] = await owner<{ value: unknown }[]>`
+        SELECT value FROM remote_config WHERE key = ${CHARGEBACK_CASE_SLA_KEY}`;
+      expect([after!.value, typeof after!.value]).toEqual([before!.value, 'number']);
     }
   });
 
