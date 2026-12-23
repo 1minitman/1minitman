@@ -53,9 +53,9 @@ export interface SitePublishOptions {
 
 interface Claimed {
   ids: string[];
-  /** Purged: every changed path, live or taken down. */
+  /** Purged: every changed path, live or taken down, and the listing pages they appear on. */
   paths: string[];
-  /** Smoke-tested: the home page and the changed items still live (an unpublished page is gone). */
+  /** Smoke-tested: the home page, the listings and the changed items still live (an unpublished page is gone). */
   live: string[];
 }
 
@@ -75,6 +75,21 @@ const PATH = sql`CASE r.entity_type
                               FROM careers_jobs x WHERE x.id::text = r.entity_id)
   WHEN 'press_items' THEN (SELECT site_path(NULL, '/press/', x.slug)
                              FROM press_items x WHERE x.id::text = r.entity_id AND x.slug IS NOT NULL)
+  END`;
+
+/**
+ * The listing page of a run's item, or null (pages, settings, site-wide runs, FAQs): a publish or
+ * an unpublish changes the list it appears in as well as its own page (coordinator, 23 Dec 2026).
+ * Press, careers and investors are English only at launch (GAP-MOD15-06).
+ */
+const LISTING = sql`CASE r.entity_type
+  WHEN 'journal_articles' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '/journal', '')
+                                  FROM journal_articles x WHERE x.id::text = r.entity_id)
+  WHEN 'stories' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '/stories', '')
+                         FROM stories x WHERE x.id::text = r.entity_id)
+  WHEN 'careers_jobs' THEN (SELECT site_path(to_jsonb(x) ->> 'locale', '/careers', '')
+                              FROM careers_jobs x WHERE x.id::text = r.entity_id)
+  WHEN 'press_items' THEN '/press'
   END`;
 
 /**
@@ -139,16 +154,19 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
              FOR UPDATE SKIP LOCKED)
         UPDATE cms_publish_runs r SET status = 'running', started_at = now()
           FROM due WHERE r.id = due.id
-        RETURNING r.id::text AS id, ${PATH} AS path, coalesce(${LIVE}, false) AS live`)) as unknown as {
+        RETURNING r.id::text AS id, ${PATH} AS path, ${LISTING} AS listing,
+                  coalesce(${LIVE}, false) AS live`)) as unknown as {
         id: string;
         path: string | null;
+        listing: string | null;
         live: boolean;
       }[];
       if (rows.length === 0) return null;
       return {
         ids: rows.map((r) => r.id),
-        paths: changedPaths(rows.map((r) => r.path)),
-        live: changedPaths(rows.filter((r) => r.live).map((r) => r.path)),
+        paths: changedPaths(rows.flatMap((r) => [r.path, r.listing])),
+        // A listing page stays up when one of its items goes: it is smoke-tested either way.
+        live: changedPaths(rows.flatMap((r) => [r.live ? r.path : null, r.listing])),
       };
     });
 

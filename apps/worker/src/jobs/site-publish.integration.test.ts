@@ -81,6 +81,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
   const runs: string[] = [];
   const pages: string[] = [];
   const press: string[] = [];
+  const journal: string[] = [];
   let admin = '';
 
   beforeAll(async () => {
@@ -101,6 +102,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await tx`DELETE FROM content_revisions WHERE entity_id = ANY(${pages}::text[])`;
       await tx`DELETE FROM site_pages WHERE id = ANY(${pages}::uuid[])`;
       await tx`DELETE FROM press_items WHERE id = ANY(${press}::uuid[])`;
+      await tx`DELETE FROM journal_articles WHERE id = ANY(${journal}::uuid[])`;
     });
     if (admin) await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
     await Promise.all([owner.end(), worker.close()]);
@@ -250,7 +252,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect(failures.map((f) => f.jobId)).toEqual([refused, first]);
   });
 
-  test('P-0856: a published page being edited is still live and smoke-tested (B2); a press item purges and smoke-tests its /press page', async () => {
+  test('P-0856: a published page being edited is still live and smoke-tested (B2); a press item purges and smoke-tests its own page and the /press listing', async () => {
     const editing = `/editing-${letters}`;
     const slug = `p0856-${letters}`;
     const [item] = await owner.begin(async (tx) => {
@@ -276,9 +278,36 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
         ?.split(' ')
         .slice(1)
         .sort();
-    expect(paths('purge')).toEqual(['/', editing, `/press/${slug}`].sort());
-    expect(paths('smoke')).toEqual(['/', editing, `/press/${slug}`].sort());
+    expect(paths('purge')).toEqual(['/', editing, '/press', `/press/${slug}`].sort());
+    expect(paths('smoke')).toEqual(['/', editing, '/press', `/press/${slug}`].sort());
     for (const id of ids) expect((await run(id)).status).toBe('succeeded');
+  });
+
+  test("P-0856: an unpublished journal article purges its page and its locale's /journal listing; the listing is still smoke-tested", async () => {
+    const slug = `p0856-gone-${letters}`;
+    const [article] = await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      return tx<{ id: string }[]>`
+        INSERT INTO journal_articles (slug, locale, title, excerpt, category_id, status, archived_at, body)
+        VALUES (${slug}, 'fr', 'Synthetic', 'Excerpt', 1, 'archived', now(), '[]'::jsonb)
+        RETURNING id::text AS id`;
+    });
+    journal.push(article!.id);
+    const ids = [await queued('journal_articles', article!.id)];
+    const fake = fakeDeployer();
+    await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
+      {},
+      { database: worker, logger: recordingLogger() },
+    );
+    const paths = (prefix: string) =>
+      fake.calls
+        .find((c) => c.startsWith(prefix))
+        ?.split(' ')
+        .slice(1)
+        .sort();
+    expect(paths('purge')).toEqual(['/', '/fr/journal', `/fr/journal/${slug}`].sort());
+    expect(paths('smoke')).toEqual(['/', '/fr/journal'].sort());
+    expect((await run(ids[0]!)).status).toBe('succeeded');
   });
 
   test('an unpublished item is purged but not smoke-tested: its page is gone; live items and the home page are', async () => {
