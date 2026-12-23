@@ -200,6 +200,16 @@ describe('E5 · the minimum from config (P-0880, GAP-MOD03-93)', () => {
     );
   });
 
+  it.each([0, 257])('a minimum of %i is out of range: no rule and no local check', async (min) => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': min } }) });
+    await render(<PasswordScreen />);
+    expect(screen.queryByTestId('signUpPassword.ruleLength')).toBeNull();
+    await typePassword('Abc1!');
+    await typeConfirm('Abc1!');
+    await press();
+    expect(save).toHaveBeenCalledWith({ step: 'password', password: 'Abc1!' });
+  });
+
   it('a value that is not a sane number is skipped', async () => {
     useConfigStore.setState({
       config: CONFIG({ config: { 'auth.password_min_length': 'twelve' } }),
