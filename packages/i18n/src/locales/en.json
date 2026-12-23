@@ -5428,5 +5428,13 @@
   "chat.failed.blocked": "Not sent. This conversation isn't available any more.",
   "chat.failed.restricted": "Not sent. Your account is restricted.",
   "chat.failed.rateLimited": "Not sent. You're sending too fast. Try again in {seconds} s.",
-  "chat.failed.seeWhy": "See why"
+  "chat.failed.seeWhy": "See why",
+  "maybe.title": "You're both a little curious",
+  "maybe.later": "Later · your intro waits {hours} h {minutes} min",
+  "maybe.oneSidedTitle": "Someone is curious",
+  "maybe.curious.one": "{count} person is a little curious about you",
+  "maybe.curious.other": "{count} people are a little curious about you",
+  "maybe.none": "No one new is curious right now.",
+  "maybe.seeWho": "With the Black Badge, you'll see who.",
+  "maybe.seeInLikes": "See in Likes"
 }
