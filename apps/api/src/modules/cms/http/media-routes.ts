@@ -3,6 +3,7 @@ import {
   adminCmsMediaListRoute,
   adminCmsMediaPatchRoute,
   adminCmsMediaReadRoute,
+  adminCmsMediaReprocessRoute,
   adminCmsMediaUploadRoute,
 } from '@1minitman/contracts/routes';
 import { type AdminGuards } from '../../../platform/auth/admin';
@@ -33,6 +34,7 @@ const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_u
 const unwired: CmsMediaService = {
   upload: down,
   complete: down,
+  reprocess: down,
   list: down,
   read: down,
   patch: down,
@@ -84,6 +86,16 @@ export const mountCmsMediaAdminRoutes = (router: Router, deps: CmsMediaAdminDeps
     const { reason } = c.req.valid('json') as { reason: string };
     const context = auditContextFrom(c, { permissionKey: PERMISSION, reason });
     const item = await media.complete(context, c.req.valid('param').id);
+    setETag(c, String(item.etag));
+    return c.json(item as never, 200);
+  });
+
+  // P-0857 (TRX-631): an item cms.media.process gave up on goes back in its queue.
+  router.on('POST', '/cms/media/:id/reprocess', guard, write);
+  router.openapi(adminCmsMediaReprocessRoute, async (c) => {
+    const { reason } = c.req.valid('json') as { reason: string };
+    const context = auditContextFrom(c, { permissionKey: PERMISSION, reason });
+    const item = await media.reprocess(context, c.req.valid('param').id);
     setETag(c, String(item.etag));
     return c.json(item as never, 200);
   });

@@ -1064,6 +1064,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['cms.media.complete'], []],
     proof: "MOD-15's own tests (cms/media.integration.test.ts)",
   },
+  // MOD-15-WRK-01b (P-0857, TRX-631): an item cms.media.process gave up on, queued again.
+  'POST /admin/v1/cms/media/{id}/reprocess': mod15(
+    'cms.media.reprocess',
+    'cms/media.integration.test.ts',
+  ),
   'PATCH /admin/v1/cms/media/{id}': {
     module: 'MOD-15',
     writes: [['cms.media.update'], []],
@@ -1531,7 +1536,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // articles, 10 for press items and their link check, a category edit, an author's create and
     // edit.
     // Plus MOD-15-API-07's preview link (P-0856).
-    expect(writes.length).toBe(305);
+    // Plus MOD-15-WRK-01b's media reprocess (P-0857).
+    expect(writes.length).toBe(306);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

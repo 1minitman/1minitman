@@ -31,7 +31,15 @@ export interface MediaFacts {
   archivedAt: Date | null;
   /** `status = 'ready'` (0237, P-0769): the upload passed its complete check. */
   ready: boolean;
+  /**
+   * `processed_at` is set (0255, P-0857): `cms.media.process` re-encoded it (metadata stripped,
+   * renditions made) or re-checked its signature. Images and illustrations publish only then.
+   */
+  processed: boolean;
 }
+
+/** The kinds re-encoded into renditions by `cms.media.process` (P-0857, TRX-631). */
+export const PROCESSED_MEDIA_KINDS: ReadonlySet<string> = new Set(['image', 'illustration']);
 
 /** A section of the page being published, with the block it shows. */
 export interface SectionFacts {
@@ -277,6 +285,12 @@ export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
     // P-0769 (Q1): only an upload that passed its complete check publishes.
     if (!media.ready) {
       out.push(issue(6, ref.path, 'media_not_ready', 'The media upload is not finished'));
+    } else if (PROCESSED_MEDIA_KINDS.has(media.kind) && !media.processed) {
+      // P-0857 (TRX-631, coordinator ruling A): no renditions, nothing for the site to serve. Until
+      // the owner's media provider exists (GAP-MOD04-04), production never processes an image.
+      out.push(
+        issue(6, ref.path, 'media_unprocessed', 'The image has not been processed for the website'),
+      );
     }
     if (media.archivedAt || (media.expiresAt && media.expiresAt <= facts.now)) {
       out.push(

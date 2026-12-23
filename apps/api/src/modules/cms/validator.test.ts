@@ -17,6 +17,7 @@ const media = (id: string, values: Partial<MediaFacts> = {}): [string, MediaFact
     expiresAt: null,
     archivedAt: null,
     ready: true,
+    processed: true,
     ...values,
   },
 ];
@@ -287,6 +288,12 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(at({ kind: 'video', altTextKey: null })).toEqual([]);
     // P-0769 (Q1): an upload that has not passed its complete check never publishes.
     expect(at({ ready: false })).toEqual(['6:media_not_ready']);
+    // P-0857 (TRX-631): a ready image or illustration publishes only once processed; other kinds
+    // are not re-encoded, and an upload not ready is named for that alone.
+    expect(at({ processed: false })).toEqual(['6:media_unprocessed']);
+    expect(at({ kind: 'illustration', processed: false })).toEqual(['6:media_unprocessed']);
+    expect(at({ kind: 'video', altTextKey: null, processed: false })).toEqual([]);
+    expect(at({ ready: false, processed: false })).toEqual(['6:media_not_ready']);
     const og = (id: string) => base({ row: { ...base().row, og_image_id: id } });
     expect(validatePublish(og('0190a000-0000-7000-8000-000000000009'))).toEqual([
       expect.objectContaining({ rule: 6, path: 'og_image_id', reason: 'media_missing' }),
