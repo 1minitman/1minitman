@@ -80,7 +80,7 @@ import {
   createTranslationsModule,
   icuProblem,
 } from '../translations';
-import { createAdminBillingWrites } from '../billing';
+import { createAdminBillingWrites, createPayouts } from '../billing';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCatalogueModule } from '../safety-catalogue';
@@ -97,6 +97,7 @@ import {
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
   postgresCmsStore,
+  postgresPublishingStore,
 } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
@@ -251,6 +252,10 @@ const A29_COLLECTION_WRITES = Object.fromEntries([
   ['PATCH /cms/journal/categories/{id}', A29_COLLECTION_WRITE],
   ['POST /cms/authors', A29_COLLECTION_WRITE],
   ['PATCH /cms/authors/{id}', A29_COLLECTION_WRITE],
+  [
+    'POST /cms/preview-links',
+    'a MOD-15 preview link (P-0856): it needs a reason, an item type, an id and a locale in the body, which the scan does not send, and an existing item; its answer carries the signed token, its path and expiry only, never session, factor or credential data (cms/publishing.integration.test.ts drives it to success); it answers here with 422',
+  ],
 ]);
 const A29_STORY_WRITE =
   'a MOD-15 A29 story, job or investor-document write (P-0855): a create needs a full body and every other write an existing row with its ETag, a withdrawal an existing story and a finance sign-off an investor document with figures, none of which the scan sends or creates; their answers carry content, workflow, consent-status and sign-off fields only, never session, factor, credential or partner email data (cms/stories-careers-investors.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
@@ -333,12 +338,20 @@ export const NO_SUCCESS: Record<string, string> = {
     'needs a member id; the scan names no member, so it is 404 (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
   'POST /billing/reconciliation/items/{id}/explain':
     'needs an open reconciliation difference; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  ...Object.fromEntries(
+    ['cancel', 'resume', 'pause', 'unpause', 'change'].map((action) => [
+      `POST /billing/subscriptions/{id}/${action}`,
+      'an A19 subscription action (P-0875): billing.subscriptions needs a recent re-authentication, which the scan does not perform, and a web subscription the scan does not create; its answer carries the subscription id, the action and the hand-off id only; proved in subscription-actions.integration.test.ts',
+    ]),
+  ),
   'POST /prices':
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /prices/{id}/close':
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'PUT /entitlements/matrix':
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /billing/payouts/import':
+    'A23 payouts import (P-0876): it needs a canonical payouts CSV of one provider and a reason, which the scan does not send; its answer is a provider and four counts, never admin, session or factor data; proved in admin-billing.integration.test.ts; it answers here with 422',
   'POST /billing/exports':
     'A19 export (MOD-10-API-10d): billing.export needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
@@ -472,6 +485,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cms/redirects': A28_SETTINGS_WRITE,
   'POST /cms/media/upload-url': A28_MEDIA_WRITE,
   'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
+  // P-0857: a reprocess needs a reason and a ready item not yet processed (422 here).
+  'POST /cms/media/{id}/reprocess': A28_MEDIA_WRITE,
   'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
@@ -1059,6 +1074,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       // MOD-10-API-10a: the admin billing reads, scanned like every other read.
       adminBilling: createAdminBillingStore(database),
       adminBillingWrites: createAdminBillingWrites(database),
+      payouts: createPayouts(database),
       adminGroups: {
         groups: createGroupsAdmin({
           store: postgresGroupsAdminStore(database),
@@ -1166,6 +1182,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         // P-0854: the A29 categories and authors on the real store; the link check never runs
         // (the scan sends no If-Match), so no checker.
         collections: postgresCmsCollectionsStore(database),
+        // P-0856: the publish runs list on the real store (no preview secret: a link is 503).
+        publishing: postgresPublishingStore(database),
       },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),

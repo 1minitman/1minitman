@@ -196,7 +196,10 @@ describe.skipIf(!url)('MOD-15-API-06b: A29 stories, careers and investors', () =
     return row;
   };
 
-  /** A media row as the media API would leave it: ready, with alt text and a licence. */
+  /**
+   * A media row as the media API and `cms.media.process` would leave it: ready and processed
+   * (P-0857: an image publishes only once processed), with alt text and a licence.
+   */
   const medium = async (values: {
     kind?: string;
     licence?: string;
@@ -205,11 +208,12 @@ describe.skipIf(!url)('MOD-15-API-06b: A29 stories, careers and investors', () =
   }) => {
     const [row] = (await database.db.execute(sql`
       INSERT INTO media_library (storage_key, kind, mime_type, bytes, alt_text_key, licence,
-             licence_ref, consent_ref, is_real_member_or_model, internal_only, status)
+             licence_ref, consent_ref, is_real_member_or_model, internal_only, status,
+             processed_at)
       VALUES (${`cms/${crypto.randomUUID()}/item.png`}, ${values.kind ?? 'image'}, 'image/png', 1,
               'alt.story', ${values.licence ?? 'owned'}, 'LIC-1',
               ${values.consent === false ? null : 'release-1'}, ${values.consent !== false},
-              ${values.internalOnly === true}, 'ready')
+              ${values.internalOnly === true}, 'ready', now())
       RETURNING id::text AS id`)) as unknown as { id: string }[];
     mediaIds.push(row!.id);
     return row!.id;

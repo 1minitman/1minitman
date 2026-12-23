@@ -21,6 +21,7 @@ import { billingExportExecutor } from './infrastructure/billing-exports';
 import {
   createAdminBillingStore,
   createAdminBillingWrites,
+  createPayouts,
   matrixUpdateExecutor,
   priceCreateExecutor,
   registerBillingChangeExecutors,
@@ -60,6 +61,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
   let exportApprover: Who;
   let countryExporter: Who;
   let revenueAnalyst: Who;
+  let payoutImporter: Who;
   let n = 0;
 
   const makeAdmin = async (
@@ -152,6 +154,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
           ? {
               adminBilling: createAdminBillingStore(database),
               adminBillingWrites: createAdminBillingWrites(database),
+              payouts: createPayouts(database),
               invoiceStorage: { storage, bucket: 'exports' as const },
             }
           : {}),
@@ -183,6 +186,7 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       value: 'NG',
     });
     revenueAnalyst = await makeAdmin('revanalyst', ['analytics.read', 'analytics.export']);
+    payoutImporter = await makeAdmin('payimport', ['billing.read', 'billing.payouts.import']);
     app = makeApp(true);
     bare = makeApp(false);
   });
@@ -214,6 +218,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
           sql`DELETE FROM webhook_events WHERE id = ANY(${`{${webhooks.join(',')}}`}::uuid[])`,
         );
       }
+      // P-0876: this run's payouts (their ids carry the run).
+      await tx.execute(sql`DELETE FROM payouts WHERE provider_payout_id LIKE ${`po-${run}-%`}`);
       // P-0529: queued exports go, so no later worker suite claims them.
       await tx.execute(sql`DELETE FROM admin_exports
                             WHERE requested_by = ANY(${`{${admins.join(',')}}`}::uuid[])`);
@@ -801,6 +807,125 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     const [stored] = await database.db.execute<{ status: string; note: string; by: string }>(sql`
       SELECT status, note, explained_by::text AS by FROM reconciliation_items WHERE id = ${item!.id}::uuid`);
     expect({ ...stored }).toEqual({ status: 'explained', note, by: reconciler.adminId });
+  });
+
+  // ---------------------------------------------------------------- P-0876: A23 payouts
+
+  const PAYOUT_HEADER =
+    'provider_payout_id,amount_usd_cents,fees_usd_cents,currency,amount_minor,period_from,period_to,arrival_date,status';
+  /** One payout line; its period is in 2091, which no other suite uses, so the list sees only ours. */
+  const payoutLine = (
+    id: string,
+    over: { amount?: string; status?: string; arrival?: string } = {},
+  ) =>
+    [
+      `po-${run}-${id}`,
+      over.amount ?? '125000',
+      '1875',
+      'NGN',
+      '190000000',
+      '2091-03-01',
+      '2091-03-07',
+      over.arrival ?? '',
+      over.status ?? 'in_transit',
+    ].join(',');
+  const importPayouts = (who: Who, lines: string[], fileName = 'flw-2091-03.csv') =>
+    post(who, '/billing/payouts/import', {
+      provider: 'flutterwave',
+      file_name: fileName,
+      csv: [PAYOUT_HEADER, ...lines].join('\n'),
+      reason,
+    });
+  const storedPayouts = async () =>
+    (
+      await database.db.execute<{
+        id: string;
+        status: string;
+        arrival: string | null;
+        amount: number;
+      }>(sql`
+        SELECT provider_payout_id AS id, status, arrival_date::text AS arrival,
+               amount_usd_cents::int AS amount
+          FROM payouts WHERE provider_payout_id LIKE ${`po-${run}-%`} ORDER BY provider_payout_id`)
+    ).map((row) => ({ ...row }));
+  const importAudits = async (adminId: string) =>
+    (
+      await database.db.execute<{ action: string; after: Json }>(sql`
+        SELECT action, after FROM admin_audit_log
+         WHERE admin_id = ${adminId}::uuid AND action = 'billing.payouts.import' ORDER BY id`)
+    ).map((row) => ({ ...row }));
+
+  test('A23 payouts import: all rows or none; a payout again may change only status, arrival and fees; billing.payouts.import is required', async () => {
+    expect((await importPayouts(finance, [payoutLine('a')])).status).toBe(403);
+    const first = await importPayouts(payoutImporter, [payoutLine('a'), payoutLine('b')]);
+    expect([first.status, first.body]).toEqual([
+      200,
+      { provider: 'flutterwave', rows: 2, inserted: 2, updated: 0, unchanged: 0 },
+    ]);
+    // Again: one paid on arrival, one the same.
+    const again = await importPayouts(payoutImporter, [
+      payoutLine('a', { status: 'paid', arrival: '2091-03-09' }),
+      payoutLine('b'),
+    ]);
+    expect(again.body).toMatchObject({ rows: 2, inserted: 0, updated: 1, unchanged: 1 });
+    // A status alone is a change too.
+    const failed = await importPayouts(payoutImporter, [payoutLine('b', { status: 'failed' })]);
+    expect(failed.body).toMatchObject({ rows: 1, inserted: 0, updated: 1, unchanged: 0 });
+    // A changed amount is another payout: refused for its line, and nothing of the file is written.
+    const refused = await importPayouts(payoutImporter, [
+      payoutLine('c'),
+      payoutLine('b', { amount: '999' }),
+    ]);
+    expect([refused.status, reasonOf(refused.body)]).toEqual([422, 'validation']);
+    expect((refused.body.errors as { path: string }[]).map((e) => e.path)).toEqual([
+      'csv.line.3.amount_usd_cents',
+    ]);
+    // A file with a bad line writes none of its good ones either.
+    const bad = await importPayouts(payoutImporter, [
+      payoutLine('d'),
+      payoutLine('e', { status: 'settled' }),
+    ]);
+    expect(bad.status).toBe(422);
+    expect(await storedPayouts()).toEqual([
+      { id: `po-${run}-a`, status: 'paid', arrival: '2091-03-09', amount: 125000 },
+      { id: `po-${run}-b`, status: 'failed', arrival: null, amount: 125000 },
+    ]);
+    // One audit row per import written: the provider, the file and the counts; no amount or id.
+    const audits = await importAudits(payoutImporter.adminId);
+    expect(audits.map((a) => a.action)).toEqual([
+      'billing.payouts.import',
+      'billing.payouts.import',
+      'billing.payouts.import',
+    ]);
+    expect(JSON.stringify(audits)).not.toContain('125000');
+    expect(JSON.stringify(audits)).not.toContain(`po-${run}`);
+  });
+
+  test('A23 payouts list: newest import first, by provider and period; billing.read is required', async () => {
+    await importPayouts(payoutImporter, [payoutLine('l1')], 'list-1.csv');
+    await importPayouts(payoutImporter, [payoutLine('l2')], 'list-2.csv');
+    expect((await get(outsider, '/billing/payouts')).status).toBe(403);
+    const page = await get(
+      finance,
+      '/billing/payouts?provider=flutterwave&from=2091-03-05&to=2091-03-06&limit=100',
+    );
+    expect([page.status, page.cache]).toEqual([200, 'no-store']);
+    const ours = (page.body.items as Json[]).filter((p) =>
+      String(p.provider_payout_id).startsWith(`po-${run}-l`),
+    );
+    expect(ours.map((p) => [p.provider_payout_id, p.source_file, p.period_from])).toEqual([
+      [`po-${run}-l2`, 'list-2.csv', '2091-03-01'],
+      [`po-${run}-l1`, 'list-1.csv', '2091-03-01'],
+    ]);
+    const outside = await get(finance, '/billing/payouts?from=2092-01-01&limit=100');
+    expect(
+      (outside.body.items as Json[]).some((p) =>
+        String(p.provider_payout_id).startsWith(`po-${run}`),
+      ),
+    ).toBe(false);
+    expect(
+      (await get(finance, '/billing/payouts?provider=app_store&limit=100')).body.items,
+    ).not.toContainEqual(expect.objectContaining({ provider_payout_id: `po-${run}-l1` }));
   });
 
   // ---------------------------------------------------------------- P-0528: A21 changes

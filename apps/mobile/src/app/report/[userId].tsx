@@ -18,6 +18,7 @@ import {
   REPORT_REASONS_KEY,
   reportCalls,
   reportContextOf,
+  reportSubjectOf,
   SCREENSHOT_WAITS_MS,
   type ReportCreated,
 } from '@/lib/safety';
@@ -41,6 +42,10 @@ const lengthOf = (text: string) => Array.from(text).length;
  * checked the API answers 409 `media_not_ready`, and Send tries again after `SCREENSHOT_WAITS_MS`
  * with the same key. "Visit Safety centre" waits for that screen (not shown). The opener passes
  * `userId`, `context` (`REPORT_CONTEXTS`), `name`, and `alsoBlock=1` from H4's "Block and report".
+ * D13 (P-0868) reports a group message with `subjectType=group_message` and `subjectId`, `userId`
+ * being its sender; D13A (P-0869) a group with `subjectType=group` and `subjectId` (the path's
+ * `userId` is then the group's id and is not sent: the API names no member, and there is no one to
+ * block, so "also block" is not offered); anything else reports the person.
  */
 export default function Report() {
   const t = useTranslate();
@@ -54,8 +59,12 @@ export default function Report() {
     context?: string;
     name?: string;
     alsoBlock?: string;
+    subjectType?: string;
+    subjectId?: string;
   }>();
+  const subject = reportSubjectOf(params.subjectType, params.subjectId);
   const userId = typeof params.userId === 'string' ? params.userId : null;
+  const aboutGroup = subject?.type === 'group';
   const context = reportContextOf(params.context);
   const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim() : null;
   const fromChat = context !== null && CHAT_CONTEXTS.includes(context);
@@ -94,13 +103,14 @@ export default function Report() {
     setError(null);
     try {
       const body = {
-        userId,
+        userId: aboutGroup ? null : userId,
         context,
         reasonKey,
         details: details.trim() || null,
         includeMessages: fromChat && includeMessages,
-        alsoBlock,
+        alsoBlock: !aboutGroup && alsoBlock,
         screenshotIds: shots,
+        ...(subject ? { subject } : {}),
       };
       let made: ReportCreated | null = null;
       for (let attempt = 0; made === null; attempt += 1) {
@@ -117,7 +127,7 @@ export default function Report() {
       setSent(made);
       setStep('sent');
       // An also-block hides the pair at once: every list read again.
-      if (alsoBlock) void queryClient.invalidateQueries();
+      if (alsoBlock && !aboutGroup) void queryClient.invalidateQueries();
     } catch (thrown) {
       failed();
       setError(
@@ -256,15 +266,17 @@ export default function Report() {
                 />
               </View>
             ) : null}
-            <View className="min-h-touch flex-row items-center gap-3">
-              <Text className="flex-1">{fillMessage(t('h3.alsoBlock'), { name: who })}</Text>
-              <Switch
-                accessibilityLabel={fillMessage(t('h3.alsoBlock'), { name: who })}
-                value={alsoBlock}
-                onValueChange={setAlsoBlock}
-                testID="h3.alsoBlock"
-              />
-            </View>
+            {aboutGroup ? null : (
+              <View className="min-h-touch flex-row items-center gap-3">
+                <Text className="flex-1">{fillMessage(t('h3.alsoBlock'), { name: who })}</Text>
+                <Switch
+                  accessibilityLabel={fillMessage(t('h3.alsoBlock'), { name: who })}
+                  value={alsoBlock}
+                  onValueChange={setAlsoBlock}
+                  testID="h3.alsoBlock"
+                />
+              </View>
+            )}
             <View className="gap-2" testID="h3.shots">
               {shots.map((id, index) => (
                 <View key={id} className="min-h-touch flex-row items-center gap-3">
@@ -336,7 +348,7 @@ export default function Report() {
                 {fillMessage(t('h3.sent.ref'), { ref: sent.public_ref })}
               </Text>
             ) : null}
-            {alsoBlock ? (
+            {alsoBlock && !aboutGroup ? (
               <Text muted testID="h3.sent.blocked">
                 {fillMessage(t('h4.blocked.title'), { name: who })}
               </Text>

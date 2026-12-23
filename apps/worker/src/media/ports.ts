@@ -9,8 +9,12 @@
 export type ProcessedKind =
   'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image';
 
-/** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
-export type CleanedKind = ProcessedKind | 'evidence';
+/**
+ * What the transcoder cleans: the processed kinds, `evidence` (metadata stripped only; P-0503) and
+ * `cms_image` (P-0857, TRX-631): a CMS library image or illustration, re-encoded into the website's
+ * AVIF and WebP widths with its metadata stripped. No blurred rendition, face match or moderation.
+ */
+export type CleanedKind = ProcessedKind | 'evidence' | 'cms_image';
 
 export interface Rendition {
   /** File name within the asset's folder in the variants bucket, e.g. `original.jpg`. */

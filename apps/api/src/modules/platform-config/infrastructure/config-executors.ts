@@ -4,7 +4,13 @@ import type { Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
-import { ADMIN_RULE46_KEYS, adminRuleProblem, remoteValueProblem } from '../domain/config-admin';
+import {
+  ADMIN_RULE46_KEYS,
+  adminRuleProblem,
+  registrySpec,
+  remoteValueProblem,
+  urlValueProblem,
+} from '../domain/config-admin';
 import { withConfigNews, type ConfigNews } from './config-news';
 import { parseFlagRules } from '../domain/flags';
 
@@ -223,6 +229,8 @@ export const remoteUpdateExecutor = (permissionKey: string): ApprovalExecutor<Re
       remoteValueProblem(row as never, change.value) ??
       // MOD-17 (P-0846): a detection threshold has its exact shape, checked again when approved.
       detectThresholdsProblem(key ?? '', change.value) ??
+      // P-0902 (TRX-677): a `*_url` key holds an https URL, checked again when approved.
+      urlValueProblem(key ?? '', change.value, registrySpec(key ?? '')) ??
       // MOD-01 rule 46, checked when asked and again when approved: the other idle key or the
       // roles may have changed in between.
       ((ADMIN_RULE46_KEYS as readonly string[]).includes(key ?? '')

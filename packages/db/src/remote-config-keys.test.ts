@@ -25,6 +25,7 @@ const row = (over: Partial<RemoteConfigKeyRow> = {}): RemoteConfigKeyRow => ({
   min_value: '1',
   max_value: '72.5',
   group_key: 'intro',
+  seeded_empty: false,
   ...over,
 });
 
@@ -48,6 +49,17 @@ describe('the registry renderer', () => {
       max: null,
       group: null,
     });
+  });
+
+  test('P-0902: a text key seeded empty says so; no other key carries the field', () => {
+    const empty = row({ key: 'email.logo_url', value_type: 'string', seeded_empty: true });
+    expect(specOf(empty)).toMatchObject({ valueType: 'string', seededEmpty: true });
+    expect(specOf(row())).not.toHaveProperty('seededEmpty');
+    expect(renderRemoteConfigKeys([empty])).toContain(
+      "    group: 'intro',\n    seededEmpty: true,\n  },",
+    );
+    expect(REMOTE_CONFIG_KEYS['email.logo_url']).toMatchObject({ seededEmpty: true });
+    expect(REMOTE_CONFIG_KEYS['billing.apple_refund_url']).not.toHaveProperty('seededEmpty');
   });
 
   test('it renders each key as a typed entry', () => {

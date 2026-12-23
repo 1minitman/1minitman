@@ -5,12 +5,19 @@ import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
+import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { routeForStep, saveStep } from '@/lib/sign-up/calls';
-import { passwordRefusal, passwordStrength, type PasswordStrength } from '@/lib/sign-up/rules';
+import {
+  charCount,
+  PasswordMinLengthSchema,
+  passwordRefusal,
+  passwordStrength,
+  type PasswordStrength,
+} from '@/lib/sign-up/rules';
 import { ErrorText, errorMessage, SignUpFrame } from './parts';
 
 const STRENGTH: Record<PasswordStrength, { key: MessageKey; bars: number }> = {
@@ -56,10 +63,15 @@ export const PasswordScreen = () => {
   const [saving, setSaving] = useState(false);
   const label = t('auth.signUp.password.label');
 
-  // The minimum length, `auth.password_min_length`, comes from `GET /v1/config`, which the app
-  // does not read yet (MOD-02-MOB-01). Unknown, it is skipped: the length rule is not drawn, the
-  // meter ignores it and the API answers `too_short` (1MM-STD-21 §1 rule 4).
-  const strength = passwordStrength(password, null);
+  // The minimum length from config (GAP-MOD03-93); unknown, the rule is skipped and the API's
+  // `too_short` answers instead.
+  const minLength = useConfig('auth.password_min_length', PasswordMinLengthSchema, null);
+  const strength = passwordStrength(password, minLength);
+  const tooShort = minLength !== null && charCount(password) < minLength;
+  const shortMessage =
+    minLength === null
+      ? t('error.validation')
+      : fillMessage(t('error.field.too_short'), { label, min: minLength });
   const [tried, setTried] = useState(false);
   const mismatch = (confirm !== '' || tried) && confirm !== password;
 
@@ -67,6 +79,10 @@ export const PasswordScreen = () => {
     tap();
     if (password === '') {
       setPasswordError(fillMessage(t('error.field.required'), { label }));
+      return;
+    }
+    if (tooShort) {
+      setPasswordError(shortMessage);
       return;
     }
     if (confirm !== password) {
@@ -83,8 +99,8 @@ export const PasswordScreen = () => {
       const failure = toAppError(thrown);
       const refusal = passwordRefusal(failure);
       if (refusal === 'breached') setPasswordError(t('error.field.breached'));
-      // The minimum is not known here, so the generic validation wording is shown.
-      else if (refusal === 'too_short') setPasswordError(t('error.validation'));
+      // With the minimum known it is named; otherwise the generic validation wording.
+      else if (refusal === 'too_short') setPasswordError(shortMessage);
       else setFormError(errorMessage(t, failure));
     } finally {
       setSaving(false);
@@ -158,6 +174,16 @@ export const PasswordScreen = () => {
           </View>
         ) : null}
         <View className="gap-2">
+          {minLength !== null ? (
+            <Rule
+              label={fillMessage(
+                t(`auth.newPassword.ruleLength.${minLength === 1 ? 'one' : 'other'}`),
+                { count: minLength },
+              )}
+              met={!tooShort}
+              testID="signUpPassword.ruleLength"
+            />
+          ) : null}
           <Rule
             label={t('auth.newPassword.ruleBreached')}
             met={false}

@@ -106,6 +106,20 @@ describe('outbox', () => {
     expect(server.calls()).toHaveLength(3);
   });
 
+  it('discards one item unsent when the member deletes it; the rest still go (P-0883)', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    const first = outbox.enqueue('test.reaction', { target: 'a', action: 'like' });
+    outbox.enqueue('test.reaction', { target: 'b', action: 'pass' });
+    onChange.mockClear();
+    expect(outbox.discard(first!.id)).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(outbox.discard(first!.id)).toBe(false);
+    outbox.registerSender('test.reaction', { send: server.send });
+    await outbox.flush();
+    expect(server.received()).toEqual(['b']);
+  });
+
   it('a sender that was replaced cannot remove the one that replaced it', async () => {
     const old = fakeServer();
     const current = fakeServer();

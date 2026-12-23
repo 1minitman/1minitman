@@ -74,6 +74,21 @@ export interface components {
         Interest: "men" | "women" | "both";
         /** @enum {string} */
         Intention: "long_term" | "long_open_short" | "short_term" | "friends" | "figuring_out";
+        /** @description The open action that opened this paywall. Once the plan is held it is delivered once: this read completes it and the app performs it (no server replay). */
+        PendingActionSummary: {
+            /** @enum {string} */
+            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
+            /** @enum {string} */
+            gate: "black_badge" | "premium" | "gold";
+            /** Format: uuid */
+            target_user_id: string | null;
+            /** Format: uuid */
+            target_ref: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        } | null;
         MemberTrial: {
             /** Format: date-time */
             started_at: string;
@@ -578,20 +593,6 @@ export interface components {
             amount_usd_cents: number;
             /** @enum {string} */
             currency: "USD";
-        } | null;
-        PendingActionSummary: {
-            /** @enum {string} */
-            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
-            /** @enum {string} */
-            gate: "black_badge" | "premium" | "gold";
-            /** Format: uuid */
-            target_user_id: string | null;
-            /** Format: uuid */
-            target_ref: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            expires_at: string;
         } | null;
         BadgeSubmitted: {
             application: components["schemas"]["BadgeApplication"];
@@ -1532,6 +1533,7 @@ export interface components {
             upgrade_progress: components["schemas"]["UpgradeProgress"];
             presence_pref: components["schemas"]["Presence"];
             status_note: string | null;
+            unread: components["schemas"]["MeUnread"];
         };
         Profile: {
             nickname: string;
@@ -1566,6 +1568,12 @@ export interface components {
         };
         /** @enum {string} */
         Presence: "online" | "away" | "dnd" | "invisible";
+        MeUnread: {
+            chats: number;
+            likes: number;
+            activity: number;
+            requests: number;
+        };
         MeEntitlements: {
             /** @enum {string} */
             role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
@@ -1676,6 +1684,21 @@ export interface components {
             can_be_dealbreaker: boolean;
             premium_only: boolean;
         };
+        LapseChoicesView: {
+            subscription_id: string;
+            /** Format: date-time */
+            lapse_at: string;
+            /** @enum {string} */
+            to_role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
+            limits: {
+                photos: number | null;
+                clips: number | null;
+                conversations: number | null;
+            };
+            choice: components["schemas"]["LapseChoices"];
+            /** Format: date-time */
+            hide_until: string | null;
+        };
         LapseChoices: {
             subscription_id: string;
             /** @enum {string} */
@@ -1686,7 +1709,7 @@ export interface components {
             hide_until: string;
             /** Format: date-time */
             saved_at: string;
-        };
+        } | null;
         LapseChoicesPut: {
             /** @description Photos and clips to keep; the main photo must be among them. */
             kept_media_ids: string[];
@@ -2407,6 +2430,8 @@ export interface components {
             mime_type: string;
             bytes: number;
             sha256: string;
+            /** @enum {string} */
+            upgrade_plan?: "premium" | "gold";
         };
         MediaAssetState: {
             /** Format: uuid */
@@ -2625,6 +2650,16 @@ export interface components {
             label_key: string;
             sort: number;
             is_prefer_not_to_say: boolean;
+        };
+        PendingActionPost: {
+            /** @enum {string} */
+            kind: "like" | "somewhat" | "open_profile" | "open_chat" | "keep_talking" | "direct_spec" | "go_international";
+            /** @enum {string} */
+            gate: "premium" | "gold";
+            /** Format: uuid */
+            target_user_id?: string;
+            /** Format: uuid */
+            target_ref?: string;
         };
         /** @description Active plans, by rank. */
         PlanList: {
@@ -2877,6 +2912,24 @@ export interface components {
             client_id: string;
             body: string;
             quick_topic?: string;
+        };
+        UpgradeView: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @description The member holds this plan or a higher one. */
+            held: boolean;
+            /** @description The flow’s steps in order; empty once the plan is held. */
+            steps: {
+                /** @enum {string} */
+                step: "lifestyle" | "career" | "preferences" | "media" | "international" | "safety_briefing" | "pay";
+                done: boolean;
+            }[];
+            /**
+             * @description The first step not done.
+             * @enum {string|null}
+             */
+            next: "lifestyle" | "career" | "preferences" | "media" | "international" | "safety_briefing" | "pay" | null;
+            pending_action: components["schemas"]["PendingActionSummary"];
         };
         VenuesPage: {
             items: components["schemas"]["Venue"][];

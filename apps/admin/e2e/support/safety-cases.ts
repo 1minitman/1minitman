@@ -13,6 +13,9 @@ export const MINE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000004';
 export const DECIDED_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000005';
 export const BADGE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000006';
 export const GONE_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000099';
+// P-0872: chargeback review cases (MOD-10 rule 23), claimed by me: a lost dispute, and one won.
+export const CHARGEBACK_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000007';
+export const CHARGEBACK_WON_CASE = '0191a2b3-c4d5-7e6f-8a9b-9c0000000008';
 export const SUBJECT = '0191a2b3-c4d5-7e6f-8a9b-9d00000abcd1';
 
 const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
@@ -47,6 +50,9 @@ const make = (over: Partial<Case> & Pick<Case, 'id'>): Case => ({
   decided_at: null,
   escalated_at: null,
   pending_approval_id: null,
+  // P-0870: only a chargeback review case carries these.
+  dispute: null,
+  suggestion: null,
   created_at: at(-60),
   ...over,
 });
@@ -78,6 +84,16 @@ export const CASE_REASONS = [
     allowed_actions: ['dismiss', 'warn', 'ban', 'escalate'],
   },
 ];
+
+/** P-0872: the reason a chargeback review case suggests, offered only when a test asks for it. */
+export const CHARGEBACK_REASON = {
+  code: 'chargeback',
+  category: 'other',
+  label_key: 'reasons.chargeback',
+  member_message_key: 'sanction.chargeback',
+  is_permanent: false,
+  allowed_actions: ['dismiss', 'restrict', 'suspend'],
+};
 
 /** P-0790: safety macros as `GET /macros` lists them; one whose reason no longer fits. */
 export const MACRO_FIRST = '0191a2b3-c4d5-7e6f-8a9b-9b0000000001';
@@ -131,7 +147,11 @@ const DETAIL_EXTRAS = {
   age_check: null,
 };
 
-export const answerSafetyCases = (console: FakeConsole) => {
+export const answerSafetyCases = (
+  console: FakeConsole,
+  /** P-0872: the chargeback review cases, and the `chargeback` reason, only when a test asks. */
+  options: { chargebackCases?: boolean; chargebackReason?: boolean } = {},
+) => {
   const me = { admin_id: ADMIN_ID, display_name: 'Ada Admin' };
   const other = { admin_id: OTHER_ADMIN, display_name: 'Tobi' };
   const cases: Case[] = [
@@ -175,6 +195,34 @@ export const answerSafetyCases = (console: FakeConsole) => {
       report: null,
       subject: { user_id: null, nickname: 'Gone', country: null, erased: true },
     }),
+    ...(options.chargebackCases
+      ? [
+          { id: CHARGEBACK_CASE, status: 'lost', closed_at: at(-120) },
+          { id: CHARGEBACK_WON_CASE, status: 'won', closed_at: at(-30) },
+        ]
+      : []
+    ).map((dispute, i) =>
+      make({
+        id: dispute.id,
+        kind: 'payment_risk',
+        priority: 3,
+        status: 'claimed',
+        claimed_by: me,
+        claimed_at: at(-5),
+        source_table: 'disputes',
+        source_id: `0191a2b3-c4d5-7e6f-8a9b-7a000000000${i + 1}`,
+        report: null,
+        dispute: {
+          dispute_id: `0191a2b3-c4d5-7e6f-8a9b-7a000000000${i + 1}`,
+          provider_dispute_id: `FLW-CB-10${i + 1}`,
+          transaction_id: `0191a2b3-c4d5-7e6f-8a9b-7b000000000${i + 1}`,
+          amount_usd_cents: 975,
+          status: dispute.status,
+          closed_at: dispute.closed_at,
+        },
+        suggestion: { action: 'restrict', source: 'chargeback', reason_code: 'chargeback' },
+      }),
+    ),
   ];
   const find = (path: string) => cases.find((item) => path.includes(item.id));
   // P-0789: my claimed case carries a history and a watcher; the others the empty extras.
@@ -293,7 +341,7 @@ export const answerSafetyCases = (console: FakeConsole) => {
   });
   console.answer('GET /admin/v1/cases/reasons', () => ({
     status: 200,
-    json: { items: CASE_REASONS },
+    json: { items: options.chargebackReason ? [...CASE_REASONS, CHARGEBACK_REASON] : CASE_REASONS },
   }));
   for (const item of cases) {
     console.answer(`POST /admin/v1/cases/${item.id}/decide`, (body) => {

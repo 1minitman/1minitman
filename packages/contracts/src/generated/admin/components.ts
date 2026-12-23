@@ -1632,6 +1632,26 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminSubscriptionAction: {
+            /** Format: uuid */
+            subscription_id: string;
+            /** @enum {string} */
+            action: "cancel" | "resume" | "pause" | "unpause" | "change";
+            /** @enum {string} */
+            status: "requested";
+            /** Format: uuid */
+            hand_off_id: string;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        AdminSubscriptionChange: {
+            reason: string;
+            /**
+             * @description The plan from the period end: a lower plan than the current one.
+             * @enum {string}
+             */
+            plan: "premium" | "gold";
+        };
         AdminBillingExport: {
             /** @enum {string} */
             kind: "transactions" | "subscriptions" | "invoices";
@@ -1644,6 +1664,50 @@ export interface components {
             reason: string;
             /** Format: uuid */
             approver_id?: string;
+        };
+        AdminPayoutPage: {
+            items: components["schemas"]["AdminPayout"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+        };
+        AdminPayout: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            provider_payout_id: string;
+            amount_usd_cents: number;
+            fees_usd_cents: number | null;
+            currency: string;
+            amount_minor: number | null;
+            /** Format: date */
+            period_from: string;
+            /** Format: date */
+            period_to: string;
+            /** Format: date */
+            arrival_date: string | null;
+            /** @enum {string} */
+            status: "pending" | "in_transit" | "paid" | "failed" | "cancelled";
+            source_file: string | null;
+            /** Format: date-time */
+            imported_at: string;
+        };
+        AdminPayoutImportResult: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            rows: number;
+            inserted: number;
+            updated: number;
+            unchanged: number;
+        };
+        AdminPayoutImport: {
+            /** @enum {string} */
+            provider: "flutterwave" | "app_store" | "google_play";
+            file_name: string;
+            csv: string;
+            reason: string;
         };
         AdminRefundCreate: {
             /** Format: uuid */
@@ -2663,6 +2727,53 @@ export interface components {
             /** Format: date-time */
             visible_until?: string | null;
         };
+        AdminCmsPreviewLink: {
+            token: string;
+            path: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        AdminCmsPreviewLinkCreate: {
+            reason: string;
+            /** @enum {string} */
+            entity_type: "site_pages" | "site_blocks" | "stories" | "careers_jobs" | "press_items" | "help_articles" | "legal_documents" | "faqs" | "journal_articles";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        AdminCmsPublishRunList: {
+            items: components["schemas"]["AdminCmsPublishRun"][];
+            next_cursor: string | null;
+            prev_cursor: string | null;
+            has_more: boolean;
+            count_estimate?: number;
+            deployer: {
+                configured: boolean;
+                notice: string | null;
+            };
+        };
+        AdminCmsPublishRun: {
+            /** Format: uuid */
+            id: string;
+            entity_type: string;
+            entity_id: string;
+            version: number;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed" | "rolled_back";
+            /** @enum {string} */
+            trigger: "publish" | "unpublish" | "schedule" | "rebuild" | "settings";
+            steps: unknown[];
+            error: string | null;
+            /** Format: uuid */
+            started_by: string | null;
+            /** Format: date-time */
+            queued_at: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string | null;
+        };
         AdminCmsMediaUpload: {
             /** Format: uuid */
             media_id: string;
@@ -2733,6 +2844,10 @@ export interface components {
             archived_at: string | null;
             /** @enum {string} */
             status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
             version: number;
             etag: string;
             /** Format: uuid */
@@ -4562,6 +4677,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
@@ -4586,6 +4702,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
