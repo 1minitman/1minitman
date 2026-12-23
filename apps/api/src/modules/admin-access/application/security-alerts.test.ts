@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
   PENDING_MAX,
+  PREFIX_TTL_MS,
   RUNS_MAX,
   createSecurityAlerts,
+  networkKey,
   type AlertRow,
   type AlertsRepository,
   type RaisedAlert,
@@ -34,6 +36,7 @@ const row = (over: Partial<AlertRow> = {}): AlertRow => ({
 
 const fakeRepo = (over: Partial<AlertsRepository> = {}): AlertsRepository => ({
   afterFailure: () => Promise.resolve([alert]),
+  alertPrefix: () => Promise.resolve({ v4: 24, v6: 48 }),
   afterSignIn: () => Promise.resolve([]),
   find: () => Promise.resolve(row()),
   manages: () => Promise.resolve(false),
@@ -209,7 +212,7 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
         }),
       ),
     );
-    expect(await alerts.drain(5_000)).toBe(0);
+    expect(await alerts.drain(2_000)).toBe(0);
     expect(most).toBe(RUNS_MAX);
     expect(seen.size).toBe(200);
   });
@@ -242,7 +245,7 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
       { message: 'security alert rules dropped', fields: { rule: 'after_failure', count: 1 } },
     ]);
     release();
-    expect(await alerts.drain(10_000)).toBe(0);
+    expect(await alerts.drain(2_000)).toBe(0);
     expect(calls).toBe(RUNS_MAX + PENDING_MAX);
     // The burst's total once the work is done.
     expect(warnings.at(-1)).toEqual({
@@ -251,6 +254,84 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
     });
     expect(JSON.stringify(warnings)).not.toContain('10.');
     expect(JSON.stringify(warnings)).not.toContain('x1');
+  });
+
+  test('the key is the network as the spray rule cuts it', () => {
+    const cut = { v4: 24, v6: 48 };
+    expect(networkKey('198.51.100.7', cut)).toBe(networkKey('198.51.100.200', cut));
+    expect(networkKey('198.51.100.7', cut)).not.toBe(networkKey('198.51.101.7', cut));
+    expect(networkKey('2001:db8:1::1', cut)).toBe(networkKey('2001:db8:1:ffff::abcd', cut));
+    expect(networkKey('2001:db8:1::1', cut)).not.toBe(networkKey('2001:db8:2::1', cut));
+    // An IPv4-mapped address is its IPv4 address.
+    expect(networkKey('::ffff:198.51.100.9', cut)).toBe(networkKey('198.51.100.7', cut));
+    expect(networkKey('198.51.100.7', { v4: 32, v6: 128 })).not.toBe(
+      networkKey('198.51.100.8', { v4: 32, v6: 128 }),
+    );
+    expect(networkKey(null, cut)).toBe('');
+  });
+
+  test('50 addresses in one /48 are one key: one run, then one for the latest (coordinator)', async () => {
+    let release!: () => void;
+    const seen: (string | null)[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async (input) => {
+          seen.push(input.caller.ip);
+          if (seen.length === 1) await new Promise<void>((resolve) => (release = resolve));
+          return [];
+        },
+      }),
+      state: noState,
+    });
+    // The prefix is read off the clock; let it land before the spray.
+    await alerts.signInAlerts.afterFailure({
+      caller: { ...caller, ip: '192.0.2.1' },
+      adminId: null,
+    });
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+    seen.length = 0;
+    for (let i = 1; i <= 50; i++) {
+      await alerts.signInAlerts.afterFailure({
+        caller: { ...caller, ip: `2001:db8:7:${i.toString(16)}::1` },
+        adminId: null,
+      });
+    }
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+    expect(seen).toEqual(['2001:db8:7:1::1', '2001:db8:7:32::1']);
+  });
+
+  test('the prefix is read off the clock, once per PREFIX_TTL_MS', async () => {
+    let clock = 0;
+    let reads = 0;
+    let cut = { v4: 24, v6: 48 };
+    const keys: string[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        alertPrefix: () => {
+          reads += 1;
+          return Promise.resolve(cut);
+        },
+        afterFailure: (input) => {
+          keys.push(input.caller.ip ?? '');
+          return Promise.resolve([]);
+        },
+      }),
+      state: noState,
+      now: () => new Date(clock),
+    });
+    const fail = async (ip: string) => {
+      await alerts.signInAlerts.afterFailure({ caller: { ...caller, ip }, adminId: null });
+      expect(await alerts.drain(1_000)).toBe(0);
+    };
+    await fail('198.51.100.1');
+    await fail('198.51.100.2');
+    expect(reads).toBe(1);
+    cut = { v4: 32, v6: 128 };
+    clock += PREFIX_TTL_MS;
+    await fail('198.51.100.3');
+    expect(reads).toBe(2);
   });
 
   test('a viewer without admins.manage sees only their own alerts', async () => {
