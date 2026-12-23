@@ -234,6 +234,47 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(await listed()).toEqual(open);
     });
 
+    test('profile sets: in_profile in catalogue order; a consent-gated one only while granted (P-0925)', async () => {
+      const id = await person();
+      const sets = await admin.db.execute<{ key: string; needs_consent: string | null }>(sql`
+      SELECT key, needs_consent::text AS needs_consent FROM option_sets
+       WHERE in_profile ORDER BY sort, key`);
+      const open = sets.filter((set) => set.needs_consent === null).map((set) => set.key);
+      const listed = async () => (await service.profileSets(id)).items.map((set) => set.key);
+      expect(await listed()).toEqual(open);
+      expect(open.length).toBeGreaterThan(0);
+      await grantConsent(id, 'faith');
+      expect(await listed()).toContain(FAITH);
+      await grantConsent(id, 'faith', 'withdrawn');
+      expect(await listed()).toEqual(open);
+    });
+
+    test('answers read back: what the PUT answered, nothing recomputed; a withdrawn consent hides its set until re-granted (P-0925)', async () => {
+      const id = await person();
+      await grantConsent(id, 'faith');
+      const saved = await service.saveAnswers(id, { [FAITH]: ['christian'], [SMOKING]: ['never'] });
+      expect(await service.answers(id)).toEqual(saved);
+      // The stored strength is read as stored: a GET never recomputes it.
+      const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+      await owner`UPDATE profiles SET profile_strength = 7 WHERE user_id = ${id}::uuid`;
+      await owner.end();
+      expect((await service.answers(id)).profile_strength).toBe(7);
+      // Withdrawn: the row stays (sensitive.erase deletes it within 30 days, LG6), but is not shown.
+      await grantConsent(id, 'faith', 'withdrawn');
+      expect((await service.answers(id)).answers).toEqual({ [SMOKING]: ['never'] });
+      const [row] = await admin.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM profile_answers
+         WHERE user_id = ${id}::uuid AND set_key = ${FAITH}`);
+      expect(row!.n).toBe(1);
+      await grantConsent(id, 'faith');
+      expect((await service.answers(id)).answers).toEqual(saved.answers);
+    });
+
+    test('answers read back: a member with nothing saved gets an empty record (P-0925)', async () => {
+      const id = await person();
+      expect((await service.answers(id)).answers).toEqual({});
+    });
+
     test('a premium-only set is refused from an unverified member and stored from a verified one (TRX-068)', async () => {
       const unverified = await person();
       expect(
