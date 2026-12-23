@@ -12,7 +12,9 @@ import { ResetCode } from './auth/reset-code';
 import { ResetStart } from './auth/reset-start';
 import { SignIn } from './auth/sign-in';
 import type { Signed, Step } from './auth/steps';
+import { PaymentReturn } from './billing/payment-return';
 import { Home } from './home';
+import { RETURN_PATH } from './lib/billing';
 import { api, session } from './lib/api';
 import { t } from './lib/i18n';
 import { problemMessage } from './lib/problem';
@@ -33,6 +35,9 @@ const endedNotice = (reason: string) =>
 export const App = () => {
   const [step, setStep] = useState<Step>({ kind: 'booting' });
   const config = useConfig();
+  const [returning, setReturning] = useState(
+    () => typeof window !== 'undefined' && window.location.pathname === RETURN_PATH,
+  );
   useRecheck(config.maintenance);
 
   useEffect(() => {
@@ -88,6 +93,17 @@ export const App = () => {
     case 'enterCode':
       return <EnterCode pending={step.pending} sent={step.sent} go={setStep} signed={signed} />;
     case 'home':
+      // P-0903: Flutterwave sends the member back to /billing/return.
+      if (returning)
+        return (
+          <PaymentReturn
+            search={window.location.search}
+            home={() => {
+              window.history.replaceState(null, '', '/');
+              setReturning(false);
+            }}
+          />
+        );
       return <Home accountStatus={step.accountStatus} />;
     case 'resetStart':
       return (
