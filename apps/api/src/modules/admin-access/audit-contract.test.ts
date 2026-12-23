@@ -232,6 +232,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['billing.reconciliation.explain']],
     proof: `${BILLING}A19 explain: an open difference is explained with its note once; billing.reconcile is required`,
   },
+  // P-0876 (TRX-651): A23's payouts import; a refused file writes none.
+  'POST /admin/v1/billing/payouts/import': {
+    module: 'MOD-10',
+    writes: [['billing.payouts.import']],
+    proof: `${BILLING}A23 payouts import: all rows or none; a payout again may change only status, arrival and fees; billing.payouts.import is required`,
+  },
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
     module: 'MOD-14',
@@ -1546,7 +1552,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-06b's 33 (P-0855): 11 for stories and their withdrawal (12), 10 for jobs, 10
     // for investor documents and their finance sign-off (11).
     // Plus MOD-15-API-07's preview link (P-0856).
-    expect(writes.length).toBe(338);
+    // Plus A23's payouts import (P-0876).
+    expect(writes.length).toBe(339);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
