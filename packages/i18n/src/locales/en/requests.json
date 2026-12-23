@@ -1,0 +1,19 @@
+{
+  "requests.title": "Message requests",
+  "requests.tab.pending": "Requests",
+  "requests.tab.filtered": "Filtered",
+  "requests.filteredNote": "Requests that look like spam land here. Check them now and then.",
+  "requests.empty.pending": "No message requests right now.",
+  "requests.empty.filtered": "Nothing filtered.",
+  "requests.nameAge": "{name}, {age}",
+  "requests.daysLeft": "{days} days left to reply",
+  "requests.acceptName": "Accept {name}",
+  "requests.declineName": "Decline {name}",
+  "requests.decline": "Decline",
+  "requests.cancel": "Cancel",
+  "requests.declineTitle": "Decline {name}'s request?",
+  "requests.declineBody": "They won't be told why, and the request closes.",
+  "requests.answered": "This request has already been answered.",
+  "requests.waiting": "Your Direct Spec to {name} is waiting for a reply.",
+  "requests.unavailable": "This request isn't available any more."
+}

@@ -358,14 +358,14 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       INSERT INTO upgrade_progress (user_id, flow, step)
       VALUES (${member}, 'premium', 'lifestyle'), (${member}, 'premium', 'preferences'),
              (${member}, 'gold', 'international')`;
-    const premium = await billing.upgrade(member, 'premium');
+    const premium = await billing.upgrade(member, 'premium', 'app');
     expect([premium.held, premium.steps.map((s) => `${s.step}:${s.done}`), premium.next]).toEqual([
       false,
       ['lifestyle:true', 'career:false', 'preferences:true', 'media:false', 'pay:false'],
       'career',
     ]);
-    expect((await billing.upgrade(member, 'gold')).next).toBe('safety_briefing');
-    expect(await refusal(billing.upgrade(await newMember(), 'premium'))).toBe('entitlement');
+    expect((await billing.upgrade(member, 'gold', 'app')).next).toBe('safety_briefing');
+    expect(await refusal(billing.upgrade(await newMember(), 'premium', 'app'))).toBe('entitlement');
   });
 
   test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {
@@ -430,10 +430,20 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       UPDATE pending_actions SET expires_at = now() - interval '1 minute'
        WHERE user_id = ${member} AND gate = 'gold'`;
     await setMemberRoleForTest(member, { role: 'SUPER', plan: 'gold' });
-    const first = await billing.upgrade(member, 'premium');
+    // P-0919 (GAP-MOD10-110): a web read (the billing web app) shows the action and leaves it
+    // open, however often it reads; the app's read then delivers it.
+    for (let read = 0; read < 2; read += 1) {
+      const web = await billing.upgrade(member, 'premium', 'web');
+      expect([web.held, web.pending_action?.kind]).toEqual([true, 'open_chat']);
+    }
+    expect((await openActions(member)).map((a) => `${a.gate}:${a.done}`)).toEqual([
+      'premium:false',
+      'gold:false',
+    ]);
+    const first = await billing.upgrade(member, 'premium', 'app');
     expect([first.held, first.steps, first.pending_action?.kind]).toEqual([true, [], 'open_chat']);
-    expect((await billing.upgrade(member, 'premium')).pending_action).toBeNull();
-    expect((await billing.upgrade(member, 'gold')).pending_action).toBeNull();
+    expect((await billing.upgrade(member, 'premium', 'app')).pending_action).toBeNull();
+    expect((await billing.upgrade(member, 'gold', 'app')).pending_action).toBeNull();
     expect((await openActions(member)).map((a) => `${a.gate}:${a.done}`)).toEqual([
       'premium:true',
       'gold:false',

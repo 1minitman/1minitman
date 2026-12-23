@@ -1,0 +1,10 @@
+{
+  "n18.title": "New sign-in to your account",
+  "n18.body": "{device} in {city}. Was this you?",
+  "n18.email.subject": "New sign-in to your 1minitman account",
+  "n18.email.body": "Someone signed in to your account on a new device.",
+  "n18.device.unknown.ios": "An iPhone",
+  "n18.device.unknown.android": "An Android phone",
+  "n18.device.unknown.other": "A new device",
+  "n18.city.unknown": "an unknown place"
+}

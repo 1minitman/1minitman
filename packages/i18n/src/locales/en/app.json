@@ -1,0 +1,5 @@
+{
+  "app.loading": "Loading",
+  "app.offline.message": "We need a connection to find real people near you. Check your data or Wi-Fi, then try again.",
+  "app.offline.openSettings": "Open phone settings"
+}

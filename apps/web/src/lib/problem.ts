@@ -74,6 +74,15 @@ export const call = async <TData>(
 export const problemOf = (error: unknown): ApiProblem =>
   error instanceof ApiError ? error.problem : { status: 0, reason: 'bad_response' };
 
+/**
+ * react-query's `retry` for a read: try again (twice) only when no answer came or the server
+ * failed; a refusal (4xx) is shown at once (P-0904).
+ */
+export const retryUnlessRefused = (failures: number, error: unknown) => {
+  const { status } = problemOf(error);
+  return failures < 2 && (status === 0 || status >= 500);
+};
+
 /** The catalogue sentence for a refusal the screen has no wording of its own for. */
 export const problemMessage = (problem: ApiProblem): string => {
   const { reason } = problem;

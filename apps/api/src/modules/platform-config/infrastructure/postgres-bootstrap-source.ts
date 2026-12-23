@@ -72,6 +72,10 @@ export const createPostgresBootstrapSource = (database: Database): BootstrapSour
         // MOD-13 rule 21 (P-0851): the same columns A15's detail reads.
         emergencyNumber: countries.emergencyNumber,
         emergencyNumberVerified: sql<boolean>`${countries.emergencyNumberVerifiedAt} IS NOT NULL`,
+        // P-0916 (TRX-691, GAP-MOD10-109): the market columns as stored.
+        allowsInternational: countries.allowsInternational,
+        isLaunchMarket: countries.isLaunchMarket,
+        defaultMarketStatus: countries.defaultMarketStatus,
       })
       .from(countries)
       .orderBy(asc(countries.iso2)),

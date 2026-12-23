@@ -1,0 +1,7 @@
+{
+  "media.reject.colour_filter": "Please upload this photo without a filter so people see you as you are.",
+  "media.reject.contact_details": "Photos can’t include phone numbers, handles or QR codes. Please upload another photo.",
+  "media.reject.not_you": "We couldn’t match this photo to your face check. Please use a clear photo of yourself.",
+  "media.reject.nudity": "This photo goes against our photo rules. Please choose another one.",
+  "media.reject.other_person_main": "Your main photo must show only you. Choose another main photo to show your profile again."
+}

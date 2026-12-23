@@ -1,5 +1,6 @@
 import { APP_LOCALES, type AppLocale } from '@1minitman/contracts';
 import { createDatabase } from '@1minitman/db';
+import { readCatalogue, writeCatalogue } from '@1minitman/i18n/files';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,10 +47,22 @@ export interface BundleFiles {
   write(locale: AppLocale, text: string): Promise<void>;
 }
 
+/**
+ * The bundle files in `dir`. English is one file per namespace since P-0918 (TRX-693): it is read
+ * merged and written split, through the i18n package's own file functions; pcm and fr are one file.
+ */
 export const directoryBundleFiles = (dir: string): BundleFiles => ({
   read: async (locale) =>
-    JSON.parse(await readFile(join(dir, `${locale}.json`), 'utf8')) as Strings,
-  write: (locale, text) => writeFile(join(dir, `${locale}.json`), text, 'utf8'),
+    locale === 'en'
+      ? (readCatalogue('en', dir) as Strings)
+      : (JSON.parse(await readFile(join(dir, `${locale}.json`), 'utf8')) as Strings),
+  write: async (locale, text) => {
+    if (locale === 'en') {
+      writeCatalogue('en', JSON.parse(text) as Record<string, string>, dir);
+      return;
+    }
+    await writeFile(join(dir, `${locale}.json`), text, 'utf8');
+  },
 });
 
 const parse = (argv: readonly string[]) => {

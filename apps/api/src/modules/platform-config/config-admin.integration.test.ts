@@ -846,6 +846,9 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
         ['billing.store_manage_url.app_store', 'javascript:alert(1)'],
         ['billing.store_manage_url.google_play', ''],
         ['email.logo_url', 'https://user:pw@cdn.example.com/logo.png'],
+        // 0258 (P-0901): seeded null, so "" is refused too.
+        ['billing.web_app_url', 'http://pay.example.com'],
+        ['billing.web_app_url', ''],
       ] as const) {
         const res = await ask(key, value);
         expect({ key, status: res.status }).toEqual({ key, status: 422 });
@@ -856,6 +859,7 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
         ['billing.store_manage_url.google_play', null],
         ['email.logo_url', ''],
         ['email.logo_url', 'https://cdn.example.com/logo.png'],
+        ['billing.web_app_url', 'https://pay.example.com'],
       ] as const) {
         const res = await ask(key, value);
         expect({ key, value, status: res.status }).toEqual({ key, value, status: 202 });
