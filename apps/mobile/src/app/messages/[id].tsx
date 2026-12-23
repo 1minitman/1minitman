@@ -14,7 +14,8 @@ import { useRequestsList } from '@/lib/use-requests';
 
 /**
  * H8 one message request (MOD-08-MOB-06, P-0815), by its conversation. The member it was sent to
- * sees the sender, the note and the days left, with Accept, Decline and Block (H4); the member who
+ * sees the sender, the note and the days left, with Accept, Decline, Block (H4) and Report (H3 from
+ * `dm_thread`, P-0879); the member who
  * sent it sees only that it waits for a reply (no read status before acceptance, rule 12; never that
  * it was filtered, P-0782). Once accepted it is a chat: H8 hands over to D9 (coordinator, 22 Dec
  * 2026). There is no read of one request, so it comes from H7's lists and the sender's from the
@@ -89,6 +90,17 @@ export default function RequestScreen() {
             router.push({
               pathname: '/block/[userId]',
               params: { userId: request.sender.user_id, surface: 'dm_thread', name },
+            })
+          }
+        />
+        <Button
+          label={fillMessage(t('chat.report'), { name })}
+          variant="secondary"
+          testID="h8.report"
+          onPress={() =>
+            router.push({
+              pathname: '/report/[userId]',
+              params: { userId: request.sender.user_id, context: 'dm_thread', name },
             })
           }
         />

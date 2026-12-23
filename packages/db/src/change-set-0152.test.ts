@@ -216,12 +216,11 @@ describe.skipIf(!ready)('migration 0152: CMS schema gaps', () => {
     expect(rows).toMatchObject([
       {
         name: 'cms.media.process',
-        schedule: 'on upload complete',
         module: 'A29',
         run_now_allowed: false,
         is_destructive: false,
         is_active: true,
-        cron: null,
+        // schedule and cron are owned by change-set-0255.test.ts: migration 0255 (P-0857) runs it every minute.
       },
       {
         name: 'site.rebuild',

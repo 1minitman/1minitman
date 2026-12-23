@@ -230,6 +230,7 @@ import {
   simSwapSignalFor,
   postgresAccountStatus,
   postgresEntitlementSource,
+  postgresUnreadCounts,
   redisEntitlementCache,
 } from './modules/member-identity';
 import {
@@ -1602,6 +1603,11 @@ const app = createApp({
         });
       }
     },
+    // P-0882 (TRX-035): the tab badges on GET /v1/me; new likes exactly as GET /v1/likes/summary.
+    memberUnread: postgresUnreadCounts(database, {
+      newLikes: async (memberId) =>
+        (await postgresLikesReader(database).summary(memberId)).new_likes,
+    }),
     memberStatus: createMemberStatus({
       store: postgresStatusStore(database),
       entitlements: memberEntitlements,

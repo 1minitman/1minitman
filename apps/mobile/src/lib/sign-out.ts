@@ -7,6 +7,7 @@ import { OVERLAY_KEYS } from './catalogue';
 import { CONFIG_CACHE, resetToPublicConfig } from './config';
 import { outbox } from './outbox';
 import { kv } from './storage/kv';
+import { useChatOutboxStore } from './chat-outbox';
 import { secureStore } from './storage/secure';
 
 /**
@@ -43,6 +44,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => useDeckStore.getState().reset());
   // The menu is where sign-out is pressed: it does not stay open over the sign-in screen.
   step(() => useMenuStore.getState().hide());
+  // Chat messages the outbox could not send are this member's words (ES6, P-0883).
+  step(() => useChatOutboxStore.setState({ dropped: [] }));
 
   if (failures.length > 0) throw failures[0];
 };

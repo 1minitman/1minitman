@@ -460,6 +460,8 @@ export const AdminGroupRowSchema = z
     owner_nickname: z.string().nullable(),
     owner_role: z.string(),
     city_id: z.number().int().nullable(),
+    /** The city's name (P-0887): the console shows it without the markets catalogue. */
+    city_name: z.string().nullable(),
     join_rule: GroupJoinRuleSchema,
     post_rule: GroupPostRuleSchema,
     status: GroupStatusSchema,

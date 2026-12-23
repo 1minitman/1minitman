@@ -237,6 +237,13 @@ export {
   type AccountRepository,
 } from './infrastructure/account-repository';
 export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
+// P-0882 (TRX-035): the tab badges' counts on `GET /v1/me`.
+export {
+  NO_UNREAD,
+  postgresUnreadCounts,
+  type MeUnread,
+  type UnreadCounts,
+} from './infrastructure/unread-counts';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export {
   createOAuthModule,

@@ -344,7 +344,7 @@ describe('H7 Message requests', () => {
 });
 
 describe('H8 one request', () => {
-  it('to me: the sender, the note, Accept, Decline and Block', async () => {
+  it('to me: the sender, the note, Accept, Decline, Block and Report', async () => {
     mockParams.value = { id: inbox(2).conversation_id };
     await open(<RequestScreen />);
     expect(screen.getByRole('header')).toHaveTextContent('Bisi');
@@ -353,6 +353,12 @@ describe('H8 one request', () => {
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
       params: { userId: SENDER, surface: 'dm_thread', name: 'Bisi' },
+    });
+    // Report the sender from the request (P-0879): H3 from dm_thread, about the person.
+    await fireEvent.press(screen.getByTestId('h8.report'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith({
+      pathname: '/report/[userId]',
+      params: { userId: SENDER, context: 'dm_thread', name: 'Bisi' },
     });
   });
 
@@ -368,6 +374,7 @@ describe('H8 one request', () => {
       'Your Direct Spec to Tunde is waiting for a reply.',
     );
     expect(screen.queryByTestId('h8.block')).toBeNull();
+    expect(screen.queryByTestId('h8.report')).toBeNull();
   });
 
   it('accepted: hands over to the chat', async () => {

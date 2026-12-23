@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * The signed-in member
-         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41).
+         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41). `unread` carries the tab badges’ counts (TRX-035, P-0882): conversations with unread messages, new likes, unread activity and pending Direct Specs, each counted as its list counts; the app refreshes `/me` on the socket’s events.
          */
         get: {
             parameters: {
@@ -1307,7 +1307,75 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * What the plan lapse will keep (BL6)
+         * @description Only while a lapse is coming, as the PUT (409 `illegal_state` otherwise): the role after the lapse and its limits (`media.photos_max`, `media.clips_max`, `chat.open_conversations`; null is no limit), the saved choice or null, and `hide_until`: the saved one, else what a save now would get, null while `lapse.hide_extras_days` is unset.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The lapse and the choice. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LapseChoicesView"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         /**
          * Save what to keep when the plan lapses (BL6)
          * @description Only while a lapse is coming: a Premium or Gold subscription set to end at the period end, or in its grace period; otherwise 409 `illegal_state`. Every id must be the member’s own photo, clip or open conversation (404 `not_found`); the main photo must be kept, and the kept photos, clips and conversations must fit the role the member will hold after the lapse (`media.photos_max`, `media.clips_max`, `chat.open_conversations`), else 422 `validation`. Replaces any earlier choice for that subscription. Media above the limit stay hidden until `hide_until` (the lapse plus `lapse.hide_extras_days`, at most 90 days from the save; GAP-MOD10-43), then are deleted. Skipped, `billing.grace` applies the defaults (rule 11).
