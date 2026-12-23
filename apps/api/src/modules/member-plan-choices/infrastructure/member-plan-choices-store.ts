@@ -8,12 +8,19 @@ import type {
   MemberPlanChoicesStore,
   MemberPlanChoicesTx,
   MemberRole,
+  PendingActionRow,
 } from '../application/ports';
 
 // PostgreSQL side of MOD-10-API-07 (P-0514, TRX-301). Every function runs inside the caller's member
 // transaction; none of these tables has a row-level policy, so each query names the member's id.
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
+
+const isoOf = (column: SQL) =>
+  sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const PENDING_COLUMNS = sql`id::text AS id, kind, gate, target_user_id::text AS target_user_id,
+  target_ref::text AS target_ref, ${isoOf(sql`created_at`)} AS created_at,
+  ${isoOf(sql`expires_at`)} AS expires_at`;
 const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
@@ -190,6 +197,60 @@ const billingTx = (
       INSERT INTO upgrade_progress (user_id, flow, step)
       VALUES (${memberId}::uuid, 'gold', ${step})
       ON CONFLICT DO NOTHING`);
+  },
+
+  async upgradeSteps(flow) {
+    const done = await rows<{ step: string }>(
+      tx,
+      sql`SELECT step FROM upgrade_progress
+           WHERE user_id = ${memberId}::uuid AND flow = ${flow}::plan_t`,
+    );
+    return done.map((row) => row.step);
+  },
+
+  async openPendingAction(gate) {
+    const [row] = await rows<PendingActionRow>(
+      tx,
+      sql`SELECT ${PENDING_COLUMNS} FROM pending_actions
+           WHERE user_id = ${memberId}::uuid AND gate = ${gate} AND completed_at IS NULL
+             AND expires_at > now()
+           FOR UPDATE`,
+    );
+    return row ?? null;
+  },
+
+  async completePendingAction(id) {
+    await tx.execute(sql`
+      UPDATE pending_actions SET completed_at = now()
+       WHERE id = ${id}::uuid AND user_id = ${memberId}::uuid AND completed_at IS NULL`);
+  },
+
+  async replacePendingAction(input) {
+    // One open action per member and gate (`uq_pending_action_open`): the newer replaces it, as
+    // MOD-06's badge context does for its gate (P-0417).
+    await tx.execute(sql`
+      DELETE FROM pending_actions
+       WHERE user_id = ${memberId}::uuid AND gate = ${input.gate} AND completed_at IS NULL`);
+    const [row] = await rows<PendingActionRow>(
+      tx,
+      sql`INSERT INTO pending_actions (user_id, kind, target_user_id, target_ref, gate)
+          VALUES (${memberId}::uuid, ${input.kind}, ${input.targetUserId}::uuid,
+                  ${input.targetRef}::uuid, ${input.gate})
+          RETURNING ${PENDING_COLUMNS}`,
+    );
+    return row!;
+  },
+
+  async targetAvailable(targetUserId) {
+    const [row] = await rows<{ ok: boolean }>(
+      tx,
+      sql`SELECT true AS ok FROM users u
+           WHERE u.id = ${targetUserId}::uuid AND u.id <> ${memberId}::uuid
+             AND u.status = 'active' AND u.deleted_at IS NULL
+             -- Either way, through the shared check (blocks' rows are each side's own).
+             AND NOT is_blocked_pair(${memberId}::uuid, u.id)`,
+    );
+    return row?.ok === true;
   },
 
   briefingRefreshMonths: () => configInt(tx, 'gold.briefing_refresh_months'),

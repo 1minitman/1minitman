@@ -1,4 +1,9 @@
 import { z } from '@hono/zod-openapi';
+import {
+  PENDING_ACTION_GATES,
+  PENDING_ACTION_KINDS,
+  PendingActionSummarySchema,
+} from './pending-actions';
 import { cursorPage, listQuerySchema } from './pagination';
 import { AdminReasonSchema } from './admin';
 import { E164Schema } from './primitives';
@@ -50,16 +55,7 @@ export const BadgeTriggerSurfaceSchema = z
   .enum(BADGE_TRIGGER_SURFACES)
   .openapi('BadgeTriggerSurface');
 
-export const PENDING_ACTION_KINDS = [
-  'like',
-  'somewhat',
-  'open_profile',
-  'open_chat',
-  'keep_talking',
-  'direct_spec',
-  'go_international',
-] as const;
-export const PENDING_ACTION_GATES = ['black_badge', 'premium', 'gold'] as const;
+export { PENDING_ACTION_GATES, PENDING_ACTION_KINDS, PendingActionSummarySchema };
 
 export const PendingActionInputSchema = z
   .object({
@@ -106,17 +102,6 @@ export const BadgeApplicationSchema = z
 export const BadgePriceSchema = z
   .object({ amount_usd_cents: z.number().int().positive(), currency: z.literal('USD') })
   .openapi('BadgePrice');
-
-export const PendingActionSummarySchema = z
-  .object({
-    kind: z.enum(PENDING_ACTION_KINDS),
-    gate: z.enum(PENDING_ACTION_GATES),
-    target_user_id: z.uuid().nullable(),
-    target_ref: z.uuid().nullable(),
-    created_at: z.iso.datetime(),
-    expires_at: z.iso.datetime(),
-  })
-  .openapi('PendingActionSummary');
 
 /** `GET /v1/badge` (B0): creates no row. */
 export const BadgeOverviewSchema = z

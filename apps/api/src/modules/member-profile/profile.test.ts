@@ -40,6 +40,7 @@ const harness = (options: { row?: ProfileRow | null; blocked?: string } = {}) =>
     strength: 0,
     plans: [] as StrengthPlan[],
     checks: [] as { surface: string; text: string }[],
+    steps: [] as string[],
   };
   const tx: ProfileTx = {
     locale: () => Promise.resolve('en'),
@@ -47,6 +48,10 @@ const harness = (options: { row?: ProfileRow | null; blocked?: string } = {}) =>
     mediaSlots: () => Promise.resolve([]),
     promptPositions: () => Promise.resolve([1, 3]),
     upgradeProgress: () => Promise.resolve({ premium: ['lifestyle'], gold: [] }),
+    completeUpgradeSteps: (steps) => {
+      state.steps.push(...steps.map((s) => `${s.flow}:${s.step}`));
+      return Promise.resolve();
+    },
     strengthInputs: (plan) => {
       state.plans.push(plan);
       return Promise.resolve({
@@ -217,6 +222,17 @@ describe('PATCH /v1/me/profile', () => {
     // bio 15 + prompts 2/3 × 15 = 10 + languages 5 = 30
     expect(h.state.strength).toBe(30);
     expect(body.profile_strength).toBe(30);
+    // No career field: P2 is not done (P-0877).
+    expect(h.state.steps).toEqual([]);
+  });
+
+  test('P-0877: a job title, industry or employer completes the Premium flow’s career step; clearing one does not', async () => {
+    const cleared = harness();
+    expect((await patch(appWith(cleared.service), { job_title: null })).status).toBe(200);
+    expect(cleared.state.steps).toEqual([]);
+    const titled = harness();
+    expect((await patch(appWith(titled.service), { job_title: 'Engineer' })).status).toBe(200);
+    expect(titled.state.steps).toEqual(['premium:career']);
   });
 
   test('a missing If-Match is 428 and changes nothing', async () => {

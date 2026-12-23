@@ -542,64 +542,6 @@
         ],
         "description": "Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER)."
       },
-      "PendingActionSummary": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "like",
-              "somewhat",
-              "open_profile",
-              "open_chat",
-              "keep_talking",
-              "direct_spec",
-              "go_international"
-            ]
-          },
-          "gate": {
-            "type": "string",
-            "enum": [
-              "black_badge",
-              "premium",
-              "gold"
-            ]
-          },
-          "target_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "target_ref": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "kind",
-          "gate",
-          "target_user_id",
-          "target_ref",
-          "created_at",
-          "expires_at"
-        ]
-      },
       "BadgeSubmitted": {
         "type": "object",
         "properties": {
