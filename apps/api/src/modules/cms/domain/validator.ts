@@ -1,4 +1,4 @@
-import { bannedTermsIn } from '@1minitman/contracts';
+import { bannedTermsIn, CMS_INVESTOR_FIGURE_KINDS } from '@1minitman/contracts';
 import {
   blockIssues,
   contentIssue,
@@ -8,7 +8,7 @@ import {
 } from './content';
 
 /*
- * The publish validator (MOD-15-API-03, P-0574; TRX-359; plan §4.3 rules 3–13 and 16). Pure: the
+ * The publish validator (MOD-15-API-03, P-0574; TRX-359; plan §4.3 rules 3–13, 16 and 17). Pure: the
  * store gathers the facts of the row being published, these decide. A publish is refused (422)
  * with every issue found, each tagged with its rule. Rules the database already enforces (the
  * workflow and native review of rule 2–3, the media CHECKs of rule 6, the redirect chain trigger
@@ -31,6 +31,18 @@ export interface MediaFacts {
   archivedAt: Date | null;
   /** `status = 'ready'` (0237, P-0769): the upload passed its complete check. */
   ready: boolean;
+  /** `licence` [SQL]: a story's photos are the couple's own (`owned`; P-0855, Q3). */
+  licence?: string;
+  /** `internal_only`: never on the public CDN; a gated investor file must be (P-0855, Q6). */
+  internalOnly?: boolean;
+}
+
+/** One partner's confirmation of a story (`story_consents` [SQL]; P-0855). */
+export interface StoryConsentFacts {
+  partnerNo: number;
+  confirmedAt: Date | null;
+  textApprovedVersion: number | null;
+  withdrawnAt: Date | null;
 }
 
 /** A section of the page being published, with the block it shows. */
@@ -64,6 +76,8 @@ export interface PublishFacts {
   linkCheckMaxAgeDays?: number;
   /** A journal article's author's photo, a consented person (rule 6; P-0854). */
   authorPhotoId?: string | null;
+  /** A story's partner confirmations (rule 8; P-0855). */
+  storyConsents?: readonly StoryConsentFacts[];
 }
 
 const issue = (rule: number, path: string, reason: string, message: string): ValidatorIssue => ({
@@ -122,9 +136,25 @@ const textsOf = (facts: PublishFacts) => {
     'answer_md',
     'outlet',
     'excerpt',
+    // Stories, careers and investors (P-0855).
+    'pull_quote',
+    'couple_display_names',
+    'team',
+    'location',
+    'description_md',
   ]) {
     const value = facts.row[field];
     if (typeof value === 'string') texts.push({ path: field, text: value });
+  }
+  // A job's lists (P-0855): each item is read on the site.
+  for (const field of [
+    'responsibilities',
+    'requirements',
+    'nice_to_have',
+    'benefits',
+    'hiring_process',
+  ]) {
+    if (Array.isArray(facts.row[field])) texts.push(...stringsIn(facts.row[field], field));
   }
   const seo = facts.row.seo;
   if (seo && typeof seo === 'object') {
@@ -239,6 +269,9 @@ const mediaRefsOf = (
  * its author's photo (a person, so consented) and its SEO image; a press item's file, logo and
  * attachments and its SEO image.
  */
+const storyPhotoIds = (row: Record<string, unknown>): unknown[] =>
+  Array.isArray(row.photo_ids) ? row.photo_ids : [];
+
 const collectionMediaRefs = (facts: PublishFacts) => {
   const row = facts.row;
   const refs: { id: string; path: string; consented: boolean }[] = [];
@@ -249,14 +282,19 @@ const collectionMediaRefs = (facts: PublishFacts) => {
     add(row.hero_image_id, 'hero_image_id');
     add(facts.authorPhotoId, 'author_id', true);
   }
-  if (facts.table === 'press_items') {
+  if (facts.table === 'press_items' || facts.table === 'investor_documents') {
     add(row.file_id, 'file_id');
     add(row.logo_id, 'logo_id');
     (Array.isArray(row.attachment_ids) ? row.attachment_ids : []).forEach((id, i) =>
       add(id, `attachment_ids.${i}`),
     );
   }
-  if (facts.table === 'journal_articles' || facts.table === 'press_items') {
+  // A story's image and photos show the couple: each needs its consent (P-0855).
+  if (facts.table === 'stories') {
+    add(row.image_id, 'image_id', true);
+    storyPhotoIds(row).forEach((id, i) => add(id, `photo_ids.${i}`, true));
+  }
+  if (facts.table !== 'site_pages' && facts.table !== 'site_blocks' && facts.table !== 'faqs') {
     const seo = (row.seo ?? {}) as Record<string, unknown>;
     add(seo.og_image, 'seo.og_image');
   }
@@ -325,20 +363,61 @@ export const rule7 = (facts: PublishFacts): ValidatorIssue[] =>
     );
   });
 
-// Rule 8: a story publishes with both partners' consent, active, with its reference.
+// Rule 8: a story publishes with both partners' consent, active, with its reference; only in a
+// locale the couple agreed to (Q1); only the text version both partners approved (Q2); and its
+// image and photos only the couple's own photos, never an illustration or a stock image (Q3;
+// coordinator rulings of 23 Dec 2026, P-0855).
 export const rule8 = (facts: PublishFacts): ValidatorIssue[] => {
   if (facts.table !== 'stories') return [];
   const row = facts.row;
-  return row.consent_status === 'active' && row.both_consented_at && row.consent_ref
-    ? []
-    : [
+  const out: ValidatorIssue[] = [];
+  if (!(row.consent_status === 'active' && row.both_consented_at && row.consent_ref)) {
+    out.push(
+      issue(
+        8,
+        'consent_status',
+        'story_consent',
+        'Both partners confirmed, consent active and a consent reference',
+      ),
+    );
+  }
+  const locales = Array.isArray(row.consented_locales) ? row.consented_locales : [];
+  if (!locales.includes(row.locale)) {
+    out.push(
+      issue(8, 'consented_locales', 'story_locale', 'The couple did not agree to this locale'),
+    );
+  }
+  const approved = row.approved_text_version ?? null;
+  const partners = (facts.storyConsents ?? []).filter((p) => p.withdrawnAt === null);
+  const bothApproved =
+    approved !== null &&
+    partners.length >= 2 &&
+    partners.every((p) => p.confirmedAt !== null && p.textApprovedVersion === Number(approved));
+  if (!bothApproved) {
+    out.push(
+      issue(8, 'approved_text_version', 'story_text', 'Both partners approved this text version'),
+    );
+  }
+  const refs: { id: unknown; path: string }[] = [
+    { id: row.image_id, path: 'image_id' },
+    ...storyPhotoIds(row).map((id, i) => ({ id, path: `photo_ids.${i}` })),
+  ];
+  for (const ref of refs) {
+    if (typeof ref.id !== 'string') continue;
+    const media = facts.media.get(ref.id);
+    // A missing row is rule 6's issue.
+    if (media && (media.kind !== 'image' || media.licence !== 'owned' || !media.consentRef)) {
+      out.push(
         issue(
           8,
-          'consent_status',
-          'story_consent',
-          'Both partners confirmed, consent active and a consent reference',
+          ref.path,
+          'story_media',
+          "The couple's own photo: an image, owned, with its consent reference",
         ),
-      ];
+      );
+    }
+  }
+  return out;
 };
 
 /** Page and block kinds whose approver needs `content.review_legal` or `content.review_safety`. */
@@ -476,11 +555,16 @@ export const rule11 = (facts: PublishFacts): ValidatorIssue[] =>
     return out;
   });
 
-// Rule 12: a job publishes with its closing date.
-export const rule12 = (facts: PublishFacts): ValidatorIssue[] =>
-  facts.table === 'careers_jobs' && !facts.row.closes_at
-    ? [issue(12, 'closes_at', 'job_closes_at', 'A job needs closes_at')]
-    : [];
+// Rule 12: a job publishes with its closing date, still ahead (Q4, P-0855).
+export const rule12 = (facts: PublishFacts): ValidatorIssue[] => {
+  if (facts.table !== 'careers_jobs') return [];
+  if (!facts.row.closes_at)
+    return [issue(12, 'closes_at', 'job_closes_at', 'A job needs closes_at')];
+  const closes = new Date(facts.row.closes_at as string | Date).getTime();
+  return Number.isFinite(closes) && closes > facts.now.getTime()
+    ? []
+    : [issue(12, 'closes_at', 'job_closed', 'The closing time has passed')];
+};
 
 const DAY_MS = 86_400_000;
 
@@ -514,6 +598,40 @@ export const rule16 = (facts: PublishFacts): ValidatorIssue[] => {
       ];
 };
 
+// Rule 17: an investor document with figures publishes only after a finance sign-off (Q5); a
+// gated one's file and attachments are internal-only media, never on the public CDN (Q6; P-0855).
+export const rule17 = (facts: PublishFacts): ValidatorIssue[] => {
+  if (facts.table !== 'investor_documents') return [];
+  const row = facts.row;
+  const out: ValidatorIssue[] = [];
+  if (
+    (CMS_INVESTOR_FIGURE_KINDS as readonly string[]).includes(String(row.kind)) &&
+    !row.finance_signoff_by
+  ) {
+    out.push(
+      issue(17, 'finance_signoff_by', 'finance_signoff', 'Its figures need a finance sign-off'),
+    );
+  }
+  if (row.visibility === 'gated') {
+    const refs: { id: unknown; path: string }[] = [
+      { id: row.file_id, path: 'file_id' },
+      ...(Array.isArray(row.attachment_ids) ? (row.attachment_ids as unknown[]) : []).map(
+        (id, i) => ({ id, path: `attachment_ids.${i}` }),
+      ),
+    ];
+    for (const ref of refs) {
+      if (typeof ref.id !== 'string') continue;
+      const media = facts.media.get(ref.id);
+      if (media && media.internalOnly !== true) {
+        out.push(
+          issue(17, ref.path, 'gated_media_public', 'A gated document uses internal-only media'),
+        );
+      }
+    }
+  }
+  return out;
+};
+
 /** Every rule the validator runs, in order. */
 export const RULES = [
   rule3,
@@ -527,6 +645,7 @@ export const RULES = [
   rule11,
   rule12,
   rule16,
+  rule17,
 ];
 
 /** The issues that refuse a publish; none means it may go ahead. */

@@ -3,9 +3,12 @@ import {
   adminCmsAuthorGetRoute,
   adminCmsAuthorListRoute,
   adminCmsAuthorPatchRoute,
+  adminCmsInvestorFinanceSignoffRoute,
   adminCmsJournalCategoryListRoute,
   adminCmsJournalCategoryPatchRoute,
   adminCmsPressLinkCheckRoute,
+  adminCmsStoryConsentsRoute,
+  adminCmsStoryWithdrawRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import type { AdminGuards } from '../../../platform/auth/admin';
@@ -24,6 +27,8 @@ import type { LinkChecker } from '../infrastructure/link-checker';
  * check (rule 16), journal categories (sort and active only, Q4) and journal authors. The
  * workflow items (FAQs, press, journal articles) are mounted by `cms-routes.ts`. Reads need
  * `content.manage`; each write a reason, an `Idempotency-Key`, and on an existing row `If-Match`.
+ * MOD-15-API-06b (P-0855; TRX-629) adds a story's partner confirmations and its withdrawal, and an
+ * investor document's finance sign-off (`content.finance_signoff`, rule 17).
  */
 
 export interface CmsCollectionAdminDeps {
@@ -207,6 +212,51 @@ export const mountCmsCollectionAdminRoutes = (
           fields,
         ),
       ),
+    );
+  });
+
+  // A story's partner confirmations: first names and dates, never an email (P-0855).
+  router.on('GET', '/cms/stories/:id/consents', guards.requireAdmin('content.manage'));
+  router.openapi(adminCmsStoryConsentsRoute, async (c) => {
+    if (!deps.store) return down();
+    const items = await deps.store.storyConsents(c.req.valid('param').id);
+    if (!items) throw new ProblemError('not_found');
+    return c.json({ items } as never, 200);
+  });
+
+  // A couple's withdrawal of their story's consent (rule 8; P-0855).
+  router.on(
+    'POST',
+    '/cms/stories/:id/withdraw',
+    guards.requireAdmin('content.manage'),
+    requireIfMatch(),
+    write,
+  );
+  router.openapi(adminCmsStoryWithdrawRoute, async (c) => {
+    if (!deps.store) return down();
+    const { reason } = c.req.valid('json');
+    const context = auditContextFrom(c, { permissionKey: 'content.manage', reason });
+    return withETag(
+      c,
+      settle(await deps.store.withdrawStory(context, c.req.valid('param').id, expectedVersion(c))),
+    );
+  });
+
+  // The finance sign-off of an investor document's figures (rule 17, Q5; P-0855).
+  router.on(
+    'POST',
+    '/cms/investors/:id/finance-signoff',
+    guards.requireAdmin('content.finance_signoff'),
+    requireIfMatch(),
+    write,
+  );
+  router.openapi(adminCmsInvestorFinanceSignoffRoute, async (c) => {
+    if (!deps.store) return down();
+    const { reason } = c.req.valid('json');
+    const context = auditContextFrom(c, { permissionKey: 'content.finance_signoff', reason });
+    return withETag(
+      c,
+      settle(await deps.store.financeSignoff(context, c.req.valid('param').id, expectedVersion(c))),
     );
   });
 

@@ -65,6 +65,15 @@ describe('openapi parts', () => {
     expect(partKey('/admin/v1/cms/faqs/{id}/publish', PREFIX)).toBe('cms-collections');
     expect(partKey('/admin/v1/cms/journal/categories', PREFIX)).toBe('cms-collections');
     expect(partKey('/admin/v1/cms/authors', PREFIX)).toBe('cms-collections');
+    // P-0855: stories, careers and investors in a part of their own.
+    expect(partKey('/admin/v1/cms/stories/{id}/withdraw', PREFIX)).toBe(
+      'cms-stories-careers-investors',
+    );
+    expect(partKey('/admin/v1/cms/careers', PREFIX)).toBe('cms-stories-careers-investors');
+    expect(partKey('/admin/v1/cms/investors/{id}/finance-signoff', PREFIX)).toBe(
+      'cms-stories-careers-investors',
+    );
+    expect(partKey('/admin/v1/cms/pages', PREFIX)).toBe('cms');
     expect(partKey('/admin/v1/cms/pages/{id}', PREFIX)).toBe('cms');
     expect(partKey('/admin/v1/cms', PREFIX)).toBe('cms');
   });
