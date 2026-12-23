@@ -77,6 +77,9 @@ const setup = (
             defaultLocale: 'en',
             emergencyNumber: '112',
             emergencyNumberVerified: true,
+            allowsInternational: true,
+            isLaunchMarket: true,
+            defaultMarketStatus: null,
           },
         ],
       ),
@@ -128,6 +131,9 @@ describe('createConfigBootstrap', () => {
           default_locale: 'en',
           emergency_number: '112',
           emergency_number_verified: true,
+          allows_international: true,
+          is_launch_market: true,
+          default_market_status: null,
         },
       ],
       i18n: { en: 3, pcm: 1, fr: 0 },
@@ -146,6 +152,9 @@ describe('createConfigBootstrap', () => {
       defaultLocale: 'en' as const,
       emergencyNumber,
       emergencyNumberVerified: verified,
+      allowsInternational: false,
+      isLaunchMarket: false,
+      defaultMarketStatus: null,
     });
     const { bootstrap } = setup({
       countries: [
@@ -164,6 +173,55 @@ describe('createConfigBootstrap', () => {
       ['BB', '199', false],
       ['CC', '112', true],
       ['DD', null, false],
+    ]);
+    expect(ConfigBootstrapSchema.safeParse(body).success).toBe(true);
+  });
+
+  test('P-0916 (TRX-691, GAP-MOD10-109): each country carries its market columns as stored', async () => {
+    const base = {
+      nameKey: 'country.x',
+      dialCode: '+1',
+      defaultLocale: 'en' as const,
+      emergencyNumber: null,
+      emergencyNumberVerified: false,
+    };
+    const { bootstrap } = setup({
+      countries: [
+        {
+          ...base,
+          iso2: 'NG',
+          allowsInternational: true,
+          isLaunchMarket: true,
+          defaultMarketStatus: 'beta',
+        },
+        {
+          ...base,
+          iso2: 'GH',
+          allowsInternational: true,
+          isLaunchMarket: false,
+          defaultMarketStatus: 'waitlist',
+        },
+        {
+          ...base,
+          iso2: 'KE',
+          allowsInternational: false,
+          isLaunchMarket: false,
+          defaultMarketStatus: null,
+        },
+      ],
+    });
+    const body = await bootstrap({ platform: 'ios', version: '1.3.0' });
+    expect(
+      body.countries.map((c) => [
+        c.iso2,
+        c.allows_international,
+        c.is_launch_market,
+        c.default_market_status,
+      ]),
+    ).toEqual([
+      ['NG', true, true, 'beta'],
+      ['GH', true, false, 'waitlist'],
+      ['KE', false, false, null],
     ]);
     expect(ConfigBootstrapSchema.safeParse(body).success).toBe(true);
   });

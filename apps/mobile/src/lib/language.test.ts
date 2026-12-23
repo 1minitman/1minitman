@@ -36,6 +36,9 @@ const COUNTRIES = [
     default_locale: 'en' as const,
     emergency_number: null,
     emergency_number_verified: false,
+    allows_international: false,
+    is_launch_market: false,
+    default_market_status: null,
   },
   {
     iso2: 'CI',
@@ -44,6 +47,9 @@ const COUNTRIES = [
     default_locale: 'fr' as const,
     emergency_number: null,
     emergency_number_verified: false,
+    allows_international: false,
+    is_launch_market: false,
+    default_market_status: null,
   },
 ];
 const box = () => {

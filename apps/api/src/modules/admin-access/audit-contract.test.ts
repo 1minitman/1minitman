@@ -267,6 +267,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       } satisfies Row,
     ]),
   ),
+  // P-0876 (TRX-651): A23's payouts import; a refused file writes none.
+  'POST /admin/v1/billing/payouts/import': {
+    module: 'MOD-10',
+    writes: [['billing.payouts.import']],
+    proof: `${BILLING}A23 payouts import: all rows or none; a payout again may change only status, arrival and fees; billing.payouts.import is required`,
+  },
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
     module: 'MOD-14',
@@ -1588,7 +1594,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-07's preview link (P-0856).
     // Plus MOD-15-WRK-01b's media reprocess (P-0857).
     // Plus P-0875's five A19 subscription actions: cancel, resume, pause, unpause and change.
-    expect(writes.length).toBe(344);
+    // Plus A23's payouts import (P-0876).
+    expect(writes.length).toBe(345);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -15,7 +15,7 @@ import type { VariantSigner } from './variant-signer';
 const ASSET_COLUMNS = sql`
   id::text AS id, kind::text AS kind, status::text AS status, face_match::text AS face_match,
   moderation_status::text AS moderation_status, mime_type, bytes,
-  encode(sha256, 'hex') AS sha256, storage_key, deleted_at`;
+  encode(sha256, 'hex') AS sha256, storage_key, deleted_at, upgrade_plan::text AS upgrade_plan`;
 
 const assetOf = (row: Record<string, unknown>): MediaAssetRow => ({
   ...(row as unknown as MediaAssetRow),
@@ -63,6 +63,18 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
     config: (key) => readConfigValue(tx, key),
     completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
 
+    async roleLimit(role, key) {
+      const [row] = await tx.execute<{ value: unknown }>(sql`
+        SELECT value FROM role_entitlements
+         WHERE role = ${role}::member_role_t AND entitlement_key = ${key}`);
+      if (!row) return undefined;
+      return typeof row.value === 'number' ? row.value : null;
+    },
+
+    async hidePendingUpgrade(mediaId) {
+      await slotWrite(tx.execute(sql`SELECT hide_pending_upgrade(${member}, ${mediaId}::uuid)`));
+    },
+
     async biometricConsentWithdrawn() {
       const [row] = await tx.execute<{ action: string }>(sql`
         SELECT action::text AS action FROM consent_records
@@ -108,10 +120,11 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
       const row = first(
         await tx.execute<Record<string, unknown>>(sql`
           WITH next AS (SELECT uuid_v7() AS id)
-          INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, sha256)
+          INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, sha256,
+                                    upgrade_plan)
           SELECT next.id, ${member}, ${upload.kind}::media_kind_t,
                  'u/' || ${memberId} || '/' || next.id::text, ${upload.mimeType}, ${upload.bytes},
-                 decode(${upload.sha256}, 'hex')
+                 decode(${upload.sha256}, 'hex'), ${upload.upgradePlan}::plan_t
             FROM next
           RETURNING ${ASSET_COLUMNS}`),
       );

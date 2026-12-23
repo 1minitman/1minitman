@@ -1,0 +1,13 @@
+{
+  "admin.search.label": "Search members, cases, payments or IPs",
+  "admin.search.placeholder": "Search members, cases, payments, IPs",
+  "admin.search.results": "Search results",
+  "admin.search.searching": "Searching…",
+  "admin.search.too_short": "Type at least 2 characters.",
+  "admin.search.too_long": "Use 100 characters or fewer.",
+  "admin.search.no_matches": "No matches for \"{query}\"",
+  "admin.search.no_matches_help": "Try a full email, a phone number with +234, a case number like R-20452, or a payment id.",
+  "admin.search.error": "Search isn’t available right now.",
+  "admin.search.keys_move": "to move",
+  "admin.search.keys_open": "to open"
+}

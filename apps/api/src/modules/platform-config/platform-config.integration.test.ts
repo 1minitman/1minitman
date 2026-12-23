@@ -68,6 +68,26 @@ describe.skipIf(!ready)('the config domain on PostgreSQL and Redis', () => {
     expect(await config.remoteConfig.get('admin.invite_valid_hours')).toBeNumber();
   });
 
+  test('P-0901: billing.web_app_url is left out of the public config while null, and served once set', async () => {
+    await dropCache();
+    expect(await testConfig().remoteConfig.publicValues()).not.toHaveProperty(
+      'billing.web_app_url',
+    );
+    await admin!.db.execute(sql`
+      UPDATE remote_config SET value = '"https://billing.example.test"'::jsonb
+       WHERE key = 'billing.web_app_url'`);
+    try {
+      await dropCache();
+      expect((await testConfig().remoteConfig.publicValues())['billing.web_app_url']).toBe(
+        'https://billing.example.test',
+      );
+    } finally {
+      await admin!.db.execute(sql`
+        UPDATE remote_config SET value = 'null'::jsonb WHERE key = 'billing.web_app_url'`);
+      await dropCache();
+    }
+  });
+
   test('rule 3: the snapshot is cached as one hash per kind, living at most 60 s', async () => {
     await dropCache();
     const config = testConfig();

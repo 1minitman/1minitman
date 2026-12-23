@@ -6,6 +6,7 @@ import {
   flutterwaveSubscriptionCancelRoute,
   flutterwaveSubscriptionChangeRoute,
   flutterwaveSubscriptionRoute,
+  prorationPreviewRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
@@ -57,6 +58,12 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
     member,
     rateLimit(deps.rateLimits, 'billing.reads'),
   );
+  router.on(
+    'GET',
+    '/billing/proration-preview',
+    member,
+    rateLimit(deps.rateLimits, 'billing.reads'),
+  );
 
   router.openapi(flutterwaveCheckoutRoute, async (c) => {
     const caller = currentMember(c);
@@ -78,6 +85,12 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
     // The member's Idempotency-Key keys the hand-off (P-0875): a retry stores nothing new.
     const key = c.req.header('idempotency-key');
     return c.json(await vendor(() => need().change(caller, plan, key)), 200);
+  });
+  router.openapi(prorationPreviewRoute, async (c) => {
+    // P-0885: GD5's preview of the change; nothing is started and Flutterwave is not asked.
+    const caller = currentMember(c);
+    const { plan } = c.req.valid('query');
+    return c.json(await need().preview(caller, plan), 200);
   });
   router.openapi(flutterwaveSubscriptionCancelRoute, async (c) => {
     const caller = currentMember(c);

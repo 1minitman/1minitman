@@ -175,6 +175,8 @@ export const mediaAssets = pgTable('media_assets', {
   updatedAt: timestamp('updated_at', TIMESTAMPTZ).notNull().defaultNow(),
   deletedAt: timestamp('deleted_at', TIMESTAMPTZ),
   purgeAfter: timestamp('purge_after', TIMESTAMPTZ),
+  /** P-0886 (TRX-661, 0256): the plan a photo or clip was taken for in an upgrade flow. */
+  upgradePlan: plan('upgrade_plan'),
 });
 
 /** Ordered photo and clip slots; the main photo is always slot 1 (PM1, PM2, P4). PII: personal. */

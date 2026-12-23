@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { createWebCheckoutModule, postgresWebCheckoutStore } from './index';
+import type { FlutterwaveClient, PaymentLinkInput } from '@1minitman/billing';
+import { createWebCheckout, createWebCheckoutModule, postgresWebCheckoutStore } from './index';
 
 // MOD-10-API-04a (P-0512) on PostgreSQL: the web-checkout store's reads as the member (row
 // security) and its one write, the verify hand-off to `billing.sync`. Rows this file creates are
@@ -325,6 +326,73 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     const bare = await session(me, false);
     expect(await store.sessionDevice(me, bare.session)).toBeNull();
     expect(await store.sessionDevice(me, crypto.randomUUID())).toBeNull();
+  });
+
+  test('P-0885 nextRenewal: one calendar month on by the database, as billing.sync sets a new web period', async () => {
+    const store = postgresWebCheckoutStore(database);
+    expect(await store.nextRenewal(new Date('2026-12-11T00:00:00Z'))).toEqual(
+      new Date('2027-01-11T00:00:00Z'),
+    );
+    // The month's end is kept (no spill into March), exactly as flutterwave-sync.ts's expression.
+    const at = new Date('2027-01-31T12:00:00Z');
+    expect(await store.nextRenewal(at)).toEqual(new Date('2027-02-28T12:00:00Z'));
+    const [sync] = await owner<{ next: Date }[]>`
+      SELECT ${at.toISOString()}::timestamptz + interval '1 month' AS next`;
+    expect(await store.nextRenewal(at)).toEqual(sync!.next);
+  });
+
+  test('P-0885: on the real store, the preview at an instant is what the change charges at that instant', async () => {
+    const gold = prices.gold_monthly!;
+    const [before] = await owner<{ ref: string }[]>`
+      SELECT provider_product_id AS ref FROM prices WHERE id = ${gold.id}::uuid`;
+    // The Gold payment plan loaded for this test only (seeded as TBD:, GAP-MOD10-12).
+    await owner`UPDATE prices SET provider_product_id = 'it-p0885-gold' WHERE id = ${gold.id}::uuid`;
+    try {
+      const user = await member(true);
+      await owner`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   environment, status, current_period_start, current_period_end,
+                                   latest_event_at)
+        VALUES (${user}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave', '77',
+                'sandbox', 'active', '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z', now())`;
+      const links: PaymentLinkInput[] = [];
+      const client = {
+        createPaymentLink: (input: PaymentLinkInput) => {
+          links.push(input);
+          return Promise.resolve(`https://checkout.example.invalid/${input.txRef}`);
+        },
+      } as unknown as FlutterwaveClient;
+      const checkout = createWebCheckout({
+        store: postgresWebCheckoutStore(database),
+        flutterwave: () => client,
+        webUrl: 'https://web.example.invalid',
+        now: () => new Date('2026-12-11T00:00:00Z'),
+      });
+      const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
+      const preview = await checkout.preview(caller, 'gold');
+      expect(links).toEqual([]);
+      const premium = prices.premium_monthly!.cents;
+      // Twenty of thirty days unused, rounded half up (GAP-MOD10-10).
+      const credit = Math.floor((premium * 20 * 86_400 * 2 + 30 * 86_400) / (2 * 30 * 86_400));
+      expect(preview).toEqual({
+        plan: 'gold',
+        current_plan: 'premium',
+        kind: 'upgrade',
+        current_price_usd_cents: premium,
+        new_price_usd_cents: gold.cents,
+        credit_usd_cents: credit,
+        due_usd_cents: gold.cents - credit,
+        as_of: '2026-12-11T00:00:00.000Z',
+        next_renewal_at: '2027-01-11T00:00:00.000Z',
+        effective_at: null,
+      });
+      const changed = await checkout.change(caller, 'gold');
+      expect(changed.due_usd_cents).toBe(preview.due_usd_cents);
+      expect(changed.credit_usd_cents).toBe(preview.credit_usd_cents);
+      expect(links.map((link) => link.amountUsdCents)).toEqual([preview.due_usd_cents!]);
+    } finally {
+      await owner`UPDATE prices SET provider_product_id = ${before!.ref} WHERE id = ${gold.id}::uuid`;
+    }
   });
 
   test('the module: web only by default; configured, it reads the member before Flutterwave', async () => {
