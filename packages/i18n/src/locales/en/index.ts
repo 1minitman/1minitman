@@ -82,6 +82,7 @@ import ns_app from './app.json';
 import ns_as1 from './as1.json';
 import ns_auth from './auth.json';
 import ns_badge from './badge.json';
+import ns_billing from './billing.json';
 import ns_brand from './brand.json';
 import ns_changePassword from './changePassword.json';
 import ns_chat from './chat.json';
@@ -270,6 +271,7 @@ const en = {
   ...ns_as1,
   ...ns_auth,
   ...ns_badge,
+  ...ns_billing,
   ...ns_brand,
   ...ns_changePassword,
   ...ns_chat,
