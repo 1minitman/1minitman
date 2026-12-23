@@ -215,8 +215,8 @@ export default function ChatScreen() {
           other.clientMsgId === item.clientMsgId ? { ...other, status, error } : other,
         ),
       );
-    // A photo may still be processing: the same send (same client id and photos) is tried again
-    // after a wait, a few times (GAP-MOD08-67), then it is the member's to try again.
+    // Photos or a voice note still being processed (409 `media_not_ready`): the same send (same
+    // client id and media) is tried again after a wait, a few times, then it is the member's.
     for (let attempt = 0; ; attempt += 1) {
       try {
         const result = await threadCalls.send(id, item);
