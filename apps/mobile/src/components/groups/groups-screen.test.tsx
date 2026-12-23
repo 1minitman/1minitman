@@ -10,8 +10,9 @@ import { createEventBus } from '@/lib/realtime/event-bus';
 
 // MOD-12-MOB-01 (P-0867): D12 and ES4 against a stand-in API and socket.
 const mockFocus: { effect: (() => void) | null } = { effect: null };
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
   useFocusEffect: (effect: () => void) => {
     mockFocus.effect = effect;
   },
@@ -101,8 +102,10 @@ describe('D12 Groups', () => {
     const found = screen.getByTestId(`groups.row.${group(2).id}`);
     expect(found).toHaveTextContent(/Fitness · 48 members/);
     expect(found).not.toHaveTextContent(/km/);
-    // Rows open D13 with P-0868; not buttons yet.
-    expect(found.props.accessibilityRole).toBeUndefined();
+    // A row is a button that opens the group's room (D13, P-0868).
+    expect(found.props.accessibilityRole).toBe('button');
+    await fireEvent.press(found);
+    expect(mockPush).toHaveBeenCalledWith(`/group/${group(2).id}`);
   });
 
   it('a topic narrows the list (with the selection haptic); again clears it', async () => {
