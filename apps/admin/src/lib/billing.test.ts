@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import {
+  chargedText,
+  invoiceQuery,
+  invoiceSearch,
+  isFiltered,
+  isStoreBilled,
+  shortId,
+  subscriptionQuery,
+  subscriptionSearch,
+  transactionQuery,
+  transactionSearch,
+  usd,
+  usdWords,
+} from './billing';
+
+// A19's ledger (MOD-10-ADM-01, P-0888): the searches keep only what the API reads; money in US
+// dollars with two decimals, read aloud in words; the local charge as reference; store billing.
+
+const ID = '0191a2b3-c4d5-7e6f-8a9b-7c0000000001';
+
+describe('the searches and their API queries', () => {
+  it('subscriptions: status, provider, environment, member and order; anything else dropped', () => {
+    expect(
+      subscriptionSearch({
+        status: 'grace',
+        provider: 'flutterwave',
+        environment: 'sandbox',
+        user_id: ID,
+        oldest: 'true',
+        plan: 'gold',
+      }),
+    ).toEqual({
+      status: 'grace',
+      provider: 'flutterwave',
+      environment: 'sandbox',
+      user_id: ID,
+      oldest: true,
+    });
+    expect(subscriptionSearch({ status: 'nope', provider: 'paypal', user_id: 'x' })).toEqual({});
+    expect(subscriptionQuery({})).toEqual({ sort: 'created_at:desc', limit: 50 });
+    expect(subscriptionQuery({ status: 'active', oldest: true }, 'c1')).toEqual({
+      status: 'active',
+      sort: 'created_at:asc',
+      limit: 50,
+      cursor: 'c1',
+    });
+  });
+
+  it('transactions: status, kind, provider, environment, member, subscription and order', () => {
+    const search = transactionSearch({
+      status: 'requires_action',
+      kind: 'upgrade',
+      subscription_id: ID,
+      environment: 'production',
+    });
+    expect(search).toEqual({
+      status: 'requires_action',
+      kind: 'upgrade',
+      subscription_id: ID,
+      environment: 'production',
+    });
+    expect(transactionQuery(search)).toEqual({ ...search, sort: 'occurred_at:desc', limit: 50 });
+    expect(transactionSearch({ kind: 'gift' })).toEqual({});
+  });
+
+  it('invoices: member and order; a filter other than the order narrows the list', () => {
+    expect(invoiceQuery(invoiceSearch({ oldest: true }))).toEqual({
+      sort: 'issued_at:asc',
+      limit: 50,
+    });
+    expect(isFiltered({ oldest: true })).toBe(false);
+    expect(isFiltered({ user_id: ID })).toBe(true);
+  });
+});
+
+describe('money', () => {
+  it('US dollars with two decimals; a negative with the minus sign', () => {
+    expect([975, 808, 0, 123456, -167].map(usd)).toEqual([
+      '$9.75',
+      '$8.08',
+      '$0.00',
+      '$1,234.56',
+      '−$1.67',
+    ]);
+  });
+
+  it('read aloud in words', () => {
+    expect(usdWords(975)).toBe('9 dollars 75 cents');
+    expect(usdWords(101)).toBe('1 dollar 1 cent');
+    expect(usdWords(-167)).toBe('minus 1 dollar 67 cents');
+  });
+
+  it('the local charge for reference: two decimals and the currency, or nothing', () => {
+    expect(chargedText(1560000, 'NGN')).toBe('NGN 15,600.00');
+    expect(chargedText(null, 'NGN')).toBeNull();
+    expect(chargedText(500, null)).toBeNull();
+  });
+});
+
+describe('who bills, and the short id', () => {
+  it('the App Store and Google Play bill their own plans; the web plan is ours', () => {
+    expect(['app_store', 'google_play', 'flutterwave', 'stripe'].map(isStoreBilled)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+    expect(shortId(ID)).toBe('00000001');
+  });
+});
