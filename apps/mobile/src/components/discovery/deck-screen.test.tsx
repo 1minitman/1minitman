@@ -18,7 +18,11 @@ import { useMenuStore } from '@/stores/menu';
 jest.mock('@/components/set-up/first-run-coach', () => ({ FirstRunCoach: () => null }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
-jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+let mockParams: { tab?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+}));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   discoveryCalls: { deck: jest.fn(), react: jest.fn(), undo: jest.fn() },
@@ -76,6 +80,7 @@ beforeEach(() => {
   for (const mock of [reactTo, calls.deck, calls.react, calls.undo, mockRouter.push])
     mock.mockReset();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  mockParams = {};
   useNetworkStore.setState({ online: true });
   useDeckStore.setState({ gone: new Set() });
   calls.deck.mockResolvedValue(deckOf([card(1), card(2), card(3), card(4), card(5)]));
@@ -262,6 +267,14 @@ describe('D1 My Specs', () => {
     await fireEvent.press(screen.getByTestId('deck.tab.international'));
     expect(await screen.findByText('International is part of Gold.')).toBeOnTheScreen();
     expect(calls.deck).toHaveBeenCalledWith('international');
+  });
+
+  it('opened from GD6 (tab=international), it reads the international deck first (P-0915)', async () => {
+    mockParams = { tab: 'international' };
+    await open();
+    await screen.findByText('Amaka, 26');
+    expect(calls.deck).toHaveBeenCalledWith('international');
+    expect(calls.deck).not.toHaveBeenCalledWith('for_you');
   });
 
   it('another failure says so and can be tried again', async () => {

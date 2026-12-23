@@ -6,6 +6,7 @@ import { securityCalls } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors';
 import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
+import { upgradeCalls, type UpgradeView } from '@/lib/upgrade';
 
 // MOD-03-MOB-08b: D17 against a stand-in API and router, in the catalogue's words (board M-D17).
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -14,6 +15,10 @@ jest.mock('@/lib/auth/session', () => ({ session: { signOut: jest.fn() } }));
 jest.mock('@/lib/auth/security', () => ({
   ...jest.requireActual('@/lib/auth/security'),
   securityCalls: { sessions: jest.fn() },
+}));
+jest.mock('@/lib/upgrade', () => ({
+  ...jest.requireActual('@/lib/upgrade'),
+  upgradeCalls: { view: jest.fn(), acknowledgeBriefing: jest.fn() },
 }));
 jest.mock('@/lib/settings', () => ({
   ...jest.requireActual('@/lib/settings'),
@@ -26,6 +31,7 @@ jest.mock('@/lib/settings', () => ({
 }));
 
 const calls = jest.mocked(settingsCalls);
+const goldFlow = jest.mocked(upgradeCalls.view);
 const sessions = jest.mocked(securityCalls.sessions);
 const signOut = jest.mocked(session.signOut);
 const AT = '2026-12-12T10:00:00.000Z';
@@ -99,6 +105,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.me.mockResolvedValue(ME);
+  // An unverified member: the Gold flow is refused, so GD3's row stays hidden.
+  goldFlow.mockRejectedValue(refusal('entitlement'));
   calls.settings.mockResolvedValue(SETTINGS);
   calls.signInMethods.mockResolvedValue([method('password')]);
   sessions.mockResolvedValue([session1('s1', true), session1('s2', false), session1('s3', false)]);
@@ -268,5 +276,49 @@ describe('D17 settings', () => {
     );
     expect(await screen.findByTestId('settings.error')).toBeOnTheScreen();
     expect(screen.queryByTestId('settings.planRing')).toBeNull();
+  });
+});
+
+describe("D17's Safety briefing row (GD3, P-0915)", () => {
+  const flow = (steps: UpgradeView['steps']): UpgradeView => ({
+    plan: 'gold',
+    held: false,
+    steps,
+    next: steps.find((step) => !step.done)?.step ?? null,
+    pending_action: null,
+  });
+
+  it('hidden when the Gold flow is refused (an unverified member)', async () => {
+    await open();
+    await waitFor(() => expect(goldFlow).toHaveBeenCalledWith('gold'));
+    expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+  });
+
+  it('shown when the Gold flow lists the briefing; it opens GD3', async () => {
+    goldFlow.mockResolvedValue(
+      flow([
+        { step: 'international', done: false },
+        { step: 'safety_briefing', done: false },
+        { step: 'media', done: false },
+        { step: 'pay', done: false },
+      ]),
+    );
+    await open();
+    await fireEvent.press(await screen.findByTestId('settings.safetyBriefing'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/safety-briefing');
+  });
+
+  it('hidden when the flow has no briefing step', async () => {
+    goldFlow.mockResolvedValue(flow([{ step: 'pay', done: false }]));
+    await open();
+    await waitFor(() => expect(goldFlow).toHaveBeenCalled());
+    expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+  });
+
+  it("a Gold member sees it without reading the flow (that read would use up GD6's action)", async () => {
+    calls.me.mockResolvedValue({ ...ME, plan: 'gold', is_verified: true });
+    await open();
+    expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
+    expect(goldFlow).not.toHaveBeenCalled();
   });
 });

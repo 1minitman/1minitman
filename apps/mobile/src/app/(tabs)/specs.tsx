@@ -1,6 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -54,7 +54,11 @@ export default function SpecsScreen() {
   const showMenu = useMenuStore((state) => state.show);
   // Reacted to or hidden from D4: no longer in the deck (P-0678).
   const gone = useDeckStore((state) => state.gone);
-  const [tab, setTab] = useState<OfferedTab>('for_you');
+  // GD6's "Explore international specs" opens on the international tab (P-0915).
+  const asked = useLocalSearchParams<{ tab?: string }>().tab;
+  const [tab, setTab] = useState<OfferedTab>(
+    asked === 'international' ? 'international' : 'for_you',
+  );
   const deck = useQuery({ queryKey: deckKey(tab), queryFn: () => discoveryCalls.deck(tab) });
   // The queue is derived: the page read, the pages fetched after it, less what was reacted to.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());

@@ -22,6 +22,7 @@ import {
   type MemberSettings,
 } from '@/lib/settings';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
+import { showsBriefingRow, upgradeCalls, upgradeKey } from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -48,6 +49,14 @@ export default function Settings() {
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
+  // GD3's row (P-0915): a Gold member, or one whose Gold flow lists the briefing. The flow is read
+  // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
+  const goldFlow = useQuery({
+    queryKey: upgradeKey('gold'),
+    queryFn: () => upgradeCalls.view('gold'),
+    enabled: me.data !== undefined && me.data.plan !== 'gold',
+    retry: false,
+  });
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -196,6 +205,14 @@ export default function Settings() {
                 onPress={open('partnerPreferences')}
                 testID="settings.partnerPreferences"
               />
+              {me.data && showsBriefingRow(me.data.plan, goldFlow.data) ? (
+                <Row
+                  label={t('settings.safetyBriefing')}
+                  value=""
+                  onPress={open('safetyBriefing')}
+                  testID="settings.safetyBriefing"
+                />
+              ) : null}
             </Section>
             <Section label={t('settings.app')}>
               <Row
