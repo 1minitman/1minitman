@@ -14,7 +14,14 @@ describe('shell flags', () => {
     expect(useFlagsStore.getState().flags).toEqual({
       'groups.enabled': true,
       'calls.enabled': true,
+      'spotlight.enabled': false,
     });
+  });
+
+  it('keeps Spotlight off until the configuration turns it on (P-0910)', () => {
+    expect(FLAG_DEFAULTS['spotlight.enabled']).toBe(false);
+    useFlagsStore.getState().setFlags({ 'spotlight.enabled': true });
+    expect(useFlagsStore.getState().flags['spotlight.enabled']).toBe(true);
   });
 
   it('takes the values it is given and keeps the ones it is not', () => {
