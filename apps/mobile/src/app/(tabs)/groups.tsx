@@ -1,6 +1,7 @@
 import { GROUP_NAME_MAX, GROUP_TOPICS } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -45,8 +46,7 @@ const useGroupsList = (query: GroupsQuery) => {
  * replaces the nearest-first list). Each row reads as one item: name, topic, members, unread.
  * ES4: none nearby, or no group matching the search. Offline keeps the last list read, with its age
  * (in memory only, like Chats). The socket's group events read the lists again, and they poll while
- * it is down (P-0810). Not yet: opening a group (D13, P-0868, so rows are not buttons yet), creating
- * one and ES4's "create a group with this name" (MOD-12-MOB-02, waiting for owner decisions), and
+ * it is down (P-0810). A row opens the group's room (D13, P-0868). Not yet: creating one and ES4's "create a group with this name" (MOD-12-MOB-02, waiting for owner decisions), and
  * no distance is shown (ordering only, coordinator, 22 Dec 2026). Copy: GAP-MOD12-50.
  */
 export default function GroupsScreen() {
@@ -220,12 +220,13 @@ export default function GroupsScreen() {
 
 /**
  * A group: icon, name, topic and member count, and for the member's own groups the unread count or
- * that their request waits. One element read as "name, n members, n unread"; it becomes a button
- * with D13 (P-0868). No distance is shown. The icon is a generic one while the icon set is not
+ * that their request waits. A button read as "name, n members, n unread" that opens D13
+ * (P-0868). No distance is shown. The icon is a generic one while the icon set is not
  * chosen (GAP-MOD12-26).
  */
 const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
   const t = useTranslate();
+  const router = useRouter();
   const members = fillMessage(t('groups.members'), { count: group.member_count });
   const unread = mine && group.my && group.my.unread_count > 0 ? group.my.unread_count : 0;
   const pending = group.my?.status === 'pending_approval';
@@ -238,10 +239,11 @@ const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean })
     .filter(Boolean)
     .join(', ');
   return (
-    <View
+    <Pressable
       className="min-h-16 flex-row items-center gap-3 border-b border-border py-3"
-      accessible
+      accessibilityRole="button"
       accessibilityLabel={label}
+      onPress={() => router.push(`/group/${group.id}`)}
       testID={`groups.row.${group.id}`}
     >
       <View className="h-12 w-12 items-center justify-center rounded-full bg-border">
@@ -270,6 +272,6 @@ const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean })
           </Text>
         </View>
       ) : null}
-    </View>
+    </Pressable>
   );
 };

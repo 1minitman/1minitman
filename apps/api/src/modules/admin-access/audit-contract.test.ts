@@ -1048,6 +1048,11 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'cms.investor_document.finance_signoff',
     A29_STORIES,
   ),
+  // MOD-15-API-07 (P-0856, TRX-630): a signed preview link; nothing is stored but the audit row.
+  'POST /admin/v1/cms/preview-links': mod15(
+    'cms.preview_link.create',
+    'cms/publishing.integration.test.ts',
+  ),
   // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
   // direct, or for maintenance and emergency_numbers a request the engine executes.
   'PUT /admin/v1/cms/settings/{key}': {
@@ -1540,7 +1545,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // edit.
     // Plus MOD-15-API-06b's 33 (P-0855): 11 for stories and their withdrawal (12), 10 for jobs, 10
     // for investor documents and their finance sign-off (11).
-    expect(writes.length).toBe(337);
+    // Plus MOD-15-API-07's preview link (P-0856).
+    expect(writes.length).toBe(338);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -1133,6 +1133,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/content/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The website build's content for one locale (build token)
+         * @description Every live item of the locale at its published snapshot (an item being edited stays live at what was published; a draft, an archived item, an investor document or a withdrawn story never appears), with the reference data the pages need: site settings, unexpired redirects, countries, active categories and authors, and ready public media. Items without a locale (jobs, press) come with every locale. Public fields only, pinned per entity by the database (migration 0253); a page carries its `sections` from its snapshot (TRX-023). Sent with `Authorization: Bearer <build token>`: a missing or wrong token is 401 `unauthenticated`; 503 `dependency_unavailable` while no build token is set. `ETag` over the body; `Cache-Control: no-store`.
+         */
+        get: {
+            parameters: {
+                query: {
+                    locale: "en" | "pcm" | "fr";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The content, in a stable order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContentExport"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/preview/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A preview link's draft
+         * @description One item's working copy for a signed preview link (`POST /admin/v1/cms/preview-links`): the same public fields as the export; a page with its current sections and the blocks they use. A link is stateless and cannot be revoked; it lasts `cms.preview_link_days` days. A token that is malformed, wrongly signed or expired, or whose item is archived, withdrawn or gone, is 404 `not_found`, the same answer whichever it was. `Cache-Control: no-store`, `X-Robots-Tag: noindex`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The draft. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContentPreview"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/legal/{kind}/versions": {
         parameters: {
             query?: never;
@@ -2539,6 +2711,36 @@ export interface components {
             /** @description ISO country, or empty. */
             country: string;
             hits: number;
+        };
+        ContentExport: {
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            /** Format: date-time */
+            generated_at: string;
+            items: components["schemas"]["ContentExportItem"][];
+        };
+        ContentExportItem: {
+            /** @enum {string} */
+            entity_type: "site_pages" | "site_blocks" | "stories" | "careers_jobs" | "press_items" | "help_articles" | "legal_documents" | "faqs" | "journal_articles" | "site_settings" | "redirects" | "countries" | "journal_categories" | "journal_authors" | "help_categories" | "media_library";
+            entity_id: string;
+            revision: number | null;
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        ContentPreview: {
+            /** @enum {string} */
+            entity_type: "site_pages" | "site_blocks" | "stories" | "careers_jobs" | "press_items" | "help_articles" | "legal_documents" | "faqs" | "journal_articles";
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            status: string;
+            data: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            expires_at: string;
         };
         LegalVersions: {
             kind: components["schemas"]["LegalKind"];

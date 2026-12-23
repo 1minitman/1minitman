@@ -38,6 +38,7 @@ import type {
   StrengthPlan,
 } from './ports';
 import { strengthPlanOf } from './profile';
+import { MEDIA_STEPS } from '../domain/upgrade-steps';
 
 // The member's media (MOD-04-API-04, P-0387; MOD-04 plan §4.1, §4.3 rules 6–13; TRX-204).
 // Uploads land in quarantine (rule 8) and nothing here serves them: only the processed variants
@@ -304,6 +305,8 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       if (isSlotted(current.kind)) {
         await tx.appendSlot(mediaId, current.kind);
         if (plan) await tx.recomputeStrength(plan);
+        // P4 and GD4 (P-0877): a completed photo or clip completes both flows' media step.
+        await tx.completeUpgradeSteps(MEDIA_STEPS);
       }
       // In the same transaction as the status change; a repeat complete never gets here.
       await deps.queue.enqueue({
