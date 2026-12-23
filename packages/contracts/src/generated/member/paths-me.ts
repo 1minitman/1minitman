@@ -1490,7 +1490,75 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the saved international countries (GD2)
+         * @description The countries the member saved with the PUT, in their saved order; an empty list when none are saved. Same access as the PUT: a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01); an unverified member gets 403 `entitlement`. Reading records no step and grants nothing.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member’s countries, in order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["International"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         /**
          * Save the international countries (GD2)
          * @description Replaces the list. From a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01): the countries are stored, and used only while a Gold role is active; saving records the flow’s international step. An unverified member gets 403 `entitlement`. Each country must take international members (`countries.allows_international`) and the list fits Gold’s `discovery.international_countries` (at most 5), else 422 `validation`.

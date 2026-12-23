@@ -283,6 +283,28 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-0922: GET /v1/me/international reads back the saved countries (none: an empty list); an unverified member is refused', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    const basic = await newMember();
+    const before = await billing.readInternational(verified);
+    await billing.saveInternational(verified, ['NG']);
+    const after = await billing.readInternational(verified);
+    const steps = await owner<{ step: string }[]>`
+      SELECT step FROM upgrade_progress WHERE user_id = ${verified}`;
+    expect({
+      before,
+      after,
+      steps: steps.map((row) => row.step),
+      basic: await refusal(billing.readInternational(basic)),
+    }).toEqual({
+      before: { countries: [] },
+      after: { countries: ['NG'] },
+      steps: ['international'],
+      basic: 'entitlement',
+    });
+  });
+
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
     const member = await newMember();
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
