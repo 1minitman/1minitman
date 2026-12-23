@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 191 keys, 62 public, 16 not set', async () => {
+  test('remote_config: 192 keys, 63 public, 17 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -121,9 +121,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0243 (TRX-618, P-0844) adds network.max_range_days, not public, set to 31. 0249 (TRX-628,
     // P-0854) adds cms.press.link_check_max_age_days, not public, set to 7. 0251 (TRX-645,
     // P-0870) adds billing.chargeback_case_sla_minutes, not public, set to 1440 (GAP-MOD10-102).
-    // 0259 (TRX-632, P-0858) adds careers.application_retention_months and
-    // careers.future_roles_retention_months, neither public, set to 12 and 24.
-    expect(row).toEqual({ all: 191, public: 62, notSet: 16 });
+    // 0256 (TRX-661, P-0886) adds media.pending_upgrade_days, not public, set to 30 (GAP-MOD10-104).
+    // 0257 (TRX-651, P-0876) adds billing.payouts_import_max_rows, not public, set to 5000.
+    // 0258 (TRX-676, P-0901) adds billing.web_app_url, public, not set (the owner's, at deploy).
+    expect(row).toEqual({ all: 192, public: 63, notSet: 17 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
