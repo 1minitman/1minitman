@@ -1,0 +1,7 @@
+{
+  "admin.time.just_now": "Just now",
+  "admin.time.minutes_ago": "{count} min ago",
+  "admin.time.hours_ago": "{count} h ago",
+  "admin.time.day_ago": "1 day ago",
+  "admin.time.days_ago": "{count} days ago"
+}

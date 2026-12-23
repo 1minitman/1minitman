@@ -1,0 +1,6 @@
+{
+  "n15.title": "We couldn’t renew {plan}",
+  "n15.body": "Update your payment to keep it. Nothing changes for {days} days.",
+  "n15.email.subject": "Action needed: we couldn’t renew {plan}",
+  "n15.email.body": "Your payment didn’t go through on {date}. You still have full access until {until} while we retry. Update your payment to keep everything as it is."
+}

@@ -1,4 +1,5 @@
-import en from './locales/en.json';
+// P-0918 (TRX-693): English is one file per namespace, merged by the generated barrel.
+import en from './locales/en';
 import fr from './locales/fr.json';
 import pcm from './locales/pcm.json';
 

@@ -3,14 +3,23 @@ import { Link, useLocation } from '@tanstack/react-router';
 import { t, type MessageKey } from '../lib/i18n';
 
 // The tabs across A19's ledger (MOD-10-ADM-01, P-0888): subscriptions, transactions and invoices,
-// all under billing.read. The operations pages (drift, webhooks, reconciliation) join with P-0911.
+// all under billing.read; and its operations (P-0911): drift, webhooks, reconciliation.
 const TABS: {
-  to: '/revenue/subscriptions' | '/revenue/transactions' | '/revenue/invoices';
+  to:
+    | '/revenue/subscriptions'
+    | '/revenue/transactions'
+    | '/revenue/invoices'
+    | '/revenue/drift'
+    | '/revenue/webhooks'
+    | '/revenue/reconciliation';
   label: MessageKey;
 }[] = [
   { to: '/revenue/subscriptions', label: 'admin.billing.subscriptions' },
   { to: '/revenue/transactions', label: 'admin.billing.transactions' },
   { to: '/revenue/invoices', label: 'admin.billing.invoices' },
+  { to: '/revenue/drift', label: 'admin.billing.drift' },
+  { to: '/revenue/webhooks', label: 'admin.billing.webhooks' },
+  { to: '/revenue/reconciliation', label: 'admin.billing.reconciliation' },
 ];
 
 export const LedgerTabs = () => {

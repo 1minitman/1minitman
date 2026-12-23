@@ -391,6 +391,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.payouts_import_max_rows': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rows',
+    min: 1,
+    max: 50000,
+    group: 'billing',
+  },
   'billing.refund_approval_threshold_usd_cents': {
     valueType: 'int',
     isPublic: false,
@@ -420,6 +429,15 @@ export const REMOTE_CONFIG_KEYS = {
   },
   'billing.trial_days': {
     valueType: 'int',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'billing',
+  },
+  'billing.web_app_url': {
+    valueType: 'string',
     isPublic: true,
     permissionKey: 'config.remote',
     unit: null,
@@ -1077,6 +1095,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'days',
     min: 1,
     max: 3650,
+    group: 'presence',
+  },
+  'media.pending_upgrade_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 365,
     group: 'presence',
   },
   'media.review_sla_hours': {

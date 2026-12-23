@@ -116,6 +116,13 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
       return live;
     }),
 
+  async nextRenewal(at) {
+    // The month arithmetic billing.sync uses for a new web period (flutterwave-sync.ts).
+    const [row] = await database.db.execute<{ next: string }>(sql`
+      SELECT (${at.toISOString()}::timestamptz + interval '1 month')::text AS next`);
+    return new Date(row!.next);
+  },
+
   async handOffChange(change) {
     const data =
       change.kind === 'cancel'

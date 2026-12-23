@@ -1,0 +1,22 @@
+{
+  "welcome.skip": "Skip",
+  "welcome.screen": "Screen {step} of {total}",
+  "welcome.next": "Next: {title}",
+  "welcome.getStarted": "Get started",
+  "welcome.signIn": "I already have an account",
+  "welcome.1.titleLead": "Welcome to",
+  "welcome.1.body": "Meet real people who won’t waste your time.",
+  "welcome.2.title": "Meet your specs",
+  "welcome.2.body": "Someone who wants what you want is right here. Tell us your intentions and we only show people who match them.",
+  "welcome.3.title": "One minute. Then move on.",
+  "welcome.3.body": "If you can connect in a minute, great. If not, move on. Somewhat means you’re curious but not sure yet.",
+  "welcome.3.overline": "1-MINUTE INTRO",
+  "welcome.3.timer": "Time left in the intro",
+  "welcome.3.toSayHello": "to say hello",
+  "welcome.3.reactions": "Reactions",
+  "welcome.3.pass": "Pass",
+  "welcome.3.somewhat": "Somewhat",
+  "welcome.3.like": "Like",
+  "welcome.4.title": "Verified. Real. Everywhere.",
+  "welcome.4.body": "Only verified, real people. Like, chat or call your specs."
+}

@@ -89,6 +89,9 @@ export {
   type RefundReads,
 } from './infrastructure/refunds';
 export { postgresDisputeStore, type DisputeStore } from './infrastructure/disputes';
+// P-0876 (TRX-651): A23 payouts, the CSV import and the list.
+export { createPayouts, type Payouts } from './infrastructure/payouts';
+export { mountPayoutsRoutes, type PayoutsRoutesDeps } from './http/payouts-routes';
 export { mountAdminBillingRoutes, type AdminBillingRoutesDeps } from './http/admin-routes';
 export {
   invoiceStorageFromEnv,

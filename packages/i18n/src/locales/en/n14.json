@@ -1,0 +1,6 @@
+{
+  "n14.title": "Your receipt · {plan} {amount}",
+  "n14.body": "Thanks for your payment. Receipt {receipt} attached.",
+  "n14.email.subject": "Your receipt · {plan} {amount}",
+  "n14.email.body": "Here’s your receipt for this month. Keep it for your records."
+}
