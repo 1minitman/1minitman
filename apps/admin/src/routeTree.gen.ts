@@ -56,6 +56,7 @@ import { Route as AccessRolesNewRouteImport } from './routes/access.roles.new'
 import { Route as CommsTranslationsIndexRouteImport } from './routes/comms.translations.index'
 import { Route as CommsTranslationsKeyRouteImport } from './routes/comms.translations.$key'
 import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
+import { Route as EngagementGroupsIndexRouteImport } from './routes/engagement.groups.index'
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
@@ -317,6 +318,11 @@ const EngagementCataloguesIndexRoute =
     path: '/engagement/catalogues/',
     getParentRoute: () => rootRouteImport,
   } as any)
+const EngagementGroupsIndexRoute = EngagementGroupsIndexRouteImport.update({
+  id: '/engagement/groups/',
+  path: '/engagement/groups/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
   id: '/platform/flags/',
   path: '/platform/flags/',
@@ -494,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/access/roles/': typeof AccessRolesIndexRoute
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
+  '/engagement/groups/': typeof EngagementGroupsIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
@@ -566,6 +573,7 @@ export interface FileRoutesByTo {
   '/access/roles': typeof AccessRolesIndexRoute
   '/comms/translations': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues': typeof EngagementCataloguesIndexRoute
+  '/engagement/groups': typeof EngagementGroupsIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/safety/appeals': typeof SafetyAppealsIndexRoute
   '/safety/cases': typeof SafetyCasesIndexRoute
@@ -639,6 +647,7 @@ export interface FileRoutesById {
   '/access/roles/': typeof AccessRolesIndexRoute
   '/comms/translations/': typeof CommsTranslationsIndexRoute
   '/engagement/catalogues/': typeof EngagementCataloguesIndexRoute
+  '/engagement/groups/': typeof EngagementGroupsIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
@@ -713,6 +722,7 @@ export interface FileRouteTypes {
     | '/access/roles/'
     | '/comms/translations/'
     | '/engagement/catalogues/'
+    | '/engagement/groups/'
     | '/platform/flags/'
     | '/safety/appeals/'
     | '/safety/cases/'
@@ -785,6 +795,7 @@ export interface FileRouteTypes {
     | '/access/roles'
     | '/comms/translations'
     | '/engagement/catalogues'
+    | '/engagement/groups'
     | '/platform/flags'
     | '/safety/appeals'
     | '/safety/cases'
@@ -857,6 +868,7 @@ export interface FileRouteTypes {
     | '/access/roles/'
     | '/comms/translations/'
     | '/engagement/catalogues/'
+    | '/engagement/groups/'
     | '/platform/flags/'
     | '/safety/appeals/'
     | '/safety/cases/'
@@ -930,6 +942,7 @@ export interface RootRouteChildren {
   AccessRolesIndexRoute: typeof AccessRolesIndexRoute
   CommsTranslationsIndexRoute: typeof CommsTranslationsIndexRoute
   EngagementCataloguesIndexRoute: typeof EngagementCataloguesIndexRoute
+  EngagementGroupsIndexRoute: typeof EngagementGroupsIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   SafetyAppealsIndexRoute: typeof SafetyAppealsIndexRoute
   SafetyCasesIndexRoute: typeof SafetyCasesIndexRoute
@@ -1277,6 +1290,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EngagementCataloguesIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/groups/': {
+      id: '/engagement/groups/'
+      path: '/engagement/groups'
+      fullPath: '/engagement/groups/'
+      preLoaderRoute: typeof EngagementGroupsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/flags/': {
       id: '/platform/flags/'
       path: '/platform/flags'
@@ -1498,6 +1518,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessRolesIndexRoute: AccessRolesIndexRoute,
   CommsTranslationsIndexRoute: CommsTranslationsIndexRoute,
   EngagementCataloguesIndexRoute: EngagementCataloguesIndexRoute,
+  EngagementGroupsIndexRoute: EngagementGroupsIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   SafetyAppealsIndexRoute: SafetyAppealsIndexRoute,
   SafetyCasesIndexRoute: SafetyCasesIndexRoute,
