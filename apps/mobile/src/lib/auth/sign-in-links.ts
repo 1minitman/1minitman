@@ -16,9 +16,16 @@ export type SignInLink =
 export const SIGN_IN_LINKS: Partial<Record<SignInLink, string>> = {
   signUp: '/sign-up',
   forgot: '/reset',
-  // P1 (`/sign-in-phone`) is built, but L1 links to it only once the API says phone sign-in is
-  // on: production refuses it until a SIM-swap signal answers (GAP-MOD03-77, -99).
 };
+
+/**
+ * P1 phone sign-in, linked from L1 only while the public config says it is on (`sign_in.phone`,
+ * P-0366): production keeps it off until a SIM-swap signal answers (GAP-MOD03-77). Unknown (the
+ * config not read yet) is off (P-0881, GAP-MOD03-99).
+ */
+export const PHONE_SIGN_IN_ROUTE = '/sign-in-phone';
+export const phoneSignInLink = (signIn: { phone: boolean } | null | undefined) =>
+  signIn?.phone === true ? PHONE_SIGN_IN_ROUTE : null;
 
 /** The route a link opens, or null while its screen is not built yet. */
 export const linkFor = (
