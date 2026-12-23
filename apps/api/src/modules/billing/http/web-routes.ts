@@ -75,12 +75,15 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   router.openapi(flutterwaveSubscriptionChangeRoute, async (c) => {
     const caller = currentMember(c);
     const { plan } = c.req.valid('json');
-    return c.json(await vendor(() => need().change(caller, plan)), 200);
+    // The member's Idempotency-Key keys the hand-off (P-0875): a retry stores nothing new.
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().change(caller, plan, key)), 200);
   });
   router.openapi(flutterwaveSubscriptionCancelRoute, async (c) => {
     const caller = currentMember(c);
     const { reasons } = c.req.valid('json');
-    return c.json(await vendor(() => need().cancel(caller, reasons)), 202);
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().cancel(caller, reasons, key)), 202);
   });
   router.openapi(flutterwavePaymentMethodRoute, async (c) => {
     const caller = currentMember(c);

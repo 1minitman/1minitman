@@ -230,6 +230,41 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     writes: [['billing.reconciliation.explain']],
     proof: `${BILLING}A19 explain: an open difference is explained with its note once; billing.reconcile is required`,
   },
+  // P-0875 (TRX-650; GAP-MOD10-03): A19's actions on a web subscription, each one audited hand-off
+  // to billing.sync; a refusal (409) writes none.
+  ...Object.fromEntries(
+    (
+      [
+        [
+          'cancel',
+          'cancel: a 202 hand-off for billing.sync, audited; the same plan again is pending (409)',
+        ],
+        [
+          'resume',
+          'resume (Q4): undoes a cancel before the period ends; nothing to undo, or ended, is 409',
+        ],
+        [
+          'pause',
+          'pause and unpause (Q3): an admin’s pause only; a suspension’s pause is MOD-05’s',
+        ],
+        [
+          'unpause',
+          'pause and unpause (Q3): an admin’s pause only; a suspension’s pause is MOD-05’s',
+        ],
+        [
+          'change',
+          'change (Q2): a downgrade at the period end; an upgrade or the same plan is 409',
+        ],
+      ] as const
+    ).map(([action, title]) => [
+      `POST /admin/v1/billing/subscriptions/{id}/${action}`,
+      {
+        module: 'MOD-10',
+        writes: [[`billing.subscription.${action}`], []],
+        proof: `../billing/subscription-actions.integration.test.ts › ${title}`,
+      } satisfies Row,
+    ]),
+  ),
   // MOD-14-API-03 (P-0546): the support inbox (ADM A27's events; no reason, no approval).
   'POST /admin/v1/support/tickets/{id}/messages': {
     module: 'MOD-14',
@@ -1525,7 +1560,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-06a's 36 A29 collection writes (P-0854): 11 each for FAQs and journal
     // articles, 10 for press items and their link check, a category edit, an author's create and
     // edit.
-    expect(writes.length).toBe(304);
+    // Plus P-0875's five A19 subscription actions: cancel, resume, pause, unpause and change.
+    expect(writes.length).toBe(309);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
