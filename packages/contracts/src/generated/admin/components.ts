@@ -1623,6 +1623,26 @@ export interface components {
             /** Format: date-time */
             explained_at: string;
         };
+        AdminSubscriptionAction: {
+            /** Format: uuid */
+            subscription_id: string;
+            /** @enum {string} */
+            action: "cancel" | "resume" | "pause" | "unpause" | "change";
+            /** @enum {string} */
+            status: "requested";
+            /** Format: uuid */
+            hand_off_id: string;
+            /** Format: date-time */
+            requested_at: string;
+        };
+        AdminSubscriptionChange: {
+            reason: string;
+            /**
+             * @description The plan from the period end: a lower plan than the current one.
+             * @enum {string}
+             */
+            plan: "premium" | "gold";
+        };
         AdminBillingExport: {
             /** @enum {string} */
             kind: "transactions" | "subscriptions" | "invoices";
