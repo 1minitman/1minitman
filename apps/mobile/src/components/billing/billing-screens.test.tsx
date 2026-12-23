@@ -190,6 +190,20 @@ describe('BL1 plan & billing (P-0908)', () => {
     expect(screen.getByTestId('billing.cancel')).toBeOnTheScreen();
   });
 
+  it('a card the API gives without its brand or last four shows no card line', async () => {
+    for (const payment_method of [
+      { brand: 'Visa', last4: null, exp_month: 8, exp_year: 2028 },
+      { brand: null, last4: '4242', exp_month: 8, exp_year: 2028 },
+    ]) {
+      calls.billing.mockResolvedValue({ ...web(), payment_method } as never);
+      await show(<BillingHub />);
+      expect(screen.getByTestId('bl1.billedVia')).toBeOnTheScreen();
+      expect(screen.queryByTestId('bl1.card')).toBeNull();
+      expect(screen.queryByText(/null/)).toBeNull();
+      await screen.unmount();
+    }
+  });
+
   it('the free plan: no renewal line; a failed read says why, with Retry', async () => {
     calls.billing.mockResolvedValue(billing({ plan: 'free', banner: 'none', subscription: null }));
     await show(<BillingHub />);
