@@ -276,6 +276,16 @@ describe('D13A for someone not in the group', () => {
     expect(screen.getByTestId('about.report')).toBeOnTheScreen();
   });
 
+  it('a request still waiting is not membership: no members, mute, invite or leave', async () => {
+    room.detail.mockResolvedValue(detail({ my: membership({ status: 'pending_approval' }) }));
+    await open();
+    expect(screen.queryByTestId('about.mute')).toBeNull();
+    expect(screen.queryByTestId('invite.open')).toBeNull();
+    expect(screen.queryByTestId('about.leave')).toBeNull();
+    expect(about.members).not.toHaveBeenCalled();
+    expect(screen.getByTestId('about.report')).toBeOnTheScreen();
+  });
+
   it('a group that is not there says so', async () => {
     room.detail.mockRejectedValue(problem('not_found', 404));
     await open();
