@@ -21,6 +21,7 @@ import type { Router } from '../../../platform/http/router';
 import type { PasswordChange } from '../infrastructure/password-change';
 import type { SignOut } from '../infrastructure/sign-out';
 import type { AccountRepository } from '../infrastructure/account-repository';
+import { NO_UNREAD, type UnreadCounts } from '../infrastructure/unread-counts';
 import { clearOnSignOut, type WebSessionOptions } from './web-session';
 
 /** What the account routes need; without them (no database or tokens) every route answers 503. */
@@ -42,6 +43,8 @@ export interface AccountRoutesDeps {
    * this module does not import discovery. Absent: `online` and no note.
    */
   status?: { own(memberId: string): Promise<OwnStatus> };
+  /** P-0882 (TRX-035): the tab badges' counts. Absent: every count 0. */
+  unread?: UnreadCounts;
 }
 
 /** The member's own D2 status in `GET /v1/me`. */
@@ -100,15 +103,16 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
   router.openapi(meRoute, async (c) => {
     const memberId = currentMember(c).memberId;
     const me = found(await need(deps.repository).me(memberId));
-    const [blocks, status] = await Promise.all([
+    const [blocks, status, unread] = await Promise.all([
       deps.profile ? deps.profile.readOwn(memberId) : NO_PROFILE,
       deps.status ? deps.status.own(memberId) : NO_STATUS,
+      deps.unread ? deps.unread.counts(memberId) : NO_UNREAD,
     ]);
     // The profile's version is the `ETag` a `PATCH /v1/me/profile` sends back (rule 1).
     if (blocks.profile) setETag(c, String(blocks.profile.version));
     // The media slots carry short-lived signed URLs (P-0407): never cached past their expiry.
     c.header('Cache-Control', 'no-store');
-    return c.json({ ...me, ...blocks, ...status } as never, 200);
+    return c.json({ ...me, ...blocks, ...status, unread } as never, 200);
   });
 
   router.openapi(meEntitlementsRoute, async (c) => {

@@ -190,6 +190,9 @@ describe('the media routes', () => {
     expires_at: null,
     archived_at: null,
     status: 'ready',
+    processed_at: null,
+    processing_attempts: 3,
+    last_error: 'transcode_failed',
     version: 2,
     etag: '2',
     uploaded_by: ADMIN,
@@ -209,6 +212,10 @@ describe('the media routes', () => {
           headers: { 'Content-Type': 'image/png' },
           expires_at: '2026-12-22T10:10:00.000Z',
         });
+      },
+      reprocess: (...args) => {
+        calls.push(['reprocess', ...args]);
+        return Promise.resolve(item);
       },
       complete: (...args) => {
         calls.push(['complete', ...args]);
@@ -279,6 +286,14 @@ describe('the media routes', () => {
     const completed = await send(app, 'POST', `/cms/media/${ID}/complete`, { reason: REASON });
     expect(completed.status).toBe(200);
     expect(completed.headers.get('etag')).toBe('"2"');
+    // P-0857 (TRX-631): an item the job gave up on goes back in its queue.
+    const requeued = await send(app, 'POST', `/cms/media/${ID}/reprocess`, { reason: REASON });
+    expect(requeued.status).toBe(200);
+    expect(requeued.headers.get('etag')).toBe('"2"');
+    expect(await requeued.json()).toMatchObject({
+      processing_attempts: 3,
+      last_error: 'transcode_failed',
+    });
     expect((await send(app, 'GET', '/cms/media?kind=image&archived=false')).status).toBe(200);
     expect((await send(app, 'GET', `/cms/media/${ID}`)).status).toBe(200);
     const patched = await send(
@@ -301,6 +316,7 @@ describe('the media routes', () => {
       archived: false,
     });
     expect(calls.find((c) => c[0] === 'patch')!.slice(2)).toEqual([ID, '2', { credit: 'Studio' }]);
+    expect(calls.find((c) => c[0] === 'reprocess')![2]).toBe(ID);
   });
 
   test('a write needs a reason and an Idempotency-Key; an edit needs If-Match; no field outside the contract', async () => {

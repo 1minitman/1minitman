@@ -2800,6 +2800,10 @@ export interface components {
             archived_at: string | null;
             /** @enum {string} */
             status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
             version: number;
             etag: string;
             /** Format: uuid */
