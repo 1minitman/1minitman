@@ -1978,6 +1978,26 @@ export interface components {
                 reason_key: string;
                 severity: number;
             } | null;
+            dispute: {
+                /** Format: uuid */
+                dispute_id: string;
+                provider_dispute_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                amount_usd_cents: number;
+                /** @enum {string} */
+                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+                /** Format: date-time */
+                closed_at: string | null;
+            } | null;
+            suggestion: {
+                /** @enum {string} */
+                action: "restrict";
+                /** @enum {string} */
+                source: "chargeback";
+                /** @enum {string} */
+                reason_code: "chargeback";
+            } | null;
             claimed_by: {
                 /** Format: uuid */
                 admin_id: string;
@@ -2034,6 +2054,26 @@ export interface components {
                 public_ref: string;
                 reason_key: string;
                 severity: number;
+            } | null;
+            dispute: {
+                /** Format: uuid */
+                dispute_id: string;
+                provider_dispute_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                amount_usd_cents: number;
+                /** @enum {string} */
+                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+                /** Format: date-time */
+                closed_at: string | null;
+            } | null;
+            suggestion: {
+                /** @enum {string} */
+                action: "restrict";
+                /** @enum {string} */
+                source: "chargeback";
+                /** @enum {string} */
+                reason_code: "chargeback";
             } | null;
             claimed_by: {
                 /** Format: uuid */
