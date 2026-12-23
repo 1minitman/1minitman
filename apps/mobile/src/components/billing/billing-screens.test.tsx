@@ -1,0 +1,399 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import * as WebBrowser from 'expo-web-browser';
+import type { ReactElement } from 'react';
+import { Linking } from 'react-native';
+import BillingHub from '@/app/billing';
+import CancelPlan from '@/app/billing/cancel';
+import PlanChanged from '@/app/billing/changed';
+import Grace from '@/app/billing/grace';
+import BillingHistory from '@/app/billing/history';
+import Trial from '@/app/billing/trial';
+import { billingCalls } from '@/lib/billing';
+import {
+  DAY,
+  NOW,
+  billing,
+  eligibility,
+  ledger,
+  runningTrial,
+  subscription,
+} from '@/lib/billing.test-support';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
+import { AppError } from '@/lib/errors';
+import { useNetworkStore } from '@/lib/network';
+
+// MOD-10-MOB-03 (P-0899): the hub, BL2, BL3, BL4, BL5 and BL7 against a stand-in API.
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
+const mockFocus: { effect: (() => void) | null } = { effect: null };
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useFocusEffect: (effect: () => void) => {
+    mockFocus.effect = effect;
+  },
+}));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
+jest.mock('@/lib/billing', () => ({
+  ...jest.requireActual('@/lib/billing'),
+  billingCalls: {
+    billing: jest.fn(),
+    history: jest.fn(),
+    invoicePdf: jest.fn(),
+    trial: jest.fn(),
+    cancelTrial: jest.fn(),
+  },
+}));
+
+const calls = jest.mocked(billingCalls);
+const WEB = 'https://billing.example.test';
+const STORE = 'https://apps.example.test/account/subscriptions';
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+const flush = async () => {
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+};
+let client: QueryClient;
+const show = async (ui: ReactElement) => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  await render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  await flush();
+};
+const withWebApp = (url: string | null) =>
+  useConfigStore.setState({ config: CONFIG({ config: { 'billing.web_app_url': url } }) });
+const web = (over = {}) =>
+  billing({
+    subscription: subscription({ billed_via: 'flutterwave', ...over }),
+    store_manage_url: null,
+  });
+
+let openURL: jest.SpyInstance;
+afterEach(() => client?.clear());
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(Date, 'now').mockReturnValue(NOW);
+  openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+  useNetworkStore.setState({ online: true });
+  useConfigStore.setState({ config: null });
+  calls.billing.mockResolvedValue(billing());
+  calls.trial.mockResolvedValue(eligibility());
+});
+
+describe('Plan & billing hub', () => {
+  it('the plan and its renewal; history; cancel while it can be; no trial, grace or change rows', async () => {
+    await show(<BillingHub />);
+    expect(screen.getByTestId('billing.plan')).toHaveTextContent(/Premium/);
+    expect(screen.getByTestId('billing.renewal')).toHaveTextContent('Renews on 2 January 2027');
+    await fireEvent.press(screen.getByTestId('billing.history'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/history');
+    await fireEvent.press(screen.getByTestId('billing.cancel'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/billing/cancel');
+    for (const id of ['billing.trial', 'billing.grace', 'billing.changed']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+  });
+
+  it('ending: "Ends on", the change row, no cancel; grace: its row; the trial when offered', async () => {
+    calls.billing.mockResolvedValue(
+      billing({
+        banner: 'cancelled_ends_soon',
+        subscription: subscription({ cancel_at_period_end: true }),
+      }),
+    );
+    await show(<BillingHub />);
+    expect(screen.getByTestId('billing.renewal')).toHaveTextContent('Ends on 2 January 2027');
+    expect(screen.queryByTestId('billing.cancel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('billing.changed'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/changed');
+    await screen.unmount();
+    calls.billing.mockResolvedValue(
+      billing({ banner: 'grace', subscription: subscription({ status: 'grace' }) }),
+    );
+    calls.trial.mockResolvedValue(eligibility({ eligible: true, reason: null }));
+    await show(<BillingHub />);
+    await fireEvent.press(screen.getByTestId('billing.grace'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/grace');
+    await fireEvent.press(screen.getByTestId('billing.trial'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/billing/trial');
+  });
+
+  it('a web plan offers cancel only while the billing web app address is set', async () => {
+    calls.billing.mockResolvedValue(web());
+    await show(<BillingHub />);
+    expect(screen.queryByTestId('billing.cancel')).toBeNull();
+    await screen.unmount();
+    withWebApp(WEB);
+    await show(<BillingHub />);
+    expect(screen.getByTestId('billing.cancel')).toBeOnTheScreen();
+  });
+
+  it('the free plan: no renewal line; a failed read says why, with Retry', async () => {
+    calls.billing.mockResolvedValue(billing({ plan: 'free', banner: 'none', subscription: null }));
+    await show(<BillingHub />);
+    expect(screen.getByTestId('billing.plan')).toHaveTextContent(/Free/);
+    expect(screen.queryByTestId('billing.renewal')).toBeNull();
+    await screen.unmount();
+    calls.billing.mockRejectedValueOnce(problem('internal', 500));
+    await show(<BillingHub />);
+    await fireEvent.press(screen.getByTestId('billing.retry'));
+    await flush();
+    expect(screen.getByTestId('billing.plan')).toBeOnTheScreen();
+  });
+});
+
+describe('BL2 billing history', () => {
+  it('each row reads as one item; a receipt opens its PDF; one not ready says so', async () => {
+    const invoice = '0190f0f0-0000-7000-8000-0000000c0001';
+    calls.history.mockResolvedValue({
+      items: [
+        ledger(1, { invoice_id: invoice, card_brand: 'Visa', card_last4: '4242' }),
+        ledger(2, { kind: 'refund', status: 'refunded', amount_usd_cents: -1299 }),
+      ],
+      next_cursor: null,
+      prev_cursor: null,
+      has_more: false,
+    });
+    calls.invoicePdf.mockResolvedValueOnce('https://files.example.test/r.pdf');
+    await show(<BillingHistory />);
+    expect(screen.getByTestId(`bl2.row.${ledger(1).id}`).props.accessibilityLabel).toBe(
+      'Renewal, 22 December 2026, US$12.99, Paid, Visa •••• 4242',
+    );
+    expect(screen.getByTestId(`bl2.row.${ledger(2).id}`).props.accessibilityLabel).toMatch(
+      /^Refund, .*-US\$12\.99, Refunded$/,
+    );
+    expect(screen.queryByTestId(`bl2.receipt.${ledger(2).id}`)).toBeNull();
+    await fireEvent.press(screen.getByTestId(`bl2.receipt.${ledger(1).id}`));
+    await flush();
+    expect(calls.invoicePdf).toHaveBeenCalledWith(invoice);
+    expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith('https://files.example.test/r.pdf');
+    calls.invoicePdf.mockRejectedValueOnce(problem('not_rendered', 409));
+    await fireEvent.press(screen.getByTestId(`bl2.receipt.${ledger(1).id}`));
+    await flush();
+    expect(screen.getByTestId('bl2.failure')).toHaveTextContent(/still being prepared/);
+  });
+
+  it('nothing yet says so; more pages on request, not offline', async () => {
+    calls.history.mockResolvedValueOnce({
+      items: [],
+      next_cursor: null,
+      prev_cursor: null,
+      has_more: false,
+    });
+    await show(<BillingHistory />);
+    expect(screen.getByTestId('bl2.empty')).toBeOnTheScreen();
+    await screen.unmount();
+    calls.history.mockImplementation(async (cursor) =>
+      cursor
+        ? { items: [ledger(3)], next_cursor: null, prev_cursor: null, has_more: false }
+        : { items: [ledger(1)], next_cursor: 'c2', prev_cursor: null, has_more: true },
+    );
+    await show(<BillingHistory />);
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('bl2.more')).toBeDisabled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    await fireEvent.press(screen.getByTestId('bl2.more'));
+    await flush();
+    expect(calls.history).toHaveBeenLastCalledWith('c2');
+    expect(screen.getByTestId(`bl2.row.${ledger(3).id}`)).toBeOnTheScreen();
+  });
+});
+
+describe('BL3 before you go', () => {
+  it('reasons to tick; few people offers filters; Keep goes back; cancel opens the store page', async () => {
+    await show(<CancelPlan />);
+    await fireEvent.press(screen.getByTestId('bl3.reason.few'));
+    expect(screen.getByTestId('bl3.reason.few').props.accessibilityState).toEqual({
+      checked: true,
+    });
+    await fireEvent.press(screen.getByTestId('bl3.filters'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/filters');
+    expect(screen.getByTestId('bl3.cancel')).toHaveTextContent('Cancel in the App Store');
+    await fireEvent.press(screen.getByTestId('bl3.cancel'));
+    expect(openURL).toHaveBeenCalledWith(STORE);
+    await fireEvent.press(screen.getByTestId('bl3.keep'));
+    expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('back from the store with the plan now ending: BL4', async () => {
+    await show(<CancelPlan />);
+    await fireEvent.press(screen.getByTestId('bl3.cancel'));
+    calls.billing.mockResolvedValue(
+      billing({
+        banner: 'cancelled_ends_soon',
+        subscription: subscription({ cancel_at_period_end: true }),
+      }),
+    );
+    await act(async () => mockFocus.effect?.());
+    await act(async () => mockFocus.effect?.());
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/billing/changed');
+  });
+
+  it('a web plan cancels on the billing web app, hidden while its address is unset', async () => {
+    calls.billing.mockResolvedValue(web());
+    await show(<CancelPlan />);
+    expect(screen.queryByTestId('bl3.cancel')).toBeNull();
+    await screen.unmount();
+    withWebApp(WEB);
+    await show(<CancelPlan />);
+    expect(screen.getByTestId('bl3.cancel')).toHaveTextContent('Cancel on the web');
+    await fireEvent.press(screen.getByTestId('bl3.cancel'));
+    expect(openURL).toHaveBeenCalledWith(WEB);
+  });
+});
+
+describe('BL4 your plan is changing', () => {
+  it('cancelled, switching down, or nothing changing', async () => {
+    calls.billing.mockResolvedValue(
+      billing({
+        banner: 'cancelled_ends_soon',
+        subscription: subscription({ cancel_at_period_end: true }),
+      }),
+    );
+    await show(<PlanChanged />);
+    expect(screen.getByTestId('bl4.cancelled')).toHaveTextContent(
+      /You keep Premium until 2 January 2027/,
+    );
+    await screen.unmount();
+    calls.billing.mockResolvedValue(
+      billing({
+        plan: 'gold',
+        banner: 'switching_down',
+        subscription: subscription({
+          plan: 'gold',
+          scheduled_plan: 'premium',
+          scheduled_change_at: new Date(NOW + 5 * DAY).toISOString(),
+        }),
+      }),
+    );
+    await show(<PlanChanged />);
+    expect(screen.getByTestId('bl4.switching')).toHaveTextContent(
+      /You're switching to Premium.*You keep Gold until 28 December 2026/,
+    );
+    await screen.unmount();
+    calls.billing.mockResolvedValue(billing());
+    await show(<PlanChanged />);
+    expect(screen.getByTestId('bl4.none')).toBeOnTheScreen();
+  });
+});
+
+describe('BL5 payment did not go through', () => {
+  const grace = (endsIn: number, over = {}) =>
+    billing({
+      banner: 'grace',
+      subscription: subscription({
+        status: 'grace',
+        grace_ends_at: new Date(NOW + endsIn).toISOString(),
+        ...over,
+      }),
+    });
+
+  it("titled by day (1, 4, 6) with the plan's end; update in the store", async () => {
+    calls.billing.mockResolvedValue(grace(7 * DAY));
+    await show(<Grace />);
+    expect(screen.getByTestId('bl5.one')).toHaveTextContent(
+      /Your payment didn't go through.*You keep Premium until 30 December 2026/,
+    );
+    await fireEvent.press(screen.getByTestId('bl5.update'));
+    expect(openURL).toHaveBeenCalledWith(STORE);
+    await screen.unmount();
+    calls.billing.mockResolvedValue(grace(4 * DAY));
+    await show(<Grace />);
+    expect(screen.getByTestId('bl5.four')).toBeOnTheScreen();
+    await screen.unmount();
+    calls.billing.mockResolvedValue(grace(DAY));
+    await show(<Grace />);
+    expect(screen.getByTestId('bl5.six')).toHaveTextContent(/Your plan ends soon/);
+  });
+
+  it('a web plan updates the card on the web, hidden while unset; not in grace says so', async () => {
+    calls.billing.mockResolvedValue({
+      ...grace(7 * DAY, { billed_via: 'flutterwave' }),
+      store_manage_url: null,
+    });
+    await show(<Grace />);
+    expect(screen.queryByTestId('bl5.update')).toBeNull();
+    await screen.unmount();
+    withWebApp(WEB);
+    await show(<Grace />);
+    expect(screen.getByTestId('bl5.update')).toHaveTextContent('Update card and retry');
+    await screen.unmount();
+    calls.billing.mockResolvedValue(billing());
+    await show(<Grace />);
+    expect(screen.getByTestId('bl5.none')).toBeOnTheScreen();
+  });
+});
+
+describe('BL7 the Premium trial', () => {
+  it('the offer with its days; Start on the web only while the address is set', async () => {
+    calls.trial.mockResolvedValue(eligibility({ eligible: true, reason: null, trial_days: 7 }));
+    await show(<Trial />);
+    expect(screen.getByTestId('bl7.offer')).toHaveTextContent(/Try Premium free for 7 days/);
+    expect(screen.queryByTestId('bl7.start')).toBeNull();
+    await screen.unmount();
+    withWebApp(WEB);
+    await show(<Trial />);
+    await fireEvent.press(screen.getByTestId('bl7.start'));
+    expect(openURL).toHaveBeenCalledWith(WEB);
+  });
+
+  it('a web trial: its end, and Cancel trial through the API', async () => {
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.billing.mockResolvedValue(billing({ plan: 'free', subscription: null }));
+    calls.cancelTrial.mockResolvedValue(runningTrial(3 * DAY, { cancelled_at: 'now' }) as never);
+    await show(<Trial />);
+    expect(screen.getByTestId('bl7.started')).toHaveTextContent(
+      /Your free trial ends on 26 December 2026/,
+    );
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    await flush();
+    expect(calls.cancelTrial).toHaveBeenCalledTimes(1);
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it('a store trial is cancelled in the store; the last day offers Keep Premium on the web', async () => {
+    withWebApp(WEB);
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(DAY / 2) }));
+    calls.billing.mockResolvedValue(
+      billing({ subscription: subscription({ status: 'trialing' }) }),
+    );
+    await show(<Trial />);
+    expect(screen.getByTestId('bl7.lastDay')).toHaveTextContent(/ends tomorrow/);
+    await fireEvent.press(screen.getByTestId('bl7.keep'));
+    expect(openURL).toHaveBeenCalledWith(WEB);
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    expect(openURL).toHaveBeenLastCalledWith(STORE);
+    expect(calls.cancelTrial).not.toHaveBeenCalled();
+  });
+
+  it('a refused cancel says why; cancelled says until when; nothing to show says so', async () => {
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.billing.mockResolvedValue(billing({ plan: 'free', subscription: null }));
+    calls.cancelTrial.mockRejectedValueOnce(problem('not_found', 404));
+    await show(<Trial />);
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    await flush();
+    expect(screen.getByTestId('bl7.error')).toBeOnTheScreen();
+    await screen.unmount();
+    calls.trial.mockResolvedValue(
+      eligibility({ trial: runningTrial(3 * DAY, { cancelled_at: 'x' }) }),
+    );
+    await show(<Trial />);
+    expect(screen.getByTestId('bl7.cancelled')).toHaveTextContent(/until 26 December 2026/);
+    await screen.unmount();
+    calls.trial.mockResolvedValue(eligibility());
+    await show(<Trial />);
+    expect(screen.getByTestId('bl7.none')).toBeOnTheScreen();
+  });
+});

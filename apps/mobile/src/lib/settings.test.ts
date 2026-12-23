@@ -140,9 +140,11 @@ describe('D17 row rules', () => {
       blocked: '/settings/blocked',
       // P3 (P-0778).
       partnerPreferences: '/upgrade/preferences',
+      // Plan & billing (P-0899).
+      plan: '/billing',
     });
     expect(settingsLink('security')).toBe('/settings/security');
-    expect(settingsLink('plan')).toBeNull();
-    expect(settingsLink('plan', { plan: '/billing' })).toBe('/billing');
+    expect(settingsLink('plan')).toBe('/billing');
+    expect(settingsLink('verification')).toBeNull();
   });
 });
