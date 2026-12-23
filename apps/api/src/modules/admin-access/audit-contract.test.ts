@@ -86,7 +86,7 @@ const mod15 = (action: string, proof = 'cms/cms.integration.test.ts'): Row => ({
  */
 const cmsResource = (
   path: string,
-  noun: 'page' | 'block' | 'faq' | 'press' | 'article',
+  noun: 'page' | 'block' | 'faq' | 'press' | 'article' | 'story' | 'job' | 'investor_document',
   options: { localised?: boolean; proof?: string } = {},
 ) => ({
   [`POST /admin/v1${path}`]: mod15(`cms.${noun}.create`, options.proof),
@@ -112,6 +112,8 @@ const cmsResource = (
 });
 /** MOD-15-API-06a (P-0854): the A29 collections' proofs. */
 const A29_COLLECTIONS = 'cms/collections.integration.test.ts';
+/** MOD-15-API-06b (P-0855): stories, careers and investors' proofs. */
+const A29_STORIES = 'cms/stories-careers-investors.integration.test.ts';
 // MOD-05-API-04's proofs: its member-action tests, which read each action's audit rows.
 const MEMBER_ACTIONS = '../member-administration/member-actions.integration.test.ts';
 // MOD-05-API-06's proofs: the ban tests, which read the request and the executed action's rows.
@@ -1035,6 +1037,17 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PATCH /admin/v1/cms/journal/categories/{id}': mod15('cms.category.update', A29_COLLECTIONS),
   'POST /admin/v1/cms/authors': mod15('cms.author.create', A29_COLLECTIONS),
   'PATCH /admin/v1/cms/authors/{id}': mod15('cms.author.update', A29_COLLECTIONS),
+  // MOD-15-API-06b (P-0855, TRX-629): stories, careers and investors take the content workflow (a
+  // job and an investor document have no locale, so no native review); a story's withdrawal and an
+  // investor document's finance sign-off are one audited transaction each.
+  ...cmsResource('/cms/stories', 'story', { proof: A29_STORIES }),
+  'POST /admin/v1/cms/stories/{id}/withdraw': mod15('cms.story.withdraw', A29_STORIES),
+  ...cmsResource('/cms/careers', 'job', { localised: false, proof: A29_STORIES }),
+  ...cmsResource('/cms/investors', 'investor_document', { localised: false, proof: A29_STORIES }),
+  'POST /admin/v1/cms/investors/{id}/finance-signoff': mod15(
+    'cms.investor_document.finance_signoff',
+    A29_STORIES,
+  ),
   // MOD-15 A28 site settings and redirects (MOD-15-API-04, P-0579, TRX-364): a settings change is
   // direct, or for maintenance and emergency_numbers a request the engine executes.
   'PUT /admin/v1/cms/settings/{key}': {
@@ -1525,7 +1538,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-API-06a's 36 A29 collection writes (P-0854): 11 each for FAQs and journal
     // articles, 10 for press items and their link check, a category edit, an author's create and
     // edit.
-    expect(writes.length).toBe(304);
+    // Plus MOD-15-API-06b's 33 (P-0855): 11 for stories and their withdrawal (12), 10 for jobs, 10
+    // for investor documents and their finance sign-off (11).
+    expect(writes.length).toBe(337);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

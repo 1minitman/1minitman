@@ -1,6 +1,7 @@
 import type { Database } from '@1minitman/db';
 import type { Chargeback, FlutterwaveChargebacks } from '@1minitman/billing';
 import type { Logger } from '../platform/logger';
+import { openChargebackCases } from './chargeback-case';
 
 /**
  * `billing.disputes_sync` (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308; GAP-MOD10-63):
@@ -17,8 +18,8 @@ import type { Logger } from '../platform/logger';
  *
  * A dispute's status only moves forward (open → under review → closed, won or lost): an hourly
  * list that has not caught up with a decision we sent never reopens it, and a closed dispute is
- * never changed. A lost dispute only suggests a restriction to an admin (rule 23): nothing here
- * restricts anyone.
+ * never changed. A lost dispute only suggests a restriction (rule 23): it opens a chargeback
+ * review case for a moderator (P-0870, `chargeback-case.ts`); nothing here restricts anyone.
  */
 
 /** How far back each run lists: card schemes allow chargebacks up to 120 days, plus the review. */
@@ -55,6 +56,8 @@ export interface DisputesOutcome {
   unknownStatus: number;
   /** Admin notifications written this run (one per admin and alert). */
   alerted: number;
+  /** Chargeback review cases opened this run, one per lost dispute (rule 23, P-0870). */
+  casesOpened: number;
 }
 
 /**
@@ -146,6 +149,7 @@ export const syncDisputes = async (
     unmatched: 0,
     unknownStatus: 0,
     alerted: 0,
+    casesOpened: 0,
   };
   const unmatched: string[] = [];
   let total = 1;
@@ -172,6 +176,9 @@ export const syncDisputes = async (
       }
     }
   }
+  // Rule 23 (P-0870): every lost dispute's chargeback review case, those saved lost this run and
+  // any still missing one; opening one again changes nothing.
+  outcome.casesOpened = (await openChargebackCases(deps.database.sql)).length;
   for (const id of unmatched) {
     outcome.alerted += await alert(
       deps.database,

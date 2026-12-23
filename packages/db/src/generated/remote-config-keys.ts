@@ -373,6 +373,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'billing.chargeback_case_sla_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 15,
+    max: 10080,
+    group: 'billing',
+  },
   'billing.grace_days': {
     valueType: 'int',
     isPublic: true,

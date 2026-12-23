@@ -283,35 +283,18 @@ describe('what the thread shows', () => {
   });
 });
 
-describe('a photo that may still be processing (GAP-MOD08-67)', () => {
+describe('media that may still be processing (P-0865)', () => {
   const field = (path: string, code: string) => ({ path, code, message: '' });
-  it('is a 422 on the attachments, either code; anything else is not', () => {
-    expect(
-      mayBeProcessing({ reason: 'validation', fields: [field('attachments.0', 'invalid_format')] }),
-    ).toBe(true);
-    expect(
-      mayBeProcessing({ reason: 'validation', fields: [field('attachments', 'not_allowed')] }),
-    ).toBe(true);
-    expect(
-      mayBeProcessing({ reason: 'validation', fields: [field('attachments', 'out_of_range')] }),
-    ).toBe(false);
-    expect(
-      mayBeProcessing({ reason: 'validation', fields: [field('body', 'invalid_format')] }),
-    ).toBe(false);
-    // P-0862 (#838): the 409 that replaces the 422 while processing.
-    expect(mayBeProcessing({ reason: 'media_not_ready', fields: [] })).toBe(true);
-    // An intro voice note's refusal names `media_id` (P-0863).
-    expect(
-      mayBeProcessing({ reason: 'validation', fields: [field('media_id', 'invalid_format')] }),
-    ).toBe(true);
-    expect(mayBeProcessing({ reason: 'validation', fields: [field('media_id', 'too_long')] })).toBe(
-      false,
-    );
-    expect(
-      mayBeProcessing({
-        reason: 'safety_filter',
-        fields: [field('attachments', 'invalid_format')],
-      }),
-    ).toBe(false);
+  it('is the 409 media_not_ready only; a 422 on the attachments or media_id is final', () => {
+    expect(mayBeProcessing({ reason: 'media_not_ready' })).toBe(true);
+    for (const [path, code] of [
+      ['attachments.0', 'invalid_format'],
+      ['attachments', 'not_allowed'],
+      ['media_id', 'invalid_format'],
+    ] as const) {
+      const refusal = { reason: 'validation', fields: [field(path, code)] };
+      expect(mayBeProcessing(refusal)).toBe(false);
+    }
+    expect(mayBeProcessing({ reason: 'safety_filter' })).toBe(false);
   });
 });

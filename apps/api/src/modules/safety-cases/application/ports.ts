@@ -42,6 +42,11 @@ export interface SanctionRequest {
   ladderSuggestion?: unknown;
   /** Rule 26: why the decision leaves the ladder, for `moderation_actions.off_ladder_reason`. */
   offLadderReason?: string;
+  /**
+   * MOD-10 rule 23 (P-0870): a restriction confirmed on a chargeback review case carries
+   * `account_restrictions.source = 'chargeback'`; absent, the moderator's (`moderator`).
+   */
+  restrictionSource?: 'chargeback';
 }
 
 /** What MOD-05's command answers: done (its action row), or sent for a second admin (rule 20). */
