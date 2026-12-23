@@ -20,12 +20,14 @@ import {
   draftProblems,
   emptyDraft,
   fillNote,
+  isOpenEnded,
   macroUsable,
   MEMBER_DECISIONS,
   NOTE_MAX,
   OFF_LADDER_MAX,
   offeredDecisions,
   reasonsFor,
+  suggestionDraft,
   TIMED_DECISIONS,
   type AdminCaseDetail,
   type CaseDecision,
@@ -67,6 +69,9 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
     );
   }
   const reasons = reasonsQuery.data.items;
+  // P-0872: a chargeback review case's suggestion, when it still applies and this reviewer's
+  // reasons offer it (coordinator, 23 Dec 2026): the decision and reason code only.
+  const suggested = suggestionDraft(item, reasons);
   const decisions = offeredDecisions(reasons, CASE_DECISIONS);
   const allowed = reasonsFor(reasons, draft.decision);
   const chosen = allowed.find((reason) => reason.code === draft.reasonCode);
@@ -104,6 +109,24 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       <h2 id="case-decide-heading" className="mb-3 text-heading-sm">
         {t('admin.case_decide.heading')}
       </h2>
+      {suggested ? (
+        <div className="mb-3">
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={() => {
+              setShowErrors(false);
+              setDraft(suggested);
+            }}
+            data-testid="case_decide.use_suggestion"
+          >
+            {t('admin.case_decide.use_suggestion')}
+          </Button>
+          <p className="mt-1 text-caption text-fg-2">
+            {t('admin.case_decide.use_suggestion_hint')}
+          </p>
+        </div>
+      ) : null}
       <MacroPicker
         macros={macrosQuery.data?.items ?? []}
         failed={macrosQuery.isError}
@@ -324,6 +347,15 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         busy={busy}
         onConfirm={(reason) => void send(reason)}
       >
+        {isOpenEnded(draft) ? (
+          <div className="mb-3" data-testid="case_decide.open_ended">
+            <Notice tone="warning" title={t('admin.case_decide.open_ended_title')}>
+              {t('admin.case_decide.open_ended_body', {
+                decision: decision === '' ? '' : decisionLabel(decision),
+              })}
+            </Notice>
+          </div>
+        ) : null}
         {draft.needsOffLadder ? (
           <div data-testid="case_decide.off_ladder_block">
             <Notice tone="warning" title={t('admin.case_decide.off_ladder_title')}>
