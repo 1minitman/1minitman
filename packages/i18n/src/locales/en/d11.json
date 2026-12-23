@@ -1,0 +1,17 @@
+{
+  "d11.title": "Direct Spec",
+  "d11.titleTo": "Direct Spec to {name}",
+  "d11.week": "Gold includes up to {count} Direct Specs a week.",
+  "d11.note": "Your note to {name}",
+  "d11.noteLabel": "Your note",
+  "d11.send": "Send Direct Spec",
+  "d11.offline": "You're offline. You can send when you're back online.",
+  "d11.sent": "Sent. {name} will see your Direct Spec in their message requests.",
+  "d11.quota": "You've used {used} of {limit} Direct Specs this week.",
+  "d11.quotaPlain": "You've used this week's Direct Specs.",
+  "d11.exists": "You already have a chat or request with {name}.",
+  "d11.unavailable": "This member isn't available.",
+  "d11.notGold": "Direct Specs come with Gold.",
+  "d11.done": "Done",
+  "d11.replyingTo": "Replying to: {prompt}"
+}

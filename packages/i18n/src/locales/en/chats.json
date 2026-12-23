@@ -1,0 +1,20 @@
+{
+  "chats.title": "Chats",
+  "chats.fresh": "Fresh matches",
+  "chats.hoursLeft": "{hours} h left",
+  "chats.more": "Load more",
+  "chats.offlineAge": "Offline · showing chats as of {time}",
+  "chats.upsell": "Black Badge keeps the chat going after the intro.",
+  "chats.es3.none": "No matches yet",
+  "chats.es3.none.body": "When you and someone both like each other, your chat starts here.",
+  "chats.es3.matches": "No chats yet",
+  "chats.es3.matches.body": "Start with one of your fresh matches above before the intro runs out.",
+  "chats.hiddenMember": "Member unavailable",
+  "chats.unread": "{count} unread",
+  "chats.noMessages": "No messages yet",
+  "chats.muted": "Muted",
+  "chats.readOnly.plan_lapsed": "Read only: your plan has ended",
+  "chats.readOnly.restricted": "Read only: this chat is restricted",
+  "chats.search": "Search chats",
+  "chats.search.none": "No chats match “{query}”."
+}

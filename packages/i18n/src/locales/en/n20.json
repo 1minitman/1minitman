@@ -1,0 +1,6 @@
+{
+  "n20.title": "Your account will be deleted on {date}",
+  "n20.body": "Changed your mind? Sign in before then and everything comes back.",
+  "n20.email.subject": "Your account will be deleted on {date}",
+  "n20.email.body": "Your profile is hidden now. On {date} we erase your photos, chats and face data for good. Changed your mind? Sign in before then and everything comes back."
+}

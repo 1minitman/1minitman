@@ -1,0 +1,7 @@
+{
+  "maintenance.title": "We’ll be right back",
+  "maintenance.expectedBack": "Expected back by {time}",
+  "maintenance.statusUpdates": "Status updates at {host}",
+  "maintenance.checking": "Checking…",
+  "maintenance.stillWorking": "Still working on it · checked {count}x"
+}

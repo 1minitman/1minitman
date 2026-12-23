@@ -1,0 +1,14 @@
+{
+  "admin.media.previous": "Previous photo",
+  "admin.media.next": "Next photo",
+  "admin.media.position": "{current} of {total}",
+  "admin.media.load_failed_title": "Couldn't load evidence.",
+  "admin.media.load_failed_body": "The media link expired.",
+  "admin.media.reload": "Get a new link",
+  "admin.media.play": "Play voice note",
+  "admin.media.pause": "Pause voice note",
+  "admin.media.scrubber": "Position",
+  "admin.media.transcript": "Transcript",
+  "admin.media.keyboard_hint": "Space plays or pauses. Left and right arrows skip 5 seconds.",
+  "admin.media.voice_failed_title": "Couldn't load the voice note."
+}

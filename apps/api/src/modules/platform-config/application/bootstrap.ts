@@ -31,6 +31,10 @@ export interface BootstrapSource {
       emergencyNumber: string | null;
       /** `emergency_number_verified_at` is set (AD-33). */
       emergencyNumberVerified: boolean;
+      /** P-0916 (TRX-691): `countries.allows_international`, `is_launch_market`, `default_market_status`. */
+      allowsInternational: boolean;
+      isLaunchMarket: boolean;
+      defaultMarketStatus: 'beta' | 'waitlist' | null;
     }[]
   >;
   /** `site_settings.contacts`: the public mailboxes. */
@@ -152,6 +156,10 @@ export const createConfigBootstrap = (deps: {
         emergency_number: country.emergencyNumber,
         emergency_number_verified:
           country.emergencyNumber !== null && country.emergencyNumberVerified,
+        // P-0916 (TRX-691, GAP-MOD10-109): the stored market columns, unchanged.
+        allows_international: country.allowsInternational,
+        is_launch_market: country.isLaunchMarket,
+        default_market_status: country.defaultMarketStatus,
       })),
       i18n,
       contacts,

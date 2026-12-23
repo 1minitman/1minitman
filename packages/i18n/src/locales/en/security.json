@@ -1,0 +1,20 @@
+{
+  "security.email": "Email",
+  "security.signIn": "SIGN-IN",
+  "security.signOut": "Sign out",
+  "security.thisDevice": "THIS DEVICE",
+  "security.title": "Password & security",
+  "security.signOutOthers": "Sign out of all other devices",
+  "security.close": "Close",
+  "security.devices": "WHERE YOU’RE SIGNED IN · {count}",
+  "security.password": "Password",
+  "security.alerts": "ALERTS",
+  "security.alert.newDeviceBody": "Push and email when a new device signs in",
+  "security.onlyThisDevice": "✓ Only this device is signed in",
+  "security.alert.password": "Password change alert",
+  "security.alwaysOn": "ALWAYS ON",
+  "security.alert.newDevice": "New sign-in alert",
+  "security.emailVerified": "{email} · verified",
+  "security.alert.passwordBody": "Email when your password changes",
+  "security.activeNow": "active now"
+}

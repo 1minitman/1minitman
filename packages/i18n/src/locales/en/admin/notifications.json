@@ -1,0 +1,16 @@
+{
+  "admin.notifications.title": "Notifications",
+  "admin.notifications.bell_unread": "Notifications, {count} unread",
+  "admin.notifications.show": "Show",
+  "admin.notifications.all": "All",
+  "admin.notifications.unread": "Unread",
+  "admin.notifications.urgent": "Urgent",
+  "admin.notifications.mark_all_read": "Mark all read",
+  "admin.notifications.see_all": "See all",
+  "admin.notifications.empty": "No notifications yet",
+  "admin.notifications.empty_unread": "Nothing unread",
+  "admin.notifications.error": "Notifications can’t be loaded right now.",
+  "admin.notifications.more": "Show more",
+  "admin.notifications.open": "Open",
+  "admin.notifications.page_description": "Everything sent to you in the console, newest first."
+}

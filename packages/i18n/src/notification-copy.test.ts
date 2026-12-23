@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import en from './locales/en.json';
+import en from './locales/en';
 import {
   ARGUMENT_COPY,
   DISCREET_COPY,
