@@ -662,6 +662,24 @@ export interface components {
             /** @enum {string} */
             plan: "premium" | "gold";
         };
+        ProrationPreview: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @enum {string} */
+            current_plan: "premium" | "gold";
+            /** @enum {string} */
+            kind: "upgrade" | "downgrade";
+            current_price_usd_cents: number;
+            new_price_usd_cents: number | null;
+            credit_usd_cents: number | null;
+            due_usd_cents: number | null;
+            /** Format: date-time */
+            as_of: string;
+            /** Format: date-time */
+            next_renewal_at: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+        };
         SubscriptionCancel: {
             /** @enum {boolean} */
             cancel_at_period_end: true;
