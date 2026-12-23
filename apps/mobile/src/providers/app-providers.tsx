@@ -15,6 +15,7 @@ import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
 import { clearLocalData } from '@/lib/sign-out';
 import { registerStatusSender } from '@/lib/status';
+import { registerSupportSender } from '@/lib/support';
 
 /** Keeps the configuration and the published copy fresh (MOD-02-MOB-01, P-0714). */
 const ConfigKeeper = () => {
@@ -47,6 +48,8 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     const stopStatus = registerStatusSender();
     // D9's text written offline (ES6, P-0883).
     const stopChat = registerChatSender();
+    // H1B's messages to support (P-0878).
+    const stopSupport = registerSupportSender();
     return () => {
       stopNetwork();
       stopFocus();
@@ -56,6 +59,7 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
       stopLocale();
       stopStatus();
       stopChat();
+      stopSupport();
     };
   }, []);
 
