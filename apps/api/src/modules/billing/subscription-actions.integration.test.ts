@@ -343,6 +343,45 @@ describe.skipIf(!url)('A19 subscription actions on PostgreSQL (P-0875)', () => {
     );
   });
 
+  test('#862 review: a cancel while one is scheduled, a resume on a paused plan, a change while a cancel or change is scheduled: 409 with nothing written', async () => {
+    const refused = async (sub: string, res: Response, text: string) => {
+      expect(res.status).toBe(409);
+      const body = await json(res);
+      expect(String(body.type)).toContain('illegal_state');
+      expect(String(body.detail)).toContain(text);
+      expect(await handOffsOf(sub)).toEqual([]);
+      expect(await auditOf(sub)).toEqual([]);
+    };
+    // (1) Cancelling, with no downgrade waiting to become the cancel.
+    const cancelling = await subscription({ cancelAtPeriodEnd: true });
+    await refused(
+      cancelling,
+      await call(manager, 'POST', `/billing/subscriptions/${cancelling}/cancel`),
+      'cancelled already',
+    );
+    // (2) Paused (by an admin) with a cancel scheduled: unpause first.
+    const paused = await subscription({
+      status: 'paused',
+      pausedReason: 'admin',
+      cancelAtPeriodEnd: true,
+    });
+    await refused(
+      paused,
+      await call(manager, 'POST', `/billing/subscriptions/${paused}/resume`),
+      'unpause it instead',
+    );
+    // (3) A live plan with a cancel or change scheduled: resume first.
+    const scheduled = await subscription({ cancelAtPeriodEnd: true });
+    await refused(
+      scheduled,
+      await call(manager, 'POST', `/billing/subscriptions/${scheduled}/change`, {
+        reason,
+        plan: 'premium',
+      }),
+      'resume first',
+    );
+  });
+
   // The coordinator's finding (23 Dec 2026): before P-0875 a member's hand-off id was one per
   // subscription, so once an admin's resume undid a member's cancel, the member's next cancel
   // stored nothing. billing.sync's effect on the row is set here as it leaves it.
