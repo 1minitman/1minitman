@@ -5360,5 +5360,13 @@
   "groups.invite.skip.already_invited": "already invited",
   "groups.invite.skip.over_batch": "too many at once, try again",
   "groups.invite.skip.unavailable": "can't be invited",
-  "groups.invite.skip.declined_recently": "declined recently"
+  "groups.invite.skip.declined_recently": "declined recently",
+  "maybe.title": "You're both a little curious",
+  "maybe.later": "Later · your intro waits {hours} h {minutes} min",
+  "maybe.oneSidedTitle": "Someone is curious",
+  "maybe.curious.one": "{count} person is a little curious about you",
+  "maybe.curious.other": "{count} people are a little curious about you",
+  "maybe.none": "No one new is curious right now.",
+  "maybe.seeWho": "With the Black Badge, you'll see who.",
+  "maybe.seeInLikes": "See in Likes"
 }
