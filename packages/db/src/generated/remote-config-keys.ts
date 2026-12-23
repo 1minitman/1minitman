@@ -1066,6 +1066,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3650,
     group: 'presence',
   },
+  'media.pending_upgrade_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 365,
+    group: 'presence',
+  },
   'media.review_sla_hours': {
     valueType: 'int',
     isPublic: false,

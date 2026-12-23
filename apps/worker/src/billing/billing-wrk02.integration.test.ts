@@ -247,15 +247,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
     const slot = async (
       user: string,
       position: number,
-      hidden: { until: Date } | null,
+      hidden: { until: Date; reason?: string } | null,
       kind: 'photo' | 'clip' = 'photo',
     ) => {
       const id = await asset(user, kind);
       await owner`
         INSERT INTO profile_media (user_id, media_id, kind, position, is_main, hidden_reason, hidden_until)
         VALUES (${user}, ${id}, ${kind}::media_kind_t, ${position},
-                ${kind === 'photo' && position === 1}, ${hidden ? 'plan_lapsed' : null},
-                ${hidden?.until ?? null})`;
+                ${kind === 'photo' && position === 1},
+                ${hidden ? (hidden.reason ?? 'plan_lapsed') : null}, ${hidden?.until ?? null})`;
       return id;
     };
     /** Free verified (ACTIVE): 3 photos and 1 clip; slots 1–3 shown, 4 and 5 hidden. */
@@ -316,6 +316,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       expect(slots.find((s) => s.media_id === later)?.hidden_reason).toBe('plan_lapsed');
       expect(await deletedOf([due])).toEqual([due]);
       expect(await deletedOf([later])).toEqual([]);
+    });
+
+    test('P-0886: an upgrade never completed: a pending_upgrade slot past hidden_until goes with its asset; a moderation or member hide past its date never does', async () => {
+      const user = await member();
+      for (const position of [1, 2, 3]) await slot(user, position, null);
+      const past = new Date(NOW.getTime() - DAY);
+      const waited = await slot(user, 4, { until: past, reason: 'pending_upgrade' });
+      const moderated = await slot(user, 5, { until: past, reason: 'moderation' });
+      const own = await slot(user, 6, { until: past, reason: 'member' });
+      const notYet = await slot(user, 7, {
+        until: new Date(NOW.getTime() + DAY),
+        reason: 'pending_upgrade',
+      });
+      expect(await runLapsePurge(worker, { onlyUsers: [user] })).toMatchObject({
+        deleted: 1,
+        restored: 0,
+      });
+      const slots = await slotsOf(user);
+      expect(slots.some((s) => s.media_id === waited)).toBe(false);
+      expect(await deletedOf([waited])).toEqual([waited]);
+      expect(
+        [moderated, own, notYet].map((id) => slots.find((s) => s.media_id === id)?.hidden_reason),
+      ).toEqual(['moderation', 'member', 'pending_upgrade']);
+      expect(await deletedOf([moderated, own, notYet])).toEqual([]);
     });
 
     test('extras not yet due stay hidden', async () => {

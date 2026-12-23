@@ -2408,6 +2408,8 @@ export interface components {
             mime_type: string;
             bytes: number;
             sha256: string;
+            /** @enum {string} */
+            upgrade_plan?: "premium" | "gold";
         };
         MediaAssetState: {
             /** Format: uuid */

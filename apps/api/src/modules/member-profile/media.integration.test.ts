@@ -237,7 +237,13 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
     }
     const askUrl = async (
       member: string,
-      over: { kind?: string; mime_type?: string; bytes?: number; sha256?: string } = {},
+      over: {
+        kind?: string;
+        mime_type?: string;
+        bytes?: number;
+        sha256?: string;
+        upgrade_plan?: string;
+      } = {},
       body = signedBody(over.mime_type ?? 'image/jpeg', over.bytes ?? 1000),
     ) => {
       const res = await call(member, 'POST', '/v1/media/upload-url', {
@@ -449,6 +455,68 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect((await askUrl(basic, {}, bodyOf(10, 3))).res.status).toBe(403);
         expect((await call(basic, 'DELETE', `/v1/me/media/${one.media_id}`)).status).toBe(200);
         expect((await askUrl(basic, {}, bodyOf(10, 3))).res.status).toBe(200);
+      });
+
+      test('P-0886 (TRX-068): in an upgrade flow a photo above the cap is taken and waits hidden for the plan; without the flow rule 6 still refuses', async () => {
+        const member = await newMember({ role: 'ACTIVE' }); // 3 photos
+        for (const seed of [61, 62, 63]) await upload(member, 'photo', seed);
+        expect((await askUrl(member, {}, bodyOf(500, 64))).res.status).toBe(403);
+        const asked = await askUrl(
+          member,
+          { upgrade_plan: 'premium' },
+          signedBody('image/jpeg', 1000, 64),
+        );
+        expect(asked.res.status).toBe(200);
+        const grant = (await asked.res.json()) as Grant;
+        expect((await put(grant, asked.body)).status).toBe(200);
+        expect((await call(member, 'POST', `/v1/media/${grant.media_id}/complete`)).status).toBe(
+          200,
+        );
+        const [row] = await admin.db.execute<{ plan: string; reason: string; days: number }>(sql`
+          SELECT a.upgrade_plan::text AS plan, pm.hidden_reason AS reason,
+                 round(extract(epoch FROM pm.hidden_until - now()) / 86400)::int AS days
+            FROM media_assets a JOIN profile_media pm ON pm.media_id = a.id
+           WHERE a.id = ${grant.media_id}::uuid`);
+        expect(row).toEqual({ plan: 'premium', reason: 'pending_upgrade', days: 30 });
+        // The visible slots are the member's own three; the next without the flow is refused.
+        expect((await slotsOf(member)).length).toBe(4);
+        const over = await askUrl(member, {}, bodyOf(500, 65));
+        expect(await json(over.res)).toMatchObject({ reason: 'entitlement', limit: 3, used: 4 });
+        // Up to Premium's cap with the flow, then refused there too.
+        const [cap] = await admin.db.execute<{ value: number }>(sql`
+          SELECT value FROM role_entitlements
+           WHERE role = 'CLASSIC' AND entitlement_key = 'media.photos_max'`);
+        for (let seed = 66; seed < 66 + cap!.value - 4; seed += 1) {
+          expect(
+            (await askUrl(member, { upgrade_plan: 'premium' }, bodyOf(500, seed))).res.status,
+          ).toBe(200);
+        }
+        const full = await askUrl(member, { upgrade_plan: 'premium' }, bodyOf(500, 99));
+        expect(await json(full.res)).toMatchObject({ reason: 'entitlement', limit: cap!.value });
+      });
+
+      test('P-0886: the flow is ignored for an unverified member, a member already on the plan, and a kind with no slot', async () => {
+        const basic = await newMember({ role: 'BASIC' }); // 1 photo
+        await upload(basic, 'photo', 71);
+        const refused = await askUrl(basic, { upgrade_plan: 'premium' }, bodyOf(500, 72));
+        expect(await json(refused.res)).toMatchObject({ reason: 'entitlement', limit: 1 });
+        const premium = await newMember({ role: 'CLASSIC' });
+        const asked = await askUrl(premium, { upgrade_plan: 'premium' }, bodyOf(500, 73));
+        expect(asked.res.status).toBe(200);
+        const voice = await askUrl(premium, {
+          kind: 'voice_prompt',
+          mime_type: 'audio/ogg',
+          upgrade_plan: 'gold',
+        });
+        expect(voice.res.status).toBe(200);
+        const ids = [
+          ((await asked.res.json()) as Grant).media_id,
+          ((await voice.res.json()) as Grant).media_id,
+        ];
+        const plans = await admin.db.execute<{ plan: string | null }>(sql`
+          SELECT upgrade_plan::text AS plan FROM media_assets
+           WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])`);
+        expect(plans.map((p) => p.plan)).toEqual([null, null]);
       });
 
       // Every media write takes the member's advisory lock first, so two writes for one member (two
