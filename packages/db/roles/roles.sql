@@ -565,6 +565,11 @@ GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
 -- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
 GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
+-- P-0856 (TRX-630, migration 0253): the website build's live content export and a signed preview
+-- link's draft, public keys only, member API only (the routes check the build token or the
+-- preview token first; the CMS tables themselves stay out of app_api's reach, 0155).
+GRANT EXECUTE ON FUNCTION content_live_export(text) TO app_api;
+GRANT EXECUTE ON FUNCTION content_preview(text, uuid, text) TO app_api;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
