@@ -144,7 +144,7 @@ GRANT UPDATE (deleted_at) ON face_templates TO app_api;
 -- processing and decision columns are written by the worker and the console (BYPASSRLS roles,
 -- table grants unchanged). Commands no member store performs are taken back whole.
 REVOKE INSERT, UPDATE, DELETE ON media_assets FROM app_api;
-GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256) ON media_assets TO app_api;
+GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256, upgrade_plan) ON media_assets TO app_api;
 GRANT UPDATE (mime_type, bytes, status, face_match, deleted_at, purge_after) ON media_assets TO app_api;
 REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibes FROM app_api;
 -- profile_media is written by the member only through the definer functions of migration 0086
@@ -523,6 +523,8 @@ GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO 
 -- Migration 0086 (TRX-259): the member's only writes to profile_media (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION append_profile_media(uuid, uuid) TO app_api;
+-- 0256 (P-0886, TRX-661): a slot taken above the current cap in an upgrade flow.
+GRANT EXECUTE ON FUNCTION hide_pending_upgrade(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 -- Migration 0088 (TRX-263, GAP-MOD06-28): the face check's and the phone step's writes (definers,
 -- 0007 actor guard). Only the member API records them; the worker and the console write these
