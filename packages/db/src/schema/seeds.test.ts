@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 189 keys, 62 public, 16 not set', async () => {
+  test('remote_config: 191 keys, 62 public, 16 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -121,7 +121,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0243 (TRX-618, P-0844) adds network.max_range_days, not public, set to 31. 0249 (TRX-628,
     // P-0854) adds cms.press.link_check_max_age_days, not public, set to 7. 0251 (TRX-645,
     // P-0870) adds billing.chargeback_case_sla_minutes, not public, set to 1440 (GAP-MOD10-102).
-    expect(row).toEqual({ all: 189, public: 62, notSet: 16 });
+    // 0259 (TRX-632, P-0858) adds careers.application_retention_months and
+    // careers.future_roles_retention_months, neither public, set to 12 and 24.
+    expect(row).toEqual({ all: 191, public: 62, notSet: 16 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
