@@ -142,6 +142,25 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       writes.push(`step:${step}`);
       return Promise.resolve();
     },
+    upgradeSteps: () => Promise.resolve([]),
+    openPendingAction: () => Promise.resolve(null),
+    completePendingAction: (actionId) => {
+      writes.push(`completed:${actionId}`);
+      return Promise.resolve();
+    },
+    replacePendingAction: (input) => {
+      writes.push(`pending:${input.gate}:${input.kind}:${input.targetUserId ?? '-'}`);
+      return Promise.resolve({
+        id: id(30),
+        kind: input.kind,
+        gate: input.gate,
+        target_user_id: input.targetUserId,
+        target_ref: input.targetRef,
+        created_at: NOW.toISOString(),
+        expires_at: NOW.toISOString(),
+      });
+    },
+    targetAvailable: () => Promise.resolve(true),
     briefingRefreshMonths: () => Promise.resolve(6),
     liveBriefingAck: () => Promise.resolve(null),
     insertBriefingAck: (input) => {
@@ -405,5 +424,200 @@ describe('the routes', () => {
       ).status,
     ];
     expect({ ok, bad }).toEqual({ ok: [200, 200, 200], bad: [422, 422, 422, 422, 422] });
+  });
+});
+
+// P-0877 (TRX-652; GAP-MOD10-01): D15's steps and the paywall's pending action.
+describe('the upgrade routes (P-0877)', () => {
+  const get = (root: ReturnType<typeof app>, query: string, token = 'good') =>
+    root.request(`/v1/upgrade${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  const action = { kind: 'open_chat', gate: 'premium', target_user_id: id(41) };
+
+  test('sign-in first; a suspended member is refused; then 503 without the service', async () => {
+    expect([
+      (await get(app(), '?plan=premium', 'bad')).status,
+      (await get(app(undefined, 'suspended'), '?plan=premium')).status,
+      (await get(app(), '?plan=premium')).status,
+      (await send(app(), 'POST', '/pending-actions', action, 'bad')).status,
+      (await send(app(undefined, 'suspended'), 'POST', '/pending-actions', action)).status,
+      (await send(app(), 'POST', '/pending-actions', action)).status,
+    ]).toEqual([401, 403, 503, 401, 403, 503]);
+  });
+
+  test('200 with the flow and 201 with the action; the contract refuses a bad plan, kind or gate with 422', async () => {
+    const { service } = fakeStore();
+    const root = app(service);
+    const flow = await get(root, '?plan=gold');
+    expect(flow.status).toBe(200);
+    expect(((await flow.json()) as { next: string }).next).toBe('international');
+    expect((await send(root, 'POST', '/pending-actions', action)).status).toBe(201);
+    expect([
+      (await get(root, '?plan=free')).status,
+      (await get(root, '')).status,
+      (await send(root, 'POST', '/pending-actions', { ...action, gate: 'black_badge' })).status,
+      (await send(root, 'POST', '/pending-actions', { ...action, kind: 'wave' })).status,
+      (await send(root, 'POST', '/pending-actions', { ...action, extra: 1 })).status,
+    ]).toEqual([422, 422, 422, 422, 422]);
+  });
+});
+
+describe('upgrade (GET /v1/upgrade)', () => {
+  const open = {
+    id: id(40),
+    kind: 'open_chat' as const,
+    gate: 'premium' as const,
+    target_user_id: id(41),
+    target_ref: null,
+    created_at: NOW.toISOString(),
+    expires_at: NOW.toISOString(),
+  };
+
+  test('an unverified member gets 403 entitlement, pointed at the Black Badge', async () => {
+    const { service } = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+    });
+    const error = (await service
+      .upgrade(MEMBER, 'premium')
+      .catch((e: unknown) => e)) as ProblemError;
+    expect([error.code, (error.details as { upsell?: string }).upsell]).toEqual([
+      'entitlement',
+      'B0',
+    ]);
+  });
+
+  test('Premium: the five steps in order, done from upgrade_progress, pay never before the plan', async () => {
+    const { service, writes } = fakeStore({
+      upgradeSteps: () => Promise.resolve(['career', 'lifestyle', 'pay']),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const view = await service.upgrade(MEMBER, 'premium');
+    expect(view).toEqual({
+      plan: 'premium',
+      held: false,
+      steps: [
+        { step: 'lifestyle', done: true },
+        { step: 'career', done: true },
+        { step: 'preferences', done: false },
+        { step: 'media', done: false },
+        { step: 'pay', done: false },
+      ],
+      next: 'preferences',
+      pending_action: {
+        kind: 'open_chat',
+        gate: 'premium',
+        target_user_id: id(41),
+        target_ref: null,
+        created_at: NOW.toISOString(),
+        expires_at: NOW.toISOString(),
+      },
+    });
+    // Not held: the action waits, uncompleted.
+    expect(writes).toEqual([]);
+  });
+
+  test('Gold: international, safety_briefing, media, pay; all but pay done leaves pay next', async () => {
+    const { service } = fakeStore({
+      upgradeSteps: () => Promise.resolve(['international', 'safety_briefing', 'media']),
+    });
+    const view = await service.upgrade(MEMBER, 'gold');
+    expect([view.steps.map((s) => `${s.step}:${s.done}`), view.next]).toEqual([
+      ['international:true', 'safety_briefing:true', 'media:true', 'pay:false'],
+      'pay',
+    ]);
+  });
+
+  test('a held plan: no steps, and the open action delivered once (completed by this read)', async () => {
+    const { service, writes } = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const premium = await service.upgrade(MEMBER, 'premium');
+    expect([premium.held, premium.steps, premium.next, premium.pending_action?.kind]).toEqual([
+      true,
+      [],
+      null,
+      'open_chat',
+    ]);
+    expect(writes).toEqual([`completed:${id(40)}`]);
+    // A Premium member does not hold Gold.
+    const classic = fakeStore({
+      standing: () => Promise.resolve({ role: 'CLASSIC', verified: true }),
+    });
+    expect((await classic.service.upgrade(MEMBER, 'gold')).held).toBe(false);
+    expect((await classic.service.upgrade(MEMBER, 'premium')).held).toBe(true);
+  });
+});
+
+describe('recordPendingAction (POST /v1/pending-actions)', () => {
+  const fieldOf = async (run: Promise<unknown>) => {
+    const error = (await run.catch((e: unknown) => e)) as ProblemError;
+    const details = error.details as { errors?: { path: string; code: string }[] } | undefined;
+    return details?.errors ? `${details.errors[0]!.path}:${details.errors[0]!.code}` : error.code;
+  };
+
+  test('each gate takes its own kinds; a member is named where the kind needs one', async () => {
+    const { service, writes } = fakeStore();
+    const saved = await service.recordPendingAction(MEMBER, {
+      kind: 'open_chat',
+      gate: 'premium',
+      target_user_id: id(41),
+    });
+    expect(saved).toMatchObject({ kind: 'open_chat', gate: 'premium', target_user_id: id(41) });
+    await service.recordPendingAction(MEMBER, { kind: 'go_international', gate: 'gold' });
+    expect(writes).toEqual([
+      `pending:premium:open_chat:${id(41)}`,
+      'pending:gold:go_international:-',
+    ]);
+    expect([
+      await fieldOf(
+        service.recordPendingAction(MEMBER, {
+          kind: 'direct_spec',
+          gate: 'premium',
+          target_user_id: id(41),
+        }),
+      ),
+      await fieldOf(
+        service.recordPendingAction(MEMBER, { kind: 'like', gate: 'gold', target_user_id: id(41) }),
+      ),
+      await fieldOf(service.recordPendingAction(MEMBER, { kind: 'like', gate: 'premium' })),
+      await fieldOf(
+        service.recordPendingAction(MEMBER, {
+          kind: 'go_international',
+          gate: 'gold',
+          target_user_id: id(41),
+        }),
+      ),
+    ]).toEqual([
+      'kind:not_allowed',
+      'kind:not_allowed',
+      'target_user_id:required',
+      'target_user_id:not_allowed',
+    ]);
+  });
+
+  test('a member not available (blocked, inactive, oneself) is 404; an unverified member 403', async () => {
+    const hidden = fakeStore({ targetAvailable: () => Promise.resolve(false) });
+    expect(
+      await fieldOf(
+        hidden.service.recordPendingAction(MEMBER, {
+          kind: 'like',
+          gate: 'premium',
+          target_user_id: id(41),
+        }),
+      ),
+    ).toBe('not_found');
+    expect(hidden.writes).toEqual([]);
+    const unverified = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+    });
+    expect(
+      await fieldOf(
+        unverified.service.recordPendingAction(MEMBER, {
+          kind: 'like',
+          gate: 'premium',
+          target_user_id: id(41),
+        }),
+      ),
+    ).toBe('entitlement');
   });
 });
