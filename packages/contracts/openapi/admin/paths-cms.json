@@ -6625,7 +6625,7 @@
         "x-rate-limit-policy": null,
         "summary": "Move an application on, or note it",
         "description": "Its status and internal notes, with a reason and `If-Match`. Nothing is sent to the applicant: no automatic rejection (MOD-15 rule 20), and the staff status email (W12) waits on GAP-MOD15-15. Audited as `cms.application.update`.",
-        "x-admin-permission": "applications.read",
+        "x-admin-permission": "applications.manage",
         "parameters": [
           {
             "schema": {
@@ -6844,7 +6844,7 @@
         "x-rate-limit-policy": null,
         "summary": "Open an application's CV",
         "description": "A signed, short-lived download of the CV, after a reason (MOD-15 rule 20). Only when its scan is `clean`: 409 `media_not_ready` while it is pending or the scanner is a stand-in, and for an infected or refused file. Served as an attachment (`Content-Disposition: attachment`, the file's own type), never shown in the browser. Audited as a reveal, `cms.application.cv_open`. POST, not the plan's GET, because the reason travels in the body.",
-        "x-admin-permission": "applications.read",
+        "x-admin-permission": "applications.manage",
         "parameters": [
           {
             "schema": {

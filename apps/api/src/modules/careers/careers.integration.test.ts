@@ -111,7 +111,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
   const context = (reason: string): AuditContext => ({
     actorKind: 'admin',
     adminId,
-    permissionKey: 'applications.read',
+    permissionKey: 'applications.manage',
     reason,
   });
 

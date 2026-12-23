@@ -8,7 +8,8 @@ import { PublicFormEnvelopeSchema } from './public-forms';
  * Careers: the website's job application and the admin's applications (MOD-15-API-09 part a,
  * P-0859; TRX-633; [WEB W30], [ADM A29]; MOD-15 rule 20). The application runs the public form
  * pipeline (`careers_apply`); its CV is a `cv` upload that must be clean. Staff read applications
- * under `applications.read`; a CV opens only by a signed, short-lived download after a reason.
+ * under `applications.read`, and edit them or open a CV under `applications.manage`; a CV opens
+ * only by a signed, short-lived download after a reason.
  */
 
 /** `job_applications.status` CHECK [SQL]. */

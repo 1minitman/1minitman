@@ -19,7 +19,8 @@ import {
 import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 
 // MOD-15-API-09 part a (P-0859; TRX-633; [WEB W30], [ADM A29]; MOD-15 rule 20): the website's job
-// application, and the admin's applications under `applications.read`.
+// application, and the admin's applications: the list under `applications.read`, an edit and the CV under
+// `applications.manage`.
 
 const json = <T>(schema: T) => ({ content: { 'application/json': { schema } }, required: true });
 const id = z.object({ id: z.uuid() });
@@ -69,7 +70,9 @@ const common = {
   security: ADMIN_SESSION_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
-const PERMISSION = 'applications.read';
+const READ = 'applications.read';
+/** Status and notes edits and the CV reveal (coordinator ruling of 24 Dec 2026). */
+const MANAGE = 'applications.manage';
 const WRITE_PROBLEMS = [
   ...ADMIN_SESSION_PROBLEMS,
   'permission',
@@ -89,7 +92,7 @@ export const adminApplicationListRoute = createRoute({
   summary: "A job's applications",
   description:
     'Newest first, by cursor, filtered by status. The email is masked; the CV is opened through its own route. [ADM A29]',
-  [ADMIN_PERMISSION_EXTENSION]: PERMISSION,
+  [ADMIN_PERMISSION_EXTENSION]: READ,
   request: { params: id, query: AdminApplicationListQuerySchema },
   responses: {
     ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation', 'not_found'),
@@ -107,7 +110,7 @@ export const adminApplicationPatchRoute = createRoute({
   summary: 'Move an application on, or note it',
   description:
     'Its status and internal notes, with a reason and `If-Match`. Nothing is sent to the applicant: no automatic rejection (MOD-15 rule 20), and the staff status email (W12) waits on GAP-MOD15-15. Audited as `cms.application.update`.',
-  [ADMIN_PERMISSION_EXTENSION]: PERMISSION,
+  [ADMIN_PERMISSION_EXTENSION]: MANAGE,
   request: {
     params: id,
     headers: IdempotencyHeadersSchema.extend(IfMatchHeadersSchema.shape),
@@ -129,7 +132,7 @@ export const adminApplicationCvRoute = createRoute({
   summary: "Open an application's CV",
   description:
     "A signed, short-lived download of the CV, after a reason (MOD-15 rule 20). Only when its scan is `clean`: 409 `media_not_ready` while it is pending or the scanner is a stand-in, and for an infected or refused file. Served as an attachment (`Content-Disposition: attachment`, the file's own type), never shown in the browser. Audited as a reveal, `cms.application.cv_open`. POST, not the plan's GET, because the reason travels in the body.",
-  [ADMIN_PERMISSION_EXTENSION]: PERMISSION,
+  [ADMIN_PERMISSION_EXTENSION]: MANAGE,
   request: {
     params: id,
     headers: IdempotencyHeadersSchema,

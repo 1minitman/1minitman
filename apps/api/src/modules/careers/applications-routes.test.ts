@@ -10,7 +10,7 @@ import { createLogger } from '../../platform/logger';
 import { mountApplicationsAdminRoutes, type ApplicationsStore } from '.';
 
 // The admin's applications routes (MOD-15-API-09 part a, P-0859; TRX-633; [ADM A29]; rule 20)
-// over stub guards and a recording store: `applications.read` on each, the reason as audit
+// over stub guards and a recording store: `applications.read` on the list and `applications.manage` on the edit and the CV, the reason as audit
 // context, `If-Match` on an edit, a cursor that round-trips, and a CV download answered with
 // `no-store`. The database side is careers.integration.test.ts's.
 
@@ -104,7 +104,7 @@ describe('applications admin routes (P-0859)', () => {
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
 
-  test('list, edit and CV open: each under applications.read; the reason reaches the store; a cursor round-trips', async () => {
+  test('the list under applications.read, the edit and CV open under applications.manage; the reason reaches the store; a cursor round-trips', async () => {
     guarded.length = 0;
     const { calls, store } = recording();
     const app = appWith(store);
@@ -128,6 +128,8 @@ describe('applications admin routes (P-0859)', () => {
       { limit: expect.any(Number), after: { createdAt: '2026-12-24 10:00:00.123456+00', id: APP } },
     ]);
     expect((await send(app, 'GET', `/cms/careers/${APP}/applications`)).status).toBe(404);
+    expect(new Set(guarded)).toEqual(new Set(['applications.read']));
+    guarded.length = 0;
 
     const edited = await send(
       app,
@@ -149,7 +151,27 @@ describe('applications admin routes (P-0859)', () => {
       url: 'https://r2.example.test/cv',
       expires_at: '2027-01-01T00:00:00.000Z',
     });
-    expect(new Set(guarded)).toEqual(new Set(['applications.read']));
+    expect(new Set(guarded)).toEqual(new Set(['applications.manage']));
+  });
+
+  test('applications.read alone: the list answers; the edit and the CV open are 403 and reach no store', async () => {
+    const { calls, store } = recording();
+    const app = appWith(store);
+    const deny = { 'x-test-deny': 'applications.manage' };
+    expect(
+      (await send(app, 'GET', `/cms/careers/${JOB}/applications`, undefined, deny)).status,
+    ).toBe(200);
+    const edited = await send(
+      app,
+      'PATCH',
+      `/cms/applications/${APP}`,
+      { reason: REASON, status: 'reviewing' },
+      { 'if-match': '"abc123"', ...deny },
+    );
+    expect(edited.status).toBe(403);
+    const opened = await send(app, 'POST', `/cms/applications/${APP}/cv`, { reason: REASON }, deny);
+    expect(opened.status).toBe(403);
+    expect(calls.map((c) => c[0])).toEqual(['list']);
   });
 
   test('an edit needs If-Match and something to change; a CV open needs a reason; a forged cursor is 422; no store is 503', async () => {

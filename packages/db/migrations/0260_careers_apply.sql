@@ -101,7 +101,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) FROM PUBLIC;
 COMMENT ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) IS
-  'P-0859 (TRX-633, MOD-15 rule 20): a website job application. job_closed unless the job is live and open; duplicate_recent for the same address and job within 30 days; upload_not_clean unless the CV is an unattached, clean cv upload; else the application is written, the CV attached, and the reference and hiring-notice address (hiring_manager_email, else apply_email) returned. Member API only (the route runs the public form pipeline first).';
+  'P-0859 (TRX-633, MOD-15 rule 20): a website job application. job_closed unless the job is live, open and applied for on the site (apply_method internal_form); duplicate_recent for the same address and job within 30 days; upload_not_clean unless the CV is an unattached, clean cv upload; else the application is written, the CV attached, and the reference and hiring-notice address (hiring_manager_email, else apply_email) returned. Member API only (the route runs the public form pipeline first).';
 
 DO $$
 BEGIN
@@ -109,3 +109,19 @@ BEGIN
     GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
   END IF;
 END $$;
+
+-- `applications.manage` (coordinator ruling of 24 Dec 2026, review of #884): reading the list stays
+-- `applications.read`; changing an application's status or notes is a write, and opening its CV a
+-- sensitive reveal, so both take this key, each with a reason and an audit row. The catalogue had no
+-- applications write key. Held by `super_admin` (MOD-17 rule 25: it holds every permission) and by
+-- `admin`, the one system role that holds `applications.read`.
+INSERT INTO admin_permissions
+  (key, domain, description, is_sensitive, requires_reason, requires_approval, requires_reauth)
+VALUES
+  ('applications.manage', 'content', 'Change job applications (status, notes) and open their CVs',
+   true, true, false, false)
+ON CONFLICT (key) DO NOTHING;
+
+INSERT INTO admin_role_permissions (role_id, permission_key)
+SELECT id, 'applications.manage' FROM admin_roles WHERE key IN ('super_admin', 'admin')
+ON CONFLICT DO NOTHING;
