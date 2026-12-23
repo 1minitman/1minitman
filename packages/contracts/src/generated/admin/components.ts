@@ -4629,6 +4629,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
@@ -4653,6 +4654,7 @@ export interface components {
             owner_nickname: string | null;
             owner_role: string;
             city_id: number | null;
+            city_name: string | null;
             join_rule: components["schemas"]["GroupJoinRule"];
             post_rule: components["schemas"]["GroupPostRule"];
             status: components["schemas"]["GroupStatus"];
