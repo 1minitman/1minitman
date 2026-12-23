@@ -88,6 +88,7 @@ import ns_changePassword from './changePassword.json';
 import ns_chat from './chat.json';
 import ns_chats from './chats.json';
 import ns_common from './common.json';
+import ns_country from './country.json';
 import ns_d11 from './d11.json';
 import ns_deck from './deck.json';
 import ns_email from './email.json';
@@ -278,6 +279,7 @@ const en = {
   ...ns_chat,
   ...ns_chats,
   ...ns_common,
+  ...ns_country,
   ...ns_d11,
   ...ns_deck,
   ...ns_email,
