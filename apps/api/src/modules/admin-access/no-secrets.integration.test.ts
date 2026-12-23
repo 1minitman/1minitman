@@ -97,6 +97,7 @@ import {
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
   postgresCmsStore,
+  postgresPublishingStore,
 } from '../cms';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
@@ -251,6 +252,10 @@ const A29_COLLECTION_WRITES = Object.fromEntries([
   ['PATCH /cms/journal/categories/{id}', A29_COLLECTION_WRITE],
   ['POST /cms/authors', A29_COLLECTION_WRITE],
   ['PATCH /cms/authors/{id}', A29_COLLECTION_WRITE],
+  [
+    'POST /cms/preview-links',
+    'a MOD-15 preview link (P-0856): it needs a reason, an item type, an id and a locale in the body, which the scan does not send, and an existing item; its answer carries the signed token, its path and expiry only, never session, factor or credential data (cms/publishing.integration.test.ts drives it to success); it answers here with 422',
+  ],
 ]);
 const A29_STORY_WRITE =
   'a MOD-15 A29 story, job or investor-document write (P-0855): a create needs a full body and every other write an existing row with its ETag, a withdrawal an existing story and a finance sign-off an investor document with figures, none of which the scan sends or creates; their answers carry content, workflow, consent-status and sign-off fields only, never session, factor, credential or partner email data (cms/stories-careers-investors.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
@@ -1169,6 +1174,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         // P-0854: the A29 categories and authors on the real store; the link check never runs
         // (the scan sends no If-Match), so no checker.
         collections: postgresCmsCollectionsStore(database),
+        // P-0856: the publish runs list on the real store (no preview secret: a link is 503).
+        publishing: postgresPublishingStore(database),
       },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),

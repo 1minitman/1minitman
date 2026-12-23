@@ -66,8 +66,12 @@ import {
   mountCmsAdminRoutes,
   mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
+  mountCmsPublicContentRoutes,
+  mountCmsPublishingAdminRoutes,
   mountCmsSettingsAdminRoutes,
   type CmsCollectionsStore,
+  type CmsPublicContentDeps,
+  type PublishingStore,
   type CmsMediaService,
   type CmsSettingsStore,
   type CmsStore,
@@ -422,6 +426,11 @@ export interface SurfaceDeps {
   consentReceipts?: ConsentReceiptStore;
   /** MOD-15-API-10 (P-0852, TRX-639): the edge's redirect counts. Absent or no secret: 503. */
   redirectEvents?: { secret: string; store: RedirectCountStore; logger?: Logger };
+  /**
+   * MOD-15-API-07 (P-0856, TRX-630): the build's content export (build token) and a preview
+   * link's draft (signed token), through migration 0253's definers. Absent or no token: 503.
+   */
+  publicContent?: CmsPublicContentDeps;
   // Absent in tests of other surfaces and in the document emitter: the route answers 503.
   /** MOD-01: what the admin-access routes read (`GET /admin/v1/me`). */
   adminAccess: {
@@ -612,6 +621,10 @@ export interface SurfaceDeps {
     /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
     collections?: CmsCollectionsStore;
     linkChecker?: LinkChecker;
+    /** MOD-15-API-07 (P-0856): preview links and the publish runs list. */
+    publishing?: PublishingStore;
+    /** CMS_PREVIEW_SECRET; empty or absent: creating a preview link answers 503. */
+    previewSecret?: string;
   };
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
@@ -1147,6 +1160,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     // MOD-15-API-10 (P-0852, TRX-639): the edge's signed /get and QR counts (no form pipeline).
     mountRedirectEventsRoutes(router, { ...(deps.redirectEvents ?? {}) });
+    // MOD-15-API-07 (P-0856, TRX-630): the build's content export and preview links' drafts.
+    mountCmsPublicContentRoutes(router, { ...(deps.publicContent ?? {}) });
     // MOD-16-API-01 (P-0575; GAP-MOD16-19, TRX-021): W35's version list.
     mountPublicLegalRoutes(router, { ...(deps.memberSetup ? { setup: deps.memberSetup } : {}) });
     mountUploadRoute(router, { forms, ...(deps.webUploads ?? { appEnv: 'local' }) });
@@ -1238,6 +1253,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
       ...(deps.cms?.collections ? { collections: deps.cms.collections } : {}),
       ...(deps.cms?.linkChecker ? { linkChecker: deps.cms.linkChecker } : {}),
+    });
+    // MOD-15-API-07 (P-0856): preview links and the publish runs list (GAP-MOD15-07).
+    mountCmsPublishingAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.publishing ? { store: deps.cms.publishing } : {}),
+      ...(deps.cms?.previewSecret ? { previewSecret: deps.cms.previewSecret } : {}),
     });
     // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
     mountCmsMediaAdminRoutes(router, {

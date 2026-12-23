@@ -1035,6 +1035,131 @@
         ],
         "additionalProperties": false
       },
+      "ContentExport": {
+        "type": "object",
+        "properties": {
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "generated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentExportItem"
+            }
+          }
+        },
+        "required": [
+          "locale",
+          "generated_at",
+          "items"
+        ]
+      },
+      "ContentExportItem": {
+        "type": "object",
+        "properties": {
+          "entity_type": {
+            "type": "string",
+            "enum": [
+              "site_pages",
+              "site_blocks",
+              "stories",
+              "careers_jobs",
+              "press_items",
+              "help_articles",
+              "legal_documents",
+              "faqs",
+              "journal_articles",
+              "site_settings",
+              "redirects",
+              "countries",
+              "journal_categories",
+              "journal_authors",
+              "help_categories",
+              "media_library"
+            ]
+          },
+          "entity_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "exclusiveMinimum": 0
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "entity_type",
+          "entity_id",
+          "revision",
+          "data"
+        ]
+      },
+      "ContentPreview": {
+        "type": "object",
+        "properties": {
+          "entity_type": {
+            "type": "string",
+            "enum": [
+              "site_pages",
+              "site_blocks",
+              "stories",
+              "careers_jobs",
+              "press_items",
+              "help_articles",
+              "legal_documents",
+              "faqs",
+              "journal_articles"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "entity_type",
+          "id",
+          "locale",
+          "status",
+          "data",
+          "expires_at"
+        ]
+      },
       "LegalVersions": {
         "type": "object",
         "properties": {
@@ -3120,6 +3245,209 @@
             "description": "`ip_blocked`: IP blocked",
             "x-problem-codes": [
               "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/content/export": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "The website build's content for one locale (build token)",
+        "description": "Every live item of the locale at its published snapshot (an item being edited stays live at what was published; a draft, an archived item, an investor document or a withdrawn story never appears), with the reference data the pages need: site settings, unexpired redirects, countries, active categories and authors, and ready public media. Items without a locale (jobs, press) come with every locale. Public fields only, pinned per entity by the database (migration 0253); a page carries its `sections` from its snapshot (TRX-023). Sent with `Authorization: Bearer <build token>`: a missing or wrong token is 401 `unauthenticated`; 503 `dependency_unavailable` while no build token is set. `ETag` over the body; `Cache-Control: no-store`.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "pcm",
+                "fr"
+              ]
+            },
+            "required": true,
+            "name": "locale",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The content, in a stable order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in",
+            "x-problem-codes": [
+              "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/preview/{token}": {
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "A preview link's draft",
+        "description": "One item's working copy for a signed preview link (`POST /admin/v1/cms/preview-links`): the same public fields as the export; a page with its current sections and the blocks they use. A link is stateless and cannot be revoked; it lasts `cms.preview_link_days` days. A token that is malformed, wrongly signed or expired, or whose item is archived, withdrawn or gone, is 404 `not_found`, the same answer whichever it was. `Cache-Control: no-store`, `X-Robots-Tag: noindex`.",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentPreview"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
             ],
             "content": {
               "application/problem+json": {

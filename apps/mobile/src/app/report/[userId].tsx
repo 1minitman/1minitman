@@ -18,6 +18,7 @@ import {
   REPORT_REASONS_KEY,
   reportCalls,
   reportContextOf,
+  reportSubjectOf,
   SCREENSHOT_WAITS_MS,
   type ReportCreated,
 } from '@/lib/safety';
@@ -41,6 +42,8 @@ const lengthOf = (text: string) => Array.from(text).length;
  * checked the API answers 409 `media_not_ready`, and Send tries again after `SCREENSHOT_WAITS_MS`
  * with the same key. "Visit Safety centre" waits for that screen (not shown). The opener passes
  * `userId`, `context` (`REPORT_CONTEXTS`), `name`, and `alsoBlock=1` from H4's "Block and report".
+ * D13 (P-0868) reports a group message with `subjectType=group_message` and `subjectId`, `userId`
+ * being its sender; anything else reports the person.
  */
 export default function Report() {
   const t = useTranslate();
@@ -54,7 +57,10 @@ export default function Report() {
     context?: string;
     name?: string;
     alsoBlock?: string;
+    subjectType?: string;
+    subjectId?: string;
   }>();
+  const subject = reportSubjectOf(params.subjectType, params.subjectId);
   const userId = typeof params.userId === 'string' ? params.userId : null;
   const context = reportContextOf(params.context);
   const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim() : null;
@@ -101,6 +107,7 @@ export default function Report() {
         includeMessages: fromChat && includeMessages,
         alsoBlock,
         screenshotIds: shots,
+        ...(subject ? { subject } : {}),
       };
       let made: ReportCreated | null = null;
       for (let attempt = 0; made === null; attempt += 1) {
