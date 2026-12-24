@@ -102,6 +102,7 @@ import {
 import { postgresApplicationsStore } from '../careers';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
+import { postgresResearch } from '../research';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -300,6 +301,8 @@ const A28_MEDIA_WRITE =
   'a MOD-15 A28 media library write (P-0769): an upload URL needs a reason, the item’s rule 6 fields and the cms.media limits, a complete needs an uploading item with its file in storage, and an edit needs an existing item with its ETag, none of which the scan sends or creates; their answers carry media fields, usage and a presigned PUT only, never a stored key, a hash or session, factor or credential data (cms/media.integration.test.ts drives each to success); it answers here with 422, 428 or 503 (no storage)';
 const A18_MEETUP_WRITE =
   'a MOD-13 A18 write (P-0849): an event cancel needs a group meet-up the scan does not create (404), a venue add needs a reason and a venue body the scan does not send (422), and a venue edit an If-Match and an existing venue (428 or 404); their answers carry event and venue fields only (a venue is a public place), never session, factor or credential data (meetups/admin-events.integration.test.ts drives each to success)';
+const A35_WRITE =
+  'a MOD-18 A35 research write (P-0954): each needs a reason and a body the scan does not send (422), or a study, participant, session or finding the scan does not create (404); their answers carry study, task, pseudonymous participant, session and finding fields only, never session, factor or credential data (research/research.integration.test.ts drives each to success)';
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
@@ -530,6 +533,18 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /events/{id}/cancel': A18_MEETUP_WRITE,
   'POST /venues': A18_MEETUP_WRITE,
   'PATCH /venues/{id}': A18_MEETUP_WRITE,
+  // MOD-18-API-06 (P-0954): A35 research.
+  'POST /research/studies': A35_WRITE,
+  'PATCH /research/studies/{id}': A35_WRITE,
+  'POST /research/studies/{id}/tasks': A35_WRITE,
+  'PATCH /research/studies/{id}/tasks/{taskId}': A35_WRITE,
+  'POST /research/participants': A35_WRITE,
+  'PATCH /research/participants/{id}': A35_WRITE,
+  'POST /research/sessions': A35_WRITE,
+  'PATCH /research/sessions/{id}': A35_WRITE,
+  'PUT /research/sessions/{id}/task-results': A35_WRITE,
+  'POST /research/findings': A35_WRITE,
+  'PATCH /research/findings/{id}': A35_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -873,6 +888,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       return `?dimension=ip_prefix&from=${day.toISOString()}&to=${now.toISOString()}`;
     }
     if (path === '/search') return '?q=scan';
+    // A35 research lists are read per study (P-0954); an unknown study answers 404.
+    if (
+      path === '/research/participants' ||
+      path === '/research/sessions' ||
+      path === '/research/findings'
+    ) {
+      return `?study_id=${crypto.randomUUID()}`;
+    }
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
@@ -1229,6 +1252,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           adminScopes(database, adminId, permission),
       },
       // MOD-13-API-10a (P-0849): A18 group events and venues on the real store.
+      research: postgresResearch(database),
       adminEvents: {
         events: postgresAdminEventsStore(database),
         scopesOf: (adminId: string, permission: string) =>

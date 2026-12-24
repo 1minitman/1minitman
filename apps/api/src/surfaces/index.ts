@@ -250,6 +250,7 @@ import { mountTrafficRoutes, type TrafficStore } from '../modules/network-traffi
 import { mountNetworkStreamRoutes, type NetworkStream } from '../modules/network-live';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
+import { mountResearchRoutes, type Research } from '../modules/research';
 import type { IdempotencyStore } from '../platform/idempotency';
 import { mountBlockRoutes, type BlockService } from '../modules/safety-blocks';
 import { mountReportRoutes as mountMemberReportRoutes, type Reports } from '../modules/safety';
@@ -537,6 +538,8 @@ export interface SurfaceDeps {
     events: AdminEvents;
     scopesOf: EscalationRoutesDeps['scopesOf'];
   };
+  /** MOD-18-API-06 (P-0954): A35 research. Left out, the routes exist and answer 503. */
+  research?: Research;
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
@@ -1523,6 +1526,13 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.adminEvents?.scopesOf ?? noScopes,
       ...(deps.adminEvents ? { events: deps.adminEvents.events } : {}),
+    });
+    // MOD-18-API-06 (P-0954): A35 research (studies, tasks, participants, sessions, findings,
+    // the scorecard).
+    mountResearchRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.research ? { research: deps.research } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

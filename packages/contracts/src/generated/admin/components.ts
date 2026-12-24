@@ -8900,6 +8900,331 @@ export interface components {
             /** Format: date-time */
             created_at: string;
         };
+        ResearchStudies: {
+            items: components["schemas"]["ResearchStudy"][];
+        };
+        ResearchStudy: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            city_id: number | null;
+            method: string;
+            /** Format: date */
+            starts_on: string | null;
+            /** Format: date */
+            ends_on: string | null;
+            target_sus: number;
+            target_trust: number;
+            target_task_success: number;
+            target_sessions: number | null;
+            /** @enum {string} */
+            status: "planned" | "running" | "analysing" | "closed";
+            /** Format: date-time */
+            created_at: string;
+        };
+        ResearchSummary: {
+            /** Format: uuid */
+            study_id: string;
+            code: string;
+            sessions: number;
+            target_sessions: number | null;
+            mean_sus: number | null;
+            target_sus: number;
+            mean_trust: number | null;
+            target_trust: number;
+            task_success_rate: number | null;
+            target_task_success: number;
+            met: {
+                /** @description Null while there is nothing to compare. */
+                sus: boolean | null;
+                /** @description Null while there is nothing to compare. */
+                trust: boolean | null;
+                /** @description Null while there is nothing to compare. */
+                task_success: boolean | null;
+                /** @description Null while there is nothing to compare. */
+                sessions: boolean | null;
+            };
+            per_task: {
+                task_no: number;
+                title: string;
+                attempts: number;
+                successes: number;
+                success_rate: number | null;
+                median_time_s: number | null;
+                target_time_s: number | null;
+            }[];
+            observations: {
+                promise_check: {
+                    yes: number;
+                    no: number;
+                    unknown: number;
+                };
+                explains_spec: {
+                    yes: number;
+                    no: number;
+                    unknown: number;
+                };
+            };
+            pass_bar_strict: boolean;
+            pass_bar_with_accepted_risk: boolean;
+            accepted_risk_findings: {
+                /** Format: uuid */
+                id: string;
+                theme: string;
+                mentioned_by: number;
+                /** Format: date-time */
+                risk_accepted_at: string;
+            }[];
+        };
+        ResearchStudyCreate: {
+            code: string;
+            name: string;
+            city_id?: number | null;
+            method?: string;
+            /** Format: date */
+            starts_on?: string | null;
+            /** Format: date */
+            ends_on?: string | null;
+            target_sus?: number;
+            target_trust?: number;
+            target_task_success?: number;
+            target_sessions?: number | null;
+            reason: string;
+        };
+        ResearchStudyPatch: {
+            name?: string;
+            city_id?: number | null;
+            method?: string;
+            /** Format: date */
+            starts_on?: string | null;
+            /** Format: date */
+            ends_on?: string | null;
+            target_sus?: number;
+            target_trust?: number;
+            target_task_success?: number;
+            target_sessions?: number | null;
+            /** @enum {string} */
+            status?: "planned" | "running" | "analysing" | "closed";
+            reason: string;
+        };
+        ResearchTasks: {
+            items: components["schemas"]["ResearchTask"][];
+        };
+        ResearchTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            study_id: string;
+            task_no: number;
+            title: string;
+            start_screen: string | null;
+            end_screen: string | null;
+            success_criteria: string;
+            target_time_s: number | null;
+        };
+        ResearchTaskCreate: {
+            task_no: number;
+            title: string;
+            start_screen?: string | null;
+            end_screen?: string | null;
+            success_criteria: string;
+            target_time_s?: number | null;
+            reason: string;
+        };
+        ResearchTaskPatch: {
+            title?: string;
+            start_screen?: string | null;
+            end_screen?: string | null;
+            success_criteria?: string;
+            target_time_s?: number | null;
+            reason: string;
+        };
+        ResearchParticipants: {
+            items: components["schemas"]["ResearchParticipant"][];
+        };
+        ResearchParticipant: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            study_id: string;
+            pseudonym: string;
+            /** @enum {string|null} */
+            age_band: "23-27" | "28-32" | "33-40" | "41-45" | null;
+            gender: components["schemas"]["Gender"];
+            device_model: string | null;
+            /** @enum {string|null} */
+            network: "mobile_data" | "wifi" | null;
+            /** Format: date-time */
+            consent_signed_at: string | null;
+            incentive_minor: number | null;
+            incentive_currency: string | null;
+            /** Format: date-time */
+            incentive_paid_at: string | null;
+        };
+        /** @enum {string|null} */
+        Gender: "man" | "woman" | null;
+        ResearchParticipantCreate: {
+            /** Format: uuid */
+            study_id: string;
+            /** @description P01 to P99; identities stay on paper, outside the data. */
+            pseudonym: string;
+            /** @enum {string|null} */
+            age_band?: "23-27" | "28-32" | "33-40" | "41-45" | null;
+            gender?: components["schemas"]["Gender"];
+            device_model?: string | null;
+            /** @enum {string|null} */
+            network?: "mobile_data" | "wifi" | null;
+            /** Format: date-time */
+            consent_signed_at?: string | null;
+            incentive_minor?: number | null;
+            incentive_currency?: string | null;
+            /** Format: date-time */
+            incentive_paid_at?: string | null;
+            reason: string;
+        };
+        ResearchParticipantPatch: {
+            /** @enum {string|null} */
+            age_band?: "23-27" | "28-32" | "33-40" | "41-45" | null;
+            gender?: components["schemas"]["Gender"];
+            device_model?: string | null;
+            /** @enum {string|null} */
+            network?: "mobile_data" | "wifi" | null;
+            /** Format: date-time */
+            consent_signed_at?: string | null;
+            incentive_minor?: number | null;
+            incentive_currency?: string | null;
+            /** Format: date-time */
+            incentive_paid_at?: string | null;
+            reason: string;
+        };
+        ResearchSessions: {
+            items: components["schemas"]["ResearchSession"][];
+        };
+        ResearchSession: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            study_id: string;
+            /** Format: uuid */
+            participant_id: string;
+            /** Format: uuid */
+            moderator_admin_id: string | null;
+            app_build: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            sus_responses: number[] | null;
+            sus_score: number | null;
+            trust_score: number | null;
+            comments: string | null;
+            promise_check: boolean | null;
+            explains_spec: boolean | null;
+            draft: {
+                [key: string]: unknown;
+            } | null;
+            /** Format: date-time */
+            completed_at: string | null;
+        };
+        ResearchSessionCreate: {
+            /** Format: uuid */
+            study_id: string;
+            /** Format: uuid */
+            participant_id: string;
+            /** Format: date-time */
+            started_at: string;
+            app_build?: string | null;
+            reason: string;
+        };
+        ResearchSessionPatch: {
+            draft?: {
+                [key: string]: unknown;
+            } | null;
+            sus_responses?: number[] | null;
+            trust_score?: number | null;
+            comments?: string | null;
+            promise_check?: boolean | null;
+            explains_spec?: boolean | null;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** @enum {boolean} */
+            complete?: true;
+            reason: string;
+        };
+        ResearchTaskResults: {
+            items: components["schemas"]["ResearchTaskResult"][];
+        };
+        ResearchTaskResult: {
+            /** Format: uuid */
+            task_id: string;
+            /** @enum {string} */
+            outcome: "success" | "partial" | "fail" | "skipped";
+            critical_error: boolean;
+            time_on_task_s: number | null;
+            error_count: number;
+            notes: string | null;
+        };
+        ResearchTaskResultsPut: {
+            results: {
+                /** Format: uuid */
+                task_id: string;
+                /** @enum {string} */
+                outcome: "success" | "partial" | "fail" | "skipped";
+                critical_error?: boolean;
+                time_on_task_s?: number | null;
+                error_count?: number;
+                notes?: string | null;
+            }[];
+            reason: string;
+        };
+        ResearchFindings: {
+            items: components["schemas"]["ResearchFinding"][];
+        };
+        ResearchFinding: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            study_id: string;
+            theme: string;
+            /** @enum {string} */
+            severity: "critical" | "major" | "minor" | "cosmetic";
+            mentioned_by: number;
+            screen_codes: string[];
+            /** @enum {string} */
+            status: "open" | "fixing" | "fixed" | "wont_fix";
+            fixed_in_version: string | null;
+            /** Format: uuid */
+            risk_accepted_by: string | null;
+            /** Format: date-time */
+            risk_accepted_at: string | null;
+            risk_note: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        ResearchFindingCreate: {
+            /** Format: uuid */
+            study_id: string;
+            theme: string;
+            /** @enum {string} */
+            severity: "critical" | "major" | "minor" | "cosmetic";
+            mentioned_by?: number;
+            screen_codes?: string[];
+            reason: string;
+        };
+        ResearchFindingPatch: {
+            theme?: string;
+            /** @enum {string} */
+            severity?: "critical" | "major" | "minor" | "cosmetic";
+            mentioned_by?: number;
+            screen_codes?: string[];
+            /** @enum {string} */
+            status?: "open" | "fixing" | "fixed" | "wont_fix";
+            fixed_in_version?: string | null;
+            accept_risk?: boolean;
+            risk_note?: string | null;
+            reason: string;
+        };
         AdminRiskCrossBorder: {
             new_gold_abroad_limit: number;
             new_gold_abroad: {
