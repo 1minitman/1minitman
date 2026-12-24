@@ -61,7 +61,8 @@ export const ManagePlan = () => {
   // cancel is a new request, so it gets a new key (review of #906: else 409 idempotency_key_reused).
   const [cancelKey, setCancelKey] = useState(() => crypto.randomUUID());
   const lowerKey = useActionKey();
-  const keepKey = useActionKey();
+  // P-0942: renewed when a later cancel succeeds, so a second Keep in this view is a new request.
+  const [keepKey, setKeepKey] = useState(() => crypto.randomUUID());
 
   const lowerPreview = useQuery({
     queryKey: ['proration-preview', 'premium'],
@@ -82,16 +83,6 @@ export const ManagePlan = () => {
       ),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: billingQuery.queryKey }),
   });
-  const cancel = useMutation({
-    mutationFn: () =>
-      call(
-        api.POST('/v1/billing/flutterwave/subscription/cancel', {
-          params: { header: { 'idempotency-key': cancelKey } },
-          body: cancelBody(chosen),
-        }),
-      ),
-    onSuccess: () => setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'cancel' }),
-  });
   // P-0936 (TRX-711): undo the cancel or the scheduled downgrade (P-0935's route, 202).
   const keep = useMutation({
     mutationFn: () =>
@@ -102,6 +93,24 @@ export const ManagePlan = () => {
       ),
     onSuccess: () => setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'keep' }),
   });
+  const cancel = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST('/v1/billing/flutterwave/subscription/cancel', {
+          params: { header: { 'idempotency-key': cancelKey } },
+          body: cancelBody(chosen),
+        }),
+      ),
+    onSuccess: () => {
+      // P-0942 (review of #912): a cancel after Keep clears "Done. Your plan renews…".
+      keep.reset();
+      setKeepKey(crypto.randomUUID());
+      // Closed, so a later Keep leaves "Cancel my plan" to open it again, not the panel.
+      setOpen(false);
+      setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'cancel' });
+    },
+  });
+
   const retry = useMutation({
     mutationFn: async () => {
       const plan = billing.data?.subscription?.plan ?? 'premium';
@@ -163,7 +172,16 @@ export const ManagePlan = () => {
           <Button
             loading={keep.isPending}
             data-testid="manage.keepPlan"
-            onClick={() => keep.mutate()}
+            onClick={() =>
+              keep.mutate(undefined, {
+                // P-0942: the other way round too, a Keep after a cancel clears "Cancelled…" and
+                // lets the member cancel again with a new request.
+                onSuccess: () => {
+                  cancel.reset();
+                  setCancelKey(crypto.randomUUID());
+                },
+              })
+            }
           >
             {t('web.billing.manage.keepPlan')}
           </Button>

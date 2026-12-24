@@ -104,6 +104,6 @@
   "web.billing.manage.keepPlan": "Keep my plan",
   "web.billing.manage.keepNote": "Changed your mind? Keep your plan and it renews as usual, at its own price.",
   "web.billing.manage.kept": "Done. Your plan renews on {date}.",
-  "web.billing.manage.nothingToKeep": "There's nothing to undo: your plan isn't set to end or change.",
+  "web.billing.manage.nothingToKeep": "Your plan can't be kept this way now: it isn't set to end or change, it's paused, or its period has ended.",
   "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it."
 }

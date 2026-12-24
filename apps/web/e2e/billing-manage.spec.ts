@@ -394,7 +394,7 @@ test('a switch down scheduled: Keep my plan is offered too; nothing to undo has 
   await page.goto('/');
   await page.getByTestId('manage.keepPlan').click();
   await expect(page.getByTestId('manage.keepProblem')).toContainText(
-    "There's nothing to undo: your plan isn't set to end or change.",
+    "Your plan can't be kept this way now: it isn't set to end or change, it's paused, or its period has ended.",
   );
 });
 
@@ -415,4 +415,80 @@ test('no Keep my plan for a plan renewing as usual, or set to end while a renewa
   await page.goto('/');
   await expect(page.getByTestId('manage.retry')).toBeVisible();
   await expect(page.getByTestId('manage.keep')).toHaveCount(0);
+});
+
+// P-0942 (TRX-717; review of #912): Keep and cancel in one view, either way round.
+test('Keep, then cancel in the same view: the renewal line goes and the cancel shows', async ({
+  page,
+}) => {
+  let state: 'ending' | 'kept' | 'cancelled' = 'ending';
+  const seen = await signedIn(page, {
+    'GET /v1/me/billing': () => (state === 'kept' ? billing() : billing({}, 'cancelled_ends_soon')),
+    'POST /v1/billing/flutterwave/subscription/resume': () => {
+      state = 'kept';
+      return { status: 202, json: { undid: 'cancel', renews_at: '2027-01-10T12:00:00.000Z' } };
+    },
+    'POST /v1/billing/flutterwave/subscription/cancel': () => {
+      state = 'cancelled';
+      return {
+        status: 202,
+        json: { cancel_at_period_end: true, ends_at: '2027-01-10T12:00:00.000Z' },
+      };
+    },
+  });
+  await page.goto('/');
+  await page.getByTestId('manage.keepPlan').click();
+  await expect(page.getByTestId('manage.kept')).toBeVisible();
+  await expect(page.getByTestId('plan.banner.active')).toBeVisible({ timeout: 12_000 });
+  await page.getByTestId('manage.open').click();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelled')).toBeVisible();
+  await expect(page.getByTestId('manage.kept')).toHaveCount(0);
+  // Once BL1 shows the cancel, Keep is offered again, as a new request.
+  await expect(page.getByTestId('manage.keepPlan')).toBeVisible({ timeout: 12_000 });
+  await page.getByTestId('manage.keepPlan').click();
+  await expect(page.getByTestId('manage.kept')).toBeVisible();
+  const keys = sent(seen, 'POST /v1/billing/flutterwave/subscription/resume').map(
+    (request) => request.headers['idempotency-key'],
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
+test('cancel, then Keep in the same view: the cancel line goes and a new cancel is possible', async ({
+  page,
+}) => {
+  let state: 'active' | 'cancelled' | 'kept' = 'active';
+  const seen = await signedIn(page, {
+    'GET /v1/me/billing': () =>
+      state === 'cancelled' ? billing({}, 'cancelled_ends_soon') : billing(),
+    'POST /v1/billing/flutterwave/subscription/cancel': () => {
+      state = 'cancelled';
+      return {
+        status: 202,
+        json: { cancel_at_period_end: true, ends_at: '2027-01-10T12:00:00.000Z' },
+      };
+    },
+    'POST /v1/billing/flutterwave/subscription/resume': () => {
+      state = 'kept';
+      return { status: 202, json: { undid: 'cancel', renews_at: '2027-01-10T12:00:00.000Z' } };
+    },
+  });
+  await page.goto('/');
+  await page.getByTestId('manage.open').click();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelled')).toBeVisible();
+  await expect(page.getByTestId('manage.keepPlan')).toBeVisible({ timeout: 12_000 });
+  await page.getByTestId('manage.keepPlan').click();
+  await expect(page.getByTestId('manage.kept')).toBeVisible();
+  await expect(page.getByTestId('manage.cancelled')).toHaveCount(0);
+  await expect(page.getByTestId('manage.open')).toBeVisible({ timeout: 12_000 });
+  await page.getByTestId('manage.open').click();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelled')).toBeVisible();
+  const keys = sent(seen, 'POST /v1/billing/flutterwave/subscription/cancel').map(
+    (request) => request.headers['idempotency-key'],
+  );
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
 });
