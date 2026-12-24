@@ -78,6 +78,7 @@ import ns_admin_validation from './admin/validation.json';
 import ns_admin_vendors from './admin/vendors.json';
 import ns_admin_versions from './admin/versions.json';
 import ns_admin_webhooks from './admin/webhooks.json';
+import ns_age_check from './age_check.json';
 import ns_app from './app.json';
 import ns_as1 from './as1.json';
 import ns_auth from './auth.json';
@@ -88,6 +89,7 @@ import ns_changePassword from './changePassword.json';
 import ns_chat from './chat.json';
 import ns_chats from './chats.json';
 import ns_common from './common.json';
+import ns_compare from './compare.json';
 import ns_country from './country.json';
 import ns_d11 from './d11.json';
 import ns_deck from './deck.json';
@@ -104,6 +106,7 @@ import ns_help from './help.json';
 import ns_ind from './ind.json';
 import ns_intro from './intro.json';
 import ns_journal from './journal.json';
+import ns_lang from './lang.json';
 import ns_likes from './likes.json';
 import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
@@ -274,6 +277,7 @@ const en = {
   ...ns_admin_vendors,
   ...ns_admin_versions,
   ...ns_admin_webhooks,
+  ...ns_age_check,
   ...ns_app,
   ...ns_as1,
   ...ns_auth,
@@ -284,6 +288,7 @@ const en = {
   ...ns_chat,
   ...ns_chats,
   ...ns_common,
+  ...ns_compare,
   ...ns_country,
   ...ns_d11,
   ...ns_deck,
@@ -300,6 +305,7 @@ const en = {
   ...ns_ind,
   ...ns_intro,
   ...ns_journal,
+  ...ns_lang,
   ...ns_likes,
   ...ns_likesFilter,
   ...ns_maintenance,

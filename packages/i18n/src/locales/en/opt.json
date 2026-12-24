@@ -107,5 +107,15 @@
   "opt.work.civil_servant": "Civil servant",
   "opt.work.employed": "Employed",
   "opt.work.self_employed": "Self-employed",
-  "opt.work.student": "Student"
+  "opt.work.student": "Student",
+  "opt.comms_style": "Keeping in touch",
+  "opt.faith": "Faith",
+  "opt.faith_practice": "Faith practice",
+  "opt.kids_have": "Has children",
+  "opt.love_language": "Love language",
+  "opt.traits": "Traits",
+  "opt.drink.prefer_not": "Prefer not to say",
+  "opt.kids.prefer_not": "Prefer not to say",
+  "opt.kids_want.prefer_not": "Prefer not to say",
+  "opt.smoke.prefer_not": "Prefer not to say"
 }

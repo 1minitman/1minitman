@@ -44,5 +44,7 @@
   "help.chat.failed": "Not sent",
   "help.chat.delete": "Delete",
   "help.chat.solved": "This chat is marked solved. Write to us to reopen it.",
-  "help.chat.offline": "You're offline. Your message sends when you're back online."
+  "help.chat.offline": "You're offline. Your message sends when you're back online.",
+  "help.cta.get_badge": "Get your Black Badge",
+  "help.cta.plan_billing": "Plans and billing"
 }
