@@ -197,16 +197,22 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
 
     let n = 0;
     const newMember = async (
-      options: { role?: 'BASIC' | 'ACTIVE' | 'CLASSIC'; consent?: boolean; country?: string } = {},
+      options: {
+        role?: 'BASIC' | 'PENDING_REVIEW' | 'ACTIVE' | 'CLASSIC';
+        consent?: boolean;
+        country?: string;
+      } = {},
     ) => {
       n += 1;
       const role = options.role ?? 'ACTIVE';
+      // BASIC and PENDING_REVIEW are not verified yet (MOD-06 rule 11).
+      const verified = role !== 'BASIC' && role !== 'PENDING_REVIEW';
       const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, last_name, status, onboarding_step, role, plan,
                          is_verified, verified_at, country)
       VALUES (${`media.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10,
               ${role}::member_role_t, ${role === 'CLASSIC' ? 'premium' : 'free'}::plan_t,
-              ${role !== 'BASIC'}, ${role !== 'BASIC' ? sql`now()` : sql`NULL`},
+              ${verified}, ${verified ? sql`now()` : sql`NULL`},
               ${options.country ?? 'NG'})
       RETURNING id::text AS id`);
       const id = row!.id;
@@ -455,6 +461,33 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect((await askUrl(basic, {}, bodyOf(10, 3))).res.status).toBe(403);
         expect((await call(basic, 'DELETE', `/v1/me/media/${one.media_id}`)).status).toBe(200);
         expect((await askUrl(basic, {}, bodyOf(10, 3))).res.status).toBe(200);
+      });
+
+      test('MOD-06 rule 11: a member in PENDING_REVIEW stages media to PENDING_REVIEW’s own entitlement values, read from role_entitlements', async () => {
+        const [photos, clips] = await Promise.all(
+          ['media.photos_max', 'media.clips_max'].map(async (key) => {
+            const [row] = await admin.db.execute<{ value: unknown }>(sql`
+              SELECT value FROM role_entitlements
+               WHERE role = 'PENDING_REVIEW' AND entitlement_key = ${key}`);
+            return Number(row?.value);
+          }),
+        );
+        expect(photos).toBeGreaterThan(0);
+        const member = await newMember({ role: 'PENDING_REVIEW' });
+        for (let i = 0; i < photos!; i += 1) {
+          expect((await askUrl(member, {}, bodyOf(500, 30 + i))).res.status).toBe(200);
+        }
+        const over = await askUrl(member, {}, bodyOf(500, 60));
+        expect(over.res.status).toBe(403);
+        expect(await json(over.res)).toMatchObject({
+          entitlement: 'media.photos_max',
+          limit: photos,
+          used: photos,
+        });
+        const clip = await askUrl(member, { kind: 'clip', mime_type: 'video/mp4' });
+        if (clips! > 0) expect(clip.res.status).toBe(200);
+        else
+          expect(await json(clip.res)).toMatchObject({ entitlement: 'media.clips_max', limit: 0 });
       });
 
       test('P-0886 (TRX-068): in an upgrade flow a photo above the cap is taken and waits hidden for the plan; without the flow rule 6 still refuses', async () => {

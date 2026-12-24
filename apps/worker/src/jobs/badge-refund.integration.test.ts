@@ -260,7 +260,7 @@ describe.skipIf(!databaseTestsReady)('badge.refund', () => {
   });
 
   test('the placeholder refuses a transaction that did not succeed, and pretends nowhere else', async () => {
-    expect(
+    await expect(
       port().refund({
         applicationId: crypto.randomUUID(),
         transactionId: crypto.randomUUID(),
@@ -268,7 +268,7 @@ describe.skipIf(!databaseTestsReady)('badge.refund', () => {
       }),
     ).rejects.toMatchObject({ code: 'unknown_transaction' });
     for (const appEnv of ['staging', 'production']) {
-      expect(
+      await expect(
         placeholderBadgeRefunds(appEnv, worker).refund({
           applicationId: crypto.randomUUID(),
           transactionId: crypto.randomUUID(),
