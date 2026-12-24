@@ -12,6 +12,7 @@ import { react } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls, type MeEntitlements } from '@/lib/profile';
+import { settingsCalls } from '@/lib/settings';
 import { upgradeCalls, type PendingActionSummary, type UpgradeView } from '@/lib/upgrade';
 
 // MOD-10-MOB-02 (P-0915, P-0917): P6, GD6, GD3, GD2 and the watcher that opens P6/GD6, against a stand-in API.
@@ -39,6 +40,10 @@ jest.mock('@/lib/chats', () => ({
 jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
   profileCalls: { entitlements: jest.fn() },
+}));
+jest.mock('@/lib/settings', () => ({
+  ...jest.requireActual('@/lib/settings'),
+  settingsCalls: { me: jest.fn() },
 }));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
@@ -305,12 +310,28 @@ describe('GD2 where should we look', () => {
     country('FR', true, true),
   ];
   beforeEach(() => {
+    // A member from a country that is not in the list.
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'US' } as never);
     useConfigStore.setState({ config: CONFIG({ countries }) });
     entitlements.mockResolvedValue(plan('gold', { 'discovery.international_countries': 2 }));
     savedIntl.mockResolvedValue({ countries: ['ZA'] });
     saveIntl.mockImplementation(async (list) => ({ countries: [...list] }));
   });
   const box = (iso2: string) => screen.getByTestId(`gd2.country.${iso2}`);
+
+  it("never lists the member's own country; with nothing else open, nothing to save", async () => {
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'GH' } as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.country.NG')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.country.GH')).toBeNull();
+    await screen.unmount();
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'NG' } as never);
+    useConfigStore.setState({ config: CONFIG({ countries: [country('NG', true, true)] }) });
+    await show(<International />);
+    expect(screen.getByTestId('gd2.none')).toHaveTextContent('No other countries are open yet.');
+    expect(screen.queryByTestId('gd2.save')).toBeNull();
+    expect(screen.queryByTestId('gd2.country.NG')).toBeNull();
+  });
 
   it('lists only countries that take international members; not yet open is "Opening soon"', async () => {
     await show(<International />);

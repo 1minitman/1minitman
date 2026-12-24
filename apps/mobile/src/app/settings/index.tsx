@@ -24,7 +24,13 @@ import {
 } from '@/lib/settings';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
-import { showsBriefingRow, showsInternationalRow, upgradeCalls, upgradeKey } from '@/lib/upgrade';
+import {
+  internationalRows,
+  showsBriefingRow,
+  showsInternationalRow,
+  upgradeCalls,
+  upgradeKey,
+} from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -48,6 +54,9 @@ export default function Settings() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  // GD2 has nothing to offer while no country but the member's own is open (P-0917).
+  const noOtherCountries =
+    internationalRows(useConfigSection('countries'), me.data?.country).length === 0;
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
@@ -235,7 +244,7 @@ export default function Settings() {
               {me.data && plan && showsInternationalRow(plan, goldFlow.data) ? (
                 <Row
                   label={t('settings.international')}
-                  value=""
+                  value={noOtherCountries ? t('upgrade.gd2.none') : ''}
                   onPress={open('international')}
                   testID="settings.international"
                 />

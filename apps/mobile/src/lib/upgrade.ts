@@ -152,14 +152,17 @@ type ConfigCountry = Country & { iso2: string; name_key: string };
 export type InternationalRow = { iso2: string; nameKey: string; selectable: boolean };
 
 /**
- * GD2's list (coordinator, 23 Dec 2026): only countries that take international members; one that
- * is not a launch market yet reads "Opening soon" and cannot be chosen (the API is not asked).
+ * GD2's list (coordinator, 23 Dec 2026): only countries that take international members, never
+ * the member's own (24 Dec 2026: international means somewhere else; the server refuses it too,
+ * P-0938); one that is not a launch market yet reads "Opening soon" and cannot be chosen (the API
+ * is not asked).
  */
 export const internationalRows = (
   countries: readonly ConfigCountry[] | null | undefined,
+  own: string | null | undefined,
 ): InternationalRow[] =>
   (countries ?? [])
-    .filter((country) => country.allows_international)
+    .filter((country) => country.allows_international && country.iso2 !== own)
     .map((country) => ({
       iso2: country.iso2,
       nameKey: country.name_key,

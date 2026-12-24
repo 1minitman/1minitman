@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { useConfigSection } from '@/lib/config';
+import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
@@ -36,7 +37,8 @@ export default function International() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const online = useIsOnline() !== false;
-  const rows = internationalRows(useConfigSection('countries'));
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const rows = internationalRows(useConfigSection('countries'), me.data?.country);
   const saved = useQuery({ queryKey: INTERNATIONAL_KEY, queryFn: upgradeCalls.international });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const cap = internationalCap(
@@ -106,42 +108,42 @@ export default function International() {
           <View testID="gd2.loading">
             <Skeleton className="h-20 w-full rounded" />
           </View>
+        ) : rows.length === 0 ? (
+          // Nowhere else is open (at launch only the member's own country): nothing to choose or
+          // save (coordinator, 24 Dec 2026).
+          <Text testID="gd2.none">{t('upgrade.gd2.none')}</Text>
         ) : (
           <>
             <Text muted testID="gd2.limit">
               {fillMessage(t('upgrade.gd2.limit'), { max: cap })}
             </Text>
-            {rows.length === 0 ? (
-              <Text testID="gd2.none">{t('upgrade.gd2.none')}</Text>
-            ) : (
-              <View className="gap-2">
-                {rows.map((row) => {
-                  const on = row.selectable && chosen.has(row.iso2);
-                  const disabled = !row.selectable || (!on && full);
-                  return (
-                    <Pressable
-                      key={row.iso2}
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={nameOf(row)}
-                      accessibilityState={{ checked: on, disabled }}
-                      accessibilityHint={row.selectable ? undefined : t('upgrade.gd2.openingSoon')}
-                      disabled={disabled}
-                      onPress={() => toggle(row.iso2)}
-                      className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${disabled ? 'opacity-50' : ''}`}
-                      testID={`gd2.country.${row.iso2}`}
-                    >
-                      <Text>{on ? '☑' : '☐'}</Text>
-                      <Text className="flex-1">{nameOf(row)}</Text>
-                      {row.selectable ? null : (
-                        <Text variant="caption" muted testID={`gd2.soon.${row.iso2}`}>
-                          {t('upgrade.gd2.openingSoon')}
-                        </Text>
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
+            <View className="gap-2">
+              {rows.map((row) => {
+                const on = row.selectable && chosen.has(row.iso2);
+                const disabled = !row.selectable || (!on && full);
+                return (
+                  <Pressable
+                    key={row.iso2}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={nameOf(row)}
+                    accessibilityState={{ checked: on, disabled }}
+                    accessibilityHint={row.selectable ? undefined : t('upgrade.gd2.openingSoon')}
+                    disabled={disabled}
+                    onPress={() => toggle(row.iso2)}
+                    className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${disabled ? 'opacity-50' : ''}`}
+                    testID={`gd2.country.${row.iso2}`}
+                  >
+                    <Text>{on ? '☑' : '☐'}</Text>
+                    <Text className="flex-1">{nameOf(row)}</Text>
+                    {row.selectable ? null : (
+                      <Text variant="caption" muted testID={`gd2.soon.${row.iso2}`}>
+                        {t('upgrade.gd2.openingSoon')}
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
             {note ? <Text testID="gd2.saved">{note}</Text> : null}
             {error ? <ErrorText testID="gd2.error">{error}</ErrorText> : null}
             <Button

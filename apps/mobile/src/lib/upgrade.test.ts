@@ -146,13 +146,18 @@ test('GD2 lists international countries; one not yet a launch market cannot be c
     allows_international: allows,
     is_launch_market: launch,
   });
-  expect(internationalRows(null)).toEqual([]);
+  expect(internationalRows(null, 'NG')).toEqual([]);
   expect(
-    internationalRows([c('NG', true, true), c('GH', true, false), c('KE', false, true)]),
+    internationalRows([c('NG', true, true), c('GH', true, false), c('KE', false, true)], null),
   ).toEqual([
     { iso2: 'NG', nameKey: 'country.ng', selectable: true },
     { iso2: 'GH', nameKey: 'country.gh', selectable: false },
   ]);
+  // Never the member's own country: international is somewhere else (24 Dec 2026).
+  expect(internationalRows([c('NG', true, true), c('GH', true, true)], 'NG')).toEqual([
+    { iso2: 'GH', nameKey: 'country.gh', selectable: true },
+  ]);
+  expect(internationalRows([c('NG', true, true)], 'NG')).toEqual([]);
 });
 
 test("GD2's limit is Gold's entitlement, never above 5; below Gold it is 5", () => {
