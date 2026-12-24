@@ -404,6 +404,36 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     }
   });
 
+  test('the link to an A35 research export: audited research.export.download, under research.manage (P-0963)', async () => {
+    const researcher = await makeAdmin('exp_research', ['research.manage']);
+    const cookie = await sessionOf(researcher);
+    const id = await makeExport(researcher.adminId, {
+      module: 'A35',
+      kind: 'research_sessions',
+      permissionKey: 'research.manage',
+    });
+    const storageKey = `research/${id}.csv`;
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminExports)
+        .set({ ...ready(id), storageKey })
+        .where(eq(adminExports.id, id)),
+    );
+    s3.seed('exports', storageKey, new TextEncoder().encode('study_code\r\n'), 'text/csv');
+    const res = await send(`/exports/${id}/download-link`, cookie, crypto.randomUUID());
+    expect(res.status).toBe(200);
+    expect(await (await fetch((await json<{ url: string }>(res)).url)).text()).toBe(
+      'study_code\r\n',
+    );
+    const audits = await database.db
+      .select({ action: adminAuditLog.action, permissionKey: adminAuditLog.permissionKey })
+      .from(adminAuditLog)
+      .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+    expect(audits).toEqual([
+      { action: 'research.export.download', permissionKey: 'research.manage' },
+    ]);
+  });
+
   test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
     const stale = await sessionOf(owner, false);
     const id = await makeExport(owner.adminId);

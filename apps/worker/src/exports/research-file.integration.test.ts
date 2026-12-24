@@ -17,6 +17,7 @@ describe.skipIf(!databaseTestsReady)('the research export file on PostgreSQL (P-
   let owner: postgres.Sql;
   let dir: string;
   let studyId = '';
+  let otherId = '';
   const code = `T963-${crypto.randomUUID().slice(0, 8)}`;
 
   beforeAll(async () => {
@@ -49,6 +50,19 @@ describe.skipIf(!databaseTestsReady)('the research export file on PostgreSQL (P-
     };
     const done = await session('P01', true);
     const draft = await session('P02', false);
+    // Another study's session, which must stay out of this study's file.
+    const [other] = await owner<{ id: string }[]>`
+      INSERT INTO research_studies (code, name) VALUES (${`${code}-other`}, 'Other') RETURNING id::text AS id`;
+    otherId = other!.id;
+    await owner`
+      INSERT INTO research_tasks (study_id, task_no, title, success_criteria)
+      VALUES (${otherId}, 1, 'Other task', 'done')`;
+    const [stranger] = await owner<{ id: string }[]>`
+      INSERT INTO research_participants (study_id, pseudonym) VALUES (${otherId}, 'P77')
+      RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO research_sessions (study_id, participant_id, started_at)
+      VALUES (${otherId}, ${stranger!.id}, now())`;
     await owner`
       INSERT INTO research_task_results (session_id, task_id, outcome, critical_error,
                                          time_on_task_s, error_count, notes)
@@ -58,7 +72,7 @@ describe.skipIf(!databaseTestsReady)('the research export file on PostgreSQL (P-
   });
 
   afterAll(async () => {
-    await owner`DELETE FROM research_studies WHERE id = ${studyId}::uuid`;
+    await owner`DELETE FROM research_studies WHERE id IN (${studyId}::uuid, ${otherId}::uuid)`;
     await owner.end();
     await database.close();
     await rm(dir, { recursive: true, force: true });
@@ -79,5 +93,7 @@ describe.skipIf(!databaseTestsReady)('the research export file on PostgreSQL (P-
     ]);
     // Neither the session comment nor a result note, nor the incentive, reaches the file.
     expect(text).not.toMatch(/Ada|a note|500000|NGN/);
+    // Only this study: the other study's code, pseudonym and task are not in it.
+    expect(text).not.toMatch(/-other|P77|Other task/);
   });
 });
