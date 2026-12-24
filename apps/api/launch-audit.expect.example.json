@@ -1,0 +1,8 @@
+{
+  "markets": {
+    "live": ["NG:Lagos"],
+    "beta": ["NG"],
+    "otherwise": "waitlist"
+  },
+  "flagsOff": ["calls.enabled", "offers.enabled", "verification.carrier_check", "locale.fr"]
+}

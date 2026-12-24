@@ -585,6 +585,24 @@ R2_BUCKET_QUARANTINE=staging-media-quarantine pnpm smoke:staging
 It passes when `/ready` is 200 through Cloudflare, the origin answers 404 to direct calls, and
 staging R2 refuses a presigned upload with another type, another size or after expiry.
 
+### Launch-state audit
+
+Before launch (MOD-19-QA-06) the owner checks a database's launch state, production included,
+with a read-only audit. Copy `apps/api/launch-audit.expect.example.json` outside the repository,
+confirm its market states and deferred switches, then run it from a shell that holds the
+address (never a file):
+
+```sh
+LAUNCH_AUDIT_DATABASE_URL=postgres://… pnpm launch:audit --expect ~/launch-audit.expect.json
+```
+
+Every read runs in one READ ONLY transaction, so it writes nothing whatever the login may do. It
+prints PASS or FAIL for: `v_role_drift` and `v_admin_mfa_gaps` empty; no `TBD:` product id on a
+price on sale; a verified emergency number in every country with a live or beta city; the audit
+chain verifying (the same walk as `audit.verify_chain`, recording no run); market states as
+confirmed; the deferred switches off. Exit 0 all passed, 1 a check failed, 2 it could not run. A
+check the login cannot read fails as "cannot read (permission)".
+
 ### Continuous deployment
 
 Once the staging switch is on (below), merging a pull request into `develop` deploys staging with no manual step
