@@ -125,6 +125,8 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
           range,
         );
         await request('desk', { 'cases.read': global, 'roles.read': global }, range);
+        // Role drift counts every member: a country-scoped roles.read does not show it.
+        await request('driftScoped', { 'roles.read': [{ kind: 'country', value: 'NG' }] }, range);
         // A range whose previous period starts before the views' 90 days: no comparison.
         const day = (back: number) =>
           new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
@@ -253,6 +255,7 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
     expect(tileOf(desk, 'moderation_sla')).toMatchObject({ all_markets_only: false, as_of: AS_OF });
     expect(tileOf(desk, 'role_drift')).toMatchObject({ link: '/revenue/drift' });
     expect(desk.tiles.map((t) => t.id).sort()).toEqual(['moderation_sla', 'role_drift']);
+    expect(seen.driftScoped!.body.tiles).toEqual([]);
   });
 
   test('every tile and chart names a registered definition (rule 17)', () => {
