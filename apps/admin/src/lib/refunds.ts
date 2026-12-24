@@ -83,6 +83,8 @@ export const newRefundSearch = (raw: Record<string, unknown>): { transaction_id?
     ? { transaction_id: raw.transaction_id }
     : {};
 
+/** Providers the API refunds (TRX-665 rule 13); anything else is answered `store_billed`. */
+const REFUNDABLE_PROVIDERS = ['flutterwave', 'google_play'];
 const REFUNDABLE_KINDS = ['purchase', 'renewal', 'upgrade', 'trial_conversion'];
 const REFUNDABLE_STATUSES = ['succeeded', 'partially_refunded'];
 /** A refund that still counts against what is left: anything not failed or cancelled. */
@@ -90,12 +92,13 @@ const counts = (status: string) => status !== 'failed' && status !== 'cancelled'
 
 export type Refundability =
   | { ok: true; remainder: number; subscription: boolean }
-  | { ok: false; why: 'app_store' | 'kind' | 'status' | 'nothing_left' };
+  | { ok: false; why: 'app_store' | 'provider' | 'kind' | 'status' | 'nothing_left' };
 
 /** Whether a payment can be refunded from the console, and how much is left to refund. */
 export const refundability = (detail: AdminTransactionDetail): Refundability => {
   const { transaction, refunds } = detail;
   if (transaction.provider === 'app_store') return { ok: false, why: 'app_store' };
+  if (!REFUNDABLE_PROVIDERS.includes(transaction.provider)) return { ok: false, why: 'provider' };
   if (!REFUNDABLE_KINDS.includes(transaction.kind)) return { ok: false, why: 'kind' };
   if (!REFUNDABLE_STATUSES.includes(transaction.status)) return { ok: false, why: 'status' };
   const asked = refunds

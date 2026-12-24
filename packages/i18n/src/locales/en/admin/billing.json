@@ -194,6 +194,7 @@
   "admin.billing.refund_choose": "Choose the payment to refund from its page.",
   "admin.billing.refund_app_store": "Apple handles App Store refunds.",
   "admin.billing.refund_app_store_body": "The member requests it from Apple. It shows here once Apple makes it.",
+  "admin.billing.refund_provider": "Payments from this provider can't be refunded from the console.",
   "admin.billing.refund_not_kind": "Only a purchase, renewal, upgrade or trial conversion can be refunded.",
   "admin.billing.refund_not_status": "Only a succeeded or partly refunded payment can be refunded.",
   "admin.billing.refund_nothing_left": "This payment has nothing left to refund.",

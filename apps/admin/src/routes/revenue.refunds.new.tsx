@@ -39,8 +39,9 @@ export const Route = createFileRoute('/revenue/refunds/new')({
   component: NewRefund,
 });
 
-const WHY: Record<'app_store' | 'kind' | 'status' | 'nothing_left', MessageKey> = {
+const WHY: Record<'app_store' | 'provider' | 'kind' | 'status' | 'nothing_left', MessageKey> = {
   app_store: 'admin.billing.refund_app_store',
+  provider: 'admin.billing.refund_provider',
   kind: 'admin.billing.refund_not_kind',
   status: 'admin.billing.refund_not_status',
   nothing_left: 'admin.billing.refund_nothing_left',

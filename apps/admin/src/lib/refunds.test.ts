@@ -94,6 +94,8 @@ describe('refundability (rules 13 and 15)', () => {
     expect(refundability(detail({ status: 'failed' }))).toEqual({ ok: false, why: 'status' });
     expect(refundability(detail({ status: 'refunded' }))).toEqual({ ok: false, why: 'status' });
     expect(refundability(detail({ provider: 'google_play' }))).toMatchObject({ ok: true });
+    expect(refundability(detail({ provider: 'stripe' }))).toEqual({ ok: false, why: 'provider' });
+    expect(refundability(detail({ provider: 'crypto' }))).toEqual({ ok: false, why: 'provider' });
   });
 });
 
@@ -164,6 +166,8 @@ describe('disputes', () => {
   it('the comment is 5 to 500 characters, trimmed', () => {
     expect(commentOk('Service was used')).toBe(true);
     expect(commentOk('  no ')).toBe(false);
+    expect(commentOk('abcd')).toBe(false);
+    expect(commentOk(' abcde ')).toBe(true);
     expect(commentOk('x'.repeat(500))).toBe(true);
     expect(commentOk('x'.repeat(501))).toBe(false);
   });
