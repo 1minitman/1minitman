@@ -110,7 +110,8 @@ export const BadgeOverviewSchema = z
       description: 'The open application, else the latest one, else null.',
     }),
     price: BadgePriceSchema.nullable().openapi({
-      description: 'Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER).',
+      description:
+        "The active USD list price of the Black Badge (its web price); null when unpriced. The store apps show the store SDK's localised price instead.",
     }),
     pending_action: PendingActionSummarySchema.nullable(),
   })
