@@ -8,6 +8,11 @@
 --   analytics_events.country       copied from the member when an event was recorded
 -- updated_at is left as it was on users and moderation_cases (their set_updated_at triggers are off
 -- for these statements only), so no queue reorders and no member looks recently changed.
+-- Every table whose triggers are switched off is locked first, in one fixed order, so that the
+-- locks the trigger changes take (held until commit) cannot meet a live transaction holding them
+-- in the other order and deadlock the deploy (reviewer's record point; coordinator, 24 Dec 2026).
+
+LOCK TABLE users, moderation_cases IN SHARE ROW EXCLUSIVE MODE;
 
 ALTER TABLE users DISABLE TRIGGER trg_users_upd;
 UPDATE users u

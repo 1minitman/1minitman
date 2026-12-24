@@ -27,7 +27,7 @@ describe.skipIf(!ready)('0266 · the member country backfill (P-0950)', () => {
   afterAll(() => migrator.end());
 
   test('each null is filled from the profile: users, moderation_cases and analytics_events; set values and updated_at stay', async () => {
-    expect(statements).toHaveLength(7);
+    expect(statements).toHaveLength(8);
     const result = await migrator
       .begin(async (tx) => {
         const member = async (
@@ -135,5 +135,19 @@ describe.skipIf(!ready)('0266 · the member country backfill (P-0950)', () => {
       nullEvent: { country: 'NG' },
       ownEvent: { country: 'GB' },
     });
+  });
+
+  test('the file locks every table whose triggers it switches off, first, and the migrator accepts the lock', async () => {
+    const disabled = statements
+      .map((statement) => /^ALTER TABLE (\w+) DISABLE TRIGGER/.exec(statement)?.[1])
+      .filter((table): table is string => table !== undefined);
+    expect(disabled).toEqual(['users', 'moderation_cases']);
+    expect(statements[0]).toBe(`LOCK TABLE ${disabled.join(', ')} IN SHARE ROW EXCLUSIVE MODE`);
+    // The migrator sends a file as one simple-protocol query (an implicit transaction block), where
+    // LOCK TABLE is allowed; outside any transaction block it is refused. Nothing here writes.
+    const results = (await migrator
+      .unsafe(`${statements[0]};\nSELECT 'locked' AS state`)
+      .simple()) as unknown as readonly (readonly { state?: string }[])[];
+    expect(results.map((rows) => [...rows])).toEqual([[], [{ state: 'locked' }]]);
   });
 });
