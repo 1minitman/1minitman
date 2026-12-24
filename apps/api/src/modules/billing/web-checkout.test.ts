@@ -1,6 +1,7 @@
 import {
   flutterwavePaymentMethodRoute,
   flutterwaveSubscriptionCancelRoute,
+  flutterwaveSubscriptionResumeRoute,
   flutterwaveSubscriptionChangeRoute,
 } from '@1minitman/contracts/routes';
 import { expectContract } from '../../surfaces/contract-response.test-support';
@@ -530,6 +531,49 @@ describe('changing a web plan (P-0516)', () => {
     }
   });
 
+  // P-0935 (TRX-710, GAP-MOD10-115): the member's own undo, as an admin's resume (P-0875).
+  test('resume undoes a cancel or a scheduled downgrade before the period ends, handed to billing.sync once per key', async () => {
+    const cancelled = harness({ live: { cancelAtPeriodEnd: true, scheduledPlan: null } });
+    expect(await cancelled.checkout.resume(caller, 'key-r1')).toEqual({
+      undid: 'cancel',
+      renews_at: '2026-12-31T00:00:00.000Z',
+    });
+    expect(cancelled.changes).toEqual([
+      { kind: 'uncancel', subscriptionId: 'sub-1', memberId: MEMBER, requestKey: 'key-r1' },
+    ]);
+    const switching = harness({
+      live: { plan: 'gold', cancelAtPeriodEnd: true, scheduledPlan: 'premium' },
+    });
+    expect((await switching.checkout.resume(caller, 'key-r2')).undid).toBe('downgrade');
+    const cases: [Parameters<typeof harness>[0], string][] = [
+      [{ live: {} }, 'illegal_state'],
+      [{ live: { cancelAtPeriodEnd: true, status: 'paused' } }, 'illegal_state'],
+      [
+        { live: { cancelAtPeriodEnd: true, periodEnd: new Date('2026-12-10T00:00:00Z') } },
+        'illegal_state',
+      ],
+      [
+        { live: { cancelAtPeriodEnd: true, flutterwaveActionable: false } },
+        'dependency_unavailable',
+      ],
+      [{ live: null }, 'not_found'],
+      [{ live: { cancelAtPeriodEnd: true, provider: 'app_store' } }, 'store_billed'],
+      [{ live: { cancelAtPeriodEnd: true }, client: false }, 'dependency_unavailable'],
+    ];
+    for (const [over, code] of cases) {
+      const run = harness(over);
+      expect([await reasonOf(run.checkout.resume(caller)), run.changes]).toEqual([code, []]);
+    }
+    expect(
+      await reasonOf(
+        harness({ live: { cancelAtPeriodEnd: true } }).checkout.resume({
+          ...caller,
+          clientKind: 'app',
+        }),
+      ),
+    ).toBe('web_only');
+  });
+
   test('a renewal retry is a checkout for the plan at its price, in grace only (GAP-MOD10-51, -58)', async () => {
     const { checkout, links } = harness({ live: { status: 'grace' } });
     expect(await checkout.retryRenewal(caller)).toEqual({
@@ -638,6 +682,7 @@ describe('routes', () => {
       ['subscription', { plan: 'premium' }],
       ['subscription/change', { plan: 'gold' }],
       ['subscription/cancel', { reasons: ['met'] }],
+      ['subscription/resume', {}],
       ['subscription/payment-method', {}],
     ] as const) {
       const app = (await appWith(
@@ -722,6 +767,7 @@ describe('routes', () => {
       cancel: () => Promise.reject(status),
       retryRenewal: () => Promise.reject(status),
       preview: () => Promise.reject(status),
+      resume: () => Promise.reject(status),
     });
     const down = (await appWith(failing(new FlutterwaveQueryError(500)))) as unknown as Router;
     expect((await get(down)).status).toBe(502);
@@ -776,6 +822,7 @@ describe('routes', () => {
       cancel: () => Promise.reject(error),
       retryRenewal: () => Promise.reject(error),
       preview: () => Promise.reject(error),
+      resume: () => Promise.reject(error),
     });
     // 'good' is a web session, 'app' an app session (refused as web_only, P-0593), null none.
     const headers = (token: 'good' | 'app' | null) => ({
@@ -848,6 +895,47 @@ describe('routes', () => {
       await expectContract(
         route,
         await post(await unwired(), '/v1/billing/flutterwave/subscription/cancel', body),
+        503,
+      );
+    });
+
+    test('POST /v1/billing/flutterwave/subscription/resume: 202, 401, 403, 404, 409, 503', async () => {
+      const route = flutterwaveSubscriptionResumeRoute;
+      const cancelled = await with_({ live: { cancelAtPeriodEnd: true } });
+      const ok = await post(cancelled, '/v1/billing/flutterwave/subscription/resume', {});
+      await expectContract(route, ok, 202);
+      await expectContract(
+        route,
+        await post(cancelled, '/v1/billing/flutterwave/subscription/resume', {}, null),
+        401,
+      );
+      await expectContract(
+        route,
+        await post(cancelled, '/v1/billing/flutterwave/subscription/resume', {}, 'app'),
+        403,
+      );
+      await expectContract(
+        route,
+        await post(await with_({ live: null }), '/v1/billing/flutterwave/subscription/resume', {}),
+        404,
+      );
+      await expectContract(
+        route,
+        await post(await with_({ live: {} }), '/v1/billing/flutterwave/subscription/resume', {}),
+        409,
+      );
+      await expectContract(
+        route,
+        await post(
+          await with_({ live: { cancelAtPeriodEnd: true, provider: 'app_store' } }),
+          '/v1/billing/flutterwave/subscription/resume',
+          {},
+        ),
+        409,
+      );
+      await expectContract(
+        route,
+        await post(await unwired(), '/v1/billing/flutterwave/subscription/resume', {}),
         503,
       );
     });

@@ -131,7 +131,18 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
             member_id: change.memberId,
             reasons: change.reasons,
           }
-        : { subscription_id: change.subscriptionId, member_id: change.memberId, plan: change.plan };
+        : change.kind === 'downgrade'
+          ? {
+              subscription_id: change.subscriptionId,
+              member_id: change.memberId,
+              plan: change.plan,
+            }
+          : // P-0935: applied by billing.sync's uncancel, as an admin's resume is (P-0875).
+            {
+              subscription_id: change.subscriptionId,
+              member_id: change.memberId,
+              requested_by: `member:${change.memberId}`,
+            };
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
       VALUES ('flutterwave', ${`${change.kind}:${change.subscriptionId}:${change.requestKey}`},

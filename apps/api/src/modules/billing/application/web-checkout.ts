@@ -77,6 +77,13 @@ export type PlanChange =
       memberId: string;
       plan: 'premium' | 'gold';
       requestKey: string;
+    }
+  | {
+      /** P-0935: the member undoes their cancel or scheduled downgrade (`billing.sync`'s uncancel). */
+      kind: 'uncancel';
+      subscriptionId: string;
+      memberId: string;
+      requestKey: string;
     };
 
 export type CancelReason = 'cost' | 'met' | 'few' | 'break' | 'unsafe' | 'other';
@@ -122,6 +129,11 @@ export interface WebCheckout {
     requestKey?: string,
   ): Promise<{ cancel_at_period_end: true; ends_at: string }>;
   retryRenewal(caller: Caller): Promise<CheckoutStarted>;
+  /** P-0935: undoes the member's cancel or scheduled downgrade before the period ends (202). */
+  resume(
+    caller: Caller,
+    requestKey?: string,
+  ): Promise<{ undid: 'cancel' | 'downgrade'; renews_at: string }>;
   /** GD5's preview of `change` (P-0885): the same checks and amounts, and nothing started. */
   preview(caller: Caller, plan: 'premium' | 'gold'): Promise<ProrationPreview>;
 }
@@ -355,6 +367,39 @@ export const createWebCheckout = (deps: WebCheckoutDeps): WebCheckout => {
         requestKey,
       });
       return answer;
+    },
+
+    async resume(caller, requestKey = crypto.randomUUID()) {
+      if (caller.clientKind !== 'web') throw new ProblemError('web_only');
+      if (!deps.flutterwave()) throw new ProblemError('dependency_unavailable');
+      const live = await webPlan(caller.memberId);
+      // As an admin's resume (P-0875): only a cancel or a scheduled downgrade, before the period
+      // ends, of a plan that is not paused.
+      if (!live.cancelAtPeriodEnd) {
+        throw new ProblemError('illegal_state', {
+          detail: 'There is no cancel or scheduled change to undo.',
+        });
+      }
+      if (live.status === 'paused') {
+        throw new ProblemError('illegal_state', { detail: 'The plan is paused.' });
+      }
+      if (live.periodEnd.getTime() <= now().getTime()) {
+        throw new ProblemError('illegal_state', {
+          detail: 'The period has ended: subscribe again.',
+        });
+      }
+      // billing.sync charges again through the Flutterwave subscription: it must exist.
+      if (!live.flutterwaveActionable) throw new ProblemError('dependency_unavailable');
+      await deps.store.handOffChange({
+        kind: 'uncancel',
+        subscriptionId: live.id,
+        memberId: caller.memberId,
+        requestKey,
+      });
+      return {
+        undid: live.scheduledPlan ? 'downgrade' : 'cancel',
+        renews_at: live.periodEnd.toISOString(),
+      };
     },
 
     async preview(caller, plan) {
