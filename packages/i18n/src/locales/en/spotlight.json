@@ -1,0 +1,11 @@
+{
+  "spotlight.title": "Spotlight",
+  "spotlight.fromLikes": "Get seen with Spotlight",
+  "spotlight.live": "You're in Spotlight now",
+  "spotlight.stats": "{views} views · {likes} likes · {somewhats} somewhats",
+  "spotlight.scheduled": "Your next Spotlight turn is scheduled.",
+  "spotlight.none": "No Spotlight turn is planned for you yet.",
+  "spotlight.paidOnly": "Spotlight comes with Premium and Gold.",
+  "spotlight.optOut": "Don't put me in Spotlight",
+  "spotlight.unavailable": "Spotlight isn't available right now."
+}
