@@ -19,7 +19,7 @@ import type {
   ResearchTaskResultsPutSchema,
   ResearchTaskSchema,
 } from '@1minitman/contracts';
-import type { AuditContext } from '../../admin-access';
+import type { AuditContext, QueuedExportRow } from '../../admin-access';
 
 // A35 research (MOD-18-API-06, P-0954; MOD-18 plan §4.1, rules 21–28). Reads of the studies and
 // the scorecard need `analytics.read`; the rest `research.manage` (the `researcher` role holds
@@ -105,4 +105,7 @@ export interface Research {
     id: string,
     input: Body<typeof ResearchFindingPatchSchema>,
   ): Promise<Finding>;
+
+  /** P-0963: queues the study's CSV (module `A35`, kind `research_sessions`). */
+  queueExport(actor: ResearchActor, studyId: string, format: 'csv'): Promise<QueuedExportRow>;
 }

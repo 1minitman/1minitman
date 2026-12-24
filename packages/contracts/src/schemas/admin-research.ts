@@ -398,3 +398,11 @@ export const ResearchSummarySchema = z
     ),
   })
   .openapi('ResearchSummary');
+
+// ---- the export (P-0963)
+
+/** `POST …/studies/{id}/export`: CSV only; XLSX and PDF wait for a library (GAP-MOD18-24). */
+export const ResearchExportSchema = z
+  .object({ format: z.enum(['csv']), reason: AdminReasonSchema })
+  .strict()
+  .openapi('ResearchExport');
