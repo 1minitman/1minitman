@@ -28,5 +28,6 @@
   "settings.language": "Language",
   "settings.partnerPreferences": "Partner preferences",
   "settings.blocked": "Blocked & hidden",
-  "settings.safetyBriefing": "Safety briefing"
+  "settings.safetyBriefing": "Safety briefing",
+  "settings.international": "International countries"
 }

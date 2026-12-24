@@ -348,6 +348,7 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     await open();
     await waitFor(() => expect(goldFlow).toHaveBeenCalledWith('gold'));
     expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+    expect(screen.queryByTestId('settings.international')).toBeNull();
   });
 
   it('shown when the Gold flow lists the briefing; it opens GD3', async () => {
@@ -364,6 +365,14 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/safety-briefing');
   });
 
+  it('"International countries" shows when the Gold flow lists that step; it opens GD2', async () => {
+    goldFlow.mockResolvedValue(flow([{ step: 'international', done: false }]));
+    await open();
+    await fireEvent.press(await screen.findByTestId('settings.international'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/international');
+    expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+  });
+
   it('hidden when the flow has no briefing step', async () => {
     goldFlow.mockResolvedValue(flow([{ step: 'pay', done: false }]));
     await open();
@@ -376,6 +385,7 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     entitlements.mockResolvedValue(held('gold'));
     await open();
     expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings.international')).toBeOnTheScreen();
     expect(goldFlow).not.toHaveBeenCalled();
   });
 

@@ -27,5 +27,11 @@
   "upgrade.gd3.tick": "I have read the four cards and will keep these in mind",
   "upgrade.gd3.locked": "View all four cards to confirm.",
   "upgrade.gd3.confirm": "Confirm",
-  "upgrade.gd3.done": "Confirmed. We'll ask you to read it again after {date}."
+  "upgrade.gd3.done": "Confirmed. We'll ask you to read it again after {date}.",
+  "upgrade.gd2.title": "Where should we look?",
+  "upgrade.gd2.limit": "Choose up to {max} countries for international specs.",
+  "upgrade.gd2.none": "No countries take international members yet.",
+  "upgrade.gd2.openingSoon": "Opening soon",
+  "upgrade.gd2.save": "Save countries",
+  "upgrade.gd2.saved": "Saved. International specs will come from these countries."
 }

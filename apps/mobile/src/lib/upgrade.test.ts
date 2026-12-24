@@ -1,16 +1,19 @@
 import {
   allCardsViewed,
   createUpgradeCalls,
+  internationalCap,
   internationalOpen,
+  internationalRows,
   planGained,
   replayOf,
   SAFETY_BRIEFING_VERSION,
   showsBriefingRow,
+  showsInternationalRow,
   type PendingActionSummary,
   type UpgradeView,
 } from './upgrade';
 
-// MOD-10-MOB-02 (P-0915): the rules P6, GD6 and GD3 rest on.
+// MOD-10-MOB-02 (P-0915, P-0917): the rules P6, GD6, GD3 and GD2 rest on.
 const AT = '2026-12-23T10:00:00.000Z';
 const TARGET = '0190f0f0-0000-7000-8000-0000000000b1';
 const action = (extra: Partial<PendingActionSummary>): PendingActionSummary => ({
@@ -44,6 +47,7 @@ test('the calls: the flow by plan, and the briefing with the viewed cards and th
         expires_at: '2027-06-23T10:00:00.000Z',
       },
     }),
+    PUT: jest.fn().mockResolvedValue({ data: { countries: ['NG'] } }),
   };
   const calls = createUpgradeCalls(client);
   await calls.view('gold');
@@ -118,4 +122,55 @@ test('international has somewhere to go only with two open countries (GD6)', () 
   // A country that takes international members but is not a launch market is "Opening soon".
   expect(internationalOpen([country(true, true), country(true, false)])).toBe(false);
   expect(internationalOpen([country(true, true), country(true, true)])).toBe(true);
+});
+
+test('GD2 reads the saved countries and replaces them in the order given', async () => {
+  const client = {
+    GET: jest.fn().mockResolvedValue({ data: { countries: ['ZA'] } }),
+    POST: jest.fn(),
+    PUT: jest.fn().mockResolvedValue({ data: { countries: ['NG', 'ZA'] } }),
+  };
+  const calls = createUpgradeCalls(client);
+  expect(await calls.international()).toEqual({ countries: ['ZA'] });
+  expect(client.GET).toHaveBeenCalledWith('/v1/me/international');
+  expect(await calls.saveInternational(['NG', 'ZA'])).toEqual({ countries: ['NG', 'ZA'] });
+  expect(client.PUT).toHaveBeenCalledWith('/v1/me/international', {
+    body: { countries: ['NG', 'ZA'] },
+  });
+});
+
+test('GD2 lists international countries; one not yet a launch market cannot be chosen', () => {
+  const c = (iso2: string, allows: boolean, launch: boolean) => ({
+    iso2,
+    name_key: `country.${iso2.toLowerCase()}`,
+    allows_international: allows,
+    is_launch_market: launch,
+  });
+  expect(internationalRows(null)).toEqual([]);
+  expect(
+    internationalRows([c('NG', true, true), c('GH', true, false), c('KE', false, true)]),
+  ).toEqual([
+    { iso2: 'NG', nameKey: 'country.ng', selectable: true },
+    { iso2: 'GH', nameKey: 'country.gh', selectable: false },
+  ]);
+});
+
+test("GD2's limit is Gold's entitlement, never above 5; below Gold it is 5", () => {
+  expect(internationalCap(3)).toBe(3);
+  expect(internationalCap(0)).toBe(0);
+  expect(internationalCap(9)).toBe(5);
+  expect(internationalCap(undefined)).toBe(5);
+  expect(internationalCap(true)).toBe(5);
+  expect(internationalCap(-1)).toBe(5);
+});
+
+test('D17 shows "International countries" for Gold or a Gold flow with that step', () => {
+  expect(showsInternationalRow('gold', undefined)).toBe(true);
+  expect(showsInternationalRow('premium', undefined)).toBe(false);
+  expect(
+    showsInternationalRow('premium', view({ steps: [{ step: 'international', done: true }] })),
+  ).toBe(true);
+  expect(
+    showsInternationalRow('premium', view({ steps: [{ step: 'safety_briefing', done: false }] })),
+  ).toBe(false);
 });
