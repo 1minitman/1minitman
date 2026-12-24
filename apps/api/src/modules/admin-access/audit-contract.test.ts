@@ -315,6 +315,12 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     '../billing/refunds.integration.test.ts › an admin refund: asked, approved by another admin, requested once; the worker does the rest',
     'MOD-10',
   ),
+  // P-0939 (TRX-714): a failed refund's retry waits for a second admin, as a new refund does.
+  'POST /admin/v1/billing/refunds/{id}/retry': gated(
+    'billing.refund.retry',
+    '../billing/refunds.integration.test.ts › P-0939 retry: a failed refund goes back to pending under a new approval by another admin, its history kept, asked of the provider again',
+    'MOD-10',
+  ),
   // MOD-10-API-08b (P-0520): a dispute decision, with a reason (`billing.disputes`), once.
   'POST /admin/v1/billing/disputes/{id}/accept': {
     module: 'MOD-10',
@@ -1606,7 +1612,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus P-0875's five A19 subscription actions: cancel, resume, pause, unpause and change.
     // Plus A23's payouts import (P-0876).
     // Plus MOD-15-API-09a's application edit and CV open (P-0859).
-    expect(writes.length).toBe(347);
+    // Plus A20's refund retry (P-0939).
+    expect(writes.length).toBe(348);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

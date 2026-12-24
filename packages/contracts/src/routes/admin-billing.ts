@@ -38,6 +38,7 @@ import {
   AdminRefundCreateSchema,
   AdminRefundListSchema,
   AdminRefundQuerySchema,
+  AdminRefundRetrySchema,
   AdminRefundSchema,
   AdminRevenueQuerySchema,
   AdminRevenueSchema,
@@ -114,11 +115,53 @@ export const adminRefundListRoute = createRoute({
   method: 'get',
   path: '/billing/refunds',
   summary: 'Refunds',
-  description: 'Newest first, at most 100; by transaction or status.',
+  description:
+    'Newest first, in keyset pages (100 by default). Filters: transaction, status, reason, ' +
+    'provider, initiated_by, a creation range and an amount range (P-0939). Each row names the ' +
+    'member (id and nickname), the product and the provider.',
   request: { query: AdminRefundQuerySchema },
   responses: {
     ...problemResponses(...READ_PROBLEMS, 'validation'),
     200: { description: 'The refunds.', content: body(AdminRefundListSchema) },
+  },
+});
+
+// P-0939 (TRX-714, GAP-MOD10-117): A20's retry of a failed refund.
+export const adminRefundRetryRoute = createRoute({
+  ...common('billing.refund'),
+  method: 'post',
+  path: '/billing/refunds/{id}/retry',
+  summary: 'Retry a failed refund (sent for approval)',
+  description:
+    "Rule 14, as a new refund: a second admin's approval (`billing.refund_large`); the requester " +
+    'cannot approve it. Only a failed refund, not waiting for an admin (`attention`), and none ' +
+    'with a retry already waiting (409 `duplicate`, naming it). On approval the same refund goes ' +
+    'back to `pending` with the new approval and a new provider key, its attempts and last ' +
+    'failure kept, and `billing.sync` asks the provider again; rule 15 is checked again. 409 ' +
+    '`illegal_state` for a refund that is not failed or waits for an admin; 409 `store_billed` ' +
+    'for an App Store purchase (rule 13).',
+  request: {
+    headers: IdempotencyHeadersSchema,
+    params: z.object({ id: z.uuid() }),
+    body: { content: body(AdminRefundRetrySchema), required: true },
+  },
+  responses: {
+    ...problemResponses(
+      ...READ_PROBLEMS,
+      'validation',
+      'not_found',
+      'store_billed',
+      'illegal_state',
+      'duplicate',
+      'idempotency_key_required',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
+      'dependency_unavailable',
+    ),
+    202: {
+      description: 'Sent for approval; nothing is asked of the provider yet.',
+      content: body(AdminApprovalAcceptedSchema),
+    },
   },
 });
 
@@ -693,6 +736,7 @@ export const adminRevenueExportRoute = createRoute({
 
 export const ADMIN_BILLING_ROUTES = [
   adminRefundCreateRoute,
+  adminRefundRetryRoute,
   adminRefundListRoute,
   adminRefundGetRoute,
   adminDisputeListRoute,
