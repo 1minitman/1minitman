@@ -17,11 +17,16 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { postgresSafetyRisk, registerRiskExecutors } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-09-API-09b on PostgreSQL (P-0499; [ADM A17]; TRX-289): the risk views, the related-account
 // review and device ban and unban through the approval engine. Members are this run's own, in
-// GS and UM (no other suite uses them; #476's case tests use HM), and every figure is read with
-// a GS filter or a GS-scoped admin, so other suites' rows never count. Devices and IP addresses
+// QR and QS, reserved test codes no other file uses (P-0952: members are placed through the
+// location write, which needs a countries row; safety-cases uses QQ), and every figure is read with
+// a QR filter or a QR-scoped admin, so other suites' rows never count. Devices and IP addresses
 // carry this run's own hashes and documentation addresses.
 
 const url = process.env.ADMIN_DATABASE_URL;
@@ -121,12 +126,14 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   const member = async (country: string) => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, country)
-      VALUES (${`risk.${run}.${n}@example.test`}, 'Synthetic', ${country})
+      INSERT INTO users (email, first_name)
+      VALUES (${`risk.${run}.${n}@example.test`}, 'Synthetic')
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Risk${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -163,10 +170,10 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     });
     southGeorgia = await makeAdmin('gs', [...VIEWS, 'approvals.decide'], {
       kind: 'country',
-      value: 'GS',
+      value: 'QR',
     });
-    elsewhere = await makeAdmin('io', VIEWS, { kind: 'country', value: 'IO' });
-    minorOutlying = await makeAdmin('um', VIEWS, { kind: 'country', value: 'UM' });
+    elsewhere = await makeAdmin('io', VIEWS, { kind: 'country', value: 'QT' });
+    minorOutlying = await makeAdmin('um', VIEWS, { kind: 'country', value: 'QS' });
     const base = testAppDeps();
     const config = {
       getOr: (key: string, fallback: unknown) =>
@@ -220,6 +227,8 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     );
     await owner.end();
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (
@@ -248,9 +257,9 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
        WHERE target_id = ${targetId} ORDER BY id`);
 
   test('cross-border: counts by day and country, money reports by member, no text, no new-Gold list', async () => {
-    const a = await member('GS');
-    const b = await member('UM');
-    const c = await member('GS');
+    const a = await member('QR');
+    const b = await member('QS');
+    const c = await member('QR');
     const dm = await conversation(a, b);
     await database.db.execute(sql`
       INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status,
@@ -276,7 +285,7 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
         (${dm}::uuid, ${b}::uuid, 'text', 'fine', 'clean')`);
     const today = new Date().toISOString().slice(0, 10);
 
-    const res = await call(global, 'GET', '/risk/cross-border?days=7&country=GS');
+    const res = await call(global, 'GET', '/risk/cross-border?days=7&country=QR');
     expect(res.status).toBe(200);
     const body = await json(res);
     expect(body).toEqual({
@@ -286,32 +295,32 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       money_scam_escalations_by_day: [{ day: today, count: 1 }],
       money_report_members: [
         {
-          member: { user_id: a, nickname: expect.any(String), country: 'GS', erased: false },
+          member: { user_id: a, nickname: expect.any(String), country: 'QR', erased: false },
           count: 2,
         },
         {
-          member: { user_id: c, nickname: expect.any(String), country: 'GS', erased: false },
+          member: { user_id: c, nickname: expect.any(String), country: 'QR', erased: false },
           count: 1,
         },
       ],
-      warned_messages: [{ day: today, sender_country: 'GS', receiver_country: 'UM', count: 2 }],
+      warned_messages: [{ day: today, sender_country: 'QR', receiver_country: 'QS', count: 2 }],
     });
     const text = JSON.stringify(body);
     for (const secret of ['secret', 'note text', 'hello there']) expect(text).not.toContain(secret);
 
-    // A GS admin counts the same rows without asking; an admin of another country counts none.
+    // A QR admin counts the same rows without asking; an admin of another country counts none.
     const mine = await json(await call(southGeorgia, 'GET', '/risk/cross-border?days=7'));
     expect(mine.filtered_dm_requests_by_day).toEqual([{ day: today, count: 1 }]);
-    // Either side counts: a UM admin counts the GS-to-UM request and the warned messages, where
-    // only the receiver (the second side) is theirs; none of the GS-only rows.
+    // Either side counts: a QS admin counts the QR-to-QS request and the warned messages, where
+    // only the receiver (the second side) is theirs; none of the QR-only rows.
     const receiver = await json(await call(minorOutlying, 'GET', '/risk/cross-border?days=7'));
     expect(receiver.filtered_dm_requests_by_day).toEqual([{ day: today, count: 1 }]);
     expect(receiver.warned_messages).toEqual([
-      { day: today, sender_country: 'GS', receiver_country: 'UM', count: 2 },
+      { day: today, sender_country: 'QR', receiver_country: 'QS', count: 2 },
     ]);
     expect(receiver.money_scam_escalations_by_day).toEqual([]);
     expect(receiver.money_report_members).toEqual([]);
-    const none = await json(await call(elsewhere, 'GET', '/risk/cross-border?days=7&country=GS'));
+    const none = await json(await call(elsewhere, 'GET', '/risk/cross-border?days=7&country=QR'));
     expect(none).toMatchObject({
       filtered_dm_requests_by_day: [],
       money_scam_escalations_by_day: [],
@@ -346,15 +355,15 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
                 'pending', ${crossBorder}, now() - make_interval(days => ${sentDaysAgo}),
                 now() + interval '14 days')`);
     };
-    const fresh = await aged('GS', 3, 'gold');
-    await ds(fresh, await member('UM'), true);
-    await ds(fresh, await member('UM'), true, 1);
-    await ds(fresh, await member('GS'), false); // domestic: not counted
+    const fresh = await aged('QR', 3, 'gold');
+    await ds(fresh, await member('QS'), true);
+    await ds(fresh, await member('QS'), true, 1);
+    await ds(fresh, await member('QR'), false); // domestic: not counted
     // A cross-border group-member request (not a Direct Spec): not counted.
     const [group] = await owner<{ id: string }[]>`
       INSERT INTO groups (owner_id, name, guidelines_accepted_at)
       VALUES (${fresh}::uuid, ${`Risk group ${letters}`}, now()) RETURNING id::text AS id`;
-    const groupPeer = await member('UM');
+    const groupPeer = await member('QS');
     const groupConversation = await conversation(fresh, groupPeer, 'group_dm');
     await database.db.execute(sql`
       INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status,
@@ -362,23 +371,23 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       VALUES (${groupConversation}::uuid, ${fresh}::uuid, ${groupPeer}::uuid, 'group_member',
               'private note words', 'pending', true, ${group!.id}::uuid)`);
     // Eight days old on Gold, its Direct Spec sent in its first week: too old to count.
-    const old = await aged('GS', 8, 'gold');
-    await ds(old, await member('UM'), true, 7);
+    const old = await aged('QR', 8, 'gold');
+    await ds(old, await member('QS'), true, 7);
     // New, but not on Gold.
-    const plain = await aged('GS', 2, 'free');
-    await ds(plain, await member('UM'), true);
+    const plain = await aged('QR', 2, 'free');
+    await ds(plain, await member('QS'), true);
 
-    const view = await json(await call(global, 'GET', '/risk/cross-border?days=7&country=GS'));
+    const view = await json(await call(global, 'GET', '/risk/cross-border?days=7&country=QR'));
     expect(view.new_gold_abroad_limit).toBe(3);
     expect(view.new_gold_abroad).toEqual([
       {
-        member: { user_id: fresh, nickname: expect.any(String), country: 'GS', erased: false },
+        member: { user_id: fresh, nickname: expect.any(String), country: 'QR', erased: false },
         count: 2,
       },
     ]);
     expect(JSON.stringify(view)).not.toContain('private note');
 
-    // Either side counts: a UM admin sees the GS sender, by id only; another country sees none.
+    // Either side counts: a QS admin sees the QR sender, by id only; another country sees none.
     const receiver = await json(await call(minorOutlying, 'GET', '/risk/cross-border?days=7'));
     expect(receiver.new_gold_abroad).toEqual([
       { member: { user_id: fresh, nickname: null, country: null, erased: false }, count: 2 },
@@ -388,9 +397,9 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   });
 
   test('related accounts: either way, highest confidence first; out of scope or unknown is 404', async () => {
-    const a = await member('GS');
-    const b = await member('UM');
-    const c = await member('GS');
+    const a = await member('QR');
+    const b = await member('QS');
+    const c = await member('QR');
     const pair = (x: string, y: string) => (x < y ? [x, y] : [y, x]);
     const [ab1, ab2] = pair(a, b);
     const [ac1, ac2] = pair(a, c);
@@ -409,7 +418,7 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       [b, 0.6],
     ]);
     expect(items[0]).toMatchObject({
-      member: { user_id: a, country: 'GS' },
+      member: { user_id: a, country: 'QR' },
       linked_banned: true,
       link_type: 'phone',
       review_status: 'unreviewed',
@@ -429,10 +438,10 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     const full = (await json(await call(global, 'GET', `/risk/identity-links?user_id=${a}`)))
       .items as Json[];
     expect(full.find((item) => (item.linked as Json).user_id === b)).toMatchObject({
-      linked: { user_id: b, nickname: expect.any(String), country: 'UM', erased: false },
+      linked: { user_id: b, nickname: expect.any(String), country: 'QS', erased: false },
     });
     expect(full.find((item) => (item.linked as Json).user_id === c)).toMatchObject({
-      linked: { user_id: c, nickname: expect.any(String), country: 'GS' },
+      linked: { user_id: c, nickname: expect.any(String), country: 'QR' },
       linked_banned: true,
     });
 
@@ -443,8 +452,8 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   });
 
   test('a related-account review under If-Match: audited; stale 412, missing 428, out of scope 404', async () => {
-    const a = await member('GS');
-    const b = await member('GS');
+    const a = await member('QR');
+    const b = await member('QR');
     const [x, y] = a < b ? [a, b] : [b, a];
     const [link] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
@@ -497,8 +506,8 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   });
 
   test('a review by a country-scoped admin masks the side outside their countries in its answer', async () => {
-    const inside = await member('GS');
-    const outside = await member('UM');
+    const inside = await member('QR');
+    const outside = await member('QS');
     const [x, y] = inside < outside ? [inside, outside] : [outside, inside];
     const [link] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
@@ -524,7 +533,7 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     expect(sides.find((side) => side.user_id === inside)).toMatchObject({
       user_id: inside,
       nickname: expect.any(String),
-      country: 'GS',
+      country: 'QR',
     });
     // The out-of-scope side is never flagged banned to this admin, whichever side it is.
     expect(body.linked_banned).toBe(false);
@@ -536,9 +545,9 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   });
 
   test('blocks: counts by day and surface, the unblock rate and blocked_by_many; never a pair', async () => {
-    const a = await member('GS');
-    const b = await member('UM');
-    const c = await member('GS');
+    const a = await member('QR');
+    const b = await member('QS');
+    const c = await member('QR');
     await database.db.execute(sql`
       INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES
         (${a}::uuid, ${b}::uuid, 'chat_actions'), (${c}::uuid, ${b}::uuid, 'spec_profile')`);
@@ -561,20 +570,20 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
       ],
       blocked_by_many: [
         {
-          member: { user_id: a, nickname: expect.any(String), country: 'GS', erased: false },
+          member: { user_id: a, nickname: expect.any(String), country: 'QR', erased: false },
           count: 1,
         },
       ],
       unblock_rate: 0.5,
     });
-    // Who blocked whom is never listed, and a member outside the admin's countries (b, UM) is
-    // not named at all to a GS admin, though b too is blocked by many.
+    // Who blocked whom is never listed, and a member outside the admin's countries (b, QS) is
+    // not named at all to a QR admin, though b too is blocked by many.
     expect(JSON.stringify(body)).not.toContain(b);
     // A global admin sees that member in full.
-    const umView = await json(await call(global, 'GET', '/risk/blocks?days=1&country=UM'));
+    const umView = await json(await call(global, 'GET', '/risk/blocks?days=1&country=QS'));
     expect(umView.blocked_by_many).toEqual([
       {
-        member: { user_id: b, nickname: expect.any(String), country: 'UM', erased: false },
+        member: { user_id: b, nickname: expect.any(String), country: 'QS', erased: false },
         count: 1,
       },
     ]);
@@ -634,13 +643,13 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     ips.push(...addresses);
     await database.db.execute(sql`
       INSERT INTO risk_ips (ip, asn, as_org, country, is_vpn, is_hosting, risk_score) VALUES
-        (${addresses[0]!}::inet, 64500, 'Example Net', 'GS', true, false, 0.99),
+        (${addresses[0]!}::inet, 64500, 'Example Net', 'QR', true, false, 0.99),
         (${addresses[1]!}::inet, 64501, null, null, false, true, 0.98)`);
     const vpn = await json(await call(global, 'GET', '/risk/ips?is_vpn=true&limit=100'));
     expect((vpn.items as Json[]).find((item) => item.ip === addresses[0])).toMatchObject({
       asn: 64500,
       as_org: 'Example Net',
-      country: 'GS',
+      country: 'QR',
       is_vpn: true,
       is_hosting: false,
       risk_score: 0.99,

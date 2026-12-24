@@ -10,6 +10,10 @@ import type { Actor } from './application/member-actions-ports';
 import { postgresMemberScope } from './infrastructure/action-scope';
 import { noopBillingPort } from './infrastructure/billing-port';
 import { postgresMemberActionStore } from './infrastructure/member-actions-store';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-05-API-04 (P-0399) on PostgreSQL: each action with its audit row in one transaction
 // (rule 7), rule 8 (content is only cleared), rule 17 (a comp grant ends and leaves no role
@@ -104,6 +108,8 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
       url!,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const as = (adminId: string, permissionKey: string): Actor => ({
@@ -116,8 +122,8 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
   const newMember = async (firstName = 'Adaeze', withProfile = true) => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
-      VALUES (${`ma.${run}.${n}@example.test`}, ${firstName}, 'Member', 'active', 10, 'NG')
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step)
+      VALUES (${`ma.${run}.${n}@example.test`}, ${firstName}, 'Member', 'active', 10)
       RETURNING id::text AS id`);
     const id = row!.id;
     members.push(id);
@@ -129,6 +135,8 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
         VALUES (${id}::uuid, ${`Syn${n}x`}, false, DATE '1995-01-01', 'woman', 'men', 'long_term',
                 'Bio text', 'Engineer', 'Acme', 'Busy', now() + interval '1 day')`);
     }
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(id, 'NG');
     return id;
   };
   const auditOf = async (action: string, targetId: string) => {

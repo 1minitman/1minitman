@@ -17,6 +17,10 @@ import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-acces
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createQueueRegistry } from '../review-queue';
 import { banRequesterFrom, createBadgeReviewModule, MEMBER_BAN_ACTION } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-06-API-07 on PostgreSQL: A12 (plan §4.1 admin rows; rules 13–19), on the shared review
 // queue (TRX-206). Every row is synthetic and this run's own (its members, applications, cases),
@@ -116,11 +120,13 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`badge.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`badge.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Badge${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -302,6 +308,8 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = async (
@@ -523,7 +531,7 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     expect((body.application as Json).id).not.toBe(held.appId);
     expect(await auditOf(oldest.appId)).toEqual(['badge.claim']);
     // Out of the reviewer's scope nothing is taken: a country with no cases answers 404.
-    const nowhere = await makeAdmin('nowhere', { kind: 'country', value: 'ZW' });
+    const nowhere = await makeAdmin('nowhere', { kind: 'country', value: 'QV' });
     expect((await call(nowhere, 'POST', '/badges/claim-next')).status).toBe(404);
   });
 

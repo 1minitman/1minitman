@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { TEST_COUNTRY_CODES, withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { destinationHash } from '../member-identity';
 import { createPhoneStep } from './application/phone-step';
@@ -68,7 +68,9 @@ describe.skipIf(!memberUrl || !adminUrl)(
       const id = await newMember();
       await store.inTransaction(id, async (tx) => {
         expect(await tx.countryOf('+2348031234567')).toBe('NG');
-        expect(await tx.countryOf('+999123')).toBeNull();
+        // +999 dials no country (ITU reserved); only a test country another suite added (QM–QZ,
+        // TEST_COUNTRY_CODES, all on +999) may answer it, never a real one (suite order, P-0952).
+        expect([null, ...TEST_COUNTRY_CODES]).toContain(await tx.countryOf('+999123'));
         expect(await tx.locale()).toBe('fr');
       });
     });
