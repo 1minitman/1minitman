@@ -9,3 +9,4 @@ export {
 } from './application/reports';
 export { mountReportsRoutes, type ReportsRoutesDeps } from './http/reports-routes';
 export { postgresAnalyticsReports } from './infrastructure/reports-store';
+export { TAB_ACCESS, tabAllows, type TabAccess } from './domain/tab-access';

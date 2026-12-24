@@ -9,6 +9,7 @@ import { ProblemError } from '../../../platform/errors';
 import { adminExports } from '@1minitman/db/schema';
 import { EXPORT_COLUMNS, withAuditedAdminTx, type QueuedExportRow } from '../../admin-access';
 import type { AnalyticsReports, Report, ReportsActor, Schedule } from '../application/reports';
+import { tabAllows } from '../domain/tab-access';
 
 // A34 saved reports and scheduled exports on PostgreSQL (MOD-18-API-05, P-0955). Writes are one
 // audited admin transaction each; reads run on the admin pool. Rule 11 is the tab's strict query
@@ -383,6 +384,13 @@ export const postgresAnalyticsReports = (database: Database): AnalyticsReports =
     queueExport: (actor, scopes, input) =>
       audited(actor, async (tx, audit) => {
         checkQuery(input.tab, input.query);
+        // The tab's console read decides (TAB_ACCESS): Revenue's figures are global-only.
+        if (!tabAllows(input.tab, scopes)) {
+          throw new ProblemError('permission', {
+            permission: 'analytics.export',
+            detail: 'This tab is read in global scope only.',
+          });
+        }
         const filters = {
           tab: input.tab,
           query: input.query,
