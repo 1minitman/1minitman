@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0273_withdraw_verification_reason.sql (P-0967, TRX-742; MOD-06 rule 23):
+// Proves migration 0270_withdraw_verification_reason.sql (P-0967, TRX-742; MOD-06 rule 23):
 // withdraw_verification(uuid, text, actor_kind_t, uuid) does PM4's withdrawal with the caller's
 // labels, an admin change names its admin, and PM4's own withdraw_verification(uuid) keeps its
 // labels. Fixtures are committed by the owner and deleted at the end; each call as the admin login
@@ -38,7 +38,7 @@ beforeAll(async () => {
   if (!ready) return;
   const [row] = await owner<{ id: string }[]>`
     INSERT INTO admin_users (email, full_name, display_name)
-    VALUES (${`a0273-${crypto.randomUUID()}@example.invalid`}, 'Synthetic Admin', 'Synthetic')
+    VALUES (${`a0270-${crypto.randomUUID()}@example.invalid`}, 'Synthetic Admin', 'Synthetic')
     RETURNING id::text`;
   adminId = row!.id;
 });
@@ -68,7 +68,7 @@ const verifiedMember = async () => {
   const id = crypto.randomUUID();
   made.push(id);
   await owner`INSERT INTO users (id, email, first_name, status, role, is_verified, verified_at)
-              VALUES (${id}, ${`m0273-${id}@example.invalid`}, 'Synthetic', 'active', 'ACTIVE',
+              VALUES (${id}, ${`m0270-${id}@example.invalid`}, 'Synthetic', 'active', 'ACTIVE',
                       true, now())`;
   await owner`INSERT INTO entitlement_grants (user_id, source, grants_verified)
               VALUES (${id}, 'badge', true)`;
@@ -96,7 +96,7 @@ const afterWithdrawal = (tx: Sql, id: string) => tx<
                         ORDER BY r.id LIMIT 1) h ON true
    WHERE u.id = ${id}`;
 
-describe.skipIf(!ready)('migration 0273: withdraw_verification with its reason and actor', () => {
+describe.skipIf(!ready)('migration 0270: withdraw_verification with its reason and actor', () => {
   test('a failed forced re-verification: the badge revoked, BASIC, unverified, labelled with the decision and its admin', async () => {
     const id = await verifiedMember();
     const state = await as(adminLogin, async (tx) => {

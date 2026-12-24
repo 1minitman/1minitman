@@ -418,7 +418,7 @@ const refuse = async (
            WHERE badge_application_id = ${app.id}::uuid AND status = 'open' FOR UPDATE`)
       : [];
   if (reverification) {
-    // PM4's withdrawal with this decision's own labels (migration 0273): the badge grant
+    // PM4's withdrawal with this decision's own labels (migration 0270): the badge grant
     // revoked, a paid role down to BASIC, verified cleared, the role recomputed.
     await tx.execute(sql`
       SELECT withdraw_verification(${app.user_id}::uuid, 'reverification_not_approved', 'admin',

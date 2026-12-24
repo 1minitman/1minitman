@@ -1,4 +1,4 @@
--- Migration 0273 (P-0967, TRX-742; MOD-06 rule 23; coordinator, 24 Dec 2026).
+-- Migration 0270 (P-0967, TRX-742; MOD-06 rule 23; coordinator, 24 Dec 2026).
 --
 -- A forced re-verification that is not approved withdraws verification exactly as PM4 rule 21
 -- does (MOD-06 plan §4.3 rule 21; withdraw_verification(), 0076, as 0115 left it): the badge grant
@@ -11,7 +11,7 @@
 -- `reverification_not_approved`, 'admin' and the reviewer.
 --
 -- withdraw_verification(uuid) is not changed: PM4 keeps its labels exactly (its tests, and
--- change-set-0273.test.ts, hold that).
+-- change-set-0270.test.ts, hold that).
 --
 -- Grants: EXECUTE for app_admin_api in roles.sql, and here when the role exists (a migration runs
 -- before the roles step on a fresh cluster). Down: DROP FUNCTION withdraw_verification(uuid, text,

@@ -523,7 +523,7 @@ GRANT EXECUTE ON FUNCTION dealbreaker_match_count(uuid, uuid[]) TO app_api;
 GRANT EXECUTE ON FUNCTION nickname_is_held(text) TO app_api, app_worker;
 GRANT EXECUTE ON FUNCTION grant_entitlement(uuid, grant_source_t, uuid, plan_t, timestamptz, timestamptz, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
 GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO app_api, app_admin_api, app_worker;
--- 0273 (P-0967, MOD-06 rule 23): a failed forced re-verification withdraws verification as PM4 does.
+-- 0270 (P-0967, MOD-06 rule 23): a failed forced re-verification withdraws verification as PM4 does.
 GRANT EXECUTE ON FUNCTION withdraw_verification(uuid, text, actor_kind_t, uuid) TO app_admin_api;
 -- Migration 0086 (TRX-259): the member's only writes to profile_media (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
