@@ -170,10 +170,12 @@ export const internationalRows = (
     }));
 
 /**
- * How many GD2 may hold: Gold's `discovery.international_countries`, never above the flow's own
- * ceiling of 5 (rule 21). Below Gold (in the flow) the entitlement is not held yet, so the ceiling.
+ * How many GD2 may hold: for a Gold member, Gold's `discovery.international_countries`, never
+ * above the flow's own ceiling of 5 (rule 21). Below Gold (in the flow) the plan's own value is not
+ * Gold's (Premium's is 0), so the ceiling applies (coordinator; P-0947, after P-0948's run showed
+ * "up to 0").
  */
-export const internationalCap = (value: unknown) =>
-  typeof value === 'number' && value >= 0
+export const internationalCap = (value: unknown, plan: Plan | undefined) =>
+  plan === 'gold' && typeof value === 'number' && value >= 0
     ? Math.min(value, INTERNATIONAL_COUNTRIES_MAX)
     : INTERNATIONAL_COUNTRIES_MAX;

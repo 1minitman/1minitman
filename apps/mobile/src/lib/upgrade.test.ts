@@ -161,12 +161,16 @@ test('GD2 lists international countries; one not yet a launch market cannot be c
 });
 
 test("GD2's limit is Gold's entitlement, never above 5; below Gold it is 5", () => {
-  expect(internationalCap(3)).toBe(3);
-  expect(internationalCap(0)).toBe(0);
-  expect(internationalCap(9)).toBe(5);
-  expect(internationalCap(undefined)).toBe(5);
-  expect(internationalCap(true)).toBe(5);
-  expect(internationalCap(-1)).toBe(5);
+  expect(internationalCap(3, 'gold')).toBe(3);
+  expect(internationalCap(0, 'gold')).toBe(0);
+  expect(internationalCap(9, 'gold')).toBe(5);
+  expect(internationalCap(undefined, 'gold')).toBe(5);
+  expect(internationalCap(true, 'gold')).toBe(5);
+  expect(internationalCap(-1, 'gold')).toBe(5);
+  // Below Gold the plan's own value (Premium's 0) is not Gold's: the flow's ceiling (P-0947).
+  expect(internationalCap(0, 'premium')).toBe(5);
+  expect(internationalCap(3, 'free')).toBe(5);
+  expect(internationalCap(0, undefined)).toBe(5);
 });
 
 test('D17 shows "International countries" for Gold or a Gold flow with that step', () => {

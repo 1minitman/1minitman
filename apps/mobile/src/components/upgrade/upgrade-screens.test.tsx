@@ -373,6 +373,13 @@ describe('GD2 where should we look', () => {
     expect(screen.getByTestId('gd2.save')).toBeDisabled();
   });
 
+  it("a Premium member in the Gold flow gets the flow's ceiling, not Premium's 0 (P-0947)", async () => {
+    entitlements.mockResolvedValue(plan('premium', { 'discovery.international_countries': 0 }));
+    await show(<International />);
+    expect(screen.getByTestId('gd2.limit')).toHaveTextContent(/Choose up to 5 countries/);
+    expect(screen.getByTestId('gd2.country.NG')).not.toBeDisabled();
+  });
+
   it("holds Gold's limit; Save keeps the saved country and sends the order shown", async () => {
     await show(<International />);
     expect(screen.getByTestId('gd2.limit')).toHaveTextContent(/Choose up to 2 countries/);
