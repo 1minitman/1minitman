@@ -108,6 +108,7 @@ import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk
 import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
+import { postgresResearch } from './modules/research';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
@@ -970,6 +971,8 @@ const safetyDesk = createEscalations({
 // MOD-06-API-07: A12, the Black Badge review, on the same registry and claim rules. "Also ban"
 // goes through A11's approval (`member.ban`), asked only by a decider who holds `users.ban`.
 // Refunds are the worker's `badge.refund` (rule 15), never a decision's.
+// MOD-18-API-06 (P-0954): A35 research on the admin pool.
+const research = postgresResearch(adminDatabase);
 const badgeReview = createBadgeReviewModule({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
@@ -1401,6 +1404,7 @@ const app = createApp({
       events: postgresAdminEventsStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
+    research,
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

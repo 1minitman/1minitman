@@ -224,6 +224,8 @@ export const researchTasks = pgTable('research_tasks', {
   startScreen: text('start_screen'),
   endScreen: text('end_screen'),
   successCriteria: text('success_criteria').notNull(),
+  /** Time target in seconds (TRX-090, migration 0269); null: none. */
+  targetTimeS: integer('target_time_s'),
 });
 
 /** Pseudonymous participants (`^P[0-9]{2}$`); identities stay on paper, outside the database. */
@@ -265,6 +267,9 @@ export const researchSessions = pgTable('research_sessions', {
   comments: text(),
   completedAt: timestamp('completed_at', TIMESTAMPTZ),
   draft: jsonb().$type<Record<string, unknown>>(),
+  /** TRX-090 (migration 0269): the promise stated back, and a spec explained unprompted. */
+  promiseCheck: boolean('promise_check'),
+  explainsSpec: boolean('explains_spec'),
 });
 
 export const taskOutcome = pgEnum('task_outcome_t', ['success', 'partial', 'fail', 'skipped']);

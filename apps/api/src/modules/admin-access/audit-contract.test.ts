@@ -37,7 +37,8 @@ interface Row {
     | 'MOD-14'
     | 'MOD-15'
     | 'MOD-16'
-    | 'MOD-17';
+    | 'MOD-17'
+    | 'MOD-18';
   writes: string[][];
   executes?: string;
   proof: string | string[];
@@ -123,6 +124,13 @@ const mod05 = (proof: string, ...writes: string[][]): Row => ({ module: 'MOD-05'
 const SANCTIONS = '../member-administration/sanctions.integration.test.ts';
 const DESK = '../meetups/escalations.integration.test.ts';
 const A18 = '../meetups/admin-events.integration.test.ts';
+const A35 = '../research/research.integration.test.ts';
+/** MOD-18-API-06 (P-0954): A35 research, each write proven by its test in the research IT. */
+const mod18a35 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-18',
+  writes,
+  proof: `${A35} › ${title}`,
+});
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
   writes,
@@ -816,6 +824,52 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'rule 23: a timeline step: a note writes escalation.note.add; a status step escalation.status.update',
     ['escalation.note.add'],
     ['escalation.status.update'],
+  ),
+  // MOD-18 A35 research (MOD-18-API-06, P-0954).
+  'POST /admin/v1/research/studies': mod18a35(
+    'studies: added (a code used twice is 409), read, listed and edited, audited; a reader reads but cannot write',
+    ['research.study.create'],
+  ),
+  'PATCH /admin/v1/research/studies/{id}': mod18a35(
+    'studies: added (a code used twice is 409), read, listed and edited, audited; a reader reads but cannot write',
+    ['research.study.update'],
+  ),
+  'POST /admin/v1/research/studies/{id}/tasks': mod18a35(
+    'tasks: added in order (a task number used twice is 409), listed and edited, audited on the study',
+    ['research.study.update'],
+  ),
+  'PATCH /admin/v1/research/studies/{id}/tasks/{taskId}': mod18a35(
+    'tasks: added in order (a task number used twice is 409), listed and edited, audited on the study',
+    ['research.study.update'],
+  ),
+  'POST /admin/v1/research/participants': mod18a35(
+    'participants: pseudonyms only (rule 27), one per study, edited and audited',
+    ['research.participant.create'],
+  ),
+  'PATCH /admin/v1/research/participants/{id}': mod18a35(
+    'participants: pseudonyms only (rule 27), one per study, edited and audited',
+    ['research.participant.update'],
+  ),
+  'POST /admin/v1/research/sessions': mod18a35(
+    'sessions: one per participant per study (rule 28); ten SUS answers 1–5 or none (rule 21); completion needs every task (rule 22) and is final',
+    ['research.session.create'],
+  ),
+  'PATCH /admin/v1/research/sessions/{id}': mod18a35(
+    'sessions: one per participant per study (rule 28); ten SUS answers 1–5 or none (rule 21); completion needs every task (rule 22) and is final',
+    ['research.session.update'],
+    ['research.session.complete'],
+  ),
+  'PUT /admin/v1/research/sessions/{id}/task-results': mod18a35(
+    'task results: the full set replaces what was saved; a task of another study, or one task twice, is refused',
+    ['research.session.update'],
+  ),
+  'POST /admin/v1/research/findings': mod18a35(
+    'findings: added and edited; risk accepted only on a wont_fix finding (rule 26), cleared when it leaves wont_fix; audited',
+    ['research.finding.create'],
+  ),
+  'PATCH /admin/v1/research/findings/{id}': mod18a35(
+    'findings: added and edited; risk accepted only on a wont_fix finding (rule 26), cleared when it leaves wont_fix; audited',
+    ['research.finding.update'],
   ),
   // MOD-13 A18 (MOD-13-API-10a, P-0849): an event cancel, a venue add, edit or deactivation.
   'POST /admin/v1/events/{id}/cancel': mod13a18(
@@ -1613,7 +1667,10 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A23's payouts import (P-0876).
     // Plus MOD-15-API-09a's application edit and CV open (P-0859).
     // Plus A20's refund retry (P-0939).
-    expect(writes.length).toBe(348);
+    // Plus A35 research's 11 (P-0954): a study's create and edit, a task's add and edit, a
+    // participant's add and edit, a session's start, save or completion and its task results, a
+    // finding's add and edit.
+    expect(writes.length).toBe(359);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
