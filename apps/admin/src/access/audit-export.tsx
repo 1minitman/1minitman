@@ -259,14 +259,25 @@ function ExportDialog({
   );
 }
 
-/** "Your exports": the admin's own audit exports, newest first, with Download when ready. */
-export function MyExports({ timeZone }: { timeZone: string }) {
+/**
+ * "Your exports": the admin's own exports of a module (the audit log's unless another is named,
+ * as A23's page names its own), newest first, with Download when ready.
+ */
+export function MyExports({
+  timeZone,
+  module = AUDIT_MODULE,
+  testId = 'audit.exports',
+}: {
+  timeZone: string;
+  module?: string;
+  testId?: string;
+}) {
   const query = useQuery({
-    ...myExportsQuery,
+    ...exportsQuery(module),
     refetchInterval: (state) =>
       state.state.data?.items.some(isBuilding) ? BUILDING_POLL_MS : false,
   });
-  const download = useDownload(AUDIT_MODULE);
+  const download = useDownload(module);
   const items = query.data?.items ?? [];
   if (items.length === 0) return null;
   const columns: DataTableColumn<AdminExport>[] = [
@@ -305,12 +316,12 @@ export function MyExports({ timeZone }: { timeZone: string }) {
     },
   ];
   return (
-    <section aria-labelledby="audit-exports" className="mb-6" data-testid="audit.exports">
-      <h2 id="audit-exports" className="mb-2 text-heading-sm font-bold">
+    <section aria-labelledby={`${module}-exports`} className="mb-6" data-testid={testId}>
+      <h2 id={`${module}-exports`} className="mb-2 text-heading-sm font-bold">
         {t('admin.audit_export.mine_title')}
       </h2>
       {download.isError && !isStepUpCancelled(download.error) ? (
-        <div className="mb-2" data-testid="audit.exports-refusal">
+        <div className="mb-2" data-testid={`${testId}-refusal`}>
           <Notice tone="error" title={refusalText(download.error)} />
         </div>
       ) : null}
@@ -327,7 +338,7 @@ export function MyExports({ timeZone }: { timeZone: string }) {
               size="compact"
               disabled={download.isPending}
               onClick={() => download.mutate(item.id)}
-              data-testid="audit.exports-download"
+              data-testid={`${testId}-download`}
             >
               {t('admin.audit_export.download')}
             </Button>
