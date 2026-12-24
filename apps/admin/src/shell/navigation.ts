@@ -217,6 +217,13 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M6',
         permission: 'config.remote',
       },
+      {
+        label: 'admin.nav.engagement_spotlight',
+        to: '/engagement/spotlight',
+        module: 'A24',
+        milestone: 'M6',
+        permission: 'spotlight.manage',
+      },
     ],
   },
   {
