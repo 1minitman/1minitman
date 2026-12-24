@@ -2,7 +2,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
@@ -28,6 +28,7 @@ import {
   type SupportMessage,
 } from '@/lib/support';
 import { usePreferencesStore } from '@/stores/preferences';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -172,10 +173,7 @@ export default function SupportChat() {
       <View className="px-4">
         <AuthHeader title={t('help.chat.title')} onBack={back} />
       </View>
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardSafe>
         {ticket?.status === 'solved' ? (
           <Text muted className="px-4 py-2" testID="h1b.solved">
             {t('help.chat.solved')}
@@ -319,7 +317,7 @@ export default function SupportChat() {
             }}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

@@ -28,6 +28,7 @@ import { useIntroSession } from '@/lib/use-intro-session';
 import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
 const length = (text: string) => Array.from(text.trim()).length;
@@ -106,12 +107,14 @@ export default function IntroScreen() {
   );
   const frame = (body: ReactNode) => (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D6">
-      <ScrollView contentContainerClassName="items-center gap-5 px-6 py-8">
-        <Text variant="h2" accessibilityRole="header">
-          {t('intro.title')}
-        </Text>
-        {body}
-      </ScrollView>
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="items-center gap-5 px-6 py-8">
+          <Text variant="h2" accessibilityRole="header">
+            {t('intro.title')}
+          </Text>
+          {body}
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import { Alert, FlatList, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
 import { EffectPlayer, EffectTray, effectName } from '@/components/chat/effects';
@@ -61,6 +61,7 @@ import {
 import { useThread } from '@/lib/use-thread';
 import { useFlag } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -690,10 +691,7 @@ export default function ChatScreen() {
   };
 
   return frame(
-    <KeyboardAvoidingView
-      className="flex-1"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardSafe>
       {playing ? (
         <EffectPlayer key={playing.id} animationRef={playing.ref} onDone={() => setPlaying(null)} />
       ) : null}
@@ -827,6 +825,6 @@ export default function ChatScreen() {
         </View>
       ) : null}
       {composer()}
-    </KeyboardAvoidingView>,
+    </KeyboardSafe>,
   );
 }

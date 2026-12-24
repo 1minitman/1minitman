@@ -3,15 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import {
-  Alert,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  View,
-} from 'react-native';
+import { Alert, FlatList, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PendingRow, type PendingMessage } from '@/components/chat/message-row';
 import { ErrorText } from '@/components/feedback';
@@ -44,6 +36,7 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { useGroupRoom } from '@/lib/use-group-room';
 import { usePreferencesStore } from '@/stores/preferences';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -456,10 +449,7 @@ export default function GroupRoomScreen() {
   };
 
   return frame(
-    <KeyboardAvoidingView
-      className="flex-1"
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
+    <KeyboardSafe>
       {strip.length > 0 ? (
         <View className="gap-1 border-b border-border px-4 py-2" testID="group.pinned">
           <Text variant="label" muted>
@@ -598,6 +588,6 @@ export default function GroupRoomScreen() {
         </View>
       ) : null}
       {composer()}
-    </KeyboardAvoidingView>,
+    </KeyboardSafe>,
   );
 }
