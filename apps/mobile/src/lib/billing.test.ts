@@ -5,6 +5,7 @@ import {
   graceStage,
   httpsOnly,
   isStoreBilled,
+  knownBanner,
   longDate,
   manageUrl,
   money,
@@ -20,8 +21,12 @@ import {
   runningTrial,
   subscription,
 } from './billing.test-support';
+import { reportError } from './sentry';
 
-// MOD-10-MOB-03 (P-0899): billing calls and the rules the screens follow.
+jest.mock('./sentry', () => ({ reportError: jest.fn() }));
+jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
+
+// MOD-10-MOB-03 (P-0899, P-0908): billing calls and the rules the screens follow.
 const WEB = 'https://billing.example.test';
 
 test('calls: billing, history by cursor, the receipt link, trial and its cancel', async () => {
@@ -150,4 +155,21 @@ test('dates and US-dollar amounts in the member language', () => {
   expect(longDate('2026-12-28T12:00:00.000Z', 'en')).toBe('28 December 2026');
   expect(money(1299, 'en')).toBe('US$12.99');
   expect(money(-500, 'en')).toBe('-US$5.00');
+});
+
+test('a banner the app does not know is logged and shows nothing; a known one is itself (P-0908)', async () => {
+  expect(knownBanner('grace')).toBe('grace');
+  expect(reportError).not.toHaveBeenCalled();
+  expect(knownBanner('paused_by_store')).toBeNull();
+  expect(reportError).toHaveBeenCalledTimes(1);
+  // The read itself does not fail on it.
+  const client = {
+    GET: jest.fn(async () => ({ data: billing({ banner: 'paused_by_store' }) })),
+    POST: jest.fn(),
+  };
+  await expect(
+    createBillingCalls(client as unknown as BillingClient).billing(),
+  ).resolves.toMatchObject({
+    banner: 'paused_by_store',
+  });
 });
