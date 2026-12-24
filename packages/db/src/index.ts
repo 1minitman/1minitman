@@ -398,3 +398,4 @@ export {
   waitlistEntriesWhere,
   type WaitlistEntryFilters,
 } from './waitlist-admin';
+export { scheduleNextRunAt, type ScheduleCalendar } from './analytics-schedule';

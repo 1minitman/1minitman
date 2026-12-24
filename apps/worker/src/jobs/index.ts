@@ -18,6 +18,7 @@ import { waitlistNotifyLaunch } from './waitlist-notify-launch';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
+import { exportsScheduled } from './exports-scheduled';
 import { spotlightSchedule } from './spotlight-schedule';
 import { spotlightStart } from './spotlight-start';
 import { feedRefill } from './feed-refill';
@@ -228,6 +229,8 @@ export const jobs: JobDefinition[] = [
   abuseAutoRestrict,
   // MOD-18-WRK-01 (P-0654, TRX-435): the analytics views, each at its cadence.
   statsRefresh,
+  // MOD-18-WRK-02 (P-0956, TRX-731): saved reports sent on their schedules.
+  exportsScheduled,
   // MOD-07-WRK-02 (P-0436, TRX-240): Spotlight planning and turns.
   spotlightSchedule,
   spotlightStart,
