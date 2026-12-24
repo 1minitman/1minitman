@@ -2645,13 +2645,22 @@ export interface paths {
         };
         /**
          * Refunds
-         * @description Newest first, at most 100; by transaction or status.
+         * @description Newest first, in keyset pages (100 by default). Filters: transaction, status, reason, provider, initiated_by, a creation range and an amount range (P-0939). Each row names the member (id and nickname), the product and the provider.
          */
         get: {
             parameters: {
                 query?: {
                     transaction_id?: string;
                     status?: "pending_approval" | "pending" | "processing" | "succeeded" | "failed" | "cancelled";
+                    reason?: "customer_request" | "duplicate" | "service_issue" | "goodwill" | "badge_not_approved" | "store_refund";
+                    provider?: "app_store" | "google_play" | "stripe" | "flutterwave";
+                    initiated_by?: "system" | "member" | "admin";
+                    created_from?: string;
+                    created_to?: string;
+                    amount_min_usd_cents?: number | null;
+                    amount_max_usd_cents?: number | null;
+                    limit?: number;
+                    cursor?: string;
                 };
                 header?: never;
                 path?: never;
@@ -2790,6 +2799,134 @@ export interface paths {
                     };
                 };
                 /** @description `store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/billing/refunds/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry a failed refund (sent for approval)
+         * @description Rule 14, as a new refund: a second admin's approval (`billing.refund_large`); the requester cannot approve it. Only a failed refund, not waiting for an admin (`attention`), and none with a retry already waiting (409 `duplicate`, naming it). On approval the same refund goes back to `pending` with the new approval and a new provider key, its attempts and last failure kept, and `billing.sync` asks the provider again; rule 15 is checked again. 409 `illegal_state` for a refund that is not failed or waits for an admin; 409 `store_billed` for an App Store purchase (rule 13).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AdminRefundRetry"];
+                };
+            };
+            responses: {
+                /** @description Sent for approval; nothing is asked of the provider yet. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminApprovalAccepted"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `store_billed`: Store billed; `illegal_state`: Illegal state; `duplicate`: Duplicate; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

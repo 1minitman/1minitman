@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { attemptKey } from '../lib/billing';
 import { dayOf, isHttpsUrl } from '../lib/billing-account';
 import {
+  keepApplied,
   cancelApplied,
   cancelBody,
   CANCEL_REASONS,
@@ -54,11 +55,13 @@ export const ManagePlan = () => {
   const manage = manageOf(billing.data);
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<CancelReason[]>([]);
-  const [settleUntil, setSettleUntil] = useState<number | null>(null);
+  // After a 202 (the cancel, or P-0936's undo), BL1 is read again until it shows the change.
+  const [settle, setSettle] = useState<{ until: number; kind: 'cancel' | 'keep' } | null>(null);
   // The cancel's key is kept for retries of the same body; changing the reasons after a refused
   // cancel is a new request, so it gets a new key (review of #906: else 409 idempotency_key_reused).
   const [cancelKey, setCancelKey] = useState(() => crypto.randomUUID());
   const lowerKey = useActionKey();
+  const keepKey = useActionKey();
 
   const lowerPreview = useQuery({
     queryKey: ['proration-preview', 'premium'],
@@ -87,7 +90,17 @@ export const ManagePlan = () => {
           body: cancelBody(chosen),
         }),
       ),
-    onSuccess: () => setSettleUntil(Date.now() + SETTLE_FOR_MS),
+    onSuccess: () => setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'cancel' }),
+  });
+  // P-0936 (TRX-711): undo the cancel or the scheduled downgrade (P-0935's route, 202).
+  const keep = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST('/v1/billing/flutterwave/subscription/resume', {
+          params: { header: { 'idempotency-key': keepKey } },
+        }),
+      ),
+    onSuccess: () => setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'keep' }),
   });
   const retry = useMutation({
     mutationFn: async () => {
@@ -110,19 +123,19 @@ export const ManagePlan = () => {
     onSuccess: (url) => window.location.assign(url),
   });
 
-  // After the 202, BL1 is read again every 5 s for up to a minute until it shows the cancel.
-  const applied = cancelApplied(billing.data);
+  // After the 202, BL1 is read again every 5 s for up to a minute until it shows the change.
+  const applied = settle?.kind === 'keep' ? keepApplied(billing.data) : cancelApplied(billing.data);
   useEffect(() => {
-    if (settleUntil === null || applied) return undefined;
+    if (settle === null || applied) return undefined;
     const timer = setInterval(() => {
-      if (Date.now() >= settleUntil) {
-        setSettleUntil(null);
+      if (Date.now() >= settle.until) {
+        setSettle(null);
         return;
       }
       void queryClient.invalidateQueries({ queryKey: billingQuery.queryKey });
     }, SETTLE_EVERY_MS);
     return () => clearInterval(timer);
-  }, [settleUntil, applied, queryClient]);
+  }, [settle, applied, queryClient]);
 
   if (!manage) return null;
   const downgradeOn = downgradeDateOf(lowerPreview.data);
@@ -133,6 +146,29 @@ export const ManagePlan = () => {
       <h2 id="manage-title" className="text-h3 font-bold">
         {t('web.billing.manage.title')}
       </h2>
+
+      {keep.data ? (
+        <div data-testid="manage.kept">
+          <Notice
+            tone="info"
+            title={t('web.billing.manage.kept', { date: dayOf(keep.data.renews_at) })}
+          />
+        </div>
+      ) : manage.keep ? (
+        <div className="flex flex-col gap-2" data-testid="manage.keep">
+          <p className="text-fg-2">{t('web.billing.manage.keepNote')}</p>
+          {keep.error ? (
+            <Refusal problem={problemOf(keep.error)} testId="manage.keepProblem" />
+          ) : null}
+          <Button
+            loading={keep.isPending}
+            data-testid="manage.keepPlan"
+            onClick={() => keep.mutate()}
+          >
+            {t('web.billing.manage.keepPlan')}
+          </Button>
+        </div>
+      ) : null}
 
       {manage.retryCard ? (
         <div className="flex flex-col gap-2" data-testid="manage.retry">

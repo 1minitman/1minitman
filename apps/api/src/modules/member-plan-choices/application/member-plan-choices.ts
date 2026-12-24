@@ -202,6 +202,12 @@ export const createMemberPlanChoices = (deps: {
           `At most ${Math.min(cap, INTERNATIONAL_COUNTRIES_MAX)}`,
         );
       }
+      // P-0938 (TRX-713, GAP-MOD10-116): the member's own country is not international.
+      const home = await tx.homeCountry();
+      const own = home === null ? -1 : countries.indexOf(home);
+      if (own >= 0) {
+        throw invalid(`countries.${own}`, 'not_allowed', `${home} is your own country`);
+      }
       const open = new Set(await tx.internationalCountries(countries));
       const closed = countries.find((code) => !open.has(code));
       if (closed) {

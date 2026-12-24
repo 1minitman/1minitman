@@ -1749,8 +1749,15 @@ export interface components {
             /** Format: uuid */
             approver_id?: string;
         };
+        AdminRefundRetry: {
+            reason: string;
+            /** Format: uuid */
+            approver_id?: string;
+        };
         AdminRefundList: {
             items: components["schemas"]["AdminRefund"][];
+            next_cursor: string | null;
+            has_more: boolean;
         };
         AdminRefund: {
             /** Format: uuid */
@@ -1779,6 +1786,14 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             completed_at: string | null;
+            member: {
+                /** Format: uuid */
+                id: string;
+                nickname: string | null;
+            };
+            product: string;
+            /** @enum {string} */
+            provider: "app_store" | "google_play" | "stripe" | "flutterwave";
         };
         AdminDisputeList: {
             items: components["schemas"]["AdminDispute"][];

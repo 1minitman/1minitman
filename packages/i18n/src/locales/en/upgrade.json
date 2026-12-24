@@ -38,5 +38,11 @@
   "upgrade.media.photo.count": "Photos {count}",
   "upgrade.media.clip.count": "Clips {count}",
   "upgrade.media.pay": "Continue to payment",
-  "upgrade.media.skip": "Skip for now"
+  "upgrade.media.skip": "Skip for now",
+  "upgrade.gd2.title": "Where should we look?",
+  "upgrade.gd2.limit": "Choose up to {max} countries for international specs.",
+  "upgrade.gd2.none": "No other countries are open yet.",
+  "upgrade.gd2.openingSoon": "Opening soon",
+  "upgrade.gd2.save": "Save countries",
+  "upgrade.gd2.saved": "Saved. International specs will come from these countries."
 }

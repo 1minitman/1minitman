@@ -235,10 +235,10 @@ export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
   return null;
 };
 
-/** What the pipeline needs from the device and the API. */
 /** The plan an upgrade flow's upload is for (P4, GD4). */
 export type UpgradePlan = 'premium' | 'gold';
 
+/** What the pipeline needs from the device and the API. */
 export interface UploadPorts {
   /** Resize and re-encode a photo (`resize`); describe a clip as picked (`resize` null). */
   prepare: (file: PickedFile, resize: PhotoResize | null) => Promise<PreparedFile>;

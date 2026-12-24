@@ -691,6 +691,12 @@ export interface components {
         };
         /** @enum {string} */
         CancelReason: "cost" | "met" | "few" | "break" | "unsafe" | "other";
+        SubscriptionResume: {
+            /** @enum {string} */
+            undid: "cancel" | "downgrade";
+            /** Format: date-time */
+            renews_at: string;
+        };
         BillingRestore: {
             /** @enum {string} */
             restore: "requested" | "already_requested";

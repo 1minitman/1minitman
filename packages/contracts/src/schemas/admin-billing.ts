@@ -1,7 +1,9 @@
 import { z } from '@hono/zod-openapi';
 import { DISPUTE_STATUSES } from './dispute-status';
 import { AdminReasonSchema } from './admin';
-import { cursorPage, directedListQuerySchema } from './pagination';
+import { cursorPage, directedListQuerySchema, PAGE_LIMITS } from './pagination';
+import { CursorSchema } from './primitives';
+import { PLAN_PRICE_PROVIDERS } from './plans';
 import { boundedText } from './text';
 
 // Admin refunds (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308). Every admin refund
@@ -72,20 +74,54 @@ export const AdminRefundSchema = z
     attention: z.string().nullable(),
     created_at: z.iso.datetime({ offset: true }),
     completed_at: z.iso.datetime({ offset: true }).nullable(),
+    // P-0939 (TRX-714, GAP-MOD10-117): A20's member, product and provider columns.
+    /** The paying member, by the name members see (`profiles.nickname`; null without a profile). */
+    member: z.object({ id: z.uuid(), nickname: z.string().nullable() }),
+    /** `products.code` of the refunded transaction. */
+    product: z.string(),
+    /** `payment_provider_t` of the refunded transaction. */
+    provider: z.enum(PLAN_PRICE_PROVIDERS),
   })
   .openapi('AdminRefund');
+
+/** `refund_reason_t`: the admin's reasons and the system's own. */
+export const REFUND_REASONS = [
+  ...ADMIN_REFUND_REASONS,
+  'badge_not_approved',
+  'store_refund',
+] as const;
 
 export const AdminRefundQuerySchema = z
   .object({
     transaction_id: z.uuid().optional(),
     status: z.enum(REFUND_STATUSES).optional(),
+    // P-0939 (TRX-714): A20's filters, each optional and combined with AND.
+    reason: z.enum(REFUND_REASONS).optional(),
+    provider: z.enum(PLAN_PRICE_PROVIDERS).optional(),
+    initiated_by: z.enum(['system', 'member', 'admin']).optional(),
+    /** Created at or after (inclusive). */
+    created_from: z.iso.datetime({ offset: true }).optional(),
+    /** Created before (exclusive). */
+    created_to: z.iso.datetime({ offset: true }).optional(),
+    amount_min_usd_cents: z.coerce.number().int().min(0).optional(),
+    amount_max_usd_cents: z.coerce.number().int().min(0).optional(),
+    /** Keyset paging, newest first (P-0939); 100 by default, as before. */
+    limit: z.coerce.number().pipe(z.literal(PAGE_LIMITS)).default(100),
+    cursor: CursorSchema.optional(),
   })
   .openapi('AdminRefundQuery');
 
+/** P-0939 (TRX-714): retry a failed refund, approved by a second admin as a new one is. */
+export const AdminRefundRetrySchema = z
+  .strictObject({ reason: AdminReasonSchema, approver_id: z.uuid().optional() })
+  .openapi('AdminRefundRetry');
+
 export const AdminRefundListSchema = z
   .object({
-    /** Newest first; at most 100. */
+    /** Newest first, a page of `limit` (P-0939). */
     items: z.array(AdminRefundSchema),
+    next_cursor: CursorSchema.nullable(),
+    has_more: z.boolean(),
   })
   .openapi('AdminRefundList');
 

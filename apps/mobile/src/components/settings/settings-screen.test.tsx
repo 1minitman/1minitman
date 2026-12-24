@@ -9,6 +9,8 @@ import { AccessibilityInfo } from 'react-native';
 import Settings from '@/app/settings';
 import { securityCalls } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { profileCalls, type MeEntitlements } from '@/lib/profile';
 import { lapseCalls } from '@/lib/lapse';
@@ -348,6 +350,7 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     await open();
     await waitFor(() => expect(goldFlow).toHaveBeenCalledWith('gold'));
     expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+    expect(screen.queryByTestId('settings.international')).toBeNull();
   });
 
   it('shown when the Gold flow lists the briefing; it opens GD3', async () => {
@@ -364,6 +367,44 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/safety-briefing');
   });
 
+  it('"International countries" shows when the Gold flow lists that step; it opens GD2', async () => {
+    goldFlow.mockResolvedValue(flow([{ step: 'international', done: false }]));
+    await open();
+    await fireEvent.press(await screen.findByTestId('settings.international'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/upgrade/international');
+    expect(screen.queryByTestId('settings.safetyBriefing')).toBeNull();
+  });
+
+  it('"International countries" says so while no country but the member\'s own is open', async () => {
+    goldFlow.mockResolvedValue(flow([{ step: 'international', done: false }]));
+    const open1 = (iso2: string) => ({
+      iso2,
+      name_key: `country.${iso2.toLowerCase()}`,
+      dial_code: '+234',
+      default_locale: 'en' as const,
+      emergency_number: null,
+      emergency_number_verified: false,
+      allows_international: true,
+      is_launch_market: true,
+      default_market_status: null,
+    });
+    calls.me.mockResolvedValue({ ...ME, country: 'NG' });
+    useConfigStore.setState({ config: CONFIG({ countries: [open1('NG')] }) });
+    await open();
+    expect(await screen.findByTestId('settings.international')).toHaveProp(
+      'accessibilityLabel',
+      'International countries: No other countries are open yet.',
+    );
+    await screen.unmount();
+    useConfigStore.setState({ config: CONFIG({ countries: [open1('NG'), open1('GH')] }) });
+    await open();
+    expect(await screen.findByTestId('settings.international')).toHaveProp(
+      'accessibilityLabel',
+      'International countries: ',
+    );
+    useConfigStore.setState({ config: null });
+  });
+
   it('hidden when the flow has no briefing step', async () => {
     goldFlow.mockResolvedValue(flow([{ step: 'pay', done: false }]));
     await open();
@@ -376,6 +417,7 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     entitlements.mockResolvedValue(held('gold'));
     await open();
     expect(await screen.findByTestId('settings.safetyBriefing')).toBeOnTheScreen();
+    expect(screen.getByTestId('settings.international')).toBeOnTheScreen();
     expect(goldFlow).not.toHaveBeenCalled();
   });
 

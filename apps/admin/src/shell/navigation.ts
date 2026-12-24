@@ -175,6 +175,14 @@ export const NAVIGATION: NavGroup[] = [
         permission: 'billing.read',
       },
       {
+        label: 'admin.nav.revenue_offers',
+        // P-0889: A22's flag-off state only (offers.enabled = false; OD-01).
+        to: '/revenue/offers',
+        module: 'A22',
+        milestone: 'M5',
+        permission: 'offers.read',
+      },
+      {
         label: 'admin.nav.revenue_reports',
         to: '/revenue/reports',
         module: 'A23',
