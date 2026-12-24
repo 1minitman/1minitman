@@ -16,8 +16,12 @@ import {
 
 export interface BadgeOverview {
   application: BadgeApplicationView | null;
-  /** GAP-MOD06-12 (PLACEHOLDER): MOD-10 serves the Black Badge price; null until then. */
-  price: null;
+  /**
+   * The active USD list price of product `black_badge`: its Flutterwave (web) price, the USD
+   * reference; null when unpriced (GAP-MOD06-12, P-0961; coordinator, 24 Dec 2026). The store
+   * apps show the store SDK's localised price instead, once the store flow exists.
+   */
+  price: { amount_usd_cents: number; currency: 'USD' } | null;
   pending_action: {
     kind: string;
     gate: string;
@@ -51,7 +55,18 @@ export const postgresBadgeStore = (database: Database, replay?: PendingReplay) =
          WHERE user_id = ${memberId}::uuid AND gate = 'black_badge'
            AND completed_at IS NULL AND expires_at > now()
          ORDER BY created_at DESC LIMIT 1`);
-      return { application, price: null, pending_action: action ?? null };
+      // The current row per product and provider is the active one without an end (MOD-10's
+      // `uq_prices_current`), as the plans list reads it.
+      const [price] = await tx.execute<{ amount_usd_cents: number }>(sql`
+        SELECT pr.amount_usd_cents::int AS amount_usd_cents
+          FROM products p
+          JOIN prices pr ON pr.product_id = p.id AND pr.is_active AND pr.valid_to IS NULL
+         WHERE p.code = 'black_badge' AND p.is_active AND pr.provider = 'flutterwave'`);
+      return {
+        application,
+        price: price ? { amount_usd_cents: Number(price.amount_usd_cents), currency: 'USD' } : null,
+        pending_action: action ?? null,
+      };
     });
   },
 

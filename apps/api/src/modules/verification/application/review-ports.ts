@@ -40,6 +40,16 @@ export interface BadgeWriteOutcome {
 /** A decision, and what "Also ban" needs after commit (rule 16). */
 export interface BadgeDecideOutcome extends BadgeWriteOutcome {
   ban: { memberId: string; caseId: string | null; country: string | null } | null;
+  /** The member an approval gave the badge to, whose entitlements changed (GAP-MOD06-18). */
+  approvedMemberId: string | null;
+}
+
+/**
+ * MOD-05's account signal, as the badge review uses it after an approval commits: `ent:{user_id}`
+ * is cleared, then `entitlements.changed` goes to the member's sockets (GAP-MOD06-18, P-0960).
+ */
+export interface BadgeMemberSignal {
+  entitlementsChanged(memberId: string): Promise<void>;
 }
 
 export interface BadgeReviewStore {

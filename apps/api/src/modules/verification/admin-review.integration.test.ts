@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { createEntitlementResolver } from '@1minitman/entitlements';
 import {
   adminMfaFactors,
   adminRolePermissions,
@@ -15,8 +16,14 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createAccountSignal } from '../member-administration';
+import { postgresEntitlementSource } from '../member-identity';
 import { createQueueRegistry } from '../review-queue';
 import { banRequesterFrom, createBadgeReviewModule, MEMBER_BAN_ACTION } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-06-API-07 on PostgreSQL: A12 (plan §4.1 admin rows; rules 13–19), on the shared review
 // queue (TRX-206). Every row is synthetic and this run's own (its members, applications, cases),
@@ -31,6 +38,11 @@ const ALL_STEPS = '{phone,consent,photo,face_check,about,vibe,media,pay}';
 
 describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
   let database: Database;
+  /** The member API's pool, for the entitlements read (P-0960). */
+  let memberDatabase: Database;
+  /** `ent:{user_id}` stand-in, and the frames sent to members' sockets (P-0960). */
+  const entCache = new Map<string, string>();
+  const frames: { memberId: string; type: string }[] = [];
   let access: AdminAccess;
   let banAccess: AdminAccess;
   let app: ReturnType<typeof createApp>;
@@ -116,11 +128,13 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`badge.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`badge.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Badge${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -225,6 +239,14 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
               getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
             } as never,
             ban: banRequesterFrom(adminAccess),
+            signal: createAccountSignal({
+              del: (key) => Promise.resolve(entCache.delete(key)),
+              publishToUser: (memberId, frame) => {
+                frames.push({ memberId, type: frame.type });
+                return Promise.resolve();
+              },
+              logger: base.logger,
+            }),
             logger: base.logger,
             registry: createQueueRegistry(),
           }),
@@ -238,6 +260,12 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
+    memberDatabase = createDatabase({
+      url: process.env.DATABASE_URL ?? '',
+      surface: 'member',
+      appEnv: 'local',
+      max: 1,
+    });
     access = createAdminAccess({ appEnv: 'local', database });
     banAccess = createAdminAccess({ appEnv: 'local', database });
     if (!banAccess.approvalRegistry.get(MEMBER_BAN_ACTION)) {
@@ -301,7 +329,10 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
         }),
       url,
     );
+    await memberDatabase.close();
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = async (
@@ -523,7 +554,7 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     expect((body.application as Json).id).not.toBe(held.appId);
     expect(await auditOf(oldest.appId)).toEqual(['badge.claim']);
     // Out of the reviewer's scope nothing is taken: a country with no cases answers 404.
-    const nowhere = await makeAdmin('nowhere', { kind: 'country', value: 'ZW' });
+    const nowhere = await makeAdmin('nowhere', { kind: 'country', value: 'QV' });
     expect((await call(nowhere, 'POST', '/badges/claim-next')).status).toBe(404);
   });
 
@@ -579,6 +610,37 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
         await call(global, 'POST', `/badges/${appId}/decide`, { decision: 'approve', reason }),
       ),
     ).toMatchObject({ reason: 'illegal_state' });
+  });
+
+  test("approve: the member's entitlements show the badge straight after (GAP-MOD06-18, P-0960)", async () => {
+    const { appId, userId } = await application();
+    const entitlements = createEntitlementResolver({
+      source: postgresEntitlementSource(memberDatabase),
+      cache: {
+        get: (key) => Promise.resolve(entCache.get(key) ?? null),
+        set: (key, value) => {
+          entCache.set(key, value);
+          return Promise.resolve();
+        },
+      },
+    });
+    // Read and cached before the decision, as a member's app would have it.
+    expect((await entitlements.resolve(userId))?.isVerified).toBe(false);
+    const res = await call(global, 'POST', `/badges/${appId}/decide`, {
+      decision: 'approve',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect((await entitlements.resolve(userId))?.isVerified).toBe(true);
+    expect(frames.filter((f) => f.memberId === userId)).toEqual([
+      { memberId: userId, type: 'entitlements.changed' },
+    ]);
+  });
+
+  test('a needs-fix decision sends no entitlements signal (P-0960)', async () => {
+    const fixed = await application();
+    await call(global, 'POST', `/badges/${fixed.appId}/decide`, fix);
+    expect(frames.filter((f) => f.memberId === fixed.userId)).toEqual([]);
   });
 
   test('needs fix: one step to redo, no charge, N13, audited badge.needs_fix; bad input refused', async () => {

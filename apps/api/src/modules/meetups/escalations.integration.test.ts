@@ -23,6 +23,10 @@ import {
   postgresEscalationsStore,
   type Escalations,
 } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // A15, the safety desk (MOD-13-API-09, P-0587; rules 23, 28; TRX-026; coordinator, 15 Dec 2026)
 // on PostgreSQL through the admin app: the queue's order, page and scope (country, city, the
@@ -159,7 +163,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   const member = async (country = 'NG', cityId: number | null = null, phone?: string) => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country, first_name) VALUES (${`desk.${run}.${n}@example.test`}, ${country}, 'Ada')
+      INSERT INTO users (email, first_name) VALUES (${`desk.${run}.${n}@example.test`}, 'Ada')
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id)
@@ -170,6 +174,8 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
         INSERT INTO phone_numbers (user_id, e164, country, number_type, verified_at)
         VALUES (${row!.id}::uuid, ${phone}, ${country}, 'mobile', now())`);
     }
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country, cityId);
     members.push(row!.id);
     return row!.id;
   };
@@ -298,6 +304,8 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, method: string, path: string, body?: unknown) =>

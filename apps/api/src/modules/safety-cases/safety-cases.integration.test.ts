@@ -25,11 +25,16 @@ import {
   supportTicketCases,
   type RestrictionPort,
 } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-09-API-06 (P-0487) on PostgreSQL: A14 cases, rules 13–15 and 18–21 (TRX-279). Every row is
 // synthetic and this run's own (its members, reports and cases), removed after. Ordering tests run
 // in a country no other suite uses, so other suites' cases never take part.
-// HM is reserved for safety-cases (AQ, BV and TF are the worker broadcast suite's).
+// QQ, a reserved test code, is safety-cases' own (P-0952: its members are placed through the
+// location write, which needs a countries row; AQ, BV and TF are the worker broadcast suite's).
 
 const url = process.env.ADMIN_DATABASE_URL;
 
@@ -132,11 +137,13 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`cas.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`cas.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Cas${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -185,8 +192,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     access = createAdminAccess({ appEnv: 'local', database });
     global = await makeAdmin('global', { kind: 'global' });
     other = await makeAdmin('other', { kind: 'global' });
-    heardIsland = await makeAdmin('hm', { kind: 'country', value: 'HM' });
-    heardIsland2 = await makeAdmin('hmtwo', { kind: 'country', value: 'HM' });
+    heardIsland = await makeAdmin('hm', { kind: 'country', value: 'QQ' });
+    heardIsland2 = await makeAdmin('hmtwo', { kind: 'country', value: 'QQ' });
     reportQueue = await makeAdmin('reports', { kind: 'queue', value: 'report' });
     lagos = await makeAdmin('lagos', { kind: 'city', value: 'Lagos' });
     resting = await makeAdmin('resting', { kind: 'global' });
@@ -305,6 +312,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, method: string, path: string, body?: unknown, on = app) =>
@@ -363,9 +372,9 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     );
 
   test('rule 13: claim-next takes harass and escalated cases before an older, lower-priority case', async () => {
-    const older = await reportCase({ country: 'HM', reason: 'fake', dueMinutes: 5 });
-    const harass = await reportCase({ country: 'HM', reason: 'harass', dueMinutes: 30 });
-    const escalated = await reportCase({ country: 'HM', reason: 'other', dueMinutes: 90 });
+    const older = await reportCase({ country: 'QQ', reason: 'fake', dueMinutes: 5 });
+    const harass = await reportCase({ country: 'QQ', reason: 'harass', dueMinutes: 30 });
+    const escalated = await reportCase({ country: 'QQ', reason: 'other', dueMinutes: 90 });
     expect((await claim(heardIsland, escalated.caseId)).status).toBe(200);
     expect((await decide(heardIsland, escalated.caseId, { decision: 'escalate' })).status).toBe(
       200,
@@ -398,8 +407,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   });
 
   test('rule 13: a possible minor is worked first: claim-next takes it before an older, overdue offline case', async () => {
-    const overdue = await reportCase({ country: 'HM', reason: 'offline', dueMinutes: -30 });
-    const minor = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 60 });
+    const overdue = await reportCase({ country: 'QQ', reason: 'offline', dueMinutes: -30 });
+    const minor = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 60 });
     const next = async () => {
       const res = await call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason });
       expect(res.status).toBe(200);
@@ -410,8 +419,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   });
 
   test('rule 13: two reviewers claiming next at once never get the same case', async () => {
-    const one = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 10 });
-    const two = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 20 });
+    const one = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 10 });
+    const two = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 20 });
     const [a, b] = await Promise.all([
       call(heardIsland, 'POST', '/cases/claim-next', { kind: 'report', reason }),
       call(heardIsland2, 'POST', '/cases/claim-next', { kind: 'report', reason }),
@@ -423,8 +432,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
   });
 
   test('rule 13: claim-next skips a case another transaction holds, without waiting for it', async () => {
-    const first = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 1 });
-    const second = await reportCase({ country: 'HM', reason: 'minor', dueMinutes: 2 });
+    const first = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 1 });
+    const second = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 2 });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     let locked!: () => void;

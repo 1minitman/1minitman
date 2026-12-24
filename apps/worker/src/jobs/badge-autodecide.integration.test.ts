@@ -201,6 +201,27 @@ describe.skipIf(!databaseTestsReady)('badge.autodecide', () => {
     expect(after!.n12).toBeGreaterThan(0);
   });
 
+  test('each approval tells its member after the commit; one left to a reviewer does not (GAP-MOD06-18, P-0960)', async () => {
+    await setConfig('badge.autodecide_rules', RULES);
+    const approvedApp = await clean();
+    const leftUser = await member();
+    const leftApp = await submitted(leftUser);
+    await device(leftUser, 'meets_strong'); // no liveness pass: a reviewer decides
+    const told: { memberId: string; status: string }[] = [];
+    const outcome = await autodecide(db, {
+      logger: recordingLogger(),
+      onlyIds: [approvedApp.appId, leftApp],
+      // Read on another connection: the approval is committed by the time the member is told.
+      notify: async (memberId) => {
+        const [row] = await db.db.execute<{ status: string }>(sql`
+          SELECT status::text AS status FROM badge_applications WHERE user_id = ${memberId}::uuid`);
+        told.push({ memberId, status: row!.status });
+      },
+    });
+    expect(outcome).toMatchObject({ evaluated: 2, approved: 1 });
+    expect(told).toEqual([{ memberId: approvedApp.userId, status: 'approved' }]);
+  });
+
   test('a rule not met: left to a reviewer, marked evaluated, not looked at again', async () => {
     await setConfig('badge.autodecide_rules', RULES);
     const userId = await member();

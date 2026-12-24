@@ -19,6 +19,10 @@ import type { CaseActor } from './application/ports';
 import { caseApprovalLink } from './infrastructure/approval-link';
 import { postgresCaseStore } from './infrastructure/case-store';
 import { mod05Restrictions } from './infrastructure/restrictions';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // P-0681 (TRX-461) on PostgreSQL, through the MOD-01 approval engine and MOD-05's executors: a ban
 // decided in a case (MOD-09 rule 20) and an overturned ban's unban (rule 25) are filed for a
@@ -214,6 +218,8 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
       url!,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   let n = 0;
@@ -221,14 +227,16 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
   const memberWithCase = async (who: Who) => {
     n += 1;
     const [user] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, last_name, country, status, onboarding_step)
-      VALUES (${`p681.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'NG', 'active', 10)
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step)
+      VALUES (${`p681.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active', 10)
       RETURNING id::text AS id`);
     const memberId = user!.id;
     members.push(memberId);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${memberId}::uuid, ${`Pban${n}x`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(memberId, 'NG');
     const [row] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
                                     status, sla_due_at, claimed_by, claimed_at)

@@ -15,6 +15,10 @@ import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import {
   assertNoUnmaskedPii,
@@ -172,10 +176,10 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     const status = values.status ?? 'active';
     const id = await withAdminTx(database, async (tx) => {
       const [user] = (await tx.execute(sql`
-        INSERT INTO users (email, first_name, last_name, status, plan, onboarding_step, country,
+        INSERT INTO users (email, first_name, last_name, status, plan, onboarding_step,
                            deleted_at, created_at)
         VALUES (${member.email}, ${member.firstName}, ${member.lastName}, ${status}::account_status_t,
-                ${values.plan ?? 'free'}::plan_t, 10, ${values.country ?? 'NG'},
+                ${values.plan ?? 'free'}::plan_t, 10,
                 ${status === 'deleted' ? sql`now()` : sql`NULL`},
                 now() - make_interval(days => ${values.createdDaysAgo ?? n}))
         RETURNING id`)) as unknown as { id: string }[];
@@ -189,6 +193,8 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
         VALUES (${user!.id}::uuid, ${member.phone}, 'NG', now())`);
       return user!.id;
     });
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(id, values.country ?? 'NG', values.cityId ?? 1);
     members.push(id);
     const full = { id, ...member };
     made[label] = full;
@@ -310,6 +316,8 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   test('a global reader sees every member newest first, erased ones included; pages of the asked size', async () => {

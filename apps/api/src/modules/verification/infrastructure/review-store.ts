@@ -717,6 +717,7 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
         ban: plan.alsoBan
           ? { memberId: app.user_id, caseId: closed[0]?.id ?? null, country: app.country }
           : null,
+        approvedMemberId: plan.status === 'approved' ? app.user_id : null,
       };
     });
   },

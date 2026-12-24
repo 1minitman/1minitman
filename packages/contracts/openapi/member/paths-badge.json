@@ -540,7 +540,7 @@
           "amount_usd_cents",
           "currency"
         ],
-        "description": "Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER)."
+        "description": "The active USD list price of the Black Badge (its web price); null when unpriced. The store apps show the store SDK's localised price instead."
       },
       "BadgeSubmitted": {
         "type": "object",

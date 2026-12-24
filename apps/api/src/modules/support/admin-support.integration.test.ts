@@ -12,6 +12,10 @@ import {
   type AgentReply,
   type SupportEscalation,
 } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-14-API-03 (P-0546; ADM A27; rules 2, 4, 5, 7–12; TRX-331) on PostgreSQL, as the admin API:
 // the queue in rule 12's order within scope (a ticket follows its member's country; a contact's
@@ -65,6 +69,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     await owner.end();
     await admin.close();
     await member.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   /** An active admin holding the `support` role (so `support.tickets`) in `scope`; none when null. */
@@ -84,9 +90,11 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   };
   const newMember = async (country = 'NG') => {
     const [row] = await owner<{ id: string }[]>`
-      INSERT INTO users (email, country) VALUES (${`sup.${run}.m${users.length}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`sup.${run}.m${users.length}@example.test`})
       RETURNING id::text AS id`;
     users.push(row!.id);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     return row!.id;
   };
   const memberTicket = async (memberId: string, body = 'Help please') =>
@@ -363,7 +371,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
   test('escalate on A14: one safety_escalation case per ticket, highest priority, due at the ack target; again, the same case and another audit row; the ticket unchanged', async () => {
     const agent = await newAdmin();
     // A country no queue assertion here uses: the ticket stays in the queue afterwards.
-    const memberId = await newMember('UG');
+    const memberId = await newMember('QU');
     const ticket = await memberTicket(memberId);
     const before = await ticketJson(ticket.id);
     const first = await withAck(() => store(supportTicketCases).escalate(actor(agent), ticket.id));
@@ -373,7 +381,7 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     expect(kase).toMatchObject({
       kind: 'safety_escalation',
       subject: memberId,
-      country: 'UG',
+      country: 'QU',
       priority: CASE_PRIORITY.highest,
       status: 'queued',
       claimed_by: null,

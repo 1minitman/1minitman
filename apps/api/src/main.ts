@@ -978,6 +978,8 @@ const badgeReview = createBadgeReviewModule({
   config: platformConfig.remoteConfig,
   adminStream,
   ban: banRequesterFrom(adminAccess),
+  // GAP-MOD06-18 (P-0960): an approval clears the member's cached entitlements and tells them.
+  signal: accountSignal,
   logger,
   registry: reviewQueues,
 });
