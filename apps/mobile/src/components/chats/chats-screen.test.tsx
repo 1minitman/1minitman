@@ -44,6 +44,12 @@ jest.mock('@/lib/profile', () => ({
 }));
 const mockBus = createEventBus();
 let mockPoll: number | false = false;
+// The tab badges' /me read (P-0945): no waiting Direct Specs unless a test says so.
+let mockRequestsWaiting = 0;
+jest.mock('@/lib/badges', () => ({
+  ...jest.requireActual('@/lib/badges'),
+  useUnread: () => ({ chats: 0, likes: 0, activity: 0, requests: mockRequestsWaiting }),
+}));
 jest.mock('@/lib/realtime/realtime', () => ({
   realtime: () => ({ bus: mockBus }),
   useRealtimePoll: () => mockPoll,
@@ -292,6 +298,16 @@ test('"Message requests" shows when either list has one, opens H7, and follows r
   for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
   await fireEvent.press(screen.getByTestId('chats.requests'));
   expect(mockRouter.push).toHaveBeenCalledWith('/messages/requests');
+});
+
+test('"Message requests" says how many Direct Specs wait, as the tab badge counts them (P-0945)', async () => {
+  jest
+    .mocked(requestsCalls.list)
+    .mockResolvedValue({ items: [inbox(1)], next_cursor: null, has_more: false });
+  mockRequestsWaiting = 120;
+  await open();
+  expect(screen.getByTestId('chats.requests.count')).toHaveTextContent('99+');
+  mockRequestsWaiting = 0;
 });
 
 test('a row still a request opens H8, not the thread (P-0815)', async () => {

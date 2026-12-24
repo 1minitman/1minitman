@@ -18,6 +18,7 @@ import {
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
+import { badgeText, useUnread } from '@/lib/badges';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
@@ -82,6 +83,8 @@ export default function ChatsScreen() {
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const pendingRequests = useRequestsList('pending');
   const filteredRequests = useRequestsList('filtered');
+  // H7's waiting Direct Specs, counted as the tab badge counts them (P-0945).
+  const requestsWaiting = badgeText(useUnread()?.requests);
   const hasRequests = [pendingRequests, filteredRequests].some(
     (list) => (list.data?.pages[0]?.items.length ?? 0) > 0,
   );
@@ -278,7 +281,14 @@ export default function ChatsScreen() {
             testID="chats.requests"
           >
             <Text className="font-title">{t('requests.title')}</Text>
-            <Text muted>›</Text>
+            <View className="flex-row items-center gap-2">
+              {requestsWaiting ? (
+                <Text muted testID="chats.requests.count">
+                  {requestsWaiting}
+                </Text>
+              ) : null}
+              <Text muted>›</Text>
+            </View>
           </Pressable>
         ) : null}
         <View className="mt-4 flex-1">{conversations()}</View>
