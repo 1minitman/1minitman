@@ -203,6 +203,26 @@ test('the preview is read again when the tab regains focus, and the amounts foll
   expect(sent(seen, 'GET /v1/billing/proration-preview').length).toBeGreaterThanOrEqual(2);
 });
 
+// P-0936, pinning P-0906's review: only an upgrade preview is paid; a downgrade answer, even with
+// every amount, shows no Pay.
+test('a downgrade preview, amounts and all, offers no Pay', async ({ page }) => {
+  await signedIn(page, {
+    'GET /v1/upgrade': READY,
+    'GET /v1/billing/proration-preview': () => ({
+      json: {
+        ...preview(167, 808).json,
+        kind: 'downgrade',
+        effective_at: '2027-01-10T12:00:00.000Z',
+      },
+    }),
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('moveUp.problem')).toContainText(
+    "Moving up isn't available on the web right now. Try again later.",
+  );
+  await expect(page.getByTestId('moveUp.pay')).toHaveCount(0);
+});
+
 test('steps still to do in the app come first; no preview is read and there is no Pay', async ({
   page,
 }) => {
