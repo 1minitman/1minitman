@@ -1,0 +1,133 @@
+import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
+import { Linking, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { z } from 'zod';
+import { AuthHeader } from '@/components/auth/auth-header';
+import { ErrorText } from '@/components/feedback';
+import {
+  BILLING_KEY,
+  BILLING_WEB_APP_KEY,
+  TRIAL_KEY,
+  billingCalls,
+  httpsOnly,
+  isStoreBilled,
+  longDate,
+  trialStage,
+} from '@/lib/billing';
+import { useConfig } from '@/lib/config';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { usePreferencesStore } from '@/stores/preferences';
+
+/**
+ * BL7 the Premium trial (MOD-10-MOB-03, P-0899; coordinator, 23 Dec 2026): the offer when
+ * `GET /v1/billing/trial` says eligible, with "Start on the web" (the billing web app; hidden while
+ * its address is not set; the store trial waits for the store SDK); a running trial with its end
+ * date and Cancel trial; its last day with Keep Premium (on the web). Cancel follows where it
+ * started: a store trial (a store subscription in `trialing`) in the store, otherwise
+ * `POST /v1/billing/trial/cancel` (Premium stays until it ends).
+ */
+export default function Trial() {
+  const t = useTranslate();
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const locale = usePreferencesStore((state) => state.locale);
+  const eligibility = useQuery({ queryKey: TRIAL_KEY, queryFn: billingCalls.trial });
+  const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
+  const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+
+  const stage = trialStage(eligibility.data, eligibility.dataUpdatedAt);
+  const trial = eligibility.data?.trial ?? null;
+  const subscription = billing.data?.subscription ?? null;
+  const storeTrial = subscription?.status === 'trialing' && isStoreBilled(subscription);
+
+  const cancel = async () => {
+    if (storeTrial) {
+      const storeUrl = httpsOnly(billing.data?.store_manage_url);
+      if (storeUrl) void Linking.openURL(storeUrl).catch(() => undefined);
+      return;
+    }
+    setBusy(true);
+    setFailure(null);
+    try {
+      await billingCalls.cancelTrial();
+      await queryClient.invalidateQueries({ queryKey: BILLING_KEY });
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onWeb = (label: string, testID: string) =>
+    webApp ? (
+      <Button
+        label={label}
+        testID={testID}
+        onPress={() => void Linking.openURL(webApp).catch(() => undefined)}
+      />
+    ) : null;
+
+  const body = () => {
+    if (eligibility.isPending) return <Skeleton className="h-24 w-full rounded" />;
+    if (stage === 'offer') {
+      return (
+        <View className="gap-3" testID="bl7.offer">
+          <Text variant="h2" accessibilityRole="header">
+            {fillMessage(t('billing.trial.offer'), { days: eligibility.data?.trial_days ?? 0 })}
+          </Text>
+          <Text>{t('billing.trial.offerBody')}</Text>
+          {onWeb(t('billing.trial.startOnWeb'), 'bl7.start')}
+        </View>
+      );
+    }
+    if (trial && (stage === 'started' || stage === 'lastDay')) {
+      return (
+        <View className="gap-3" testID={`bl7.${stage}`}>
+          <Text variant="h2" accessibilityRole="header">
+            {stage === 'lastDay'
+              ? t('billing.trial.lastDay')
+              : fillMessage(t('billing.trial.endsOn'), { date: longDate(trial.ends_at, locale) })}
+          </Text>
+          {stage === 'lastDay' ? onWeb(t('billing.trial.keep'), 'bl7.keep') : null}
+          <Button
+            label={t('billing.trial.cancel')}
+            variant="secondary"
+            testID="bl7.cancel"
+            disabled={busy || (storeTrial && !billing.data?.store_manage_url)}
+            onPress={() => void cancel()}
+          />
+        </View>
+      );
+    }
+    if (trial && stage === 'cancelled') {
+      return (
+        <Text testID="bl7.cancelled">
+          {fillMessage(t('billing.trial.cancelled'), { date: longDate(trial.ends_at, locale) })}
+        </Text>
+      );
+    }
+    return (
+      <Text muted testID="bl7.none">
+        {t('billing.trial.none')}
+      </Text>
+    );
+  };
+
+  return (
+    <SafeAreaView className="flex-1 bg-bg" testID="screen.BL7">
+      <View className="px-4">
+        <AuthHeader title={t('billing.trial.title')} onBack={() => router.back()} />
+      </View>
+      <View className="gap-4 px-4">
+        {body()}
+        {failure ? <ErrorText testID="bl7.error">{failure}</ErrorText> : null}
+      </View>
+    </SafeAreaView>
+  );
+}
