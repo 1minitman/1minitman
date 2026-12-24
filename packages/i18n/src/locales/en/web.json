@@ -105,5 +105,10 @@
   "web.billing.manage.keepNote": "Changed your mind? Keep your plan and it renews as usual, at its own price.",
   "web.billing.manage.kept": "Done. Your plan renews on {date}.",
   "web.billing.manage.nothingToKeep": "Your plan can't be kept this way now: it isn't set to end or change, it's paused, or its period has ended.",
+  "web.billing.trial.start": "Start free trial",
+  "web.billing.trial.keep": "Keep Premium",
+  "web.billing.trial.keepNote": "You'll be charged today and your free trial ends now.",
+  "web.billing.trial.used": "You've had your free trial.",
+  "web.billing.trial.unavailable": "The free trial can't be started right now. Try again later.",
   "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it."
 }
