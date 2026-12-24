@@ -1,0 +1,426 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import {
+  adminMfaFactors,
+  adminRolePermissions,
+  adminRoles,
+  adminSessions,
+  adminUserRoles,
+  adminUsers,
+} from '@1minitman/db/schema';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { createApp } from '../../app';
+import { createAdminGuards } from '../../platform/auth';
+import { testAppDeps } from '../../platform/observability/test-support';
+import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { postgresAnalyticsReports } from './index';
+
+// A34 saved reports and schedules on PostgreSQL (MOD-18-API-05, P-0955; MOD-18 plan §4.1, rules 11
+// and 18–20). Every report is this run's own admins' and removed after with its schedules; the
+// audit rows stay (append-only). Paths are written whole, as the contract freeze reads them.
+
+type Json = Record<string, unknown>;
+type Who = { adminId: string; cookie: string };
+
+const url = process.env.ADMIN_DATABASE_URL;
+
+describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', () => {
+  let database: Database;
+  let access: AdminAccess;
+  let app: ReturnType<typeof createApp>;
+  const run = crypto.randomUUID().slice(0, 8);
+  const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+  const admins: string[] = [];
+  const roleIds: string[] = [];
+  let owner: Who;
+  let colleague: Who;
+  let scheduler: Who;
+  let sharedRole = '';
+
+  const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
+    const adminId = await withAdminTx(database, async (tx) => {
+      const [role] = await tx
+        .insert(adminRoles)
+        .values({
+          key: `t_reports_${label}_${letters}`,
+          name: `Test ${label}`,
+          description: 'A34 test role',
+        })
+        .returning({ id: adminRoles.id });
+      roleIds.push(role!.id);
+      await tx
+        .insert(adminRolePermissions)
+        .values(permissions.map((permissionKey) => ({ roleId: role!.id, permissionKey })));
+      const [user] = await tx
+        .insert(adminUsers)
+        .values({
+          email: `a34.${label}.${run}@1minit.com`,
+          fullName: 'Synthetic A34',
+          displayName: label,
+          status: 'active',
+          passwordHash: 'synthetic-not-a-real-hash',
+          passwordSetAt: new Date(),
+        })
+        .returning({ id: adminUsers.id });
+      await tx
+        .insert(adminUserRoles)
+        .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+      await tx.insert(adminMfaFactors).values({
+        adminId: user!.id,
+        kind: 'totp',
+        label: 'test',
+        totpSecretEnc: new Uint8Array([1]),
+        confirmedAt: new Date(),
+      });
+      return user!.id;
+    });
+    admins.push(adminId);
+    const [factor] = await database.db
+      .select({ id: adminMfaFactors.id })
+      .from(adminMfaFactors)
+      .where(eq(adminMfaFactors.adminId, adminId));
+    const issued = await access.sessions.issue({
+      adminId,
+      mfaFactorId: factor!.id,
+      idleMinutes: 30,
+    });
+    return {
+      adminId,
+      cookie: sessionCookie('local', issued.token, new Date(Date.now() + 3_600_000)).split(';')[0]!,
+    };
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
+    access = createAdminAccess({ appEnv: 'local', database });
+    owner = await makeAdmin('owner', ['analytics.read', 'analytics.reports.manage']);
+    colleague = await makeAdmin('colleague', ['analytics.read', 'analytics.reports.manage']);
+    scheduler = await makeAdmin('scheduler', ['analytics.read', 'analytics.schedules.manage']);
+    // The colleague's role is the one the owner shares with.
+    sharedRole = roleIds[1]!;
+    const base = testAppDeps();
+    app = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
+        adminAccess: { readMe: access.readMe },
+        analyticsReports: postgresAnalyticsReports(database),
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await withSharedTablesLock(
+      () =>
+        withAdminTx(database, async (tx) => {
+          await tx.execute(
+            sql`DELETE FROM analytics_saved_reports
+                 WHERE owner_admin_id = ANY(${`{${admins.join(',')}}`}::uuid[])`,
+          );
+          await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
+          await tx
+            .delete(adminRolePermissions)
+            .where(inArray(adminRolePermissions.roleId, roleIds));
+          await tx.delete(adminRoles).where(inArray(adminRoles.id, roleIds));
+          await tx
+            .update(adminSessions)
+            .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
+            .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
+        }),
+      url,
+    );
+    await database.close();
+  });
+
+  const call = (who: Who, method: string, path: string, payload?: Json) =>
+    app.request(path, {
+      method,
+      headers: {
+        cookie: who.cookie,
+        'cf-connecting-ip': '203.0.113.9',
+        ...(method === 'POST' ? { 'idempotency-key': crypto.randomUUID() } : {}),
+        ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+    });
+  const json = async (res: Response) => (await res.json()) as Json;
+  const ok = async (res: Response, status = 200) => {
+    if (res.status !== status) throw new Error(`${res.status} ${JSON.stringify(await res.json())}`);
+    return status === 204 ? ({} as Json) : json(res);
+  };
+  const auditOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string }>(sql`
+        SELECT action FROM admin_audit_log WHERE target_id = ${targetId} ORDER BY id`)
+    ).map((row) => row.action);
+  const reason = 'the weekly safety numbers for the country leads';
+  const range = { from: '2026-12-01', to: '2026-12-07' };
+  let n = 0;
+  const report = async (who: Who, extra: Json = {}) => {
+    n += 1;
+    return (await ok(
+      await call(who, 'POST', '/admin/v1/analytics/reports', {
+        name: `Report ${run} ${n}`,
+        tab: 'safety',
+        query: { ...range, country: 'NG' },
+        ...extra,
+      }),
+      201,
+    )) as Json & { id: string };
+  };
+
+  test('reports: the tab’s filters only (rule 11: a member id or another field refused); shared with a role; a duplicate name 409; owner-only edits; an open sets last_opened_at; audited', async () => {
+    const bad = async (query: Json, tab = 'safety') => {
+      const res = await call(owner, 'POST', '/admin/v1/analytics/reports', {
+        name: `Bad ${run}`,
+        tab,
+        query,
+      });
+      return [res.status, ((await json(res)).errors as Json[]).map((e) => e.path)];
+    };
+    expect(await bad({ ...range, user_id: crypto.randomUUID() })).toEqual([422, ['query.user_id']]);
+    expect(await bad({ ...range, member_id: 'x' }, 'markets')).toEqual([422, ['query.member_id']]);
+    expect(await bad({ from: '2026-01-01', to: '2026-12-01' })).toEqual([422, ['query.to']]);
+    const r = await report(owner, { shared_role_id: sharedRole });
+    expect(r).toMatchObject({
+      tab: 'safety',
+      mine: true,
+      shared_role_id: sharedRole,
+      last_opened_at: null,
+    });
+    expect(
+      (
+        await call(owner, 'POST', '/admin/v1/analytics/reports', {
+          name: r.name,
+          tab: 'funnel',
+          query: range,
+        })
+      ).status,
+    ).toBe(409);
+    // The colleague holds the shared role: reads it, cannot change it.
+    const seen = await ok(await call(colleague, 'GET', '/admin/v1/analytics/reports'));
+    expect((seen.items as Json[]).find((x) => x.id === r.id)).toMatchObject({ mine: false });
+    const opened = await ok(await call(colleague, 'GET', `/admin/v1/analytics/reports/${r.id}`));
+    expect(typeof opened.last_opened_at).toBe('string');
+    expect(
+      (await call(colleague, 'PATCH', `/admin/v1/analytics/reports/${r.id}`, { name: 'Mine now' }))
+        .status,
+    ).toBe(404);
+    expect((await call(colleague, 'DELETE', `/admin/v1/analytics/reports/${r.id}`)).status).toBe(
+      404,
+    );
+    // A private report of the owner is not the colleague's to read.
+    const own = await report(owner);
+    expect((await call(colleague, 'GET', `/admin/v1/analytics/reports/${own.id}`)).status).toBe(
+      404,
+    );
+    expect(
+      await ok(
+        await call(owner, 'PATCH', `/admin/v1/analytics/reports/${r.id}`, {
+          name: `Renamed ${run}`,
+          query: { ...range, country: 'GH' },
+          shared_role_id: null,
+        }),
+      ),
+    ).toMatchObject({
+      name: `Renamed ${run}`,
+      query: { ...range, country: 'GH' },
+      shared_role_id: null,
+    });
+    expect(
+      (
+        await call(owner, 'PATCH', `/admin/v1/analytics/reports/${r.id}`, {
+          query: { ...range, x: 1 },
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await call(scheduler, 'POST', '/admin/v1/analytics/reports', {
+          name: 'No',
+          tab: 'safety',
+          query: range,
+        })
+      ).status,
+    ).toBe(403);
+    await ok(await call(owner, 'DELETE', `/admin/v1/analytics/reports/${own.id}`), 204);
+    expect(await auditOf(r.id)).toEqual(['analytics.report.create', 'analytics.report.update']);
+    expect(await auditOf(own.id)).toEqual(['analytics.report.create', 'analytics.report.delete']);
+  });
+
+  test('schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited', async () => {
+    const r = await report(owner);
+    const create = (extra: Json) =>
+      call(scheduler, 'POST', '/admin/v1/analytics/schedules', {
+        report_id: r.id,
+        frequency: 'weekly',
+        run_weekday: 1,
+        run_time_local: '08:30',
+        timezone: 'Africa/Lagos',
+        recipient_admin_ids: [owner.adminId],
+        reason,
+        ...extra,
+      });
+    const path = async (res: Response) => [
+      res.status,
+      ((await json(res)).errors as Json[])?.[0]?.path,
+    ];
+    expect(await path(await create({ recipient_admin_ids: [crypto.randomUUID()] }))).toEqual([
+      422,
+      'recipient_admin_ids',
+    ]);
+    expect(await path(await create({ run_weekday: null }))).toEqual([422, 'run_weekday']);
+    expect(await path(await create({ frequency: 'monthly', run_weekday: undefined }))).toEqual([
+      422,
+      'run_monthday',
+    ]);
+    expect(await path(await create({ timezone: 'Mars/Olympus' }))).toEqual([422, 'timezone']);
+    expect((await create({ format: 'xlsx' })).status).toBe(422);
+    const s = (await ok(await create({}), 201)) as Json & { id: string };
+    expect(s).toMatchObject({
+      frequency: 'weekly',
+      run_weekday: 1,
+      run_monthday: null,
+      run_time_local: '08:30',
+      format: 'csv',
+      is_active: true,
+    });
+    const when = async (id: string) => {
+      const [row] = await database.db.execute<{
+        local: string;
+        dow: number;
+        dom: number;
+        ahead: boolean;
+        within: boolean;
+      }>(sql`
+        SELECT to_char(next_run_at AT TIME ZONE timezone, 'HH24:MI') AS local,
+               extract(isodow FROM next_run_at AT TIME ZONE timezone)::int AS dow,
+               extract(day FROM next_run_at AT TIME ZONE timezone)::int AS dom,
+               next_run_at > now() AS ahead,
+               next_run_at <= now() + CASE frequency WHEN 'daily' THEN interval '1 day'
+                                                     WHEN 'weekly' THEN interval '7 days'
+                                                     ELSE interval '1 month' END AS within
+          FROM scheduled_exports WHERE id = ${id}::uuid`);
+      return row!;
+    };
+    expect(await when(s.id)).toMatchObject({ local: '08:30', dow: 1, ahead: true, within: true });
+    // Monthly on the 28th at 23:45 in another zone; then paused.
+    const edited = await ok(
+      await call(scheduler, 'PATCH', `/admin/v1/analytics/schedules/${s.id}`, {
+        frequency: 'monthly',
+        run_monthday: 28,
+        run_time_local: '23:45',
+        timezone: 'Europe/London',
+        recipient_admin_ids: [owner.adminId, scheduler.adminId, owner.adminId],
+        reason,
+      }),
+    );
+    expect(edited).toMatchObject({
+      run_weekday: null,
+      run_monthday: 28,
+      timezone: 'Europe/London',
+    });
+    expect((edited.recipient_admin_ids as string[]).sort()).toEqual(
+      [owner.adminId, scheduler.adminId].sort(),
+    );
+    expect(await when(s.id)).toMatchObject({ local: '23:45', dom: 28, ahead: true, within: true });
+    await ok(
+      await call(scheduler, 'PATCH', `/admin/v1/analytics/schedules/${s.id}`, {
+        is_active: false,
+        reason,
+      }),
+    );
+    const listed = await ok(
+      await call(scheduler, 'GET', `/admin/v1/analytics/schedules?report_id=${r.id}`),
+    );
+    expect((listed.items as Json[]).map((x) => [x.id, x.is_active])).toEqual([[s.id, false]]);
+    expect((await call(owner, 'GET', '/admin/v1/analytics/schedules')).status).toBe(403);
+    await ok(
+      await call(scheduler, 'DELETE', `/admin/v1/analytics/schedules/${s.id}`, { reason }),
+      204,
+    );
+    expect(await auditOf(s.id)).toEqual([
+      'analytics.schedule.create',
+      'analytics.schedule.update',
+      'analytics.schedule.update',
+      'analytics.schedule.delete',
+    ]);
+  });
+
+  test('deleting a report deletes its schedules and audits each with it (rule 20)', async () => {
+    const r = await report(owner);
+    const daily = (await ok(
+      await call(scheduler, 'POST', '/admin/v1/analytics/schedules', {
+        report_id: r.id,
+        frequency: 'daily',
+        recipient_admin_ids: [owner.adminId],
+        reason,
+      }),
+      201,
+    )) as Json & { id: string };
+    expect(daily).toMatchObject({ run_time_local: '08:00', timezone: 'Africa/Lagos' });
+    await ok(await call(owner, 'DELETE', `/admin/v1/analytics/reports/${r.id}`), 204);
+    const [left] = await database.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM scheduled_exports WHERE id = ${daily.id}::uuid`);
+    expect(left!.n).toBe(0);
+    expect(await auditOf(daily.id)).toEqual([
+      'analytics.schedule.create',
+      'analytics.schedule.delete',
+    ]);
+    expect(await auditOf(r.id)).toEqual(['analytics.report.create', 'analytics.report.delete']);
+  });
+
+  test('next_run_at, rule 19, against the zone’s own clock: daily earlier today runs tomorrow; weekly on today’s weekday runs today when later and in 7 days when earlier', async () => {
+    const r = await report(owner);
+    const zone = 'Africa/Lagos';
+    const [now] = await database.db.execute<{ local: string }>(sql`
+      SELECT to_char(now() AT TIME ZONE ${zone}, 'YYYY-MM-DD"T"HH24:MI:SS') AS local`);
+    const local = new Date(`${now!.local}Z`); // the zone's wall clock, read as UTC for arithmetic
+    const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
+    // Avoid the minutes around midnight, where "earlier" or "later" today cannot be chosen.
+    if (minutes < 5 || minutes > 23 * 60 + 50) return;
+    const hhmm = (m: number) =>
+      `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const day = (offset: number) =>
+      new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + offset))
+        .toISOString()
+        .slice(0, 10);
+    const isoDow = ((local.getUTCDay() + 6) % 7) + 1;
+    const make = async (extra: Json) =>
+      (await ok(
+        await call(scheduler, 'POST', '/admin/v1/analytics/schedules', {
+          report_id: r.id,
+          timezone: zone,
+          recipient_admin_ids: [owner.adminId],
+          reason,
+          ...extra,
+        }),
+        201,
+      )) as Json & { id: string };
+    const localRun = async (id: string) => {
+      const [row] = await database.db.execute<{ at: string }>(sql`
+        SELECT to_char(next_run_at AT TIME ZONE timezone, 'YYYY-MM-DD HH24:MI') AS at
+          FROM scheduled_exports WHERE id = ${id}::uuid`);
+      return row!.at;
+    };
+    const earlier = hhmm(minutes - 2);
+    const later = hhmm(minutes + 5);
+    const daily = await make({ frequency: 'daily', run_time_local: earlier });
+    expect(await localRun(daily.id)).toBe(`${day(1)} ${earlier}`);
+    const weeklyLater = await make({
+      frequency: 'weekly',
+      run_weekday: isoDow,
+      run_time_local: later,
+    });
+    expect(await localRun(weeklyLater.id)).toBe(`${day(0)} ${later}`);
+    const weeklyEarlier = await make({
+      frequency: 'weekly',
+      run_weekday: isoDow,
+      run_time_local: earlier,
+    });
+    expect(await localRun(weeklyEarlier.id)).toBe(`${day(7)} ${earlier}`);
+  });
+});

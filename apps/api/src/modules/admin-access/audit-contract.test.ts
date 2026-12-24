@@ -131,6 +131,13 @@ const mod18a35 = (title: string, ...writes: string[][]): Row => ({
   writes,
   proof: `${A35} › ${title}`,
 });
+const A34 = '../analytics-reports/reports.integration.test.ts';
+/** MOD-18-API-05 (P-0955): A34 saved reports and schedules, proven in their IT. */
+const mod18a34 = (title: string, ...writes: string[][]): Row => ({
+  module: 'MOD-18',
+  writes,
+  proof: `${A34} › ${title}`,
+});
 const mod13 = (title: string, ...writes: string[][]): Row => ({
   module: 'MOD-13',
   writes,
@@ -874,6 +881,32 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PATCH /admin/v1/research/findings/{id}': mod18a35(
     'findings: added and edited; risk accepted only on a wont_fix finding (rule 26), cleared when it leaves wont_fix; audited',
     ['research.finding.update'],
+  ),
+  // MOD-18 A34 saved reports and schedules (MOD-18-API-05, P-0955).
+  'POST /admin/v1/analytics/reports': mod18a34(
+    'reports: the tab’s filters only (rule 11: a member id or another field refused); shared with a role; a duplicate name 409; owner-only edits; an open sets last_opened_at; audited',
+    ['analytics.report.create'],
+  ),
+  'PATCH /admin/v1/analytics/reports/{id}': mod18a34(
+    'reports: the tab’s filters only (rule 11: a member id or another field refused); shared with a role; a duplicate name 409; owner-only edits; an open sets last_opened_at; audited',
+    ['analytics.report.update'],
+  ),
+  'DELETE /admin/v1/analytics/reports/{id}': mod18a34(
+    'deleting a report deletes its schedules and audits each with it (rule 20)',
+    ['analytics.report.delete'],
+    ['analytics.report.delete', 'analytics.schedule.delete'],
+  ),
+  'POST /admin/v1/analytics/schedules': mod18a34(
+    'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
+    ['analytics.schedule.create'],
+  ),
+  'PATCH /admin/v1/analytics/schedules/{id}': mod18a34(
+    'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
+    ['analytics.schedule.update'],
+  ),
+  'DELETE /admin/v1/analytics/schedules/{id}': mod18a34(
+    'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
+    ['analytics.schedule.delete'],
   ),
   // MOD-13 A18 (MOD-13-API-10a, P-0849): an event cancel, a venue add, edit or deactivation.
   'POST /admin/v1/events/{id}/cancel': mod13a18(
@@ -1675,7 +1708,9 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // participant's add and edit, a session's start, save or completion and its task results, a
     // finding's add and edit.
     // Plus A35's research export (P-0963).
-    expect(writes.length).toBe(360);
+    // Plus A34's six (P-0955): a saved report's create, edit and delete, a schedule's create, edit
+    // and delete.
+    expect(writes.length).toBe(366);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
