@@ -113,8 +113,9 @@ export interface IntegrityVerifier {
 }
 
 /**
- * Emails a one-time code (GAP-MOD03-24: the "Your code" template is MOD-11's, TRX-059). Unwired
- * until MOD-11 seeds it: a flow that needs it answers 503 for every address alike.
+ * Emails a one-time code: N39 "Your code" (0023, TRX-059) through the notification outbox, the code
+ * sealed (P-0977; GAP-MOD03-24). Absent (no field key), a flow that needs it answers 503 for every
+ * address alike.
  */
 export interface CodeEmailSender {
   send(input: {
@@ -123,5 +124,9 @@ export interface CodeEmailSender {
     purpose: OtpPurpose;
     locale: 'en' | 'pcm' | 'fr';
     expiresAt: Date;
+    /** The code's challenge (`otp_challenges.id`): the sealed code is bound to it (P-0977). */
+    challengeId: string;
+    /** The member it goes to; absent for an address with no account yet (e-mail sign-up). */
+    memberId?: string | null;
   }): Promise<void>;
 }

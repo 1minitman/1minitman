@@ -15,6 +15,12 @@ import type { Tx } from './transactions';
 export interface MemberRecipient {
   kind: 'member';
   userId: string;
+  /**
+   * The row the message came from (`recipient_ref_id`), when a param is sealed for it: delivery
+   * opens a sealed `<name>_enc` param with this id (GAP-MOD11-13). P-0977: a one-time code's
+   * challenge, so N39 can carry `code_enc` to a member.
+   */
+  sourceId?: string;
 }
 
 /**
@@ -93,6 +99,7 @@ const toRow = (n: OutboxNotification): typeof notifications.$inferInsert => {
       recipientKind: 'member',
       userId: n.recipient.userId,
       channel: n.channel as NotificationChannel,
+      ...(n.recipient.sourceId ? { recipientRefId: n.recipient.sourceId } : {}),
     };
   }
   const r = n.recipient;

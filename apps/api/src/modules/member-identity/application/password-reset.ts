@@ -123,6 +123,8 @@ export const createPasswordReset = (deps: PasswordResetDeps) => ({
         purpose: 'password_reset',
         locale: member.locale,
         expiresAt: issued.expiresAt,
+        challengeId: issued.challengeId,
+        memberId: member.userId,
       });
     }
     return { resendAt: issued.resendAt, expiresAt: issued.expiresAt };

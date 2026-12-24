@@ -30,6 +30,8 @@ import {
 } from './infrastructure/token-access';
 import { createSessionTokens } from './infrastructure/token-sessions';
 import { createEmailSignupModule } from './signup-module';
+import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import { CODE_PARAM_COLUMN, outboxCodeEmailSender } from './infrastructure/code-email-sender';
 
 // MOD-03-API-03a on the local PostgreSQL and Redis (`pnpm services:up`, `pnpm db:migrate`). Every
 // row and key is made unique per run and removed afterwards; seeded rows are only read.
@@ -346,6 +348,89 @@ describe.skipIf(!ready)('email sign-up on PostgreSQL and Redis (MOD-03-API-03a)'
       expect(sent).toEqual([]);
     } finally {
       await unban();
+    }
+  });
+
+  test('P-0977: the outbox sender queues one sealed N39 e-mail; its code verifies', async () => {
+    const policies = createPolicyStore(postgresPolicySource(database!), logger);
+    await policies.reload();
+    const cipher = createFieldCipher(
+      localMasterKeySource(crypto.getRandomValues(new Uint8Array(32))),
+    );
+    const signup = createEmailSignupModule({
+      database: database!,
+      redis: redis!,
+      rateLimits: { policies, limiter: createRedisRateLimiter(redis!) },
+      flags: { isOn: () => Promise.resolve(true) },
+      integrity: localIntegrityVerifier,
+      sessions: sessions(),
+      sender: outboxCodeEmailSender({ database: database!, cipher }),
+      logger,
+    });
+    const email = address('outbox');
+    const phone = device('outbox');
+    const request = {
+      deviceId: phone.id,
+      integrityToken: 'local:meets_strong',
+      locale: 'fr' as const,
+      platform: 'ios' as const,
+      ip: '192.0.2.21',
+    };
+    await signup.start({ ...request, email });
+    const hash = createHash('sha256').update(email).digest();
+    const rows = await admin!.db.execute<{
+      id: string;
+      template: string;
+      channel: string;
+      kind: string;
+      user_id: string | null;
+      ref: string | null;
+      locale: string;
+      params: Record<string, unknown>;
+      row: string;
+    }>(sql`
+      SELECT id::text AS id, template_code AS template, channel::text AS channel,
+             recipient_kind AS kind, user_id::text AS user_id, recipient_ref_id::text AS ref,
+             locale::text AS locale, params, to_jsonb(n)::text AS row
+        FROM notifications n WHERE recipient_hash = ${hash}`);
+    try {
+      expect(rows).toHaveLength(1);
+      const row = rows[0]!;
+      // An address with no account: a sign-up row, e-mail only, bound to the code's challenge.
+      expect({
+        ...row,
+        params: Object.keys(row.params).sort(),
+        row: undefined,
+        id: undefined,
+        ref: undefined,
+      }).toEqual({
+        template: 'N39',
+        channel: 'email',
+        kind: 'signup',
+        user_id: null,
+        locale: 'fr',
+        params: ['code_enc', 'minutes'],
+        row: undefined,
+        id: undefined,
+        ref: undefined,
+      });
+      expect(row.params.minutes).toBeGreaterThanOrEqual(1);
+      expect(row.ref).not.toBeNull();
+      // The code opens with the field key, bound to the challenge; it is nowhere in clear.
+      const code = new TextDecoder().decode(
+        await cipher.decrypt(
+          CODE_PARAM_COLUMN,
+          row.ref!,
+          Buffer.from(row.params.code_enc as string, 'base64'),
+        ),
+      );
+      expect(code).toMatch(/^\d{6}$/);
+      expect(row.row).not.toContain(code);
+      expect(row.row).not.toContain(email);
+      const verified = await signup.verify({ ...request, clientKind: 'app', email, code });
+      expect(verified).toMatchObject({ outcome: 'onboarding' });
+    } finally {
+      await admin!.db.execute(sql`DELETE FROM notifications WHERE recipient_hash = ${hash}`);
     }
   });
 
