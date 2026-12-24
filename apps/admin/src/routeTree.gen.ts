@@ -22,6 +22,7 @@ import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
 import { Route as AccessSignInLogRouteImport } from './routes/access.sign-in-log'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
+import { Route as EngagementTuningRouteImport } from './routes/engagement.tuning'
 import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
 import { Route as EnrolRecoveryCodesRouteImport } from './routes/enrol.recovery-codes'
@@ -164,6 +165,11 @@ const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
 const AccountSecurityRoute = AccountSecurityRouteImport.update({
   id: '/account/security',
   path: '/account/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EngagementTuningRoute = EngagementTuningRouteImport.update({
+  id: '/engagement/tuning',
+  path: '/engagement/tuning',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EnrolMfaRoute = EnrolMfaRouteImport.update({
@@ -585,6 +591,7 @@ export interface FileRoutesByFullPath {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -678,6 +685,7 @@ export interface FileRoutesByTo {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -772,6 +780,7 @@ export interface FileRoutesById {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
   '/enrol/recovery-codes': typeof EnrolRecoveryCodesRoute
@@ -867,6 +876,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -960,6 +970,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -1053,6 +1064,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
     | '/enrol/recovery-codes'
@@ -1147,6 +1159,7 @@ export interface RootRouteChildren {
   AccessSignInLogRoute: typeof AccessSignInLogRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
+  EngagementTuningRoute: typeof EngagementTuningRoute
   EnrolMfaRoute: typeof EnrolMfaRoute
   EnrolPasswordRoute: typeof EnrolPasswordRoute
   EnrolRecoveryCodesRoute: typeof EnrolRecoveryCodesRoute
@@ -1318,6 +1331,13 @@ declare module '@tanstack/react-router' {
       path: '/account/security'
       fullPath: '/account/security'
       preLoaderRoute: typeof AccountSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/tuning': {
+      id: '/engagement/tuning'
+      path: '/engagement/tuning'
+      fullPath: '/engagement/tuning'
+      preLoaderRoute: typeof EngagementTuningRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/enrol/mfa': {
@@ -1883,6 +1903,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessSignInLogRoute: AccessSignInLogRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
+  EngagementTuningRoute: EngagementTuningRoute,
   EnrolMfaRoute: EnrolMfaRoute,
   EnrolPasswordRoute: EnrolPasswordRoute,
   EnrolRecoveryCodesRoute: EnrolRecoveryCodesRoute,
