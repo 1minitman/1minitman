@@ -229,6 +229,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'analytics',
   },
+  'analytics.client': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'analytics',
+  },
   'app.recommended_update_snooze_days': {
     valueType: 'int',
     isPublic: true,

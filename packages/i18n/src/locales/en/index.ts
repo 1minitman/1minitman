@@ -178,6 +178,7 @@ import ns_q from './q.json';
 import ns_reason from './reason.json';
 import ns_report from './report.json';
 import ns_requests from './requests.json';
+import ns_research from './research.json';
 import ns_sanction from './sanction.json';
 import ns_security from './security.json';
 import ns_settings from './settings.json';
@@ -379,6 +380,7 @@ const en = {
   ...ns_reason,
   ...ns_report,
   ...ns_requests,
+  ...ns_research,
   ...ns_sanction,
   ...ns_security,
   ...ns_settings,

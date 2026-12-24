@@ -1,0 +1,18 @@
+{
+  "research.sus.q1": "I think that I would like to use this system frequently.",
+  "research.sus.q2": "I found the system unnecessarily complex.",
+  "research.sus.q3": "I thought the system was easy to use.",
+  "research.sus.q4": "I think that I would need the support of a technical person to be able to use this system.",
+  "research.sus.q5": "I found the various functions in this system were well integrated.",
+  "research.sus.q6": "I thought there was too much inconsistency in this system.",
+  "research.sus.q7": "I would imagine that most people would learn to use this system very quickly.",
+  "research.sus.q8": "I found the system very cumbersome to use.",
+  "research.sus.q9": "I felt very confident using the system.",
+  "research.sus.q10": "I needed to learn a lot of things before I could get going with this system.",
+  "research.sus.scale.1": "Strongly disagree",
+  "research.sus.scale.2": "Disagree",
+  "research.sus.scale.3": "Neither agree nor disagree",
+  "research.sus.scale.4": "Agree",
+  "research.sus.scale.5": "Strongly agree",
+  "research.trust.question": "Would you trust this app with a real date?"
+}
