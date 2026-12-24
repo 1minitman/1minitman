@@ -88,6 +88,8 @@ const rateLimitsWith = async (
 /** `otp_challenges` and `account_lockouts` in memory, with the table's rules on expiry and caps. */
 const memoryStore = (clock: () => number) => {
   const challenges: OtpChallenge[] = [];
+  /** The number each new challenge was given for its country (GAP-MOD18-12). */
+  const phones: (string | null)[] = [];
   const lockouts: LockoutRecord[] = [];
   let consumeRace = false;
   let created = 0;
@@ -108,6 +110,7 @@ const memoryStore = (clock: () => number) => {
       return Promise.resolve(live[0] ? { ...live[0] } : null);
     },
     createChallenge(input) {
+      phones.push(input.phone);
       const now = new Date(clock());
       created += 1;
       const challenge: OtpChallenge = {
@@ -166,6 +169,7 @@ const memoryStore = (clock: () => number) => {
   return {
     store,
     challenges,
+    phones,
     lockouts,
     /** The next consume finds the row already used, as when another verify won the race. */
     loseNextRace: () => {
@@ -256,6 +260,8 @@ describe('issuing a code (rule 6)', () => {
       ['sms', 3],
       ['email', 5],
     ]);
+    // GAP-MOD18-12: the SMS code's number goes to the store for its country; an e-mail's none.
+    expect(h.memory.phones).toEqual([PHONE, null]);
     const [first] = h.memory.challenges;
     expect(first!.destinationHash).toBe(destinationHash('sms', PHONE));
     expect(first!.codeHash).toBe('fake$111111');
@@ -595,6 +601,7 @@ describe('verifying a code (rule 7)', () => {
       maxAttempts: 1,
       deviceId: null,
       ip: null,
+      phone: null,
     });
     const problem = await problemOf(g.otp.verify(emailVerify('000000')));
     expect(problem).toMatchObject({ code: 'code_wrong', details: { tries_left: 0 } });
@@ -674,6 +681,7 @@ describe('verifying a code by challenge id (API-07, GAP-MOD03-40)', () => {
       maxAttempts: 3,
       deviceId: null,
       ip: null,
+      phone: null,
     });
     const other = h.memory.challenges.find((c) => c.id !== issued.challengeId)!;
     for (const wrong of ['000000', '000001', '000002']) {
@@ -701,6 +709,7 @@ describe('the challenge row caps tries too', () => {
       maxAttempts: 1,
       deviceId: null,
       ip: null,
+      phone: null,
     });
     const problem = await problemOf(h.otp.verify({ ...smsIssue, code: '000000' }));
     expect(problem.code).toBe('locked');

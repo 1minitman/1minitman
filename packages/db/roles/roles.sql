@@ -393,7 +393,10 @@ GRANT SELECT (user_id, set_at, breach_checked_at, must_change, updated_at)
 GRANT SELECT (id, session_id, issued_at, expires_at, used_at, replaced_by) ON refresh_tokens TO app_admin_api;
 GRANT SELECT (id, purpose, channel, user_id, destination_hash, destination_hint, new_email, expires_at,
               attempts, max_attempts, sends, last_sent_at, locked_until, consumed_at, provider,
-              provider_msg_id, device_id, ip, created_at)
+              provider_msg_id, device_id, ip, created_at,
+              -- P-0979 (migration 0278): the destination's country and the delivery receipts,
+              -- for MOD-18's OTP delivery measure (GAP-MOD18-12).
+              country, delivered_at, delivery_failed_at)
   ON otp_challenges TO app_admin_api;
 GRANT SELECT (id, user_id, device_id, provider, platform, os_permission, is_active, last_success_at,
               invalidated_at, created_at, token_last4)

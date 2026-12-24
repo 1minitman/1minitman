@@ -3048,6 +3048,7 @@
               "badge_decision_time",
               "verified_to_premium_30d",
               "monthly_paid_retention",
+              "otp_delivery_success",
               "matches",
               "maybe_matches",
               "intros_started",
