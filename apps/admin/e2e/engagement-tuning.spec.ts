@@ -124,6 +124,20 @@ test.describe('matching tuning (A24, P-0892)', () => {
     await expect(page.getByTestId('tuning.impact')).toHaveCount(0);
   });
 
+  test('the Auth limits note links to Rate limits only for security.rate_limits', async ({
+    page,
+  }) => {
+    await open(page);
+    const note = page.getByTestId('tuning.auth_limits');
+    await expect(note).toContainText('are rate-limit policies, not settings here.');
+    await expect(note.getByRole('link')).toHaveCount(0);
+    await open(page, '/engagement/tuning', { permissions: [...ALL, 'security.rate_limits'] });
+    await expect(note.getByRole('link', { name: 'Open Rate limits' })).toHaveAttribute(
+      'href',
+      '/platform/rate-limits',
+    );
+  });
+
   test('reading only below 1024 px; no accessibility violations', async ({ page }) => {
     await open(page);
     expect(await violations(page)).toEqual([]);

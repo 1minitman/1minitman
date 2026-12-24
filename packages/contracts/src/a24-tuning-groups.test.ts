@@ -23,6 +23,8 @@ describe('A24 tuning groups', () => {
     expect(a24TuningGroupOf(row('prompts.remove_undo_seconds', 'prompts'))).toBe('presence');
     expect(a24TuningGroupOf(row('otp.ttl_minutes', 'otp'))).toBe('auth');
     expect(a24TuningGroupOf(row('export.link_valid_days', 'privacy'))).toBe('billing');
+    // The key's own placing wins even over a group_key another group names.
+    expect(a24TuningGroupOf(row('export.link_valid_days', 'discovery'))).toBe('billing');
     expect(a24TuningGroupOf(row('privacy.something', 'privacy'))).toBe('other');
     expect(a24TuningGroupOf(row('admin.session_idle', 'admin'))).toBe('other');
     expect(a24TuningGroupOf(row('x.y', null))).toBe('other');
