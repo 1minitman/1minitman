@@ -92,6 +92,23 @@ export const internationalPutRoute = createRoute({
   },
 });
 
+// P-0922 (TRX-697, GAP-MOD10-112): GD2's read-back, so the app shows what is saved.
+export const internationalGetRoute = createRoute({
+  ...member,
+  method: 'get',
+  path: '/me/international',
+  summary: 'Read the saved international countries (GD2)',
+  description:
+    'The countries the member saved with the PUT, in their saved order; an empty list when none ' +
+    'are saved. Same access as the PUT: a Gold member, or a verified member (Black Badge) in the ' +
+    'Gold flow (GAP-MOD10-01); an unverified member gets 403 `entitlement`. Reading records no ' +
+    'step and grants nothing.',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'entitlement'),
+    200: { description: 'The member’s countries, in order.', content: json(InternationalSchema) },
+  },
+});
+
 export const safetyBriefingAckRoute = createRoute({
   ...member,
   method: 'post',
@@ -136,7 +153,7 @@ export const upgradeRoute = createRoute({
     'is held, and the first not done. A member who holds the plan or a higher one gets `held` ' +
     'and no steps. With the plan held, the open pending action for that gate is delivered once: ' +
     'an app read completes it and the app performs it; a web read shows it and leaves it open ' +
-    '(P-0919).',
+    '(P-0919). `media_limits` gives the plan’s photo and clip slots (P-0926), held or not.',
   request: { query: UpgradeQuerySchema },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),

@@ -283,6 +283,48 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-0922: GET /v1/me/international reads back the saved countries (none: an empty list); an unverified member is refused', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    const basic = await newMember();
+    const before = await billing.readInternational(verified);
+    await billing.saveInternational(verified, ['NG']);
+    const after = await billing.readInternational(verified);
+    const steps = await owner<{ step: string }[]>`
+      SELECT step FROM upgrade_progress WHERE user_id = ${verified}`;
+    expect({
+      before,
+      after,
+      steps: steps.map((row) => row.step),
+      basic: await refusal(billing.readInternational(basic)),
+    }).toEqual({
+      before: { countries: [] },
+      after: { countries: ['NG'] },
+      steps: ['international'],
+      basic: 'entitlement',
+    });
+  });
+
+  test('P-0922 (review of #894): the PUT and the GET keep the saved order, not the alphabet', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    // Only NG takes international members as seeded; KE is opened for this test alone.
+    await owner`UPDATE countries SET allows_international = true WHERE iso2 = 'KE'`;
+    try {
+      const saved = await billing.saveInternational(verified, ['NG', 'KE']);
+      const read = await billing.readInternational(verified);
+      const reordered = await billing.saveInternational(verified, ['KE', 'NG']);
+      expect({ saved, read, reordered, again: await billing.readInternational(verified) }).toEqual({
+        saved: { countries: ['NG', 'KE'] },
+        read: { countries: ['NG', 'KE'] },
+        reordered: { countries: ['KE', 'NG'] },
+        again: { countries: ['KE', 'NG'] },
+      });
+    } finally {
+      await owner`UPDATE countries SET allows_international = false WHERE iso2 = 'KE'`;
+    }
+  });
+
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
     const member = await newMember();
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
@@ -366,6 +408,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     ]);
     expect((await billing.upgrade(member, 'gold', 'app')).next).toBe('safety_briefing');
     expect(await refusal(billing.upgrade(await newMember(), 'premium', 'app'))).toBe('entitlement');
+  });
+
+  test('P-0926: GET /v1/upgrade gives the plan’s photo and clip slots from role_entitlements (Premium 6 and 3, Gold 20 and 10), held or not', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    const gold = await newMember();
+    await setMemberRoleForTest(gold, { role: 'SUPER' });
+    expect({
+      premium: (await billing.upgrade(member, 'premium', 'app')).media_limits,
+      gold: (await billing.upgrade(member, 'gold', 'app')).media_limits,
+      held: (await billing.upgrade(gold, 'gold', 'web')).media_limits,
+    }).toEqual({
+      premium: { photos: 6, clips: 3 },
+      gold: { photos: 20, clips: 10 },
+      held: { photos: 20, clips: 10 },
+    });
   });
 
   test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {

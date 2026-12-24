@@ -212,6 +212,16 @@ export const createMemberPlanChoices = (deps: {
       return { countries: saved };
     });
 
+  /**
+   * `GET /v1/me/international` (GD2 read-back; P-0922, TRX-697): the saved countries in order, an
+   * empty list when none; the PUT's access. Writes nothing and records no step.
+   */
+  const readInternational = (memberId: string): Promise<{ countries: string[] }> =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      await requireGoldFlow(tx);
+      return { countries: await tx.savedCountries() };
+    });
+
   /** `POST /v1/me/safety-briefing/ack` (GD3). */
   const acknowledgeBriefing = (
     memberId: string,
@@ -265,10 +275,20 @@ export const createMemberPlanChoices = (deps: {
     deps.store.inTransaction(memberId, async (tx) => {
       const { role } = await requireVerified(tx);
       const held = roleAtLeast(role, HOLDS[plan]);
+      // P-0926 (TRX-701): the plan's photo and clip slots, for P4/GD4.
+      const limits = await tx.limitsOf(HOLDS[plan]);
+      const mediaLimits = { photos: limits.photos, clips: limits.clips };
       const action = await tx.openPendingAction(plan);
       if (held) {
         if (action && clientKind === 'app') await tx.completePendingAction(action.id);
-        return { plan, held, steps: [], next: null, pending_action: summaryOf(action) };
+        return {
+          plan,
+          held,
+          steps: [],
+          next: null,
+          pending_action: summaryOf(action),
+          media_limits: mediaLimits,
+        };
       }
       const done = new Set(await tx.upgradeSteps(plan));
       const steps = UPGRADE_FLOW_STEPS[plan].map((step: UpgradeStep) => ({
@@ -281,6 +301,7 @@ export const createMemberPlanChoices = (deps: {
         steps,
         next: steps.find((s) => !s.done)?.step ?? null,
         pending_action: summaryOf(action),
+        media_limits: mediaLimits,
       };
     });
 
@@ -327,6 +348,7 @@ export const createMemberPlanChoices = (deps: {
     readLapseChoices,
     saveLapseChoices,
     saveInternational,
+    readInternational,
     acknowledgeBriefing,
     upgrade,
     recordPendingAction,

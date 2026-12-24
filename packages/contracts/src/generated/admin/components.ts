@@ -1407,6 +1407,8 @@ export interface components {
             scheduled_plan: "free" | "premium" | "gold" | null;
             /** Format: date-time */
             scheduled_change_at: string | null;
+            /** @enum {string|null} */
+            paused_reason: "suspension" | "store_pause" | "admin" | null;
             /** Format: date-time */
             created_at: string;
         };

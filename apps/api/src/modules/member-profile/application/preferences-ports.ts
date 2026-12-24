@@ -26,6 +26,8 @@ export interface PreferencesTx {
   knownLanguages(codes: readonly string[]): Promise<Set<string>>;
   replaceAnswers(writes: readonly SetWrite[]): Promise<void>;
   answers(): Promise<Record<string, string[]>>;
+  /** The stored profile strength, read only (P-0925). */
+  storedStrength(): Promise<number>;
   writePreferences(write: PreferencesWrite): Promise<void>;
   /** Records upgrade flow steps as done, once each (P-0877). */
   completeUpgradeSteps(steps: readonly UpgradeStepRef[]): Promise<void>;

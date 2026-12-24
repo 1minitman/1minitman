@@ -105,6 +105,7 @@ import ns_ind from './ind.json';
 import ns_intro from './intro.json';
 import ns_journal from './journal.json';
 import ns_likes from './likes.json';
+import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
 import ns_match from './match.json';
 import ns_maybe from './maybe.json';
@@ -177,6 +178,7 @@ import ns_site from './site.json';
 import ns_spec from './spec.json';
 import ns_status from './status.json';
 import ns_tabs from './tabs.json';
+import ns_upgrade from './upgrade.json';
 import ns_vibe from './vibe.json';
 import ns_voice from './voice.json';
 import ns_w01 from './w01.json';
@@ -296,6 +298,7 @@ const en = {
   ...ns_intro,
   ...ns_journal,
   ...ns_likes,
+  ...ns_likesFilter,
   ...ns_maintenance,
   ...ns_match,
   ...ns_maybe,
@@ -368,6 +371,7 @@ const en = {
   ...ns_spec,
   ...ns_status,
   ...ns_tabs,
+  ...ns_upgrade,
   ...ns_vibe,
   ...ns_voice,
   ...ns_w01,

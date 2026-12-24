@@ -139,6 +139,7 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       writes.push(`countries:${codes.join(',')}`);
       return Promise.resolve([...codes]);
     },
+    savedCountries: () => Promise.resolve([]),
     completeGoldStep: (step) => {
       writes.push(`step:${step}`);
       return Promise.resolve();
@@ -541,6 +542,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
         created_at: NOW.toISOString(),
         expires_at: NOW.toISOString(),
       },
+      media_limits: { photos: 3, clips: 1 },
     });
     // Not held: the action waits, uncompleted.
     expect(writes).toEqual([]);
@@ -588,6 +590,59 @@ describe('upgrade (GET /v1/upgrade)', () => {
     });
     expect((await classic.service.upgrade(MEMBER, 'gold', 'app')).held).toBe(false);
     expect((await classic.service.upgrade(MEMBER, 'premium', 'app')).held).toBe(true);
+  });
+});
+
+describe('upgrade media_limits (P-0926, GAP-MOD10-113)', () => {
+  // role_entitlements by role, as seeded: Premium's role CLASSIC 6 and 3, Gold's SUPER 20 and
+  // (here) no clip limit.
+  const byRole = (role: string) =>
+    Promise.resolve(
+      role === 'CLASSIC'
+        ? { photos: 6, clips: 3, conversations: null }
+        : role === 'SUPER'
+          ? { photos: 20, clips: null, conversations: null }
+          : { photos: 1, clips: 0, conversations: 0 },
+    );
+
+  test('each plan answers its own role’s photo and clip slots; null is no limit; held or not', async () => {
+    const asked: string[] = [];
+    const limitsOf = (role: string) => {
+      asked.push(role);
+      return byRole(role);
+    };
+    const active = fakeStore({ limitsOf });
+    const premium = await active.service.upgrade(MEMBER, 'premium', 'app');
+    const gold = await active.service.upgrade(MEMBER, 'gold', 'app');
+    const holder = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      limitsOf,
+    });
+    const held = await holder.service.upgrade(MEMBER, 'gold', 'web');
+    expect({
+      premium: premium.media_limits,
+      gold: gold.media_limits,
+      held: [held.held, held.media_limits],
+      asked,
+      writes: [...active.writes, ...holder.writes],
+    }).toEqual({
+      premium: { photos: 6, clips: 3 },
+      gold: { photos: 20, clips: null },
+      held: [true, { photos: 20, clips: null }],
+      asked: ['CLASSIC', 'SUPER', 'SUPER'],
+      writes: [],
+    });
+  });
+
+  test('over HTTP the view carries media_limits', async () => {
+    const { service } = fakeStore({ limitsOf: byRole });
+    const res = await app(service).request('/v1/upgrade?plan=gold', {
+      headers: { Authorization: 'Bearer good' },
+    });
+    expect([res.status, ((await res.json()) as { media_limits: unknown }).media_limits]).toEqual([
+      200,
+      { photos: 20, clips: null },
+    ]);
   });
 });
 
@@ -716,5 +771,49 @@ describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
       (await get(app())).status,
       (await get(app(fakeStore().service))).status,
     ]).toEqual([401, 403, 503, 200]);
+  });
+});
+
+// P-0922 (TRX-697, GAP-MOD10-112): GD2's read-back.
+describe('readInternational (GET /v1/me/international)', () => {
+  test('none saved is an empty list; saved countries come back in order; a read writes nothing', async () => {
+    const empty = fakeStore();
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['KE', 'GH']) });
+    expect([
+      await empty.service.readInternational(MEMBER),
+      await saved.service.readInternational(MEMBER),
+      empty.writes,
+      saved.writes,
+    ]).toEqual([{ countries: [] }, { countries: ['KE', 'GH'] }, [], []]);
+  });
+
+  test('the PUT’s access: a Gold member reads; an unverified non-Gold member is refused', async () => {
+    const gold = fakeStore({ standing: () => Promise.resolve({ role: 'SUPER', verified: false }) });
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+      savedCountries: () => Promise.resolve(['GH']),
+    });
+    expect([
+      await problem(gold.service.readInternational(MEMBER)),
+      await problem(basic.service.readInternational(MEMBER)),
+    ]).toEqual(['ok', 'entitlement']);
+  });
+
+  test('the route: sign-in first, a suspended member refused, 503 without the service, 200 with the list, 403 when unverified', async () => {
+    const get = (root: ReturnType<typeof app>, token = 'good') =>
+      root.request('/v1/me/international', { headers: { Authorization: `Bearer ${token}` } });
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['GH']) }).service;
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+    }).service;
+    const ok = await get(app(saved));
+    expect([
+      (await get(app(), 'bad')).status,
+      (await get(app(undefined, 'suspended'))).status,
+      (await get(app())).status,
+      ok.status,
+      await ok.json(),
+      (await get(app(basic))).status,
+    ]).toEqual([401, 403, 503, 200, { countries: ['GH'] }, 403]);
   });
 });

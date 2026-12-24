@@ -167,3 +167,46 @@ export const preferenceSetsFor = (catalogue: Catalogue, writer: Writer): Prefere
       can_be_dealbreaker: set.canBeDealbreaker,
       premium_only: set.premiumOnly,
     }));
+
+/** One profile section as `GET /v1/me/profile-sets` answers it (P-0925, GAP-MOD04-53). */
+export type ProfileSet = Omit<PreferenceSet, 'can_be_dealbreaker'>;
+
+/** A set that needs a consent is open only while the member's latest record of it is a grant. */
+const consentHeld = (set: CatalogueSet, writer: Writer) =>
+  set.needsConsent === null || writer.consents.has(set.needsConsent);
+
+/**
+ * The sets P1, P2 and P4 ask the member about (P-0925, GAP-MOD04-53): `in_profile`, in the
+ * catalogue's order, consent-filtered as `preferenceSetsFor` is (rule 4). A premium-only set is
+ * listed with its flag: the client locks it, and `PUT /v1/me/answers` refuses it (403).
+ */
+export const profileSetsFor = (catalogue: Catalogue, writer: Writer): ProfileSet[] =>
+  [...catalogue.values()]
+    .filter((set) => set.inProfile)
+    .filter((set) => consentHeld(set, writer))
+    .sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key))
+    .map((set) => ({
+      key: set.key,
+      label_key: set.labelKey,
+      question_key: set.questionKey,
+      multi_select: set.multiSelect,
+      max_select: set.maxSelect,
+      premium_only: set.premiumOnly,
+    }));
+
+/**
+ * `GET /v1/me/answers` (P-0925): the member's saved answers without the consent-gated sets whose
+ * consent they withdrew. The rows stay until `sensitive.erase` deletes them (within 30 days, LG6);
+ * until then they are not shown back either.
+ */
+export const visibleAnswers = (
+  answers: Record<string, string[]>,
+  catalogue: Catalogue,
+  writer: Writer,
+): Record<string, string[]> =>
+  Object.fromEntries(
+    Object.entries(answers).filter(([setKey]) => {
+      const set = catalogue.get(setKey);
+      return set === undefined || consentHeld(set, writer);
+    }),
+  );

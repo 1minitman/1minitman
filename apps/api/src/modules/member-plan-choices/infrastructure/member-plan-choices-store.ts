@@ -60,6 +60,16 @@ const CHOICE_COLUMNS = sql`subscription_id::text AS subscription_id, to_role::te
 const ACK_COLUMNS = sql`briefing_version::int AS briefing_version, cards_viewed::int[] AS cards_viewed,
   ${iso(sql`acknowledged_at`)} AS acknowledged_at, ${iso(sql`expires_at`)} AS expires_at`;
 
+/** The member's international countries in their saved order. */
+const savedCountriesOf = async (tx: Tx, memberId: string): Promise<string[]> => {
+  const saved = await rows<{ code: string }>(
+    tx,
+    sql`SELECT country::text AS code FROM international_countries
+         WHERE user_id = ${memberId}::uuid ORDER BY position, country`,
+  );
+  return saved.map((row) => row.code);
+};
+
 /** The subscription environments a lapse can come from (GAP-MOD10-35: production only in production). */
 export type SubscriptionEnvironment = 'production' | 'sandbox';
 
@@ -194,13 +204,10 @@ const billingTx = (
         SELECT ${memberId}::uuid, c.code, c.n::smallint
           FROM unnest(${texts(codes)}) WITH ORDINALITY AS c(code, n)`);
     }
-    const saved = await rows<{ code: string }>(
-      tx,
-      sql`SELECT country::text AS code FROM international_countries
-           WHERE user_id = ${memberId}::uuid ORDER BY position, country`,
-    );
-    return saved.map((row) => row.code);
+    return savedCountriesOf(tx, memberId);
   },
+
+  savedCountries: () => savedCountriesOf(tx, memberId),
 
   async completeGoldStep(step) {
     await tx.execute(sql`

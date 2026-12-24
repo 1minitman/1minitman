@@ -18,6 +18,8 @@ import type { CountQuery, PreferencesStore, PreferencesTx } from './application/
 import {
   checkAnswers,
   preferenceSetsFor,
+  profileSetsFor,
+  visibleAnswers,
   type Catalogue,
   type CatalogueSet,
 } from './domain/options';
@@ -254,6 +256,7 @@ const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
       return Promise.resolve();
     },
     answers: () => Promise.resolve({ smoking: ['never'] }),
+    storedStrength: () => Promise.resolve(42),
     writePreferences: (write) => {
       current = {
         ...write.core,
@@ -567,6 +570,43 @@ describe('the routes', () => {
     expect(anonymous.status).toBe(401);
   });
 
+  test('GET /v1/me/profile-sets answers the profile sections; without a service, 503; without a token, 401 (P-0925)', async () => {
+    const ok = await call(appWith(service()), 'GET', '/v1/me/profile-sets');
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { items: Record<string, unknown>[] };
+    // in_profile only (pets is not), faith listed as this member holds its consent.
+    expect(body.items.map((item) => item.key).sort()).toEqual([
+      'drinking',
+      'faith',
+      'languages_spoken',
+      'smoking',
+    ]);
+    expect(Object.keys(body.items[0]!).sort()).toEqual([
+      'key',
+      'label_key',
+      'max_select',
+      'multi_select',
+      'premium_only',
+      'question_key',
+    ]);
+    expect((await call(appWith(), 'GET', '/v1/me/profile-sets')).status).toBe(503);
+    expect((await appWith(service()).request('/v1/me/profile-sets')).status).toBe(401);
+  });
+
+  test('GET /v1/me/answers answers the saved answers and the stored strength, nothing recomputed (P-0925)', async () => {
+    const store = fakeStore();
+    const app = appWith(
+      createPreferencesService({ store: store.store, entitlements: entitlements({}) }),
+    );
+    const ok = await call(app, 'GET', '/v1/me/answers');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ answers: { smoking: ['never'] }, profile_strength: 42 });
+    expect(store.calls.replaced).toEqual([]);
+    expect(store.calls.strength).toBe(0);
+    expect((await call(appWith(), 'GET', '/v1/me/answers')).status).toBe(503);
+    expect((await appWith(service()).request('/v1/me/answers')).status).toBe(401);
+  });
+
   test('GET /v1/me/preferences answers the saved document, or the defaults (GAP-MOD07-44)', async () => {
     const none = await call(appWith(service()), 'GET', '/v1/me/preferences');
     expect(none.status).toBe(200);
@@ -698,5 +738,50 @@ describe('preference sets (P-0779)', () => {
   test('a consent-gated set only with that consent granted', () => {
     expect(listed(['faith']).map((s) => s.key)).toEqual(['faith', 'drinking', 'smoking']);
     expect(listed(['genotype']).map((s) => s.key)).toEqual(['drinking', 'smoking']);
+  });
+});
+
+describe('profile sets and answers read back (P-0925, GAP-MOD04-53)', () => {
+  const writer = (consents: string[] = []) => ({ verified: false, consents: new Set(consents) });
+  const sets: Catalogue = new Map([
+    ['faith', set('faith', { needsConsent: 'faith', sort: 1 }, ['christian'])],
+    ['smoking', set('smoking', { sort: 3 }, ['never'])],
+    ['drinking', set('drinking', { sort: 2, premiumOnly: true }, ['never'])],
+    ['ideal_date', set('ideal_date', { inProfile: false, sort: 0 }, ['walk'])],
+  ]);
+
+  test('in_profile only, in catalogue order, without the deal-breaker flag; premium-only listed with its flag', () => {
+    expect(profileSetsFor(sets, writer())).toEqual([
+      {
+        key: 'drinking',
+        label_key: 'set.drinking',
+        question_key: null,
+        multi_select: false,
+        max_select: null,
+        premium_only: true,
+      },
+      expect.objectContaining({ key: 'smoking', premium_only: false }),
+    ]);
+  });
+
+  test('a consent-gated set only with that consent granted', () => {
+    expect(profileSetsFor(sets, writer(['faith'])).map((s) => s.key)).toEqual([
+      'faith',
+      'drinking',
+      'smoking',
+    ]);
+    expect(profileSetsFor(sets, writer(['genotype'])).map((s) => s.key)).toEqual([
+      'drinking',
+      'smoking',
+    ]);
+  });
+
+  test('answers: a consent-gated set only while its consent is held; other sets, and sets no longer in the catalogue, as saved', () => {
+    const saved = { faith: ['christian'], smoking: ['never'], retired: ['x'] };
+    expect(visibleAnswers(saved, sets, writer(['faith']))).toEqual(saved);
+    expect(visibleAnswers(saved, sets, writer())).toEqual({
+      smoking: ['never'],
+      retired: ['x'],
+    });
   });
 });

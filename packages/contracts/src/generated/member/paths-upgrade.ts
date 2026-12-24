@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * The steps still needed for a plan (D15)
-         * @description For a verified member (Black Badge); an unverified member gets 403 `entitlement`. The flow’s steps in order (Premium: lifestyle, career, preferences, media, pay; Gold: international, safety_briefing, media, pay), each done once its own write has saved it, `pay` once the plan is held, and the first not done. A member who holds the plan or a higher one gets `held` and no steps. With the plan held, the open pending action for that gate is delivered once: an app read completes it and the app performs it; a web read shows it and leaves it open (P-0919).
+         * @description For a verified member (Black Badge); an unverified member gets 403 `entitlement`. The flow’s steps in order (Premium: lifestyle, career, preferences, media, pay; Gold: international, safety_briefing, media, pay), each done once its own write has saved it, `pay` once the plan is held, and the first not done. A member who holds the plan or a higher one gets `held` and no steps. With the plan held, the open pending action for that gate is delivered once: an app read completes it and the app performs it; a web read shows it and leaves it open (P-0919). `media_limits` gives the plan’s photo and clip slots (P-0926), held or not.
          */
         get: {
             parameters: {

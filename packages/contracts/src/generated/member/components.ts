@@ -1706,6 +1706,21 @@ export interface components {
             can_be_dealbreaker: boolean;
             premium_only: boolean;
         };
+        ProfileSets: {
+            items: components["schemas"]["ProfileSet"][];
+        };
+        ProfileSet: {
+            /**
+             * @description An option set (`option_sets.key`).
+             * @example smoking
+             */
+            key: string;
+            label_key: string;
+            question_key: string | null;
+            multi_select: boolean;
+            max_select: number | null;
+            premium_only: boolean;
+        };
         LapseChoicesView: {
             subscription_id: string;
             /** Format: date-time */
@@ -2952,6 +2967,11 @@ export interface components {
              */
             next: "lifestyle" | "career" | "preferences" | "media" | "international" | "safety_briefing" | "pay" | null;
             pending_action: components["schemas"]["PendingActionSummary"];
+            /** @description The plan’s photo and clip slots (`media.photos_max`, `media.clips_max` for its role in `role_entitlements`), held or not; null is no limit. */
+            media_limits: {
+                photos: number | null;
+                clips: number | null;
+            };
         };
         VenuesPage: {
             items: components["schemas"]["Venue"][];

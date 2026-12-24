@@ -9,12 +9,15 @@ import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import {
+  LIKES_FILTER_ENTITLEMENT,
   LIKES_SUMMARY_KEY,
   likesCalls,
   likesKey,
+  useLikesFilterStore,
   type LikeItem,
   type LikesDirection,
 } from '@/lib/likes';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -31,18 +34,28 @@ export default function LikesScreen() {
   const [direction, setDirection] = useState<LikesDirection>('received');
   const [more, setMore] = useState<{
     direction: LikesDirection;
+    /** The filter the extra pages were read with: another filter starts over. */
+    filterKey: string;
     items: LikeItem[];
     cursor: string | null;
   } | null>(null);
   const [moreFailed, setMoreFailed] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const router = useRouter();
+  // D7F's filter (P-0909) applies to the received likes, for this session.
+  const applied = useLikesFilterStore((state) => state.filter);
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const canFilter = entitlements.data?.entitlements[LIKES_FILTER_ENTITLEMENT] === true;
+  // Only with the entitlement: a plan that lapsed mid-session reads unfiltered, never refused.
+  const filter = direction === 'received' && canFilter ? applied : null;
   const page = useQuery({
-    queryKey: likesKey(direction),
-    queryFn: () => likesCalls.page(direction),
+    queryKey: likesKey(direction, filter),
+    queryFn: () => likesCalls.page(direction, undefined, filter),
   });
   const summary = useQuery({ queryKey: LIKES_SUMMARY_KEY, queryFn: likesCalls.summary });
 
-  const extra = more && more.direction === direction ? more : null;
+  const filterKey = likesKey(direction, filter).join('|');
+  const extra = more && more.direction === direction && more.filterKey === filterKey ? more : null;
   const items = [...(page.data?.items ?? []), ...(extra?.items ?? [])];
   const cursor = extra ? extra.cursor : (page.data?.next_cursor ?? null);
   const blurred = items.some((item) => item.blurred);
@@ -52,9 +65,10 @@ export default function LikesScreen() {
     setLoadingMore(true);
     setMoreFailed(null);
     try {
-      const next = await likesCalls.page(direction, cursor);
+      const next = await likesCalls.page(direction, cursor, filter);
       setMore({
         direction,
+        filterKey,
         items: [...(extra?.items ?? []), ...next.items],
         cursor: next.next_cursor,
       });
@@ -160,6 +174,22 @@ export default function LikesScreen() {
             </Pressable>
           ))}
         </View>
+        {direction === 'received' ? (
+          canFilter ? (
+            <View className="mt-3 items-start">
+              <Button
+                label={t(applied ? 'likesFilter.openActive' : 'likesFilter.open')}
+                variant="ghost"
+                testID="likes.filter"
+                onPress={() => router.push('/likes-filter')}
+              />
+            </View>
+          ) : entitlements.data ? (
+            <Text variant="body-sm" muted className="mt-3" testID="likes.filterLocked">
+              {t('likesFilter.locked')}
+            </Text>
+          ) : null
+        ) : null}
         <View className="mt-4 flex-1">{body()}</View>
       </ScrollView>
     </SafeAreaView>

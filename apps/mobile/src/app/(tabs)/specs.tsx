@@ -1,6 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -54,7 +54,22 @@ export default function SpecsScreen() {
   const showMenu = useMenuStore((state) => state.show);
   // Reacted to or hidden from D4: no longer in the deck (P-0678).
   const gone = useDeckStore((state) => state.gone);
-  const [tab, setTab] = useState<OfferedTab>('for_you');
+  // GD6's "Explore international specs" opens on the international tab (P-0915).
+  const asked = useLocalSearchParams<{ tab?: string }>().tab;
+  const [tab, setTab] = useState<OfferedTab>(
+    asked === 'international' ? 'international' : 'for_you',
+  );
+  // D1 is usually mounted already under GD6, so a later `?tab=` is followed too (adjusted while
+  // rendering, React's pattern for state that follows a prop), and the param is then cleared so the
+  // same request can come again after the member has changed tab.
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked === 'international') setTab('international');
+  }
+  useEffect(() => {
+    if (asked !== undefined) router.setParams({ tab: undefined });
+  }, [asked, router]);
   const deck = useQuery({ queryKey: deckKey(tab), queryFn: () => discoveryCalls.deck(tab) });
   // The queue is derived: the page read, the pages fetched after it, less what was reacted to.
   const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());

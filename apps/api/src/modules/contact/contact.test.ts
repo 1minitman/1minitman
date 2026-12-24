@@ -169,14 +169,14 @@ const setup = async (
   mountContactRoutes(site, { forms, ...(options.wired === false ? {} : { contact }) });
   app.route('/', site);
   /** A token, and the clock moved past the minimum time (`wait` 0: sent at once). */
-  const token = async (form: 'contact' | 'safety_report', wait = 5_000) => {
+  const token = async (form: 'contact' | 'safety_report' | 'investor_contact', wait = 5_000) => {
     const res = await app.request(`/public/v1/forms/${form}/token`);
     const body = (await res.json()) as { token: string };
     now += wait;
     return body.token;
   };
   const post = (
-    path: 'contact' | 'safety-reports',
+    path: 'contact' | 'safety-reports' | 'investor-contact',
     body: Record<string, unknown> | string,
     headers: Record<string, string> = {},
   ) =>
@@ -207,7 +207,17 @@ const setup = async (
     locale: 'en',
     ...fields,
   });
-  return { ...memory, token, post, contactForm, safetyForm };
+  const investorForm = async (fields: Record<string, unknown> = {}) => ({
+    form_token: await token('investor_contact'),
+    name: 'Ada',
+    email: 'Ada@Example.test',
+    organisation: 'Obi Capital',
+    investor_type: 'angel',
+    message: 'We would like to hear about your seed round.',
+    locale: 'en',
+    ...fields,
+  });
+  return { ...memory, token, post, contactForm, safetyForm, investorForm };
 };
 
 describe('the limits', () => {
@@ -250,6 +260,7 @@ describe('POST /public/v1/contact', () => {
       kind: 'press',
       topic: 'Interview',
       name: 'Ada',
+      company: null,
       email: 'Ada@Example.test',
       message: 'Hello',
       payloadEnc: `${PAYLOAD_COLUMN}|${id(1)}|{"outlet":"Daily"}`,
@@ -533,5 +544,62 @@ describe('POST /public/v1/safety-reports', () => {
     expect(uploads.map((upload) => upload.attached)).toEqual([true, true, false, false]);
     const six = [11, 12, 13, 14, 15, 16].map(id);
     expect((await post('safety-reports', await safetyForm({ upload_ids: six }))).status).toBe(422);
+  });
+});
+
+describe('POST /public/v1/investor-contact (P-0913)', () => {
+  test('202 W-n, no-store: kind investor, the organisation in company, the rest sealed, no acknowledgement', async () => {
+    const { post, investorForm, rows, acks } = await setup();
+    const res = await post(
+      'investor-contact',
+      await investorForm({ role: 'Partner', cheque_range: '50k to 250k', heard_from: 'Press' }),
+    );
+    expect(res.status).toBe(202);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+    expect(await res.json()).toEqual({ reference: 'W-100001' });
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    expect({ ...row, payloadEnc: opened(row.payloadEnc) }).toMatchObject({
+      kind: 'investor',
+      topic: null,
+      name: 'Ada',
+      company: 'Obi Capital',
+      email: 'Ada@Example.test',
+      message: 'We would like to hear about your seed round.',
+      payloadEnc: `${PAYLOAD_COLUMN}|${id(1)}|{"investor_type":"angel","role":"Partner","cheque_range":"50k to 250k","heard_from":"Press"}`,
+      sourcePage: '/investors/contact',
+      ipPrefix: '9.9.9.0/24',
+      attachmentIds: [],
+    });
+    // GAP-MOD15-15: no acknowledgement template exists for an investor enquiry yet.
+    expect(acks).toEqual([]);
+  });
+
+  test('422 for a short message, a missing organisation, an unknown investor type or a long cheque label', async () => {
+    const { post, investorForm, rows } = await setup();
+    for (const bad of [
+      { message: 'Too short' },
+      { organisation: undefined },
+      { investor_type: 'bank' },
+      { cheque_range: 'x'.repeat(61) },
+      { message: 'x'.repeat(2001) },
+    ]) {
+      expect((await post('investor-contact', await investorForm(bad))).status).toBe(422);
+    }
+    expect(rows).toEqual([]);
+  });
+
+  test('a filled honeypot answers a W-n reference and stores nothing', async () => {
+    const { post, investorForm, rows } = await setup();
+    const res = await post('investor-contact', await investorForm({ honeypot: 'x' }));
+    expect(res.status).toBe(202);
+    expect(((await res.json()) as { reference: string }).reference).toMatch(/^W-\d{6}$/);
+    expect(rows).toEqual([]);
+  });
+
+  test('no field key: 503 and nothing stored (its fields cannot be sealed)', async () => {
+    const { post, investorForm, rows } = await setup({ cipher: null });
+    expect((await post('investor-contact', await investorForm())).status).toBe(503);
+    expect(rows).toEqual([]);
   });
 });
