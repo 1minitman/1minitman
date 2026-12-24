@@ -2,7 +2,12 @@ import { assertAppEnv, createDatabase, withMemberTx, type Database } from '@1min
 import { sql } from 'drizzle-orm';
 import { parseArgs } from 'node:util';
 import { loadEnv } from '../config/env';
-import { FINAL_ONBOARDING_STEP, ONBOARDING_STEPS, openSession } from '../modules/member-identity';
+import {
+  FINAL_ONBOARDING_STEP,
+  ONBOARDING_STEPS,
+  openSession,
+  setupTx,
+} from '../modules/member-identity';
 import {
   appEnvRefusal,
   isExampleTestAddress,
@@ -34,7 +39,7 @@ const FIRST_NAME = 'Dev';
 const LAST_NAME = 'Member';
 const NICKNAME = 'DevMember';
 /** Lagos, the launch city, so the location step and discovery have somewhere to look. */
-const LAGOS = 'SRID=4326;POINT(3.3792 6.5244)';
+const LAGOS = { latitude: 6.5244, longitude: 3.3792 };
 const SEEDED_AGE_YEARS = 30;
 
 /** The app's scheme (`app.config.ts`) and the dev-only path the app's handler takes. */
@@ -118,13 +123,13 @@ export const seedMember = async (
                                 interested_in, intention)
           VALUES (${memberId}::uuid, ${NICKNAME}, false, ${birthDate}::date, 'man', 'women',
                   'long_term')`);
-        // The location step (C5) is an update of the profile C4 created, as in the app.
+        // The location step (C5) is an update of the profile C4 created, saved by the same store
+        // as `PUT /v1/me/location`: the nearest city, profiles.country and users.country (P-0949),
+        // so GET /v1/me and GD2 read the member's country as they would in the app (P-0948).
         if (step > ONBOARDING_STEPS.intention + 1) {
-          await tx.execute(sql`
-            UPDATE profiles
-               SET location = ${LAGOS}::geography, location_source = 'gps', city_name = 'Lagos',
-                   country = 'NG', location_updated_at = now()
-             WHERE user_id = ${memberId}::uuid`);
+          const setup = setupTx(tx, memberId);
+          const city = await setup.nearestCity(LAGOS.latitude, LAGOS.longitude);
+          await setup.saveLocation({ source: 'gps', point: LAGOS, preciseOk: false, city });
         }
       } else {
         const draft: Record<string, string> = {};

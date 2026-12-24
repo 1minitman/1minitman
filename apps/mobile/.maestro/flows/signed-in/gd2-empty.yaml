@@ -1,0 +1,33 @@
+# GD2's empty state (P-0948, P-0917): a verified Nigerian member in the Gold flow opens
+# Settings → International countries; with only Nigeria open (the local seed), GD2 says no other
+# country is open yet and offers nothing to save.
+appId: ${APP_ID}
+name: GD2 · no other country is open yet
+tags:
+  - signed-in
+  - upgrade
+---
+- launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- extendedWaitUntil:
+    visible:
+      id: 'settings.international'
+    timeout: 15000
+- tapOn:
+    id: 'settings.international'
+- extendedWaitUntil:
+    visible:
+      id: 'gd2.none'
+    timeout: 15000
+- assertNotVisible:
+    id: 'gd2.save'
+- takeScreenshot: gd2-empty

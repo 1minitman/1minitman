@@ -43,7 +43,40 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled]';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled] [--pending-media]';
+
+/**
+ * P-0948: two photo slots for the member, rows only (no file: a local stack has no media storage,
+ * and the app draws a slot without a URL as a placeholder), the second hidden as an upgrade flow
+ * leaves an upload above the current cap (`pending_upgrade`, P-0886), so P4/GD4 and PM1 show the
+ * "Visible once you upgrade" badge. A member who already has slots is left as they are. The real
+ * upload path waits for a hosted run.
+ */
+export const seedPendingMedia = async (local: LocalConnections, memberId: string) =>
+  local.owner.begin(async (tx) => {
+    const [existing] = await tx<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM profile_media WHERE user_id = ${memberId}`;
+    if ((existing?.n ?? 0) > 0) return false;
+    const ids: string[] = [];
+    for (const n of [1, 2]) {
+      const [asset] = await tx<{ id: string }[]>`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                  moderation_status)
+        VALUES (${memberId}, 'photo', ${`dev-fixtures/${memberId}/${n}.jpg`}, 'image/jpeg', 1,
+                'active', 'match', 'approved')
+        RETURNING id::text AS id`;
+      ids.push(asset!.id);
+    }
+    await tx`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${memberId}, ${ids[0]!}, 'photo', 1, true)`;
+    await tx`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main, hidden_reason,
+                                 hidden_until)
+      VALUES (${memberId}, ${ids[1]!}, 'photo', 2, false, 'pending_upgrade',
+              now() + interval '30 days')`;
+    return true;
+  });
 
 /**
  * P-0931's billing state for BL1/BL2 and the BL6 path: `active`, a web (Flutterwave-billed)
@@ -234,7 +267,7 @@ export const runDevFixtures = async (
   now: () => Date = () => new Date(),
   reportedEnv: (database: Database) => Promise<string> = assertAppEnv,
 ): Promise<number> => {
-  let values: { member?: string; partner?: string; billing?: string };
+  let values: { member?: string; partner?: string; billing?: string; 'pending-media'?: boolean };
   try {
     ({ values } = parseArgs({
       args: argv,
@@ -242,6 +275,7 @@ export const runDevFixtures = async (
         member: { type: 'string', default: DEFAULT_MEMBER },
         partner: { type: 'string', default: DEFAULT_PARTNER },
         billing: { type: 'string' },
+        'pending-media': { type: 'boolean' },
       },
       strict: true,
     }));
@@ -280,6 +314,10 @@ export const runDevFixtures = async (
       `conversation ${fixtures.conversationId}${fixtures.created.conversation ? ' (new)' : ''}; ` +
         `group ${fixtures.groupId}${fixtures.created.group ? ' (new)' : ''}`,
     );
+    if (values['pending-media']) {
+      const added = await seedPendingMedia(local, fixtures.memberId);
+      io.err(added ? 'media: two photo slots, the second waiting for the plan' : 'media: kept');
+    }
     if (billing) {
       const subscription = await seedBilling(local, fixtures.memberId, billing as BillingState);
       // A plan change is an entitlements change: drop the cached set (as the signal does).

@@ -56,7 +56,12 @@ const errorCode = (error: unknown): string | undefined => {
 const snapped = (latitude: number, longitude: number): SQL =>
   sql`ST_SnapToGrid(ST_SetSRID(ST_MakePoint(${longitude}, ${latitude}), 4326), ${LOCATION_GRID_DEGREES})::geography`;
 
-const setupTx = (tx: Tx, memberId: string): SetupTx => ({
+/**
+ * One member's setup reads and writes inside a transaction the caller opened. Exported for the
+ * local member seed (P-0948), so a seeded member's location is saved by the same code as
+ * `PUT /v1/me/location`, users.country included (P-0949).
+ */
+export const setupTx = (tx: Tx, memberId: string): SetupTx => ({
   async account() {
     const [row] = await tx.execute<{
       status: string;

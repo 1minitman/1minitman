@@ -1,0 +1,33 @@
+# GD4 photos and clips (P-0948): opened by deep link (it has no in-app way in until D15), with the
+# member's photos seeded (dev-fixtures --pending-media): the count is against Gold's limit and the
+# photo waiting for the plan carries "Visible once you upgrade". The upload itself needs media
+# storage, which a local stack does not have: it waits for a hosted run.
+appId: ${APP_ID}
+name: GD4 · photos against Gold's limit, one waiting for the plan
+tags:
+  - signed-in
+  - upgrade
+---
+- launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: 'oneminitman://upgrade/media?plan=gold&flow=gold'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.GD4'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'media.photos.count'
+    timeout: 15000
+- assertVisible:
+    id: 'media.photos.count'
+    text: '(?i)photos 2 of 20'
+- assertVisible:
+    # Contains: the slot's accessible label is "Photo 2, Visible once you upgrade".
+    text: '.*Visible once you upgrade.*'
+- takeScreenshot: gd4-waiting

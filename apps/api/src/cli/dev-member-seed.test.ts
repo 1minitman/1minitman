@@ -212,6 +212,22 @@ describe.skipIf(!ready)('dev-member-seed on PostgreSQL (P-0667)', () => {
     expect(await refreshesFor(seeded.token!, member!.id)).toBe(true);
   });
 
+  test('the location is saved as PUT /v1/me/location saves it: Lagos, and NG on users too (P-0948)', async () => {
+    const email = addressOf('where');
+    expect((await seed(['--email', email])).code).toBe(0);
+    const [row] = await admin.db.execute<{
+      home: string | null;
+      profile: string | null;
+      city: string | null;
+      has_city: boolean;
+    }>(sql`
+      SELECT u.country::text AS home, p.country::text AS profile, p.city_name AS city,
+             p.city_id IS NOT NULL AS has_city
+        FROM users u JOIN profiles p ON p.user_id = u.id WHERE u.email = ${email}`);
+    // users.country is what GET /v1/me and GD2 read; the seed once left it empty (P-0949).
+    expect(row).toEqual({ home: 'NG', profile: 'NG', city: 'Lagos', has_city: true });
+  });
+
   test('a second run reuses the member and opens a second session', async () => {
     const email = addressOf('again');
     const first = await seed(['--email', email]);

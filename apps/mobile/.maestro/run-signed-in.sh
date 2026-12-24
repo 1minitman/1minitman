@@ -5,8 +5,9 @@
 #   bash apps/mobile/.maestro/run-signed-in.sh <env file> [flow …]
 #
 # Needs, already running: the local API on the same database and Redis as <env file>, and a
-# booted iOS simulator (DEVICE=<udid>, else the one booted simulator) with a development build of
-# the app made with APP_ENV=local (only such a build takes the session link). <env file> is a local env made from .env.example names with
+# booted iOS simulator (DEVICE=<udid>, else the one booted simulator) or an Android emulator
+# (DEVICE=emulator-<port>, with `adb reverse` for the API and Metro ports; P-0948) with a
+# development build of the app made with APP_ENV=local (only such a build takes the session link). <env file> is a local env made from .env.example names with
 # local values (APP_ENV=local); never a copy of a developer's .env file.
 #
 # It writes the fixtures (apps/api/src/cli/dev-fixtures.ts), signs the simulator in by opening
@@ -25,7 +26,7 @@ DEVICE=${DEVICE:-booted}
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}
 FLOWS=("$@")
 if [ ${#FLOWS[@]} -eq 0 ]; then
-  FLOWS=(chat-thread chat-receive group-room support-chat billing-hub billing-lapse)
+  FLOWS=(chat-thread chat-receive group-room support-chat billing-hub billing-lapse upgrade-lifestyle upgrade-career gd2-empty upgrade-media)
 fi
 
 grep -q '^APP_ENV=local$' "$ENV_FILE" || { echo "refused: $ENV_FILE is not APP_ENV=local" >&2; exit 1; }
@@ -35,19 +36,33 @@ SEND_TEXT="Maestro sent ${RUN}"
 LIVE_TEXT="Partner replied ${RUN}"
 GROUP_TEXT="Maestro posted ${RUN}"
 SUPPORT_TEXT="Maestro asks support ${RUN}"
+# Letters only: P2's fields pass the contact-detail filter, which refuses a run of digits.
+JOB_TEXT="Maestro job $(printf %s "$RUN" | tr 0-9 a-j)"
 
 cd "$ROOT/apps/api"
 IDS=$(mktemp)
 trap 'rm -f "$IDS"' EXIT
-LINK=$(bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
+LINK=$(bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --pending-media 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
 [ -n "$LINK" ] || { cat "$IDS" >&2; exit 1; }
 CONVERSATION_ID=$(sed -nE 's/.*conversation ([0-9a-f-]{36}).*/\1/p' "$IDS")
 GROUP_ID=$(sed -nE 's/.*group ([0-9a-f-]{36}).*/\1/p' "$IDS")
 [ -n "$CONVERSATION_ID" ] && [ -n "$GROUP_ID" ] || { cat "$IDS" >&2; exit 1; }
 echo "fixtures: conversation $CONVERSATION_ID, group $GROUP_ID"
 
-# Sign the booted simulator in; the app takes the link only in a local development build.
-xcrun simctl openurl "$DEVICE" "$LINK"
+# Sign the device in; the app takes the link only in a local development build.
+case "$DEVICE" in
+  emulator-*)
+    # A cold start loads the bundle from Metro first; a link sent before the app is up is lost,
+    # so the app starts, the bundle loads, then the link goes (P-0948).
+    adb -s "$DEVICE" shell am start -W -n "$APP_ID/.MainActivity" >/dev/null
+    sleep "${ANDROID_WARM_S:-30}"
+    # The link's characters are URL-safe; quoted for the device's shell all the same.
+    adb -s "$DEVICE" shell am start -W -a android.intent.action.VIEW -d "'$LINK'" "$APP_ID" \
+      >/dev/null
+    sleep 5
+    ;;
+  *) xcrun simctl openurl "$DEVICE" "$LINK" ;;
+esac
 unset LINK
 sleep 5
 
@@ -69,7 +84,7 @@ for flow in "${FLOWS[@]}"; do
     -e APP_ID="$APP_ID" \
     -e CONVERSATION_ID="$CONVERSATION_ID" -e GROUP_ID="$GROUP_ID" \
     -e SEND_TEXT="$SEND_TEXT" -e LIVE_TEXT="$LIVE_TEXT" \
-    -e GROUP_TEXT="$GROUP_TEXT" -e SUPPORT_TEXT="$SUPPORT_TEXT" \
+    -e GROUP_TEXT="$GROUP_TEXT" -e SUPPORT_TEXT="$SUPPORT_TEXT" -e JOB_TEXT="$JOB_TEXT" \
     "$MAESTRO_DIR/flows/signed-in/$flow.yaml"; then
     echo "PASS $flow"
   else

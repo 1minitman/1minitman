@@ -184,6 +184,8 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
           >`SELECT id::text AS id FROM users WHERE email IN (${member}, ${partner})`
         ).map((row) => row.id);
         if (ids.length === 0) return;
+        await owner`DELETE FROM profile_media WHERE user_id = ANY(${ids}::uuid[])`;
+        await owner`DELETE FROM media_assets WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM groups WHERE owner_id = ANY(${ids}::uuid[])`;
@@ -317,6 +319,31 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
       ),
     ).toBe(0);
     expect(await redis.get(key)).toBeNull();
+  });
+
+  test('--pending-media seeds a main photo and one waiting for the plan; a re-run keeps them (P-0948)', async () => {
+    const slots = async () =>
+      owner<{ position: number; main: boolean; hidden: string | null }[]>`
+        SELECT pm.position, pm.is_main AS main, pm.hidden_reason AS hidden
+          FROM profile_media pm JOIN users u ON u.id = pm.user_id
+         WHERE u.email = ${member} ORDER BY pm.position`;
+    for (let run = 0; run < 2; run += 1) {
+      const { io, err } = capture();
+      expect(
+        await runDevFixtures(
+          ['--member', member, '--partner', partner, '--pending-media'],
+          source,
+          io,
+        ),
+      ).toBe(0);
+      expect(err.join('\n')).toContain(
+        run === 0 ? 'the second waiting for the plan' : 'media: kept',
+      );
+      expect([...(await slots())]).toEqual([
+        { position: 1, main: true, hidden: null },
+        { position: 2, main: false, hidden: 'pending_upgrade' },
+      ]);
+    }
   });
 
   test('dev-send refuses members with no conversation between them', async () => {

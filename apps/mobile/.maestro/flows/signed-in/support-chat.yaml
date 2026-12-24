@@ -6,10 +6,12 @@ tags:
   - signed-in
 ---
 - launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
+    timeout: 90000
 - tapOn:
     id: 'specs.menu'
 - tapOn:
@@ -26,22 +28,24 @@ tags:
 # A tap that lands while iOS is still settling the typed text can be swallowed (seen on the
 # simulator); tap again while the composer still holds the text. A repeat cannot send twice: Send is
 # disabled once the composer is empty.
+# Send until the sent bubble shows (up to 3 taps): a first tap can be swallowed while the keyboard
+# closes, and once the composer is empty Send is disabled, so an extra tap sends nothing. The
+# bubble is matched by its id, with the text as a part (its label is "<name>, <time>, <text>"),
+# so the composer can never satisfy it. Android does not expose the composer's value to a text
+# match, which the earlier loop relied on (P-0948).
 - repeat:
     times: 3
     while:
-      visible:
-        id: 'h1b-msg'
-        text: ${SUPPORT_TEXT}
+      notVisible:
+        # H1B's bubble id sits on a wrapper and its label on a sibling: the label is matched, and
+        # only a sent bubble's starts "You, " (the composer holds the bare text).
+        text: 'You, .*${SUPPORT_TEXT}.*'
     commands:
       - tapOn:
           id: 'h1b.send'
       - waitForAnimationToEnd
 - extendedWaitUntil:
     visible:
-      # Contains: the bubble's accessible text also carries its time and state.
-      text: '.*${SUPPORT_TEXT}.*'
+      text: 'You, .*${SUPPORT_TEXT}.*'
     timeout: 15000
-- assertNotVisible:
-    id: 'h1b-msg'
-    text: ${SUPPORT_TEXT}
 - takeScreenshot: h1b-sent
