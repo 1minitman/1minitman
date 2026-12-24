@@ -130,11 +130,10 @@ export const createBadgeReview = (deps: BadgeReviewDeps) => {
       );
       // GAP-MOD06-18 (P-0960): the badge is an entitlement, so the member's cached set is cleared
       // and their sockets told, after commit; a failure is logged and the decision stands.
-      if (outcome.approvedMemberId) {
-        await settle(
-          [deps.signal?.entitlementsChanged(outcome.approvedMemberId)],
-          'entitlements.changed',
-        );
+      // P-0967: a failed forced re-verification withdraws the badge, so the same signal.
+      const changed = outcome.approvedMemberId ?? outcome.withdrawnMemberId;
+      if (changed) {
+        await settle([deps.signal?.entitlementsChanged(changed)], 'entitlements.changed');
       }
       if (!outcome.ban) return outcome.review;
       const ban = alsoBan

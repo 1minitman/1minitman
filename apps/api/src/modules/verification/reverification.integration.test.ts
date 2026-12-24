@@ -17,6 +17,7 @@ import {
   readApplicationView,
   readerBadgePayment,
 } from './index';
+import { postgresBadgeReviewStore } from './infrastructure/review-store';
 
 // MOD-06 rule 23 on PostgreSQL (P-0967, TRX-742; TRX-003; MOD-05 plan §4.1 "Ask to re-verify",
 // MOD-05-API-08): the admin's request opens, in one transaction, the request, its case and a new
@@ -219,6 +220,64 @@ describe.skipIf(!memberUrl || !adminUrl)(
        WHERE r.id = ${opened.request_id}::uuid`);
       expect(done).toEqual({ status: 'completed', completed: true, case_status: 'closed' });
       expect((await userOf())?.verified).toBe(true);
+    });
+
+    test('rule 23: a forced re-verification not approved withdraws verification as PM4 rule 21 does: the badge and verified drop, the role falls, billing and the purchase untouched, no refund; the request completes and its case closes', async () => {
+      const { id, purchaseId } = await member();
+      // The badge grant from the first approval, through the entitlement service as approval writes it.
+      await admin.db.execute(sql`
+        SELECT grant_entitlement(${id}::uuid, 'badge', b.id, NULL, NULL, NULL, 'badge_approved',
+                                 'admin', ${staffId}::uuid)
+          FROM badge_applications b WHERE b.user_id = ${id}::uuid AND b.status = 'approved'`);
+      const opened = await store.requestReverification(actor(), id, {
+        reasonCode: 'face_mismatch',
+      });
+      await withMemberTx(database, id, (tx) => markStepDone(tx, id, 'face_check'));
+      await postgresSubmissionStore(database, readerBadgePayment()).submit(id);
+      await admin.db.execute(sql`
+        UPDATE moderation_cases SET status = 'claimed', claimed_by = ${staffId}::uuid, claimed_at = now()
+         WHERE source_table = 'badge_applications' AND source_id = ${opened.application_id}::uuid`);
+      const outcome = await postgresBadgeReviewStore(admin).decide(
+        { context: actor(), adminId: staffId, scopes: [{ kind: 'global', value: null }] },
+        opened.application_id,
+        {
+          decision: 'not_approved',
+          reason_code: 'identity',
+          member_message_key: 'badge.not_approved.identity',
+          reason: 'the face does not match',
+        },
+        60,
+      );
+      expect(outcome.withdrawnMemberId).toBe(id);
+      const [state] = await admin.db.execute<Record<string, unknown>>(sql`
+        SELECT u.is_verified AS verified, u.role::text AS role,
+               (SELECT count(*)::int FROM entitlement_grants g
+                 WHERE g.user_id = u.id AND g.source = 'badge' AND g.revoked_at IS NULL) AS live_badge,
+               (SELECT r.status FROM reverification_requests r WHERE r.id = ${opened.request_id}::uuid) AS request,
+               (SELECT c.status::text FROM moderation_cases c JOIN reverification_requests r ON r.case_id = c.id
+                 WHERE r.id = ${opened.request_id}::uuid) AS request_case,
+               (SELECT b.status::text FROM badge_applications b WHERE b.id = ${opened.application_id}::uuid) AS application,
+               (SELECT t.status::text FROM transactions t WHERE t.id = ${purchaseId}::uuid) AS purchase,
+               (SELECT count(*)::int FROM refunds f JOIN transactions t ON t.id = f.transaction_id
+                 WHERE t.user_id = u.id) AS refunds
+          FROM users u WHERE u.id = ${id}::uuid`);
+      expect(state).toEqual({
+        verified: false,
+        role: 'BASIC',
+        live_badge: 0,
+        request: 'completed',
+        request_case: 'closed',
+        application: 'not_approved',
+        purchase: 'succeeded',
+        refunds: 0,
+      });
+      const [audited] = await admin.db.execute<{ after: Record<string, unknown> }>(sql`
+        SELECT after FROM admin_audit_log
+         WHERE action = 'badge.not_approve' AND target_id::text = ${opened.application_id}`);
+      expect(audited?.after).toMatchObject({
+        reverification_request_id: opened.request_id,
+        reverification: 'withdrawn',
+      });
     });
 
     test('rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry, only a refunded one, an application already open', async () => {

@@ -42,6 +42,8 @@ export interface BadgeDecideOutcome extends BadgeWriteOutcome {
   ban: { memberId: string; caseId: string | null; country: string | null } | null;
   /** The member an approval gave the badge to, whose entitlements changed (GAP-MOD06-18). */
   approvedMemberId: string | null;
+  /** A failed forced re-verification withdrew this member's verification (P-0967, rule 23). */
+  withdrawnMemberId: string | null;
 }
 
 /**

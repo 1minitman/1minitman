@@ -388,7 +388,7 @@ const refuse = async (
   taken: readonly CaseRow[],
   plan: BadgeDecisionPlan,
   reason: string,
-): Promise<CaseRow[]> => {
+): Promise<{ closed: CaseRow[]; reverificationId: string | null }> => {
   await tx.execute(sql`
     UPDATE badge_applications
        SET status = ${plan.status}::badge_status_t,
@@ -407,6 +407,23 @@ const refuse = async (
                : sql``
            }
      WHERE id = ${app.id}::uuid`);
+  // MOD-06 rule 23 (P-0967; coordinator, 24 Dec 2026): a forced re-verification that is not
+  // approved withdraws verification exactly as PM4 rule 21 does: the badge grant and verified
+  // drop, the role recomputes below, billing is untouched (no refund: badge.refund never refunds
+  // a re-verification). The request completes and its case closes.
+  const [reverification] =
+    plan.status === 'not_approved'
+      ? await tx.execute<{ id: string; case_id: string | null }>(sql`
+          SELECT id::text AS id, case_id::text AS case_id FROM reverification_requests
+           WHERE badge_application_id = ${app.id}::uuid AND status = 'open' FOR UPDATE`)
+      : [];
+  if (reverification) {
+    // PM4's withdrawal with this decision's own labels (migration 0273): the badge grant
+    // revoked, a paid role down to BASIC, verified cleared, the role recomputed.
+    await tx.execute(sql`
+      SELECT withdraw_verification(${app.user_id}::uuid, 'reverification_not_approved', 'admin',
+                                   ${actor.adminId}::uuid)`);
+  }
   // Not approved: back to BASIC (rule 15); the role from compute_member_role().
   await tx.execute(sql`
     SELECT refresh_member_role(${app.user_id}::uuid, ${`badge_${plan.status}`}, 'admin',
@@ -422,7 +439,16 @@ const refuse = async (
     VALUES (${taken[0]?.id ?? null}::uuid, 'admin', ${actor.adminId}::uuid, ${app.user_id}::uuid,
             'badge_application', ${app.id}::uuid, ${plan.action}::moderation_action_t,
             ${plan.reasonCode ?? plan.action}, ${reason})`);
-  return closed;
+  if (reverification) {
+    await tx.execute(sql`
+      UPDATE reverification_requests SET status = 'completed', completed_at = now()
+       WHERE id = ${reverification.id}::uuid`);
+    if (reverification.case_id) {
+      await tx.execute(sql`
+        UPDATE moderation_cases SET status = 'closed' WHERE id = ${reverification.case_id}::uuid`);
+    }
+  }
+  return { closed, reverificationId: reverification?.id ?? null };
 };
 
 /** Applies a decision plan to the application, the member and the case (rules 13–16). */
@@ -435,10 +461,13 @@ const applyDecision = async (
   reason: string,
   audit: AuditFn,
 ) => {
-  const closed =
-    plan.decision === 'approve'
-      ? await approve(tx, actor, app, taken, plan, reason)
-      : await refuse(tx, actor, app, taken, plan, reason);
+  const refused =
+    plan.decision === 'approve' ? null : await refuse(tx, actor, app, taken, plan, reason);
+  const closed = refused ? refused.closed : await approve(tx, actor, app, taken, plan, reason);
+  // A failed forced re-verification is recorded on the decision's own audit row (P-0967).
+  const reverification = refused?.reverificationId
+    ? { reverification_request_id: refused.reverificationId, reverification: 'withdrawn' }
+    : {};
   // MOD-11's outbox, in this transaction (plan §4.2); one literal call per template, so the
   // enqueuer check (TRX-176) reads each. The 24 h needs-fix reminder is `badge.reminders`
   // (MOD-06-WRK-02) on `badge.needs_fix_reminder_hours` from `decided_at`.
@@ -476,10 +505,19 @@ const applyDecision = async (
       member_message_key: plan.memberMessageKey,
       is_fraud: plan.isFraud,
       case_ids: closed.map((c) => c.id),
+      ...reverification,
     },
-    plain: ['status', 'fix_step', 'reason_code', 'member_message_key', 'is_fraud', 'case_ids'],
+    plain: [
+      'status',
+      'fix_step',
+      'reason_code',
+      'member_message_key',
+      'is_fraud',
+      'case_ids',
+      ...Object.keys(reverification),
+    ],
   });
-  return closed;
+  return { closed, withdrew: Boolean(refused?.reverificationId) };
 };
 
 /** A claim's own writes: the application moves to `in_review`, and `badge.claim` is audited. */
@@ -710,7 +748,15 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
       const taken = await takeCases(tx, actor, app, open, timeoutMinutes);
       // Rule 15: no refund here. Refunds are the worker's `badge.refund` (P-0419): it reads the
       // refused applications and sets `refund_id`, so a decision leaves it null.
-      const closed = await applyDecision(tx, actor, app, taken, plan, input.reason, audit);
+      const { closed, withdrew } = await applyDecision(
+        tx,
+        actor,
+        app,
+        taken,
+        plan,
+        input.reason,
+        audit,
+      );
       return {
         review: await readReview(tx, applicationId),
         effects: effectsOf(app, closed),
@@ -718,6 +764,7 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
           ? { memberId: app.user_id, caseId: closed[0]?.id ?? null, country: app.country }
           : null,
         approvedMemberId: plan.status === 'approved' ? app.user_id : null,
+        withdrawnMemberId: withdrew ? app.user_id : null,
       };
     });
   },
