@@ -401,6 +401,18 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for Flutterw
       'converted',
       'not',
     ]);
+    // P-0943 (TRX-718, GAP-MOD10-118): the converting payment is a trial conversion, as
+    // RevenueCat records one; a plan paid after the trial ended is a purchase.
+    const kindOf = async (user: string) =>
+      (
+        await owner<{ kind: string }[]>`
+          SELECT kind::text AS kind FROM transactions WHERE user_id = ${user} AND status = 'succeeded'`
+      ).map((row) => row.kind);
+    expect([await kindOf(live), await kindOf(cancelled), await kindOf(ended)]).toEqual([
+      ['trial_conversion'],
+      ['trial_conversion'],
+      ['purchase'],
+    ]);
   });
 
   /** A cancel or downgrade as the API hands it off (web-checkout-store handOffChange). */
