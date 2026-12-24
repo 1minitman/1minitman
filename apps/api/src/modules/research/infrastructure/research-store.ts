@@ -1,7 +1,8 @@
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import { withAuditedAdminTx } from '../../admin-access';
+import { adminExports } from '@1minitman/db/schema';
+import { EXPORT_COLUMNS, withAuditedAdminTx, type QueuedExportRow } from '../../admin-access';
 import type {
   Finding,
   Participant,
@@ -737,6 +738,34 @@ export const postgresResearch = (database: Database): Research => {
           plain: PLAIN,
         });
         return after;
+      }),
+
+    // -- the export (P-0963): pseudonymous rows, a reason, no approval (plan §4.1)
+    queueExport: (actor, studyId, format) =>
+      audited(actor, async (tx, audit) => {
+        await loadStudy(tx, studyId);
+        const filters = { study_id: studyId };
+        const [row] = await tx
+          .insert(adminExports)
+          .values({
+            requestedBy: actor.adminId,
+            permissionKey: 'research.manage',
+            module: 'A35',
+            kind: 'research_sessions',
+            filters,
+            format,
+          })
+          .returning(EXPORT_COLUMNS);
+        if (!row) throw new Error('admin_exports insert returned no row');
+        await audit({
+          action: 'research.export',
+          targetType: 'admin_export',
+          targetId: row.id,
+          before: null,
+          after: { ...filters, format },
+          plain: ['study_id', 'format'],
+        });
+        return row as QueuedExportRow;
       }),
   };
 };

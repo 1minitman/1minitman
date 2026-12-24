@@ -1,7 +1,9 @@
 import { createRoute } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
+import { AdminExportSchema } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import {
+  ResearchExportSchema,
   ResearchFindingCreateSchema,
   ResearchFindingPatchSchema,
   ResearchFindingSchema,
@@ -321,5 +323,25 @@ export const adminResearchFindingPatchRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS),
     ...ok('The finding.', ResearchFindingSchema),
+  },
+});
+
+// ---- the export (MOD-18-API-06b, P-0963)
+
+export const adminResearchExportRoute = createRoute({
+  ...manage,
+  method: 'post',
+  path: '/research/studies/{id}/export',
+  summary: 'Ask for a research export (A35)',
+  description:
+    'The study’s sessions as CSV, one row per session and task, drafts marked `completed: false`. Pseudonyms only: no member, name or contact (rule 27); free text and incentives are left out. Queued at once (module `A35`, kind `research_sessions`). Audited `research.export`; the download `research.export.download`. XLSX and PDF wait for a library (GAP-MOD18-24).',
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchExportSchema),
+  },
+  responses: {
+    ...problemResponses(...POST_PROBLEMS),
+    202: { description: 'The queued export.', content: body(AdminExportSchema) },
   },
 });

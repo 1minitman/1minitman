@@ -51,6 +51,8 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   // P-0529 (TRX-311): A19 billing and A23 revenue.
   A19: 'billing',
   A23: 'revenue',
+  // P-0963: the A35 research export, `research.export.download`.
+  A35: 'research',
 };
 
 /** The export went between the permission read and the lock. */

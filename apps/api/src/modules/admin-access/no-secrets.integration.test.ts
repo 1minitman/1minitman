@@ -545,6 +545,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'PUT /research/sessions/{id}/task-results': A35_WRITE,
   'POST /research/findings': A35_WRITE,
   'PATCH /research/findings/{id}': A35_WRITE,
+  'POST /research/studies/{id}/export': A35_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
