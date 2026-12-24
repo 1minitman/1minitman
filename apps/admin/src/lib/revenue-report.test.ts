@@ -81,9 +81,14 @@ describe('reportSearch', () => {
     ]) {
       expect(reportSearch(range, today)).toMatchObject({ from: '2026-11-25', to: '2026-12-24' });
     }
-    // 366 days is the API's most.
+    // 366 days is the API's most: kept; 367 falls back to the last 30 (review of PR 905).
     expect(reportSearch({ from: '2025-12-24', to: '2026-12-24' }, today)).toMatchObject({
       from: '2025-12-24',
+      to: '2026-12-24',
+    });
+    expect(reportSearch({ from: '2025-12-23', to: '2026-12-24' }, today)).toMatchObject({
+      from: '2026-11-25',
+      to: '2026-12-24',
     });
   });
 
