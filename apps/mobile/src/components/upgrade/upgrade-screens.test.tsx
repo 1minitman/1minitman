@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import PlanActive from '@/app/upgrade/active';
+import International from '@/app/upgrade/international';
 import SafetyBriefing from '@/app/upgrade/safety-briefing';
 import { PlanActivation } from '@/components/upgrade/plan-activation';
 import { chatsCalls } from '@/lib/chats';
@@ -11,9 +12,10 @@ import { react } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls, type MeEntitlements } from '@/lib/profile';
+import { settingsCalls } from '@/lib/settings';
 import { upgradeCalls, type PendingActionSummary, type UpgradeView } from '@/lib/upgrade';
 
-// MOD-10-MOB-02 (P-0915): P6, GD6, GD3 and the watcher that opens P6/GD6, against a stand-in API.
+// MOD-10-MOB-02 (P-0915, P-0917): P6, GD6, GD3, GD2 and the watcher that opens P6/GD6, against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 let mockParams: { plan?: string } = {};
 jest.mock('expo-router', () => ({
@@ -24,7 +26,12 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('@/lib/upgrade', () => ({
   ...jest.requireActual('@/lib/upgrade'),
-  upgradeCalls: { view: jest.fn(), acknowledgeBriefing: jest.fn() },
+  upgradeCalls: {
+    view: jest.fn(),
+    acknowledgeBriefing: jest.fn(),
+    international: jest.fn(),
+    saveInternational: jest.fn(),
+  },
 }));
 jest.mock('@/lib/chats', () => ({
   ...jest.requireActual('@/lib/chats'),
@@ -34,6 +41,10 @@ jest.mock('@/lib/profile', () => ({
   ...jest.requireActual('@/lib/profile'),
   profileCalls: { entitlements: jest.fn() },
 }));
+jest.mock('@/lib/settings', () => ({
+  ...jest.requireActual('@/lib/settings'),
+  settingsCalls: { me: jest.fn() },
+}));
 jest.mock('@/lib/discovery', () => ({
   ...jest.requireActual('@/lib/discovery'),
   react: jest.fn(),
@@ -41,6 +52,8 @@ jest.mock('@/lib/discovery', () => ({
 
 const view = jest.mocked(upgradeCalls.view);
 const ack = jest.mocked(upgradeCalls.acknowledgeBriefing);
+const savedIntl = jest.mocked(upgradeCalls.international);
+const saveIntl = jest.mocked(upgradeCalls.saveInternational);
 const conversations = jest.mocked(chatsCalls.conversations);
 const entitlements = jest.mocked(profileCalls.entitlements);
 const reactTo = jest.mocked(react);
@@ -285,6 +298,98 @@ describe('GD3 the safety briefing', () => {
     expect(screen.queryByTestId('gd3.done')).toBeNull();
     await act(() => useNetworkStore.setState({ online: false }));
     expect(screen.getByTestId('gd3.confirm')).toBeDisabled();
+  });
+});
+
+describe('GD2 where should we look', () => {
+  const countries = [
+    country('NG', true, true),
+    country('GH', true, false),
+    country('KE', false, false),
+    country('ZA', true, true),
+    country('FR', true, true),
+  ];
+  beforeEach(() => {
+    // A member from a country that is not in the list.
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'US' } as never);
+    useConfigStore.setState({ config: CONFIG({ countries }) });
+    entitlements.mockResolvedValue(plan('gold', { 'discovery.international_countries': 2 }));
+    savedIntl.mockResolvedValue({ countries: ['ZA'] });
+    saveIntl.mockImplementation(async (list) => ({ countries: [...list] }));
+  });
+  const box = (iso2: string) => screen.getByTestId(`gd2.country.${iso2}`);
+
+  it("never lists the member's own country; with nothing else open, nothing to save", async () => {
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'GH' } as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.country.NG')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.country.GH')).toBeNull();
+    await screen.unmount();
+    jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'NG' } as never);
+    useConfigStore.setState({ config: CONFIG({ countries: [country('NG', true, true)] }) });
+    await show(<International />);
+    expect(screen.getByTestId('gd2.none')).toHaveTextContent('No other countries are open yet.');
+    expect(screen.queryByTestId('gd2.save')).toBeNull();
+    expect(screen.queryByTestId('gd2.country.NG')).toBeNull();
+  });
+
+  it('lists only countries that take international members; not yet open is "Opening soon"', async () => {
+    await show(<International />);
+    expect(box('NG')).toBeOnTheScreen();
+    expect(box('ZA')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.country.KE')).toBeNull();
+    expect(box('GH')).toBeDisabled();
+    expect(screen.getByTestId('gd2.soon.GH')).toHaveTextContent('Opening soon');
+    expect(screen.queryByTestId('gd2.soon.NG')).toBeNull();
+  });
+
+  it('starts from the saved countries; nothing to save until a change', async () => {
+    await show(<International />);
+    expect(savedIntl).toHaveBeenCalled();
+    expect(box('ZA')).toBeChecked();
+    expect(box('NG')).not.toBeChecked();
+    expect(screen.getByTestId('gd2.save')).toBeDisabled();
+  });
+
+  it("holds Gold's limit; Save keeps the saved country and sends the order shown", async () => {
+    await show(<International />);
+    expect(screen.getByTestId('gd2.limit')).toHaveTextContent(/Choose up to 2 countries/);
+    await fireEvent.press(box('NG'));
+    expect(box('FR')).toBeDisabled();
+    await fireEvent.press(box('FR'));
+    expect(box('FR')).not.toBeChecked();
+    await fireEvent.press(screen.getByTestId('gd2.save'));
+    await flush();
+    expect(saveIntl).toHaveBeenCalledWith(['NG', 'ZA']);
+    expect(screen.getByTestId('gd2.saved')).toBeOnTheScreen();
+    expect(screen.getByTestId('gd2.save')).toBeDisabled();
+  });
+
+  it('a saved country that is not open now neither counts nor is sent', async () => {
+    savedIntl.mockResolvedValue({ countries: ['GH', 'ZA'] });
+    await show(<International />);
+    expect(box('GH')).not.toBeChecked();
+    expect(box('GH')).toBeDisabled();
+    await fireEvent.press(box('NG'));
+    await fireEvent.press(screen.getByTestId('gd2.save'));
+    await flush();
+    expect(saveIntl).toHaveBeenCalledWith(['NG', 'ZA']);
+  });
+
+  it('a failed read offers a retry and nothing to save over; a refused save says why', async () => {
+    savedIntl.mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    await show(<International />);
+    expect(screen.getByTestId('gd2.loadError')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.save')).toBeNull();
+    await fireEvent.press(screen.getByTestId('gd2.retry'));
+    await flush();
+    saveIntl.mockRejectedValueOnce(problem('validation', 422));
+    await fireEvent.press(box('NG'));
+    await fireEvent.press(screen.getByTestId('gd2.save'));
+    await flush();
+    expect(screen.getByTestId('gd2.error')).toBeOnTheScreen();
+    await act(() => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('gd2.save')).toBeDisabled();
   });
 });
 

@@ -24,7 +24,13 @@ import {
 } from '@/lib/settings';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
-import { showsBriefingRow, upgradeCalls, upgradeKey } from '@/lib/upgrade';
+import {
+  internationalRows,
+  showsBriefingRow,
+  showsInternationalRow,
+  upgradeCalls,
+  upgradeKey,
+} from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -48,10 +54,13 @@ export default function Settings() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  // GD2 has nothing to offer while no country but the member's own is open (P-0917).
+  const noOtherCountries =
+    internationalRows(useConfigSection('countries'), me.data?.country).length === 0;
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
-  // GD3's row (P-0915): a Gold member, or one whose Gold flow lists the briefing. The flow is read
+  // GD3's and GD2's rows (P-0915, P-0917): a Gold member, or one whose Gold flow lists the step. The flow is read
   // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
   // The entitlements decide it as well, since they turn Gold (and open GD6) before /v1/me does;
   // and the read is never repeated on focus or reconnect, which is how the app returns from paying
@@ -230,6 +239,14 @@ export default function Settings() {
                   value=""
                   onPress={open('safetyBriefing')}
                   testID="settings.safetyBriefing"
+                />
+              ) : null}
+              {me.data && plan && showsInternationalRow(plan, goldFlow.data) ? (
+                <Row
+                  label={t('settings.international')}
+                  value={noOtherCountries ? t('upgrade.gd2.none') : ''}
+                  onPress={open('international')}
+                  testID="settings.international"
                 />
               ) : null}
             </Section>

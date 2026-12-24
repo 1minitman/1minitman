@@ -1,4 +1,6 @@
 import {
+  INTERNATIONAL_COUNTRIES_MAX,
+  InternationalSchema,
   SafetyBriefingAckSchema,
   SAFETY_BRIEFING_CARDS,
   UpgradeViewSchema,
@@ -19,6 +21,7 @@ import { api, parseResponse } from './api';
 export type UpgradeView = z.infer<typeof UpgradeViewSchema>;
 export type SafetyBriefingAck = z.infer<typeof SafetyBriefingAckSchema>;
 export type PendingActionSummary = NonNullable<UpgradeView['pending_action']>;
+export type International = z.infer<typeof InternationalSchema>;
 type Plan = (typeof PLAN_VALUES)[number];
 
 /**
@@ -30,17 +33,22 @@ export const SAFETY_BRIEFING_VERSION = 1;
 export const BRIEFING_CARDS = SAFETY_BRIEFING_CARDS;
 
 export const upgradeKey = (plan: UpgradePlan) => ['upgrade', plan] as const;
+/** GD2's saved countries (`GET /v1/me/international`, P-0922; GAP-MOD10-112). */
+export const INTERNATIONAL_KEY = ['me', 'international'] as const;
 
 type Init = { params?: { query?: Record<string, string> }; body?: unknown };
 type Call = (path: string, init?: Init) => Promise<{ data?: unknown }>;
 export interface UpgradeClient {
   GET: Call;
   POST: Call;
+  PUT: Call;
 }
 
 export interface UpgradeCalls {
   view: (plan: UpgradePlan) => Promise<UpgradeView>;
   acknowledgeBriefing: (cards: readonly number[]) => Promise<SafetyBriefingAck>;
+  international: () => Promise<International>;
+  saveInternational: (countries: readonly string[]) => Promise<International>;
 }
 
 export const createUpgradeCalls = (client: UpgradeClient): UpgradeCalls => ({
@@ -57,6 +65,13 @@ export const createUpgradeCalls = (client: UpgradeClient): UpgradeCalls => ({
           body: { cards_viewed: [...cards], briefing_version: SAFETY_BRIEFING_VERSION },
         })
       ).data,
+    ),
+  international: async () =>
+    parseResponse(InternationalSchema, (await client.GET('/v1/me/international')).data),
+  saveInternational: async (countries) =>
+    parseResponse(
+      InternationalSchema,
+      (await client.PUT('/v1/me/international', { body: { countries: [...countries] } })).data,
     ),
 });
 
@@ -125,3 +140,40 @@ type Country = { allows_international: boolean; is_launch_market: boolean };
 export const internationalOpen = (countries: readonly Country[] | null | undefined) =>
   (countries ?? []).filter((country) => country.allows_international && country.is_launch_market)
     .length > 1;
+
+/**
+ * Whether D17 shows "International countries" (GD2): a Gold member, or one whose Gold flow lists
+ * that step (a verified member, as for the briefing row).
+ */
+export const showsInternationalRow = (plan: Plan | undefined, gold: UpgradeView | undefined) =>
+  plan === 'gold' || (gold?.steps.some((step) => step.step === 'international') ?? false);
+
+type ConfigCountry = Country & { iso2: string; name_key: string };
+export type InternationalRow = { iso2: string; nameKey: string; selectable: boolean };
+
+/**
+ * GD2's list (coordinator, 23 Dec 2026): only countries that take international members, never
+ * the member's own (24 Dec 2026: international means somewhere else; the server refuses it too,
+ * P-0938); one that is not a launch market yet reads "Opening soon" and cannot be chosen (the API
+ * is not asked).
+ */
+export const internationalRows = (
+  countries: readonly ConfigCountry[] | null | undefined,
+  own: string | null | undefined,
+): InternationalRow[] =>
+  (countries ?? [])
+    .filter((country) => country.allows_international && country.iso2 !== own)
+    .map((country) => ({
+      iso2: country.iso2,
+      nameKey: country.name_key,
+      selectable: country.is_launch_market,
+    }));
+
+/**
+ * How many GD2 may hold: Gold's `discovery.international_countries`, never above the flow's own
+ * ceiling of 5 (rule 21). Below Gold (in the flow) the entitlement is not held yet, so the ceiling.
+ */
+export const internationalCap = (value: unknown) =>
+  typeof value === 'number' && value >= 0
+    ? Math.min(value, INTERNATIONAL_COUNTRIES_MAX)
+    : INTERNATIONAL_COUNTRIES_MAX;
