@@ -1,11 +1,13 @@
 import { Notice } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
+import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import { chargedText } from '../lib/billing';
 import { t } from '../lib/i18n';
 import { problemOf } from '../lib/problem';
+import { refundability } from '../lib/refunds';
 import { transactionQuery1 } from '../revenue/billing-queries';
 import { InvoicePdfButton } from '../revenue/invoice-pdf';
 import {
@@ -34,6 +36,7 @@ function TransactionPage() {
   const { transactionId } = Route.useParams();
   const valid = UUID.test(transactionId);
   const query = useQuery({ ...transactionQuery1(transactionId), enabled: valid });
+  const { holds } = useHolds();
   const crumbs = breadcrumbsFor('/revenue/transactions');
   const title = t('admin.billing.transaction');
 
@@ -62,10 +65,28 @@ function TransactionPage() {
   }
   const { transaction: item, invoice, refunds } = query.data;
   const charged = chargedText(item.charged_amount_minor, item.charged_currency);
+  // P-0890: A20's refund of this payment, for `billing.refund`, while some is left to refund and
+  // the provider is not Apple's (rules 13 and 15).
+  const canRefund = holds('billing.refund') && refundability(query.data).ok;
 
   return (
     <>
-      <PageHeader title={title} crumbs={crumbs} />
+      <PageHeader
+        title={title}
+        crumbs={crumbs}
+        actions={
+          canRefund ? (
+            <Link
+              to="/revenue/refunds/new"
+              search={{ transaction_id: item.id }}
+              className="inline-flex min-h-11 items-center font-semibold underline"
+              data-testid="billing.refund_link"
+            >
+              {t('admin.billing.refund_new')}
+            </Link>
+          ) : undefined
+        }
+      />
       <LedgerTabs />
       <section aria-label={title} className="rounded-md border border-border p-4">
         <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-body-sm">
