@@ -48,10 +48,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     await database.close();
   });
 
-  const newMember = async () => {
+  const newMember = async (country = 'NG') => {
     n += 1;
     const [row] = await owner<{ id: string }[]>`
-      INSERT INTO users (email, country) VALUES (${`bill.${run}.${n}@example.test`}, 'NG')
+      INSERT INTO users (email, country) VALUES (${`bill.${run}.${n}@example.test`}, ${country})
       RETURNING id::text AS id`;
     return row!.id;
   };
@@ -262,7 +262,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   });
 
   test('GD2: a Black Badge member saves NG; a closed market or an unverified member is refused; the Gold step is recorded', async () => {
-    const verified = await newMember();
+    const verified = await newMember('GB');
     await setMemberRoleForTest(verified, { role: 'ACTIVE' });
     const basic = await newMember();
     const saved = await billing.saveInternational(verified, ['NG']);
@@ -284,7 +284,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   });
 
   test('P-0922: GET /v1/me/international reads back the saved countries (none: an empty list); an unverified member is refused', async () => {
-    const verified = await newMember();
+    const verified = await newMember('GB');
     await setMemberRoleForTest(verified, { role: 'ACTIVE' });
     const basic = await newMember();
     const before = await billing.readInternational(verified);
@@ -306,7 +306,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   });
 
   test('P-0922 (review of #894): the PUT and the GET keep the saved order, not the alphabet', async () => {
-    const verified = await newMember();
+    const verified = await newMember('GB');
     await setMemberRoleForTest(verified, { role: 'ACTIVE' });
     // Only NG takes international members as seeded. P-0906 (test follow-up for P-0922): a
     // test-only country, XQ (user-assigned, no seed uses it), is created and removed here instead
@@ -330,8 +330,29 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     }
   });
 
+  test('P-0938: the member’s own country is refused on its entry and nothing is saved; a list saved before is read back unchanged', async () => {
+    const home = await newMember(); // users.country NG, the one market open to international members
+    await setMemberRoleForTest(home, { role: 'ACTIVE' });
+    const problem = await billing.saveInternational(home, ['NG']).catch((e: unknown) => e);
+    const details = (problem as { code?: string; details?: { errors?: unknown[] } }).details;
+    const nothingSaved = await billing.readInternational(home);
+    await owner`
+      INSERT INTO international_countries (user_id, country, position) VALUES (${home}, 'NG', 1)`;
+    expect({
+      code: (problem as { code?: string }).code,
+      errors: details?.errors,
+      nothingSaved,
+      read: await billing.readInternational(home),
+    }).toEqual({
+      code: 'validation',
+      errors: [{ path: 'countries.0', code: 'not_allowed', message: 'NG is your own country' }],
+      nothingSaved: { countries: [] },
+      read: { countries: ['NG'] },
+    });
+  });
+
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
-    const member = await newMember();
+    const member = await newMember('GB');
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
     await billing.saveInternational(member, ['NG']);
     const resolver = () =>

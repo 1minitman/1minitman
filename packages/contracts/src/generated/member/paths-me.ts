@@ -1713,7 +1713,7 @@ export interface paths {
         };
         /**
          * Save the international countries (GD2)
-         * @description Replaces the list. From a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01): the countries are stored, and used only while a Gold role is active; saving records the flow’s international step. An unverified member gets 403 `entitlement`. Each country must take international members (`countries.allows_international`) and the list fits Gold’s `discovery.international_countries` (at most 5), else 422 `validation`.
+         * @description Replaces the list. From a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01): the countries are stored, and used only while a Gold role is active; saving records the flow’s international step. An unverified member gets 403 `entitlement`. Each country must take international members (`countries.allows_international`) and the list fits Gold’s `discovery.international_countries` (at most 5), else 422 `validation`. The member’s own country (`users.country`) is refused with `not_allowed` on its entry (`countries.<index>`; P-0938).
          */
         put: {
             parameters: {
