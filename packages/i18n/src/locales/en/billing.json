@@ -81,13 +81,5 @@
   "billing.trial.keep": "Keep Premium on the web",
   "billing.trial.cancel": "Cancel trial",
   "billing.trial.cancelled": "Trial cancelled. You keep Premium until {date}.",
-  "billing.trial.none": "There's no trial to show right now.",
-  "billing.notice.onHold": "Your plan is paused while {store} retries the payment.",
-  "billing.notice.trial": "You're on a free trial until {date}.",
-  "billing.notice.see": "See details",
-  "billing.billedVia.app_store": "Billed through the App Store",
-  "billing.billedVia.google_play": "Billed through Google Play",
-  "billing.billedVia.flutterwave": "Billed on the web",
-  "billing.card.expires": "Expires {date}",
-  "billing.card.change": "Change card"
+  "billing.trial.none": "There's no trial to show right now."
 }

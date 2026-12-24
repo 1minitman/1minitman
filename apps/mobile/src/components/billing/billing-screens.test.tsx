@@ -23,7 +23,6 @@ import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { reportError } from '@/lib/sentry';
 
 // MOD-10-MOB-03 (P-0899): the hub, BL2, BL3, BL4, BL5 and BL7 against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -91,117 +90,52 @@ beforeEach(() => {
   calls.trial.mockResolvedValue(eligibility());
 });
 
-describe('BL1 plan & billing (P-0908)', () => {
-  it('the plan, its renewal and where it is billed; history; cancel while it can be; no notice when active', async () => {
+describe('Plan & billing hub', () => {
+  it('the plan and its renewal; history; cancel while it can be; no trial, grace or change rows', async () => {
     await show(<BillingHub />);
-    expect(screen.getByTestId('screen.BL1')).toBeOnTheScreen();
     expect(screen.getByTestId('billing.plan')).toHaveTextContent(/Premium/);
     expect(screen.getByTestId('billing.renewal')).toHaveTextContent('Renews on 2 January 2027');
-    expect(screen.getByTestId('bl1.billedVia')).toHaveTextContent('Billed through the App Store');
-    expect(screen.queryByTestId(/^bl1\.notice\./)).toBeNull();
-    expect(screen.queryByTestId('bl1.card')).toBeNull();
     await fireEvent.press(screen.getByTestId('billing.history'));
     expect(mockRouter.push).toHaveBeenCalledWith('/billing/history');
     await fireEvent.press(screen.getByTestId('billing.cancel'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/billing/cancel');
-    expect(screen.queryByTestId('billing.trial')).toBeNull();
+    for (const id of ['billing.trial', 'billing.grace', 'billing.changed']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
   });
 
-  it.each([
-    ['grace', { status: 'grace' as const }, '/billing/grace', /Payment didn't go through/],
-    [
-      'cancelled_ends_soon',
-      { cancel_at_period_end: true },
-      '/billing/changed',
-      /Your plan is changing/,
-    ],
-    [
-      'switching_down',
-      { scheduled_plan: 'free' as const },
-      '/billing/changed',
-      /Your plan is changing/,
-    ],
-  ])(
-    'the %s banner is a notice whose action opens its screen',
-    async (banner, sub, route, words) => {
-      calls.billing.mockResolvedValue(
-        billing({ banner: banner as never, subscription: subscription(sub) }),
-      );
-      await show(<BillingHub />);
-      expect(screen.getByTestId(`bl1.notice.${banner}`)).toHaveTextContent(words);
-      await fireEvent.press(screen.getByTestId('bl1.notice.action'));
-      expect(mockRouter.push).toHaveBeenCalledWith(route);
-    },
-  );
-
-  it('on hold: paused while the store retries; update payment in the store', async () => {
+  it('ending: "Ends on", the change row, no cancel; grace: its row; the trial when offered', async () => {
     calls.billing.mockResolvedValue(
-      billing({ banner: 'on_hold', subscription: subscription({ status: 'on_hold' }) }),
+      billing({
+        banner: 'cancelled_ends_soon',
+        subscription: subscription({ cancel_at_period_end: true }),
+      }),
     );
     await show(<BillingHub />);
-    expect(screen.getByTestId('bl1.notice.on_hold')).toHaveTextContent(
-      /paused while the App Store retries the payment/,
-    );
-    await fireEvent.press(screen.getByTestId('bl1.notice.action'));
-    expect(openURL).toHaveBeenCalledWith(STORE);
+    expect(screen.getByTestId('billing.renewal')).toHaveTextContent('Ends on 2 January 2027');
     expect(screen.queryByTestId('billing.cancel')).toBeNull();
-  });
-
-  it('trial: until when, opening BL7; the trial row when one is offered or running', async () => {
+    await fireEvent.press(screen.getByTestId('billing.changed'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/changed');
+    await screen.unmount();
     calls.billing.mockResolvedValue(
-      billing({ banner: 'trial', trial: runningTrial(3 * DAY) as never }),
+      billing({ banner: 'grace', subscription: subscription({ status: 'grace' }) }),
     );
-    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.trial.mockResolvedValue(eligibility({ eligible: true, reason: null }));
     await show(<BillingHub />);
-    expect(screen.getByTestId('bl1.notice.trial')).toHaveTextContent(
-      /free trial until 26 December 2026/,
-    );
-    await fireEvent.press(screen.getByTestId('bl1.notice.action'));
-    expect(mockRouter.push).toHaveBeenCalledWith('/billing/trial');
+    await fireEvent.press(screen.getByTestId('billing.grace'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/grace');
     await fireEvent.press(screen.getByTestId('billing.trial'));
     expect(mockRouter.push).toHaveBeenLastCalledWith('/billing/trial');
   });
 
-  it('a banner the app does not know: no notice, logged, and the rest still shows', async () => {
-    calls.billing.mockResolvedValue(billing({ banner: 'paused_by_store' }));
+  it('a web plan offers cancel only while the billing web app address is set', async () => {
+    calls.billing.mockResolvedValue(web());
     await show(<BillingHub />);
-    expect(screen.queryByTestId(/^bl1\.notice\./)).toBeNull();
-    expect(reportError).toHaveBeenCalledWith(
-      expect.objectContaining({ message: expect.stringMatching(/unknown billing banner kind/) }),
-    );
-    expect(screen.getByTestId('billing.plan')).toBeOnTheScreen();
-  });
-
-  it("a web plan: billed on the web, its card (brand, last four, expiry); change and cancel only while the web app's address is set", async () => {
-    calls.billing.mockResolvedValue({
-      ...web(),
-      payment_method: { brand: 'Visa', last4: '4242', exp_month: 8, exp_year: 2028 },
-    });
-    await show(<BillingHub />);
-    expect(screen.getByTestId('bl1.billedVia')).toHaveTextContent('Billed on the web');
-    expect(screen.getByTestId('bl1.card')).toHaveTextContent('Visa •••• 4242 · Expires 08/28');
-    expect(screen.queryByTestId('bl1.card.change')).toBeNull();
     expect(screen.queryByTestId('billing.cancel')).toBeNull();
     await screen.unmount();
     withWebApp(WEB);
     await show(<BillingHub />);
-    await fireEvent.press(screen.getByTestId('bl1.card.change'));
-    expect(openURL).toHaveBeenCalledWith(WEB);
     expect(screen.getByTestId('billing.cancel')).toBeOnTheScreen();
-  });
-
-  it('a card the API gives without its brand or last four shows no card line', async () => {
-    for (const payment_method of [
-      { brand: 'Visa', last4: null, exp_month: 8, exp_year: 2028 },
-      { brand: null, last4: '4242', exp_month: 8, exp_year: 2028 },
-    ]) {
-      calls.billing.mockResolvedValue({ ...web(), payment_method } as never);
-      await show(<BillingHub />);
-      expect(screen.getByTestId('bl1.billedVia')).toBeOnTheScreen();
-      expect(screen.queryByTestId('bl1.card')).toBeNull();
-      expect(screen.queryByText(/null/)).toBeNull();
-      await screen.unmount();
-    }
   });
 
   it('the free plan: no renewal line; a failed read says why, with Retry', async () => {
