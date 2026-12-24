@@ -5550,6 +5550,18 @@
             ],
             "format": "date-time"
           },
+          "paused_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "suspension",
+              "store_pause",
+              "admin",
+              null
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -5569,6 +5581,7 @@
           "trial_end",
           "scheduled_plan",
           "scheduled_change_at",
+          "paused_reason",
           "created_at"
         ]
       },
