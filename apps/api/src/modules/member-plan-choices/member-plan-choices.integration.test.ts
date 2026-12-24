@@ -410,6 +410,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     expect(await refusal(billing.upgrade(await newMember(), 'premium', 'app'))).toBe('entitlement');
   });
 
+  test('P-0926: GET /v1/upgrade gives the plan’s photo and clip slots from role_entitlements (Premium 6 and 3, Gold 20 and 10), held or not', async () => {
+    const member = await newMember();
+    await setMemberRoleForTest(member, { role: 'ACTIVE' });
+    const gold = await newMember();
+    await setMemberRoleForTest(gold, { role: 'SUPER' });
+    expect({
+      premium: (await billing.upgrade(member, 'premium', 'app')).media_limits,
+      gold: (await billing.upgrade(member, 'gold', 'app')).media_limits,
+      held: (await billing.upgrade(gold, 'gold', 'web')).media_limits,
+    }).toEqual({
+      premium: { photos: 6, clips: 3 },
+      gold: { photos: 20, clips: 10 },
+      held: { photos: 20, clips: 10 },
+    });
+  });
+
   test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {
     // Active, so naming oneself is refused as oneself, not as an inactive member (review of #861).
     const member = await activeMember();

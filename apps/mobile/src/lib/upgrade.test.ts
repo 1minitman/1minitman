@@ -28,6 +28,8 @@ const view = (extra: Partial<UpgradeView> = {}): UpgradeView => ({
   steps: [],
   next: null,
   pending_action: null,
+  // P-0926: the plan's photo and clip slots (Premium as seeded).
+  media_limits: { photos: 6, clips: 3 },
   ...extra,
 });
 
