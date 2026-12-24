@@ -12,6 +12,7 @@ import { session } from '@/lib/auth/session';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
+import { LAPSE_KEY, lapseCalls } from '@/lib/lapse';
 import {
   linkedProviders,
   ME_KEY,
@@ -21,9 +22,7 @@ import {
   SIGN_IN_METHODS_KEY,
   type MemberSettings,
 } from '@/lib/settings';
-import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { settingsLink, type SettingsLink } from '@/lib/settings-links';
-import { showsBriefingRow, upgradeCalls, upgradeKey } from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -50,21 +49,8 @@ export default function Settings() {
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
-  // GD3's row (P-0915): a Gold member, or one whose Gold flow lists the briefing. The flow is read
-  // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
-  // The entitlements decide it as well, since they turn Gold (and open GD6) before /v1/me does;
-  // and the read is never repeated on focus or reconnect, which is how the app returns from paying
-  // on the web.
-  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
-  const plan = entitlements.data?.plan === 'gold' ? 'gold' : me.data?.plan;
-  const goldFlow = useQuery({
-    queryKey: upgradeKey('gold'),
-    queryFn: () => upgradeCalls.view('gold'),
-    enabled: me.data !== undefined && entitlements.data !== undefined && plan !== 'gold',
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    retry: false,
-  });
+  // BL6 (P-0898): offered only while a lapse is coming; otherwise the API answers 409 and no row shows.
+  const lapse = useQuery({ queryKey: LAPSE_KEY, queryFn: lapseCalls.view, retry: false });
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -131,6 +117,14 @@ export default function Settings() {
                 onPress={open('plan')}
                 testID="settings.plan"
               />
+              {lapse.data ? (
+                <Row
+                  label={t('billing.lapse.row')}
+                  value=""
+                  onPress={() => router.push('/billing/lapse')}
+                  testID="settings.lapse"
+                />
+              ) : null}
               <Row
                 label={t('settings.email')}
                 value={me.data.email}
@@ -213,14 +207,6 @@ export default function Settings() {
                 onPress={open('partnerPreferences')}
                 testID="settings.partnerPreferences"
               />
-              {me.data && plan && showsBriefingRow(plan, goldFlow.data) ? (
-                <Row
-                  label={t('settings.safetyBriefing')}
-                  value=""
-                  onPress={open('safetyBriefing')}
-                  testID="settings.safetyBriefing"
-                />
-              ) : null}
             </Section>
             <Section label={t('settings.app')}>
               <Row
