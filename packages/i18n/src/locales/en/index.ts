@@ -42,6 +42,7 @@ import ns_admin_media from './admin/media.json';
 import ns_admin_member360 from './admin/member360.json';
 import ns_admin_member_actions from './admin/member_actions.json';
 import ns_admin_members from './admin/members.json';
+import ns_admin_metric from './admin/metric.json';
 import ns_admin_nav from './admin/nav.json';
 import ns_admin_notifications from './admin/notifications.json';
 import ns_admin_overview from './admin/overview.json';
@@ -242,6 +243,7 @@ const en = {
   ...ns_admin_member360,
   ...ns_admin_member_actions,
   ...ns_admin_members,
+  ...ns_admin_metric,
   ...ns_admin_nav,
   ...ns_admin_notifications,
   ...ns_admin_overview,

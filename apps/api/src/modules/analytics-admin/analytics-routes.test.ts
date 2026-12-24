@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { METRICS } from '@1minitman/contracts';
 import { ADMIN_PERMISSION_EXTENSION } from '@1minitman/contracts/routes';
 import { createMiddleware } from 'hono/factory';
 import { buildOpenApiDocument } from '../../app';
@@ -131,6 +132,28 @@ describe('the A34 analytics routes', () => {
     expect(calls[2]!.query).toMatchObject({ country: 'NG' });
   });
 
+  test('the metric definitions: every registered metric with its key, under analytics.read', async () => {
+    const app = appWith(recording().analytics);
+    const res = await app.request('/admin/v1/analytics/definitions');
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: Record<string, unknown>[] };
+    expect(body.items.length).toBe(METRICS.length);
+    expect(body.items.find((m) => m.id === 'mau')).toEqual({
+      id: 'mau',
+      area: 'growth',
+      unit: 'count',
+      member_count: true,
+      source: 'analytics_events',
+      i18n_key: 'admin.metric.mau',
+    });
+    // No member data: it needs no analytics service, and a queue-only grant reads it all.
+    expect((await appWith(undefined).request('/admin/v1/analytics/definitions')).status).toBe(200);
+    const denied = await app.request('/admin/v1/analytics/definitions', {
+      headers: { 'x-test-deny': ANALYTICS_READ },
+    });
+    expect(denied.status).toBe(403);
+  });
+
   test('without analytics.read: 403 permission', async () => {
     const res = await appWith(recording().analytics).request(
       `/admin/v1/analytics/markets?${RANGE}`,
@@ -219,9 +242,10 @@ describe('rule 12 on the route level: every member count comes through analytics
     }
     return out;
   };
-  // A34's saved reports and schedules (P-0955) share the prefix but are not metric tabs: they
-  // answer report and calendar fields, never a count, and have their own tests.
-  const NOT_TABS = /^\/admin\/v1\/analytics\/(reports|schedules|exports)(\/|$)/;
+  // A34's saved reports and schedules (P-0955), its exports (P-0965) and the metric definitions
+  // (P-0957) share the prefix but are not metric tabs: they answer report, calendar and registry
+  // fields, never a count, and have their own tests.
+  const NOT_TABS = /^\/admin\/v1\/analytics\/(reports|schedules|exports|definitions)(\/|$)/;
   const tabs = Object.keys(doc.paths).filter(
     (path) => path.startsWith('/admin/v1/analytics/') && !NOT_TABS.test(path),
   );

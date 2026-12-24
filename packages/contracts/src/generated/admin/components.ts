@@ -689,6 +689,20 @@ export interface components {
                 paid: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
             };
         };
+        AdminMetricDefinitions: {
+            items: components["schemas"]["AdminMetricDefinition"][];
+        };
+        AdminMetricDefinition: {
+            /** @enum {string} */
+            id: "install" | "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid" | "funnel_conversion" | "retention" | "dau" | "mau" | "signup_completion" | "badge_submitted_7d" | "badge_auto_decided" | "badge_decision_time" | "verified_to_premium_30d" | "monthly_paid_retention" | "matches" | "maybe_matches" | "intros_started" | "intros_completed" | "messages_sent" | "match_rate" | "maybe_share" | "intro_start_rate" | "intro_completion" | "keep_talking_rate" | "expired_intro_rate" | "reports_per_1000_active" | "report_sla_compliance" | "under_1h_compliance" | "escalation_ack_time" | "blocks_per_1000_active" | "restriction_rate" | "appeal_overturn_rate" | "fake_scam_reports_per_1000" | "verifications_pending" | "reports_open" | "moderation_sla" | "escalations_open" | "gross_revenue" | "black_badge_fees" | "refunds" | "disputes_open" | "role_drift" | "approvals_waiting";
+            /** @enum {string} */
+            area: "growth" | "matching" | "safety" | "queues" | "revenue" | "access";
+            /** @enum {string} */
+            unit: "count" | "rate" | "usd_cents" | "minutes";
+            member_count: boolean;
+            source: string;
+            i18n_key: string;
+        };
         AnalyticsReports: {
             items: components["schemas"]["AnalyticsReport"][];
         };

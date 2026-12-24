@@ -272,7 +272,8 @@ export const loadAnalyticsFixture = async (tx: Tx, run: string): Promise<Analyti
       country: {
         signups: memberCell(6),
         verified: memberCell(2),
-        matches: 3,
+        // Kind `match` only, as the global view counts (GAP-MOD18-06, migration 0275): the maybe is not.
+        matches: 2,
         messagesSent: 0,
         introsCompleted: 0,
         reports: 1,
