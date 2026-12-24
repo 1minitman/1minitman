@@ -1,6 +1,7 @@
 import {
   adminGroupApproveRoute,
   adminGroupDetailRoute,
+  adminGroupMembersRoute,
   adminGroupDismissReportsRoute,
   adminGroupMemberRemoveRoute,
   adminGroupPauseRoute,
@@ -39,7 +40,7 @@ export interface GroupsAdminRoutesDeps {
 export const mountGroupsAdminRoutes = (router: Router, deps: GroupsAdminRoutesDeps): Router => {
   const read = deps.guards.requireAdmin(PERMISSION, { scoped: true });
   const write = [read, idempotent(deps.idempotency)] as const;
-  router.on('GET', ['/groups', `/groups/:id${ID}`], read);
+  router.on('GET', ['/groups', `/groups/:id${ID}`, `/groups/:id${ID}/members`], read);
   router.on(
     'POST',
     [
@@ -75,6 +76,17 @@ export const mountGroupsAdminRoutes = (router: Router, deps: GroupsAdminRoutesDe
   router.openapi(adminGroupDetailRoute, async (c) => {
     const groups = service();
     return c.json((await groups.detail(await actor(c), c.req.valid('param').id)) as never, 200);
+  });
+  router.openapi(adminGroupMembersRoute, async (c) => {
+    const groups = service();
+    return c.json(
+      (await groups.members(
+        await actor(c),
+        c.req.valid('param').id,
+        c.req.valid('query'),
+      )) as never,
+      200,
+    );
   });
   for (const [route, action] of [
     [adminGroupApproveRoute, 'approve'],

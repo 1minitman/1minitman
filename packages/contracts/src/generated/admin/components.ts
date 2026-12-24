@@ -4953,6 +4953,25 @@ export interface components {
             position: number;
             text: string;
         };
+        AdminGroupMembersPage: {
+            items: components["schemas"]["AdminGroupMember"][];
+            next_cursor: string | null;
+            has_more: boolean;
+        };
+        AdminGroupMember: {
+            /** Format: uuid */
+            user_id: string;
+            nickname: string | null;
+            role: components["schemas"]["GroupRole"];
+            status: components["schemas"]["GroupMemberStatus"];
+            tier: string;
+            /** Format: date-time */
+            joined_at: string | null;
+        };
+        /** @enum {string} */
+        GroupRole: "owner" | "admin" | "member";
+        /** @enum {string} */
+        GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
         AdminGroupAction: {
             reason: string;
         };

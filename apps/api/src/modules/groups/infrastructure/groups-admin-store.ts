@@ -5,6 +5,7 @@ import { createCursorCodec } from '../../../platform/pagination';
 import { scopeAllows, withAuditedAdminTx, type AuditFn } from '../../admin-access';
 import { decideCases, openCasesFor } from '../../review-queue';
 import type {
+  AdminGroupMembersQuery,
   AdminGroupsQuery,
   GroupsAdminActor,
   GroupsAdminStore,
@@ -32,6 +33,28 @@ const PAGE = 20;
 
 export const adminGroupsCodec = () =>
   createCursorCodec({ list: 'admin.groups', sort: 'created_at:asc', kind: 'timestamp' });
+
+/**
+ * P-0896 (TRX-671): a group's members, owner first, then admins, then members, oldest first. The
+ * key is that order as text (the role's rank, then the join or request time in microseconds,
+ * zero-padded), compared byte by byte (`COLLATE "C"`), with the member's id breaking ties.
+ */
+export const adminGroupMembersCodec = () =>
+  createCursorCodec({ list: 'admin.group-members', sort: 'role,joined_at:asc', kind: 'text' });
+const MEMBERS_PAGE = 50;
+const MEMBER_KEY = sql`((CASE gm.role WHEN 'owner' THEN '0' WHEN 'admin' THEN '1' ELSE '2' END)
+  || ':' || lpad(((extract(epoch FROM coalesce(gm.joined_at, gm.requested_at, 'epoch'::timestamptz))
+                   * 1000000)::bigint)::text, 20, '0')) COLLATE "C"`;
+
+interface MemberRaw {
+  user_id: string;
+  nickname: string | null;
+  role: string;
+  status: string;
+  tier: string;
+  joined_at: string | null;
+  sort_key: string;
+}
 
 interface RowRaw {
   id: string;
@@ -286,6 +309,54 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
       );
       if (!row || !inScope(actor, row)) throw new ProblemError('not_found');
       return detailOf(tx, groupId);
+    }),
+
+  members: (actor, groupId, query: AdminGroupMembersQuery) =>
+    read(database, async (tx) => {
+      const [group] = await rows<RowRaw>(
+        tx,
+        sql`SELECT ${ROW} FROM ${FROM} WHERE g.id = ${groupId}::uuid`,
+      );
+      if (!group || !inScope(actor, group)) throw new ProblemError('not_found');
+      const codec = adminGroupMembersCodec();
+      const at = codec.decode(query.cursor);
+      const found = await rows<MemberRaw>(
+        tx,
+        sql`SELECT gm.user_id::text AS user_id, p.nickname, gm.role::text AS role,
+                   gm.status::text AS status, u.role::text AS tier,
+                   ${iso(sql`gm.joined_at`)} AS joined_at, ${MEMBER_KEY} AS sort_key
+              FROM group_members gm JOIN users u ON u.id = gm.user_id
+              LEFT JOIN profiles p ON p.user_id = gm.user_id
+             WHERE gm.group_id = ${groupId}::uuid
+               ${query.role === undefined ? sql`` : sql`AND gm.role = ${query.role}::group_role_t`}
+               ${
+                 query.status === undefined
+                   ? sql``
+                   : sql`AND gm.status = ${query.status}::group_member_status_t`
+               }
+               ${at ? sql`AND (${MEMBER_KEY}, gm.user_id) > (${at.key}::text COLLATE "C", ${at.id}::uuid)` : sql``}
+             ORDER BY ${MEMBER_KEY}, gm.user_id
+             LIMIT ${MEMBERS_PAGE + 1}`,
+      );
+      const page = found.slice(0, MEMBERS_PAGE);
+      const last = page.at(-1);
+      const more = found.length > MEMBERS_PAGE;
+      return {
+        // Who is in the group, never what they wrote (rule 22).
+        items: page.map((m) => ({
+          user_id: m.user_id,
+          nickname: m.nickname,
+          role: m.role,
+          status: m.status,
+          tier: m.tier,
+          joined_at: m.joined_at,
+        })),
+        next_cursor:
+          more && last
+            ? codec.encode({ key: last.sort_key, id: last.user_id, toward: 'next' })
+            : null,
+        has_more: more,
+      };
     }),
 
   act: (actor, groupId, action) =>

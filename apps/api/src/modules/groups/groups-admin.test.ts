@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   AdminGroupDetailSchema,
   AdminGroupRowSchema,
+  AdminGroupMembersPageSchema,
   AdminGroupsPageSchema,
 } from '@1minitman/contracts';
 import { createMiddleware } from 'hono/factory';
@@ -67,17 +68,20 @@ const appWith = (store: Partial<GroupsAdminStore> | null, enabled = true) => {
       // The answers are the contract's own shapes (P-0642): a page for the list, the group for
       // every other route.
       return Promise.resolve(
-        name === 'list'
-          ? {
-              ...sampleOf(AdminGroupsPageSchema),
-              items: [{ ...sampleOf(AdminGroupRowSchema), id: G, name }],
-            }
-          : { ...sampleOf(AdminGroupDetailSchema), id: G, name },
+        name === 'members'
+          ? sampleOf(AdminGroupMembersPageSchema)
+          : name === 'list'
+            ? {
+                ...sampleOf(AdminGroupsPageSchema),
+                items: [{ ...sampleOf(AdminGroupRowSchema), id: G, name }],
+              }
+            : { ...sampleOf(AdminGroupDetailSchema), id: G, name },
       );
     };
   const full: GroupsAdminStore = {
     list: record('list'),
     detail: record('detail'),
+    members: record('members'),
     act: record('act'),
     dismissReports: record('dismissReports'),
     transfer: record('transfer'),

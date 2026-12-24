@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { AdminGroupsQuerySchema } from '@1minitman/contracts';
+import type { AdminGroupMembersQuerySchema, AdminGroupsQuerySchema } from '@1minitman/contracts';
 import type { Logger } from '../../../platform/logger';
 import type { AuditContext, Scope } from '../../admin-access';
 import type { GroupsFlags } from './groups-ports';
@@ -23,6 +23,7 @@ export interface GroupsAdminActor {
 }
 
 export type AdminGroupsQuery = z.output<typeof AdminGroupsQuerySchema>;
+export type AdminGroupMembersQuery = z.output<typeof AdminGroupMembersQuerySchema>;
 
 /** The four status moves of A18. */
 export type GroupStatusAction = 'approve' | 'pause' | 'resume' | 'remove';
@@ -31,6 +32,12 @@ export interface GroupsAdminStore {
   list(actor: GroupsAdminActor, query: AdminGroupsQuery): Promise<unknown>;
   /** The A18 detail, or a 404 when unknown or out of scope. */
   detail(actor: GroupsAdminActor, groupId: string): Promise<unknown>;
+  /** P-0896 (TRX-671): a page of the group's members; a 404 when unknown or out of scope. */
+  members(
+    actor: GroupsAdminActor,
+    groupId: string,
+    query: AdminGroupMembersQuery,
+  ): Promise<unknown>;
   act(actor: GroupsAdminActor, groupId: string, action: GroupStatusAction): Promise<unknown>;
   /**
    * P-0746 (GAP-MOD12-48): keeps the group and dismisses its reports: the open review cases its
@@ -91,6 +98,8 @@ export const createGroupsAdmin = (deps: GroupsAdminDeps) => {
   return {
     list: (actor: GroupsAdminActor, query: AdminGroupsQuery) => deps.store.list(actor, query),
     detail: (actor: GroupsAdminActor, groupId: string) => deps.store.detail(actor, groupId),
+    members: (actor: GroupsAdminActor, groupId: string, query: AdminGroupMembersQuery) =>
+      deps.store.members(actor, groupId, query),
     act: (actor: GroupsAdminActor, groupId: string, action: GroupStatusAction) =>
       announced(groupId, deps.store.act(actor, groupId, action)),
     transfer: (actor: GroupsAdminActor, groupId: string, userId: string) =>

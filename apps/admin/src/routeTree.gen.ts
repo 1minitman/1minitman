@@ -62,6 +62,7 @@ import { Route as CommsTranslationsIndexRouteImport } from './routes/comms.trans
 import { Route as CommsTranslationsKeyRouteImport } from './routes/comms.translations.$key'
 import { Route as EngagementCataloguesIndexRouteImport } from './routes/engagement.catalogues.index'
 import { Route as EngagementGroupsIndexRouteImport } from './routes/engagement.groups.index'
+import { Route as EngagementGroupsGroupIdRouteImport } from './routes/engagement.groups.$groupId'
 import { Route as PlatformFlagsIndexRouteImport } from './routes/platform.flags.index'
 import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$key'
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
@@ -370,6 +371,11 @@ const EngagementGroupsIndexRoute = EngagementGroupsIndexRouteImport.update({
   path: '/engagement/groups/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const EngagementGroupsGroupIdRoute = EngagementGroupsGroupIdRouteImport.update({
+  id: '/engagement/groups/$groupId',
+  path: '/engagement/groups/$groupId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformFlagsIndexRoute = PlatformFlagsIndexRouteImport.update({
   id: '/platform/flags/',
   path: '/platform/flags/',
@@ -630,6 +636,7 @@ export interface FileRoutesByFullPath {
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
+  '/engagement/groups/$groupId': typeof EngagementGroupsGroupIdRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/disputes/$disputeId': typeof RevenueDisputesDisputeIdRoute
@@ -725,6 +732,7 @@ export interface FileRoutesByTo {
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
+  '/engagement/groups/$groupId': typeof EngagementGroupsGroupIdRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/disputes/$disputeId': typeof RevenueDisputesDisputeIdRoute
@@ -821,6 +829,7 @@ export interface FileRoutesById {
   '/access/roles/$roleId': typeof AccessRolesRoleIdRoute
   '/access/roles/new': typeof AccessRolesNewRoute
   '/comms/translations/$key': typeof CommsTranslationsKeyRoute
+  '/engagement/groups/$groupId': typeof EngagementGroupsGroupIdRoute
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/disputes/$disputeId': typeof RevenueDisputesDisputeIdRoute
@@ -918,6 +927,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/comms/translations/$key'
+    | '/engagement/groups/$groupId'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/disputes/$disputeId'
@@ -1013,6 +1023,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/comms/translations/$key'
+    | '/engagement/groups/$groupId'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/disputes/$disputeId'
@@ -1108,6 +1119,7 @@ export interface FileRouteTypes {
     | '/access/roles/$roleId'
     | '/access/roles/new'
     | '/comms/translations/$key'
+    | '/engagement/groups/$groupId'
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/disputes/$disputeId'
@@ -1204,6 +1216,7 @@ export interface RootRouteChildren {
   AccessRolesRoleIdRoute: typeof AccessRolesRoleIdRoute
   AccessRolesNewRoute: typeof AccessRolesNewRoute
   CommsTranslationsKeyRoute: typeof CommsTranslationsKeyRoute
+  EngagementGroupsGroupIdRoute: typeof EngagementGroupsGroupIdRoute
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
   RevenueDisputesDisputeIdRoute: typeof RevenueDisputesDisputeIdRoute
@@ -1626,6 +1639,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EngagementGroupsIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/engagement/groups/$groupId': {
+      id: '/engagement/groups/$groupId'
+      path: '/engagement/groups/$groupId'
+      fullPath: '/engagement/groups/$groupId'
+      preLoaderRoute: typeof EngagementGroupsGroupIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/flags/': {
       id: '/platform/flags/'
       path: '/platform/flags'
@@ -1956,6 +1976,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessRolesRoleIdRoute: AccessRolesRoleIdRoute,
   AccessRolesNewRoute: AccessRolesNewRoute,
   CommsTranslationsKeyRoute: CommsTranslationsKeyRoute,
+  EngagementGroupsGroupIdRoute: EngagementGroupsGroupIdRoute,
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
   RevenueDisputesDisputeIdRoute: RevenueDisputesDisputeIdRoute,

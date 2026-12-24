@@ -11,7 +11,7 @@ import {
   type DataTableColumn,
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useCityNames } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
@@ -92,9 +92,14 @@ function Groups() {
       priority: true,
       cell: (item) => (
         <span>
-          <span className="font-bold" data-testid="groups.name">
+          <Link
+            to="/engagement/groups/$groupId"
+            params={{ groupId: item.id }}
+            className="font-bold underline-offset-2 hover:underline"
+            data-testid="groups.name"
+          >
             {item.name}
-          </span>
+          </Link>
           {item.description ? (
             <span className="block text-caption text-fg-2" data-testid="groups.description">
               {item.description}
