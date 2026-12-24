@@ -319,6 +319,28 @@ describe('GD2 where should we look', () => {
   });
   const box = (iso2: string) => screen.getByTestId(`gd2.country.${iso2}`);
 
+  it('shows no country until the member is read, so the own country never flashes (P-0941)', async () => {
+    let answer: (me: unknown) => void = () => undefined;
+    jest.mocked(settingsCalls.me).mockReturnValue(new Promise((r) => (answer = r)) as never);
+    await show(<International />);
+    expect(screen.getByTestId('gd2.loading')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.country.NG')).toBeNull();
+    await act(async () => answer({ country: 'NG' }));
+    await flush();
+    expect(screen.queryByTestId('gd2.country.NG')).toBeNull();
+    expect(screen.getByTestId('gd2.country.ZA')).toBeOnTheScreen();
+  });
+
+  it('a failed read of the member offers a retry and nothing to save', async () => {
+    jest.mocked(settingsCalls.me).mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    await show(<International />);
+    expect(screen.getByTestId('gd2.loadError')).toBeOnTheScreen();
+    expect(screen.queryByTestId('gd2.save')).toBeNull();
+    await fireEvent.press(screen.getByTestId('gd2.retry'));
+    await flush();
+    expect(screen.getByTestId('gd2.country.NG')).toBeOnTheScreen();
+  });
+
   it("never lists the member's own country; with nothing else open, nothing to save", async () => {
     jest.mocked(settingsCalls.me).mockResolvedValue({ country: 'GH' } as never);
     await show(<International />);
