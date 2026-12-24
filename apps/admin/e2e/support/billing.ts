@@ -29,6 +29,7 @@ const sub = (over: { id: string } & Record<string, unknown>) => ({
   trial_end: null,
   scheduled_plan: null,
   scheduled_change_at: null,
+  paused_reason: null,
   created_at: '2026-12-20T09:00:00.000Z',
   ...over,
 });

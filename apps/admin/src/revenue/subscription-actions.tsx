@@ -1,0 +1,257 @@
+import { Button, Dialog, Field, Notice, Select, TextArea, useToast } from '@1minitman/ui-web';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useHolds } from '../access/rbac-queries';
+import { isStepUpCancelled, useStepUp } from '../auth/step-up';
+import { api } from '../lib/api';
+import type { AdminSubscription } from '../lib/billing';
+import {
+  downgradeTargets,
+  subscriptionActions,
+  type AdminPlan,
+  type SubscriptionAction,
+} from '../lib/billing-actions';
+import { t, type MessageKey } from '../lib/i18n';
+import { createActionKey } from '../lib/idempotency';
+import { call, problemMessage, problemOf } from '../lib/problem';
+import { LIMITS } from '../lib/rbac';
+
+// A19's actions on a web subscription (MOD-10-ADM-01, P-0912; TRX-687): cancel at the period end,
+// resume, pause, unpause and a downgrade at the period end, each with the admin's reason and an
+// Idempotency-Key, through step-up (`billing.subscriptions`, P-0875). The API hands each to
+// `billing.sync` and answers 202, so the page says it is sent, not done, and reads again; a 409
+// says why. The member is not told yet: no notice is written for these (GAP-MOD10-103), and the
+// dialog says so to staff.
+
+export const plansQuery = () =>
+  queryOptions({
+    queryKey: ['revenue', 'plans'],
+    queryFn: () => call(api.GET('/admin/v1/plans')),
+    retry: false,
+    staleTime: 300_000,
+  });
+
+const LABEL: Record<SubscriptionAction, MessageKey> = {
+  cancel: 'admin.billing.sub_cancel',
+  resume: 'admin.billing.sub_resume',
+  pause: 'admin.billing.sub_pause',
+  unpause: 'admin.billing.sub_unpause',
+  change: 'admin.billing.sub_change',
+};
+const EXPLAIN: Record<SubscriptionAction, MessageKey> = {
+  cancel: 'admin.billing.sub_cancel_explain',
+  resume: 'admin.billing.sub_resume_explain',
+  pause: 'admin.billing.sub_pause_explain',
+  unpause: 'admin.billing.sub_unpause_explain',
+  change: 'admin.billing.sub_change_explain',
+};
+
+const reasonOk = (reason: string) => {
+  const length = reason.trim().length;
+  return length >= LIMITS.reason.min && length <= LIMITS.reason.max;
+};
+
+const useSubscriptionAction = (subscriptionId: string) => {
+  const toast = useToast();
+  const stepUp = useStepUp();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action: SubscriptionAction, reason: string, plan?: string) => {
+    const key = createActionKey();
+    setBusy(true);
+    try {
+      await stepUp.run(
+        () =>
+          key.run({ action, subscriptionId, reason, plan }, (header) => {
+            const params = { path: { id: subscriptionId }, header };
+            switch (action) {
+              case 'cancel':
+                return call(
+                  api.POST('/admin/v1/billing/subscriptions/{id}/cancel', {
+                    params,
+                    body: { reason },
+                  } as never),
+                );
+              case 'resume':
+                return call(
+                  api.POST('/admin/v1/billing/subscriptions/{id}/resume', {
+                    params,
+                    body: { reason },
+                  } as never),
+                );
+              case 'pause':
+                return call(
+                  api.POST('/admin/v1/billing/subscriptions/{id}/pause', {
+                    params,
+                    body: { reason },
+                  } as never),
+                );
+              case 'unpause':
+                return call(
+                  api.POST('/admin/v1/billing/subscriptions/{id}/unpause', {
+                    params,
+                    body: { reason },
+                  } as never),
+                );
+              case 'change':
+                return call(
+                  api.POST('/admin/v1/billing/subscriptions/{id}/change', {
+                    params,
+                    body: { reason, plan },
+                  } as never),
+                );
+            }
+          }),
+        t(LABEL[action]),
+      );
+      toast.show({ tone: 'success', message: t('admin.billing.sub_sent') });
+      return 'done' as const;
+    } catch (error) {
+      if (isStepUpCancelled(error)) return 'cancelled' as const;
+      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
+      return 'refused' as const;
+    } finally {
+      await queryClient.invalidateQueries({
+        queryKey: ['revenue', 'subscription', subscriptionId],
+      });
+      setBusy(false);
+    }
+  };
+
+  return { run, busy };
+};
+
+function ActionDialog({
+  action,
+  targets,
+  busy,
+  onConfirm,
+  onClose,
+}: {
+  action: SubscriptionAction;
+  targets: AdminPlan[];
+  busy: boolean;
+  onConfirm: (reason: string, plan?: string) => void;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState('');
+  const [plan, setPlan] = useState(targets[0]?.code ?? '');
+  const [shown, setShown] = useState(false);
+  const ok = reasonOk(reason) && (action !== 'change' || plan !== '');
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+      title={t(LABEL[action])}
+      description={t(EXPLAIN[action])}
+      closeLabel={t('admin.common.close')}
+      data-testid="billing.sub_dialog"
+      footer={
+        <>
+          <Button variant="secondary" disabled={busy} onClick={onClose}>
+            {t('admin.common.cancel')}
+          </Button>
+          <Button
+            loading={busy}
+            data-testid="billing.sub_confirm"
+            onClick={() => {
+              setShown(true);
+              if (ok) onConfirm(reason.trim(), action === 'change' ? plan : undefined);
+            }}
+          >
+            {t(LABEL[action])}
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-3" data-testid="billing.sub_not_told">
+        <Notice tone="warning" title={t('admin.billing.sub_not_told')} />
+      </div>
+      {action === 'change' ? (
+        <div className="mb-3">
+          <Field label={t('admin.billing.sub_change_to')} required>
+            {(control) => (
+              <Select
+                {...control}
+                value={plan}
+                onChange={(event) => setPlan(event.target.value)}
+                data-testid="billing.sub_plan"
+              >
+                {targets.map((target) => (
+                  <option key={target.code} value={target.code}>
+                    {t(`admin.billing.plan_${target.code}` as MessageKey)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </div>
+      ) : null}
+      <Field
+        label={t('admin.billing.reason')}
+        required
+        hint={t('admin.billing.reason_hint')}
+        error={shown && !reasonOk(reason) ? t('admin.billing.reason_error') : undefined}
+      >
+        {(control) => (
+          <TextArea
+            {...control}
+            rows={2}
+            value={reason}
+            maxLength={LIMITS.reason.max}
+            onChange={(event) => setReason(event.target.value)}
+            data-testid="billing.sub_reason"
+          />
+        )}
+      </Field>
+    </Dialog>
+  );
+}
+
+/** The web plan's actions under its details; nothing for a store-billed plan or without the right. */
+export function SubscriptionActions({ subscription }: { subscription: AdminSubscription }) {
+  const { holds } = useHolds();
+  const allowed = holds('billing.subscriptions') && subscription.provider === 'flutterwave';
+  const plans = useQuery({ ...plansQuery(), enabled: allowed });
+  const { run, busy } = useSubscriptionAction(subscription.id);
+  const [open, setOpen] = useState<SubscriptionAction | null>(null);
+  if (!allowed) return null;
+  const actions = subscriptionActions(subscription, plans.data?.items, new Date());
+  if (actions.length === 0) return null;
+  const targets = downgradeTargets(subscription.plan, plans.data?.items ?? []);
+  return (
+    <section className="mt-4" aria-labelledby="billing-actions" data-testid="billing.sub_actions">
+      <h2 id="billing-actions" className="mb-2 text-heading-sm">
+        {t('admin.billing.sub_actions')}
+      </h2>
+      <div className="flex flex-wrap gap-2">
+        {actions.map((action) => (
+          <Button
+            key={action}
+            variant={action === 'cancel' || action === 'pause' ? 'destructive' : 'secondary'}
+            data-testid={`billing.sub_${action}`}
+            onClick={() => setOpen(action)}
+          >
+            {t(LABEL[action])}
+          </Button>
+        ))}
+      </div>
+      {open ? (
+        <ActionDialog
+          action={open}
+          targets={targets}
+          busy={busy}
+          onClose={() => setOpen(null)}
+          onConfirm={(reason, plan) => {
+            void run(open, reason, plan).then((outcome) => {
+              if (outcome !== 'cancelled') setOpen(null);
+            });
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}

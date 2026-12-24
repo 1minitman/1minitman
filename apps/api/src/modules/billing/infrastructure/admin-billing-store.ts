@@ -165,7 +165,8 @@ const SUBSCRIPTION_COLUMNS = (extra: SQL = sql``) => sql`
          subscriptions.provider_subscription_id, subscriptions.current_period_end,
          subscriptions.cancel_at_period_end, subscriptions.grace_ends_at, subscriptions.trial_end,
          subscriptions.scheduled_plan_code::text AS scheduled_plan,
-         subscriptions.scheduled_change_at, subscriptions.created_at${extra}
+         subscriptions.scheduled_change_at, subscriptions.paused_reason,
+         subscriptions.created_at${extra}
     FROM subscriptions`;
 const subscriptionOf = (r: Row) => ({
   id: r.id as string,
@@ -181,6 +182,7 @@ const subscriptionOf = (r: Row) => ({
   trial_end: isoOrNull(r.trial_end),
   scheduled_plan: (r.scheduled_plan ?? null) as 'free' | 'premium' | 'gold' | null,
   scheduled_change_at: isoOrNull(r.scheduled_change_at),
+  paused_reason: (r.paused_reason ?? null) as 'suspension' | 'store_pause' | 'admin' | null,
   created_at: iso(r.created_at),
 });
 
