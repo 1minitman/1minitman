@@ -47,6 +47,8 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
   let own: Who;
   let casesOnly: Who;
   let none: Who;
+  let ghanaAppeals: Who;
+  let ghanaDesk: Who;
   let n = 0;
 
   const makeAdmin = async (
@@ -130,6 +132,41 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
               ${claimedBy}::uuid, ${claimedBy ? sql`now()` : sql`NULL`})`);
   };
 
+  /**
+   * An open A16 appeal (against a warning) by a member in `country`, made `ageHours` ago; with
+   * `caseDueHours`, linked to an appeal case due then (negative: overdue).
+   */
+  const appeal = async (country: string, ageHours: number, caseDueHours?: number) => {
+    const userId = await member(country);
+    const [act] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type, target_id,
+                                      action, reason_code)
+      VALUES ('admin', ${global.adminId}::uuid, ${userId}::uuid, 'users', ${userId}::uuid,
+              'warn'::moderation_action_t, 'harassment')
+      RETURNING id::text AS id`);
+    let caseId: string | null = null;
+    if (caseDueHours !== undefined) {
+      const [row] = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      sla_due_at, status)
+        VALUES ('appeal', ${userId}::uuid, 'appeals', ${crypto.randomUUID()}::uuid, ${country},
+                now() + make_interval(hours => ${caseDueHours}), 'queued')
+        RETURNING id::text AS id`);
+      caseId = row!.id;
+    }
+    await database.db.execute(sql`
+      INSERT INTO appeals (user_id, moderation_action_id, text, case_id, created_at)
+      VALUES (${userId}::uuid, ${act!.id}::uuid, 'Synthetic appeal.', ${caseId}::uuid,
+              now() - make_interval(hours => ${ageHours}))`);
+  };
+
+  /** An open A15 escalation for a member in `country`. */
+  const escalation = async (country: string) => {
+    const userId = await member(country);
+    await database.db.execute(sql`
+      INSERT INTO safety_escalations (user_id, kind) VALUES (${userId}::uuid, 'need_help')`);
+  };
+
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
     access = createAdminAccess({ appEnv: 'local', database });
@@ -138,6 +175,10 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
     own = await makeAdmin('own', { kind: 'own' }, ['cases.read']);
     casesOnly = await makeAdmin('cases', { kind: 'global' }, ['cases.read']);
     none = await makeAdmin('none', { kind: 'global' }, ['audit.read']);
+    ghanaAppeals = await makeAdmin('appealsgh', { kind: 'country', value: 'GH' }, [
+      'appeals.decide',
+    ]);
+    ghanaDesk = await makeAdmin('deskgh', { kind: 'country', value: 'GH' }, ['safety.escalations']);
     const base = testAppDeps();
     app = createApp({
       ...base,
@@ -160,8 +201,16 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
       () =>
         withAdminTx(database, async (tx) => {
           const ids = sql`${`{${members.join(',')}}`}::uuid[]`;
-          await tx.execute(sql`DELETE FROM moderation_cases WHERE subject_user_id = ANY(${ids})`);
-          await tx.execute(sql`DELETE FROM users WHERE id = ANY(${ids})`);
+          await tx.execute(sql`DELETE FROM safety_escalations WHERE user_id = ANY(${ids})`);
+          await tx.execute(sql`DELETE FROM appeals WHERE user_id = ANY(${ids})`);
+          await tx.execute(sql`
+            DELETE FROM moderation_cases c WHERE c.subject_user_id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.case_id = c.id)`);
+          // `moderation_actions` is immutable: a member with one stays, as in the appeals suite.
+          await tx.execute(sql`
+            DELETE FROM users u WHERE u.id = ANY(${ids})
+               AND NOT EXISTS (SELECT 1 FROM moderation_actions a WHERE a.target_user_id = u.id)
+               AND NOT EXISTS (SELECT 1 FROM moderation_cases c WHERE c.subject_user_id = u.id)`);
           await tx.delete(adminUserRoles).where(inArray(adminUserRoles.adminId, admins));
           await tx
             .delete(adminRolePermissions)
@@ -186,8 +235,9 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
       items: res.ok ? ((await res.json()) as { items: Count[] }).items : [],
     };
   };
-  const cases = async (who: Who) =>
-    (await counts(who)).items.find((item) => item.queue === 'cases')!;
+  const queue = async (who: Who, name: string) =>
+    (await counts(who)).items.find((item) => item.queue === name)!;
+  const cases = (who: Who) => queue(who, 'cases');
 
   test('every queue the admin may read, in A04 order; the safety desk has no overdue', async () => {
     const { status, items } = await counts(global);
@@ -241,5 +291,41 @@ describe.skipIf(!url)('A04 queue counts on PostgreSQL (P-0893)', () => {
     // Own sees only the case it holds.
     expect(after.own.open - before.own.open).toBe(1);
     expect(after.own.overdue! - before.own.overdue!).toBe(0);
+  });
+
+  test("appeals: overdue past the case's due time, else past appeals.sla_hours; in scope", async () => {
+    const before = {
+      global: await queue(global, 'appeals'),
+      ghana: await queue(ghanaAppeals, 'appeals'),
+    };
+    await appeal('GH', 1); // no case, inside 48 h: not overdue
+    await appeal('GH', 72); // no case, past 48 h: overdue
+    await appeal('GH', 72, 24); // its case is not due yet: not overdue, whatever its age
+    await appeal('NG', 1, -1); // its case is past due: overdue
+    const after = {
+      global: await queue(global, 'appeals'),
+      ghana: await queue(ghanaAppeals, 'appeals'),
+    };
+    expect(after.global.open - before.global.open).toBe(4);
+    expect(after.global.overdue! - before.global.overdue!).toBe(2);
+    // Ghana sees its three, one overdue; never Nigeria's.
+    expect(after.ghana.open - before.ghana.open).toBe(3);
+    expect(after.ghana.overdue! - before.ghana.overdue!).toBe(1);
+  });
+
+  test('the safety desk: open escalations in scope', async () => {
+    const before = {
+      global: await queue(global, 'escalations'),
+      ghana: await queue(ghanaDesk, 'escalations'),
+    };
+    await escalation('GH');
+    await escalation('NG');
+    const after = {
+      global: await queue(global, 'escalations'),
+      ghana: await queue(ghanaDesk, 'escalations'),
+    };
+    expect(after.global.open - before.global.open).toBe(2);
+    expect(after.ghana.open - before.ghana.open).toBe(1);
+    expect(after.ghana.overdue).toBeNull();
   });
 });
