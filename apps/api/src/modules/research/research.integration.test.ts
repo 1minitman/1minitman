@@ -584,4 +584,42 @@ describe.skipIf(!url)('A35 research on PostgreSQL (P-0954)', () => {
       ).status,
     ).toBe(404);
   });
+
+  test('audit rows keep free text masked: a session comment and a risk note never appear as typed', async () => {
+    const { id, taskIds } = await study(1);
+    const p = await participant(id, 'P01');
+    const s = await session(id, p.id);
+    const comment = `P01 mentioned a friend called Zainab ${run}`;
+    await ok(
+      await call(researcher, 'PATCH', `/admin/v1/research/sessions/${s.id}`, { comments: comment }),
+    );
+    await ok(
+      await results(s.id, [{ task_id: taskIds[0], outcome: 'success', notes: `note ${run}` }]),
+    );
+    const f = await ok(
+      await call(researcher, 'POST', '/admin/v1/research/findings', {
+        study_id: id,
+        theme: `Theme ${run}`,
+        severity: 'minor',
+      }),
+      201,
+    );
+    const note = `accepted after a call with Zainab ${run}`;
+    await ok(
+      await call(researcher, 'PATCH', `/admin/v1/research/findings/${f.id as string}`, {
+        status: 'wont_fix',
+        accept_risk: true,
+        risk_note: note,
+      }),
+    );
+    const rows = await database.db.execute<{ before: unknown; after: unknown }>(sql`
+      SELECT before, after FROM admin_audit_log
+       WHERE target_id IN (${s.id}, ${f.id as string}) ORDER BY id`);
+    const text = JSON.stringify(rows);
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    for (const typed of [comment, note, `Theme ${run}`, 'Zainab'])
+      expect(text).not.toContain(typed);
+    // The plain fields stay readable: the finding's status is written as it is.
+    expect(text).toContain('wont_fix');
+  });
 });
