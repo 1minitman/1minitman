@@ -77,6 +77,8 @@ import { Route as SafetyAppealsIndexRouteImport } from './routes/safety.appeals.
 import { Route as SafetyAppealsAppealIdRouteImport } from './routes/safety.appeals.$appealId'
 import { Route as SafetyCasesIndexRouteImport } from './routes/safety.cases.index'
 import { Route as SafetyCasesCaseIdRouteImport } from './routes/safety.cases.$caseId'
+import { Route as SafetyMediaIndexRouteImport } from './routes/safety.media.index'
+import { Route as SafetyMediaMediaIdRouteImport } from './routes/safety.media.$mediaId'
 import { Route as SafetyReportsIndexRouteImport } from './routes/safety.reports.index'
 import { Route as SafetyReportsReportIdRouteImport } from './routes/safety.reports.$reportId'
 import { Route as SafetyRulesIndexRouteImport } from './routes/safety.rules.index'
@@ -443,6 +445,16 @@ const SafetyCasesCaseIdRoute = SafetyCasesCaseIdRouteImport.update({
   path: '/safety/cases/$caseId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SafetyMediaIndexRoute = SafetyMediaIndexRouteImport.update({
+  id: '/safety/media/',
+  path: '/safety/media/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SafetyMediaMediaIdRoute = SafetyMediaMediaIdRouteImport.update({
+  id: '/safety/media/$mediaId',
+  path: '/safety/media/$mediaId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SafetyReportsIndexRoute = SafetyReportsIndexRouteImport.update({
   id: '/safety/reports/',
   path: '/safety/reports/',
@@ -582,6 +594,7 @@ export interface FileRoutesByFullPath {
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
   '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/media/$mediaId': typeof SafetyMediaMediaIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
   '/safety/rules/new': typeof SafetyRulesNewRoute
@@ -602,6 +615,7 @@ export interface FileRoutesByFullPath {
   '/revenue/webhooks/': typeof RevenueWebhooksIndexRoute
   '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
+  '/safety/media/': typeof SafetyMediaIndexRoute
   '/safety/reports/': typeof SafetyReportsIndexRoute
   '/safety/rules/': typeof SafetyRulesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
@@ -668,6 +682,7 @@ export interface FileRoutesByTo {
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
   '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/media/$mediaId': typeof SafetyMediaMediaIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
   '/safety/rules/new': typeof SafetyRulesNewRoute
@@ -688,6 +703,7 @@ export interface FileRoutesByTo {
   '/revenue/webhooks': typeof RevenueWebhooksIndexRoute
   '/safety/appeals': typeof SafetyAppealsIndexRoute
   '/safety/cases': typeof SafetyCasesIndexRoute
+  '/safety/media': typeof SafetyMediaIndexRoute
   '/safety/reports': typeof SafetyReportsIndexRoute
   '/safety/rules': typeof SafetyRulesIndexRoute
   '/support/help': typeof SupportHelpIndexRoute
@@ -755,6 +771,7 @@ export interface FileRoutesById {
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
   '/safety/appeals/$appealId': typeof SafetyAppealsAppealIdRoute
   '/safety/cases/$caseId': typeof SafetyCasesCaseIdRoute
+  '/safety/media/$mediaId': typeof SafetyMediaMediaIdRoute
   '/safety/reports/$reportId': typeof SafetyReportsReportIdRoute
   '/safety/rules/$ruleId': typeof SafetyRulesRuleIdRoute
   '/safety/rules/new': typeof SafetyRulesNewRoute
@@ -775,6 +792,7 @@ export interface FileRoutesById {
   '/revenue/webhooks/': typeof RevenueWebhooksIndexRoute
   '/safety/appeals/': typeof SafetyAppealsIndexRoute
   '/safety/cases/': typeof SafetyCasesIndexRoute
+  '/safety/media/': typeof SafetyMediaIndexRoute
   '/safety/reports/': typeof SafetyReportsIndexRoute
   '/safety/rules/': typeof SafetyRulesIndexRoute
   '/support/help/': typeof SupportHelpIndexRoute
@@ -843,6 +861,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks/$webhookId'
     | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
+    | '/safety/media/$mediaId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
     | '/safety/rules/new'
@@ -863,6 +882,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks/'
     | '/safety/appeals/'
     | '/safety/cases/'
+    | '/safety/media/'
     | '/safety/reports/'
     | '/safety/rules/'
     | '/support/help/'
@@ -929,6 +949,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks/$webhookId'
     | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
+    | '/safety/media/$mediaId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
     | '/safety/rules/new'
@@ -949,6 +970,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks'
     | '/safety/appeals'
     | '/safety/cases'
+    | '/safety/media'
     | '/safety/reports'
     | '/safety/rules'
     | '/support/help'
@@ -1015,6 +1037,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks/$webhookId'
     | '/safety/appeals/$appealId'
     | '/safety/cases/$caseId'
+    | '/safety/media/$mediaId'
     | '/safety/reports/$reportId'
     | '/safety/rules/$ruleId'
     | '/safety/rules/new'
@@ -1035,6 +1058,7 @@ export interface FileRouteTypes {
     | '/revenue/webhooks/'
     | '/safety/appeals/'
     | '/safety/cases/'
+    | '/safety/media/'
     | '/safety/reports/'
     | '/safety/rules/'
     | '/support/help/'
@@ -1102,6 +1126,7 @@ export interface RootRouteChildren {
   RevenueWebhooksWebhookIdRoute: typeof RevenueWebhooksWebhookIdRoute
   SafetyAppealsAppealIdRoute: typeof SafetyAppealsAppealIdRoute
   SafetyCasesCaseIdRoute: typeof SafetyCasesCaseIdRoute
+  SafetyMediaMediaIdRoute: typeof SafetyMediaMediaIdRoute
   SafetyReportsReportIdRoute: typeof SafetyReportsReportIdRoute
   SafetyRulesRuleIdRoute: typeof SafetyRulesRuleIdRoute
   SafetyRulesNewRoute: typeof SafetyRulesNewRoute
@@ -1122,6 +1147,7 @@ export interface RootRouteChildren {
   RevenueWebhooksIndexRoute: typeof RevenueWebhooksIndexRoute
   SafetyAppealsIndexRoute: typeof SafetyAppealsIndexRoute
   SafetyCasesIndexRoute: typeof SafetyCasesIndexRoute
+  SafetyMediaIndexRoute: typeof SafetyMediaIndexRoute
   SafetyReportsIndexRoute: typeof SafetyReportsIndexRoute
   SafetyRulesIndexRoute: typeof SafetyRulesIndexRoute
   SupportHelpIndexRoute: typeof SupportHelpIndexRoute
@@ -1613,6 +1639,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SafetyCasesCaseIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/safety/media/': {
+      id: '/safety/media/'
+      path: '/safety/media'
+      fullPath: '/safety/media/'
+      preLoaderRoute: typeof SafetyMediaIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/safety/media/$mediaId': {
+      id: '/safety/media/$mediaId'
+      path: '/safety/media/$mediaId'
+      fullPath: '/safety/media/$mediaId'
+      preLoaderRoute: typeof SafetyMediaMediaIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/safety/reports/': {
       id: '/safety/reports/'
       path: '/safety/reports'
@@ -1783,6 +1823,7 @@ const rootRouteChildren: RootRouteChildren = {
   RevenueWebhooksWebhookIdRoute: RevenueWebhooksWebhookIdRoute,
   SafetyAppealsAppealIdRoute: SafetyAppealsAppealIdRoute,
   SafetyCasesCaseIdRoute: SafetyCasesCaseIdRoute,
+  SafetyMediaMediaIdRoute: SafetyMediaMediaIdRoute,
   SafetyReportsReportIdRoute: SafetyReportsReportIdRoute,
   SafetyRulesRuleIdRoute: SafetyRulesRuleIdRoute,
   SafetyRulesNewRoute: SafetyRulesNewRoute,
@@ -1803,6 +1844,7 @@ const rootRouteChildren: RootRouteChildren = {
   RevenueWebhooksIndexRoute: RevenueWebhooksIndexRoute,
   SafetyAppealsIndexRoute: SafetyAppealsIndexRoute,
   SafetyCasesIndexRoute: SafetyCasesIndexRoute,
+  SafetyMediaIndexRoute: SafetyMediaIndexRoute,
   SafetyReportsIndexRoute: SafetyReportsIndexRoute,
   SafetyRulesIndexRoute: SafetyRulesIndexRoute,
   SupportHelpIndexRoute: SupportHelpIndexRoute,

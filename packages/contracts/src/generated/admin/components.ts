@@ -5518,6 +5518,8 @@ export interface components {
                 country: string | null;
             };
             uploaded_at: string;
+            preview_url: string | null;
+            preview_expires_at: string | null;
         };
         AdminPromptQueueItem: {
             /**
@@ -5547,6 +5549,15 @@ export interface components {
                 country: string | null;
             };
             updated_at: string;
+        };
+        AdminMediaRejectReasonList: {
+            items: components["schemas"]["AdminMediaRejectReason"][];
+        };
+        AdminMediaRejectReason: {
+            code: string;
+            label_key: string;
+            member_message_key: string | null;
+            sort: number;
         };
         AdminMediaDetail: {
             /** Format: uuid */
