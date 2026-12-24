@@ -220,6 +220,7 @@ import {
   createAccountRepository,
   createCredentialCore,
   createEmailSignupModule,
+  outboxCodeEmailSender,
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
@@ -492,20 +493,34 @@ const credentialCore = createCredentialCore({
   integrity: integrityVerifierFor(env.APP_ENV),
   logger,
 });
-// Password reset (MOD-03-API-05) behind R1-R4. The code e-mail (GAP-MOD03-24, MOD-11) and the
-// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so start
-// and complete answer 503 for every address alike; verify works.
+// Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
+// master key before it. Without a key every `_enc` read and write refuses (503).
+const fieldKeys = fieldKeySourceFromEnv(env);
+if (!fieldKeys) {
+  logger.warn('field encryption is off: TOTP factors cannot be used', {
+    missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
+  });
+}
+// The one-time code e-mail (P-0977, TRX-752; GAP-MOD03-24, -31): N39 through the outbox, the code
+// sealed. Without a field key there is no sender, so every code step by e-mail answers 503.
+const codeEmailSender = fieldKeys
+  ? outboxCodeEmailSender({ database, cipher: createFieldCipher(fieldKeys) })
+  : undefined;
+
+// Password reset (MOD-03-API-05) behind R1-R4. The code e-mail is the outbox's N39 (P-0977); the
+// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so complete
+// answers 503 for every address alike; start and verify work.
 const credentialConfig = createCredentialConfig(database);
 const memberRecovery = createPasswordReset({
+  ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   otp: credentialCore.otp,
   store: createResetStore(database),
   tokens: createRedisResetTokens(redis),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
 });
-// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The code
-// senders stay unwired until MOD-11 seeds the code templates (GAP-MOD03-24, -46): the code steps
-// answer 503, as the password reset does. It shares the credential core above. The SIM-swap signal
+// Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
+// code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal
 // (rule 15; GAP-MOD03-77) keeps production's new-device codes off the phone when no vendor answers.
 const simSwapSignal = simSwapSignalFor(env.SIM_SWAP_SIGNAL, logger);
 const memberSignIn = sessionTokens
@@ -517,6 +532,9 @@ const memberSignIn = sessionTokens
       logger,
       appEnv: env.APP_ENV,
       ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
+      // The e-mail code (new device, re-auth) is N39 (P-0977); the phone codes wait for an SMS
+      // and WhatsApp template (GAP-MOD03-36), so those channels answer 503.
+      ...(codeEmailSender ? { senders: { email: codeEmailSender } } : {}),
     })
   : null;
 const memberAuthPorts = {
@@ -579,15 +597,6 @@ if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
       ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
       ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
     ],
-  });
-}
-
-// Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
-// master key before it. Without a key every `_enc` read and write refuses (503).
-const fieldKeys = fieldKeySourceFromEnv(env);
-if (!fieldKeys) {
-  logger.warn('field encryption is off: TOTP factors cannot be used', {
-    missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
   });
 }
 
@@ -830,10 +839,10 @@ const configBootstrap = createConfigBootstrapModule({
   signInMethods: () => ({ phone: memberPhone?.offered ?? false }),
 });
 const readOnlyGate = createReadOnlyGateModule({ database, logger });
-// Email sign-up (MOD-03-API-03a). The code e-mail waits for MOD-11's "Your code" template
-// (GAP-MOD03-24), so `email/start` answers 503 until a sender is wired; `email/verify` needs the
-// member token key pair.
+// Email sign-up (MOD-03-API-03a). The code e-mail is N39 through the outbox (P-0977; GAP-MOD03-24),
+// to an address with no account yet; `email/verify` needs the member token key pair.
 const memberSignup = createEmailSignupModule({
+  ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   database,
   redis,
   rateLimits,
@@ -1107,7 +1116,7 @@ const discoveryDeck = createDeck({
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
-// waits for MOD-11's template (GAP-MOD03-31): `oauth/link/start` answers 503 until it is wired.
+// is N39 through the outbox (P-0977; GAP-MOD03-31).
 const memberOAuth =
   sessionTokens && memberSignIn
     ? createOAuthModule({
@@ -1120,6 +1129,7 @@ const memberOAuth =
         sessions: sessionTokens,
         audiences: oauthAudiencesFromEnv(env),
         logger,
+        ...(codeEmailSender ? { sender: codeEmailSender } : {}),
       })
     : null;
 // Phone sign-in (MOD-03-API-07) on the same core and sign-in step. The SMS sender waits for MOD-11's

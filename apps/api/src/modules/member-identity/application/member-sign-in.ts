@@ -302,8 +302,9 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       expiresAt: issued.expiresAt,
       purpose: 'new_device' as const,
     };
-    if (email) await email.send(message);
-    else if (phone && input.channel !== 'email') {
+    if (email) {
+      await email.send({ ...message, challengeId: issued.challengeId, memberId: pending.memberId });
+    } else if (phone && input.channel !== 'email') {
       await phone.send({ ...message, channel: input.channel });
     }
     return {
@@ -361,6 +362,8 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       purpose: 'reauth',
       locale: account.locale,
       expiresAt: issued.expiresAt,
+      challengeId: issued.challengeId,
+      memberId: account.id,
     });
     return {
       destinationHint: issued.hint,
