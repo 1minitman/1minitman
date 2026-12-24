@@ -135,7 +135,7 @@
     "plan": "execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md",
     "state": "API in progress",
     "since": "15 Dec 2026",
-    "openGaps": 9,
+    "openGaps": 4,
     "lastEntryBefore": "P-0005"
   },
   "MOD-18": {

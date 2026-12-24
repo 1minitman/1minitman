@@ -318,6 +318,37 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
     ).toBe('duplicate');
   });
 
+  // MOD-17 rule 5 (P-0944, the gate map): an open incident does not stop the removal of a live deny
+  // rule; it goes through approval as any other.
+  test('rule 5: with a security incident open, a live deny rule is still removed through approval', async () => {
+    const [incident] = await withAdminTx(database, (tx) =>
+      tx.execute<{ id: string }>(sql`
+        INSERT INTO security_incidents (title, severity, category, aware_at, created_by)
+        VALUES ('Synthetic incident for rule 5', 2, 'otp_abuse', now(),
+                ${requester.adminId}::uuid)
+        RETURNING id::text AS id`),
+    );
+    try {
+      const cidr = net(5);
+      const made = await create({ cidr, list: 'deny', scope: 'api', expires_at: inDays(2) });
+      expect(await approve((await json(made)).approval_id as string)).toMatchObject({ ok: true });
+      const [rule] = await rulesOf(cidr);
+      const remove = await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+        reason: REASON,
+        remove: true,
+      });
+      expect(remove.status).toBe(202);
+      expect(await approve((await json(remove)).approval_id as string)).toMatchObject({
+        ok: true,
+      });
+      expect((await rulesOf(cidr))[0]!.removed_at).not.toBeNull();
+    } finally {
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`DELETE FROM security_incidents WHERE id = ${incident!.id}::uuid`),
+      );
+    }
+  });
+
   test("rules 4 and 5: a live deny rule's expiry is changed and the rule removed, each through approval; a removed rule cannot be changed again", async () => {
     const cidr = net(4);
     const made = await create({ cidr, list: 'deny', scope: 'api', expires_at: inDays(2) });

@@ -95,6 +95,28 @@ describe('observe middleware', () => {
     expect(statuses).toEqual([200]);
   });
 
+  // MOD-17 rule 10 (P-0944, the gate map): what feeds the IP rollups and the samples holds the
+  // /24 or /48 prefix and the route pattern only, never the query string or the full address.
+  test('rule 10: the IP rollup and the sample get the prefix and the route pattern, never the query string or the full address', async () => {
+    const { metrics, seen } = recorder();
+    // The client address as the platform's client-ip middleware sets it, ahead of the observer.
+    const app = new Hono<AppEnv>();
+    app.use('*', requestContext(createLogger('error')));
+    app.use('*', async (c, next) => {
+      c.set('clientIp', '192.0.2.44');
+      await next();
+    });
+    app.use('*', observe({ metrics, telemetry: noopTelemetry, now: () => 1_000 }));
+    app.get('/v1/things/:id', (c) => c.json({ id: c.req.param('id') }));
+    const res = await app.request('/v1/things/abc-123?email=someone%40example.test&token=s3cret');
+    expect(res.status).toBe(200);
+    expect([seen[0]?.routeKey, seen[0]?.ipPrefix]).toEqual(['/v1/things/:id', '192.0.2.0/24']);
+    const recorded = JSON.stringify(seen[0]);
+    for (const leak of ['?', 'email', 'example.test', 's3cret', '192.0.2.44', 'abc-123']) {
+      expect(recorded).not.toContain(leak);
+    }
+  });
+
   test('unknown platform, version and country headers fall back to the column defaults', async () => {
     const { metrics, seen } = recorder();
     await routedApp(metrics, noopTelemetry).request('/v1/things', {
