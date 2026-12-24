@@ -11,9 +11,15 @@ export interface ShellFlags {
   'groups.enabled': boolean;
   /** MF4 and D9's call button (P-0816): hidden while off; calls themselves come after launch. */
   'calls.enabled': boolean;
+  /** MF6 Spotlight (P-0910): unreachable while off; off until the configuration says on. */
+  'spotlight.enabled': boolean;
 }
 
-export const FLAG_DEFAULTS: ShellFlags = { 'groups.enabled': true, 'calls.enabled': false };
+export const FLAG_DEFAULTS: ShellFlags = {
+  'groups.enabled': true,
+  'calls.enabled': false,
+  'spotlight.enabled': false,
+};
 
 interface FlagsState {
   flags: ShellFlags;

@@ -236,6 +236,9 @@ export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
 };
 
 /** What the pipeline needs from the device and the API. */
+/** The plan an upgrade flow's upload is for (P4, GD4). */
+export type UpgradePlan = 'premium' | 'gold';
+
 export interface UploadPorts {
   /** Resize and re-encode a photo (`resize`); describe a clip as picked (`resize` null). */
   prepare: (file: PickedFile, resize: PhotoResize | null) => Promise<PreparedFile>;
@@ -247,6 +250,8 @@ export interface UploadPorts {
     mime_type: string;
     bytes: number;
     sha256: string;
+    /** P4, GD4 (P-0924): the plan being upgraded to (P-0886); its cap applies. */
+    upgrade_plan?: UpgradePlan;
   }) => Promise<MediaUpload>;
   /** The `PUT` to the presigned URL; rejects on a network failure or a non-2xx answer. */
   put: (
@@ -301,6 +306,7 @@ export const uploadMedia = async (
   limits: UploadLimits,
   ports: UploadPorts,
   onState: (state: UploadState) => void = () => {},
+  upgradePlan?: UpgradePlan,
 ): Promise<UploadState> => {
   const report = (state: UploadState) => {
     onState(state);
@@ -338,6 +344,7 @@ export const uploadMedia = async (
       mime_type: file.mimeType,
       bytes: size,
       sha256,
+      ...(upgradePlan ? { upgrade_plan: upgradePlan } : {}),
     };
 
     let upload = await withRetry(ports, () => ports.requestUpload(declare));

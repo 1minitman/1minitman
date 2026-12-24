@@ -54,7 +54,7 @@ export const missingInPlanOrder = (hint: readonly StrengthElement[]): StrengthEl
 
 export type MeEntitlements = z.infer<typeof MeEntitlementsSchema>;
 export type SlotKind = MediaSlot['kind'];
-export type SlotBadge = 'main' | 'checking' | 'rejected';
+export type SlotBadge = 'main' | 'checking' | 'rejected' | 'waiting';
 
 export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
 
@@ -185,6 +185,8 @@ export const slotBadge = (slot: MediaSlot): SlotBadge | null => {
   ) {
     return 'checking';
   }
+  // Taken by an upgrade flow above the current cap (P-0886): hidden until the plan is held (P-0924).
+  if (slot.hidden_reason === 'pending_upgrade') return 'waiting';
   return slot.is_main ? 'main' : null;
 };
 

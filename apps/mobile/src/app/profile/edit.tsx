@@ -36,7 +36,8 @@ import { UndoToast } from '@/components/undo-toast';
  * rows show the nickname with its next change date, the intention and the prompts answered.
  * The nickname and intention rows open PM3 (P-0665). Rows and slots whose screen is not built yet
  * (PM2, PM8) are display-only: no chevron, no
- * press feedback, no button role. Hidden: the premium sections (GAP-MOD07-35, under
+ * press feedback, no button role. A verified member's Lifestyle and Career rows open P1 and P2
+ * (P-0924), noted "Premium" while it is not held; the premium sections' own display stays hidden (GAP-MOD07-35, under
  * GAP-MOD04-45) and the D15 upsell on a full plan (GAP-MOD04-45). Offline, nothing moves.
  */
 export default function EditProfile() {
@@ -110,6 +111,7 @@ export default function EditProfile() {
     (loadError ? messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal') : null);
   const profile = me.data?.profile ?? null;
   const ready = me.data && entitlements.data;
+  const premiumHeld = entitlements.data?.entitlements['profile.premium_sections'] === true;
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.PM1">
@@ -192,6 +194,26 @@ export default function EditProfile() {
                   onPress={() => router.push('/profile/prompts')}
                   testID="pm1.prompts"
                 />
+                {/* P1 and P2 (P-0924): a verified member's premium sections, shown only while Premium
+                    is held (TRX-068), so the note says so below it. */}
+                {me.data!.is_verified ? (
+                  <>
+                    <Row
+                      label={t('pm1.lifestyle')}
+                      value=""
+                      note={premiumHeld ? null : t('pm1.premiumOnly')}
+                      onPress={() => router.push('/upgrade/lifestyle?return=pm1')}
+                      testID="pm1.lifestyle"
+                    />
+                    <Row
+                      label={t('pm1.career')}
+                      value=""
+                      note={premiumHeld ? null : t('pm1.premiumOnly')}
+                      onPress={() => router.push('/upgrade/career?return=pm1')}
+                      testID="pm1.career"
+                    />
+                  </>
+                ) : null}
               </Section>
             ) : null}
           </>
