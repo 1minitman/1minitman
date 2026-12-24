@@ -92,19 +92,23 @@ export default function International() {
     <SafeAreaView className="flex-1 bg-bg" testID="screen.GD2">
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
         <AuthHeader onBack={() => router.back()} title={t('upgrade.gd2.title')} />
-        {saved.error ? (
+        {saved.error || me.error ? (
           <View className="gap-3">
             <ErrorText testID="gd2.loadError">
-              {messageOr(t, messageKeyFor(toAppError(saved.error)), 'error.internal')}
+              {messageOr(t, messageKeyFor(toAppError(saved.error ?? me.error)), 'error.internal')}
             </ErrorText>
             <Button
               label={t('common.retry')}
               variant="secondary"
-              onPress={() => void saved.refetch()}
+              onPress={() => {
+                if (saved.error) void saved.refetch();
+                if (me.error) void me.refetch();
+              }}
               testID="gd2.retry"
             />
           </View>
-        ) : !saved.data ? (
+        ) : !saved.data || !me.data ? (
+          // The list waits for the member too: their own country is never offered (P-0941).
           <View testID="gd2.loading">
             <Skeleton className="h-20 w-full rounded" />
           </View>
