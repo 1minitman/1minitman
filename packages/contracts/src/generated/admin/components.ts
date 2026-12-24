@@ -8754,6 +8754,15 @@ export interface components {
             reason_code?: string;
             reason: string;
         };
+        AdminQueueCountList: {
+            items: components["schemas"]["AdminQueueCount"][];
+        };
+        AdminQueueCount: {
+            /** @enum {string} */
+            queue: "badges" | "media" | "cases" | "escalations" | "appeals";
+            open: number;
+            overdue: number | null;
+        };
         AdminRevenue: {
             rows: {
                 /** Format: date */

@@ -125,6 +125,7 @@ export { CASES_ASSIGN, CASES_CLAIM, CASES_READ, type CaseRoutesDeps } from './ht
 export { mountSafetyCaseRoutes, type SafetyCaseRoutesDeps } from './http/routes';
 export {
   caseInScope,
+  caseQueueCounts,
   caseRow,
   caseScopeSql,
   postgresCaseStore,

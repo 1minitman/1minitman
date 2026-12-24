@@ -239,6 +239,7 @@ import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountAdminAnalyticsRoutes, type AdminAnalytics } from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
 import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
+import { mountQueueCountRoutes } from '../modules/queue-counts';
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountIncidentRoutes, type Incidents } from '../modules/network-incidents';
@@ -560,6 +561,15 @@ export interface SurfaceDeps {
   safetyAppeals?: {
     appeals: SafetyAppeals;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-00-ADM-03 (P-0893): A04's queue counts. Left out, the route exists and answers 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  queueCounts?: {
+    database: Database;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+    appealSlaHours: () => Promise<number>;
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -1567,6 +1577,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyAppeals?.scopesOf ?? noScopes,
       ...(deps.safetyAppeals ? { appeals: deps.safetyAppeals.appeals } : {}),
+    });
+    mountQueueCountRoutes(router, {
+      guards: deps.auth.admin,
+      scopesOf: deps.queueCounts?.scopesOf ?? noScopes,
+      appealSlaHours: deps.queueCounts?.appealSlaHours ?? (() => Promise.resolve(48)),
+      ...(deps.queueCounts ? { database: deps.queueCounts.database } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,

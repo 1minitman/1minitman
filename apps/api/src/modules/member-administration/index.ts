@@ -113,6 +113,8 @@ export {
   createMemberDirectory,
   DIRECTORY_PERMISSION,
   IDENTIFIER_SEARCH_ACTION,
+  MEMBER_SEARCH_TYPE,
+  memberSearchProvider,
   type MemberDirectory,
 } from './infrastructure/directory-store';
 export {

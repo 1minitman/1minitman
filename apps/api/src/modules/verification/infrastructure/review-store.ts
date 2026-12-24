@@ -794,3 +794,22 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
     });
   },
 });
+
+/** A04's count of this queue (P-0893): open and overdue, as its list counts them, in scope. */
+export const badgeQueueCounts = async (
+  database: Database,
+  actor: Pick<BadgeActor, 'adminId' | 'scopes'>,
+): Promise<{ open: number; overdue: number }> => {
+  const [row] = await database.db.execute<{ open: number; overdue: number }>(sql`
+    SELECT count(*)::int AS open,
+           (count(*) FILTER (WHERE moderation_cases.sla_due_at < now()))::int AS overdue
+      FROM moderation_cases
+      JOIN badge_applications ON badge_applications.id = moderation_cases.source_id
+      LEFT JOIN users u ON u.id = badge_applications.user_id
+     WHERE moderation_cases.source_table = ${SOURCE}
+       AND moderation_cases.kind = ${BADGE_CASE_KIND}::case_kind_t
+       AND moderation_cases.status IN ('queued', 'claimed')
+       AND badge_applications.status::text = ANY(${`{${REVIEWABLE.join(',')}}`}::text[])
+       AND ${scopeOf(actor as BadgeActor)}`);
+  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0 };
+};

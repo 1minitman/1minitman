@@ -7,6 +7,7 @@ import {
   moveActive,
   relativeTime,
   searchTerm,
+  looksLikeIdentifier,
   searchTypeLabel,
   unreadBadge,
 } from './console-shell';
@@ -89,5 +90,18 @@ describe('internalLink', () => {
     ]) {
       expect(internalLink(link)).toBeUndefined();
     }
+  });
+});
+
+describe('looksLikeIdentifier (P-0893)', () => {
+  it('is an email or a phone, never a nickname or an id suffix', () => {
+    expect(looksLikeIdentifier('ada@example.com')).toBe(true);
+    expect(looksLikeIdentifier(' +234 803 000 0123 ')).toBe(true);
+    expect(looksLikeIdentifier('08030000123')).toBe(true);
+    expect(looksLikeIdentifier('ada')).toBe(false);
+    expect(looksLikeIdentifier('3f9a1c2e')).toBe(false);
+    expect(looksLikeIdentifier('ada@')).toBe(false);
+    expect(looksLikeIdentifier('+234')).toBe(false);
+    expect(looksLikeIdentifier('12-34')).toBe(false);
   });
 });

@@ -49,6 +49,25 @@ export const searchTerm = (raw: string): SearchTerm => {
   return { state: 'ready', q };
 };
 
+/** One `@`, something before it, and a dot inside the part after it; no spaces. */
+const isEmail = (q: string) => {
+  const parts = q.split('@');
+  if (parts.length !== 2 || /\s/.test(q)) return false;
+  const [local, domain] = parts as [string, string];
+  const dot = domain.indexOf('.');
+  return local.length > 0 && dot > 0 && dot < domain.length - 1;
+};
+const PHONE = /^\+?[0-9][0-9 ()-]{6,}$/;
+
+/**
+ * An email or a phone: global search never looks members up by these (P-0893), so the sheet
+ * points to the Members page, where the audited identifier search lives (rule 4).
+ */
+export const looksLikeIdentifier = (q: string): boolean => {
+  const trimmed = q.trim();
+  return isEmail(trimmed) || (PHONE.test(trimmed) && trimmed.replace(/[^0-9]/g, '').length >= 7);
+};
+
 /** A result group's heading: the catalogue's label for the type, or the type's own name. */
 export const searchTypeLabel = (type: string): string =>
   (translate(DEFAULT_LOCALE, `admin.search.type.${type}` as MessageKey) as string | undefined) ??

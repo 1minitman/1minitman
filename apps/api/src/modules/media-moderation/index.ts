@@ -93,4 +93,4 @@ export const createModerationModule = ({
 export { createModeration, type Moderation, type ModerationDeps } from './application/moderation';
 export { planMediaDecision, planPromptDecision } from './domain/decisions';
 export { mountModerationRoutes, type ModerationRoutesDeps } from './http/moderation-routes';
-export { postgresModerationStore } from './infrastructure/moderation-store';
+export { mediaQueueCounts, postgresModerationStore } from './infrastructure/moderation-store';

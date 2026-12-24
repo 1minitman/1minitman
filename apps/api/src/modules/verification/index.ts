@@ -82,6 +82,7 @@ export {
 export {
   BADGE_CASE_KIND,
   BADGE_PERMISSION,
+  badgeQueueCounts,
   postgresBadgeReviewStore,
 } from './infrastructure/review-store';
 
