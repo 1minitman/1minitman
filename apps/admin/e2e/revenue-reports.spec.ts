@@ -215,7 +215,8 @@ test.describe('A23 exports (P-0889)', () => {
     expect(console.keys('POST /admin/v1/reports/revenue/exports')[0]).toBeTruthy();
     await expect(page.getByTestId('exports.revenue_mine')).toBeVisible();
     await section.getByTestId('exports.revenue-download').click();
-    await expect(page).toHaveURL(new RegExp(DOWNLOAD.replace(/\./g, '\\.')));
+    // The download's own path, compared exactly (no pattern built from text).
+    await expect(page).toHaveURL((url) => url.pathname === DOWNLOAD);
   });
 
   test('a backwards range is refused before sending', async ({ page }) => {
