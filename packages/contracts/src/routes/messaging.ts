@@ -93,7 +93,7 @@ export const matchUnmatchRoute = createRoute({
 // ---- The 1-Minute Intro ----
 
 export const introOpenRoute = createRoute({
-  ...route('Intro'),
+  ...route('Intro', 'chat.actions'),
   method: 'post',
   path: '/intros/{id}/open',
   summary: 'Open the intro (D6)',
@@ -108,6 +108,7 @@ export const introOpenRoute = createRoute({
       'already_decided',
       'restricted',
       'not_found',
+      'rate_limited',
     ),
     200: { description: 'The session.', content: json(IntroSessionSchema) },
   },
@@ -256,7 +257,7 @@ export const messageSendRoute = createRoute({
 });
 
 export const conversationReadRoute = createRoute({
-  ...route('Chat'),
+  ...route('Chat', 'chat.actions'),
   method: 'post',
   path: '/conversations/{id}/read',
   summary: 'Mark read up to a message (D9)',
@@ -267,13 +268,13 @@ export const conversationReadRoute = createRoute({
     body: { content: json(ReadMarkRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     204: { description: 'Marked.' },
   },
 });
 
 export const conversationPatchRoute = createRoute({
-  ...route('Chat'),
+  ...route('Chat', 'chat.actions'),
   method: 'patch',
   path: '/conversations/{id}',
   summary: 'Mute, archive, per-chat read receipts (D10)',
@@ -284,7 +285,7 @@ export const conversationPatchRoute = createRoute({
     body: { content: json(ConversationPatchSchema), required: true },
   },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     200: { description: 'The caller’s state.', content: json(ParticipantStateSchema) },
   },
 });
@@ -334,7 +335,7 @@ export const messageReactionDeleteRoute = createRoute({
 });
 
 export const messageDeleteRoute = createRoute({
-  ...route('Chat'),
+  ...route('Chat', 'chat.actions'),
   method: 'delete',
   path: '/messages/{id}',
   summary: 'Delete my message (D9)',
@@ -342,7 +343,7 @@ export const messageDeleteRoute = createRoute({
     'Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Deleted.' },
   },
 });

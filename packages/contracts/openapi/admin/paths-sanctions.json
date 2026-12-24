@@ -412,10 +412,11 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
             "x-problem-codes": [
               "idempotency_key_reused",
-              "idempotency_in_progress"
+              "idempotency_in_progress",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {

@@ -734,7 +734,7 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "chat.actions",
         "summary": "Mark read up to a message (D9)",
         "description": "The watermark only moves forward. `read.updated` goes to Gold viewers only, and only when the reader sends receipts (rule 12).",
         "parameters": [
@@ -843,6 +843,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -883,7 +896,7 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "chat.actions",
         "summary": "Mute, archive, per-chat read receipts (D10)",
         "description": "`muted`, `archived` and `send_read_receipts` (true, false, or null to inherit `user_settings.send_read_receipts`; TRX-037). Last write wins; archive and mute do not release a slot.",
         "parameters": [
@@ -990,6 +1003,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {

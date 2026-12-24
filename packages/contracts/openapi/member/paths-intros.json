@@ -10,7 +10,7 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "chat.actions",
         "summary": "Open the intro (D6)",
         "description": "Sets the caller’s `a_opened_at` / `b_opened_at` once; the timer (`intro.seconds`) starts only when both are present (rules 1–2), then `started_at` and `ends_at` are set and `intro.started` is sent. Safe to repeat. Needs `intro.one_minute` (403 `entitlement`, upsell `B0`). 410 `expired` past `intro_expires_at`; 409 `already_decided` once decided; 403 `restricted`.",
         "parameters": [
@@ -110,6 +110,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
