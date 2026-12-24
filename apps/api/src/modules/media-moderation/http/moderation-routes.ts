@@ -4,6 +4,7 @@ import {
   adminMediaDecideRoute,
   adminMediaDetailRoute,
   adminMediaReleaseRoute,
+  adminMediaRejectReasonListRoute,
   adminModerationQueueRoute,
   adminPromptDecideRoute,
 } from '@1minitman/contracts/routes';
@@ -35,7 +36,7 @@ export interface ModerationRoutesDeps {
 export const mountModerationRoutes = (router: Router, deps: ModerationRoutesDeps): Router => {
   const read = deps.guards.requireAdmin(PERMISSION, { scoped: true });
   const write = [read, idempotent(deps.idempotency)] as const;
-  router.on('GET', ['/media/queue', '/media/:id'], read);
+  router.on('GET', ['/media/queue', '/media/reject-reasons', '/media/:id'], read);
   router.on(
     'POST',
     ['/media/:id/claim', '/media/:id/release', '/media/:id/decide', '/media/bulk-decide'],
@@ -59,6 +60,12 @@ export const mountModerationRoutes = (router: Router, deps: ModerationRoutesDeps
   router.openapi(adminModerationQueueRoute, async (c) => {
     const moderation = service();
     return c.json((await moderation.queue(await actor(c), c.req.valid('query'))) as never, 200);
+  });
+
+  // Before `/media/{id}`, which would take `reject-reasons` for an id.
+  router.openapi(adminMediaRejectReasonListRoute, async (c) => {
+    const moderation = service();
+    return c.json((await moderation.rejectReasons()) as never, 200);
   });
 
   router.openapi(adminMediaDetailRoute, async (c) => {

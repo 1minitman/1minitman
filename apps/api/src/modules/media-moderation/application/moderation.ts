@@ -77,6 +77,7 @@ export const createModeration = (deps: ModerationDeps) => {
   return {
     queue: (actor: ModerationActor, query: QueueQuery) => deps.store.queue(actor, query),
     detail: (actor: ModerationActor, mediaId: string) => deps.store.detail(actor, mediaId),
+    rejectReasons: async () => ({ items: await deps.store.rejectReasons() }),
 
     async claim(actor: ModerationActor, mediaId: string) {
       const outcome = await deps.store.claim(

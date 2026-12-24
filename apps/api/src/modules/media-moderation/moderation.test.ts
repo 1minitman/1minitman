@@ -163,6 +163,7 @@ const effects = (over: Partial<WriteEffects> = {}): WriteEffects => ({
 });
 
 const fakeStore = (): ModerationStore => ({
+  rejectReasons: () => Promise.resolve([]),
   queue: () => Promise.resolve({ items: [] }),
   detail: () => Promise.resolve({ media_id: 'x' }),
   claim: () => Promise.resolve({ media_id: 'x', cases: [], effects: effects({ notify: null }) }),

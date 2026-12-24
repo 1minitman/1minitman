@@ -80,7 +80,17 @@ export interface PromptOutcome {
   effects: WriteEffects;
 }
 
+/** A `media_reject` reason (P-0891). */
+export interface RejectReason {
+  code: string;
+  label_key: string;
+  member_message_key: string | null;
+  sort: number;
+}
+
 export interface ModerationStore {
+  /** The active `media_reject` reasons in `sort` order: what a reject takes (rule 17). */
+  rejectReasons(): Promise<RejectReason[]>;
   queue(actor: ModerationActor, query: QueueQuery): Promise<unknown>;
   detail(actor: ModerationActor, mediaId: string): Promise<unknown>;
   claim(actor: ModerationActor, mediaId: string, timeoutMinutes: number): Promise<ClaimOutcome>;

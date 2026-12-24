@@ -414,6 +414,39 @@ const previewOf = (
   };
 };
 
+type Variants = Record<string, { key?: unknown; mime?: unknown; bytes?: unknown }> | null;
+
+/** The member-safe blurred photo (P-0445) is not what a moderator decides on. */
+const NOT_A_THUMBNAIL = new Set(['blurred']);
+
+/**
+ * A queue card's thumbnail (P-0891): the smallest rendition the pipeline kept, by its stored
+ * size, else the review rendition; never the blurred one, never the raw upload. Null while the
+ * media is still processing.
+ */
+const thumbnailOf = (
+  variants: Variants,
+  storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+) => {
+  if (!storage || !variants) return { preview_url: null, preview_expires_at: null };
+  const kept = Object.entries(variants).filter(
+    ([name, rendition]) => !NOT_A_THUMBNAIL.has(name) && typeof rendition.key === 'string',
+  );
+  const sized = kept.filter(([, rendition]) => typeof rendition.bytes === 'number');
+  const [, smallest] =
+    sized.length > 0
+      ? sized.reduce((best, next) =>
+          (next[1].bytes as number) < (best[1].bytes as number) ? next : best,
+        )
+      : (kept.find(([name]) => name === 'review') ?? kept[0] ?? [null, null]);
+  if (!smallest) return { preview_url: null, preview_expires_at: null };
+  const link = storage.presignDownload(
+    { bucket: 'variants', key: smallest.key as string },
+    { expiresInSeconds: PREVIEW_SECONDS },
+  );
+  return { preview_url: link.url, preview_expires_at: link.expiresAt.toISOString() };
+};
+
 export const postgresModerationStore = (
   database: Database,
   deps: { storage?: Pick<ObjectStorage, 'presignDownload'> } = {},
@@ -475,6 +508,7 @@ export const postgresModerationStore = (
           case_kind: string;
           case_status: CaseRow['status'];
           media_id: string;
+          variants: Variants;
           cursor_key: string;
         }
     >(sql`
@@ -488,7 +522,7 @@ export const postgresModerationStore = (
              m.moderation_labels, m.face_match::text AS face_match,
              m.face_match_score::float8 AS face_match_score,
              m.ai_generated_score::float8 AS ai_generated_score, m.colour_filter_detected,
-             m.duration_ms, p.nickname, u.country::text AS country,
+             m.duration_ms, m.variants, p.nickname, u.country::text AS country,
              ${iso(sql`m.created_at`)} AS uploaded_at, ${page.key} AS cursor_key
         FROM moderation_cases
         JOIN media_assets m ON m.id = moderation_cases.source_id
@@ -519,7 +553,22 @@ export const postgresModerationStore = (
       claimed_at: row.claimed_at,
       escalated_at: row.escalated_at,
       ...mediaFields({ ...row, id: row.media_id, is_main: false }),
+      ...thumbnailOf(row.variants, deps.storage),
     }));
+  },
+
+  async rejectReasons() {
+    return [
+      ...(await database.db.execute<{
+        code: string;
+        label_key: string;
+        member_message_key: string | null;
+        sort: number;
+      }>(sql`
+        SELECT code, label_key, member_message_key, sort::int AS sort FROM decision_reasons
+         WHERE domain = 'media_reject' AND is_active
+         ORDER BY sort, code`)),
+    ];
   },
 
   async detail(actor, mediaId) {
