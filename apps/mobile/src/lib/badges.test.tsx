@@ -62,3 +62,18 @@ test('the counts are read again on each event that changes them', async () => {
   }
   expect(me).toHaveBeenCalledTimes(BADGE_EVENTS.length + 1);
 });
+
+test('once unmounted, an event touches nothing (the listeners are removed)', async () => {
+  me.mockResolvedValue({ unread: unread() } as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result, unmount } = await renderHook(() => useUnread(), { wrapper });
+  await waitFor(() => expect(result.current).toEqual(unread()));
+  // A left-over listener would still invalidate (an unmounted query just would not refetch).
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
+  await unmount();
+  for (const event of BADGE_EVENTS) await act(async () => mockBus.emit(event, {}));
+  expect(invalidate).not.toHaveBeenCalled();
+});

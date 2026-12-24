@@ -43,6 +43,7 @@ export default function International() {
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const cap = internationalCap(
     entitlements.data?.entitlements['discovery.international_countries'],
+    entitlements.data?.plan,
   );
   const [picked, setPicked] = useState<ReadonlySet<string> | null>(null);
   const [busy, setBusy] = useState(false);

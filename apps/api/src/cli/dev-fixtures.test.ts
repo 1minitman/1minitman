@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { entitlementCacheKey } from '@1minitman/entitlements';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
@@ -297,6 +298,25 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
     expect([...(await plan())]).toEqual([
       { cancel: false, env: 'sandbox', provider: 'flutterwave', payments: 2 },
     ]);
+  });
+
+  test("--billing drops the member's cached entitlements, so the next read sees the plan (P-0947)", async () => {
+    // The member exists after one plain run (the earlier tests may be skipped with -t).
+    expect((await fixtures()).code).toBe(0);
+    const [row] = await owner<
+      { id: string }[]
+    >`SELECT id::text AS id FROM users WHERE email = ${member}`;
+    const key = entitlementCacheKey(row!.id);
+    await redis.set(key, '{"stale":true}');
+    const { io } = capture();
+    expect(
+      await runDevFixtures(
+        ['--member', member, '--partner', partner, '--billing', 'active'],
+        source,
+        io,
+      ),
+    ).toBe(0);
+    expect(await redis.get(key)).toBeNull();
   });
 
   test('dev-send refuses members with no conversation between them', async () => {
