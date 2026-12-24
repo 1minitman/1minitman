@@ -154,6 +154,7 @@ describe('"Also ban" after the decision (rule 16; coordinator, 12 Dec 2026)', ()
           review,
           effects: { caseIds: [caseId], country: 'NG' },
           ban: { memberId, caseId, country: 'NG' },
+          approvedMemberId: null,
         }),
       recordBanApproval: (_actor: unknown, id: string, approvalId: string) => {
         recorded.push(`${id}:${approvalId}`);
@@ -277,5 +278,57 @@ describe('"Also ban" after the decision (rule 16; coordinator, 12 Dec 2026)', ()
         reason: 'r',
       },
     ]);
+  });
+});
+
+describe('an approval tells the member (GAP-MOD06-18, P-0960)', () => {
+  const review = { case: null } as unknown as BadgeReviewView;
+  const memberId = crypto.randomUUID();
+  const actor = {
+    context: { actorKind: 'admin' as const, adminId: 'a' },
+    adminId: 'a',
+    scopes: [],
+  };
+  const decided = (approvedMemberId: string | null) =>
+    ({
+      decide: () =>
+        Promise.resolve({
+          review,
+          effects: { caseIds: [], country: 'NG' },
+          ban: null,
+          approvedMemberId,
+        }),
+    }) as unknown as BadgeReviewStore;
+  const run = async (approvedMemberId: string | null, fails = false) => {
+    const told: string[] = [];
+    const warned: string[] = [];
+    const answer = await createBadgeReview({
+      store: decided(approvedMemberId),
+      config: { claimTimeoutMinutes: () => Promise.resolve(30) },
+      signal: {
+        entitlementsChanged: (id) => {
+          told.push(id);
+          return fails ? Promise.reject(new Error('redis down')) : Promise.resolve();
+        },
+      },
+      warn: (message) => warned.push(message),
+    }).decide(actor, 'app', { decision: 'approve', reason: 'checked' });
+    return { told, warned, answer };
+  };
+
+  test('approved: the member is signalled once, after the decision', async () => {
+    expect(await run(memberId)).toEqual({ told: [memberId], warned: [], answer: review });
+  });
+
+  test('no member approved (needs fix, not approved): no signal', async () => {
+    expect((await run(null)).told).toEqual([]);
+  });
+
+  test('a failed signal is logged and the decision stands', async () => {
+    expect(await run(memberId, true)).toEqual({
+      told: [memberId],
+      warned: ['entitlements.changed failed after commit'],
+      answer: review,
+    });
   });
 });

@@ -3,6 +3,7 @@ import type {
   BadgeActor,
   BadgeDecisionBody,
   BadgeEvents,
+  BadgeMemberSignal,
   BadgeQaVerdictBody,
   BadgeQueueQuery,
   BadgeReviewStore,
@@ -21,6 +22,8 @@ export interface BadgeReviewDeps {
   /** `cases.claim_timeout_minutes`, read per request. */
   config: { claimTimeoutMinutes(): Promise<number> };
   events?: BadgeEvents;
+  /** After an approval: clears the member's cached entitlements and tells their sockets. */
+  signal?: BadgeMemberSignal;
   /** Absent: "Also ban" answers `ban_requested: false`, cause `unavailable`. */
   ban?: BanRequester;
   warn?: (message: string, fields: Record<string, unknown>) => void;
@@ -125,6 +128,14 @@ export const createBadgeReview = (deps: BadgeReviewDeps) => {
         [deps.events?.queueCounts({ country: outcome.effects.country })],
         'queue.counts',
       );
+      // GAP-MOD06-18 (P-0960): the badge is an entitlement, so the member's cached set is cleared
+      // and their sockets told, after commit; a failure is logged and the decision stands.
+      if (outcome.approvedMemberId) {
+        await settle(
+          [deps.signal?.entitlementsChanged(outcome.approvedMemberId)],
+          'entitlements.changed',
+        );
+      }
       if (!outcome.ban) return outcome.review;
       const ban = alsoBan
         ? await requestBan(actor, alsoBan, outcome.ban, input.reason)

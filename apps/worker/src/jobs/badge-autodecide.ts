@@ -7,7 +7,9 @@ import {
   type Tx,
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { createWorkerEntitlementSignal } from '../entitlements/signal';
 import { defineJob } from '../platform/job';
+import { signalRedisFromProcess, type SignalRedis } from './billing-sync';
 import type { Logger } from '../platform/logger';
 import {
   evaluate,
@@ -36,6 +38,11 @@ export interface AutodecideOptions {
   random?: () => number;
   /** Tests only: limit the run to these applications (the database is shared in CI). */
   onlyIds?: readonly string[];
+  /**
+   * After each approval commits: the member's `ent:{user_id}` is cleared and `entitlements.changed`
+   * sent (GAP-MOD06-18, P-0960). A failure is the signal's to log; the approval stands.
+   */
+  notify?: (memberId: string) => Promise<void>;
 }
 
 const readConfig = async (tx: Tx, key: string): Promise<unknown> => {
@@ -170,6 +177,7 @@ export const autodecide = async (
   const limit = options.limit ?? AUTODECIDE_RUN_LIMIT;
   while (outcome.evaluated + outcome.failed < limit && !options.signal?.aborted) {
     let taken: string | null = null;
+    let member: string | null = null;
     try {
       const approved = await withWorkerTx(database, async (tx) => {
         const [row] = await tx.execute<{ id: string; user_id: string }>(sql`
@@ -187,11 +195,15 @@ export const autodecide = async (
              FOR UPDATE OF b SKIP LOCKED`);
         if (!row) return null;
         taken = row.id;
+        member = row.user_id;
         return decideOne(tx, row, rules, options);
       });
       if (approved === null) break;
       outcome.evaluated += 1;
-      if (approved) outcome.approved += 1;
+      if (approved) {
+        outcome.approved += 1;
+        if (member) await options.notify?.(member);
+      }
     } catch (error) {
       if (taken === null) throw error;
       skipped.push(taken);
@@ -209,10 +221,30 @@ export const autodecide = async (
  * `badge.autodecide` (plan §6; TRX-230): every minute (`worker_jobs.cron`, migration 0063). Until the
  * owner sets `badge.autodecide_rules` it decides nothing.
  */
-export const badgeAutodecide = defineJob({
-  name: 'badge.autodecide',
-  async handle(_payload, { database, logger, signal }) {
-    const outcome = await autodecide(database, { logger, ...(signal ? { signal } : {}) });
-    logger.info('badge auto-decision run', { ...outcome });
-  },
-});
+export const createBadgeAutodecide = (options: {
+  /** Opened per run and closed at its end; null without `REDIS_URL` (local runs only). */
+  redis: () => SignalRedis | null;
+  /** Tests: the run itself (`autodecide` by default). */
+  run?: typeof autodecide;
+}) =>
+  defineJob({
+    name: 'badge.autodecide',
+    async handle(_payload, { database, logger, signal }) {
+      const redis = options.redis();
+      try {
+        // GAP-MOD06-18 (P-0960): each automatic approval clears the member's cached entitlements
+        // and tells their sockets after its commit, as a reviewer's approval does in the API.
+        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const outcome = await (options.run ?? autodecide)(database, {
+          logger,
+          ...(signal ? { signal } : {}),
+          notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+        });
+        logger.info('badge auto-decision run', { ...outcome });
+      } finally {
+        redis?.close();
+      }
+    },
+  });
+
+export const badgeAutodecide = createBadgeAutodecide({ redis: signalRedisFromProcess });

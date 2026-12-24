@@ -5,7 +5,7 @@ import type { AdminStreamHub } from '../../platform/realtime/sse-hub';
 import type { AdminAccess } from '../admin-access';
 import type { RemoteConfigReader } from '../platform-config';
 import { createQueueRegistry, type QueueRegistry } from '../review-queue';
-import type { BadgeEvents, BanRequester } from './application/review-ports';
+import type { BadgeEvents, BadgeMemberSignal, BanRequester } from './application/review-ports';
 import { createBadgeReview, type BadgeReview } from './application/review-service';
 import {
   BADGE_CASE_KIND,
@@ -83,6 +83,7 @@ export const createBadgeReviewModule = ({
   config,
   adminStream,
   ban,
+  signal,
   logger,
   registry = createQueueRegistry(),
 }: {
@@ -90,6 +91,8 @@ export const createBadgeReviewModule = ({
   config: Pick<RemoteConfigReader, 'getOr'>;
   adminStream?: Pick<AdminStreamHub, 'publishToAll'>;
   ban?: BanRequester;
+  /** MOD-05's account signal: an approval clears `ent:{user_id}` and emits `entitlements.changed`. */
+  signal?: BadgeMemberSignal;
   logger: Logger;
   registry?: QueueRegistry;
 }): BadgeReview => {
@@ -99,6 +102,7 @@ export const createBadgeReviewModule = ({
     config: { claimTimeoutMinutes: () => config.getOr('cases.claim_timeout_minutes', 30) },
     ...(adminStream ? { events: badgeEvents(adminStream) } : {}),
     ...(ban ? { ban } : {}),
+    ...(signal ? { signal } : {}),
     warn: (message, fields) => logger.warn(message, fields),
   });
 };
