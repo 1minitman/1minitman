@@ -9225,6 +9225,11 @@ export interface components {
             risk_note?: string | null;
             reason: string;
         };
+        ResearchExport: {
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+        };
         AdminRiskCrossBorder: {
             new_gold_abroad_limit: number;
             new_gold_abroad: {

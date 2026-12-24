@@ -867,6 +867,10 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'findings: added and edited; risk accepted only on a wont_fix finding (rule 26), cleared when it leaves wont_fix; audited',
     ['research.finding.create'],
   ),
+  'POST /admin/v1/research/studies/{id}/export': mod18a35(
+    'export: queued as the A35 research CSV for the study, audited research.export; an unknown study 404, another format 422',
+    ['research.export'],
+  ),
   'PATCH /admin/v1/research/findings/{id}': mod18a35(
     'findings: added and edited; risk accepted only on a wont_fix finding (rule 26), cleared when it leaves wont_fix; audited',
     ['research.finding.update'],
@@ -1670,7 +1674,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A35 research's 11 (P-0954): a study's create and edit, a task's add and edit, a
     // participant's add and edit, a session's start, save or completion and its task results, a
     // finding's add and edit.
-    expect(writes.length).toBe(359);
+    // Plus A35's research export (P-0963).
+    expect(writes.length).toBe(360);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

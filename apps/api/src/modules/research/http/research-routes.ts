@@ -1,4 +1,5 @@
 import {
+  adminResearchExportRoute,
   adminResearchFindingCreateRoute,
   adminResearchFindingPatchRoute,
   adminResearchFindingsListRoute,
@@ -25,7 +26,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
-import { auditContextFrom } from '../../admin-access';
+import { auditContextFrom, exportItem } from '../../admin-access';
 import {
   ANALYTICS_READ,
   RESEARCH_MANAGE,
@@ -81,6 +82,7 @@ export const mountResearchRoutes = (router: Router, deps: ResearchRoutesDeps): R
     manage,
   );
   router.on('PUT', '/research/sessions/:id/task-results', manage);
+  router.on('POST', '/research/studies/:id/export', manage, once);
 
   const service = (): Research => {
     if (!deps.research) throw new ProblemError('dependency_unavailable');
@@ -179,6 +181,12 @@ export const mountResearchRoutes = (router: Router, deps: ResearchRoutesDeps): R
       (await service().updateFinding(who, c.req.valid('param').id, rest)) as never,
       200,
     );
+  });
+  // P-0963: the study's CSV, queued for `exports.admin.build`.
+  router.openapi(adminResearchExportRoute, async (c) => {
+    const { who, rest } = write(c, c.req.valid('json'));
+    const row = await service().queueExport(who, c.req.valid('param').id, rest.format);
+    return c.json(exportItem(row) as never, 202);
   });
   return router;
 };

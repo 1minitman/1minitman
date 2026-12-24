@@ -51,6 +51,12 @@ import {
   type BillingTable,
   type DayRange,
 } from '../exports/billing-file';
+import {
+  RESEARCH_KIND,
+  RESEARCH_MODULE,
+  researchExportKey,
+  writeResearchFile,
+} from '../exports/research-file';
 import type { ExportStorage } from '../exports/settings';
 import {
   WAITLIST_KIND,
@@ -271,10 +277,13 @@ export type Plan =
   | { kind: 'members'; ids: string[] }
   | { kind: 'waitlist'; filters: NonNullable<ReturnType<typeof waitlistFiltersOf>> }
   | { kind: 'billing'; table: BillingTable; range: DayRange }
-  | { kind: 'revenue'; range: DayRange; includeSandbox: boolean };
+  | { kind: 'revenue'; range: DayRange; includeSandbox: boolean }
+  | { kind: 'research'; studyId: string };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** P-0529: the stored range, checked again: two whole days, in order, at most 366 apart. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const dayRangeOf = (filters: Record<string, unknown>): DayRange => {
   const { from, to } = filters;
   if (typeof from !== 'string' || typeof to !== 'string' || !DAY.test(from) || !DAY.test(to)) {
@@ -322,6 +331,13 @@ export const planOf = (claim: Claim): Plan => {
     const sandbox = claim.filters.include_sandbox ?? false;
     if (typeof sandbox !== 'boolean') throw new ExportRefused('filters');
     return { kind: 'revenue', range: dayRangeOf(claim.filters), includeSandbox: sandbox };
+  }
+  // The A35 research export (P-0963): one study, pseudonymous rows.
+  if (claim.module === RESEARCH_MODULE && claim.kind === RESEARCH_KIND) {
+    const studyId = claim.filters.study_id;
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    if (typeof studyId !== 'string' || !UUID.test(studyId)) throw new ExportRefused('filters');
+    return { kind: 'research', studyId };
   }
   throw new ExportRefused('kind');
 };
@@ -523,7 +539,9 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                 ? billingExportKey(claim.id)
                 : plan.kind === 'revenue'
                   ? revenueExportKey(claim.id)
-                  : matrixExportKey(claim.id);
+                  : plan.kind === 'research'
+                    ? researchExportKey(claim.id)
+                    : matrixExportKey(claim.id);
       const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
         const path = join(dir, `export.${format}`);
@@ -539,10 +557,12 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                 ? await writeWaitlistFile(database, cipher!, path, plan.filters)
                 : plan.kind === 'matrix'
                   ? await writeMatrixFile(database, path)
-                  : await writeBillingFile(database, path, plan, {
-                      batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
-                      ...(signal ? { signal } : {}),
-                    });
+                  : plan.kind === 'research'
+                    ? await writeResearchFile(database, path, plan.studyId)
+                    : await writeBillingFile(database, path, plan, {
+                        batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
+                        ...(signal ? { signal } : {}),
+                      });
         await putObject(
           storage.target,
           key,

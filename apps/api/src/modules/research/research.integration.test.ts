@@ -622,4 +622,45 @@ describe.skipIf(!url)('A35 research on PostgreSQL (P-0954)', () => {
     // The plain fields stay readable: the finding's status is written as it is.
     expect(text).toContain('wont_fix');
   });
+
+  test('export: queued as the A35 research CSV for the study, audited research.export; an unknown study 404, another format 422', async () => {
+    const { id } = await study(1);
+    const queued = await call(researcher, 'POST', `/admin/v1/research/studies/${id}/export`, {
+      format: 'csv',
+    });
+    expect(queued.status).toBe(202);
+    const row = await json(queued);
+    expect(row).toMatchObject({
+      module: 'A35',
+      kind: 'research_sessions',
+      format: 'csv',
+      status: 'queued',
+    });
+    const [stored] = await database.db.execute<{ filters: Json; permission_key: string }>(sql`
+      SELECT filters, permission_key FROM admin_exports WHERE id = ${row.id as string}::uuid`);
+    expect(stored).toEqual({ filters: { study_id: id }, permission_key: 'research.manage' });
+    expect(await auditOf(row.id as string)).toEqual(['research.export']);
+    expect(
+      (
+        await call(
+          researcher,
+          'POST',
+          '/admin/v1/research/studies/00000000-0000-0000-0000-000000000000/export',
+          { format: 'csv' },
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await call(researcher, 'POST', `/admin/v1/research/studies/${id}/export`, {
+          format: 'xlsx',
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (await call(reader, 'POST', `/admin/v1/research/studies/${id}/export`, { format: 'csv' }))
+        .status,
+    ).toBe(403);
+    await database.db.execute(sql`DELETE FROM admin_exports WHERE id = ${row.id as string}::uuid`);
+  });
 });
