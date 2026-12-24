@@ -1,0 +1,7 @@
+{
+  "admin.access_state.no_role_title": "Your account has no access yet",
+  "admin.access_state.no_role_body": "Ask a super admin to give you a role. You'll see your work here as soon as they do.",
+  "admin.access_state.denied_title": "You can't open this page",
+  "admin.access_state.denied_body": "{page} needs a permission you don't have. Ask a super admin if you need it.",
+  "admin.access_state.back_to": "Back to {page}"
+}

@@ -42,6 +42,8 @@ const ME = {
   // P-0729 (#703): D2's own status.
   presence_pref: 'online',
   status_note: null,
+  // P-0882 (TRX-035): the tab badges' counts.
+  unread: { chats: 0, likes: 0, activity: 0, requests: 0 },
 };
 const SETTINGS = {
   theme: 'system',

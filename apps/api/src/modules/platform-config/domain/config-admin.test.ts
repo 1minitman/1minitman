@@ -7,9 +7,13 @@ import {
   flagPatchKind,
   isWindowInForce,
   adminRuleProblem,
+  registrySpec,
   remoteValueProblem,
+  URL_KEY,
+  urlValueProblem,
   versionPreview,
 } from './config-admin';
+import { REMOTE_CONFIG_KEYS } from '@1minitman/db';
 
 // MOD-02-API-05: the checks the admin config endpoints make before anything is written
 // (rules 4, 7, 9, 11; GAP-MOD02-19 to GAP-MOD02-21).
@@ -186,5 +190,60 @@ describe('MOD-01 rule 46: admin.* writes are checked beyond their range', () => 
   test('every other key is left to its range', () => {
     expect(adminRuleProblem('admin.approval_expiry_hours', 1, facts)).toBeNull();
     expect(adminRuleProblem('intro.voice_max_seconds', [], facts)).toBeNull();
+  });
+});
+
+describe('P-0902 (TRX-677): a *_url key holds an https URL', () => {
+  const urlKeys = Object.keys(REMOTE_CONFIG_KEYS).filter((key) => URL_KEY.test(key));
+
+  test('the URL keys are pinned: a new one is reviewed here', () => {
+    expect(urlKeys).toEqual([
+      'billing.apple_refund_url',
+      'billing.store_manage_url.app_store',
+      'billing.store_manage_url.google_play',
+      // 0258 (P-0901, TRX-676): where the app sends a member to pay on the web; null until set.
+      'billing.web_app_url',
+      'email.logo_url',
+    ]);
+    expect(URL_KEY.test('media.variant_url_ttl_seconds')).toBe(false);
+    expect(URL_KEY.test('billing.web_app_url')).toBe(true);
+  });
+
+  test.each(urlKeys)('%s: an https URL and null pass; anything else is refused', (key) => {
+    const spec = registrySpec(key);
+    expect(urlValueProblem(key, 'https://example.com/account', spec)).toBeNull();
+    expect(urlValueProblem(key, null, spec)).toBeNull();
+    for (const bad of [
+      'http://example.com',
+      'javascript:alert(1)',
+      '/relative/path',
+      'https://user:secret@example.com',
+      'https://',
+      'not a url',
+      `https://example.com/${'a'.repeat(2048)}`,
+      42,
+      { url: 'https://example.com' },
+    ]) {
+      expect({ key, bad, problem: urlValueProblem(key, bad, spec) }).toEqual({
+        key,
+        bad,
+        problem: 'An https URL (https://host/...)',
+      });
+    }
+  });
+
+  test('"" only for a key the migrations seed empty (seededEmpty), today email.logo_url', () => {
+    const seededEmpty = urlKeys.filter((key) => registrySpec(key)?.seededEmpty);
+    expect(seededEmpty).toEqual(['email.logo_url']);
+    expect(urlValueProblem('email.logo_url', '', registrySpec('email.logo_url'))).toBeNull();
+    expect(
+      urlValueProblem('billing.apple_refund_url', '', registrySpec('billing.apple_refund_url')),
+    ).toBe('An https URL (https://host/...)');
+  });
+
+  test('every other key is not checked', () => {
+    expect(
+      urlValueProblem('intro.window_hours', 'http://x', registrySpec('intro.window_hours')),
+    ).toBeNull();
   });
 });

@@ -1,0 +1,6 @@
+{
+  "n16.title": "Your free {plan} trial ends tomorrow",
+  "n16.body": "{amount} a month starts on {date}. Cancel before then to pay nothing.",
+  "n16.email.subject": "Your free trial ends tomorrow",
+  "n16.email.body": "From {date}, {plan} is {amount} a month through {store}. If you’d rather not continue, cancel before then and you won’t pay anything."
+}

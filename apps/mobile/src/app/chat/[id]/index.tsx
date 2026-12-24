@@ -2,7 +2,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
@@ -15,6 +15,14 @@ import {
   type PendingMessage,
 } from '@/components/chat/message-row';
 import { ErrorText } from '@/components/feedback';
+import {
+  forgetDropped,
+  queueChatMessage,
+  queuedChatMessages,
+  queuedText,
+  sendFailureOf,
+  useChatOutboxStore,
+} from '@/lib/chat-outbox';
 import { CONVERSATIONS_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { EFFECTS_ENTITLEMENT, EFFECTS_KEY, effectsCalls, sendableEffects } from '@/lib/effects';
@@ -23,6 +31,7 @@ import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
+import { outbox, useOutboxStore } from '@/lib/outbox';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
 import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
@@ -61,8 +70,10 @@ type Row = { pending: PendingMessage } | { message: Message };
  * D9 Chat thread (MOD-08-MOB-03, P-0813). The messages, newest at the bottom, with earlier ones on
  * request; each reads as one item with sender and time. The composer `d9-msg` (at most
  * `chat.message_max_chars`) sends with a client id, so Retry replays safely; a `safety_filter`
- * refusal keeps the text and is never sent again by itself; nothing is queued offline (ES6 is
- * MOD-08-MOB-04). Long press: Reply, Copy (written to the clipboard, never read from it), Delete
+ * refusal keeps the text and is never sent again by itself. ES6 (P-0883): a text written offline,
+ * or whose send lost the connection, waits in the outbox and goes once (photos and voice need the
+ * network); a message not sent says why (`send_failure_t`) with Try again (not when blocked or
+ * restricted; after the wait when rate limited), See why (restricted) and Delete, always. Long press: Reply, Copy (written to the clipboard, never read from it), Delete
  * (own messages) and one reaction from `chat.reaction_set` (six by default, GAP-MOD08-09). Opening
  * reads the conversation up to its newest message; Gold sees "Seen" (rule 12). The other member's
  * typing shows as a line. Read-only shows the reason and closed says so (never why, rule 9) in place
@@ -144,6 +155,26 @@ export default function ChatScreen() {
   );
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [pending, setPending] = useState<PendingMessage[]>([]);
+  // ES6 and the chat outbox (P-0883): text written offline waits there; what it then could not
+  // send for good comes back as dropped. Read again whenever the outbox changes or runs.
+  const waitingCount = useOutboxStore((state) => state.pending);
+  const [runs, setRuns] = useState(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the outbox changes
+  const queued = useMemo(() => queuedChatMessages(id), [id, waitingCount, runs]);
+  const dropped = useChatOutboxStore((state) => state.dropped).filter(
+    (item) => item.conversationId === id,
+  );
+  useEffect(
+    () =>
+      outbox.onRun((result) => {
+        setRuns((n) => n + 1);
+        if (result.sent > 0) {
+          void queryClient.invalidateQueries({ queryKey: threadKey(id) });
+          void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+        }
+      }),
+    [id, queryClient],
+  );
   const [composerError, setComposerError] = useState<string | null>(null);
   const [notLive, setNotLive] = useState(false);
   const [noChat, setNoChat] = useState(false);
@@ -262,12 +293,35 @@ export default function ChatScreen() {
         setImages([...(item.images ?? [])]);
         setComposerError(error.reason === 'entitlement' ? t('chat.upsell') : why);
         if (error.reason === 'entitlement') setNoChat(true);
-      } else if (error.reason === 'conversation_not_live') {
+      } else if (
+        error.reason === 'no_connection' &&
+        !item.images?.length &&
+        !item.voice &&
+        queueChatMessage(id, item) !== null
+      ) {
+        // The connection went: the text waits in the outbox with its client id (ES6, P-0883).
         drop();
-        setText(item.body);
-        setNotLive(true);
+        setRuns((n) => n + 1);
       } else {
-        mark('failed', why);
+        // ES6 (P-0883): why, by `send_failure_t`. Blocked reads like closed (TRX-257).
+        const failure = sendFailureOf(error);
+        if (failure === 'blocked') setNotLive(true);
+        setPending((all) =>
+          all.map((other) =>
+            other.clientMsgId === item.clientMsgId
+              ? {
+                  ...other,
+                  status: 'failed',
+                  error: why,
+                  failure,
+                  retryAt:
+                    failure === 'rate_limited'
+                      ? Date.now() + (error.retryAfterSeconds ?? 0) * 1000
+                      : null,
+                }
+              : other,
+          ),
+        );
       }
     }
   };
@@ -288,7 +342,7 @@ export default function ChatScreen() {
     const effect = effectKey;
     setEffectKey(null);
     setTrayOpen(false);
-    void deliver({
+    const draft: PendingMessage = {
       clientMsgId: uuidv7(),
       body,
       replyTo: replyTo?.id ?? null,
@@ -296,7 +350,13 @@ export default function ChatScreen() {
       ...(effect ? { effectKey: effect } : {}),
       status: 'sending',
       error: null,
-    });
+    };
+    // Offline, a text waits in the outbox (ES6, P-0883); photos cannot be added offline.
+    if (online === false && photos.length === 0 && queueChatMessage(id, draft) !== null) {
+      setRuns((n) => n + 1);
+      return;
+    }
+    void deliver(draft);
   };
 
   const act = async (work: () => Promise<void>) => {
@@ -466,8 +526,27 @@ export default function ChatScreen() {
   };
   const rows: Row[] = [
     ...pending.map((item) => ({ pending: item })),
+    ...[...queued].reverse().map((item) => ({
+      pending: { ...queuedText(item), status: 'queued' as const, error: null },
+    })),
+    ...dropped.map((item) => ({
+      pending: {
+        ...item.text,
+        status: 'failed' as const,
+        error: item.error ? messageOr(t, messageKeyFor(item.error), 'error.internal') : null,
+        failure: item.error ? sendFailureOf(item.error) : ('other' as const),
+        retryAt: null,
+      },
+    })),
     ...messages.map((message) => ({ message })),
   ];
+  // Delete (ES6): out of the outbox if it waits there, and off the screen either way.
+  const discard = (item: PendingMessage) => {
+    if (item.status === 'queued') outbox.discard(item.clientMsgId);
+    forgetDropped(item.clientMsgId);
+    setPending((all) => all.filter((other) => other.clientMsgId !== item.clientMsgId));
+    setRuns((n) => n + 1);
+  };
   const tooLong = length(text) > textMax;
 
   const composer = () => {
@@ -599,7 +678,11 @@ export default function ChatScreen() {
         <Button
           label={t('chat.send')}
           testID="chat.send"
-          disabled={(!text.trim() && images.length === 0) || tooLong || online === false}
+          disabled={
+            (!text.trim() && images.length === 0) ||
+            tooLong ||
+            (online === false && images.length > 0)
+          }
           onPress={send}
         />
       </View>
@@ -653,7 +736,15 @@ export default function ChatScreen() {
         }
         renderItem={({ item }) =>
           'pending' in item ? (
-            <PendingRow pending={item.pending} onRetry={(again) => void deliver(again)} />
+            <PendingRow
+              pending={item.pending}
+              onRetry={(again) => {
+                forgetDropped(again.clientMsgId);
+                void deliver({ ...again, failure: null, retryAt: null });
+              }}
+              onDelete={discard}
+              onSeeWhy={() => router.push('/account/restricted')}
+            />
           ) : (
             <MessageRow
               message={item.message}

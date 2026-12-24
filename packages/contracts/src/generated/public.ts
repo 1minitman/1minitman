@@ -1802,6 +1802,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/careers/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply for a job
+         * @description A job application ([WEB W30]) through the public form pipeline (`careers_apply`). The CV is a `cv` upload that must be clean: 409 `media_not_ready` (`upload_not_clean`) otherwise; in production no CV is clean until the real scanner runs (GAP-MOD14-37). A job not open (not live, or past `closes_at`) is 410 `expired` (`job_closed`); the same address applying to the same job within 30 days is 409 `duplicate` (`duplicate_recent`, MOD-15 rule 20). The applicant gets a receipt (W06) and the hiring inbox a notice (W07); no automatic rejection is ever sent. Answers the `J-n` reference only.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CareerApplicationRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CareerApplicationReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready; `duplicate`: Duplicate */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/forms/{form_key}/token": {
         parameters: {
             query?: never;
@@ -2796,7 +2931,7 @@ export interface components {
             bytes: number;
         };
         /** @enum {string} */
-        WebUploadPurpose: "contact_attachment" | "safety_evidence";
+        WebUploadPurpose: "contact_attachment" | "safety_evidence" | "cv";
         ContactReceipt: {
             /** @description `W-n` for a contact submission, `SR-n` for a safety report. */
             reference: string;
@@ -2846,6 +2981,36 @@ export interface components {
         };
         /** @enum {string} */
         WebSafetyCategory: "under_18" | "threats_violence" | "scam_money" | "fake_impersonation" | "harassment" | "sexual_no_consent" | "hate" | "other";
+        CareerApplicationReceipt: {
+            /** @description `J-n`. */
+            reference: string;
+        };
+        CareerApplicationRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            full_name: string;
+            email: string;
+            /** @description E.164. */
+            phone?: string;
+            current_location?: string;
+            /**
+             * Format: uuid
+             * @description A `cv` upload from `POST /public/v1/uploads`; it must be clean (409 otherwise).
+             */
+            cv_upload_id: string;
+            links?: string[];
+            cover_note?: string;
+            /** @enum {string} */
+            right_to_work?: "yes" | "no" | "needs_sponsorship";
+            heard_from?: string;
+            /** @enum {boolean} */
+            consent_privacy: true;
+            consent_future_roles: boolean;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
         PublicFormToken: {
             /** @description Sent back as `form_token` with the form; good for one form only. */
             token: string;
@@ -2864,7 +3029,7 @@ export interface components {
          * @description A website form that runs the public form pipeline.
          * @enum {string}
          */
-        PublicFormKey: "contact" | "safety_report" | "newsletter" | "waitlist";
+        PublicFormKey: "contact" | "safety_report" | "newsletter" | "waitlist" | "careers_apply";
         /** @description The category of the link and its e-mail switch, nothing else. This route only switches off marketing and optional categories: transactional, billing, security and safety mail is never switched off by it and keeps arriving. */
         EmailUnsubscribeState: {
             /** @example likes */

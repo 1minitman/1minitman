@@ -1,0 +1,6 @@
+{
+  "admin.approval.sent": "Sent for approval",
+  "admin.approval.id": "ID",
+  "admin.approval.expires_in_hours": "Expires in {hours} h",
+  "admin.approval.view_request": "View request"
+}

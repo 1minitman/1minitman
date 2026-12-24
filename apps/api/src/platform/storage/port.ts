@@ -96,7 +96,15 @@ export interface ObjectStorage {
    */
   presignDownload(
     ref: ObjectRef,
-    options?: { expiresInSeconds?: number; responseContentType?: string },
+    options?: {
+      expiresInSeconds?: number;
+      responseContentType?: string;
+      /**
+       * P-0859: signed as `response-content-disposition`, so a document is saved, never shown in
+       * the browser (`attachment; filename="…"`).
+       */
+      responseContentDisposition?: string;
+    },
   ): PresignedDownload;
   /** The object's real size and type, or `null` when there is none. */
   head(ref: ObjectRef): Promise<StoredObject | null>;

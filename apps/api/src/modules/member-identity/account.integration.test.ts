@@ -172,6 +172,8 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         // MOD-07's D2 status (GAP-MOD07-41): online and no note while no status reader is wired.
         presence_pref: 'online',
         status_note: null,
+        // P-0882 (TRX-035): the tab badges' counts, all zero while no counter is wired.
+        unread: { chats: 0, likes: 0, activity: 0, requests: 0 },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
@@ -197,6 +199,23 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       });
       const me = await json(await call(await signIn(id), 'GET', '/me', undefined, withStatus));
       expect(me).toMatchObject({ id, presence_pref: 'dnd', status_note: 'At the gym' });
+      expect(asked).toEqual([id]);
+    });
+
+    test('P-0882 (TRX-035): GET /v1/me carries the unread counts the counter gives for this member', async () => {
+      const id = await newMember();
+      const asked: string[] = [];
+      const withUnread = appWith({
+        ...fullDeps(),
+        unread: {
+          counts: (memberId) => {
+            asked.push(memberId);
+            return Promise.resolve({ chats: 2, likes: 12, activity: 3, requests: 1 });
+          },
+        },
+      });
+      const me = await json(await call(await signIn(id), 'GET', '/me', undefined, withUnread));
+      expect(me).toMatchObject({ id, unread: { chats: 2, likes: 12, activity: 3, requests: 1 } });
       expect(asked).toEqual([id]);
     });
 

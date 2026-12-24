@@ -158,7 +158,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "The signed-in member",
-        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41).",
+        "description": "Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41). `unread` carries the tab badges’ counts (TRX-035, P-0882): conversations with unread messages, new likes, unread activity and pending Direct Specs, each counted as its list counts; the app refreshes `/me` on the socket’s events.",
         "responses": {
           "200": {
             "description": "The member.",
@@ -1275,6 +1275,99 @@
             }
           }
         }
+      },
+      "get": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "Read the member’s saved answers",
+        "description": "GAP-MOD04-53 (P-0925): what `PUT /v1/me/answers` answers, read only: every set the member has answered and the stored profile strength (nothing is recomputed). A consent-gated set (faith, genotype) is left out while the member’s latest record of its consent is a withdrawal; its rows are erased within 30 days (`sensitive.erase`, LG6).",
+        "responses": {
+          "200": {
+            "description": "The member’s own answers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Answers"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/v1/me/preferences": {
@@ -1523,6 +1616,101 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PreferenceSets"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/me/profile-sets": {
+      "get": {
+        "tags": [
+          "Member profile"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "The profile sections the member may answer",
+        "description": "P1, P2 and P4 (GAP-MOD04-53, P-0925): the option sets with `in_profile`, in the catalogue’s order; read each set’s options with `GET /v1/options/option-set.<key>`. A set that needs a consent (faith, genotype) is listed only while the member’s latest record of that consent is a grant (rule 4). A premium-only set is listed with its flag; saving it needs a verified member (`PUT /v1/me/answers`, 403 `entitlement`).",
+        "responses": {
+          "200": {
+            "description": "The sections.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileSets"
                 }
               }
             }
@@ -8762,6 +8950,9 @@
               "string",
               "null"
             ]
+          },
+          "unread": {
+            "$ref": "#/components/schemas/MeUnread"
           }
         },
         "required": [
@@ -8783,7 +8974,8 @@
           "prompts",
           "upgrade_progress",
           "presence_pref",
-          "status_note"
+          "status_note",
+          "unread"
         ]
       },
       "Profile": {
@@ -8998,6 +9190,34 @@
           "dnd",
           "invisible"
         ]
+      },
+      "MeUnread": {
+        "type": "object",
+        "properties": {
+          "chats": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "likes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "activity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "requests": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "chats",
+          "likes",
+          "activity",
+          "requests"
+        ],
+        "additionalProperties": false
       },
       "MeEntitlements": {
         "type": "object",
@@ -9466,6 +9686,60 @@
           "multi_select",
           "max_select",
           "can_be_dealbreaker",
+          "premium_only"
+        ]
+      },
+      "ProfileSets": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfileSet"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "ProfileSet": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z_]{2,40}$",
+            "description": "An option set (`option_sets.key`).",
+            "example": "smoking"
+          },
+          "label_key": {
+            "type": "string"
+          },
+          "question_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "multi_select": {
+            "type": "boolean"
+          },
+          "max_select": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "premium_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label_key",
+          "question_key",
+          "multi_select",
+          "max_select",
           "premium_only"
         ]
       },

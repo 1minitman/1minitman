@@ -18,6 +18,7 @@ import type {
   PendingActionKind,
   PendingActionRow,
 } from './ports';
+import type { ClientKind } from '../../../platform/auth/principals';
 
 /** The contract's `PendingActionSummary` (no row id). */
 const summaryOf = (row: PendingActionRow | null) =>
@@ -257,14 +258,16 @@ export const createMemberPlanChoices = (deps: {
   /**
    * `GET /v1/upgrade?plan=` (D15; P-0877, TRX-652, GAP-MOD10-01): the flow's steps, the first not
    * done and, once the plan is held, the gate's open action delivered once (no server replay).
+   * Only the app performs the action, so only an app read completes it; a web read shows it and
+   * leaves it open (P-0919, TRX-694, GAP-MOD10-110).
    */
-  const upgrade = (memberId: string, plan: UpgradePlan) =>
+  const upgrade = (memberId: string, plan: UpgradePlan, clientKind: ClientKind) =>
     deps.store.inTransaction(memberId, async (tx) => {
       const { role } = await requireVerified(tx);
       const held = roleAtLeast(role, HOLDS[plan]);
       const action = await tx.openPendingAction(plan);
       if (held) {
-        if (action) await tx.completePendingAction(action.id);
+        if (action && clientKind === 'app') await tx.completePendingAction(action.id);
         return { plan, held, steps: [], next: null, pending_action: summaryOf(action) };
       }
       const done = new Set(await tx.upgradeSteps(plan));

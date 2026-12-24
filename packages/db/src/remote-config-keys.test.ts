@@ -25,6 +25,7 @@ const row = (over: Partial<RemoteConfigKeyRow> = {}): RemoteConfigKeyRow => ({
   min_value: '1',
   max_value: '72.5',
   group_key: 'intro',
+  seeded_empty: false,
   ...over,
 });
 
@@ -48,6 +49,17 @@ describe('the registry renderer', () => {
       max: null,
       group: null,
     });
+  });
+
+  test('P-0902: a text key seeded empty says so; no other key carries the field', () => {
+    const empty = row({ key: 'email.logo_url', value_type: 'string', seeded_empty: true });
+    expect(specOf(empty)).toMatchObject({ valueType: 'string', seededEmpty: true });
+    expect(specOf(row())).not.toHaveProperty('seededEmpty');
+    expect(renderRemoteConfigKeys([empty])).toContain(
+      "    group: 'intro',\n    seededEmpty: true,\n  },",
+    );
+    expect(REMOTE_CONFIG_KEYS['email.logo_url']).toMatchObject({ seededEmpty: true });
+    expect(REMOTE_CONFIG_KEYS['billing.apple_refund_url']).not.toHaveProperty('seededEmpty');
   });
 
   test('it renders each key as a typed entry', () => {
@@ -90,8 +102,9 @@ describe('the generated registry', () => {
     // discovery.distance_bands_km (TRX-233); 0084 adds chat.voice_max_seconds and
     // chat.images_per_message_max (P-0450); 0111 (P-0503) adds appeals.evidence_max, public. 0113 adds the three public store links (GAP-MOD10-08, TRX-293). 0158 adds groups.reaction_set (GAP-MOD12-36); 0175 adds groups.pinned_max (GAP-MOD12-45).
     // 0224 adds the public discovery.distance_steps_km (TRX-552, P-0777). 0234 adds the public
-    // chat.reaction_set (GAP-MOD08-09, P-0805).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(62);
+    // chat.reaction_set (GAP-MOD08-09, P-0805). 0258 adds the public billing.web_app_url
+    // (TRX-676, P-0901).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(63);
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('chat.reaction_set');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('discovery.distance_steps_km');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.pinned_max');

@@ -1,0 +1,9 @@
+{
+  "admin.preferences.title": "Preferences",
+  "admin.preferences.description": "These choices are kept in this browser only.",
+  "admin.preferences.single_key": "Single-key shortcuts",
+  "admin.preferences.single_key_hint": "Keys such as g then m, j, k and ?. Ctrl or Cmd + K and Esc always work.",
+  "admin.preferences.single_key_on": "On",
+  "admin.preferences.single_key_off": "Off",
+  "admin.preferences.open": "Preferences"
+}

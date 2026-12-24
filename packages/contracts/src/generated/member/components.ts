@@ -662,6 +662,24 @@ export interface components {
             /** @enum {string} */
             plan: "premium" | "gold";
         };
+        ProrationPreview: {
+            /** @enum {string} */
+            plan: "premium" | "gold";
+            /** @enum {string} */
+            current_plan: "premium" | "gold";
+            /** @enum {string} */
+            kind: "upgrade" | "downgrade";
+            current_price_usd_cents: number;
+            new_price_usd_cents: number | null;
+            credit_usd_cents: number | null;
+            due_usd_cents: number | null;
+            /** Format: date-time */
+            as_of: string;
+            /** Format: date-time */
+            next_renewal_at: string | null;
+            /** Format: date-time */
+            effective_at: string | null;
+        };
         SubscriptionCancel: {
             /** @enum {boolean} */
             cancel_at_period_end: true;
@@ -717,6 +735,10 @@ export interface components {
                 default_locale: "en" | "pcm" | "fr";
                 emergency_number: string | null;
                 emergency_number_verified: boolean;
+                allows_international: boolean;
+                is_launch_market: boolean;
+                /** @enum {string|null} */
+                default_market_status: "beta" | "waitlist" | null;
             }[];
             i18n: {
                 en: number;
@@ -1533,6 +1555,7 @@ export interface components {
             upgrade_progress: components["schemas"]["UpgradeProgress"];
             presence_pref: components["schemas"]["Presence"];
             status_note: string | null;
+            unread: components["schemas"]["MeUnread"];
         };
         Profile: {
             nickname: string;
@@ -1567,6 +1590,12 @@ export interface components {
         };
         /** @enum {string} */
         Presence: "online" | "away" | "dnd" | "invisible";
+        MeUnread: {
+            chats: number;
+            likes: number;
+            activity: number;
+            requests: number;
+        };
         MeEntitlements: {
             /** @enum {string} */
             role: "BASIC" | "PENDING_REVIEW" | "ACTIVE" | "CLASSIC" | "SUPER";
@@ -1675,6 +1704,21 @@ export interface components {
             multi_select: boolean;
             max_select: number | null;
             can_be_dealbreaker: boolean;
+            premium_only: boolean;
+        };
+        ProfileSets: {
+            items: components["schemas"]["ProfileSet"][];
+        };
+        ProfileSet: {
+            /**
+             * @description An option set (`option_sets.key`).
+             * @example smoking
+             */
+            key: string;
+            label_key: string;
+            question_key: string | null;
+            multi_select: boolean;
+            max_select: number | null;
             premium_only: boolean;
         };
         LapseChoicesView: {
@@ -2423,6 +2467,8 @@ export interface components {
             mime_type: string;
             bytes: number;
             sha256: string;
+            /** @enum {string} */
+            upgrade_plan?: "premium" | "gold";
         };
         MediaAssetState: {
             /** Format: uuid */
