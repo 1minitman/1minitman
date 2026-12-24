@@ -14,5 +14,4 @@ export const pendingJobs: readonly PendingJob[] = [
   { name: 'offers.purge_identifiers', owner: 'MOD-10', task: 'GAP-EXE00-04' },
   { name: 'edge.import', owner: 'MOD-17' },
   { name: 'ip_rules.sync', owner: 'MOD-17' },
-  { name: 'exports.scheduled', owner: 'MOD-18' },
 ];

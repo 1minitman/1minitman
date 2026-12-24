@@ -106,6 +106,7 @@ export * from './schemas/admin-network-stream';
 export * from './schemas/admin-analytics';
 export * from './schemas/admin-research';
 export * from './schemas/admin-analytics-reports';
+export * from './schemas/analytics-tab-access';
 export * from './schemas/safety';
 export * from './schemas/sanctions-ladder';
 export * from './abuse-rules/pattern';
