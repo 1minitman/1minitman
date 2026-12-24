@@ -238,6 +238,8 @@ export const AdminSubscriptionSchema = z
     trial_end: atOrNull,
     scheduled_plan: PLAN.nullable(),
     scheduled_change_at: atOrNull,
+    /** Why a paused plan is paused: a MOD-05 suspension, the store, or an admin (P-0875; P-0912). */
+    paused_reason: z.enum(['suspension', 'store_pause', 'admin']).nullable(),
     created_at: at,
   })
   .openapi('AdminSubscription');
