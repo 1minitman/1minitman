@@ -554,7 +554,6 @@ export const NO_SUCCESS: Record<string, string> = {
   'PATCH /analytics/reports/{id}': A34_WRITE,
   'DELETE /analytics/reports/{id}': A34_WRITE,
   'POST /analytics/schedules': A34_WRITE,
-  'POST /analytics/exports': A34_WRITE,
   'PATCH /analytics/schedules/{id}': A34_WRITE,
   'DELETE /analytics/schedules/{id}': A34_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
@@ -1185,6 +1184,13 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
+      },
+      // MOD-00-ADM-03 (P-0893): A04's queue counts on the real stores.
+      queueCounts: {
+        database,
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+        appealSlaHours: () => Promise.resolve(48),
       },
       // MOD-09-API-06: A14 cases on the real store; config at its fallbacks, no stream.
       safetyCases: {

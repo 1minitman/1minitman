@@ -163,20 +163,3 @@ export const AnalyticsScheduleDeleteSchema = z
   .object({ reason: AdminReasonSchema })
   .strict()
   .openapi('AnalyticsScheduleDelete');
-
-// ---- the export (MOD-18-API-05b, P-0965)
-
-/**
- * `POST /analytics/exports`: a tab and its filters (rule 11, as a saved report's) as CSV. The
- * requesting admin's `analytics.export` scopes are kept with the request, so the file shows what
- * they could see when they asked (rule 13). XLSX and PDF wait for a library (GAP-MOD18-24).
- */
-export const AnalyticsExportRequestSchema = z
-  .object({
-    tab: z.enum(ANALYTICS_REPORT_TABS),
-    query: ReportQuery,
-    format: z.enum(ANALYTICS_SCHEDULE_FORMATS),
-    reason: AdminReasonSchema,
-  })
-  .strict()
-  .openapi('AnalyticsExportRequest');

@@ -896,10 +896,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['analytics.report.delete'],
     ['analytics.report.delete', 'analytics.schedule.delete'],
   ),
-  'POST /admin/v1/analytics/exports': mod18a34(
-    'export: a tab and its filters queued as the A34 CSV with the admin’s analytics.export scopes (rule 13); a member id refused (rule 11); XLSX 422; audited analytics.export.request',
-    ['analytics.export.request'],
-  ),
   'POST /admin/v1/analytics/schedules': mod18a34(
     'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
     ['analytics.schedule.create'],
@@ -1714,8 +1710,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A35's research export (P-0963).
     // Plus A34's six (P-0955): a saved report's create, edit and delete, a schedule's create, edit
     // and delete.
-    // Plus A34's export request (P-0965).
-    expect(writes.length).toBe(367);
+    expect(writes.length).toBe(366);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

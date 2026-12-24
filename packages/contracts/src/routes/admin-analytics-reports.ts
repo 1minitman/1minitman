@@ -1,7 +1,6 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { ProblemCode } from '../errors/registry';
 import {
-  AnalyticsExportRequestSchema,
   AnalyticsReportCreateSchema,
   AnalyticsReportIdParamsSchema,
   AnalyticsReportPatchSchema,
@@ -13,7 +12,6 @@ import {
   AnalyticsScheduleSchema,
   AnalyticsSchedulesSchema,
 } from '../schemas/admin-analytics-reports';
-import { AdminExportSchema } from '../schemas/admin';
 import { IdempotencyHeadersSchema } from '../schemas/headers';
 import {
   ADMIN_PERMISSION_EXTENSION,
@@ -173,20 +171,4 @@ export const adminAnalyticsScheduleDeleteRoute = createRoute({
   description: 'Audit `analytics.schedule.delete`.',
   request: { params: AnalyticsReportIdParamsSchema, body: json(AnalyticsScheduleDeleteSchema) },
   responses: { ...problemResponses(...READ_PROBLEMS), ...deleted },
-});
-
-// ---- the export (MOD-18-API-05b, P-0965)
-
-export const adminAnalyticsExportRoute = createRoute({
-  ...base('analytics.export', 'Admin analytics reports'),
-  method: 'post',
-  path: '/analytics/exports',
-  summary: 'Ask for an analytics export (A34)',
-  description:
-    'A tab and its filters as CSV: one row per metric, a member count under 10 written `<10` and its value never (rule 12); a figure the tab leaves out (a total that would reveal one, a rate it cannot compute) is an empty cell. Step-up and a reason; the admin’s `analytics.export` scopes are kept with the request and applied to every read (rule 13). Queued at once (module `A34`, kind `analytics`). Audited `analytics.export.request`; the download `analytics.export.download`. XLSX and PDF wait for a library (GAP-MOD18-24).',
-  request: { headers: IdempotencyHeadersSchema, body: json(AnalyticsExportRequestSchema) },
-  responses: {
-    ...problemResponses(...POST_PROBLEMS),
-    202: { description: 'The queued export.', content: body(AdminExportSchema) },
-  },
 });

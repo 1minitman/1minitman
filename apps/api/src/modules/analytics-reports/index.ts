@@ -1,6 +1,5 @@
 // A34 saved reports and scheduled exports (MOD-18-API-05, P-0955).
 export {
-  ANALYTICS_EXPORT,
   REPORTS_MANAGE,
   REPORTS_READ,
   SCHEDULES_MANAGE,

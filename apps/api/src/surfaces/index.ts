@@ -4,8 +4,10 @@ import {
   type SubmissionStore,
   type VerificationStore,
   mountBadgeRoutes,
+  mountLivenessRoutes,
   mountPhoneStepRoutes,
   mountVerificationRoutes,
+  type LivenessStep,
   type PhoneStep,
 } from '../modules/verification';
 import {
@@ -237,6 +239,7 @@ import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import { mountAdminAnalyticsRoutes, type AdminAnalytics } from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
 import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
+import { mountQueueCountRoutes } from '../modules/queue-counts';
 import type { Database } from '@1minitman/db';
 import { mountReportRoutes, type SafetyReports } from '../modules/safety-reports';
 import { mountIncidentRoutes, type Incidents } from '../modules/network-incidents';
@@ -543,8 +546,6 @@ export interface SurfaceDeps {
   research?: Research;
   /** MOD-18-API-05 (P-0955): A34 saved reports and schedules. Left out, they answer 503. */
   analyticsReports?: AnalyticsReports;
-  /** P-0965: the admin's scopes for the A34 export (`adminScopes`). */
-  analyticsScopesOf?: (adminId: string, permission: string) => Promise<Scope[]>;
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
@@ -563,6 +564,15 @@ export interface SurfaceDeps {
   safetyAppeals?: {
     appeals: SafetyAppeals;
     scopesOf: ModerationRoutesDeps['scopesOf'];
+  };
+  /**
+   * MOD-00-ADM-03 (P-0893): A04's queue counts. Left out, the route exists and answers 503;
+   * `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
+   */
+  queueCounts?: {
+    database: Database;
+    scopesOf: ModerationRoutesDeps['scopesOf'];
+    appealSlaHours: () => Promise<number>;
   };
   /**
    * MOD-00 stage B: the shell's notifications and saved views (GAP-MOD00-07). Left out, those
@@ -754,6 +764,8 @@ export interface SurfaceDeps {
   statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
   badgePhone?: PhoneStep;
+  /** MOD-06-API-04: the face check (B5). Absent, both routes answer 503. */
+  badgeLiveness?: LivenessStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -1006,6 +1018,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountLivenessRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgeLiveness ? { liveness: deps.badgeLiveness } : {}),
+    });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
@@ -1544,7 +1560,6 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.analyticsReports ? { reports: deps.analyticsReports } : {}),
-      ...(deps.analyticsScopesOf ? { scopesOf: deps.analyticsScopesOf } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,
@@ -1571,6 +1586,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       scopesOf: deps.safetyAppeals?.scopesOf ?? noScopes,
       ...(deps.safetyAppeals ? { appeals: deps.safetyAppeals.appeals } : {}),
+    });
+    mountQueueCountRoutes(router, {
+      guards: deps.auth.admin,
+      scopesOf: deps.queueCounts?.scopesOf ?? noScopes,
+      appealSlaHours: deps.queueCounts?.appealSlaHours ?? (() => Promise.resolve(48)),
+      ...(deps.queueCounts ? { database: deps.queueCounts.database } : {}),
     });
     mountBroadcastAdminRoutes(router, {
       guards: deps.auth.admin,
