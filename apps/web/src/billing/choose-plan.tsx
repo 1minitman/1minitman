@@ -1,5 +1,6 @@
 import { Button, Notice, Spinner } from '@1minitman/ui-web';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { api } from '../lib/api';
 import { attemptKey } from '../lib/billing';
 import { isHttpsUrl, usd } from '../lib/billing-account';
@@ -14,7 +15,9 @@ import {
 } from '../lib/billing-plans';
 import { lookup, t } from '../lib/i18n';
 import { ApiError, call, problemMessage, problemOf, retryUnlessRefused } from '../lib/problem';
+import { trialLive } from '../lib/billing-trial';
 import { billingQuery } from './plan-card';
+import { trialQuery } from './trial-query';
 
 // MOD-10-WEB-01b part 1 (P-0905; TRX-680): P5 and GD5 on the web. For a member with no live plan:
 // each paid plan with its web price, and what stands between the member and it (the Black Badge,
@@ -144,10 +147,16 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
 export const ChoosePlan = () => {
   const billing = useQuery(billingQuery);
   const plans = useQuery(plansQuery);
+  // P-0920: while a free trial runs, Premium is kept from the trial card, not offered here.
+  const trial = useQuery({ ...trialQuery, enabled: billing.data?.subscription === null });
+  const [now] = useState(() => Date.now());
   // Only for a member with no live plan; one with a plan sees BL1 (P-0904).
   if (!billing.data || billing.data.subscription !== null) return null;
   const rows = plans.data?.plans ?? [];
-  const offered = PAID_PLANS.filter((plan) => mayAskUpgrade(billing.data, plan));
+  const onTrial = trialLive(trial.data?.trial, now);
+  const offered = PAID_PLANS.filter(
+    (plan) => mayAskUpgrade(billing.data, plan) && !(onTrial && plan === 'premium'),
+  );
   if (offered.length === 0) return null;
 
   return (

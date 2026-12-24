@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Frame } from './auth/frame';
 import { BadgeCard } from './billing/badge-card';
 import { ChoosePlan } from './billing/choose-plan';
+import { TrialCard } from './billing/trial-card';
 import { ManagePlan } from './billing/manage-plan';
 import { MoveUp } from './billing/move-up';
 import { Payments } from './billing/payments';
@@ -32,6 +33,8 @@ export const Home = ({ accountStatus }: { accountStatus: AccountStatus }) => {
         <>
           <BadgeCard />
           {/* P-0905: starting Premium or Gold, for a member with no live plan. */}
+          {/* P-0920: the Premium free trial (B11, BL7), above the plan offers. */}
+          <TrialCard />
           <ChoosePlan />
           {/* P-0906: a live web Premium plan moving up to Gold, with GD5's preview. */}
           <MoveUp />
