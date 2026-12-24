@@ -48,7 +48,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     await database.close();
   });
 
-  const newMember = async (country = 'NG') => {
+  const newMember = async (country: string | null = 'NG') => {
     n += 1;
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO users (email, country) VALUES (${`bill.${run}.${n}@example.test`}, ${country})
@@ -367,6 +367,16 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       // The admin member-360 view still shows what is saved (coordinator, 24 Dec 2026).
       stored: 1,
     });
+  });
+
+  test('P-0940 (review of #915): a member with no country set still reads back every saved country, from the GET and the PUT', async () => {
+    const nowhere = await newMember(null);
+    await setMemberRoleForTest(nowhere, { role: 'ACTIVE' });
+    const saved = await billing.saveInternational(nowhere, ['NG']);
+    expect([saved, await billing.readInternational(nowhere)]).toEqual([
+      { countries: ['NG'] },
+      { countries: ['NG'] },
+    ]);
   });
 
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {

@@ -516,12 +516,16 @@ describe.skipIf(!ready)('0194 · discovery_candidates()', () => {
   // home country (users.country), even one saved before the viewer's country changed.
   test('0265 · international: never the viewer’s own country, even when saved before it changed', async () => {
     const abroad = await person({ country: 'KE', km: 3000 });
+    // The viewer's own country is put back afterwards, for the tests that follow (review of #915).
+    const [was] = await worker<{ country: string | null }[]>`
+      SELECT country::text AS country FROM users WHERE id = ${v}`;
     await worker`INSERT INTO international_countries (user_id, country) VALUES (${v}, 'KE')`;
     await worker`UPDATE users SET country = 'KE' WHERE id = ${v}`;
     const athome = new Set(await ids(v, 'international'));
     await worker`UPDATE users SET country = NULL WHERE id = ${v}`;
     const unset = new Set(await ids(v, 'international'));
     await worker`DELETE FROM international_countries WHERE user_id = ${v}`;
+    await worker`UPDATE users SET country = ${was!.country} WHERE id = ${v}`;
     expect([athome.has(abroad), unset.has(abroad)]).toEqual([false, true]);
   });
 
