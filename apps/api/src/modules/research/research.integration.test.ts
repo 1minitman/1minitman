@@ -485,6 +485,34 @@ describe.skipIf(!url)('A35 research on PostgreSQL (P-0954)', () => {
     ]);
   });
 
+  test('rule 25: the pass bar fails only on a finding raised by 3 or more and not fixed, and passes again once it is fixed', async () => {
+    const { id } = await study(1);
+    const bar = async () =>
+      ((await ok(await call(reader, 'GET', `/admin/v1/research/studies/${id}/summary`))) as Json)
+        .pass_bar_strict;
+    const finding = async (theme: string, mentioned_by: number) =>
+      (await ok(
+        await call(researcher, 'POST', '/admin/v1/research/findings', {
+          study_id: id,
+          theme,
+          severity: 'major',
+          mentioned_by,
+        }),
+        201,
+      )) as Json & { id: string };
+    expect(await bar()).toBe(true);
+    await finding('Raised by two', 2);
+    expect(await bar()).toBe(true);
+    const three = await finding('Raised by three', 3);
+    expect(await bar()).toBe(false);
+    await ok(
+      await call(researcher, 'PATCH', `/admin/v1/research/findings/${three.id}`, {
+        status: 'fixed',
+      }),
+    );
+    expect(await bar()).toBe(true);
+  });
+
   test('the scorecard: completed sessions only; all-best SUS is 100 and all-worst 0; success leaves out critical errors (rule 24); per-task median time; the pass bar both ways (rule 25)', async () => {
     const { id, taskIds } = await study(2);
     const complete = async (pseudonym: string, sus: number[], trust: number, items: Json[]) => {

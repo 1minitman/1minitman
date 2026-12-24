@@ -182,4 +182,76 @@ describe('POST /v1/events, the service', () => {
     }
     expect(await ingest.ingest(MEMBER, [event(), event()])).toEqual({ accepted: 2, dropped: 0 });
   });
+
+  test('rule 2: a withdrawal counts from the next request; nothing caches the consent', async () => {
+    let consent = true;
+    const written: unknown[] = [];
+    const ingest = createEventIngest({
+      store: {
+        hasConsent: () => Promise.resolve(consent),
+        contextOf: () => Promise.resolve(CONTEXT),
+        insert: (_tx, _memberId, _context, events) => {
+          written.push(...events);
+          return Promise.resolve(events.length);
+        },
+      },
+      seen: createMemorySeenEvents(),
+      limit: fixedBatchLimit(50),
+      inMemberTx: (_memberId, fn) => fn({} as Tx),
+      logger: createLogger('error'),
+    });
+    expect(await ingest.ingest(MEMBER, [event()])).toEqual({ accepted: 1, dropped: 0 });
+    consent = false;
+    expect(await ingest.ingest(MEMBER, [event()])).toEqual({ accepted: 0, dropped: 1 });
+    consent = true;
+    expect(await ingest.ingest(MEMBER, [event()])).toEqual({ accepted: 1, dropped: 0 });
+    expect(written.length).toBe(2);
+  });
+
+  test('rule 5: an unknown name is dropped, the request succeeds, and the drop is counted in the log line', async () => {
+    const lines: { message: string; fields?: Record<string, unknown> }[] = [];
+    const recording = {
+      ...createLogger('error'),
+      info: (message: string, fields?: Record<string, unknown>) => lines.push({ message, fields }),
+    };
+    const { store, written } = storeWith(true);
+    const ingest = createEventIngest({
+      store,
+      seen: createMemorySeenEvents(),
+      limit: fixedBatchLimit(50),
+      inMemberTx: (_memberId, fn) => fn({} as Tx),
+      logger: recording,
+    });
+    expect(await ingest.ingest(MEMBER, [event(), event('zz.not.registered')])).toEqual({
+      accepted: 1,
+      dropped: 1,
+    });
+    expect(written[0]!.events.map((e) => e.name)).toEqual(['d1.reaction.like']);
+    expect(lines).toEqual([
+      { message: 'analytics.events', fields: { accepted: 1, dropped: { unknown_name: 1 } } },
+    ]);
+  });
+
+  test('rule 7: who, where and on what the client says is ignored; the server’s context is written', async () => {
+    const { ingest, written } = ingestWith();
+    const forged = {
+      ...event(),
+      user_id: '01936f8e-0000-7000-8000-0000000000ff',
+      platform: 'web',
+      app_version: '9.9.9',
+      locale: 'fr',
+      country: 'GH',
+      plan: 'gold',
+      screen_code: 'zz',
+      received_at: '2020-01-01T00:00:00.000Z',
+    } as EventIn;
+    expect(await ingest.ingest(MEMBER, [forged])).toEqual({ accepted: 1, dropped: 0 });
+    expect(written[0]!.memberId).toBe(MEMBER.memberId);
+    expect(written[0]!.context).toEqual(CONTEXT);
+    const stored = written[0]!.events[0]!;
+    expect(stored.screenCode).toBe('d1');
+    expect(Object.keys(stored).sort()).toEqual(
+      ['id', 'name', 'occurredAt', 'properties', 'screenCode', 'sessionId'].sort(),
+    );
+  });
 });

@@ -195,7 +195,7 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
     expect(tileOf(body, 'disputes_open')).toMatchObject({ link: '/revenue/disputes' });
   });
 
-  test('a global admin, all markets by week: every growth and revenue tile, with series and as_of', () => {
+  test('rule 16: a global admin, all markets by week: every growth and revenue tile, with series and as_of', () => {
     const { body } = seen.global!;
     for (const id of ['signup', 'onboarded', 'verified', 'intros_started', 'gross_revenue']) {
       const tile = tileOf(body, id)!;
@@ -256,6 +256,23 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
     expect(tileOf(desk, 'role_drift')).toMatchObject({ link: '/revenue/drift' });
     expect(desk.tiles.map((t) => t.id).sort()).toEqual(['moderation_sla', 'role_drift']);
     expect(seen.driftScoped!.body.tiles).toEqual([]);
+  });
+
+  test('rule 11: no answer carries an id: no UUID anywhere in any 200 response', () => {
+    const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+    const found: string[] = [];
+    const walk = (node: unknown, at: string) => {
+      if (typeof node === 'string' && UUID.test(node)) found.push(at);
+      else if (Array.isArray(node)) node.forEach((x, i) => walk(x, `${at}[${i}]`));
+      else if (node && typeof node === 'object') {
+        for (const [k, v] of Object.entries(node)) walk(v, `${at}.${k}`);
+      }
+    };
+    // The answers; a problem body's request_id is the request's correlation id, not data.
+    const answers = Object.entries(seen).filter(([, r]) => r.status === 200);
+    for (const [name, { body }] of answers) walk(body, name);
+    expect(answers.length).toBeGreaterThan(5);
+    expect(found).toEqual([]);
   });
 
   test('every tile and chart names a registered definition (rule 17)', () => {

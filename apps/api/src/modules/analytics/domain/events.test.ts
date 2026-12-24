@@ -19,7 +19,7 @@ const event = (name: string, extra: Partial<EventIn> = {}): EventIn => ({
 });
 
 describe('screening a batch (rules 4 to 8)', () => {
-  test('a registered member-app event is kept with its screen code from the catalogue', () => {
+  test('rule 4: a registered member-app event is kept with its screen code from the catalogue', () => {
     const { kept, dropped } = screenEvents([event('d1.reaction.like', { session_id: null })], NOW);
     expect(dropped).toEqual([]);
     expect(kept).toEqual([

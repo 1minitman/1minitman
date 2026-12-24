@@ -389,15 +389,49 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
     expect(await auditOf(r.id)).toEqual(['analytics.report.create', 'analytics.report.delete']);
   });
 
+  test('rules 18 and 19: a suspended admin is not a recipient; a month day outside 1–28 is refused', async () => {
+    const r = await report(owner);
+    const gone = await makeAdmin('gone', ['analytics.read']);
+    await database.db.execute(sql`
+      UPDATE admin_users SET status = 'suspended' WHERE id = ${gone.adminId}::uuid`);
+    const create = (extra: Json) =>
+      call(scheduler, 'POST', '/admin/v1/analytics/schedules', {
+        report_id: r.id,
+        frequency: 'monthly',
+        run_monthday: 15,
+        run_time_local: '08:30',
+        timezone: 'Africa/Lagos',
+        recipient_admin_ids: [owner.adminId],
+        reason,
+        ...extra,
+      });
+    const path = async (res: Response) => [
+      res.status,
+      ((await json(res)).errors as Json[])?.[0]?.path,
+    ];
+    expect(
+      await path(await create({ recipient_admin_ids: [owner.adminId, gone.adminId] })),
+    ).toEqual([422, 'recipient_admin_ids']);
+    expect(await path(await create({ run_monthday: 0 }))).toEqual([422, 'run_monthday']);
+    expect(await path(await create({ run_monthday: 29 }))).toEqual([422, 'run_monthday']);
+    expect((await create({ run_monthday: 28 })).status).toBe(201);
+  });
+
   test('next_run_at, rule 19, against the zone’s own clock: daily earlier today runs tomorrow; weekly on today’s weekday runs today when later and in 7 days when earlier', async () => {
     const r = await report(owner);
-    const zone = 'Africa/Lagos';
+    // A zone whose wall clock is near noon now, so "earlier" and "later" today always exist and
+    // the test asserts on every run (P-0975: before, it returned early near Lagos midnight).
+    const [picked] = await database.db.execute<{ name: string }>(sql`
+      SELECT name FROM pg_timezone_names
+       WHERE name ~ '^Etc/GMT[+-][0-9]+$'
+         AND extract(hour FROM now() AT TIME ZONE name) BETWEEN 11 AND 12
+       ORDER BY name LIMIT 1`);
+    const zone = picked!.name;
     const [now] = await database.db.execute<{ local: string }>(sql`
       SELECT to_char(now() AT TIME ZONE ${zone}, 'YYYY-MM-DD"T"HH24:MI:SS') AS local`);
     const local = new Date(`${now!.local}Z`); // the zone's wall clock, read as UTC for arithmetic
     const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
-    // Avoid the minutes around midnight, where "earlier" or "later" today cannot be chosen.
-    if (minutes < 5 || minutes > 23 * 60 + 50) return;
+    expect(minutes).toBeGreaterThanOrEqual(11 * 60);
     const hhmm = (m: number) =>
       `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
     const day = (offset: number) =>
