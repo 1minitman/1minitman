@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
 import { approvalRefusal, approveBadgeApplication, badgeApprovedDedupeKey } from './badge-approval';
 import { createDatabase, type Database } from './client';
 import { databaseReady } from './test-env';
@@ -246,6 +247,41 @@ describe.skipIf(!ready)('approveBadgeApplication() on PostgreSQL', () => {
     expect(after.grants).toHaveLength(1);
     expect(after.actions).toHaveLength(1);
     expect(after.roles).toHaveLength(1);
+  });
+
+  test('rule 13: with a live plan the approval lands on the plan’s role: Premium on CLASSIC, Gold on SUPER', async () => {
+    for (const [plan, role] of [
+      ['premium', 'CLASSIC'],
+      ['gold', 'SUPER'],
+    ] as const) {
+      const { userId, appId } = await application({ status: 'in_review', caseStatus: 'claimed' });
+      // A live paid plan bought while unverified: it counts once the member is verified. Written
+      // as the owner (only billing writes grants; the fixture stands in for it).
+      const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+        max: 1,
+        onnotice: () => {},
+      });
+      try {
+        await owner`
+          INSERT INTO entitlement_grants (user_id, source, plan_code, starts_at, ends_at)
+          VALUES (${userId}, 'subscription', ${plan}::plan_t, now() - interval '1 day',
+                  now() + interval '29 days')`;
+      } finally {
+        await owner.end();
+      }
+      const result = await withAdminTx(adminDb, (tx) =>
+        approveBadgeApplication(tx, {
+          applicationId: appId,
+          decidedBy: { kind: 'admin', adminId },
+          decisionNote: 'all checks pass',
+          actionNote: 'checked against the badge rules',
+        }),
+      );
+      expect(result).toMatchObject({ ok: true, role });
+      const [user] = await worker.sql<{ role: string; plan: string; is_verified: boolean }[]>`
+        SELECT role::text AS role, plan::text AS plan, is_verified FROM users WHERE id = ${userId}`;
+      expect(user).toEqual({ role, plan, is_verified: true });
+    }
   });
 
   test('the system approves: auto-decided application and case, no reviewer', async () => {

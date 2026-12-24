@@ -162,4 +162,34 @@ describe.skipIf(!memberUrl || !adminUrl)('the face check on PostgreSQL (MOD-06-A
       VALUES (${withdrawn}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() + interval '1 second')`);
     expect((await problemOf(step.startSession(withdrawn, {}))).code).toBe('consent_missing');
   });
+
+  test('rule 7: the biometric consent the face check relies on carries its document version and time; one without a version is never recorded', async () => {
+    verdict = 'pass';
+    const id = await newMember();
+    const [consent] = await admin.db.execute<{ version: string; at: string | null }>(sql`
+      SELECT version, created_at::text AS at FROM consent_records
+       WHERE user_id = ${id}::uuid AND kind = 'biometric' ORDER BY created_at DESC LIMIT 1`);
+    expect(consent?.version).toBe('1.0');
+    expect(consent?.at).not.toBeNull();
+    expect((await step.startSession(id, { badgeContext: context })).session_id).toBeString();
+    const bare = await newMember({ consent: false });
+    const code = await admin.db
+      .execute(
+        sql`
+        INSERT INTO consent_records (user_id, kind, action, version, screen_code)
+        VALUES (${bare}::uuid, 'biometric', 'granted', NULL, 'B3')`,
+      )
+      .then(
+        () => 'written',
+        (error: unknown) => {
+          for (let e: unknown = error; e; e = (e as { cause?: unknown }).cause) {
+            const c = (e as { code?: unknown }).code;
+            if (typeof c === 'string') return c;
+          }
+          return 'unknown';
+        },
+      );
+    expect(code).toBe('23502');
+    expect((await problemOf(step.startSession(bare, {}))).code).toBe('consent_missing');
+  });
 });

@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, spyOn } from 'bun:test';
 import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
 import { requestContext } from '../../platform/http/middleware';
@@ -262,9 +262,12 @@ describe('routes', () => {
     recentAuth: { isRecent: () => Promise.resolve(false) },
     accountStatus: { statusOf: () => Promise.resolve('active') },
   };
-  const appWith = (liveness?: ReturnType<typeof harness>['step']) => {
+  const appWith = (
+    liveness?: ReturnType<typeof harness>['step'],
+    logger = createLogger('error'),
+  ) => {
     const app = createRouter();
-    app.use('*', requestContext(createLogger('error')));
+    app.use('*', requestContext(logger));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
@@ -295,6 +298,31 @@ describe('routes', () => {
     expect((await post(app, 'result', { manual_review: true })).status).toBe(409);
   });
 
+  test('MOD-06 rule 24: a log scan at debug level over the face check finds no vendor token or face score', async () => {
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(
+        args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
+      );
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    try {
+      const app = appWith(harness().step, createLogger('debug'));
+      expect((await post(app, 'session', {})).status).toBe(200);
+      expect((await post(app, 'result', { session_id: 'v-1' })).status).toBe(200);
+      // An error path: a session that is not the member's.
+      await post(app, 'result', { session_id: 'v-9' });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.includes('short-lived') || line.includes('0.97'))).toEqual(
+      [],
+    );
+  });
+
   test('unwired 503, no token 401, bad bodies 422', async () => {
     expect((await post(appWith(), 'session', {})).status).toBe(503);
     expect((await post(appWith(), 'result', { session_id: 'v-1' })).status).toBe(503);
@@ -302,5 +330,26 @@ describe('routes', () => {
     expect((await post(app, 'session', {}, 'bad')).status).toBe(401);
     expect((await post(app, 'result', { manual_review: false })).status).toBe(422);
     expect((await post(app, 'result', {})).status).toBe(422);
+  });
+
+  test('rule 9: a result the client reports is refused 422 before anything is asked; only the vendor’s answer decides', async () => {
+    const h = harness({ vendorResult: 'fail' });
+    const app = appWith(h.step);
+    await h.step.startSession(MEMBER, {});
+    h.calls.length = 0;
+    for (const body of [
+      { session_id: 'v-1', result: 'pass' },
+      { session_id: 'v-1', confidence: 0.99 },
+      { result: 'pass' },
+      { manual_review: true, result: 'pass' },
+    ]) {
+      expect((await post(app, 'result', body)).status).toBe(422);
+    }
+    expect(h.calls).toEqual([]);
+    // The same session asked properly: the server fetches the vendor's result, which fails.
+    const res = await post(app, 'result', { session_id: 'v-1' });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { result: string }).result).toBe('fail');
+    expect(h.calls[0]).toBe('vendor fetch v-1');
   });
 });

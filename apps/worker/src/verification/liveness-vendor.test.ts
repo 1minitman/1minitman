@@ -15,10 +15,10 @@ describe('the placeholder liveness vendor', () => {
   test('anywhere else every call throws, so nothing is recorded as deleted', async () => {
     for (const appEnv of ['staging', 'production', '']) {
       const vendor = placeholderLivenessVendor(appEnv);
-      expect(
+      await expect(
         vendor.deleteTemplate({ vendor: 'aws_rekognition', templateRef: new Uint8Array([1]) }),
       ).rejects.toBeInstanceOf(LivenessVendorUnavailableError);
-      expect(
+      await expect(
         vendor.deleteSessionVideo({ vendor: 'aws_rekognition', vendorSessionId: 's' }),
       ).rejects.toThrow('the liveness vendor is not configured');
     }

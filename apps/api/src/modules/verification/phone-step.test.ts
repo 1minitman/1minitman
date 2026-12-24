@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, spyOn } from 'bun:test';
 import { createMemberGuards, type MemberAuthPorts } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
 import { requestContext } from '../../platform/http/middleware';
@@ -344,9 +344,9 @@ describe('routes', () => {
     recentAuth: { isRecent: () => Promise.resolve(false) },
     accountStatus: { statusOf: () => Promise.resolve('active') },
   };
-  const appWith = (phone?: ReturnType<typeof harness>['step']) => {
+  const appWith = (phone?: ReturnType<typeof harness>['step'], logger = createLogger('error')) => {
     const app = createRouter();
-    app.use('*', requestContext(createLogger('error')));
+    app.use('*', requestContext(logger));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
@@ -376,6 +376,29 @@ describe('routes', () => {
     const confirmed = await post(app, 'confirm', { challenge_id: CHALLENGE, code: '123456' });
     expect(confirmed.status).toBe(200);
     expect(await confirmed.json()).toEqual({ application: APPLICATION });
+  });
+
+  test('MOD-06 rule 24: a log scan at debug level over the phone step finds no code', async () => {
+    const lines: string[] = [];
+    const capture = (...args: unknown[]) => {
+      lines.push(
+        args.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' '),
+      );
+    };
+    const out = spyOn(console, 'log').mockImplementation(capture);
+    const err = spyOn(console, 'error').mockImplementation(capture);
+    try {
+      const app = appWith(harness().step, createLogger('debug'));
+      await post(app, 'start', { e164: E164, channel: 'sms' });
+      // A wrong code (the error path) and the right one.
+      await post(app, 'confirm', { challenge_id: CHALLENGE, code: '000000' });
+      await post(app, 'confirm', { challenge_id: CHALLENGE, code: '123456' });
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.filter((line) => line.includes('123456') || line.includes('000000'))).toEqual([]);
   });
 
   test('unwired, both answer 503; without a token, 401; a bad body, 422', async () => {
