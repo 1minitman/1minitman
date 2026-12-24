@@ -808,6 +808,16 @@ export interface components {
         AnalyticsScheduleDelete: {
             reason: string;
         };
+        AnalyticsExportRequest: {
+            /** @enum {string} */
+            tab: "funnel" | "retention" | "matching_health" | "safety" | "revenue" | "markets";
+            query: {
+                [key: string]: unknown;
+            };
+            /** @enum {string} */
+            format: "csv";
+            reason: string;
+        };
         AdminAnnouncementPage: {
             items: components["schemas"]["AdminAnnouncement"][];
             next_cursor: string | null;

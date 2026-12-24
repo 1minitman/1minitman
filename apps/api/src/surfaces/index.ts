@@ -543,6 +543,8 @@ export interface SurfaceDeps {
   research?: Research;
   /** MOD-18-API-05 (P-0955): A34 saved reports and schedules. Left out, they answer 503. */
   analyticsReports?: AnalyticsReports;
+  /** P-0965: the admin's scopes for the A34 export (`adminScopes`). */
+  analyticsScopesOf?: (adminId: string, permission: string) => Promise<Scope[]>;
   /**
    * MOD-06-API-07: A12, the Black Badge review. Left out, the routes exist and answer 503;
    * `adminChecks` (the admin pipeline's ports) decides whether "Also ban" may be asked.
@@ -1542,6 +1544,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.analyticsReports ? { reports: deps.analyticsReports } : {}),
+      ...(deps.analyticsScopesOf ? { scopesOf: deps.analyticsScopesOf } : {}),
     });
     mountBadgeAdminRoutes(router, {
       guards: deps.auth.admin,

@@ -6,7 +6,8 @@ import {
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import { withAuditedAdminTx } from '../../admin-access';
+import { adminExports } from '@1minitman/db/schema';
+import { EXPORT_COLUMNS, withAuditedAdminTx, type QueuedExportRow } from '../../admin-access';
 import type { AnalyticsReports, Report, ReportsActor, Schedule } from '../application/reports';
 
 // A34 saved reports and scheduled exports on PostgreSQL (MOD-18-API-05, P-0955). Writes are one
@@ -376,6 +377,39 @@ export const postgresAnalyticsReports = (database: Database): AnalyticsReports =
           after: null,
           plain: SCHEDULE_PLAIN,
         });
+      }),
+
+    // P-0965: a tab's CSV, built by `exports.admin.build`'s A34 plan.
+    queueExport: (actor, scopes, input) =>
+      audited(actor, async (tx, audit) => {
+        checkQuery(input.tab, input.query);
+        const filters = {
+          tab: input.tab,
+          query: input.query,
+          scopes: scopes.map((s) => ({ kind: s.kind, value: s.value })),
+        };
+        const [row] = await tx
+          .insert(adminExports)
+          .values({
+            requestedBy: actor.adminId,
+            permissionKey: 'analytics.export',
+            module: 'A34',
+            kind: 'analytics',
+            filters,
+            format: input.format,
+          })
+          .returning(EXPORT_COLUMNS);
+        if (!row) throw new Error('admin_exports insert returned no row');
+        const after = { tab: input.tab, format: input.format, scopes: filters.scopes.length };
+        await audit({
+          action: 'analytics.export.request',
+          targetType: 'admin_export',
+          targetId: row.id,
+          before: null,
+          after,
+          plain: Object.keys(after),
+        });
+        return row as QueuedExportRow;
       }),
   };
 };

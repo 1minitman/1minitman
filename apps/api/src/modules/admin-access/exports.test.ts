@@ -434,6 +434,34 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     ]);
   });
 
+  test('the link to an A34 analytics export: audited analytics.export.download, under analytics.export (P-0965)', async () => {
+    const analyst = await makeAdmin('exp_analytics', ['analytics.export']);
+    const cookie = await sessionOf(analyst);
+    const id = await makeExport(analyst.adminId, {
+      module: 'A34',
+      kind: 'analytics',
+      permissionKey: 'analytics.export',
+    });
+    const storageKey = `analytics/${id}.csv`;
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminExports)
+        .set({ ...ready(id), storageKey })
+        .where(eq(adminExports.id, id)),
+    );
+    s3.seed('exports', storageKey, new TextEncoder().encode('tab\r\n'), 'text/csv');
+    const res = await send(`/exports/${id}/download-link`, cookie, crypto.randomUUID());
+    expect(res.status).toBe(200);
+    expect(await (await fetch((await json<{ url: string }>(res)).url)).text()).toBe('tab\r\n');
+    const audits = await database.db
+      .select({ action: adminAuditLog.action, permissionKey: adminAuditLog.permissionKey })
+      .from(adminAuditLog)
+      .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+    expect(audits).toEqual([
+      { action: 'analytics.export.download', permissionKey: 'analytics.export' },
+    ]);
+  });
+
   test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
     const stale = await sessionOf(owner, false);
     const id = await makeExport(owner.adminId);
