@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import postgres from 'postgres';
 import { createDatabase, type Database } from './client';
 import { databaseReady } from './test-env';
 import { recordWebhookEvent, type NewWebhookEvent } from './webhooks';
@@ -7,7 +8,10 @@ import { recordWebhookEvent, type NewWebhookEvent } from './webhooks';
 // UNIQUE (provider, event_id), also under parallel deliveries [TR §12], [SQL]. Event ids are
 // random and every row written is deleted afterwards.
 const url = process.env.DATABASE_URL;
-const ready = databaseReady({ DATABASE_URL: url });
+// Clean-up only: the member API's login may insert and update the ledger but not delete from it
+// (P-0962, TRX-737), so this run's rows go with the owner login.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const ready = databaseReady({ DATABASE_URL: url, DATABASE_MIGRATION_URL: ownerUrl });
 
 describe.skipIf(!ready)('recordWebhookEvent() on PostgreSQL', () => {
   let db: Database;
@@ -36,7 +40,9 @@ describe.skipIf(!ready)('recordWebhookEvent() on PostgreSQL', () => {
     db = createDatabase({ url: url ?? '', surface: 'member', appEnv: 'local', max: 10 });
   });
   afterAll(async () => {
-    await db.sql`DELETE FROM webhook_events WHERE event_id LIKE ${`${prefix}-%`}`;
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    await owner`DELETE FROM webhook_events WHERE event_id LIKE ${`${prefix}-%`}`;
+    await owner.end();
     await db.close();
   });
 

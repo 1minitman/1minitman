@@ -1,6 +1,7 @@
 import { createTestNotifications } from '../../modules/notifications';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createCheckReadiness } from '../../modules/system';
 import { denyAllAuth } from '../auth';
@@ -17,11 +18,16 @@ import type { StoredWebhookEvent } from './store';
 // PostgreSQL as `app_api` (`pnpm services:up && pnpm db:migrate && pnpm db:roles`). Event ids are
 // random and every row is deleted afterwards.
 const url = process.env.DATABASE_URL;
+// Clean-up only: the member API's login inserts and updates the ledger but may not delete from it
+// (P-0962, TRX-737), so this run's rows go with the owner login.
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
-if (ci && !url) throw new Error('Webhook intake tests need DATABASE_URL in CI');
+if (ci && (!url || !ownerUrl)) {
+  throw new Error('Webhook intake tests need DATABASE_URL and DATABASE_MIGRATION_URL in CI');
+}
 const SECRET = 'integration-secret-not-real';
 
-describe.skipIf(!url)('webhook intake on PostgreSQL with a fake vendor', () => {
+describe.skipIf(!url || !ownerUrl)('webhook intake on PostgreSQL with a fake vendor', () => {
   let db: Database;
   let app: ReturnType<typeof createApp>;
   const enqueued: StoredWebhookEvent[] = [];
@@ -65,7 +71,9 @@ describe.skipIf(!url)('webhook intake on PostgreSQL with a fake vendor', () => {
     });
   });
   afterAll(async () => {
-    await db.sql`DELETE FROM webhook_events WHERE event_id LIKE ${`${prefix}-%`}`;
+    const owner = postgres(ownerUrl ?? '', { max: 1, onnotice: () => {} });
+    await owner`DELETE FROM webhook_events WHERE event_id LIKE ${`${prefix}-%`}`;
+    await owner.end();
     await db.close();
   });
 
