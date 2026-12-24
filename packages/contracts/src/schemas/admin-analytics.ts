@@ -175,7 +175,9 @@ export const AdminAnalyticsMatchingSchema = z
 
 export const AdminAnalyticsSafetySchema = z
   .object({
-    active_members: AnalyticsMemberCellSchema,
+    active_members: AnalyticsMemberCellSchema.describe(
+      'Members in scope whose latest activity (`users.last_active_at`, operational data, not consent-gated analytics) falls in the range: the base of the per-1,000 rates (DEC-046). Latest activity; ranges ending in the past undercount members active since.',
+    ),
     reports_per_1000_active: AnalyticsRateCellSchema,
     fake_or_scam_reports_per_1000_active: AnalyticsRateCellSchema,
     report_sla_compliance: AnalyticsRateCellSchema,
@@ -204,7 +206,9 @@ export const AdminAnalyticsMarketsSchema = z
         verified: AnalyticsMemberCellSchema,
         /** Matches with a member of the country on either side (events). */
         matches: z.number().int().nonnegative(),
-        active: AnalyticsMemberCellSchema,
+        active: AnalyticsMemberCellSchema.describe(
+          'Members in scope whose latest activity (`users.last_active_at`, operational data, not consent-gated analytics) falls in the range: the base of the per-1,000 rates (DEC-046). Latest activity; ranges ending in the past undercount members active since.',
+        ),
         reports_per_1000_active: AnalyticsRateCellSchema,
         paid: AnalyticsMemberCellSchema,
       }),

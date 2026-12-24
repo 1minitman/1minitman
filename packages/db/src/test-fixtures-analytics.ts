@@ -585,6 +585,19 @@ export const loadDomainFixture = async (tx: Tx, run: string): Promise<DomainFixt
   for (let i = 0; i <= 11; i += 1) await view(xc[i]!, 8, BIG_COUNTRY);
   for (let i = 0; i <= 4; i += 1) await view(xc[i]!, 15, BIG_COUNTRY);
 
+  // P-0958 (DEC-046 (a), GAP-MOD18-07): the safety and markets "active" base is operational
+  // (`users.last_active_at`, the latest activity), not the consent-gated events above, which are
+  // retention's. It is seeded on its own so the two differ both ways in week 0 (days 0–6): XC 0–11
+  // and XD 0–2 were last active on day 5; XC 15 has no events (no analytics consent) but was last
+  // active on day 2, so it counts; XC 12–14 have week-0 events but were last active on day 9,
+  // after the week, so they do not. Week 0's base is XC 13 (the events would give 15) and XD 3.
+  const lastActive = async (who: string, k2: number) =>
+    tx.execute(sql`UPDATE users SET last_active_at = ${at(k2)} WHERE id = ${who}::uuid`);
+  for (let i = 0; i <= 11; i += 1) await lastActive(xc[i]!, 5);
+  await lastActive(xc[15]!, 2);
+  for (let i = 12; i <= 14; i += 1) await lastActive(xc[i]!, 9);
+  for (let i = 0; i <= 2; i += 1) await lastActive(xd[i]!, 5);
+
   // Reports on day 3, about XC members: harassment (human within 1 h) about 10–19 from 0–9, each
   // with its own case; fake about 2 and 3 (from 4 and 5), money about 4 (from 6). Harassment about
   // 10–15 is resolved within its SLA, 16–19 after it; its case is first actioned within the hour

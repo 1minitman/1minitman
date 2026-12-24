@@ -47,7 +47,8 @@ export interface MarketsTotal {
  *
  * - sign-ups (`users.created_at`), verified (`users.verified_at`): members;
  * - matches created with a member of the country on either side: events, shown as counted;
- * - active: distinct members with an `analytics_events` row;
+ * - active: members whose `users.last_active_at` is in the range (DEC-046 (a): operational, not
+ *   consent-gated; the latest activity only, so a range ending in the past undercounts; P-0958);
  * - reports per 1,000 active: reports created about the country's members ÷ active × 1,000;
  * - paid: members whose first paid instant (as `paidMeasures`) is in the range.
  *
@@ -64,7 +65,7 @@ export const markets = async (
   const rows = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id, coalesce(u.country::text, 'ZZ') AS country, u.created_at, u.verified_at,
-             fp.at AS first_paid_at
+             u.last_active_at, fp.at AS first_paid_at
         FROM users u LEFT JOIN profiles p ON p.user_id = u.id
         LEFT JOIN LATERAL (
           SELECT min(t.occurred_at) AS at FROM transactions t JOIN products pr ON pr.id = t.product_id
@@ -77,9 +78,8 @@ export const markets = async (
       SELECT s.country,
              count(*) FILTER (WHERE s.created_at >= ${from} AND s.created_at < ${to}) AS signups,
              count(*) FILTER (WHERE s.verified_at >= ${from} AND s.verified_at < ${to}) AS verified,
-             count(*) FILTER (WHERE EXISTS (
-               SELECT 1 FROM analytics_events e WHERE e.user_id = s.id
-                  AND e.occurred_at >= ${from} AND e.occurred_at < ${to})) AS active,
+             count(*) FILTER (WHERE s.last_active_at >= ${from} AND s.last_active_at < ${to})
+               AS active,
              count(*) FILTER (WHERE s.first_paid_at >= ${from} AND s.first_paid_at < ${to}) AS paid
         FROM s GROUP BY s.country
     ),

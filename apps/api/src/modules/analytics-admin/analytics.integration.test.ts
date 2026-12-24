@@ -199,9 +199,10 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       maybe_share: { suppressed: true },
       match_rate: { numerator: 1, denominator: 0, rate: null, suppressed: false },
     });
+    // P-0958 (DEC-046): active = members last active in the range, 13 (the events would give 15).
     expect(seen.safety!.json).toMatchObject({
-      active_members: shown(15),
-      reports_per_1000_active: { numerator: 13, denominator: 15, rate: 866.6667 },
+      active_members: shown(13),
+      reports_per_1000_active: { numerator: 13, denominator: 13, rate: 1000 },
       restriction_rate: { suppressed: true },
     });
   });

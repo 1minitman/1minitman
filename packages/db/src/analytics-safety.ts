@@ -22,7 +22,11 @@ export interface SafetyQuery {
 }
 
 export interface SafetyKpis {
-  /** Distinct members with an event in the range: the "active" base of the per-1,000 rates. */
+  /**
+   * Members in scope whose `users.last_active_at` falls in the range: the "active" base of the
+   * per-1,000 rates (DEC-046 (a); operational, not consent-gated). It is each member's latest
+   * activity, so a range ending in the past undercounts members active then and again since.
+   */
   activeMembers: MemberCell;
   reportsPer1000Active: RateCell;
   fakeOrScamReportsPer1000Active: RateCell;
@@ -45,8 +49,10 @@ export interface SafetyKpis {
  * by the member reported (`reports.reported_user_id`; a report with none is in no member's scope),
  * a block by the blocker, a restriction, appeal or escalation by its member.
  *
- * - Active: distinct members with any `analytics_events` row in the range (coordinator, 16 Dec
- *   2026; only members who allow analytics have events).
+ * - Active: members in scope whose `users.last_active_at` is in the range: operational data, not
+ *   analytics, so members who refuse analytics count too (DEC-046 (a), the owner's answer; P-0958,
+ *   GAP-MOD18-07, replacing the events count P-0606 used). It is the latest activity only: exact
+ *   for a range ending now, an undercount for one ending in the past.
  * - `reports_per_1000`: reports created ÷ active × 1,000. `fake_or_scam_per_1000`: those with
  *   `reason_key IN ('fake','money')` (registry Recommendation).
  * - `report_sla`: reports created in the range and resolved, `resolved_at < sla_due_at` ÷ resolved;
@@ -98,8 +104,8 @@ export const safetyKpis = async (tx: Tx, query: SafetyQuery): Promise<SafetyKpis
        WHERE a.decided_at >= ${from} AND a.decided_at < ${to} AND a.status IN ('upheld', 'overturned')
     )
     SELECT
-      (SELECT count(DISTINCT e.user_id) FROM analytics_events e JOIN s ON s.id = e.user_id
-        WHERE e.occurred_at >= ${from} AND e.occurred_at < ${to}) AS active,
+      (SELECT count(*) FROM users u JOIN s ON s.id = u.id
+        WHERE u.last_active_at >= ${from} AND u.last_active_at < ${to}) AS active,
       (SELECT count(*) FROM rp) AS reports,
       (SELECT count(*) FROM rp WHERE reason_key IN ('fake', 'money')) AS fake_scam,
       (SELECT count(*) FROM rp WHERE resolved_at IS NOT NULL) AS resolved,
