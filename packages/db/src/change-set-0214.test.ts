@@ -94,14 +94,17 @@ describe.skipIf(!ready)('0214 · abuse rules restrict through the worker', () =>
         role === 'app_worker' ? ['restriction_handled_at', 'restriction_id', 'user_id'] : [],
       );
     }
-    // Inserting and reading stay as they were: the evaluators add hits, the consoles read them.
-    const [kept] = await owner<{ inserts: boolean[]; selects: boolean[] }[]>`
+    // Inserting stays as it was: the evaluators add hits. The consoles (the admin API and the
+    // worker) read them; the member API only inserts, so since P-0962 (TRX-737) it reads none.
+    const [kept] = await owner<{ inserts: boolean[]; selects: string[] }[]>`
       SELECT array_agg(has_table_privilege(role, 'abuse_rule_hits', 'INSERT')) AS inserts,
-             array_agg(has_table_privilege(role, 'abuse_rule_hits', 'SELECT')) AS selects
+             coalesce(array_agg(role ORDER BY role)
+                        FILTER (WHERE has_table_privilege(role, 'abuse_rule_hits', 'SELECT')),
+                      '{}') AS selects
         FROM unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) AS role
        WHERE EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)`;
     expect((kept!.inserts ?? []).every(Boolean)).toBe(true);
-    expect((kept!.selects ?? []).every(Boolean)).toBe(true);
+    expect(kept!.selects).toEqual(['app_admin_api', 'app_worker']);
   });
 
   test('a hit recorded before 0214 is stamped, so the job never takes it; a flag hit is not', async () => {

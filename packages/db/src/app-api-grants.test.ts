@@ -8,9 +8,13 @@ import { databaseReady } from './test-env';
 // The default stays; this test catches the next one at review: every table or view the member API's
 // login (app_api) can reach, by a table privilege or a column one, has row security on or is on the
 // allow-list below with what the member API needs and why. An entry that no longer applies fails
-// too, so the list stays exact. `needs` records the privileges the member API uses; P-0962 (TRX-737)
-// asserts them exactly and revokes the rest. Partitions follow their parent (roles.sql L2).
-const ALLOW: Record<string, { needs: string; why: string }> = {
+// too, so the list stays exact. P-0962 (TRX-737; migration 0276) holds each entry to exactly what the
+// member API uses: `needs` is its table privileges (S, I, U, D; nothing else, never TRUNCATE,
+// REFERENCES or TRIGGER) and `columns` its column privileges, both asserted exactly. Partitions carry
+// their parent's (roles.sql L2). P-0962's entry records how each use was traced, indirect ones
+// (invoker functions and triggers, row-policy subqueries, security_invoker views) included.
+type ColumnPrivileges = Partial<Record<'SELECT' | 'INSERT' | 'UPDATE', string[]>>;
+const ALLOW: Record<string, { needs: string; columns?: ColumnPrivileges; why: string }> = {
   abuse_rule_failures: {
     needs: 'I',
     why: 'member abuse-rule evaluator logs rule failures (safety/abuse-store.ts)',
@@ -30,19 +34,128 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
     why: 'sign-up reads and onboarding upserts the under-age device block',
   },
   analytics_events: {
-    needs: 'I, column S(id)',
+    needs: 'I',
+    columns: { SELECT: ['id'] },
     why: 'POST /v1/events and the trial event insert (INSERT ... RETURNING id)',
   },
   api_request_ip_rollups: {
-    needs: 'column grants',
+    needs: '',
+    columns: {
+      SELECT: [
+        'bucket_start',
+        'ip_prefix',
+        'asn',
+        'country',
+        'route_key',
+        'user_agent_family',
+        'requests',
+        'errors',
+        'rate_limited',
+        'status_4xx',
+        'status_5xx',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_out',
+      ],
+      INSERT: [
+        'bucket_start',
+        'ip_prefix',
+        'asn',
+        'country',
+        'route_key',
+        'user_agent_family',
+        'requests',
+        'errors',
+        'rate_limited',
+        'status_4xx',
+        'status_5xx',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_out',
+      ],
+      UPDATE: [
+        'requests',
+        'errors',
+        'rate_limited',
+        'status_4xx',
+        'status_5xx',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_out',
+      ],
+    },
     why: 'request metrics flusher upsert (postgres-metrics-sink.ts)',
   },
   api_request_rollups: {
-    needs: 'column grants',
+    needs: '',
+    columns: {
+      SELECT: [
+        'bucket_start',
+        'route_key',
+        'method',
+        'status_class',
+        'platform',
+        'country',
+        'requests',
+        'errors',
+        'rate_limited',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_in',
+        'bytes_out',
+      ],
+      INSERT: [
+        'bucket_start',
+        'route_key',
+        'method',
+        'status_class',
+        'platform',
+        'country',
+        'requests',
+        'errors',
+        'rate_limited',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_in',
+        'bytes_out',
+      ],
+      UPDATE: [
+        'requests',
+        'errors',
+        'rate_limited',
+        'p50_ms',
+        'p95_ms',
+        'p99_ms',
+        'bytes_in',
+        'bytes_out',
+      ],
+    },
     why: 'request metrics flusher upsert (postgres-metrics-sink.ts)',
   },
   api_request_samples: {
-    needs: 'column I',
+    needs: '',
+    columns: {
+      INSERT: [
+        'at',
+        'request_id',
+        'route_key',
+        'method',
+        'status',
+        'latency_ms',
+        'ip_prefix',
+        'platform',
+        'app_version',
+        'error_code',
+        'asn',
+        'country',
+        'user_agent_family',
+      ],
+    },
     why: 'request metrics samples (postgres-metrics-sink.ts)',
   },
   app_environment: {
@@ -53,10 +166,6 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
   appeals: {
     needs: 'S,I,U',
     why: 'POST /v1/appeals and the account status read; appeal_evidence policy subquery',
-  },
-  beta_invites: {
-    needs: 'S,U',
-    why: 'redeem_beta_invite() is an invoker function (P-0962 makes it SECURITY DEFINER)',
   },
   cities: { needs: 'S', why: 'city catalogue, location set-up and discovery' },
   consent_receipts: { needs: 'S,I', why: 'website cookie consent receipts' },
@@ -74,8 +183,14 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
   },
   feature_flag_overrides: { needs: 'S', why: 'per-member flag overrides in /v1/config' },
   feature_flags: { needs: 'S', why: 'flags for /v1/config and Spotlight' },
-  geography_columns: { needs: 'extension', why: 'PostGIS catalogue view, owned by the extension' },
-  geometry_columns: { needs: 'extension', why: 'PostGIS catalogue view, owned by the extension' },
+  geography_columns: {
+    needs: 'S,I,U,D',
+    why: 'PostGIS catalogue view, owned by the extension: its grants are left as PostGIS makes them (P-0959)',
+  },
+  geometry_columns: {
+    needs: 'S,I,U,D',
+    why: 'PostGIS catalogue view, owned by the extension: its grants are left as PostGIS makes them (P-0959)',
+  },
   help_articles: { needs: 'S,U', why: 'member help centre and its view counter' },
   help_categories: { needs: 'S', why: 'member help centre' },
   i18n_publishes: { needs: 'S', why: 'latest published catalogue' },
@@ -83,7 +198,11 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
   in_app_announcements: { needs: 'S', why: 'member announcements' },
   industries: { needs: 'S', why: 'industry catalogue and profile validation' },
   international_countries: { needs: 'S,I,D', why: 'member international country picks' },
-  ip_access_rules: { needs: 'column S', why: 'IP rule check (postgresIpRuleLoader)' },
+  ip_access_rules: {
+    needs: '',
+    columns: { SELECT: ['cidr', 'list', 'scope', 'expires_at', 'removed_at'] },
+    why: 'IP rule check (postgresIpRuleLoader)',
+  },
   languages: { needs: 'S', why: 'language catalogue' },
   lapse_choices: { needs: 'S,I,D', why: 'member lapse choice (replaced by delete and insert)' },
   legal_documents: {
@@ -127,7 +246,11 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
   rate_limit_policies: { needs: 'S', why: 'rate-limit policy load' },
   refresh_tokens: { needs: 'S,I,U', why: 'member refresh-token rotation' },
   refunds: { needs: 'S', why: 'badge refund status shown to the member' },
-  remote_config: { needs: 'column S', why: 'remote config reads' },
+  remote_config: {
+    needs: '',
+    columns: { SELECT: ['key', 'value', 'value_type', 'is_public'] },
+    why: 'remote config reads',
+  },
   report_reasons: { needs: 'S', why: 'report reasons catalogue' },
   reports: { needs: 'S,I,U', why: 'member reports; report_evidence policy subquery' },
   risk_devices: { needs: 'S', why: 'device-ban check at sign-in and refresh' },
@@ -144,7 +267,54 @@ const ALLOW: Record<string, { needs: string; why: string }> = {
   user_settings: { needs: 'S,I,U', why: 'member settings' },
   users: {
     needs: 'D',
-    why: 'under-age account removal (onboarding-store.ts); other columns are column grants',
+    columns: {
+      SELECT: [
+        'id',
+        'email_verified_at',
+        'first_name',
+        'last_name',
+        'status',
+        'role',
+        'plan',
+        'is_verified',
+        'verified_at',
+        'signup_path',
+        'onboarding_step',
+        'onboarding_completed_at',
+        'locale',
+        'country',
+        'signup_country_hint',
+        'last_active_at',
+        'deletion_scheduled_for',
+        'deleted_at',
+        'role_recomputed_at',
+        'created_at',
+        'updated_at',
+        'onboarding_draft',
+      ],
+      INSERT: [
+        'id',
+        'email',
+        'email_verified_at',
+        'first_name',
+        'last_name',
+        'status',
+        'signup_path',
+        'onboarding_step',
+        'locale',
+      ],
+      UPDATE: [
+        'email_verified_at',
+        'first_name',
+        'last_name',
+        'onboarding_step',
+        'locale',
+        'country',
+        'updated_at',
+        'onboarding_draft',
+      ],
+    },
+    why: 'under-age account removal (onboarding-store.ts); the member reads and writes its row through column grants',
   },
   v_chat_list: { needs: 'S', why: 'chats list (security_invoker view)' },
   v_current_consents: { needs: 'S', why: 'current consents (security_invoker view)' },
@@ -194,6 +364,19 @@ const REVOKED = [
   'v_role_drift',
 ];
 
+/** Migration 0276's: redeem_beta_invite() is SECURITY DEFINER, so app_api needs nothing here. */
+const CLOSED_0276 = ['beta_invites'];
+
+const LETTER: Record<string, string> = { S: 'SELECT', I: 'INSERT', U: 'UPDATE', D: 'DELETE' };
+/** An entry's table privileges, in the order Postgres names them. */
+const tablePrivileges = (needs: string) =>
+  needs === ''
+    ? []
+    : needs
+        .split(',')
+        .map((letter) => LETTER[letter.trim()]!)
+        .sort();
+
 const url = process.env.DATABASE_MIGRATION_URL;
 const ready = databaseReady({ DATABASE_MIGRATION_URL: url });
 
@@ -225,5 +408,91 @@ describe.skipIf(!ready)('app_api reaches only row-secured or allow-listed object
          AND (has_table_privilege('app_api', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
               OR has_any_column_privilege('app_api', c.oid, 'SELECT, INSERT, UPDATE'))`;
     expect(row!.open).toEqual([]);
+  });
+  test('each allow-listed object holds exactly the table and column privileges it needs (P-0962)', async () => {
+    const tables = await migrator<{ name: string; privs: string[] }[]>`
+      SELECT c.relname AS name,
+             coalesce((SELECT array_agg(DISTINCT a.privilege_type::text ORDER BY a.privilege_type::text)
+                         FROM aclexplode(c.relacl) a WHERE a.grantee = 'app_api'::regrole), '{}') AS privs
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = ANY(${Object.keys(ALLOW)}) AND NOT c.relispartition`;
+    const columns = await migrator<{ name: string; priv: string; cols: string[] }[]>`
+      SELECT c.relname AS name, a.privilege_type AS priv,
+             array_agg(att.attname::text ORDER BY att.attname) AS cols
+        FROM pg_attribute att JOIN pg_class c ON c.oid = att.attrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(att.attacl) a
+       WHERE n.nspname = 'public' AND c.relname = ANY(${Object.keys(ALLOW)}) AND NOT c.relispartition
+         AND att.attnum > 0 AND NOT att.attisdropped AND a.grantee = 'app_api'::regrole
+       GROUP BY c.relname, a.privilege_type`;
+    const held = Object.fromEntries(
+      tables.map((row) => [
+        row.name,
+        {
+          table: [...row.privs],
+          columns: Object.fromEntries(
+            columns
+              .filter((column) => column.name === row.name)
+              .map((column) => [column.priv, [...column.cols]]),
+          ),
+        },
+      ]),
+    );
+    const wanted = Object.fromEntries(
+      Object.entries(ALLOW).map(([name, entry]) => [
+        name,
+        {
+          table: tablePrivileges(entry.needs),
+          columns: Object.fromEntries(
+            Object.entries(entry.columns ?? {}).map(([priv, cols]) => [priv, [...cols!].sort()]),
+          ),
+        },
+      ]),
+    );
+    expect(held).toEqual(wanted);
+  });
+
+  test("each partition of an allow-listed table holds its parent's table privileges, no column more", async () => {
+    const rows = await migrator<{ part: string; parent: string; same: boolean; extra: string[] }[]>`
+      SELECT c.relname AS part, p.relname AS parent,
+             coalesce((SELECT array_agg(a.privilege_type::text ORDER BY 1) FROM aclexplode(c.relacl) a
+                        WHERE a.grantee = 'app_api'::regrole), '{}')
+               = coalesce((SELECT array_agg(a.privilege_type::text ORDER BY 1) FROM aclexplode(p.relacl) a
+                            WHERE a.grantee = 'app_api'::regrole), '{}') AS same,
+             coalesce((SELECT array_agg(att.attname::text || ':' || a.privilege_type ORDER BY 1)
+                         FROM pg_attribute att, aclexplode(att.attacl) a
+                        WHERE att.attrelid = c.oid AND a.grantee = 'app_api'::regrole
+                          AND NOT has_column_privilege('app_api', p.oid, att.attname, a.privilege_type)),
+                      '{}') AS extra
+        FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
+        JOIN pg_namespace n ON n.oid = p.relnamespace
+       WHERE n.nspname = 'public' AND p.relname = ANY(${Object.keys(ALLOW)}) AND c.relispartition`;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.filter((row) => !row.same || row.extra.length > 0).map((row) => row.part)).toEqual(
+      [],
+    );
+  });
+
+  test('migration 0276: beta_invites is closed; redeem_beta_invite() is SECURITY DEFINER for app_api only', async () => {
+    const [closed] = await migrator<{ open: string[] }[]>`
+      SELECT coalesce(array_agg(c.relname::text ORDER BY c.relname), '{}') AS open
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relname = ANY(${CLOSED_0276})
+         AND (has_table_privilege('app_api', c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')
+              OR has_any_column_privilege('app_api', c.oid, 'SELECT, INSERT, UPDATE'))`;
+    expect(closed!.open).toEqual([]);
+    const [fn] = await migrator<
+      { definer: boolean; path: string[] | null; publicRun: boolean; api: boolean }[]
+    >`
+      SELECT p.prosecdef AS definer, p.proconfig AS path,
+             EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+                      WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS "publicRun",
+             has_function_privilege('app_api', p.oid, 'EXECUTE') AS api
+        FROM pg_proc p WHERE p.oid = 'redeem_beta_invite(bytea, uuid)'::regprocedure`;
+    expect(fn).toEqual({
+      definer: true,
+      path: ['search_path=public, pg_temp'],
+      publicRun: false,
+      api: true,
+    });
   });
 });

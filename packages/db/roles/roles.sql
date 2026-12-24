@@ -905,6 +905,45 @@ REVOKE ALL ON admin_audit_log, billing_credits, broadcast_campaigns, carrier_che
               v_public_plan_prices, v_role_drift
   FROM app_api;
 
+-- P-0962 (TRX-737; migration 0276) · On the objects of P-0959's allow-list, the member API's login
+-- holds exactly the privileges it uses: the blanket grant above gives it SELECT, INSERT, UPDATE and
+-- DELETE, and these take back the rest (`app-api-grants.test.ts` asserts each object's privileges
+-- exactly; P-0962's entry records how each use was traced, indirect ones included).
+-- redeem_beta_invite() is SECURITY DEFINER since 0276, so beta_invites is closed to app_api.
+GRANT EXECUTE ON FUNCTION redeem_beta_invite(bytea, uuid) TO app_api;
+REVOKE ALL ON beta_invites FROM app_api;
+REVOKE INSERT, UPDATE, DELETE ON abuse_rules, account_restrictions, app_versions, cities, countries, decision_reasons,
+                                feature_flag_overrides, feature_flags, help_categories,
+                                i18n_publishes, i18n_strings, in_app_announcements,
+                                industries, languages, legal_documents, maintenance_windows,
+                                message_effects, notification_categories,
+                                notification_templates, option_sets, options,
+                                plan_compare_rows, plans, prices, products, prompts,
+                                rate_limit_policies, refunds, report_reasons, risk_devices,
+                                role_entitlements, site_settings, v_chat_list,
+                                v_current_consents, v_fresh_matches, v_likes_received,
+                                v_member_entitlements, v_unread_counts, venues, vibe_tags
+  FROM app_api;
+REVOKE SELECT, UPDATE, DELETE ON abuse_rule_failures, account_lockouts, login_attempts
+  FROM app_api;
+REVOKE INSERT, DELETE ON help_articles
+  FROM app_api;
+REVOKE SELECT, DELETE ON abuse_rule_hits
+  FROM app_api;
+REVOKE UPDATE, DELETE ON notifications, safety_briefing_acks, upgrade_progress
+  FROM app_api;
+REVOKE DELETE ON age_gate_blocks, appeals, contact_submissions, devices, moderation_cases,
+                new_device_challenges, newsletter_subscribers, notification_preferences,
+                oauth_identities, otp_challenges, password_resets, phone_numbers,
+                refresh_tokens, reports, sessions, user_settings, web_uploads,
+                webhook_events
+  FROM app_api;
+REVOKE INSERT ON moderation_actions
+  FROM app_api;
+REVOKE UPDATE ON international_countries, lapse_choices, partner_preference_languages,
+                partner_preference_options, partner_preference_sections
+  FROM app_api;
+
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
 -- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
