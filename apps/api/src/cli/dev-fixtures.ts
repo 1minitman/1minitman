@@ -2,8 +2,9 @@ import { assertAppEnv, withMemberTx, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import { entitlementCacheKey } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
+import { mediaTx } from '../modules/member-profile';
 import { handoffLink, seedMember } from './dev-member-seed';
 import { isExampleTestAddress } from './local-only';
 import {
@@ -52,21 +53,32 @@ const USAGE =
  * "Visible once you upgrade" badge. A member who already has slots is left as they are. The real
  * upload path waits for a hosted run.
  */
-export const seedPendingMedia = async (local: LocalConnections, memberId: string) =>
-  local.owner.begin(async (tx) => {
-    const [existing] = await tx<{ n: number }[]>`
-      SELECT count(*)::int AS n FROM profile_media WHERE user_id = ${memberId}`;
-    if ((existing?.n ?? 0) > 0) return false;
-    const ids: string[] = [];
-    for (const n of [1, 2]) {
-      const [asset] = await tx<{ id: string }[]>`
-        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
-                                  moderation_status)
-        VALUES (${memberId}, 'photo', ${`dev-fixtures/${memberId}/${n}.jpg`}, 'image/jpeg', 1,
-                'active', 'match', 'approved')
-        RETURNING id::text AS id`;
-      ids.push(asset!.id);
+export const seedPendingMedia = async (local: LocalConnections, memberId: string) => {
+  const [existing] = await local.owner<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM profile_media WHERE user_id = ${memberId}`;
+  if ((existing?.n ?? 0) > 0) return false;
+  // The assets are made by the upload URL's own writer (media_assets has one, GAP-MOD08-58), as
+  // the member's two uploads; with no media storage here, they are then set as media.process
+  // would leave an approved photo.
+  const ids = await withMemberTx(local.member, memberId, async (tx) => {
+    const media = mediaTx(tx, memberId);
+    const made: string[] = [];
+    for (let n = 0; n < 2; n += 1) {
+      const asset = await media.insertUpload({
+        kind: 'photo',
+        mimeType: 'image/jpeg',
+        bytes: 1,
+        sha256: randomBytes(32).toString('hex'),
+        upgradePlan: null,
+      });
+      made.push(asset.id);
     }
+    return made;
+  });
+  await local.owner.begin(async (tx) => {
+    await tx`
+      UPDATE media_assets SET status = 'active', face_match = 'match', moderation_status = 'approved'
+       WHERE id = ANY(${ids}::uuid[])`;
     await tx`
       INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
       VALUES (${memberId}, ${ids[0]!}, 'photo', 1, true)`;
@@ -75,8 +87,9 @@ export const seedPendingMedia = async (local: LocalConnections, memberId: string
                                  hidden_until)
       VALUES (${memberId}, ${ids[1]!}, 'photo', 2, false, 'pending_upgrade',
               now() + interval '30 days')`;
-    return true;
   });
+  return true;
+};
 
 /**
  * P-0931's billing state for BL1/BL2 and the BL6 path: `active`, a web (Flutterwave-billed)
