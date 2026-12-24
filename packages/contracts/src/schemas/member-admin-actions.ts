@@ -106,3 +106,28 @@ export const MemberCreditSchema = z
     applied: z.boolean(),
   })
   .openapi('MemberCredit');
+
+/**
+ * `POST /admin/v1/members/{id}/reverification` (A11 "Ask to re-verify", `users.reverify`; MOD-05
+ * plan §4.1; MOD-06 rule 23, P-0967): the audit reason, the request's reason code and an optional
+ * note for the case.
+ */
+export const MemberReverificationCreateSchema = z
+  .object({
+    reason: AdminReasonSchema,
+    reason_code: z.string().regex(/^[a-z_]{3,40}$/),
+    note: z.string().min(1).max(1000).optional(),
+  })
+  .strict()
+  .openapi('MemberReverificationCreate');
+
+/** The open request, its case and the new badge application at `face_check`. */
+export const MemberReverificationSchema = z
+  .object({
+    request_id: z.uuid(),
+    member_id: z.uuid(),
+    case_id: z.uuid(),
+    application_id: z.uuid(),
+    status: z.literal('open'),
+  })
+  .openapi('MemberReverification');

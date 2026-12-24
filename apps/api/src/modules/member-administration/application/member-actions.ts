@@ -9,6 +9,7 @@ import type {
   MemberActionStore,
   MemberScope,
   RectifyChange,
+  ReverificationInput,
   SessionDenyList,
 } from './member-actions-ports';
 
@@ -150,6 +151,13 @@ export const createMemberActions = ({
         ends_at: new Date(endsAt).toISOString(),
         role: granted.role,
       };
+    },
+
+    /** A11 "Ask to re-verify" (MOD-05 plan §4.1; MOD-06 rule 23, P-0967). */
+    async requestReverification(actor: Actor, memberId: string, input: ReverificationInput) {
+      await inScope(actor, 'users.reverify', memberId);
+      const opened = await store.requestReverification(actor, memberId, input);
+      return { ...opened, member_id: memberId, status: 'open' as const };
     },
 
     async credit(

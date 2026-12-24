@@ -5889,6 +5889,23 @@ export interface components {
             locale?: "en" | "pcm" | "fr";
             country?: string;
         };
+        MemberReverification: {
+            /** Format: uuid */
+            request_id: string;
+            /** Format: uuid */
+            member_id: string;
+            /** Format: uuid */
+            case_id: string;
+            /** Format: uuid */
+            application_id: string;
+            /** @enum {string} */
+            status: "open";
+        };
+        MemberReverificationCreate: {
+            reason: string;
+            reason_code: string;
+            note?: string;
+        };
         MemberReason: {
             reason: string;
         };

@@ -6,6 +6,7 @@ import {
   memberNicknameResetRoute,
   memberProfileHideRoute,
   memberRectifyRoute,
+  memberReverificationRoute,
   memberSessionsRevokeRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
@@ -47,6 +48,7 @@ export const mountMemberActionRoutes = (router: Router, deps: MemberActionRoutes
   guarded('POST', '/members/sessions/revoke', 'sessions.revoke');
   guarded('POST', '/members/:id/grants', 'entitlements.grant');
   guarded('POST', '/members/:id/credits', 'entitlements.grant');
+  guarded('POST', '/members/:id/reverification', 'users.reverify');
 
   const actionsOf = () => {
     if (!deps.actions) throw new ProblemError('dependency_unavailable');
@@ -59,6 +61,16 @@ export const mountMemberActionRoutes = (router: Router, deps: MemberActionRoutes
     const { reason, ...change } = c.req.valid('json');
     const id = c.req.valid('param').id;
     return c.json(await actionsOf().rectify(actor(c, 'users.update', reason), id, change), 200);
+  });
+
+  router.openapi(memberReverificationRoute, async (c) => {
+    const { reason, reason_code, note } = c.req.valid('json');
+    const id = c.req.valid('param').id;
+    const opened = await actionsOf().requestReverification(actor(c, 'users.reverify', reason), id, {
+      reasonCode: reason_code,
+      ...(note === undefined ? {} : { note }),
+    });
+    return c.json(opened, 201);
   });
 
   router.openapi(memberNicknameResetRoute, async (c) => {

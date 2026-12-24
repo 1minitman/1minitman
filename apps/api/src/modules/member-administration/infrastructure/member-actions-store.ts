@@ -272,4 +272,86 @@ export const postgresMemberActionStore = ({
     }),
 
   bulkMax: () => configInt(database.db, 'admin.bulk_action_max', DEFAULT_BULK_ACTION_MAX),
+
+  // MOD-06 rule 23 (P-0967, TRX-742; TRX-003): the request, its `face_mismatch_review` case and
+  // the new application, in one transaction at request time (coordinator, 24 Dec 2026). The
+  // application starts at `face_check` with the steps already proven carried over, on the
+  // member's original Black Badge purchase, so there is no charge; the member stays verified
+  // until the decision. No `due_at` yet (GAP-MOD06-31) and no notice (GAP-MOD06-32).
+  requestReverification: (actor, memberId, input) =>
+    withAuditedAdminTx(database, actor, async (tx, audit) => {
+      const user = await lockMember(tx, memberId);
+      const [state] = await tx.execute<{ verified: boolean }>(sql`
+        SELECT is_verified AS verified FROM users WHERE id = ${memberId}::uuid`);
+      if (!state?.verified) {
+        throw new ProblemError('illegal_state', {
+          detail: 'The member has never been verified, so there is nothing to verify again.',
+        });
+      }
+      const [open] = await tx.execute<{ id: string }>(sql`
+        SELECT id::text AS id FROM reverification_requests
+         WHERE user_id = ${memberId}::uuid AND status = 'open'`);
+      if (open) {
+        throw new ProblemError('duplicate', { detail: 'A re-verification is already open.' });
+      }
+      const [application] = await tx.execute<{ id: string }>(sql`
+        SELECT id::text AS id FROM badge_applications
+         WHERE user_id = ${memberId}::uuid
+           AND status IN ('draft', 'submitted', 'in_review', 'needs_fix')`);
+      if (application) {
+        throw new ProblemError('illegal_state', {
+          detail: 'The member already has a Black Badge application open.',
+        });
+      }
+      // TRX-003: the new application carries the original succeeded purchase (no new charge).
+      // Of the recorded steps (verification's RECORDED_STEPS) it carries phone, consent and vibe;
+      // the face check is redone, and pay is recorded at submit.
+      const [purchase] = await tx.execute<{ id: string }>(sql`
+        SELECT t.id::text AS id FROM transactions t JOIN products p ON p.id = t.product_id
+         WHERE t.user_id = ${memberId}::uuid AND p.code = 'black_badge'
+           AND t.kind = 'purchase' AND t.status = 'succeeded'
+         ORDER BY t.occurred_at, t.id LIMIT 1`);
+      if (!purchase) {
+        throw new ProblemError('illegal_state', {
+          detail: 'The member has no Black Badge purchase to carry over.',
+        });
+      }
+      const [created] = await tx.execute<{ id: string }>(sql`
+        INSERT INTO badge_applications (user_id, status, steps_done, current_step,
+                                        payment_transaction_id)
+        VALUES (${memberId}::uuid, 'draft', ARRAY['phone', 'consent', 'vibe']::badge_step_t[],
+                'face_check', ${purchase.id}::uuid)
+        RETURNING id::text AS id`);
+      const slaHours = await configInt(tx, 'badge.sla_hours', 24);
+      const [ids] = await tx.execute<{ request_id: string }>(sql`
+        SELECT uuid_v7()::text AS request_id`);
+      const requestId = ids!.request_id;
+      const [kase] = await tx.execute<{ id: string }>(sql`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      sla_due_at)
+        VALUES ('face_mismatch_review', ${memberId}::uuid, 'reverification_requests',
+                ${requestId}::uuid, ${user.country}, now() + make_interval(hours => ${slaHours}))
+        RETURNING id::text AS id`);
+      await tx.execute(sql`
+        INSERT INTO reverification_requests (id, user_id, requested_by, reason_code, note,
+                                             case_id, badge_application_id)
+        VALUES (${requestId}::uuid, ${memberId}::uuid, ${actor.adminId}::uuid,
+                ${input.reasonCode}, ${input.note ?? null}, ${kase!.id}::uuid,
+                ${created!.id}::uuid)`);
+      await audit({
+        action: 'member.reverify.request',
+        targetType: 'reverification_request',
+        targetId: requestId,
+        before: null,
+        after: {
+          member_id: memberId,
+          reason_code: input.reasonCode,
+          case_id: kase!.id,
+          application_id: created!.id,
+          status: 'open',
+        },
+        plain: ['member_id', 'reason_code', 'case_id', 'application_id', 'status'],
+      });
+      return { request_id: requestId, case_id: kase!.id, application_id: created!.id };
+    }),
 });
