@@ -11,6 +11,7 @@ import {
   AdminAnalyticsRetentionSchema,
   AdminAnalyticsSafetySchema,
 } from '../schemas/admin-analytics';
+import { AdminMetricDefinitionsSchema } from '../schemas/admin-analytics-definitions';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -123,3 +124,18 @@ export const ADMIN_ANALYTICS_ROUTES = [
   adminAnalyticsSafetyRoute,
   adminAnalyticsMarketsRoute,
 ] as const;
+
+// MOD-18-API-03 (P-0957, TRX-732): the metric registry (plan §3.5, rule 17). Under any
+// `analytics.read` grant: the definitions hold no member data, so a scope narrows nothing.
+export const adminAnalyticsDefinitionsRoute = createRoute({
+  ...base,
+  method: 'get',
+  path: '/analytics/definitions',
+  summary: 'The metric definitions',
+  description:
+    'Every registered metric of the overview and the A34 tabs: its id, area, unit, whether it counts members (1–9 shown as "<10", rule 12), the data path it is counted from, and the `i18n_strings` key of its definition. A tile or chart carries one of these ids (rule 17).',
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'reauth_required'),
+    200: { description: 'The definitions.', content: body(AdminMetricDefinitionsSchema) },
+  },
+});

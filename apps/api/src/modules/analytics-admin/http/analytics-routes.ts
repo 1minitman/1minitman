@@ -1,4 +1,5 @@
 import {
+  adminAnalyticsDefinitionsRoute,
   adminAnalyticsFunnelRoute,
   adminAnalyticsMarketsRoute,
   adminAnalyticsMatchingRoute,
@@ -12,6 +13,7 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import type { Scope } from '../../admin-access';
 import type { AdminAnalytics } from '../application/ports';
+import { metricDefinitions } from '../domain/definitions';
 
 // `/admin/v1/analytics` A34 tabs (MOD-18-API-04b, P-0607; TRX-392). `analytics.read`, run as a
 // scoped permission: the pipeline admits any grant of it, and the reads count only the members
@@ -40,6 +42,7 @@ export const mountAdminAnalyticsRoutes = (
       '/analytics/matching',
       '/analytics/safety',
       '/analytics/markets',
+      '/analytics/definitions',
     ],
     deps.guards.requireAdmin(ANALYTICS_READ, { scoped: true }),
   );
@@ -64,5 +67,7 @@ export const mountAdminAnalyticsRoutes = (
   router.openapi(adminAnalyticsMarketsRoute, async (c) =>
     c.json((await service().markets(await scopes(c), c.req.valid('query'))) as never, 200),
   );
+  // P-0957: the metric registry; no member data, so any grant of the permission reads it all.
+  router.openapi(adminAnalyticsDefinitionsRoute, (c) => c.json(metricDefinitions(), 200));
   return router;
 };

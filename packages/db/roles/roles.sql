@@ -885,6 +885,11 @@ REVOKE ALL ON mv_admin_daily_kpis, mv_admin_daily_kpis_by_country, mv_active_use
   FROM app_api;
 REVOKE SELECT, UPDATE, DELETE ON analytics_events FROM app_api;
 GRANT SELECT (id) ON analytics_events TO app_api;
+-- P-0957 (TRX-732; migration 0275): when each analytics view was last refreshed. Only
+-- refresh_stats_view() writes it, as its owner; the admin API reads it for the overview's `as_of`
+-- (rule 16), and nothing else needs it.
+REVOKE ALL ON stats_view_refreshes FROM app_api;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON stats_view_refreshes FROM app_admin_api, app_worker;
 
 -- P-0959 (TRX-734, GAP-MOD18-23; migration 0267) · The member API's login holds no privilege on
 -- an object without row security unless it uses it: these 29 tables and views are read and written

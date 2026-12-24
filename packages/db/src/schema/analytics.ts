@@ -86,7 +86,10 @@ export const adminDailyKpis = pgMaterializedView('mv_admin_daily_kpis', {
   reportsOpenEndOfDay: bigint('reports_open_end_of_day', { mode: 'number' }),
 }).existing();
 
-/** `mv_admin_daily_kpis_by_country` [SQL]: the overview by member country (`ZZ`: none). */
+/**
+ * `mv_admin_daily_kpis_by_country` [SQL]: the overview by member country (`users.country`, `ZZ`:
+ * none). `matches` counts kind `match` only and `maybeMatches` kind `maybe` (migration 0275).
+ */
 export const adminDailyKpisByCountry = pgMaterializedView('mv_admin_daily_kpis_by_country', {
   day: date({ mode: 'string' }),
   country: text(),
@@ -97,7 +100,17 @@ export const adminDailyKpisByCountry = pgMaterializedView('mv_admin_daily_kpis_b
   introsCompleted: bigint('intros_completed', { mode: 'number' }),
   reports: bigint({ mode: 'number' }),
   grossUsdCents: numeric('gross_usd_cents'),
+  maybeMatches: bigint('maybe_matches', { mode: 'number' }),
 }).existing();
+
+/**
+ * `stats_view_refreshes` (migration 0275, TRX-732): when each analytics view was last refreshed,
+ * written only by `refresh_stats_view()`; the overview's `as_of` (rule 16).
+ */
+export const statsViewRefreshes = pgTable('stats_view_refreshes', {
+  viewName: text('view_name').primaryKey(),
+  refreshedAt: timestamp('refreshed_at', TIMESTAMPTZ).notNull(),
+});
 
 /** `mv_active_users_daily` [SQL]: distinct consenting members with an event, per day. */
 export const activeUsersDaily = pgMaterializedView('mv_active_users_daily', {
