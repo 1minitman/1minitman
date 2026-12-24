@@ -471,7 +471,9 @@ export const adminRevenueReportRoute = createRoute({
   description:
     'Revenue in US dollars by day, provider, product and member country for at most 366 days, from `mv_revenue_daily` (production only, as of its last refresh), or straight from the ledger with sandbox rows when `include_sandbox=true`.',
   request: { query: AdminRevenueQuerySchema },
-  responses: ok('The rows.', AdminRevenueSchema),
+  // Unscoped: an admin holding `analytics.read` only in a country scope is answered `not_found`
+  // by the pipeline (rule 2); the figures are global (P-0965).
+  responses: ok('The rows.', AdminRevenueSchema, 'not_found'),
 });
 
 export const adminOffersRoute = createRoute({
