@@ -3,6 +3,7 @@ import {
   attemptKey,
   badgeStateOf,
   forgetAttempt,
+  paying,
   nextReturnState,
   POLL_FOR_MS,
   returnReference,
@@ -62,6 +63,23 @@ describe('the pay attempt', () => {
     expect(attemptKey(s, make)).toBe('key-2');
     // Without storage (private mode), each attempt is its own.
     expect([attemptKey(undefined, make), attemptKey(undefined, make)]).toEqual(['key-3', 'key-4']);
+  });
+  it('P-0905: one key per purchase; the tab remembers what it is paying for, and forgetting clears that one', () => {
+    const s = store();
+    let n = 0;
+    const make = () => `key-${++n}`;
+    expect(paying(s)).toBe('badge');
+    expect(attemptKey(s, make, 'gold')).toBe('key-1');
+    expect(paying(s)).toBe('gold');
+    expect(attemptKey(s, make, 'premium')).toBe('key-2');
+    expect([attemptKey(s, make, 'gold'), paying(s)]).toEqual(['key-1', 'gold']);
+    forgetAttempt(s);
+    expect(paying(s)).toBe('badge');
+    // Gold's key is gone, Premium's stays.
+    expect([attemptKey(s, make, 'gold'), attemptKey(s, make, 'premium')]).toEqual([
+      'key-3',
+      'key-2',
+    ]);
   });
 });
 

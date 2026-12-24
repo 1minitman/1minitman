@@ -99,6 +99,7 @@ import {
   postgresCmsStore,
   postgresPublishingStore,
 } from '../cms';
+import { postgresApplicationsStore } from '../careers';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
 import { createBadgeReviewModule } from '../verification';
@@ -487,6 +488,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
   // P-0857: a reprocess needs a reason and a ready item not yet processed (422 here).
   'POST /cms/media/{id}/reprocess': A28_MEDIA_WRITE,
+  // P-0859: an application edit needs a reason and If-Match on an existing application; a CV open
+  // a reason and a clean CV; the scan creates neither (422, 428 or 404). Their answers carry
+  // application fields (the email masked) or a signed download, never session or credential data.
+  'PATCH /cms/applications/{id}':
+    'a MOD-15 A29 application edit (P-0859): it needs a reason and If-Match on an existing application, which the scan does not create; its answer carries application fields with the email masked (careers.integration.test.ts drives it to success); it answers here with 422 or 428',
+  'POST /cms/applications/{id}/cv':
+    'a MOD-15 A29 CV open (P-0859): it needs a reason and an application with a clean CV, which the scan does not create; its answer is a signed download and its expiry (careers.integration.test.ts drives it to success); it answers here with 422 or 404',
   'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
@@ -1185,6 +1193,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         // P-0856: the publish runs list on the real store (no preview secret: a link is 503).
         publishing: postgresPublishingStore(database),
       },
+      // MOD-15-API-09a (P-0859): the A29 applications on the real store (no storage: a CV is 503).
+      careers: { applications: postgresApplicationsStore(database, null) },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.

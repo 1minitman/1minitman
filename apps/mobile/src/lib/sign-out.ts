@@ -9,6 +9,7 @@ import { outbox } from './outbox';
 import { kv } from './storage/kv';
 import { useChatOutboxStore } from './chat-outbox';
 import { secureStore } from './storage/secure';
+import { useSupportOutboxStore } from './support';
 
 /**
  * The local clean-up of a sign-out (1MM-STD-12 section 3.5): nothing of the previous member may
@@ -46,6 +47,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => useMenuStore.getState().hide());
   // Chat messages the outbox could not send are this member's words (ES6, P-0883).
   step(() => useChatOutboxStore.setState({ dropped: [] }));
+  // Messages to support the server refused are this member's words (P-0878).
+  step(() => useSupportOutboxStore.setState({ refused: [] }));
 
   if (failures.length > 0) throw failures[0];
 };

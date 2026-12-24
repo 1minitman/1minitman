@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import en from './locales/en';
@@ -7,9 +7,11 @@ import {
   barrel,
   englishFiles,
   LOCALES_DIR,
+  mergeLegacy,
   namespaceFile,
   readCatalogue,
   serialise,
+  splitLegacy,
   writeCatalogue,
 } from './files';
 
@@ -88,5 +90,111 @@ describe('the English namespace files', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// P-0921 (TRX-696): a branch cut before the split carries the whole old `en.json`. Folding it in
+// must never revert develop's newer text: only keys the files lack are added, a differing key is
+// refused unless named, and `en.json` goes.
+describe('i18n:split with a leftover en.json', () => {
+  const withDir = (run: (dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), 'i18n-legacy-'));
+    try {
+      run(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const files = (dir: string) =>
+    Object.fromEntries(
+      englishFiles(dir).map((file) => [file, readFileSync(join(dir, 'en', file), 'utf8')]),
+    );
+  const develop = { 'a.one': 'One, as develop has it now', 'a.two': 'Two', 'admin.x.y': 'Y' };
+
+  test('a stale full en.json changes nothing: same files, byte for byte, and en.json is removed', () => {
+    withDir((dir) => {
+      writeCatalogue('en', develop, dir);
+      const before = files(dir);
+      const barrelBefore = readFileSync(join(dir, 'en', 'index.ts'), 'utf8');
+      // The branch's copy of the whole catalogue, identical to the files.
+      writeFileSync(
+        join(dir, 'en.json'),
+        serialise({ 'a.one': 'One, as develop has it now', 'a.two': 'Two', 'admin.x.y': 'Y' }),
+      );
+      expect(splitLegacy(dir)).toMatchObject({ ok: true, added: [], taken: [], legacy: true });
+      expect(files(dir)).toEqual(before);
+      expect(readFileSync(join(dir, 'en', 'index.ts'), 'utf8')).toBe(barrelBefore);
+      expect(existsSync(join(dir, 'en.json'))).toBe(false);
+    });
+  });
+
+  test('a stale text is refused, listed, and nothing is written; en.json stays for the fix', () => {
+    withDir((dir) => {
+      writeCatalogue('en', develop, dir);
+      const before = files(dir);
+      writeFileSync(
+        join(dir, 'en.json'),
+        serialise({
+          'a.one': 'One, as it was when the branch was cut',
+          'a.two': 'Two',
+          'b.new': 'New',
+        }),
+      );
+      expect(splitLegacy(dir)).toEqual({ ok: false, conflicts: ['a.one'], unknownTakes: [] });
+      expect(files(dir)).toEqual(before);
+      expect(existsSync(join(dir, 'en.json'))).toBe(true);
+    });
+  });
+
+  test('only the keys the files lack are added, each last in its file; a new namespace gets its file and import', () => {
+    withDir((dir) => {
+      writeCatalogue('en', develop, dir);
+      writeFileSync(
+        join(dir, 'en.json'),
+        serialise({ 'a.one': 'One, as develop has it now', 'a.three': 'Three', 'c.only': 'C' }),
+      );
+      expect(splitLegacy(dir)).toMatchObject({ ok: true, added: ['a.three', 'c.only'], taken: [] });
+      expect(readCatalogue('en', dir)).toEqual({ ...develop, 'a.three': 'Three', 'c.only': 'C' });
+      expect(Object.keys(JSON.parse(readFileSync(join(dir, 'en', 'a.json'), 'utf8')))).toEqual([
+        'a.one',
+        'a.two',
+        'a.three',
+      ]);
+      expect(readFileSync(join(dir, 'en', 'index.ts'), 'utf8')).toBe(barrel(englishFiles(dir)));
+      expect(existsSync(join(dir, 'en.json'))).toBe(false);
+    });
+  });
+
+  test("--take-branch keeps en.json's text for the named keys only; a named key en.json lacks is refused", () => {
+    withDir((dir) => {
+      writeCatalogue('en', develop, dir);
+      writeFileSync(join(dir, 'en.json'), serialise({ 'a.one': 'One, rewritten on the branch' }));
+      expect(splitLegacy(dir, new Set(['a.one', 'z.absent']))).toEqual({
+        ok: false,
+        conflicts: [],
+        unknownTakes: ['z.absent'],
+      });
+      expect(splitLegacy(dir, new Set(['a.one']))).toMatchObject({ ok: true, taken: ['a.one'] });
+      expect(readCatalogue('en', dir)['a.one']).toBe('One, rewritten on the branch');
+    });
+  });
+
+  test('mergeLegacy: absent added, equal skipped, different refused unless named', () => {
+    expect(mergeLegacy({ k: 'new', same: 's' }, { k: 'old', same: 's', add: 'a' })).toEqual({
+      merged: { k: 'new', same: 's', add: 'a' },
+      added: ['add'],
+      taken: [],
+      conflicts: ['k'],
+    });
+    expect(mergeLegacy({ k: 'new' }, { k: 'old' }, new Set(['k'])).merged).toEqual({ k: 'old' });
+  });
+
+  test('with no en.json the files and barrel are rewritten as they are', () => {
+    withDir((dir) => {
+      writeCatalogue('en', develop, dir);
+      const before = files(dir);
+      expect(splitLegacy(dir)).toMatchObject({ ok: true, legacy: false, keys: 3 });
+      expect(files(dir)).toEqual(before);
+    });
   });
 });

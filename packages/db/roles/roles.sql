@@ -567,6 +567,9 @@ GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
 -- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
 GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
+-- P-0859 (TRX-633, migration 0260): a website job application, member API only (the route runs the
+-- public form pipeline first; careers_jobs and job_applications stay out of app_api's reach, 0155).
+GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
 -- P-0856 (TRX-630, migration 0253): the website build's live content export and a signed preview
 -- link's draft, public keys only, member API only (the routes check the build token or the
 -- preview token first; the CMS tables themselves stay out of app_api's reach, 0155).

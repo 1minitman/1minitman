@@ -110,14 +110,24 @@ describe('D7 Likes', () => {
   });
 
   it('a blurred like opens nothing and carries no id: not a button, no link, no name', async () => {
-    calls.page.mockResolvedValue(pageOf([hidden]));
+    calls.page.mockResolvedValue(pageOf([{ ...hidden, kind: 'like' }]));
     await open();
     const tile = await screen.findByTestId('likes.item.0');
     expect(tile.props.accessibilityRole).toBeUndefined();
     expect(tile.props.onPress).toBeUndefined();
-    expect(tile.props.accessibilityLabel).toBe('Someone sent you a Somewhat');
+    expect(tile.props.accessibilityLabel).toBe('Someone sent you a Like');
     await fireEvent.press(tile);
     expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('a blurred somewhat opens MF1 one-sided, with no id in the link or label (P-0884)', async () => {
+    calls.page.mockResolvedValue(pageOf([hidden]));
+    await open();
+    const tile = await screen.findByTestId('likes.item.0');
+    expect(tile.props.accessibilityRole).toBe('button');
+    expect(tile.props.accessibilityLabel).toBe('Someone sent you a Somewhat');
+    await fireEvent.press(tile);
+    expect(mockRouter.push).toHaveBeenCalledWith('/maybe');
   });
 
   it('Load more adds the next page; a failure there says so and keeps what is shown', async () => {

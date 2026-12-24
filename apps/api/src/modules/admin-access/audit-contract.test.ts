@@ -1078,6 +1078,16 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   'PATCH /admin/v1/cms/journal/categories/{id}': mod15('cms.category.update', A29_COLLECTIONS),
   'POST /admin/v1/cms/authors': mod15('cms.author.create', A29_COLLECTIONS),
   'PATCH /admin/v1/cms/authors/{id}': mod15('cms.author.update', A29_COLLECTIONS),
+  // MOD-15-API-09 part a (P-0859, TRX-633): an application's status and notes, and its CV opened
+  // after a reason (a reveal).
+  'PATCH /admin/v1/cms/applications/{id}': mod15(
+    'cms.application.update',
+    'careers/careers.integration.test.ts',
+  ),
+  'POST /admin/v1/cms/applications/{id}/cv': mod15(
+    'cms.application.cv_open',
+    'careers/careers.integration.test.ts',
+  ),
   // MOD-15-API-06b (P-0855, TRX-629): stories, careers and investors take the content workflow (a
   // job and an investor document have no locale, so no native review); a story's withdrawal and an
   // investor document's finance sign-off are one audited transaction each.
@@ -1595,7 +1605,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus MOD-15-WRK-01b's media reprocess (P-0857).
     // Plus P-0875's five A19 subscription actions: cancel, resume, pause, unpause and change.
     // Plus A23's payouts import (P-0876).
-    expect(writes.length).toBe(345);
+    // Plus MOD-15-API-09a's application edit and CV open (P-0859).
+    expect(writes.length).toBe(347);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 
