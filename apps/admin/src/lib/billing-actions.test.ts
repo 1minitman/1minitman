@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { downgradeTargets, subscriptionActions, type AdminPlan } from './billing-actions';
+import {
+  downgradeTargets,
+  lowerPlans,
+  subscriptionActions,
+  type AdminPlan,
+} from './billing-actions';
 
 // P-0912: what A19 offers mirrors the API's own checks (P-0875's subscriptionActionRefusal).
 
@@ -89,6 +94,25 @@ describe('subscriptionActions (P-0912)', () => {
 });
 
 describe('downgradeTargets (P-0912, rule 3)', () => {
+  test('lower plans by the API’s rank, nearest first: Gold’s are Premium then Free (review of PR 898)', () => {
+    expect(lowerPlans('gold', plans).map((plan) => plan.code)).toEqual(['premium', 'free']);
+    // Listed lowest first, the order is still the rank's.
+    expect(lowerPlans('gold', [...plans].reverse()).map((plan) => plan.code)).toEqual([
+      'premium',
+      'free',
+    ]);
+  });
+
+  test('a plan of the same rank is not lower (review of PR 898)', () => {
+    const tied = plans.map((plan) => (plan.code === 'premium' ? { ...plan, rank: 2 } : plan));
+    expect(lowerPlans('gold', tied).map((plan) => plan.code)).toEqual(['free']);
+    expect(downgradeTargets('gold', tied)).toEqual([]);
+  });
+
+  test('the change body’s plans only: Free is lower, but not a plan a change goes to', () => {
+    expect(downgradeTargets('gold', plans).map((plan) => plan.code)).toEqual(['premium']);
+  });
+
   test('lower by the API’s rank, active, and a plan the change takes; never free', () => {
     expect(downgradeTargets('gold', plans).map((plan) => plan.code)).toEqual(['premium']);
     expect(downgradeTargets('premium', plans)).toEqual([]);

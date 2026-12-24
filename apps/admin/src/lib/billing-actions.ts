@@ -27,14 +27,21 @@ type ActionRow = Pick<
   | 'current_period_end'
 >;
 
-/** The active, lower-ranked plans a downgrade can go to, highest first. */
-export const downgradeTargets = (current: string, plans: readonly AdminPlan[]): AdminPlan[] => {
+/** The active plans ranked strictly below `current` by the API's rank, highest first. */
+export const lowerPlans = (current: string, plans: readonly AdminPlan[]): AdminPlan[] => {
   const from = plans.find((plan) => plan.code === current);
   if (!from) return [];
   return plans
-    .filter((plan) => plan.is_active && plan.rank < from.rank && CHANGE_PLANS.includes(plan.code))
+    .filter((plan) => plan.is_active && plan.rank < from.rank)
     .sort((a, b) => b.rank - a.rank);
 };
+
+/**
+ * The plans a downgrade can go to: the lower plans the change body takes, highest first (the
+ * dialog preselects the first, so the nearest plan down).
+ */
+export const downgradeTargets = (current: string, plans: readonly AdminPlan[]): AdminPlan[] =>
+  lowerPlans(current, plans).filter((plan) => CHANGE_PLANS.includes(plan.code));
 
 /** The actions offered for a subscription now, in the page's order. */
 export const subscriptionActions = (
