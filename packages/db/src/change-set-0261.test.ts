@@ -203,7 +203,8 @@ describe.skipIf(!ready)('0261 · stories and investors (P-0913)', () => {
         again.push(repeat);
         expect({ outcome: repeat.outcome, reference: repeat.reference }).toEqual({
           outcome: 'suppressed',
-          reference: null,
+          // 0262 (P-0929) answers a fresh reference from the sequence; 0261 answered none.
+          reference: expect.stringMatching(/^W-\d+$/),
         });
       }
       const [count] = await owner<{ submissions: number; consents: number }[]>`

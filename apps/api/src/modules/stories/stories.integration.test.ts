@@ -188,8 +188,12 @@ describe.skipIf(!memberUrl || !ownerUrl)('stories on PostgreSQL (P-0913)', () =>
     for (const repeat of [input(20, 2), { ...input(2, 21) }]) {
       const answer = await store().share(repeat, logger);
       expect(Object.keys(answer)).toEqual(['reference']);
-      expect(answer.reference).toMatch(/^W-\d{6}$/);
+      expect(answer.reference).toMatch(/^W-\d+$/);
       expect(references).not.toContain(answer.reference);
+      // P-0929: from the real sequence, so no submission holds it, now or later.
+      const [held] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM contact_submissions WHERE reference = ${answer.reference}`;
+      expect(held!.n).toBe(0);
     }
     expect(await stored(address('ada', 20))).toEqual({ submissions: 0, consents: 0, mails: 0 });
     expect(await stored(address('obi', 21))).toEqual({ submissions: 0, consents: 0, mails: 0 });
