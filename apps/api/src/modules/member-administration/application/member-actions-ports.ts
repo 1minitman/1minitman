@@ -14,6 +14,11 @@ export interface RectifyChange {
 
 export type ClearableField = 'bio' | 'status_note' | 'job_title' | 'employer';
 
+export interface ReverificationInput {
+  reasonCode: string;
+  note?: string;
+}
+
 /**
  * Each method makes one change and its audit row in one admin transaction, and throws a
  * `ProblemError` (`not_found` for an unknown or erased member, `illegal_state`, `validation`).
@@ -45,6 +50,15 @@ export interface MemberActionStore {
   ): Promise<{ credit_id: string }>;
   /** `admin.bulk_action_max`. */
   bulkMax(): Promise<number>;
+  /**
+   * A11 "Ask to re-verify" (MOD-06 rule 23, P-0967): the open request, its case and the badge
+   * application at `face_check` on the member's original purchase, in one transaction.
+   */
+  requestReverification(
+    actor: Actor,
+    memberId: string,
+    input: ReverificationInput,
+  ): Promise<{ request_id: string; case_id: string; application_id: string }>;
 }
 
 /** Rule 2: false for an unknown or erased member and for one outside the admin's scope. */

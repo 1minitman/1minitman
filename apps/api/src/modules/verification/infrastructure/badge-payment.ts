@@ -38,6 +38,15 @@ const findPurchase = async (
   memberId: string,
   applicationId: string,
 ): Promise<PaidBadgeTransaction | null> => {
+  // MOD-06 rule 23 (P-0967; TRX-003): a re-verification application carries the member's
+  // original purchase from the start, so it pays with that one again: no new charge.
+  const [carried] = await tx.execute<{ id: string; provider: string }>(sql`
+    SELECT t.id::text AS id, t.provider::text AS provider
+      FROM badge_applications b
+      JOIN reverification_requests r ON r.badge_application_id = b.id AND r.status = 'open'
+      JOIN transactions t ON t.id = b.payment_transaction_id
+     WHERE b.id = ${applicationId}::uuid AND b.user_id = ${memberId}::uuid`);
+  if (carried) return { transactionId: carried.id, provider: carried.provider };
   const [row] = await tx.execute<{ id: string; provider: string }>(sql`
     SELECT t.id::text AS id, t.provider::text AS provider
       FROM transactions t JOIN products p ON p.id = t.product_id

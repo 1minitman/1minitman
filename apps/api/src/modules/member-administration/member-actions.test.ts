@@ -82,6 +82,14 @@ const harness = (
       Promise.resolve({ credit_id: '0190a000-0000-7000-8000-0000000003c2' })
     ),
     bulkMax: () => Promise.resolve(options.bulkMax ?? 50),
+    requestReverification: (_a, id, input) => (
+      calls.push(`reverify ${id} ${input.reasonCode}`),
+      Promise.resolve({
+        request_id: '0190a000-0000-7000-8000-0000000003d1',
+        case_id: '0190a000-0000-7000-8000-0000000003d2',
+        application_id: '0190a000-0000-7000-8000-0000000003d3',
+      })
+    ),
   };
   const signal: AccountSignal = {
     changed: (id, status) => (calls.push(`signal ${id} ${status}`), Promise.resolve()),
@@ -148,6 +156,7 @@ describe('service', () => {
       actions.revokeSessions(actor, M1),
       actions.grant(actor, M1, 'premium', '2027-01-01T00:00:00.000Z'),
       actions.credit(actor, M1, 7, 'goodwill'),
+      actions.requestReverification(actor, M1, { reasonCode: 'face_mismatch' }),
     ];
     for (const attempt of attempts) expect((await problemOf(attempt)).code).toBe('not_found');
     expect(calls).toEqual([
@@ -158,7 +167,22 @@ describe('service', () => {
       `scope sessions.revoke ${M1}`,
       `scope entitlements.grant ${M1}`,
       `scope entitlements.grant ${M1}`,
+      `scope users.reverify ${M1}`,
     ]);
+  });
+
+  test('MOD-06 rule 23: re-verification is asked under users.reverify and answers the open request', async () => {
+    const { actions, calls } = harness();
+    expect(
+      await actions.requestReverification(actor, M1, { reasonCode: 'face_mismatch', note: 'n' }),
+    ).toEqual({
+      request_id: '0190a000-0000-7000-8000-0000000003d1',
+      case_id: '0190a000-0000-7000-8000-0000000003d2',
+      application_id: '0190a000-0000-7000-8000-0000000003d3',
+      member_id: M1,
+      status: 'open',
+    });
+    expect(calls).toEqual([`scope users.reverify ${M1}`, `reverify ${M1} face_mismatch`]);
   });
 
   test('changes name what changed; content fields are taken once', async () => {
@@ -254,6 +278,8 @@ describe('account signal: entitlements only', () => {
 
 describe('routes', () => {
   let denyGrants = true;
+  /** Permissions the admin does not hold (P-0967: the route must ask for users.reverify). */
+  let denied: string[] = [];
   const allow: AdminAuthPorts = {
     ...denyAllAdminAuthPorts(),
     session: () =>
@@ -261,7 +287,7 @@ describe('routes', () => {
     status: () => Promise.resolve({ allow: true }),
     permission: ({ permission }) =>
       Promise.resolve(
-        denyGrants && permission === 'entitlements.grant'
+        (denyGrants && permission === 'entitlements.grant') || denied.includes(permission)
           ? { allow: false, code: 'permission' as const, details: { permission } }
           : { allow: true },
       ),
@@ -318,6 +344,12 @@ describe('routes', () => {
       bulkRevoke: (
         await send(app, 'POST', '/members/sessions/revoke', { reason, member_ids: [M1] })
       ).status,
+      reverify: (
+        await send(app, 'POST', `/members/${M1}/reverification`, {
+          reason,
+          reason_code: 'face_mismatch',
+        })
+      ).status,
     };
     expect(statuses).toEqual({
       rectify: 200,
@@ -326,6 +358,7 @@ describe('routes', () => {
       hide: 200,
       revoke: 200,
       bulkRevoke: 200,
+      reverify: 201,
     });
   });
 
@@ -423,6 +456,21 @@ describe('routes', () => {
   test('a member outside scope is 404, not 403 (rule 2)', async () => {
     const app = appWith(harness({ outOfScope: [M1] }).actions);
     expect((await send(app, 'POST', `/members/${M1}/profile/hide`, { reason })).status).toBe(404);
+  });
+
+  test('MOD-06 rule 23: asking to re-verify needs users.reverify; users.read alone is 403', async () => {
+    const app = appWith();
+    const ask = () =>
+      send(app, 'POST', `/members/${M1}/reverification`, { reason, reason_code: 'face_mismatch' });
+    denied = ['users.reverify'];
+    try {
+      const refused = await ask();
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { permission?: string }).permission).toBe('users.reverify');
+    } finally {
+      denied = [];
+    }
+    expect((await ask()).status).toBe(201);
   });
 
   test('without the module every route answers 503', async () => {

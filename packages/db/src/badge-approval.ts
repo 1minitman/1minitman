@@ -138,6 +138,17 @@ export const approveBadgeApplication = async (
     VALUES (${kase.id}::uuid, ${decidedBy.kind}::actor_kind_t, ${adminId}::uuid,
             ${app.user_id}::uuid, 'badge_application', ${applicationId}::uuid, 'approve_badge',
             ${input.reasonCode ?? 'approve_badge'}, ${input.actionNote ?? null})`);
+  // MOD-06 rule 23 (P-0967): approving a forced re-verification's application completes the
+  // request and closes the case that recorded it.
+  const [request] = await tx.execute<{ case_id: string | null }>(sql`
+    UPDATE reverification_requests
+       SET status = 'completed', completed_at = now()
+     WHERE badge_application_id = ${applicationId}::uuid AND status = 'open'
+    RETURNING case_id::text AS case_id`);
+  if (request?.case_id) {
+    await tx.execute(sql`
+      UPDATE moderation_cases SET status = 'closed' WHERE id = ${request.case_id}::uuid`);
+  }
   return {
     ok: true,
     applicationId,

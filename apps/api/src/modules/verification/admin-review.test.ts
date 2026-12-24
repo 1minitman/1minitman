@@ -289,7 +289,7 @@ describe('an approval tells the member (GAP-MOD06-18, P-0960)', () => {
     adminId: 'a',
     scopes: [],
   };
-  const decided = (approvedMemberId: string | null) =>
+  const decided = (approvedMemberId: string | null, withdrawnMemberId: string | null = null) =>
     ({
       decide: () =>
         Promise.resolve({
@@ -297,13 +297,18 @@ describe('an approval tells the member (GAP-MOD06-18, P-0960)', () => {
           effects: { caseIds: [], country: 'NG' },
           ban: null,
           approvedMemberId,
+          withdrawnMemberId,
         }),
     }) as unknown as BadgeReviewStore;
-  const run = async (approvedMemberId: string | null, fails = false) => {
+  const run = async (
+    approvedMemberId: string | null,
+    fails = false,
+    withdrawnMemberId: string | null = null,
+  ) => {
     const told: string[] = [];
     const warned: string[] = [];
     const answer = await createBadgeReview({
-      store: decided(approvedMemberId),
+      store: decided(approvedMemberId, withdrawnMemberId),
       config: { claimTimeoutMinutes: () => Promise.resolve(30) },
       signal: {
         entitlementsChanged: (id) => {
@@ -322,6 +327,14 @@ describe('an approval tells the member (GAP-MOD06-18, P-0960)', () => {
 
   test('no member approved (needs fix, not approved): no signal', async () => {
     expect((await run(null)).told).toEqual([]);
+  });
+
+  test('MOD-06 rule 23 (P-0967): a failed forced re-verification withdrew the badge, so the member is signalled once', async () => {
+    expect(await run(null, false, memberId)).toEqual({
+      told: [memberId],
+      warned: [],
+      answer: review,
+    });
   });
 
   test('a failed signal is logged and the decision stands', async () => {

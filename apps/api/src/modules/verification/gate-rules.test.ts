@@ -230,9 +230,13 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   23: {
-    proof: [],
-    pending:
-      'P-0967 (TRX-742): no path opens a forced re-verification application at face_check with no charge (GAP-MOD06-29); the constraints are in place (badge-models reverification_requests, change-set-0108)',
+    proof: [
+      `${V}/reverification.integration.test.ts › rule 23: a forced re-verification opens a new application at face_check on the original purchase; the member stays verified; after the face check the submit charges nothing; the approval completes the request`,
+      `${V}/reverification.integration.test.ts › rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry, only a refunded one, an application already open`,
+      'apps/api/src/modules/member-administration/member-actions.test.ts › MOD-06 rule 23: re-verification is asked under users.reverify and answers the open request',
+      `${MOD} › reverification_requests: one open per member; completed needs its application and time; cancelled its time; reason format`,
+    ],
+    note: 'Triggered by A11 "Ask to re-verify" (MOD-05 plan §4.1, P-0967). No deadline yet: an open request never lapses on its own (GAP-MOD06-31); no member notice yet (GAP-MOD06-32, blocks production).',
   },
   24: {
     proof: [
@@ -258,7 +262,6 @@ const GATE_RULES: Record<number, Row> = {
 
 /** What waits, and on which task: the gate is claimed when only these remain. */
 const PENDING: Record<number, string> = {
-  23: 'P-0967',
   25: 'MOD-06-API-09',
 };
 

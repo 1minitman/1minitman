@@ -12,6 +12,8 @@ import {
   MemberGrantSchema,
   MemberReasonSchema,
   MemberRectifySchema,
+  MemberReverificationCreateSchema,
+  MemberReverificationSchema,
   MemberSessionsRevokedSchema,
 } from '../schemas/member-admin-actions';
 import {
@@ -175,5 +177,26 @@ export const memberCreditCreateRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE_PROBLEMS),
     201: out('The credit.', MemberCreditSchema),
+  },
+});
+
+export const memberReverificationRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/members/{id}/reverification',
+  summary: 'Ask the member to verify again',
+  description:
+    'A11 "Ask to re-verify" (MOD-05 plan §4.1; MOD-06 rule 23, P-0967). In one transaction: the ' +
+    'open `reverification_requests` row, its `face_mismatch_review` case and a new badge ' +
+    'application at `face_check` that carries the member’s original Black Badge purchase, so ' +
+    'there is no charge. The member stays verified until the decision. Audit ' +
+    '`member.reverify.request`. 409 `duplicate` while a request is open; 409 `illegal_state` ' +
+    'for a member never verified or with no Black Badge purchase, or with a badge application ' +
+    'already open.',
+  [ADMIN_PERMISSION_EXTENSION]: 'users.reverify',
+  request: request(MemberReverificationCreateSchema),
+  responses: {
+    ...problemResponses(...WRITE_PROBLEMS, 'duplicate', 'illegal_state'),
+    201: out('The request, its case and the application.', MemberReverificationSchema),
   },
 });

@@ -359,6 +359,8 @@ export const NO_SUCCESS: Record<string, string> = {
     'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /billing/payouts/import':
     'A23 payouts import (P-0876): it needs a canonical payouts CSV of one provider and a reason, which the scan does not send; its answer is a provider and four counts, never admin, session or factor data; proved in admin-billing.integration.test.ts; it answers here with 422',
+  'POST /members/{id}/reverification':
+    'A11 "Ask to re-verify" (MOD-06 rule 23, P-0967): it needs a member verified on a Black Badge purchase, which the scan’s member is not; its answer is the request, case and application ids, the member id and the status, never admin, session or factor data; proved in reverification.integration.test.ts; it answers here with 409',
   'POST /billing/exports':
     'A19 export (MOD-10-API-10d): billing.export needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
   'POST /offers/{id}/publish':
@@ -1896,6 +1898,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               `/members/${member}/credits`,
               session,
               { days: 1, credit_reason: 'goodwill' },
+            ],
+            // MOD-06 rule 23 (P-0967): A11 "Ask to re-verify" (the scan's member was never
+            // verified, so it answers 409; the scan reads the body either way).
+            [
+              'POST /members/{id}/reverification',
+              'POST',
+              `/members/${member}/reverification`,
+              session,
+              { reason_code: 'face_mismatch' },
             ],
             // MOD-05-API-06: asked only (202); the scan approves neither, and cancels them.
             [
