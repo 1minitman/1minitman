@@ -78,7 +78,8 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
       INSERT INTO story_consents (story_id, partner_no, first_name, email_hash, confirmed_at,
                                   text_approved_version, withdrawn_at)
       VALUES (${storyId}::uuid, 1, 'Ada', decode(${'ab'.repeat(32)}, 'hex'), now(), 1,
-              ${withdrawn ? new Date().toISOString() : null}::timestamptz)`;
+              CASE WHEN ${withdrawn}::boolean THEN now() END)`;
+    // Withdrawn at the confirmation's own instant: 0261's CHECK takes no withdrawal before it.
   };
   const stateOf = async (table: string, id: string) => {
     const [row] = await owner<Record<string, unknown>[]>`

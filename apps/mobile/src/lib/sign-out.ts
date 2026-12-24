@@ -7,8 +7,10 @@ import { OVERLAY_KEYS } from './catalogue';
 import { CONFIG_CACHE, resetToPublicConfig } from './config';
 import { outbox } from './outbox';
 import { kv } from './storage/kv';
+import { useLikesFilterStore } from './likes';
 import { useChatOutboxStore } from './chat-outbox';
 import { secureStore } from './storage/secure';
+import { useSupportOutboxStore } from './support';
 
 /**
  * The local clean-up of a sign-out (1MM-STD-12 section 3.5): nothing of the previous member may
@@ -44,8 +46,12 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => useDeckStore.getState().reset());
   // The menu is where sign-out is pressed: it does not stay open over the sign-in screen.
   step(() => useMenuStore.getState().hide());
+  // D7F's filter is this member's: the next one starts unfiltered (P-0909).
+  step(() => useLikesFilterStore.setState({ filter: null }));
   // Chat messages the outbox could not send are this member's words (ES6, P-0883).
   step(() => useChatOutboxStore.setState({ dropped: [] }));
+  // Messages to support the server refused are this member's words (P-0878).
+  step(() => useSupportOutboxStore.setState({ refused: [] }));
 
   if (failures.length > 0) throw failures[0];
 };

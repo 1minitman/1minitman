@@ -173,10 +173,23 @@ describe('D5 It’s a match', () => {
     expect(mockChime).toHaveBeenCalledTimes(1);
   });
 
-  it('a maybe reads as a maybe', async () => {
-    match.mockResolvedValue(VIEW({ kind: 'maybe' }));
+  it('a maybe is MF1 two-sided: both a little curious; Later says how long the intro waits (P-0884)', async () => {
+    match.mockResolvedValue(VIEW({ kind: 'maybe', intro_session_id: SID }));
     await open();
-    expect(await screen.findByText("It's a maybe.")).toBeOnTheScreen();
+    expect(await screen.findByTestId('screen.MF1')).toBeOnTheScreen();
+    expect(screen.getByTestId('match.title')).toHaveTextContent("You're both a little curious");
+    expect(screen.getByTestId('match.startIntro')).toBeOnTheScreen();
+    const later = screen.getByTestId('maybe.later');
+    expect(later).toHaveTextContent('Later · your intro waits 23 h 41 min');
+    await fireEvent.press(later);
+    expect(mockRouter.back).toHaveBeenCalled();
+  });
+
+  it('a match is not a maybe: no Later, even with an intro open', async () => {
+    match.mockResolvedValue(VIEW({ kind: 'match', intro_session_id: SID }));
+    await open();
+    expect(await screen.findByTestId('screen.D5')).toBeOnTheScreen();
+    expect(screen.queryByTestId('maybe.later')).toBeNull();
   });
 
   it('Keep browsing goes back to the deck', async () => {

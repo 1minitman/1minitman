@@ -139,6 +139,7 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       writes.push(`countries:${codes.join(',')}`);
       return Promise.resolve([...codes]);
     },
+    savedCountries: () => Promise.resolve([]),
     completeGoldStep: (step) => {
       writes.push(`step:${step}`);
       return Promise.resolve();
@@ -770,5 +771,49 @@ describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
       (await get(app())).status,
       (await get(app(fakeStore().service))).status,
     ]).toEqual([401, 403, 503, 200]);
+  });
+});
+
+// P-0922 (TRX-697, GAP-MOD10-112): GD2's read-back.
+describe('readInternational (GET /v1/me/international)', () => {
+  test('none saved is an empty list; saved countries come back in order; a read writes nothing', async () => {
+    const empty = fakeStore();
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['KE', 'GH']) });
+    expect([
+      await empty.service.readInternational(MEMBER),
+      await saved.service.readInternational(MEMBER),
+      empty.writes,
+      saved.writes,
+    ]).toEqual([{ countries: [] }, { countries: ['KE', 'GH'] }, [], []]);
+  });
+
+  test('the PUT’s access: a Gold member reads; an unverified non-Gold member is refused', async () => {
+    const gold = fakeStore({ standing: () => Promise.resolve({ role: 'SUPER', verified: false }) });
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+      savedCountries: () => Promise.resolve(['GH']),
+    });
+    expect([
+      await problem(gold.service.readInternational(MEMBER)),
+      await problem(basic.service.readInternational(MEMBER)),
+    ]).toEqual(['ok', 'entitlement']);
+  });
+
+  test('the route: sign-in first, a suspended member refused, 503 without the service, 200 with the list, 403 when unverified', async () => {
+    const get = (root: ReturnType<typeof app>, token = 'good') =>
+      root.request('/v1/me/international', { headers: { Authorization: `Bearer ${token}` } });
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['GH']) }).service;
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+    }).service;
+    const ok = await get(app(saved));
+    expect([
+      (await get(app(), 'bad')).status,
+      (await get(app(undefined, 'suspended'))).status,
+      (await get(app())).status,
+      ok.status,
+      await ok.json(),
+      (await get(app(basic))).status,
+    ]).toEqual([401, 403, 503, 200, { countries: ['GH'] }, 403]);
   });
 });

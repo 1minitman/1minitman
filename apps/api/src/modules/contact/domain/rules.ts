@@ -5,8 +5,11 @@ import { ProblemError } from '../../../platform/errors';
 // which uploads a form may attach, and which acknowledgement a stored row gets. Routing (rule 17)
 // is the worker's `contact.route_submissions` (P-0640, TRX-424): the API only commits the row.
 
-/** The two forms: a contact submission, or a safety report (`kind = 'safety'`). */
-export type ContactForm = 'contact' | 'safety';
+/**
+ * The forms: a contact submission, a safety report (`kind = 'safety'`), or an investor enquiry
+ * (`kind = 'investor'`, P-0913: no acknowledgement until GAP-MOD15-15 gives it a template).
+ */
+export type ContactForm = 'contact' | 'safety' | 'investor';
 
 /** The config keys of migration 0163 and their seeded values. */
 export const CONTACT_KEYS = {
@@ -108,6 +111,7 @@ export const planAcknowledgement = (input: {
   held: boolean;
 }): 'W04' | 'W05' | null => {
   if (input.form === 'contact') return 'W04';
+  if (input.form === 'investor') return null;
   if (input.held) return null;
   // An anonymous report has no address to answer (rule 15).
   return input.hasEmail ? 'W05' : null;

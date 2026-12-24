@@ -1628,6 +1628,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'spotlight',
   },
+  'stories.confirm_token_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 30,
+    group: 'forms',
+  },
   'support.first_response_hours': {
     valueType: 'int',
     isPublic: true,
@@ -1701,6 +1710,15 @@ export const REMOTE_CONFIG_KEYS = {
     group: 'forms',
   },
   'web_uploads.mime_types.contact_attachment': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
+  'web_uploads.mime_types.cv': {
     valueType: 'json',
     isPublic: false,
     permissionKey: 'config.remote',

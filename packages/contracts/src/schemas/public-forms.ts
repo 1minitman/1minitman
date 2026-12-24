@@ -9,7 +9,17 @@ import { z } from 'zod';
  * `form_embed.form_key`), `newsletter` (MOD-11-API-07, [WEB W36]) and `waitlist` (MOD-15-API-08,
  * [WEB W25]). Later forms add their key.
  */
-export const PUBLIC_FORM_KEYS = ['contact', 'safety_report', 'newsletter', 'waitlist'] as const;
+export const PUBLIC_FORM_KEYS = [
+  'contact',
+  'safety_report',
+  'newsletter',
+  'waitlist',
+  // MOD-15-API-09 (P-0859): a job application and its CV upload ([WEB W30]).
+  'careers_apply',
+  // MOD-15-API-09 part b (P-0913): the investor enquiry ([WEB §5.5]) and story share ([WEB W27]).
+  'investor_contact',
+  'story_submission',
+] as const;
 export const PublicFormKeySchema = z
   .enum(PUBLIC_FORM_KEYS)
   .meta({ id: 'PublicFormKey', description: 'A website form that runs the public form pipeline.' });

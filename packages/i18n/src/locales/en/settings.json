@@ -27,5 +27,6 @@
   "settings.theme.system": "System",
   "settings.language": "Language",
   "settings.partnerPreferences": "Partner preferences",
-  "settings.blocked": "Blocked & hidden"
+  "settings.blocked": "Blocked & hidden",
+  "settings.safetyBriefing": "Safety briefing"
 }

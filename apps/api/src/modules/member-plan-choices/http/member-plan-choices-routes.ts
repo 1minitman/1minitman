@@ -1,4 +1,5 @@
 import {
+  internationalGetRoute,
   internationalPutRoute,
   lapseChoicesGetRoute,
   lapseChoicesPutRoute,
@@ -38,6 +39,9 @@ export const mountMemberPlanChoicesRoutes = (
   );
   router.openapi(lapseChoicesPutRoute, async (c) =>
     c.json(await service().saveLapseChoices(currentMember(c).memberId, c.req.valid('json')), 200),
+  );
+  router.openapi(internationalGetRoute, async (c) =>
+    c.json(await service().readInternational(currentMember(c).memberId), 200),
   );
   router.openapi(internationalPutRoute, async (c) =>
     c.json(

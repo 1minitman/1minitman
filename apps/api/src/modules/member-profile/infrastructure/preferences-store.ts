@@ -130,6 +130,15 @@ export const replaceAnswers = async (tx: Tx, memberId: string, writes: readonly 
   }
 };
 
+/** `profiles.profile_strength`, as the last recompute stored it (0 without a profile row). */
+export const readStoredStrength = async (tx: Tx, memberId: string): Promise<number> => {
+  const [row] = await rows<{ strength: number | string | null }>(
+    tx,
+    sql`SELECT profile_strength AS strength FROM profiles WHERE user_id = ${memberId}::uuid`,
+  );
+  return Number(row?.strength ?? 0);
+};
+
 /** Every answered set with its option keys, in the catalogue's order. */
 export const readAnswers = async (tx: Tx, memberId: string) => {
   const found = await rows<{ set_key: string; keys: string[] }>(
@@ -307,6 +316,7 @@ export const postgresPreferencesStore = (database: Database): PreferencesStore =
         knownLanguages: (codes) => knownLanguages(tx, codes),
         replaceAnswers: (writes) => replaceAnswers(tx, memberId, writes),
         answers: () => readAnswers(tx, memberId),
+        storedStrength: () => readStoredStrength(tx, memberId),
         writePreferences: (write) => writePreferences(tx, memberId, write),
         completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
         preferences: () => readPreferences(tx, memberId),

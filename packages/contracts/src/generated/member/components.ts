@@ -1706,6 +1706,21 @@ export interface components {
             can_be_dealbreaker: boolean;
             premium_only: boolean;
         };
+        ProfileSets: {
+            items: components["schemas"]["ProfileSet"][];
+        };
+        ProfileSet: {
+            /**
+             * @description An option set (`option_sets.key`).
+             * @example smoking
+             */
+            key: string;
+            label_key: string;
+            question_key: string | null;
+            multi_select: boolean;
+            max_select: number | null;
+            premium_only: boolean;
+        };
         LapseChoicesView: {
             subscription_id: string;
             /** Format: date-time */

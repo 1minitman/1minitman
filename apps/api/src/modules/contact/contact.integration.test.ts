@@ -162,6 +162,30 @@ describe.skipIf(!memberUrl || !ownerUrl)('contact submissions on PostgreSQL', ()
     ]);
   });
 
+  test('an investor enquiry (P-0913): kind investor, the organisation stored in company, the rest sealed, no acknowledgement', async () => {
+    const { reference, submissionId } = await send({
+      form: 'investor',
+      kind: 'investor',
+      company: 'Obi Capital',
+      message: 'We would like to hear about your seed round.',
+      extra: { investor_type: 'angel' },
+      sourcePage: '/investors/contact',
+    });
+    expect(reference).toMatch(/^W-\d+$/);
+    const [stored] = await owner<
+      { kind: string; company: string | null; source_page: string; sealed: boolean }[]
+    >`SELECT kind::text, company, source_page, payload_enc IS NOT NULL AS sealed
+        FROM contact_submissions WHERE id = ${submissionId}::uuid`;
+    expect({ ...stored }).toEqual({
+      kind: 'investor',
+      company: 'Obi Capital',
+      source_page: '/investors/contact',
+      sealed: true,
+    });
+    // GAP-MOD15-15: no acknowledgement template exists for an investor enquiry yet.
+    expect(await outbox(submissionId)).toEqual([]);
+  });
+
   test('an urgent safety report with an address: SR-n, urgent, an SLA, pending evidence kept, W05', async () => {
     const clean = await upload(2, 'safety_evidence', 'clean');
     const pending = await upload(3, 'safety_evidence', 'pending');
