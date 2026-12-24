@@ -72,6 +72,21 @@ describe('the answers the platform adds (P-0630)', () => {
     );
   });
 
+  test('404 not_found: an admin route that requires a permission, as the pipeline’s scope step answers (P-0969)', () => {
+    const permissioned = { ...withBody, [contractRoutes.ADMIN_PERMISSION_EXTENSION]: 'users.read' };
+    expect(declared(deriveResponses(permissioned, { surface: 'admin' }), 404)).toEqual([
+      'not_found',
+    ]);
+    // No permission (a session-only route), or another surface: nothing added.
+    expect(
+      derivedCodes(
+        { ...withBody, [contractRoutes.ADMIN_PERMISSION_EXTENSION]: null },
+        { surface: 'admin' },
+      ),
+    ).not.toContain('not_found');
+    expect(derivedCodes(permissioned, { surface: 'member' })).not.toContain('not_found');
+  });
+
   test('503 maintenance: the member read-only guard, on writes outside its exempt list', async () => {
     const guard = readOnlyGuard(() => Promise.resolve({ readOnly: true, retryAfterSeconds: 60 }));
     const app = createRouter(surfaceContext('member')).basePath('/v1');
