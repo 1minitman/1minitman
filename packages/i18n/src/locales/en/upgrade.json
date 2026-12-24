@@ -27,5 +27,16 @@
   "upgrade.gd3.tick": "I have read the four cards and will keep these in mind",
   "upgrade.gd3.locked": "View all four cards to confirm.",
   "upgrade.gd3.confirm": "Confirm",
-  "upgrade.gd3.done": "Confirmed. We'll ask you to read it again after {date}."
+  "upgrade.gd3.done": "Confirmed. We'll ask you to read it again after {date}.",
+  "upgrade.step.continue": "Continue",
+  "upgrade.step.save": "Save",
+  "upgrade.media.title.premium": "Photos and clips",
+  "upgrade.media.title.gold": "Photos and clips",
+  "upgrade.media.lead": "Add photos and clips for your new plan. Any above your current plan's limit stay hidden until you upgrade.",
+  "upgrade.media.photo.of": "Photos {count} of {max}",
+  "upgrade.media.clip.of": "Clips {count} of {max}",
+  "upgrade.media.photo.count": "Photos {count}",
+  "upgrade.media.clip.count": "Clips {count}",
+  "upgrade.media.pay": "Continue to payment",
+  "upgrade.media.skip": "Skip for now"
 }

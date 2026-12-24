@@ -30,5 +30,9 @@
   "pm1.intention": "Looking for",
   "pm1.prompts": "Prompts",
   "pm1.prompts.count": "{count} of 3 answered",
-  "pm1.upload.refused.unavailable": "Files can't be added here right now. Try again later."
+  "pm1.upload.refused.unavailable": "Files can't be added here right now. Try again later.",
+  "pm1.lifestyle": "Lifestyle",
+  "pm1.career": "Career",
+  "pm1.premiumOnly": "Shown on your profile with Premium",
+  "pm1.badge.waiting": "Visible once you upgrade"
 }

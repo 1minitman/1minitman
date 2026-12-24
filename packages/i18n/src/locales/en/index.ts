@@ -159,6 +159,8 @@ import ns_ob1 from './ob1.json';
 import ns_ob2 from './ob2.json';
 import ns_offline from './offline.json';
 import ns_opt from './opt.json';
+import ns_p1 from './p1.json';
+import ns_p2 from './p2.json';
 import ns_p3 from './p3.json';
 import ns_plan from './plan.json';
 import ns_pm1 from './pm1.json';
@@ -352,6 +354,8 @@ const en = {
   ...ns_ob2,
   ...ns_offline,
   ...ns_opt,
+  ...ns_p1,
+  ...ns_p2,
   ...ns_p3,
   ...ns_plan,
   ...ns_pm1,

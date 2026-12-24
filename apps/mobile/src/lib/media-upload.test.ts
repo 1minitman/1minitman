@@ -142,6 +142,18 @@ describe('the client policy and the limits', () => {
 });
 
 describe('uploadMedia', () => {
+  test('P4 and GD4 (P-0924): the declaration names the plan being bought', async () => {
+    const ports = portsWith();
+    await uploadMedia(PHOTO, LIMITS, ports, () => undefined, 'premium');
+    expect(ports.requestUpload).toHaveBeenCalledWith({
+      kind: 'photo',
+      mime_type: 'image/jpeg',
+      bytes: 6,
+      sha256: 'ab'.repeat(32),
+      upgrade_plan: 'premium',
+    });
+  });
+
   test('prepares, declares the hash, sends with progress, finishes', async () => {
     const ports = portsWith();
     const { last, phases, states } = await run(ports);
