@@ -7,10 +7,12 @@ tags:
   - signed-in
 ---
 - launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
+    timeout: 90000
 - tapOn:
     id: 'tabs.chats'
 - extendedWaitUntil:
@@ -23,8 +25,10 @@ tags:
     visible:
       id: 'screen.D9'
     timeout: 15000
+# A bubble's label is "<name>, <time>, <text>" (P-0948): match the bubble by id, its text as part.
 - extendedWaitUntil:
     visible:
-      text: ${LIVE_TEXT}
+      id: 'chat\.msg\..*'
+      text: '.*${LIVE_TEXT}.*'
     timeout: 90000
 - takeScreenshot: d9-received

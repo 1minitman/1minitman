@@ -1,0 +1,62 @@
+# P2 Career from PM1 (P-0948): Profile → Edit profile → Career; the member sets a job title
+# (the run's own text) and the industry "Other", saves, and P2 goes back to PM1.
+appId: ${APP_ID}
+name: P2 · set a job title and an industry from PM1
+tags:
+  - signed-in
+  - upgrade
+---
+- launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.edit'
+- scrollUntilVisible:
+    element:
+      id: 'pm1.career'
+    centerElement: true
+    timeout: 15000
+- tapOn:
+    id: 'pm1.career'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.P2'
+    timeout: 15000
+- tapOn:
+    id: 'p2.jobTitle'
+- inputText: ${JOB_TEXT}
+# Return ends the one-line field, so the keyboard does not cover Save (hideKeyboard fails on iOS).
+- pressKey: Enter
+# "Other" by its slug (seeded data, not copy): `p2.industry\..*` would also match the search field.
+# Its label is checked too, since P2 once showed the bare key "ind.other" (P-0948).
+- scrollUntilVisible:
+    element:
+      id: 'p2.industry.other'
+    centerElement: true
+    timeout: 15000
+- assertVisible:
+    id: 'p2.industry.other'
+    text: '.*Other.*'
+- tapOn:
+    id: 'p2.industry.other'
+- waitForAnimationToEnd
+- scrollUntilVisible:
+    element:
+      id: 'p2.save'
+    # Half is enough: Android's navigation inset can clip the last pixels of the button. 45 s: the
+    # page is long, and each swipe and read is slow on an emulator.
+    visibilityPercentage: 50
+    timeout: 45000
+- tapOn:
+    id: 'p2.save'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.PM1'
+    timeout: 15000
+- takeScreenshot: p2-saved

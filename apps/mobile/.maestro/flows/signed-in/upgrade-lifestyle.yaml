@@ -1,0 +1,52 @@
+# P1 Lifestyle from PM1 (P-0948): Profile → Edit profile → Lifestyle; the member answers the
+# first profile question and saves; P1 goes back to PM1. Options are found by testID pattern
+# (the catalogue's set and option keys are data, not copy).
+appId: ${APP_ID}
+name: P1 · answer a lifestyle question from PM1
+tags:
+  - signed-in
+  - upgrade
+---
+- launchApp
+# D1 waits 90 s: a debug build on an Android emulator loads its bundle from Metro on each
+# cold start (P-0948); the wait ends as soon as D1 shows.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.edit'
+- scrollUntilVisible:
+    element:
+      id: 'pm1.lifestyle'
+    centerElement: true
+    timeout: 15000
+- tapOn:
+    id: 'pm1.lifestyle'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.P1'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'p1.option\..*'
+    timeout: 15000
+- tapOn:
+    id: 'p1.option\..*'
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: 'p1.save'
+    # Half is enough: Android's navigation inset can clip the last pixels of the button. 45 s: the
+    # page is long, and each swipe and read is slow on an emulator.
+    visibilityPercentage: 50
+    timeout: 45000
+- tapOn:
+    id: 'p1.save'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.PM1'
+    timeout: 15000
+- takeScreenshot: p1-saved
