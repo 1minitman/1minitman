@@ -1271,6 +1271,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           config: {
             getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
           } as never,
+          // This file checks what answers carry, not who is told: no member signal (P-0960).
+          signal: { entitlementsChanged: () => Promise.resolve() },
           logger: base.logger,
         }),
         scopesOf: (adminId: string, permission: string) =>
