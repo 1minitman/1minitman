@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import postgres from 'postgres';
-import { databaseReady } from './test-env';
+import { databaseReady, TEST_COUNTRY_CODES } from './test-env';
 
 // P-0951 (TRX-726; coordinator, 24 Dec 2026): every catalogue key a seeded row names is in the en
 // bundle, so no client shows a bare key ("ind.other", "q.diet" did). The columns are found, not
@@ -15,8 +15,16 @@ const ready = databaseReady({ DATABASE_MIGRATION_URL: url });
 const IDENTIFIER_COLUMNS = new Set(['permission_key', 'entitlement_key']);
 /** A catalogue key: dotted lower-case segments (a storage path or a hash is not one). */
 const CATALOGUE_KEY = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
-/** Rows other suites write while this one runs carry a test prefix in some segment. */
-const madeByATest = (key: string) => key.split('.').some((part) => /^test[._]?/.test(part));
+/** The test countries other suites add (`TEST_COUNTRY_CODES`, Q-codes), by their name keys. */
+const TEST_COUNTRY_KEYS = new Set(
+  TEST_COUNTRY_CODES.map((code) => `country.${code.toLowerCase()}`),
+);
+/**
+ * Rows other suites write while this one runs, some kept after (append-only tables, a country
+ * still referenced): a key with a test segment, or a test country's name.
+ */
+const madeByATest = (key: string) =>
+  TEST_COUNTRY_KEYS.has(key) || key.split('.').some((part) => /^test[._]?/.test(part));
 
 describe.skipIf(!ready)('seeded label keys (P-0951)', () => {
   let db: postgres.Sql;
