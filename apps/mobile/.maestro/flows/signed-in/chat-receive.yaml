@@ -1,0 +1,30 @@
+# D9 live receive (P-0928): with the thread open, the partner's reply (sent by the runner with
+# dev-send, through the API's own send) arrives on the socket and shows without a refresh.
+# LIVE_TEXT is never typed by this flow, so it can only be the partner's message.
+appId: ${APP_ID}
+name: D9 · a reply arrives live
+tags:
+  - signed-in
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.row.${CONVERSATION_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'chats.row.${CONVERSATION_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D9'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      text: ${LIVE_TEXT}
+    timeout: 90000
+- takeScreenshot: d9-received
