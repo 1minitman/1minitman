@@ -39,9 +39,20 @@ describe('useMediaUpload (P-0668)', () => {
       upload: upload as never,
     });
     await act(() => result.current.start('photo'));
-    expect(upload).toHaveBeenCalledWith(PICKED, LIMITS, {}, expect.any(Function));
+    expect(upload).toHaveBeenCalledWith(PICKED, LIMITS, {}, expect.any(Function), undefined);
     expect(result.current.state).toEqual(DONE);
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  test('P4 and GD4 (P-0924): the plan being bought goes with the upload', async () => {
+    const upload = jest.fn(async () => DONE);
+    const { result } = await hook({
+      pick: jest.fn(async () => PICKED),
+      limits: async () => LIMITS,
+      upload: upload as never,
+    });
+    await act(() => result.current.start('photo', 'gold'));
+    expect(upload).toHaveBeenCalledWith(PICKED, LIMITS, {}, expect.any(Function), 'gold');
   });
 
   test('a cancelled picker changes nothing', async () => {
@@ -120,6 +131,7 @@ describe('the limits come from the config store (P-0783)', () => {
       },
       {},
       expect.any(Function),
+      undefined,
     );
     const { unsignedApi } = jest.requireMock<{ unsignedApi: { GET: jest.Mock } }>('./auth/session');
     expect(unsignedApi.GET).not.toHaveBeenCalled();

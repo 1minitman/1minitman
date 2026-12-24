@@ -293,6 +293,37 @@ describe('PM1 Edit profile', () => {
     expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(3);
   });
 
+  it('a verified member has Lifestyle and Career, noted while Premium is not held (P-0924)', async () => {
+    me.mockResolvedValue({ ...ME, is_verified: true });
+    await withQueries();
+    await fireEvent.press(await screen.findByTestId('pm1.lifestyle'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/upgrade/lifestyle?return=pm1');
+    await fireEvent.press(screen.getByTestId('pm1.career'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/upgrade/career?return=pm1');
+    expect(screen.getByTestId('pm1.career.note')).toHaveTextContent(
+      'Shown on your profile with Premium',
+    );
+  });
+
+  it('with Premium held the rows carry no note (P-0924)', async () => {
+    me.mockResolvedValue({ ...ME, is_verified: true });
+    calls.entitlements.mockResolvedValue({
+      ...RIGHTS,
+      entitlements: { ...RIGHTS.entitlements, 'profile.premium_sections': true },
+    });
+    await withQueries();
+    await screen.findByTestId('pm1.lifestyle');
+    expect(screen.queryByTestId('pm1.lifestyle.note')).toBeNull();
+  });
+
+  it('an unverified member has neither (P-0924)', async () => {
+    me.mockResolvedValue({ ...ME, is_verified: false });
+    await withQueries();
+    await screen.findByTestId('pm1.prompts');
+    expect(screen.queryByTestId('pm1.lifestyle')).toBeNull();
+    expect(screen.queryByTestId('pm1.career')).toBeNull();
+  });
+
   it('offline it says so and nothing moves', async () => {
     useNetworkStore.setState({ online: false });
     await withQueries();

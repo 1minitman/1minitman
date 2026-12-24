@@ -13,6 +13,7 @@ import {
   type UploadKind,
   type UploadLimits,
   type UploadState,
+  type UpgradePlan,
 } from './media-upload';
 import { uploadPorts } from './media-upload-ports';
 import { parseResponse } from './api';
@@ -62,7 +63,7 @@ export const useMediaUpload = (
       });
     });
 
-  const start = async (kind: UploadKind) => {
+  const start = async (kind: UploadKind, upgradePlan?: UpgradePlan) => {
     if (running.current) return;
     running.current = true;
     try {
@@ -77,7 +78,7 @@ export const useMediaUpload = (
         setState({ phase: 'failed', error: clientError('bad_response') });
         return;
       }
-      const last = await upload(picked, known, uploadPorts, setState);
+      const last = await upload(picked, known, uploadPorts, setState, upgradePlan);
       if (last.phase === 'done') onDone(last.asset);
     } finally {
       running.current = false;

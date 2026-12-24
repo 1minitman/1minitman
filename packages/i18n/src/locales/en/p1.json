@@ -1,0 +1,7 @@
+{
+  "p1.title": "Lifestyle",
+  "p1.question": "Question",
+  "p1.option": "Option",
+  "p1.languages": "Languages you speak",
+  "p1.languages.count": "{count} of {max} chosen"
+}
