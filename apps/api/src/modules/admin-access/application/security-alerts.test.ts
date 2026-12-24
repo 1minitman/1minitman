@@ -104,6 +104,34 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
     expect(await alerts.drain(1_000)).toBe(0);
   });
 
+  test('drain answers at its deadline while a run hangs, and a running one is not stranded (P-0927)', async () => {
+    let release!: () => void;
+    const warnings: string[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return [];
+        },
+      }),
+      state: noState,
+      logger: { warn: (message) => warnings.push(message) },
+    });
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    // A second failure for the same key waits behind the running one.
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    const started = performance.now();
+    expect(await alerts.drain(50)).toBe(2);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(warnings).toEqual([]);
+    release();
+    // The queued one runs next (the trailing run), and ends when released too.
+    expect(await alerts.drain(50)).toBe(1);
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+    expect(warnings).toEqual([]);
+  });
+
   test('20 failures at once for one admin run at most one alert transaction at a time, none lost', async () => {
     let running = 0;
     let most = 0;

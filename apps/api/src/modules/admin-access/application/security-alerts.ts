@@ -151,6 +151,8 @@ export const networkKey = (ip: string | null, cut: { v4: number; v6: number }): 
 export const RUNS_MAX = 8;
 /** Keys (admin and address) whose failure waits for its alert rules; past it they are dropped. */
 export const PENDING_MAX = 1000;
+/** How long drain sleeps between looks when work is queued with nothing running (P-0927). */
+export const STRANDED_SLEEP_MS = 10;
 
 export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   const now = deps.now ?? (() => new Date());
@@ -257,23 +259,34 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   };
 
   /**
-   * Waits for the failed steps' rules still running, up to `timeoutMs`, for a graceful
-   * shutdown; returns how many were still running when it gave up (they are then dropped).
+   * Waits for the failed steps' rules still running or queued, up to `timeoutMs`, for a graceful
+   * shutdown; returns how many were left when it gave up (they are then dropped). The deadline is
+   * read off the clock on every pass, and with nothing running it waits in short sleeps, never on
+   * an empty set: work queued with nothing running would never start, and an empty set resolves at
+   * once, so the loop would spin and its timer never fire (P-0927). That state is said once, as a
+   * count ("stranded alert work"), so it is seen, not only survived.
    */
   const drain = async (timeoutMs: number): Promise<number> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), timeoutMs);
-    });
-    try {
-      while (active.size > 0 || pending.size > 0) {
-        const done = await Promise.race([Promise.all([...active.values()]), timedOut]);
-        if (done === 'timeout') return active.size + pending.size;
+    const deadline = Date.now() + timeoutMs;
+    let stranded = false;
+    while (active.size > 0 || pending.size > 0) {
+      const left = deadline - Date.now();
+      if (left <= 0) return active.size + pending.size;
+      if (active.size === 0 && !stranded) {
+        stranded = true;
+        deps.logger?.warn('stranded alert work', { rule: 'after_failure', count: pending.size });
       }
-      return 0;
-    } finally {
-      clearTimeout(timer);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const tick = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, active.size > 0 ? left : Math.min(left, STRANDED_SLEEP_MS));
+      });
+      try {
+        await (active.size > 0 ? Promise.race([Promise.all([...active.values()]), tick]) : tick);
+      } finally {
+        clearTimeout(timer);
+      }
     }
+    return 0;
   };
 
   const signInAlerts: SignInAlerts = {
