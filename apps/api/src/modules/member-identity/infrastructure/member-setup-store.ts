@@ -140,6 +140,12 @@ const setupTx = (tx: Tx, memberId: string): SetupTx => ({
              timezone = coalesce(${city?.timezone ?? null}, timezone),
              location_updated_at = now(), updated_at = now()
        WHERE user_id = ${memberId}::uuid`);
+    // P-0949 (TRX-724, GAP-MOD03-116): the member's home country is their city's, kept in step
+    // with profiles.country. users.country is what GET /v1/me, discovery, GD2's home-country rules
+    // and the A35 country scopes read; nothing wrote it before.
+    await tx.execute(sql`
+      UPDATE users SET country = ${city?.country ?? null}, updated_at = now()
+       WHERE id = ${memberId}::uuid`);
   },
 
   async redeemInvite(codeHash) {
