@@ -1802,6 +1802,139 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/investor-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send an investor enquiry
+         * @description An investor enquiry ([WEB §5.5]) through the public form pipeline (`investor_contact`), stored as a contact submission of kind `investor` for the IR inbox. Organisation, role, investor type, cheque size label and how they heard are sealed with the row. No acknowledgement e-mail yet (GAP-MOD15-15) and no document is ever sent automatically. Answers the `W-n` reference only.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InvestorContactRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WebsiteSubmissionReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/careers/{id}/apply": {
         parameters: {
             query?: never;
@@ -1921,6 +2054,272 @@ export interface paths {
                     };
                 };
                 /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/stories/submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share a couple’s story
+         * @description A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StorySubmissionRequest"];
+                };
+            };
+            responses: {
+                /** @description Received. `Cache-Control: no-store`. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WebsiteSubmissionReceipt"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/v1/stories/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm or decline a story with the token from W08
+         * @description A story’s partner confirms it, or declines it before confirming, or withdraws a confirmation (DN-18). A token no story holds, already withdrawn, or used to confirm already (for a second confirm) is 404 `not_found` (`token_invalid`); a token never confirmed and older than `stories.confirm_token_days` is 410 `expired` (`token_expired`). A decline records no confirmation.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["StoryPartnerTokenRequest"];
+                };
+            };
+            responses: {
+                /** @description Done. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StoryPartnerTokenResult"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -2981,6 +3380,27 @@ export interface components {
         };
         /** @enum {string} */
         WebSafetyCategory: "under_18" | "threats_violence" | "scam_money" | "fake_impersonation" | "harassment" | "sexual_no_consent" | "hate" | "other";
+        WebsiteSubmissionReceipt: {
+            reference: string;
+        };
+        InvestorContactRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            name: string;
+            email: string;
+            organisation: string;
+            role?: string;
+            /** @enum {string} */
+            investor_type: "angel" | "vc_fund" | "family_office" | "strategic" | "other";
+            /** @description The label of the cheque size option chosen ([WEB §5.5]: labels only, DN-14). */
+            cheque_range?: string;
+            message: string;
+            heard_from?: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
         CareerApplicationReceipt: {
             /** @description `J-n`. */
             reference: string;
@@ -3011,6 +3431,43 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
         };
+        StorySubmissionRequest: {
+            /** @description From `GET /public/v1/forms/{form_key}/token`. */
+            form_token: string;
+            /** @description A field people never see and leave empty. Filled, the form is not processed. */
+            honeypot?: string;
+            /** @description The first name of the partner sending the form (DN-18: first names only). */
+            partner1_name: string;
+            partner1_email: string;
+            partner2_name: string;
+            /** @description Gets W08, a link to confirm or decline the story; so does `partner1_email`. */
+            partner2_email: string;
+            city: string;
+            how_you_met: string;
+            consents: components["schemas"]["StoryConsents"];
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+        };
+        StoryConsents: {
+            /** @enum {boolean} */
+            text: true;
+            photos: boolean;
+            first_names: boolean;
+            social: boolean;
+        };
+        StoryPartnerTokenResult: {
+            /** @enum {string} */
+            status: "confirmed" | "withdrawn";
+        };
+        StoryPartnerTokenRequest: {
+            /** @description From the W08 e-mail’s link. */
+            token: string;
+            /**
+             * @description `confirm` agrees to the story being used; `withdraw` declines it (never confirmed) or withdraws a confirmation (DN-18).
+             * @enum {string}
+             */
+            action: "confirm" | "withdraw";
+        };
         PublicFormToken: {
             /** @description Sent back as `form_token` with the form; good for one form only. */
             token: string;
@@ -3029,7 +3486,7 @@ export interface components {
          * @description A website form that runs the public form pipeline.
          * @enum {string}
          */
-        PublicFormKey: "contact" | "safety_report" | "newsletter" | "waitlist" | "careers_apply";
+        PublicFormKey: "contact" | "safety_report" | "newsletter" | "waitlist" | "careers_apply" | "investor_contact" | "story_submission";
         /** @description The category of the link and its e-mail switch, nothing else. This route only switches off marketing and optional categories: transactional, billing, security and safety mail is never switched off by it and keeps arriving. */
         EmailUnsubscribeState: {
             /** @example likes */

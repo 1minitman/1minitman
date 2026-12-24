@@ -84,6 +84,7 @@ import {
   type ApplicationsStore,
   type ApplyStore,
 } from '../modules/careers';
+import { mountStoryRoutes, type StoryStore } from '../modules/stories';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
   mountHideRoutes,
@@ -638,6 +639,8 @@ export interface SurfaceDeps {
    * through 0260's definer) and the admin's applications (admin login). Absent: 503.
    */
   careers?: { apply?: ApplyStore; applications?: ApplicationsStore };
+  /** MOD-15-API-09 part b (P-0913, TRX-688): story shares and a partner's W08 link. */
+  stories?: StoryStore;
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
   waitlistAdmin?: WaitlistAdminStore;
   /**
@@ -1186,6 +1189,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.careers?.apply ? { store: deps.careers.apply } : {}),
     });
+    // MOD-15-API-09 part b (P-0913, TRX-688): a story share ([WEB W27]) and its partner's link.
+    mountStoryRoutes(router, { forms, ...(deps.stories ? { store: deps.stories } : {}) });
     mountFormTokenRoute(router, {
       siteConfig: deps.siteConfig ?? unavailableSiteConfig,
       tokens: deps.publicForms?.tokens ?? null,
