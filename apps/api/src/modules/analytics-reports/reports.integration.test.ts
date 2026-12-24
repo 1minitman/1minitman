@@ -15,6 +15,7 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createInstallsImport } from '../analytics-admin';
 import { postgresAnalyticsReports } from './index';
 
 // A34 saved reports and schedules on PostgreSQL (MOD-18-API-05, P-0955; MOD-18 plan §4.1, rules 11
@@ -122,6 +123,7 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe },
         analyticsReports: postgresAnalyticsReports(database),
+        installsImport: createInstallsImport(database),
         analyticsScopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
@@ -132,6 +134,9 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {
+          await tx.execute(
+            sql`DELETE FROM store_installs_daily WHERE campaign LIKE ${`p0980-${run}%`}`,
+          );
           await tx.execute(
             sql`DELETE FROM analytics_saved_reports
                  WHERE owner_admin_id = ANY(${`{${admins.join(',')}}`}::uuid[])`,
@@ -570,5 +575,124 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
     await database.db.execute(sql`
       DELETE FROM admin_exports
        WHERE requested_by IN (${countryExporter.adminId}::uuid, ${exporter.adminId}::uuid)`);
+  });
+
+  describe('the A34 installs CSV import (P-0980)', () => {
+    const campaign = `p0980-${run}`;
+    const header = 'day,platform,country,installs,campaign';
+    const upload = (who: Who, lines: string[], fileName = 'installs-dec.csv') =>
+      call(who, 'POST', '/admin/v1/analytics/installs/import', {
+        file_name: fileName,
+        csv: [header, ...lines].join('\n'),
+        reason,
+      });
+    const stored = async () =>
+      (
+        await database.db.execute<{ key: string; installs: number; source: string }>(sql`
+          SELECT day::text || ' ' || platform::text || ' ' || country::text || ' ' || campaign AS key,
+                 installs, source
+            FROM store_installs_daily WHERE campaign LIKE ${`${campaign}%`} ORDER BY 1`)
+      ).map((row) => ({ ...row }));
+    const errorsOf = async (res: Response) =>
+      ((await json(res)).errors as Json[]).map((e) => [e.path, e.code]);
+
+    test('all rows or none: inserted, then replaced and unchanged on a second file; audited with counts; analytics.schedules.manage is required', async () => {
+      const first = await upload(scheduler, [
+        `2026-12-01,ios,NG,120,${campaign}`,
+        `2026-12-01,android,NG,340,${campaign}`,
+        `2026-12-02,ios,NG,95,${campaign}-web`,
+      ]);
+      expect(await ok(first)).toEqual({ rows: 3, inserted: 3, updated: 0, unchanged: 0 });
+      expect(first.headers.get('cache-control')).toBe('no-store');
+      expect(await stored()).toEqual([
+        { key: `2026-12-01 android NG ${campaign}`, installs: 340, source: 'manual' },
+        { key: `2026-12-01 ios NG ${campaign}`, installs: 120, source: 'manual' },
+        { key: `2026-12-02 ios NG ${campaign}-web`, installs: 95, source: 'manual' },
+      ]);
+      const second = await upload(scheduler, [
+        `2026-12-01,ios,NG,125,${campaign}`,
+        `2026-12-01,android,NG,340,${campaign}`,
+      ]);
+      expect(await ok(second)).toEqual({ rows: 2, inserted: 0, updated: 1, unchanged: 1 });
+      expect((await stored())[1]).toEqual({
+        key: `2026-12-01 ios NG ${campaign}`,
+        installs: 125,
+        source: 'manual',
+      });
+      const [audit] = await database.db.execute<{ after: Json; reason: string | null }>(sql`
+        SELECT after, reason FROM admin_audit_log
+         WHERE action = 'analytics.installs.import' AND admin_id = ${scheduler.adminId}::uuid
+         ORDER BY id DESC LIMIT 1`);
+      expect(audit!.after).toEqual({
+        // Free text is masked in the audit row, as the payouts import's file name is.
+        file_name: '[masked]',
+        rows: 2,
+        inserted: 0,
+        updated: 1,
+        unchanged: 1,
+      });
+      // An admin without analytics.schedules.manage is refused, and nothing is written.
+      expect((await upload(owner, [`2026-12-03,ios,NG,1,${campaign}`])).status).toBe(403);
+      expect((await stored()).length).toBe(3);
+    });
+
+    test('a bad line refuses the whole file, never echoing a cell; a formula, an unknown country, a duplicate and a store-reported row are each refused', async () => {
+      await database.db.execute(sql`
+        INSERT INTO store_installs_daily (day, platform, country, installs, source, campaign)
+        VALUES ('2026-12-05', 'ios', 'NG', 700, 'store_report', ${`${campaign}-store`})`);
+      const before = await stored();
+      const res = await upload(scheduler, [
+        `2026-12-06,ios,NG,10,${campaign}-new`,
+        `2026-12-06,android,NG,=1+1,${campaign}`,
+        `2026-12-06,android,NG,5,=HYPERLINK(1)`,
+        `2026-02-30,ios,NG,5,${campaign}`,
+        `2026-12-06,web,NG,5,${campaign}`,
+        `2026-12-06,ios,ng,5,${campaign}`,
+        `2026-12-06,ios,NG,-5,${campaign}`,
+        `2026-12-06,ios,NG,10,${campaign}-new`,
+      ]);
+      expect(res.status).toBe(422);
+      const body = JSON.stringify(await res.clone().json());
+      expect(body).not.toContain('HYPERLINK');
+      expect(await errorsOf(res)).toEqual([
+        ['csv.line.3.installs', 'not_allowed'],
+        ['csv.line.4.campaign', 'not_allowed'],
+        ['csv.line.5.day', 'invalid_format'],
+        ['csv.line.6.platform', 'invalid_format'],
+        ['csv.line.7.country', 'invalid_format'],
+        ['csv.line.8.installs', 'not_allowed'],
+        ['csv.line.9.row', 'not_allowed'],
+      ]);
+      // Against what is stored: a country the catalogue does not know, and the store's own row.
+      const stale = await upload(scheduler, [
+        `2026-12-06,ios,XZ,5,${campaign}-new`,
+        `2026-12-05,ios,NG,650,${campaign}-store`,
+        `2026-12-06,android,NG,5,${campaign}-new`,
+      ]);
+      expect(await errorsOf(stale)).toEqual([
+        ['csv.line.2.country', 'not_allowed'],
+        ['csv.line.3.row', 'not_allowed'],
+      ]);
+      expect(await stored()).toEqual(before);
+    });
+
+    test('the file’s shape: the header exactly, at least one row, at most the configured rows', async () => {
+      const bad = await call(scheduler, 'POST', '/admin/v1/analytics/installs/import', {
+        file_name: 'x.csv',
+        csv: 'day,platform,country,installs\n2026-12-01,ios,NG,1',
+        reason,
+      });
+      expect(await errorsOf(bad)).toEqual([['csv.header', 'invalid_format']]);
+      expect(await errorsOf(await upload(scheduler, []))).toEqual([['csv', 'required']]);
+      expect(
+        (
+          await call(scheduler, 'POST', '/admin/v1/analytics/installs/import', {
+            file_name: 'x.csv',
+            csv: `${header}\n2026-12-01,ios,NG,"1`,
+            reason,
+          })
+        ).status,
+      ).toBe(422);
+    });
   });
 });
