@@ -53,8 +53,8 @@ test('the counts are read again on each event that changes them', async () => {
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const { result } = await renderHook(() => useUnread(), { wrapper });
-  await act(async () => undefined);
-  expect(result.current).toEqual(unread());
+  // The first read resolves on its own schedule: wait for it rather than one tick.
+  await waitFor(() => expect(result.current).toEqual(unread()));
   for (const [i, event] of BADGE_EVENTS.entries()) {
     me.mockResolvedValue({ unread: unread({ chats: 10 + i }) } as never);
     await act(async () => mockBus.emit(event, {}));
