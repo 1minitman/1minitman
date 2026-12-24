@@ -109,6 +109,7 @@ import { postgresAdminAnalytics } from './modules/analytics-admin';
 import { postgresSafetyReports } from './modules/safety-reports';
 import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
 import { postgresResearch } from './modules/research';
+import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
@@ -1405,6 +1406,8 @@ const app = createApp({
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     research,
+    // MOD-18-API-05 (P-0955): A34 saved reports and schedules on the admin pool.
+    analyticsReports: postgresAnalyticsReports(adminDatabase),
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

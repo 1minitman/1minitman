@@ -103,6 +103,7 @@ import { postgresApplicationsStore } from '../careers';
 import { createWaitlistAdminStore } from '../waitlist';
 import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
 import { postgresResearch } from '../research';
+import { postgresAnalyticsReports } from '../analytics-reports';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
@@ -303,6 +304,8 @@ const A18_MEETUP_WRITE =
   'a MOD-13 A18 write (P-0849): an event cancel needs a group meet-up the scan does not create (404), a venue add needs a reason and a venue body the scan does not send (422), and a venue edit an If-Match and an existing venue (428 or 404); their answers carry event and venue fields only (a venue is a public place), never session, factor or credential data (meetups/admin-events.integration.test.ts drives each to success)';
 const A35_WRITE =
   'a MOD-18 A35 research write (P-0954): each needs a reason and a body the scan does not send (422), or a study, participant, session or finding the scan does not create (404); their answers carry study, task, pseudonymous participant, session and finding fields only, never session, factor or credential data (research/research.integration.test.ts drives each to success)';
+const A34_WRITE =
+  'a MOD-18 A34 report or schedule write (P-0955): each needs a body the scan does not send (422), or a report or schedule the scan does not create (404); their answers carry report and schedule fields (a tab, its filters, admin ids, a calendar) only, never session, factor or credential data (analytics-reports/reports.integration.test.ts drives each to success)';
 const A15_WRITE =
   'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
 
@@ -546,6 +549,13 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /research/findings': A35_WRITE,
   'PATCH /research/findings/{id}': A35_WRITE,
   'POST /research/studies/{id}/export': A35_WRITE,
+  // MOD-18-API-05 (P-0955): A34 saved reports and schedules.
+  'POST /analytics/reports': A34_WRITE,
+  'PATCH /analytics/reports/{id}': A34_WRITE,
+  'DELETE /analytics/reports/{id}': A34_WRITE,
+  'POST /analytics/schedules': A34_WRITE,
+  'PATCH /analytics/schedules/{id}': A34_WRITE,
+  'DELETE /analytics/schedules/{id}': A34_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1254,6 +1264,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-13-API-10a (P-0849): A18 group events and venues on the real store.
       research: postgresResearch(database),
+      analyticsReports: postgresAnalyticsReports(database),
       adminEvents: {
         events: postgresAdminEventsStore(database),
         scopesOf: (adminId: string, permission: string) =>

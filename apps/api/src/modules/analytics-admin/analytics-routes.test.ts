@@ -219,7 +219,12 @@ describe('rule 12 on the route level: every member count comes through analytics
     }
     return out;
   };
-  const tabs = Object.keys(doc.paths).filter((path) => path.startsWith('/admin/v1/analytics/'));
+  // A34's saved reports and schedules (P-0955) share the prefix but are not metric tabs: they
+  // answer report and calendar fields, never a count, and have their own tests.
+  const NOT_TABS = /^\/admin\/v1\/analytics\/(reports|schedules)(\/|$)/;
+  const tabs = Object.keys(doc.paths).filter(
+    (path) => path.startsWith('/admin/v1/analytics/') && !NOT_TABS.test(path),
+  );
 
   test('the five A34 tabs are in the admin document, read-only, under analytics.read', () => {
     expect(tabs.sort()).toEqual([

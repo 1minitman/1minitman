@@ -689,6 +689,125 @@ export interface components {
                 paid: components["schemas"]["AnalyticsMemberCell"] & (Record<string, never> | null);
             };
         };
+        AnalyticsReports: {
+            items: components["schemas"]["AnalyticsReport"][];
+        };
+        AnalyticsReport: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            owner_admin_id: string;
+            name: string;
+            /** @enum {string} */
+            tab: "funnel" | "retention" | "matching_health" | "safety" | "revenue" | "markets";
+            query: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            shared_role_id: string | null;
+            mine: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date-time */
+            last_opened_at: string | null;
+        };
+        AnalyticsReportCreate: {
+            name: string;
+            /** @enum {string} */
+            tab: "funnel" | "retention" | "matching_health" | "safety" | "revenue" | "markets";
+            query: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            shared_role_id?: string | null;
+        };
+        AnalyticsReportPatch: {
+            name?: string;
+            query?: {
+                [key: string]: unknown;
+            };
+            /** Format: uuid */
+            shared_role_id?: string | null;
+        };
+        AnalyticsSchedules: {
+            items: components["schemas"]["AnalyticsSchedule"][];
+        };
+        AnalyticsSchedule: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            report_id: string;
+            /** @enum {string} */
+            frequency: "daily" | "weekly" | "monthly";
+            format: string;
+            recipient_admin_ids: string[];
+            /**
+             * @description HH:MM in the schedule’s time zone.
+             * @example 08:00
+             */
+            run_time_local: string;
+            run_weekday: number | null;
+            run_monthday: number | null;
+            timezone: string;
+            /** Format: date-time */
+            next_run_at: string;
+            /** Format: date-time */
+            last_run_at: string | null;
+            /** @enum {string|null} */
+            last_run_status: "sent" | "failed" | null;
+            /** Format: uuid */
+            last_export_id: string | null;
+            is_active: boolean;
+            /** Format: uuid */
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AnalyticsScheduleCreate: {
+            /** Format: uuid */
+            report_id: string;
+            /** @enum {string} */
+            frequency: "daily" | "weekly" | "monthly";
+            /**
+             * @default csv
+             * @enum {string}
+             */
+            format: "csv";
+            recipient_admin_ids: string[];
+            /**
+             * @description HH:MM in the schedule’s time zone.
+             * @default 08:00
+             * @example 08:00
+             */
+            run_time_local: string;
+            run_weekday?: number | null;
+            run_monthday?: number | null;
+            /** @default Africa/Lagos */
+            timezone: string;
+            reason: string;
+        };
+        AnalyticsSchedulePatch: {
+            /** @enum {string} */
+            frequency?: "daily" | "weekly" | "monthly";
+            /** @enum {string} */
+            format?: "csv";
+            recipient_admin_ids?: string[];
+            /**
+             * @description HH:MM in the schedule’s time zone.
+             * @example 08:00
+             */
+            run_time_local?: string;
+            run_weekday?: number | null;
+            run_monthday?: number | null;
+            timezone?: string;
+            is_active?: boolean;
+            reason: string;
+        };
+        AnalyticsScheduleDelete: {
+            reason: string;
+        };
         AdminAnnouncementPage: {
             items: components["schemas"]["AdminAnnouncement"][];
             next_cursor: string | null;
