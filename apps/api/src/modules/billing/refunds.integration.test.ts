@@ -32,6 +32,8 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
   const members: string[] = [];
   let asker: { adminId: string; sessionId: string };
   let decider: { adminId: string; sessionId: string };
+  // P-0939: a third admin, so a retry is asked by someone other than the refund's first asker.
+  let second: { adminId: string; sessionId: string };
 
   const role = async (key: string, permissions: string[]) => {
     const id = await withAdminTx(database, async (tx) => {
@@ -153,6 +155,7 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
     ]);
     asker = await makeAdmin('asker', asks);
     decider = await makeAdmin('decider', decides);
+    second = await makeAdmin('second', decides);
   }, 60_000);
 
   afterAll(async () => {
@@ -277,8 +280,8 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
        WHERE transaction_id = ${tx}::uuid RETURNING id::text AS id`;
     return { tx, id: row!.id, firstApproval: asked.approvalId };
   };
-  const retry = (refundId: string, transactionId: string) =>
-    access.approvals.request(actor(asker), {
+  const retry = (refundId: string, transactionId: string, by = asker) =>
+    access.approvals.request(actor(by), {
       action: 'billing.refund.retry',
       targetId: transactionId,
       change: { refund_id: refundId },
@@ -338,19 +341,51 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
     expect(pages.slice(0, all.length)).toEqual(all.slice(0, pages.length).slice(0, all.length));
   });
 
+  test('P-0939 list (review of #911): created_to is exclusive, created_from inclusive; pages of 1 walk every row once and end without a cursor', async () => {
+    const reads = postgresRefundReads(database);
+    // Three refunds of an amount no other test uses, so a filter matches exactly these.
+    const made = [];
+    for (let i = 0; i < 3; i += 1) made.push(await failedRefund(117));
+    const [edge] = await owner<{ at: string }[]>`
+      SELECT to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+        FROM refunds WHERE id = ${made[0]!.id}::uuid`;
+    const ours = { amountMin: 117, amountMax: 117 };
+    const ids = async (f: object) => (await reads.list({ ...ours, ...f })).items.map((r) => r.id);
+    expect([
+      (await ids({ createdTo: edge!.at })).includes(made[0]!.id),
+      (await ids({ createdFrom: edge!.at })).includes(made[0]!.id),
+    ]).toEqual([false, true]);
+    // Newest first, one a page: three pages, the last with nothing more.
+    const pages: { ids: string[]; more: boolean; next: string | null }[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 5; i += 1) {
+      const page = await reads.list(ours, { limit: 1, ...(cursor ? { cursor } : {}) });
+      pages.push({ ids: page.items.map((r) => r.id), more: page.has_more, next: page.next_cursor });
+      if (!page.next_cursor) break;
+      cursor = page.next_cursor;
+    }
+    expect(pages.map((p) => [p.ids, p.more, p.next === null])).toEqual([
+      [[made[2]!.id], true, false],
+      [[made[1]!.id], true, false],
+      [[made[0]!.id], false, true],
+    ]);
+  });
+
   test('P-0939 retry: a failed refund goes back to pending under a new approval by another admin, its history kept, asked of the provider again', async () => {
     const { tx, id, firstApproval } = await failedRefund();
-    const asked = (await retry(id, tx)) as { ok: boolean; approvalId: string };
+    const asked = (await retry(id, tx, decider)) as { ok: boolean; approvalId: string };
     expect(asked.ok).toBe(true);
     // Nothing moves before the second admin approves (rule 14); the asker cannot approve it.
     const [waiting] = await owner<
       { status: string }[]
     >`SELECT status FROM refunds WHERE id = ${id}::uuid`;
     expect(waiting!.status).toBe('failed');
-    expect(await access.approvals.approve(actor(asker), asked.approvalId, null)).toMatchObject({
+    expect(await access.approvals.approve(actor(decider), asked.approvalId, null)).toMatchObject({
       ok: false,
     });
-    expect(await approve(asked.approvalId)).toMatchObject({ ok: true });
+    expect(await access.approvals.approve(actor(second), asked.approvalId, null)).toMatchObject({
+      ok: true,
+    });
     const [after] = await owner<
       {
         status: string;
@@ -376,7 +411,8 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
     expect({ ...after, handoffs: [...after!.handoffs] }).toEqual({
       status: 'pending',
       approval_id: asked.approvalId,
-      admin_id: asker.adminId,
+      // The retry's asker, not the refund's first one (review of #911).
+      admin_id: decider.adminId,
       key: `approval:${asked.approvalId}`,
       attempts: 1,
       failure: 'provider_refused_400',
