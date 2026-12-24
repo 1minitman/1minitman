@@ -8,6 +8,8 @@ import { Text, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/menu/menu-drawer';
 import { MenuRow, MenuSection } from '@/components/menu/menu-parts';
+import { badgeText, chatsCount, useUnread } from '@/lib/badges';
+import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { RealtimeProvider } from '@/lib/realtime/realtime';
 import { useTranslate } from '@/lib/i18n';
@@ -74,6 +76,22 @@ export default function TabsLayout() {
   const border = useThemeColor('border');
 
   const shown = (tab: TabSpec) => tab.flag !== 'groups.enabled' || groupsEnabled;
+  // The tab badges (P-0945): Likes and Chats only (Groups has no count yet, GAP-MOD00-98).
+  const unread = useUnread();
+  const countOf = (tab: TabSpec) =>
+    tab.name === 'likes' ? (unread?.likes ?? 0) : tab.name === 'chats' ? chatsCount(unread) : 0;
+  const badgeOf = (tab: TabSpec) => {
+    const text = badgeText(countOf(tab));
+    return text
+      ? {
+          tabBarBadge: text,
+          tabBarAccessibilityLabel: fillMessage(t('tabs.unread'), {
+            tab: t(tab.label),
+            count: text,
+          }),
+        }
+      : {};
+  };
 
   // A suspended or banned member has H6 only (MOD-05-MOB-01, P-0715): never the tabs.
   if (member?.status === 'suspended' || member?.status === 'banned') {
@@ -108,6 +126,7 @@ export default function TabsLayout() {
             name={tab.name}
             options={{
               title: t(tab.label),
+              ...badgeOf(tab),
               // `href: null` takes the tab out of the bar, and a hidden tab that is open is
               // replaced by the first one shown. Both are expo-router's doing (read at 58.0.34,
               // where the option becomes `hidden`): look again when the router is upgraded.

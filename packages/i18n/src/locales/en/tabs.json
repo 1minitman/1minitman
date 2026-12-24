@@ -3,5 +3,6 @@
   "tabs.likes": "Likes",
   "tabs.chats": "Chats",
   "tabs.groups": "Groups",
-  "tabs.profile": "Profile"
+  "tabs.profile": "Profile",
+  "tabs.unread": "{tab}, {count} new"
 }

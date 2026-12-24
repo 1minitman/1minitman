@@ -9,6 +9,8 @@ import { useSessionStore } from '@/stores/session';
 
 interface ScreenOptions {
   title: string;
+  tabBarBadge?: string;
+  tabBarAccessibilityLabel?: string;
   href?: null;
   tabBarButtonTestID: string;
   tabBarLabel: (props: { focused: boolean; color: string; children: string }) => ReactElement;
@@ -25,6 +27,13 @@ const mockShell: {
   listeners?: (props: { navigation: { isFocused: () => boolean } }) => Listeners;
   barStyle?: { height: number; paddingTop: number };
 } = { screens: {} };
+
+// The counts' reading is tested in lib/badges.test.ts (P-0945); here, what the bar shows.
+let mockUnread: { chats: number; likes: number; activity: number; requests: number } | undefined;
+jest.mock('@/lib/badges', () => ({
+  ...jest.requireActual('@/lib/badges'),
+  useUnread: () => mockUnread,
+}));
 
 // The socket has its own tests (P-0810).
 jest.mock('@/lib/realtime/realtime', () => ({
@@ -89,6 +98,37 @@ afterEach(async () => {
 });
 
 const titles = () => TABS.map((tab) => mockShell.screens[tab.name]?.title);
+
+describe('tab badges (P-0945)', () => {
+  afterEach(() => {
+    mockUnread = undefined;
+  });
+
+  it('Likes shows its count, Chats its chats and Direct Specs together; Groups none', async () => {
+    mockUnread = { chats: 2, likes: 5, activity: 7, requests: 1 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBe('5');
+    expect(mockShell.screens.chats?.tabBarBadge).toBe('3');
+    // This file's translator answers `locale:key`, so the label is the key here.
+    expect(mockShell.screens.chats?.tabBarAccessibilityLabel).toBe('en:tabs.unread');
+    expect(mockShell.screens.groups?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.specs?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.me?.tabBarBadge).toBeUndefined();
+  });
+
+  it('nothing at zero or before /me is read; 99+ above 99', async () => {
+    await render(<TabsLayout />);
+    expect(mockShell.screens.chats?.tabBarBadge).toBeUndefined();
+    mockUnread = { chats: 0, likes: 0, activity: 0, requests: 0 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.likes?.tabBarAccessibilityLabel).toBeUndefined();
+    mockUnread = { chats: 99, likes: 250, activity: 0, requests: 1 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBe('99+');
+    expect(mockShell.screens.chats?.tabBarBadge).toBe('99+');
+  });
+});
 
 describe('tab shell', () => {
   it('never shows the tabs to a suspended or banned member: H6 instead (P-0715)', async () => {
