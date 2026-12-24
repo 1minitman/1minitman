@@ -18,7 +18,7 @@ describe('badge.autodecide tells approved members (P-0960)', () => {
           return Promise.resolve(1);
         },
         publish: (channel: string, message: string) => {
-          calls.push(`publish ${channel} ${JSON.parse(message).type}`);
+          calls.push(`publish ${channel} ${(JSON.parse(message) as { type: string }).type}`);
           return Promise.resolve(1);
         },
         close: () => {
