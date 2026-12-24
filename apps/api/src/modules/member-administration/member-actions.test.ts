@@ -278,6 +278,8 @@ describe('account signal: entitlements only', () => {
 
 describe('routes', () => {
   let denyGrants = true;
+  /** Permissions the admin does not hold (P-0967: the route must ask for users.reverify). */
+  let denied: string[] = [];
   const allow: AdminAuthPorts = {
     ...denyAllAdminAuthPorts(),
     session: () =>
@@ -285,7 +287,7 @@ describe('routes', () => {
     status: () => Promise.resolve({ allow: true }),
     permission: ({ permission }) =>
       Promise.resolve(
-        denyGrants && permission === 'entitlements.grant'
+        (denyGrants && permission === 'entitlements.grant') || denied.includes(permission)
           ? { allow: false, code: 'permission' as const, details: { permission } }
           : { allow: true },
       ),
@@ -454,6 +456,21 @@ describe('routes', () => {
   test('a member outside scope is 404, not 403 (rule 2)', async () => {
     const app = appWith(harness({ outOfScope: [M1] }).actions);
     expect((await send(app, 'POST', `/members/${M1}/profile/hide`, { reason })).status).toBe(404);
+  });
+
+  test('MOD-06 rule 23: asking to re-verify needs users.reverify; users.read alone is 403', async () => {
+    const app = appWith();
+    const ask = () =>
+      send(app, 'POST', `/members/${M1}/reverification`, { reason, reason_code: 'face_mismatch' });
+    denied = ['users.reverify'];
+    try {
+      const refused = await ask();
+      expect(refused.status).toBe(403);
+      expect(((await refused.json()) as { permission?: string }).permission).toBe('users.reverify');
+    } finally {
+      denied = [];
+    }
+    expect((await ask()).status).toBe(201);
   });
 
   test('without the module every route answers 503', async () => {

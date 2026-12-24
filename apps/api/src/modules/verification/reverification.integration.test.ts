@@ -87,7 +87,9 @@ describe.skipIf(!memberUrl || !adminUrl)(
     });
 
     /** A member, verified on an approved application paid by a succeeded purchase unless told. */
-    const member = async (options: { verified?: boolean; purchase?: boolean } = {}) => {
+    const member = async (
+      options: { verified?: boolean; purchase?: boolean; purchaseStatus?: string } = {},
+    ) => {
       n += 1;
       const verified = options.verified ?? true;
       const [row] = await admin.db.execute<{ id: string }>(sql`
@@ -117,7 +119,8 @@ describe.skipIf(!memberUrl || !adminUrl)(
                                   idempotency_key, kind, status, amount_usd_cents, payment_method,
                                   environment)
         SELECT ${id}::uuid, p.product_id, p.id, p.provider, ${`rev-${crypto.randomUUID()}`},
-               ${`rev-${crypto.randomUUID()}`}, 'purchase', 'succeeded', p.amount_usd_cents,
+               ${`rev-${crypto.randomUUID()}`}, 'purchase',
+               ${options.purchaseStatus ?? 'succeeded'}::transaction_status_t, p.amount_usd_cents,
                'store', 'sandbox'
           FROM prices p JOIN products pr ON pr.id = p.product_id
          WHERE pr.code = 'black_badge' AND p.provider = 'app_store'
@@ -218,7 +221,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       expect((await userOf())?.verified).toBe(true);
     });
 
-    test('rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry', async () => {
+    test('rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry, only a refunded one, an application already open', async () => {
       const counts = async (id: string) =>
         (
           await admin.db.execute<{ requests: number; applications: number }>(sql`
@@ -249,6 +252,27 @@ describe.skipIf(!memberUrl || !adminUrl)(
         ),
       ).toBe('illegal_state');
       expect(await counts(unpaid.id)).toEqual({ requests: 0, applications: 0 });
+
+      // Only a refunded purchase: nothing succeeded to carry over.
+      const refunded = await member({ purchaseStatus: 'refunded' });
+      expect(
+        await refusal(
+          store.requestReverification(actor(), refunded.id, { reasonCode: 'face_mismatch' }),
+        ),
+      ).toBe('illegal_state');
+      expect(await counts(refunded.id)).toEqual({ requests: 0, applications: 1 });
+
+      // A Black Badge application already open (a draft): refused, nothing added.
+      const drafting = await member();
+      await admin.db.execute(sql`
+        INSERT INTO badge_applications (user_id, status, current_step)
+        VALUES (${drafting.id}::uuid, 'draft', 'phone')`);
+      expect(
+        await refusal(
+          store.requestReverification(actor(), drafting.id, { reasonCode: 'face_mismatch' }),
+        ),
+      ).toBe('illegal_state');
+      expect(await counts(drafting.id)).toEqual({ requests: 0, applications: 2 });
     });
   },
 );

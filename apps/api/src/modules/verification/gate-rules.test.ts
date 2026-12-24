@@ -232,7 +232,7 @@ const GATE_RULES: Record<number, Row> = {
   23: {
     proof: [
       `${V}/reverification.integration.test.ts › rule 23: a forced re-verification opens a new application at face_check on the original purchase; the member stays verified; after the face check the submit charges nothing; the approval completes the request`,
-      `${V}/reverification.integration.test.ts › rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry`,
+      `${V}/reverification.integration.test.ts › rule 23: refusals write nothing: a request already open, a member never verified, no purchase to carry, only a refunded one, an application already open`,
       'apps/api/src/modules/member-administration/member-actions.test.ts › MOD-06 rule 23: re-verification is asked under users.reverify and answers the open request',
       `${MOD} › reverification_requests: one open per member; completed needs its application and time; cancelled its time; reason format`,
     ],
