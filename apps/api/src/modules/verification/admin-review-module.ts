@@ -91,8 +91,11 @@ export const createBadgeReviewModule = ({
   config: Pick<RemoteConfigReader, 'getOr'>;
   adminStream?: Pick<AdminStreamHub, 'publishToAll'>;
   ban?: BanRequester;
-  /** MOD-05's account signal: an approval clears `ent:{user_id}` and emits `entitlements.changed`. */
-  signal?: BadgeMemberSignal;
+  /**
+   * MOD-05's account signal: an approval clears `ent:{user_id}` and emits `entitlements.changed`.
+   * Required, so a wiring that leaves it out does not compile (GAP-MOD06-18, P-0960).
+   */
+  signal: BadgeMemberSignal;
   logger: Logger;
   registry?: QueueRegistry;
 }): BadgeReview => {
@@ -102,7 +105,7 @@ export const createBadgeReviewModule = ({
     config: { claimTimeoutMinutes: () => config.getOr('cases.claim_timeout_minutes', 30) },
     ...(adminStream ? { events: badgeEvents(adminStream) } : {}),
     ...(ban ? { ban } : {}),
-    ...(signal ? { signal } : {}),
+    signal,
     warn: (message, fields) => logger.warn(message, fields),
   });
 };
