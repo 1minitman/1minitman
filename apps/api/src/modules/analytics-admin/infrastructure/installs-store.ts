@@ -43,6 +43,9 @@ export const createInstallsImport = (database: Database) => ({
   importCsv: (context: AuditContext, request: InstallsImportRequest) =>
     withAuditedAdminTx(database, context, async (tx, audit): Promise<AdminInstallsImportResult> => {
       if (context.actorKind !== 'admin') throw new Error('an installs import needs an admin');
+      // One import at a time: a second waits, then sees the first's rows (two new rows of the
+      // same key would otherwise meet at the primary key).
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('analytics.installs.import'))`);
       const [config] = await rows(
         tx,
         sql`SELECT value FROM remote_config WHERE key = ${INSTALLS_MAX_ROWS_KEY}`,

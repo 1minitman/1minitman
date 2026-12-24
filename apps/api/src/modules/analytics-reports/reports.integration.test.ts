@@ -676,6 +676,43 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
       expect(await stored()).toEqual(before);
     });
 
+    test('the row cap is analytics.installs_import_max_rows as set, not a default: at 2, three rows are refused whole', async () => {
+      const [before] = await database.db.execute<{ value: unknown }>(sql`
+        SELECT value FROM remote_config WHERE key = 'analytics.installs_import_max_rows'`);
+      await database.db.execute(sql`
+        UPDATE remote_config SET value = '2'::jsonb WHERE key = 'analytics.installs_import_max_rows'`);
+      try {
+        const res = await upload(scheduler, [
+          `2026-12-10,ios,NG,1,${campaign}-cap`,
+          `2026-12-11,ios,NG,1,${campaign}-cap`,
+          `2026-12-12,ios,NG,1,${campaign}-cap`,
+        ]);
+        expect(await errorsOf(res)).toEqual([['csv', 'out_of_range']]);
+        const two = await upload(scheduler, [
+          `2026-12-10,ios,NG,1,${campaign}-cap`,
+          `2026-12-11,ios,NG,1,${campaign}-cap`,
+        ]);
+        expect(await ok(two)).toMatchObject({ rows: 2, inserted: 2 });
+      } finally {
+        await database.db.execute(sql`
+          UPDATE remote_config SET value = ${JSON.stringify(before!.value)}::jsonb
+           WHERE key = 'analytics.installs_import_max_rows'`);
+      }
+    });
+
+    test('two imports at once of the same new rows: one inserts them, the other finds them, never an error', async () => {
+      const lines = [
+        `2026-12-20,ios,NG,7,${campaign}-race`,
+        `2026-12-20,android,NG,8,${campaign}-race`,
+      ];
+      const [a, b] = await Promise.all([upload(scheduler, lines), upload(scheduler, lines)]);
+      const answers = [await ok(a), await ok(b)].map((x) => [x.inserted, x.unchanged]).sort();
+      expect(answers).toEqual([
+        [0, 2],
+        [2, 0],
+      ]);
+    });
+
     test('the file’s shape: the header exactly, at least one row, at most the configured rows', async () => {
       const bad = await call(scheduler, 'POST', '/admin/v1/analytics/installs/import', {
         file_name: 'x.csv',

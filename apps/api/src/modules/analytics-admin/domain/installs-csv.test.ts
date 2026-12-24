@@ -68,3 +68,14 @@ describe('the installs CSV', () => {
     expect(many.ok ? 0 : many.errors.length).toBe(100);
   });
 });
+
+describe('the row cap setting', () => {
+  test('analytics.installs_import_max_rows when a whole number in 1..50000; else the seed', async () => {
+    const { installsMaxRowsOf } = await import('../infrastructure/installs-store');
+    expect(installsMaxRowsOf(2)).toBe(2);
+    expect(installsMaxRowsOf(50_000)).toBe(50_000);
+    for (const bad of [0, 50_001, 2.5, '7', null, undefined]) {
+      expect(installsMaxRowsOf(bad)).toBe(5000);
+    }
+  });
+});
