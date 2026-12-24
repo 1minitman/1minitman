@@ -255,10 +255,16 @@ export const applyFlutterwave = async (
             ${JSON.stringify({ store: 'flutterwave', environment })}::jsonb)`;
   // P-0513 (TRX-300): a web trial converts when its member subscribes on the web while it runs
   // (cancelled or not); a trial that already ended is not a conversion (review, 15 Dec 2026).
-  await tx`
+  const converted = await tx`
     UPDATE trials SET converted_at = now(), subscription_id = ${sub.id}::uuid
      WHERE user_id = ${member}::uuid AND provider = 'flutterwave' AND converted_at IS NULL
-       AND ends_at > now()`;
+       AND ends_at > now()
+    RETURNING id`;
+  // P-0943 (TRX-718, GAP-MOD10-118): the converting payment is a trial conversion, as RevenueCat
+  // records one, so reports by kind agree across providers.
+  if (converted.length > 0) {
+    await tx`UPDATE transactions SET kind = 'trial_conversion' WHERE id = ${paid.id}::uuid`;
+  }
   if (card) await saveCard(tx, member, card);
   // Rule 4: through the entitlement service.
   await tx`
