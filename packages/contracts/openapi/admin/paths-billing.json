@@ -4331,7 +4331,7 @@
         "x-admin-permission": "billing.read",
         "x-rate-limit-policy": null,
         "summary": "Refunds",
-        "description": "Newest first, at most 100; by transaction or status.",
+        "description": "Newest first, in keyset pages (100 by default). Filters: transaction, status, reason, provider, initiated_by, a creation range and an amount range (P-0939). Each row names the member (id and nickname), the product and the provider.",
         "parameters": [
           {
             "schema": {
@@ -4356,6 +4356,109 @@
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "customer_request",
+                "duplicate",
+                "service_issue",
+                "goodwill",
+                "badge_not_approved",
+                "store_refund"
+              ]
+            },
+            "required": false,
+            "name": "reason",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "app_store",
+                "google_play",
+                "stripe",
+                "flutterwave"
+              ]
+            },
+            "required": false,
+            "name": "provider",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "system",
+                "member",
+                "admin"
+              ]
+            },
+            "required": false,
+            "name": "initiated_by",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "created_from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "created_to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "amount_min_usd_cents",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            },
+            "required": false,
+            "name": "amount_max_usd_cents",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "number",
+              "default": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -4394,6 +4497,193 @@
               "device_required",
               "permission",
               "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/billing/refunds/{id}/retry": {
+      "post": {
+        "tags": [
+          "Admin billing: refunds"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "billing.refund",
+        "x-rate-limit-policy": null,
+        "summary": "Retry a failed refund (sent for approval)",
+        "description": "Rule 14, as a new refund: a second admin's approval (`billing.refund_large`); the requester cannot approve it. Only a failed refund, not waiting for an admin (`attention`), and none with a retry already waiting (409 `duplicate`, naming it). On approval the same refund goes back to `pending` with the new approval and a new provider key, its attempts and last failure kept, and `billing.sync` asks the provider again; rule 15 is checked again. 409 `illegal_state` for a refund that is not failed or waits for an admin; 409 `store_billed` for an App Store purchase (rule 13).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminRefundRetry"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Sent for approval; nothing is asked of the provider yet.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminApprovalAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`store_billed`: Store billed; `illegal_state`: Illegal state; `duplicate`: Duplicate; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "store_billed",
+              "illegal_state",
+              "duplicate",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -6952,6 +7242,24 @@
         ],
         "additionalProperties": false
       },
+      "AdminRefundRetry": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          },
+          "approver_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "AdminRefundList": {
         "type": "object",
         "properties": {
@@ -6960,10 +7268,22 @@
             "items": {
               "$ref": "#/components/schemas/AdminRefund"
             }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "has_more": {
+            "type": "boolean"
           }
         },
         "required": [
-          "items"
+          "items",
+          "next_cursor",
+          "has_more"
         ]
       },
       "AdminRefund": {
@@ -7064,6 +7384,37 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "member": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "nickname"
+            ]
+          },
+          "product": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "app_store",
+              "google_play",
+              "stripe",
+              "flutterwave"
+            ]
           }
         },
         "required": [
@@ -7083,7 +7434,10 @@
           "store_guided",
           "attention",
           "created_at",
-          "completed_at"
+          "completed_at",
+          "member",
+          "product",
+          "provider"
         ]
       },
       "AdminDisputeList": {
