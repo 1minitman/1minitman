@@ -340,6 +340,8 @@ describe("D17's Safety briefing row (GD3, P-0915)", () => {
     steps,
     next: steps.find((step) => !step.done)?.step ?? null,
     pending_action: null,
+    // P-0926: Gold's photo and clip slots, as seeded.
+    media_limits: { photos: 20, clips: 10 },
   });
 
   it('hidden when the Gold flow is refused (an unverified member)', async () => {

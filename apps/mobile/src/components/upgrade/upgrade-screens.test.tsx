@@ -74,6 +74,8 @@ const held = (plan: 'premium' | 'gold', pending: PendingActionSummary | null): U
   steps: [],
   next: null,
   pending_action: pending,
+  // P-0926: the plan's photo and clip slots, as seeded.
+  media_limits: plan === 'premium' ? { photos: 6, clips: 3 } : { photos: 20, clips: 10 },
 });
 const plan = (
   name: MeEntitlements['plan'],
