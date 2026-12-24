@@ -305,6 +305,26 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-0922 (review of #894): the PUT and the GET keep the saved order, not the alphabet', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    // Only NG takes international members as seeded; KE is opened for this test alone.
+    await owner`UPDATE countries SET allows_international = true WHERE iso2 = 'KE'`;
+    try {
+      const saved = await billing.saveInternational(verified, ['NG', 'KE']);
+      const read = await billing.readInternational(verified);
+      const reordered = await billing.saveInternational(verified, ['KE', 'NG']);
+      expect({ saved, read, reordered, again: await billing.readInternational(verified) }).toEqual({
+        saved: { countries: ['NG', 'KE'] },
+        read: { countries: ['NG', 'KE'] },
+        reordered: { countries: ['KE', 'NG'] },
+        again: { countries: ['KE', 'NG'] },
+      });
+    } finally {
+      await owner`UPDATE countries SET allows_international = false WHERE iso2 = 'KE'`;
+    }
+  });
+
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
     const member = await newMember();
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
