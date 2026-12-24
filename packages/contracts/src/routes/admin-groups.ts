@@ -3,6 +3,8 @@ import type { ProblemCode } from '../errors/registry';
 import {
   AdminGroupActionSchema,
   AdminGroupDetailSchema,
+  AdminGroupMembersPageSchema,
+  AdminGroupMembersQuerySchema,
   AdminGroupRenameRequestSchema,
   AdminGroupsPageSchema,
   AdminGroupsQuerySchema,
@@ -72,6 +74,20 @@ export const adminGroupDetailRoute = createRoute({
     'Info, owner rules, member counts by role and status, flagged-message, report and event counts (TRX-026; GAP-MOD12-20). No message content (rule 22).',
   request: { params: GroupIdParamsSchema },
   responses: { ...problemResponses(...READ_PROBLEMS, 'not_found'), ...detail },
+});
+
+export const adminGroupMembersRoute = createRoute({
+  ...base,
+  method: 'get',
+  path: '/groups/{id}/members',
+  summary: "A group's members (A18 detail)",
+  description:
+    'P-0896 (TRX-671): keyset pages of 50, owner first, then admins, then members, oldest first; filters: group role, membership status. Each with nickname, group role, status, tier and join time. Out of scope or unknown: 404 (rule 21). No message content (rule 22).',
+  request: { params: GroupIdParamsSchema, query: AdminGroupMembersQuerySchema },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found'),
+    200: { description: 'One page.', content: body(AdminGroupMembersPageSchema) },
+  },
 });
 
 const action = (
@@ -174,6 +190,7 @@ export const adminGroupMemberRemoveRoute = createRoute({
 export const GROUP_ADMIN_ROUTES = [
   adminGroupsListRoute,
   adminGroupDetailRoute,
+  adminGroupMembersRoute,
   adminGroupApproveRoute,
   adminGroupPauseRoute,
   adminGroupResumeRoute,

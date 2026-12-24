@@ -512,6 +512,34 @@ export const AdminGroupTransferSchema = z
   .strict()
   .openapi('AdminGroupTransfer');
 
+/**
+ * `GET /groups/:id/members?role&status&cursor` (MOD-12-ADM-02, P-0896; TRX-671): who is in the
+ * group, for A18's member list and its transfer picker. Owner, then admins, then members, oldest
+ * first. No member words (rule 22).
+ */
+export const AdminGroupMembersQuerySchema = z.object({
+  role: GroupRoleSchema.optional(),
+  status: GroupMemberStatusSchema.optional(),
+  cursor: CursorSchema.optional(),
+});
+
+/** A member of the group: the nickname (null once deleted), group role and status, and tier. */
+export const AdminGroupMemberSchema = z
+  .object({
+    user_id: z.uuid(),
+    nickname: z.string().nullable(),
+    role: GroupRoleSchema,
+    status: GroupMemberStatusSchema,
+    /** The member's own role (`users.role`), as the list's `owner_role`. */
+    tier: z.string(),
+    /** When they joined; null for a request or an invite not yet accepted. */
+    joined_at: z.iso.datetime().nullable(),
+  })
+  .openapi('AdminGroupMember');
+
+export const AdminGroupMembersPageSchema =
+  page(AdminGroupMemberSchema).openapi('AdminGroupMembersPage');
+
 /** `POST /groups/:id/request-rename {note_key}` (TRX-026). */
 export const AdminGroupRenameRequestSchema = z
   .object({ reason: AdminReasonSchema, note_key: z.string().regex(NOTE_KEY_PATTERN) })
