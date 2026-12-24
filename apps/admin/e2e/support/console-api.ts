@@ -190,7 +190,8 @@ export const passkeyFactor = (change: Partial<FakeFactor> = {}): FakeFactor => (
   ...change,
 });
 
-const me = (state: FakeState) => {
+/** `GET /me`'s body for this state (a spec may change it, e.g. to give a permission scopes). */
+export const me = (state: FakeState) => {
   const confirmed = state.factors.filter((factor) => factor.confirmed_at !== null);
   return {
     admin: {

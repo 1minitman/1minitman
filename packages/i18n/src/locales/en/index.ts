@@ -68,6 +68,7 @@ import ns_admin_sessions from './admin/sessions.json';
 import ns_admin_shell from './admin/shell.json';
 import ns_admin_shortcuts from './admin/shortcuts.json';
 import ns_admin_sign_in_log from './admin/sign_in_log.json';
+import ns_admin_spotlight from './admin/spotlight.json';
 import ns_admin_step_up from './admin/step_up.json';
 import ns_admin_support from './admin/support.json';
 import ns_admin_time from './admin/time.json';
@@ -267,6 +268,7 @@ const en = {
   ...ns_admin_shell,
   ...ns_admin_shortcuts,
   ...ns_admin_sign_in_log,
+  ...ns_admin_spotlight,
   ...ns_admin_step_up,
   ...ns_admin_support,
   ...ns_admin_time,
