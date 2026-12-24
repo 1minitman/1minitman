@@ -316,7 +316,7 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "chat.actions",
         "summary": "Delete my message (D9)",
         "description": "Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.",
         "parameters": [
@@ -393,6 +393,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {

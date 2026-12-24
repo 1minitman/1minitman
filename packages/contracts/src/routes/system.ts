@@ -4,6 +4,10 @@ import { NO_AUTH, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operat
 
 // Probes are called by the platform's health checks: no credential and no rate-limit policy
 // (none of the seeded `rate_limit_policies` names them).
+//
+// Outside `local` the origin lock (MOD-00 rule 9) answers 404 `not_found` to a request that did
+// not come through Cloudflare, these probes included (P-0968: declared, GAP-MOD19-11).
+const ORIGIN_LOCK = ['not_found'] as const;
 
 export const healthRoute = createRoute({
   method: 'get',
@@ -13,7 +17,7 @@ export const healthRoute = createRoute({
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
-    ...problemResponses(),
+    ...problemResponses(...ORIGIN_LOCK),
     200: {
       description: 'The service is running.',
       content: { 'application/json': { schema: HealthSchema } },
@@ -29,7 +33,7 @@ export const readinessRoute = createRoute({
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
-    ...problemResponses(),
+    ...problemResponses(...ORIGIN_LOCK),
     200: {
       description: 'Every dependency is reachable.',
       content: { 'application/json': { schema: ReadinessSchema } },

@@ -159,6 +159,9 @@ export const mediaRestoreRoute = createRoute({
       'not_found',
       'window_closed',
       'entitlement',
+      // The restored media cannot take a slot (not active, or not a photo or clip any more);
+      // P-0968: declared, GAP-MOD19-11.
+      'media_not_ready',
     ),
     200: { description: 'Restored.', content: json(MediaRestoredSchema) },
   },

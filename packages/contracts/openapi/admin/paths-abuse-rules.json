@@ -573,7 +573,7 @@
           }
         ],
         "x-admin-permission": "cases.read",
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "admin.abuse_rule_test",
         "summary": "Dry-run a rule",
         "description": "Rule 31: the sample is never stored; the audit row `abuse_rule.test` holds counts only. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).",
         "parameters": [
@@ -684,6 +684,19 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
