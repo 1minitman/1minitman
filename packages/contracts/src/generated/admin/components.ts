@@ -808,16 +808,6 @@ export interface components {
         AnalyticsScheduleDelete: {
             reason: string;
         };
-        AnalyticsExportRequest: {
-            /** @enum {string} */
-            tab: "funnel" | "retention" | "matching_health" | "safety" | "revenue" | "markets";
-            query: {
-                [key: string]: unknown;
-            };
-            /** @enum {string} */
-            format: "csv";
-            reason: string;
-        };
         AdminAnnouncementPage: {
             items: components["schemas"]["AdminAnnouncement"][];
             next_cursor: string | null;
@@ -8882,6 +8872,15 @@ export interface components {
             decision: "approve" | "remove";
             reason_code?: string;
             reason: string;
+        };
+        AdminQueueCountList: {
+            items: components["schemas"]["AdminQueueCount"][];
+        };
+        AdminQueueCount: {
+            /** @enum {string} */
+            queue: "badges" | "media" | "cases" | "escalations" | "appeals";
+            open: number;
+            overdue: number | null;
         };
         AdminRevenue: {
             rows: {
