@@ -1,0 +1,39 @@
+# BL1 to BL6 (P-0931, P-0934): with the web plan set to end (dev-fixtures --billing cancelled), BL1
+# offers "What to keep when your plan ends", which opens BL6. "Renew instead" there needs
+# billing.web_app_url, unset on a local stack, so it is left to the unit tests.
+appId: ${APP_ID}
+name: BL1 · a plan that ends links to what to keep (BL6)
+tags:
+  - signed-in
+  - billing
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- tapOn:
+    id: 'settings.plan'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.BL1'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'bl1.lapse'
+    timeout: 15000
+- tapOn:
+    id: 'bl1.lapse'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.BL6'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'bl6.save'
+    timeout: 15000
+- takeScreenshot: bl6-from-bl1

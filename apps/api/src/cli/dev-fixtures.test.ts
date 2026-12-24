@@ -141,6 +141,9 @@ test('the defaults are synthetic, and the two members must differ', async () => 
     ),
   ).toBe(2);
   expect(out).toEqual([]);
+  const bad = capture();
+  expect(await runDevFixtures(['--billing', 'expired'], LOCAL_SOURCE, bad.io)).toBe(2);
+  expect(bad.err.join('\n')).toContain('--billing takes active or cancelled');
   const empty = capture();
   expect(await runDevSend([], LOCAL_SOURCE, empty.io)).toBe(2);
   expect(empty.err.join('\n')).toContain('--body is empty');
@@ -180,6 +183,8 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
           >`SELECT id::text AS id FROM users WHERE email IN (${member}, ${partner})`
         ).map((row) => row.id);
         if (ids.length === 0) return;
+        await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
+        await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM groups WHERE owner_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM conversations WHERE user_a = ANY(${ids}::uuid[]) OR user_b = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM matches WHERE user_a = ANY(${ids}::uuid[]) OR user_b = ANY(${ids}::uuid[])`;
@@ -262,6 +267,36 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
     expect(await child.exited).toBe(0);
     expect(stdout.trim().split('\n')).toHaveLength(1);
     expect(stdout).toStartWith('oneminitman://dev-session?rt=');
+  });
+
+  test('--billing writes a sandbox web plan with two payments; cancelled sets it to end (P-0931)', async () => {
+    const run1 = capture();
+    expect(
+      await runDevFixtures(
+        ['--member', member, '--partner', partner, '--billing', 'cancelled'],
+        source,
+        run1.io,
+      ),
+    ).toBe(0);
+    const plan = async () =>
+      owner<{ cancel: boolean; env: string; provider: string; payments: number }[]>`
+        SELECT s.cancel_at_period_end AS cancel, s.environment AS env, s.provider::text AS provider,
+               (SELECT count(*)::int FROM transactions t WHERE t.subscription_id = s.id) AS payments
+          FROM subscriptions s JOIN users u ON u.id = s.user_id WHERE u.email = ${member}`;
+    expect([...(await plan())]).toEqual([
+      { cancel: true, env: 'sandbox', provider: 'flutterwave', payments: 2 },
+    ]);
+    const run2 = capture();
+    expect(
+      await runDevFixtures(
+        ['--member', member, '--partner', partner, '--billing', 'active'],
+        source,
+        run2.io,
+      ),
+    ).toBe(0);
+    expect([...(await plan())]).toEqual([
+      { cancel: false, env: 'sandbox', provider: 'flutterwave', payments: 2 },
+    ]);
   });
 
   test('dev-send refuses members with no conversation between them', async () => {
