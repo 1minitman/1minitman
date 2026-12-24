@@ -16,6 +16,9 @@ export const PUBLIC_FORM_KEYS = [
   'waitlist',
   // MOD-15-API-09 (P-0859): a job application and its CV upload ([WEB W30]).
   'careers_apply',
+  // MOD-15-API-09 part b (P-0913): the investor enquiry ([WEB §5.5]) and story share ([WEB W27]).
+  'investor_contact',
+  'story_submission',
 ] as const;
 export const PublicFormKeySchema = z
   .enum(PUBLIC_FORM_KEYS)

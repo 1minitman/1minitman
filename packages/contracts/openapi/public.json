@@ -1498,6 +1498,91 @@
           "other"
         ]
       },
+      "WebsiteSubmissionReceipt": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference"
+        ]
+      },
+      "InvestorContactRequest": {
+        "type": "object",
+        "properties": {
+          "form_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "From `GET /public/v1/forms/{form_key}/token`."
+          },
+          "honeypot": {
+            "type": "string",
+            "description": "A field people never see and leave empty. Filled, the form is not processed."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "organisation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "investor_type": {
+            "type": "string",
+            "enum": [
+              "angel",
+              "vc_fund",
+              "family_office",
+              "strategic",
+              "other"
+            ]
+          },
+          "cheque_range": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "The label of the cheque size option chosen ([WEB §5.5]: labels only, DN-14)."
+          },
+          "message": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 2000
+          },
+          "heard_from": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          }
+        },
+        "required": [
+          "form_token",
+          "name",
+          "email",
+          "organisation",
+          "investor_type",
+          "message",
+          "locale"
+        ]
+      },
       "CareerApplicationReceipt": {
         "type": "object",
         "properties": {
@@ -1600,6 +1685,137 @@
           "locale"
         ]
       },
+      "StorySubmissionRequest": {
+        "type": "object",
+        "properties": {
+          "form_token": {
+            "type": "string",
+            "minLength": 1,
+            "description": "From `GET /public/v1/forms/{form_key}/token`."
+          },
+          "honeypot": {
+            "type": "string",
+            "description": "A field people never see and leave empty. Filled, the form is not processed."
+          },
+          "partner1_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "The first name of the partner sending the form (DN-18: first names only)."
+          },
+          "partner1_email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254
+          },
+          "partner2_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "partner2_email": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Gets W08, a link to confirm or decline the story; so does `partner1_email`."
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "how_you_met": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "consents": {
+            "$ref": "#/components/schemas/StoryConsents"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          }
+        },
+        "required": [
+          "form_token",
+          "partner1_name",
+          "partner1_email",
+          "partner2_name",
+          "partner2_email",
+          "city",
+          "how_you_met",
+          "consents",
+          "locale"
+        ]
+      },
+      "StoryConsents": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "photos": {
+            "type": "boolean"
+          },
+          "first_names": {
+            "type": "boolean"
+          },
+          "social": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text",
+          "photos",
+          "first_names",
+          "social"
+        ]
+      },
+      "StoryPartnerTokenResult": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "confirmed",
+              "withdrawn"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "StoryPartnerTokenRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "From the W08 e-mail’s link."
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "confirm",
+              "withdraw"
+            ],
+            "description": "`confirm` agrees to the story being used; `withdraw` declines it (never confirmed) or withdraws a confirmation (DN-18)."
+          }
+        },
+        "required": [
+          "token",
+          "action"
+        ]
+      },
       "PublicFormToken": {
         "type": "object",
         "properties": {
@@ -1631,7 +1847,9 @@
           "safety_report",
           "newsletter",
           "waitlist",
-          "careers_apply"
+          "careers_apply",
+          "investor_contact",
+          "story_submission"
         ],
         "description": "A website form that runs the public form pipeline."
       },
@@ -4233,6 +4451,174 @@
         }
       }
     },
+    "/public/v1/investor-contact": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Send an investor enquiry",
+        "description": "An investor enquiry ([WEB §5.5]) through the public form pipeline (`investor_contact`), stored as a contact submission of kind `investor` for the IR inbox. Organisation, role, investor type, cheque size label and how they heard are sealed with the row. No acknowledgement e-mail yet (GAP-MOD15-15) and no document is ever sent automatically. Answers the `W-n` reference only.",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvestorContactRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Received. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteSubmissionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "csrf_failed",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/careers/{id}/apply": {
       "post": {
         "tags": [
@@ -4402,6 +4788,341 @@
             "x-problem-codes": [
               "dependency_unavailable",
               "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/stories/submissions": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Share a couple’s story",
+        "description": "A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorySubmissionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Received. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebsiteSubmissionReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "csrf_failed",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
+              "cooldown"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/stories/confirm": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Confirm or decline a story with the token from W08",
+        "description": "A story’s partner confirms it, or declines it before confirming, or withdraws a confirmation (DN-18). A token no story holds, already withdrawn, or used to confirm already (for a second confirm) is 404 `not_found` (`token_invalid`); a token never confirmed and older than `stories.confirm_token_days` is 410 `expired` (`token_expired`). A decline records no confirmation.",
+        "security": [],
+        "x-rate-limit-policy": "public.forms",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoryPartnerTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoryPartnerTokenResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "csrf_failed",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "`expired`: Expired",
+            "x-problem-codes": [
+              "expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "maintenance",
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {

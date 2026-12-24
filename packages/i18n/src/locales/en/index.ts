@@ -179,6 +179,7 @@ import ns_spec from './spec.json';
 import ns_spotlight from './spotlight.json';
 import ns_status from './status.json';
 import ns_tabs from './tabs.json';
+import ns_upgrade from './upgrade.json';
 import ns_vibe from './vibe.json';
 import ns_voice from './voice.json';
 import ns_w01 from './w01.json';
@@ -372,6 +373,7 @@ const en = {
   ...ns_spotlight,
   ...ns_status,
   ...ns_tabs,
+  ...ns_upgrade,
   ...ns_vibe,
   ...ns_voice,
   ...ns_w01,

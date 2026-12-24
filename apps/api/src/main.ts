@@ -114,6 +114,7 @@ import { createQueueRegistry, moderationCaseReassigner } from './modules/review-
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
+import { postgresStoryStore } from './modules/stories';
 import { createEntitlementResolver, createEntitlementSignal } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
@@ -1253,6 +1254,8 @@ const app = createApp({
       apply: postgresApplyStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
       applications: postgresApplicationsStore(adminDatabase, exportsStorage),
     },
+    // MOD-15-API-09 part b (P-0913, TRX-688): story shares; W08 carries the partner's link.
+    stories: postgresStoryStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,

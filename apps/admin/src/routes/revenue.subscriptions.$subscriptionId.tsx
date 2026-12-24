@@ -16,6 +16,7 @@ import {
   StatusCell,
 } from '../revenue/ledger-cells';
 import { LedgerTabs } from '../revenue/ledger-tabs';
+import { SubscriptionActions } from '../revenue/subscription-actions';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
 
@@ -23,8 +24,9 @@ import { breadcrumbsFor } from '../shell/page-title';
 // provider and environment, its period, grace and scheduled change; the lifecycle timeline, the
 // grants, the trial, the member's lapse choice, and the subscription's payments. "billedVia
 // decides every action": a store-billed plan says the member changes or cancels it in the store,
-// and offers no control that calls our server. The web plan's actions are P-0912's. Opening it
-// writes the API's `billing.subscription.view`.
+// and offers no control that calls our server. The web plan's actions (P-0912) sit under the
+// details; a paused plan says who paused it. Opening it writes the API's
+// `billing.subscription.view`.
 
 export const Route = createFileRoute('/revenue/subscriptions/$subscriptionId')({
   component: SubscriptionPage,
@@ -89,6 +91,14 @@ function SubscriptionPage() {
           <dd>
             <StatusCell status={sub.status} />
           </dd>
+          {sub.status === 'paused' && sub.paused_reason ? (
+            <>
+              <dt className="text-fg-2">{t('admin.billing.paused_by')}</dt>
+              <dd data-testid="billing.paused_reason">
+                {t(`admin.billing.paused_reason_${sub.paused_reason}` as MessageKey)}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-fg-2">{t('admin.billing.column_period_end')}</dt>
           <dd>{formatDayTime(sub.current_period_end)}</dd>
           <dt className="text-fg-2">{t('admin.billing.column_cancel_at_end')}</dt>
@@ -108,6 +118,7 @@ function SubscriptionPage() {
           <dd>{formatDayTime(sub.created_at)}</dd>
         </dl>
       </section>
+      <SubscriptionActions subscription={sub} />
       {isStoreBilled(sub.provider) ? (
         <div className="mt-4" data-testid="billing.store_managed">
           <Notice

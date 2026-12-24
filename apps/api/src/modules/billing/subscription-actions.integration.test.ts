@@ -450,4 +450,31 @@ describe.skipIf(!url)('A19 subscription actions on PostgreSQL (P-0875)', () => {
     expect(await handOffsOf(sub)).toEqual([]);
     expect(await auditOf(sub)).toEqual([]);
   });
+
+  test('the reads say why a plan is paused, so A19 offers Unpause only for an admin’s (P-0912)', async () => {
+    const read = (path: string) =>
+      app.request(`/admin/v1${path}`, {
+        headers: { cookie: reader.cookie, 'cf-connecting-ip': '203.0.113.9' },
+      });
+    const cases = [
+      [await subscription({ status: 'paused', pausedReason: 'admin' }), 'admin'],
+      [await subscription({ status: 'paused', pausedReason: 'suspension' }), 'suspension'],
+      [await subscription(), null],
+    ] as const;
+    for (const [sub, why] of cases) {
+      const detail = await read(`/billing/subscriptions/${sub}`);
+      expect(detail.status).toBe(200);
+      expect(((await json(detail)).subscription as Json).paused_reason).toBe(why);
+      const member = (
+        (await database.db.execute<{ user_id: string }>(sql`
+        SELECT user_id::text AS user_id FROM subscriptions WHERE id = ${sub}::uuid`)) as {
+          user_id: string;
+        }[]
+      )[0]!.user_id;
+      const list = await read(`/billing/subscriptions?user_id=${member}`);
+      expect(list.status).toBe(200);
+      const items = (await json(list)).items as Json[];
+      expect(items.map((item) => [item.id, item.paused_reason])).toEqual([[sub, why]]);
+    }
+  });
 });

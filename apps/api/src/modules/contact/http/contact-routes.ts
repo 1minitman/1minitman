@@ -1,4 +1,8 @@
-import { publicContactRoute, publicSafetyReportRoute } from '@1minitman/contracts/routes';
+import {
+  publicContactRoute,
+  publicInvestorContactRoute,
+  publicSafetyReportRoute,
+} from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { randomInt } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
@@ -85,6 +89,34 @@ export const mountContactRoutes = (router: Router, deps: ContactRouteDeps) => {
       uploadIds: body.upload_ids ?? [],
       locale: body.locale,
       ...(body.source_page ? { sourcePage: body.source_page } : {}),
+    });
+  });
+
+  // MOD-15-API-09 part b (P-0913, TRX-688; [WEB §5.5]): an investor enquiry, a contact submission
+  // of kind `investor` for the IR inbox; the organisation in `company`, the rest sealed.
+  router.use(
+    '/investor-contact',
+    ...publicFormPipeline(deps.forms, 'investor_contact', { decoy: decoy('W') }),
+  );
+  router.openapi(publicInvestorContactRoute, async (c) => {
+    const body = c.req.valid('json');
+    c.header('Cache-Control', 'no-store');
+    return run(c, deps, {
+      form: 'investor',
+      kind: 'investor',
+      name: body.name,
+      email: body.email,
+      company: body.organisation,
+      message: body.message,
+      extra: {
+        investor_type: body.investor_type,
+        ...(body.role ? { role: body.role } : {}),
+        ...(body.cheque_range ? { cheque_range: body.cheque_range } : {}),
+        ...(body.heard_from ? { heard_from: body.heard_from } : {}),
+      },
+      uploadIds: [],
+      locale: body.locale,
+      sourcePage: '/investors/contact',
     });
   });
 };

@@ -212,6 +212,16 @@ export const createMemberPlanChoices = (deps: {
       return { countries: saved };
     });
 
+  /**
+   * `GET /v1/me/international` (GD2 read-back; P-0922, TRX-697): the saved countries in order, an
+   * empty list when none; the PUT's access. Writes nothing and records no step.
+   */
+  const readInternational = (memberId: string): Promise<{ countries: string[] }> =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      await requireGoldFlow(tx);
+      return { countries: await tx.savedCountries() };
+    });
+
   /** `POST /v1/me/safety-briefing/ack` (GD3). */
   const acknowledgeBriefing = (
     memberId: string,
@@ -327,6 +337,7 @@ export const createMemberPlanChoices = (deps: {
     readLapseChoices,
     saveLapseChoices,
     saveInternational,
+    readInternational,
     acknowledgeBriefing,
     upgrade,
     recordPendingAction,

@@ -140,6 +140,8 @@ describe('D17 row rules', () => {
       blocked: '/settings/blocked',
       // P3 (P-0778).
       partnerPreferences: '/upgrade/preferences',
+      // GD3 (P-0915).
+      safetyBriefing: '/upgrade/safety-briefing',
     });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBeNull();
