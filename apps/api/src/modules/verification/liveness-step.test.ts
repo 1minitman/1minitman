@@ -335,7 +335,7 @@ describe('routes', () => {
         (value) =>
           value === 0.97 ||
           (typeof value === 'string' &&
-            (value.includes('short-lived') || /(?<![\d.:])0\.97(?!\d)/.test(value))),
+            (value.includes('short-lived') || /(?<![\d.])0\.97(?!\d)/.test(value))),
       ),
     );
     expect(leaks).toEqual([]);
