@@ -43,7 +43,65 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test]';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled]';
+
+/**
+ * P-0931's billing state for BL1/BL2 and the BL6 path: `active`, a web (Flutterwave-billed)
+ * Premium plan renewing in 30 days; `cancelled`, the same plan set to end then, so a lapse is
+ * coming (BL1's link to BL6 shows). Both with a purchase and a renewal in the history. Written in
+ * the `sandbox` billing environment, which only a non-production API reads.
+ */
+export const BILLING_STATES = ['active', 'cancelled'] as const;
+export type BillingState = (typeof BILLING_STATES)[number];
+
+/** Writes or updates the member's sandbox subscription and its two payments. */
+export const seedBilling = async (
+  local: LocalConnections,
+  memberId: string,
+  state: BillingState,
+): Promise<string> => {
+  const cancel = state === 'cancelled';
+  const ref = `dev-fixtures-${memberId}`;
+  return local.owner.begin(async (tx) => {
+    const [existing] = await tx<{ id: string }[]>`
+      SELECT id::text AS id FROM subscriptions
+       WHERE user_id = ${memberId} AND provider_subscription_id = ${ref}`;
+    if (existing) {
+      await tx`
+        UPDATE subscriptions
+           SET status = 'active', cancel_at_period_end = ${cancel},
+               current_period_end = now() + interval '30 days', updated_at = now()
+         WHERE id = ${existing.id}`;
+      return existing.id;
+    }
+    const [price] = await tx<{ id: string; product_id: number; cents: number }[]>`
+      SELECT pr.id::text AS id, pr.product_id, pr.amount_usd_cents AS cents
+        FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'premium_monthly' AND pr.provider = 'flutterwave'
+       ORDER BY pr.version DESC LIMIT 1`;
+    if (!price) throw new Error('no premium_monthly Flutterwave price in this database');
+    const [sub] = await tx<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 cancel_at_period_end)
+      VALUES (${memberId}, 'premium', ${price.id}, 'flutterwave', ${ref}, 'sandbox', 'active',
+              now() - interval '1 day', now() + interval '30 days', ${cancel})
+      RETURNING id::text AS id`;
+    for (const [kind, ago] of [
+      ['purchase', '31 days'],
+      ['renewal', '1 day'],
+    ] as const) {
+      await tx`
+        INSERT INTO transactions (user_id, subscription_id, product_id, price_id, provider,
+                                  provider_transaction_id, idempotency_key, kind, status,
+                                  amount_usd_cents, payment_method, environment, occurred_at)
+        VALUES (${memberId}, ${sub!.id}, ${price.product_id}, ${price.id}, 'flutterwave',
+                ${`${ref}-${kind}`}, ${`${ref}-${kind}`}, ${kind}::transaction_kind_t, 'succeeded',
+                ${price.cents}, 'card', 'sandbox', now() - ${ago}::interval)`;
+    }
+    return sub!.id;
+  });
+};
 
 export interface Fixtures {
   memberId: string;
@@ -176,13 +234,14 @@ export const runDevFixtures = async (
   now: () => Date = () => new Date(),
   reportedEnv: (database: Database) => Promise<string> = assertAppEnv,
 ): Promise<number> => {
-  let values: { member?: string; partner?: string };
+  let values: { member?: string; partner?: string; billing?: string };
   try {
     ({ values } = parseArgs({
       args: argv,
       options: {
         member: { type: 'string', default: DEFAULT_MEMBER },
         partner: { type: 'string', default: DEFAULT_PARTNER },
+        billing: { type: 'string' },
       },
       strict: true,
     }));
@@ -197,6 +256,11 @@ export const runDevFixtures = async (
       io.err(`refused: ${address || 'no address'} is not an @example.test address\n${USAGE}`);
       return 2;
     }
+  }
+  const billing = values.billing;
+  if (billing !== undefined && !(BILLING_STATES as readonly string[]).includes(billing)) {
+    io.err(`refused: --billing takes active or cancelled\n${USAGE}`);
+    return 2;
   }
   if (member.toLowerCase() === partner.toLowerCase()) {
     io.err(`refused: --member and --partner must differ\n${USAGE}`);
@@ -216,6 +280,12 @@ export const runDevFixtures = async (
       `conversation ${fixtures.conversationId}${fixtures.created.conversation ? ' (new)' : ''}; ` +
         `group ${fixtures.groupId}${fixtures.created.group ? ' (new)' : ''}`,
     );
+    if (billing) {
+      const subscription = await seedBilling(local, fixtures.memberId, billing as BillingState);
+      // A plan change is an entitlements change: drop the cached set (as the signal does).
+      await local.redis.del(entitlementCacheKey(fixtures.memberId));
+      io.err(`billing ${billing}: subscription ${subscription}`);
+    }
     return 0;
   } finally {
     await local.close();
