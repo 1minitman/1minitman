@@ -91,6 +91,19 @@
               }
             }
           },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: Validation failed",
             "x-problem-codes": [

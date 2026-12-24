@@ -5,6 +5,7 @@ import {
   type SurfaceName,
 } from '@1minitman/contracts';
 import {
+  ADMIN_PERMISSION_EXTENSION,
   PROBLEM_CODES_EXTENSION,
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
@@ -25,6 +26,11 @@ import {
  *   its exempt list.
  * - 403 `ip_blocked`: the IP rule check (MOD-17-API-02, P-0771), for every route of the member and
  *   public surfaces and under `/webhooks`; the admin surface is MOD-01's check.
+ * - 404 `not_found`: the admin pipeline's scope step (MOD-01 rule 2, `pipeline-ports.ts`), for
+ *   every admin route that requires a permission. An unscoped route accepts the permission only in
+ *   global scope and refuses a scope-only holder with 404 (never 403); a scoped route answers 404
+ *   for a target outside the admin's scopes. Scoped list routes, which filter instead, are
+ *   over-declared, which is harmless (P-0969, GAP-MOD19-14; coordinator, 24 Dec 2026).
  */
 
 /** The methods the read-only guard refuses (as its own `WRITE_METHODS`). */
@@ -42,6 +48,7 @@ export interface DerivableRoute {
   };
   responses: Record<string | number, unknown>;
   [RATE_LIMIT_POLICY_EXTENSION]?: string | null;
+  [ADMIN_PERMISSION_EXTENSION]?: string | null;
 }
 
 /** Where a route is registered. */
@@ -75,6 +82,10 @@ export const derivedCodes = (route: DerivableRoute, ctx: DeriveContext = {}): Pr
     !(ctx.readOnlyExempt ?? []).includes(routeKeyOf(ctx.basePath ?? '', route.path))
   ) {
     codes.push('maintenance');
+  }
+  const permission = route[ADMIN_PERMISSION_EXTENSION];
+  if (ctx.surface === 'admin' && permission !== undefined && permission !== null) {
+    codes.push('not_found');
   }
   if (
     ctx.surface === 'member' ||
