@@ -703,6 +703,17 @@ export interface components {
             source: string;
             i18n_key: string;
         };
+        AdminInstallsImportResult: {
+            rows: number;
+            inserted: number;
+            updated: number;
+            unchanged: number;
+        };
+        AdminInstallsImport: {
+            file_name: string;
+            csv: string;
+            reason: string;
+        };
         AnalyticsReports: {
             items: components["schemas"]["AnalyticsReport"][];
         };

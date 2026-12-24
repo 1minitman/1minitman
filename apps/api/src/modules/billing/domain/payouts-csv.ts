@@ -1,3 +1,8 @@
+import { CSV_FORMULA, isRealDate, splitCsv } from '../../../platform/csv';
+
+// Re-exported for the payouts tests, which read it from here.
+export { splitCsv };
+
 // A23 payouts import (P-0876; TRX-651; TRX-077): the canonical CSV, parsed strictly (coordinator,
 // 23 Dec 2026). The columns are `payouts`' own, in this order, after a header naming them:
 // provider_payout_id, amount_usd_cents, fees_usd_cents, currency, amount_minor, period_from,
@@ -50,66 +55,8 @@ const ID_MAX = 200;
 /** Above this a bigint amount would not survive JSON; no payout is that large. */
 const AMOUNT_MAX = Number.MAX_SAFE_INTEGER;
 
-/** Splits the text into records of fields (RFC 4180 quotes; CRLF or LF); null when malformed. */
-export const splitCsv = (text: string): string[][] | null => {
-  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
-  const records: string[][] = [];
-  let record: string[] = [];
-  let field = '';
-  let quoted = false;
-  let wasQuoted = false;
-  for (let i = 0; i < body.length; i += 1) {
-    const ch = body[i]!;
-    if (quoted) {
-      if (ch === '"') {
-        if (body[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else quoted = false;
-      } else field += ch;
-      continue;
-    }
-    if (ch === '"') {
-      // A quote opens only a field (after spaces at most); anywhere else the file is malformed.
-      if (field.trim() !== '' || wasQuoted) return null;
-      quoted = true;
-      wasQuoted = true;
-      field = '';
-    } else if (ch === ',') {
-      record.push(field);
-      field = '';
-      wasQuoted = false;
-    } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && body[i + 1] === '\n') i += 1;
-      record.push(field);
-      records.push(record);
-      record = [];
-      field = '';
-      wasQuoted = false;
-    } else {
-      if (wasQuoted && ch.trim() !== '') return null;
-      field += ch;
-    }
-  }
-  if (quoted) return null;
-  if (field !== '' || record.length > 0) {
-    record.push(field);
-    records.push(record);
-  }
-  // Blank lines (a trailing newline among them) are not rows.
-  return records.filter((r) => !(r.length === 1 && r[0]!.trim() === ''));
-};
-
-const FORMULA = /^[=+\-@\t\r]/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 const WHOLE = /^\d+$/;
-
-const isRealDate = (value: string) => {
-  if (!ISO_DATE.test(value)) return false;
-  const parsed = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-};
 
 /**
  * The file's rows, or its errors (all of them up to {@link MAX_CSV_ERRORS}). `maxRows` is
@@ -174,7 +121,7 @@ export const parsePayoutsCsv = (
     ) as Record<(typeof PAYOUT_CSV_COLUMNS)[number], string>;
     const before = errors.length;
     for (const column of PAYOUT_CSV_COLUMNS) {
-      if (FORMULA.test(value[column])) fail(column, 'not_allowed', 'A formula is not a value');
+      if (CSV_FORMULA.test(value[column])) fail(column, 'not_allowed', 'A formula is not a value');
     }
     if (errors.length > before) return;
 

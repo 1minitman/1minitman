@@ -105,7 +105,11 @@ import {
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
-import { postgresAdminAnalytics, readOnlyReader } from './modules/analytics-admin';
+import {
+  createInstallsImport,
+  postgresAdminAnalytics,
+  readOnlyReader,
+} from './modules/analytics-admin';
 import { postgresSafetyReports, reportQueueCounts } from './modules/safety-reports';
 import {
   badgeQueueCounts,
@@ -1537,6 +1541,8 @@ const app = createApp({
     adminBillingWrites: createAdminBillingWrites(adminDatabase),
     // P-0876 (TRX-651): A23 payouts, on the admin login.
     payouts: createPayouts(adminDatabase),
+    // MOD-18-API-07 (P-0980, TRX-755): the A34 installs CSV import.
+    installsImport: createInstallsImport(adminDatabase),
     memberBilling: createMemberBillingStore(database, {
       environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
     }),
