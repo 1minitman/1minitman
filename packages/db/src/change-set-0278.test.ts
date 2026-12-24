@@ -18,7 +18,7 @@ afterAll(() => owner.close());
 class Rollback extends Error {}
 
 describe.skipIf(!ready)('0278 · the OTP delivery columns and measure', () => {
-  test('the measure counts a country’s phone codes by their receipts; other countries and e-mail codes are not counted', async () => {
+  test('the measure counts a country’s phone codes by their receipts; a delivered code is never also failed; other countries and e-mail codes are not counted', async () => {
     let seen: unknown;
     try {
       await withAdminTx(owner, async (tx) => {
@@ -31,10 +31,11 @@ describe.skipIf(!ready)('0278 · the OTP delivery columns and measure', () => {
             VALUES ('phone_verify', ${channel}::otp_channel_t,
                     sha256(convert_to(${crypto.randomUUID()}, 'UTF8')), 'synthetic',
                     ${`${day}T12:05:00Z`}::timestamptz, 3, ${`${day}T12:00:00Z`}::timestamptz,
-                    ${country}, ${receipt === 'delivered' ? sql`${`${day}T12:00:30Z`}::timestamptz` : null},
-                    ${receipt === 'failed' ? sql`${`${day}T12:00:30Z`}::timestamptz` : null})`);
-        // QY (a reserved test country): three delivered, one failed, one with no receipt yet.
-        for (const r of ['delivered', 'delivered', 'delivered', 'failed', null]) {
+                    ${country}, ${receipt === 'delivered' || receipt === 'both' ? sql`${`${day}T12:00:30Z`}::timestamptz` : null},
+                    ${receipt === 'failed' || receipt === 'both' ? sql`${`${day}T12:00:30Z`}::timestamptz` : null})`);
+        // QY (a reserved test country): three delivered, one failed, one with no receipt yet, and
+        // one with both receipts (a failure, then a delivery): delivered, never also failed.
+        for (const r of ['delivered', 'delivered', 'delivered', 'failed', null, 'both']) {
           await code('sms', 'QY', r);
         }
         await code('sms', 'QZ', 'delivered');
@@ -46,7 +47,7 @@ describe.skipIf(!ready)('0278 · the OTP delivery columns and measure', () => {
     } catch (error) {
       if (!(error instanceof Rollback)) throw error;
     }
-    expect(seen).toEqual({ sent: 5, delivered: 3, failed: 1, rate: 0.6 });
+    expect(seen).toEqual({ sent: 6, delivered: 4, failed: 1, rate: 0.6667 });
   });
 
   test('the admin API reads the country and the receipts, and still not the code hash', async () => {
