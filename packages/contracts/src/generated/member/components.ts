@@ -588,7 +588,7 @@ export interface components {
             price: components["schemas"]["BadgePrice"];
             pending_action: components["schemas"]["PendingActionSummary"];
         };
-        /** @description Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER). */
+        /** @description The active USD list price of the Black Badge (its web price); null when unpriced. The store apps show the store SDK's localised price instead. */
         BadgePrice: {
             amount_usd_cents: number;
             /** @enum {string} */
