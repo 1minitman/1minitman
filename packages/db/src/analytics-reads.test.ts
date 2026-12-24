@@ -192,7 +192,7 @@ describe.skipIf(!ready)('MOD-18 metric reads on the synthetic fixture', () => {
     for (const name of seen.dauPlan.farOff) expect(seen.dauPlan.scanned).not.toContain(name);
   });
 
-  test('mau: distinct members over the 30 days ending the day, edges exact, not a sum of days', () => {
+  test('rule 14: mau: distinct members over the 30 days ending the day, edges exact, not a sum of days', () => {
     expect(seen.mau).toEqual(seen.fixture.expected.mauOnDayB);
   });
 

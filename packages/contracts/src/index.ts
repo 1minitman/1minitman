@@ -94,6 +94,7 @@ export * from './schemas/messaging';
 export * from './schemas/groups';
 export * from './schemas/meetups';
 export * from './analytics';
+export * from './research/sus';
 export * from './schemas/events';
 export * from './schemas/abuse-rules';
 export * from './schemas/billing';

@@ -259,7 +259,7 @@ describe('append-only (rule 9)', () => {
     });
   const files = sources(import.meta.dir);
 
-  test('the event store can only read and insert', () => {
+  test('rule 9: the event store can only read and insert', () => {
     expect(Object.keys(createPostgresEventStore()).sort()).toEqual([
       'contextOf',
       'hasConsent',

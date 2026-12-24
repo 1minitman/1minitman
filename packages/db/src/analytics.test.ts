@@ -121,7 +121,7 @@ describe.skipIf(!ready)('MOD-18 analytics on PostgreSQL', () => {
     ]);
   });
 
-  test('the database refuses an event name outside ^[a-z0-9_.]{2,80}$', async () => {
+  test('rule 4: the database refuses an event name outside ^[a-z0-9_.]{2,80}$', async () => {
     const refused = await rolledBack(async (tx) =>
       tx
         .insert(analyticsEvents)

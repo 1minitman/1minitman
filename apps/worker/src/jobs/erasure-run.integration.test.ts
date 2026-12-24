@@ -75,6 +75,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
         await tx`SET LOCAL session_replication_role = replica`;
         if (users.length > 0) {
           await tx`DELETE FROM consent_records WHERE user_id = ANY (${lit(users)}::uuid[])`;
+          await tx`DELETE FROM analytics_events WHERE user_id = ANY (${lit(users)}::uuid[])`;
           // Rule 18's payment rows (ON DELETE RESTRICT to the member).
           await tx`DELETE FROM transactions WHERE user_id = ANY (${lit(users)}::uuid[])`;
           await tx`DELETE FROM subscriptions WHERE user_id = ANY (${lit(users)}::uuid[])`;
@@ -325,6 +326,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       media: 0,
       exports: 0,
     });
+  });
+
+  test('MOD-18 rule 10: the erased member’s analytics events are deleted; another member’s stay', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const other = await member();
+    for (const who of [me, me, other]) {
+      await owner`INSERT INTO analytics_events (occurred_at, user_id, event_name, country)
+                  VALUES (now() - interval '1 day', ${who}::uuid, 'd1.deck.view', 'NG')`;
+    }
+    const events = async (who: string) =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM analytics_events WHERE user_id = ${who}::uuid`
+      )[0]!.n;
+    expect([await events(me), await events(other)]).toEqual([2, 1]);
+    expect((await runErasure(worker, storage, { onlyIds: [deletionId] })).executed).toBe(1);
+    expect([await events(me), await events(other)]).toEqual([0, 1]);
   });
 
   test('rule 18: payment rows stay on the tombstone without their personal fields; the face fingerprint stays only when the deletion keeps it', async () => {

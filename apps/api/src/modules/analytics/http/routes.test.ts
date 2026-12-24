@@ -97,6 +97,23 @@ describe('POST /v1/events', () => {
     expect((await post(appWith(), BATCH, 'bad')).status).toBe(401);
   });
 
+  test('rule 3: a batch with no Authorization header at all is 401, and nothing is ingested', async () => {
+    let called = false;
+    const app = appWith({
+      ingest: () => {
+        called = true;
+        return Promise.resolve({ accepted: 0, dropped: 0 });
+      },
+    });
+    const res = await app.request('/v1/events', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(BATCH),
+    });
+    expect(res.status).toBe(401);
+    expect(called).toBe(false);
+  });
+
   test('an empty batch or a malformed event is 422', async () => {
     const app = appWith({ ingest: () => Promise.resolve({ accepted: 0, dropped: 0 }) });
     expect((await post(app, { events: [] })).status).toBe(422);
