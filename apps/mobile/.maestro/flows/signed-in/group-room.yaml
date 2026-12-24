@@ -1,0 +1,51 @@
+# D13 group room (P-0928): the member opens the dev-fixtures group from D12, reads the partner's
+# first message and posts one (GROUP_TEXT, the run's own text).
+appId: ${APP_ID}
+name: D13 · read a group room and post in it
+tags:
+  - signed-in
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.groups'
+- extendedWaitUntil:
+    visible:
+      id: 'groups.row.${GROUP_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'groups.row.${GROUP_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D13'
+    timeout: 15000
+- assertVisible:
+    id: 'group.list'
+- tapOn:
+    id: 'd13-msg'
+- inputText: ${GROUP_TEXT}
+# A tap that lands while iOS is still settling the typed text can be swallowed (seen on the
+# simulator); tap again while the composer still holds the text. A repeat cannot send twice: Send is
+# disabled once the composer is empty.
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: 'd13-msg'
+        text: ${GROUP_TEXT}
+    commands:
+      - tapOn:
+          id: 'group.send'
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      # Contains: the bubble's accessible text also carries its time and state.
+      text: '.*${GROUP_TEXT}.*'
+    timeout: 15000
+- assertNotVisible:
+    id: 'd13-msg'
+    text: ${GROUP_TEXT}
+- takeScreenshot: d13-posted
