@@ -896,6 +896,10 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['analytics.report.delete'],
     ['analytics.report.delete', 'analytics.schedule.delete'],
   ),
+  'POST /admin/v1/analytics/exports': mod18a34(
+    'export: a tab and its filters queued as the A34 CSV with the admin’s analytics.export scopes (rule 13); a member id refused (rule 11); XLSX 422; audited analytics.export.request',
+    ['analytics.export.request'],
+  ),
   'POST /admin/v1/analytics/schedules': mod18a34(
     'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
     ['analytics.schedule.create'],
@@ -1487,12 +1491,6 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     `${MEMBER_ACTIONS} › hide sets restricted once; an already hidden profile keeps its reason`,
     ['member.profile.hide'],
   ),
-  // MOD-06 rule 23 (P-0967): A11 "Ask to re-verify" opens the request, its case and the
-  // application in one audited transaction.
-  'POST /admin/v1/members/{id}/reverification': mod05(
-    '../verification/reverification.integration.test.ts › rule 23: a forced re-verification opens a new application at face_check on the original purchase; the member stays verified; after the face check the submit charges nothing; the approval completes the request',
-    ['member.reverify.request'],
-  ),
   'POST /admin/v1/members/{id}/sessions/revoke': mod05(
     `${MEMBER_ACTIONS} › sessions revoke ends every live session with reason admin and denies them after commit`,
     ['member.sessions.revoke'],
@@ -1716,7 +1714,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A35's research export (P-0963).
     // Plus A34's six (P-0955): a saved report's create, edit and delete, a schedule's create, edit
     // and delete.
-    // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
+    // Plus A34's export request (P-0965).
     expect(writes.length).toBe(367);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
