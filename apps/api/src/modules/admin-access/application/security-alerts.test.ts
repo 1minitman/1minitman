@@ -3,7 +3,9 @@ import {
   PENDING_MAX,
   PREFIX_TTL_MS,
   RUNS_MAX,
+  STRANDED_SLEEP_MS,
   createSecurityAlerts,
+  drainQueue,
   networkKey,
   type AlertRow,
   type AlertsRepository,
@@ -391,5 +393,60 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
       code: 'not_found',
     });
     expect(await gone.access('x1', 'a1')).toEqual({ ok: false, code: 'not_found' });
+  });
+
+  describe('drainQueue (P-0927; the review of PR 899)', () => {
+    /** A queue whose work never starts; it throws if polled like a spin, so a spin fails fast. */
+    const strandedQueue = (queued: number) => {
+      let polls = 0;
+      return {
+        queue: {
+          running: () => {
+            polls += 1;
+            if (polls > 1_000) throw new Error('drainQueue spun without yielding');
+            return [];
+          },
+          queued: () => queued,
+        },
+        polls: () => polls,
+      };
+    };
+
+    test('stranded work: the count by the deadline, said once as a count, not spun', async () => {
+      const { queue, polls } = strandedQueue(3);
+      const said: number[] = [];
+      const started = performance.now();
+      expect(await drainQueue(queue, 60, (count) => said.push(count))).toBe(3);
+      const took = performance.now() - started;
+      expect(took).toBeGreaterThanOrEqual(55);
+      expect(took).toBeLessThan(1_000);
+      expect(said).toEqual([3]);
+      // It slept between looks: about one per STRANDED_SLEEP_MS, never a busy loop.
+      expect(polls()).toBeLessThanOrEqual(60 / STRANDED_SLEEP_MS + 3);
+    });
+
+    test('running work that ends: 0 at once, nothing said', async () => {
+      let release!: () => void;
+      const run = new Promise<void>((resolve) => (release = resolve));
+      let done = false;
+      void run.then(() => (done = true));
+      const said: number[] = [];
+      const waiting = drainQueue(
+        { running: () => (done ? [] : [run]), queued: () => 0 },
+        5_000,
+        (count) => said.push(count),
+      );
+      release();
+      expect(await waiting).toBe(0);
+      expect(said).toEqual([]);
+    });
+
+    test('nothing to wait for: 0, nothing said', async () => {
+      const said: number[] = [];
+      expect(
+        await drainQueue({ running: () => [], queued: () => 0 }, 50, (c) => said.push(c)),
+      ).toBe(0);
+      expect(said).toEqual([]);
+    });
   });
 });
