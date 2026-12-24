@@ -19,9 +19,17 @@ import { billingQuery } from './plan-card';
 // MOD-10-WEB-01b part 1 (P-0905; TRX-680): P5 and GD5 on the web. For a member with no live plan:
 // each paid plan with its web price, and what stands between the member and it (the Black Badge,
 // the steps finished in the app) or a Start button that opens Flutterwave's hosted checkout.
-// Behind `payments.flutterwave_web` (home). Changing a live plan is P-0906 and P-0907.
+// Behind `payments.flutterwave_web` (home). Moving a live Premium plan up to Gold is P-0906
+// (move-up.tsx); other changes are P-0907.
 
-const tabStore = () => (typeof sessionStorage === 'undefined' ? undefined : sessionStorage);
+/** `GET /v1/plans`, shared with the Gold move-up (P-0906): one request, one cache entry. */
+export const plansQuery = {
+  queryKey: ['plans'],
+  retry: retryUnlessRefused,
+  queryFn: () => call(api.GET('/v1/plans', {})) as Promise<{ plans: PlanRow[] }>,
+};
+
+export const tabStore = () => (typeof sessionStorage === 'undefined' ? undefined : sessionStorage);
 
 /** A catalogue key the API names; a key the bundle lacks is skipped (coordinator, 23 Dec 2026). */
 const copy = (key: string | null | undefined) => (key ? lookup(key) : undefined);
@@ -135,11 +143,7 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
 
 export const ChoosePlan = () => {
   const billing = useQuery(billingQuery);
-  const plans = useQuery({
-    queryKey: ['plans'],
-    retry: retryUnlessRefused,
-    queryFn: () => call(api.GET('/v1/plans', {})) as Promise<{ plans: PlanRow[] }>,
-  });
+  const plans = useQuery(plansQuery);
   // Only for a member with no live plan; one with a plan sees BL1 (P-0904).
   if (!billing.data || billing.data.subscription !== null) return null;
   const rows = plans.data?.plans ?? [];

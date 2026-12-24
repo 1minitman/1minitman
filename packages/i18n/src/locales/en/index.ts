@@ -159,6 +159,8 @@ import ns_ob1 from './ob1.json';
 import ns_ob2 from './ob2.json';
 import ns_offline from './offline.json';
 import ns_opt from './opt.json';
+import ns_p1 from './p1.json';
+import ns_p2 from './p2.json';
 import ns_p3 from './p3.json';
 import ns_plan from './plan.json';
 import ns_pm1 from './pm1.json';
@@ -176,6 +178,7 @@ import ns_security from './security.json';
 import ns_settings from './settings.json';
 import ns_site from './site.json';
 import ns_spec from './spec.json';
+import ns_spotlight from './spotlight.json';
 import ns_status from './status.json';
 import ns_tabs from './tabs.json';
 import ns_upgrade from './upgrade.json';
@@ -352,6 +355,8 @@ const en = {
   ...ns_ob2,
   ...ns_offline,
   ...ns_opt,
+  ...ns_p1,
+  ...ns_p2,
   ...ns_p3,
   ...ns_plan,
   ...ns_pm1,
@@ -369,6 +374,7 @@ const en = {
   ...ns_settings,
   ...ns_site,
   ...ns_spec,
+  ...ns_spotlight,
   ...ns_status,
   ...ns_tabs,
   ...ns_upgrade,

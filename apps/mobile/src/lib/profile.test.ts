@@ -80,6 +80,11 @@ describe('PM1 helpers (P-0664)', () => {
     expect(slotBadge(photo('r', 2, { moderation_status: 'rejected', is_main: true }))).toBe(
       'rejected',
     );
+    // P-0924: taken by an upgrade flow above the cap, it waits for the plan.
+    expect(slotBadge(photo('w', 7, { hidden_reason: 'pending_upgrade' }))).toBe('waiting');
+    expect(
+      slotBadge(photo('wc', 7, { hidden_reason: 'pending_upgrade', status: 'processing' })),
+    ).toBe('checking');
   });
 
   test('a move keeps the main photo first; one that changes nothing is null', () => {

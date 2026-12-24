@@ -226,10 +226,17 @@ test('refusals at the start: a plan already there, and web payments not set up',
   );
 });
 
-test('no offers, and no upgrade read, with a live plan, or with web payments off', async ({
+test('no offers, and no upgrade read for them, with a live plan, or with web payments off', async ({
   page,
 }) => {
+  // P-0906: a live web Premium plan now gets the Gold move-up (billing-change.spec.ts), which
+  // reads Gold's steps; the offers here read nothing, so Premium is never asked about.
+  const asked: string[] = [];
   const seen = await signedIn(page, {
+    'GET /v1/upgrade': (request) => {
+      asked.push(new URL(request.url()).searchParams.get('plan') ?? '');
+      return view('gold', 'international');
+    },
     'GET /v1/me/billing': () => ({
       json: {
         ...FREE.json,
@@ -252,7 +259,9 @@ test('no offers, and no upgrade read, with a live plan, or with web payments off
   await page.goto('/');
   await expect(page.getByTestId('plan.name')).toBeVisible();
   await expect(page.getByTestId('choose')).toHaveCount(0);
-  expect(sent(seen, 'GET /v1/upgrade')).toEqual([]);
+  await expect(page.getByTestId('moveUp.steps')).toBeVisible();
+  expect(asked.filter((plan) => plan !== 'gold')).toEqual([]);
+  expect(sent(seen, 'POST /v1/billing/flutterwave/subscription')).toEqual([]);
 
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await answerHealth(page, HEALTH);

@@ -90,6 +90,7 @@ describe('the start-up step (P-0714)', () => {
     expect(useFlagsStore.getState().flags).toEqual({
       'groups.enabled': false,
       'calls.enabled': false,
+      'spotlight.enabled': false,
     });
   });
 

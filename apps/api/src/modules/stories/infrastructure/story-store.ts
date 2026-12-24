@@ -46,7 +46,11 @@ export interface StoryStore {
   partnerToken(token: string, action: 'confirm' | 'withdraw'): Promise<'confirmed' | 'withdrawn'>;
 }
 
-/** The answer to a suppressed share: shaped like a real reference (`contact_public_ref_seq`). */
+/**
+ * The honeypot's answer, made before the database is reached: a random number shaped like a real
+ * reference. A suppressed share's answer is not this: 0262 draws it from `contact_public_ref_seq`,
+ * so a person who quotes it never quotes someone else's (P-0929).
+ */
 export const decoyReference = () => `W-${randomInt(100_001, 1_000_000)}`;
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -107,14 +111,15 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
             ${bytes(tokenHash(tokens[p2]!))}::sha256_hash, ${input.ipPrefix}::cidr,
             ${bytes(payload)}::bytea)`)) as unknown as {
           outcome: 'submitted' | 'suppressed';
-          reference: string | null;
+          reference: string;
         }[];
         if (row!.outcome === 'suppressed') {
           // No metrics counter exists in the API yet: the warning is the count (no address).
           logger.warn('story share suppressed: an address has a pending link', {
             reason: 'story_invite_pending',
           });
-          return { reference: decoyReference() };
+          // A reference from the real sequence, which no submission holds (0262).
+          return { reference: row!.reference };
         }
         for (const [partnerId, email] of [
           [p1, email1],
@@ -139,7 +144,7 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
             dedupeKey: `story_partner_confirm:${partnerId}`,
           });
         }
-        return { reference: row!.reference! };
+        return { reference: row!.reference };
       });
     } catch (error) {
       if (error instanceof ProblemError) throw error;

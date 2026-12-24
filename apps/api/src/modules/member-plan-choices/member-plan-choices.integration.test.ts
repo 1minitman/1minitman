@@ -308,20 +308,25 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
   test('P-0922 (review of #894): the PUT and the GET keep the saved order, not the alphabet', async () => {
     const verified = await newMember();
     await setMemberRoleForTest(verified, { role: 'ACTIVE' });
-    // Only NG takes international members as seeded; KE is opened for this test alone.
-    await owner`UPDATE countries SET allows_international = true WHERE iso2 = 'KE'`;
+    // Only NG takes international members as seeded. P-0906 (test follow-up for P-0922): a
+    // test-only country, XQ (user-assigned, no seed uses it), is created and removed here instead
+    // of opening a seeded one, so no other test ever sees a seeded row changed.
+    await owner`
+      INSERT INTO countries (iso2, name_key, dial_code, allows_international)
+      VALUES ('XQ', 'country.xq', '+999', true)`;
     try {
-      const saved = await billing.saveInternational(verified, ['NG', 'KE']);
+      const saved = await billing.saveInternational(verified, ['XQ', 'NG']);
       const read = await billing.readInternational(verified);
-      const reordered = await billing.saveInternational(verified, ['KE', 'NG']);
+      const reordered = await billing.saveInternational(verified, ['NG', 'XQ']);
       expect({ saved, read, reordered, again: await billing.readInternational(verified) }).toEqual({
-        saved: { countries: ['NG', 'KE'] },
-        read: { countries: ['NG', 'KE'] },
-        reordered: { countries: ['KE', 'NG'] },
-        again: { countries: ['KE', 'NG'] },
+        saved: { countries: ['XQ', 'NG'] },
+        read: { countries: ['XQ', 'NG'] },
+        reordered: { countries: ['NG', 'XQ'] },
+        again: { countries: ['NG', 'XQ'] },
       });
     } finally {
-      await owner`UPDATE countries SET allows_international = false WHERE iso2 = 'KE'`;
+      await owner`DELETE FROM international_countries WHERE country = 'XQ'`;
+      await owner`DELETE FROM countries WHERE iso2 = 'XQ'`;
     }
   });
 

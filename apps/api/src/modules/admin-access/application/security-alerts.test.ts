@@ -3,7 +3,9 @@ import {
   PENDING_MAX,
   PREFIX_TTL_MS,
   RUNS_MAX,
+  STRANDED_SLEEP_MS,
   createSecurityAlerts,
+  drainQueue,
   networkKey,
   type AlertRow,
   type AlertsRepository,
@@ -102,6 +104,34 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
     expect(await alerts.drain(20)).toBe(1);
     release();
     expect(await alerts.drain(1_000)).toBe(0);
+  });
+
+  test('drain answers at its deadline while a run hangs, and a running one is not stranded (P-0927)', async () => {
+    let release!: () => void;
+    const warnings: string[] = [];
+    const alerts = createSecurityAlerts({
+      repository: fakeRepo({
+        afterFailure: async () => {
+          await new Promise<void>((resolve) => (release = resolve));
+          return [];
+        },
+      }),
+      state: noState,
+      logger: { warn: (message) => warnings.push(message) },
+    });
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    // A second failure for the same key waits behind the running one.
+    await alerts.signInAlerts.afterFailure({ caller, adminId: 'x1' });
+    const started = performance.now();
+    expect(await alerts.drain(50)).toBe(2);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(warnings).toEqual([]);
+    release();
+    // The queued one runs next (the trailing run), and ends when released too.
+    expect(await alerts.drain(50)).toBe(1);
+    release();
+    expect(await alerts.drain(1_000)).toBe(0);
+    expect(warnings).toEqual([]);
   });
 
   test('20 failures at once for one admin run at most one alert transaction at a time, none lost', async () => {
@@ -363,5 +393,60 @@ describe('security alerts use case (MOD-01-API-09 (a))', () => {
       code: 'not_found',
     });
     expect(await gone.access('x1', 'a1')).toEqual({ ok: false, code: 'not_found' });
+  });
+
+  describe('drainQueue (P-0927; the review of PR 899)', () => {
+    /** A queue whose work never starts; it throws if polled like a spin, so a spin fails fast. */
+    const strandedQueue = (queued: number) => {
+      let polls = 0;
+      return {
+        queue: {
+          running: () => {
+            polls += 1;
+            if (polls > 1_000) throw new Error('drainQueue spun without yielding');
+            return [];
+          },
+          queued: () => queued,
+        },
+        polls: () => polls,
+      };
+    };
+
+    test('stranded work: the count by the deadline, said once as a count, not spun', async () => {
+      const { queue, polls } = strandedQueue(3);
+      const said: number[] = [];
+      const started = performance.now();
+      expect(await drainQueue(queue, 60, (count) => said.push(count))).toBe(3);
+      const took = performance.now() - started;
+      expect(took).toBeGreaterThanOrEqual(55);
+      expect(took).toBeLessThan(1_000);
+      expect(said).toEqual([3]);
+      // It slept between looks: about one per STRANDED_SLEEP_MS, never a busy loop.
+      expect(polls()).toBeLessThanOrEqual(60 / STRANDED_SLEEP_MS + 3);
+    });
+
+    test('running work that ends: 0 at once, nothing said', async () => {
+      let release!: () => void;
+      const run = new Promise<void>((resolve) => (release = resolve));
+      let done = false;
+      void run.then(() => (done = true));
+      const said: number[] = [];
+      const waiting = drainQueue(
+        { running: () => (done ? [] : [run]), queued: () => 0 },
+        5_000,
+        (count) => said.push(count),
+      );
+      release();
+      expect(await waiting).toBe(0);
+      expect(said).toEqual([]);
+    });
+
+    test('nothing to wait for: 0, nothing said', async () => {
+      const said: number[] = [];
+      expect(
+        await drainQueue({ running: () => [], queued: () => 0 }, 50, (c) => said.push(c)),
+      ).toBe(0);
+      expect(said).toEqual([]);
+    });
   });
 });
