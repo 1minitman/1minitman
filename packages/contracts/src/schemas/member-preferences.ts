@@ -171,3 +171,11 @@ export const PreferenceSetSchema = z
 export const PreferenceSetsSchema = z
   .object({ items: z.array(PreferenceSetSchema) })
   .openapi('PreferenceSets');
+
+/** One profile section, as `GET /v1/me/profile-sets` lists it (P-0925, GAP-MOD04-53). */
+export const ProfileSetSchema = PreferenceSetSchema.omit({ can_be_dealbreaker: true }).openapi(
+  'ProfileSet',
+);
+export const ProfileSetsSchema = z
+  .object({ items: z.array(ProfileSetSchema) })
+  .openapi('ProfileSets');

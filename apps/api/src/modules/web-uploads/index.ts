@@ -20,4 +20,6 @@ export const WEB_UPLOAD_KEYS = {
   urlTtlSeconds: 'web_uploads.url_ttl_seconds',
   contactTypes: 'web_uploads.mime_types.contact_attachment',
   evidenceTypes: 'web_uploads.mime_types.safety_evidence',
+  /** P-0859 (migration 0260). */
+  cvTypes: 'web_uploads.mime_types.cv',
 } as const;

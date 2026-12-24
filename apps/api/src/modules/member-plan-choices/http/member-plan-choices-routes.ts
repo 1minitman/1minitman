@@ -1,4 +1,5 @@
 import {
+  internationalGetRoute,
   internationalPutRoute,
   lapseChoicesGetRoute,
   lapseChoicesPutRoute,
@@ -39,6 +40,9 @@ export const mountMemberPlanChoicesRoutes = (
   router.openapi(lapseChoicesPutRoute, async (c) =>
     c.json(await service().saveLapseChoices(currentMember(c).memberId, c.req.valid('json')), 200),
   );
+  router.openapi(internationalGetRoute, async (c) =>
+    c.json(await service().readInternational(currentMember(c).memberId), 200),
+  );
   router.openapi(internationalPutRoute, async (c) =>
     c.json(
       await service().saveInternational(currentMember(c).memberId, c.req.valid('json').countries),
@@ -52,9 +56,11 @@ export const mountMemberPlanChoicesRoutes = (
     ),
   );
   // P-0877 (TRX-652, GAP-MOD10-01): D15's steps and the paywall's pending action.
-  router.openapi(upgradeRoute, async (c) =>
-    c.json(await service().upgrade(currentMember(c).memberId, c.req.valid('query').plan), 200),
-  );
+  router.openapi(upgradeRoute, async (c) => {
+    // P-0919: only an app read completes the open action (the app performs it).
+    const { memberId, clientKind } = currentMember(c);
+    return c.json(await service().upgrade(memberId, c.req.valid('query').plan, clientKind), 200);
+  });
   router.openapi(pendingActionPostRoute, async (c) =>
     c.json(
       await service().recordPendingAction(currentMember(c).memberId, c.req.valid('json')),

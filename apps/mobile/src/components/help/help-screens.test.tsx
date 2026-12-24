@@ -107,6 +107,9 @@ describe('H1 (P-0718)', () => {
     await withQueries(<Help />);
     await screen.findByTestId('help.topic.verification');
     expect(screen.queryByTestId('help.email')).toBeNull();
+    // Chat with support needs no config (P-0878).
+    await fireEvent.press(screen.getByTestId('help.chat'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/help/chat');
   });
 });
 

@@ -404,6 +404,116 @@
         },
         "additionalProperties": false
       },
+      "AdminApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "email_masked": {
+            "type": "string"
+          },
+          "current_location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "right_to_work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "yes",
+              "no",
+              "needs_sponsorship",
+              null
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "reviewing",
+              "interview",
+              "offer",
+              "hired",
+              "not_progressed",
+              "withdrawn"
+            ]
+          },
+          "consent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "consent_future_roles": {
+            "type": "boolean"
+          },
+          "retention_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cv_scan_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "clean",
+              "infected",
+              "rejected_type",
+              null
+            ]
+          },
+          "internal_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "The `ETag` an edit sends back."
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "reference",
+          "full_name",
+          "email_masked",
+          "current_location",
+          "right_to_work",
+          "status",
+          "consent_at",
+          "consent_future_roles",
+          "retention_until",
+          "created_at",
+          "cv_scan_status",
+          "internal_notes",
+          "version"
+        ]
+      },
       "AdminCatalogueLanguage": {
         "type": "object",
         "properties": {

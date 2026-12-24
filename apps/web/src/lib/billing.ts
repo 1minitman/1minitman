@@ -59,18 +59,43 @@ export interface KeyStore {
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
-const KEY = '1minitman.billing.badgeCheckoutKey';
+/** What a hosted checkout pays for: the Black Badge (P-0903) or a plan (P-0905). */
+export type Purchase = 'badge' | 'premium' | 'gold';
 
-export const attemptKey = (store: KeyStore | undefined, make: () => string): string => {
-  const held = store?.getItem(KEY);
+// The badge keeps its first key name, so a tab mid-payment across a deploy keeps its key.
+const KEYS: Record<Purchase, string> = {
+  badge: '1minitman.billing.badgeCheckoutKey',
+  premium: '1minitman.billing.premiumCheckoutKey',
+  gold: '1minitman.billing.goldCheckoutKey',
+};
+/** What the tab is paying for: the return page (verify answers only a status) names it. */
+const PAYING = '1minitman.billing.paying';
+
+/** One key per purchase attempt, kept for the tab; asking marks the purchase as the one paid. */
+export const attemptKey = (
+  store: KeyStore | undefined,
+  make: () => string,
+  purchase: Purchase = 'badge',
+): string => {
+  store?.setItem(PAYING, purchase);
+  const held = store?.getItem(KEYS[purchase]);
   if (held) return held;
   const fresh = make();
-  store?.setItem(KEY, fresh);
+  store?.setItem(KEYS[purchase], fresh);
   return fresh;
 };
 
-/** A new attempt (after a decline): the next Pay asks for a new link. */
-export const forgetAttempt = (store: KeyStore | undefined) => store?.removeItem(KEY);
+/** What the tab last started paying for; the badge when nothing says otherwise. */
+export const paying = (store: KeyStore | undefined): Purchase => {
+  const value = store?.getItem(PAYING);
+  return value === 'premium' || value === 'gold' ? value : 'badge';
+};
+
+/** A new attempt (after a decline or a payment): the next start asks for a new link. */
+export const forgetAttempt = (store: KeyStore | undefined) => {
+  store?.removeItem(KEYS[paying(store)]);
+  store?.removeItem(PAYING);
+};
 
 /** Where the return page stands. */
 export type ReturnState =

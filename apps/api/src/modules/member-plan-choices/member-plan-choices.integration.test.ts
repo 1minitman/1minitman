@@ -283,6 +283,48 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     });
   });
 
+  test('P-0922: GET /v1/me/international reads back the saved countries (none: an empty list); an unverified member is refused', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    const basic = await newMember();
+    const before = await billing.readInternational(verified);
+    await billing.saveInternational(verified, ['NG']);
+    const after = await billing.readInternational(verified);
+    const steps = await owner<{ step: string }[]>`
+      SELECT step FROM upgrade_progress WHERE user_id = ${verified}`;
+    expect({
+      before,
+      after,
+      steps: steps.map((row) => row.step),
+      basic: await refusal(billing.readInternational(basic)),
+    }).toEqual({
+      before: { countries: [] },
+      after: { countries: ['NG'] },
+      steps: ['international'],
+      basic: 'entitlement',
+    });
+  });
+
+  test('P-0922 (review of #894): the PUT and the GET keep the saved order, not the alphabet', async () => {
+    const verified = await newMember();
+    await setMemberRoleForTest(verified, { role: 'ACTIVE' });
+    // Only NG takes international members as seeded; KE is opened for this test alone.
+    await owner`UPDATE countries SET allows_international = true WHERE iso2 = 'KE'`;
+    try {
+      const saved = await billing.saveInternational(verified, ['NG', 'KE']);
+      const read = await billing.readInternational(verified);
+      const reordered = await billing.saveInternational(verified, ['KE', 'NG']);
+      expect({ saved, read, reordered, again: await billing.readInternational(verified) }).toEqual({
+        saved: { countries: ['NG', 'KE'] },
+        read: { countries: ['NG', 'KE'] },
+        reordered: { countries: ['KE', 'NG'] },
+        again: { countries: ['KE', 'NG'] },
+      });
+    } finally {
+      await owner`UPDATE countries SET allows_international = false WHERE iso2 = 'KE'`;
+    }
+  });
+
   test('GD2 grants nothing early: a non-Gold member with saved countries has no international discovery until a Gold role is active', async () => {
     const member = await newMember();
     await setMemberRoleForTest(member, { role: 'ACTIVE' });
@@ -358,14 +400,14 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       INSERT INTO upgrade_progress (user_id, flow, step)
       VALUES (${member}, 'premium', 'lifestyle'), (${member}, 'premium', 'preferences'),
              (${member}, 'gold', 'international')`;
-    const premium = await billing.upgrade(member, 'premium');
+    const premium = await billing.upgrade(member, 'premium', 'app');
     expect([premium.held, premium.steps.map((s) => `${s.step}:${s.done}`), premium.next]).toEqual([
       false,
       ['lifestyle:true', 'career:false', 'preferences:true', 'media:false', 'pay:false'],
       'career',
     ]);
-    expect((await billing.upgrade(member, 'gold')).next).toBe('safety_briefing');
-    expect(await refusal(billing.upgrade(await newMember(), 'premium'))).toBe('entitlement');
+    expect((await billing.upgrade(member, 'gold', 'app')).next).toBe('safety_briefing');
+    expect(await refusal(billing.upgrade(await newMember(), 'premium', 'app'))).toBe('entitlement');
   });
 
   test('P-0877: POST /v1/pending-actions records the gate’s action; a newer one replaces it; a blocked, inactive or own target is not found', async () => {
@@ -430,10 +472,20 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       UPDATE pending_actions SET expires_at = now() - interval '1 minute'
        WHERE user_id = ${member} AND gate = 'gold'`;
     await setMemberRoleForTest(member, { role: 'SUPER', plan: 'gold' });
-    const first = await billing.upgrade(member, 'premium');
+    // P-0919 (GAP-MOD10-110): a web read (the billing web app) shows the action and leaves it
+    // open, however often it reads; the app's read then delivers it.
+    for (let read = 0; read < 2; read += 1) {
+      const web = await billing.upgrade(member, 'premium', 'web');
+      expect([web.held, web.pending_action?.kind]).toEqual([true, 'open_chat']);
+    }
+    expect((await openActions(member)).map((a) => `${a.gate}:${a.done}`)).toEqual([
+      'premium:false',
+      'gold:false',
+    ]);
+    const first = await billing.upgrade(member, 'premium', 'app');
     expect([first.held, first.steps, first.pending_action?.kind]).toEqual([true, [], 'open_chat']);
-    expect((await billing.upgrade(member, 'premium')).pending_action).toBeNull();
-    expect((await billing.upgrade(member, 'gold')).pending_action).toBeNull();
+    expect((await billing.upgrade(member, 'premium', 'app')).pending_action).toBeNull();
+    expect((await billing.upgrade(member, 'gold', 'app')).pending_action).toBeNull();
     expect((await openActions(member)).map((a) => `${a.gate}:${a.done}`)).toEqual([
       'premium:true',
       'gold:false',

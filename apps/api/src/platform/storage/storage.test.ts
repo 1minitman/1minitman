@@ -217,6 +217,26 @@ describe('presigned GET', () => {
     expect((await fetch(url)).status).toBe(403);
   });
 
+  test('P-0859: a pinned disposition is signed in beside the type; changing either is refused', async () => {
+    local.seed('media-variants', 'v/cv.pdf', jpeg(4), 'application/pdf');
+    const download = storage.presignDownload(
+      { bucket: 'variants', key: 'v/cv.pdf' },
+      {
+        expiresInSeconds: 60,
+        responseContentType: 'application/pdf',
+        responseContentDisposition: 'attachment; filename="J-100001.pdf"',
+      },
+    );
+    const url = new URL(download.url);
+    expect(url.searchParams.get('response-content-disposition')).toBe(
+      'attachment; filename="J-100001.pdf"',
+    );
+    expect((await fetch(url)).status).toBe(200);
+    const inline = new URL(url);
+    inline.searchParams.set('response-content-disposition', 'inline');
+    expect((await fetch(inline)).status).toBe(403);
+  });
+
   test('cannot be turned into an upload', async () => {
     const download = storage.presignDownload({ bucket: 'variants', key: 'v/1.webp' });
     expect((await put(download.url, jpeg(1), {})).status).toBe(403);

@@ -88,6 +88,7 @@ import ns_changePassword from './changePassword.json';
 import ns_chat from './chat.json';
 import ns_chats from './chats.json';
 import ns_common from './common.json';
+import ns_country from './country.json';
 import ns_d11 from './d11.json';
 import ns_deck from './deck.json';
 import ns_email from './email.json';
@@ -104,8 +105,10 @@ import ns_ind from './ind.json';
 import ns_intro from './intro.json';
 import ns_journal from './journal.json';
 import ns_likes from './likes.json';
+import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
 import ns_match from './match.json';
+import ns_maybe from './maybe.json';
 import ns_me from './me.json';
 import ns_media from './media.json';
 import ns_menu from './menu.json';
@@ -175,6 +178,7 @@ import ns_site from './site.json';
 import ns_spec from './spec.json';
 import ns_status from './status.json';
 import ns_tabs from './tabs.json';
+import ns_upgrade from './upgrade.json';
 import ns_vibe from './vibe.json';
 import ns_voice from './voice.json';
 import ns_w01 from './w01.json';
@@ -277,6 +281,7 @@ const en = {
   ...ns_chat,
   ...ns_chats,
   ...ns_common,
+  ...ns_country,
   ...ns_d11,
   ...ns_deck,
   ...ns_email,
@@ -293,8 +298,10 @@ const en = {
   ...ns_intro,
   ...ns_journal,
   ...ns_likes,
+  ...ns_likesFilter,
   ...ns_maintenance,
   ...ns_match,
+  ...ns_maybe,
   ...ns_me,
   ...ns_media,
   ...ns_menu,
@@ -364,6 +371,7 @@ const en = {
   ...ns_spec,
   ...ns_status,
   ...ns_tabs,
+  ...ns_upgrade,
   ...ns_vibe,
   ...ns_voice,
   ...ns_w01,

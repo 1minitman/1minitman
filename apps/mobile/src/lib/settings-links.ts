@@ -15,7 +15,8 @@ export type SettingsLink =
   | 'phone'
   | 'providers'
   | 'blocked'
-  | 'partnerPreferences';
+  | 'partnerPreferences'
+  | 'safetyBriefing';
 
 export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   security: '/settings/security',
@@ -25,6 +26,8 @@ export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   partnerPreferences: '/upgrade/preferences',
   // Plan & billing, the minimal hub (P-0899) until BL1 (P-0908).
   plan: '/billing',
+  // GD3 (P-0915).
+  safetyBriefing: '/upgrade/safety-briefing',
 };
 
 /** The route a row opens, or null while its screen is not built yet. */

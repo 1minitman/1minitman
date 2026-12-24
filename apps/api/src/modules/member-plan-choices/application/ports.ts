@@ -86,6 +86,8 @@ export interface MemberPlanChoicesTx {
   /** Of `codes`, those that take international members (`countries.allows_international`). */
   internationalCountries(codes: readonly string[]): Promise<string[]>;
   replaceCountries(codes: readonly string[]): Promise<string[]>;
+  /** The member's saved international countries, in order (P-0922). */
+  savedCountries(): Promise<string[]>;
   /** Records a Gold flow step in `upgrade_progress` (once). */
   completeGoldStep(step: GoldStep): Promise<void>;
 

@@ -61,5 +61,20 @@
   "web.billing.status.failed": "Failed",
   "web.billing.status.refunded": "Refunded",
   "web.billing.status.partially_refunded": "Partly refunded",
-  "web.billing.status.disputed": "Disputed"
+  "web.billing.status.disputed": "Disputed",
+  "web.billing.offer.title": "Choose a plan",
+  "web.billing.offer.perMonth": "{price} a month",
+  "web.billing.offer.priceNotSet": "Not available on the web yet",
+  "web.billing.offer.badgeFirst": "Get the Black Badge first. Plans open once you're verified.",
+  "web.billing.offer.stepsFirst": "Finish these steps in the 1minitman app first:",
+  "web.billing.offer.start": "Start {plan}",
+  "web.billing.offer.exists": "You already have a plan. See it above.",
+  "web.billing.offer.unavailable": "This plan can't be started on the web right now. Try again later.",
+  "web.billing.step.lifestyle": "Your lifestyle",
+  "web.billing.step.career": "Your career",
+  "web.billing.step.preferences": "Who you're looking for",
+  "web.billing.step.media": "Your photos and clips",
+  "web.billing.step.international": "Where you'd like to meet",
+  "web.billing.step.safety_briefing": "The safety briefing",
+  "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it."
 }

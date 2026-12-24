@@ -142,6 +142,8 @@ describe('D17 row rules', () => {
       partnerPreferences: '/upgrade/preferences',
       // Plan & billing (P-0899).
       plan: '/billing',
+      // GD3 (P-0915).
+      safetyBriefing: '/upgrade/safety-briefing',
     });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBe('/billing');

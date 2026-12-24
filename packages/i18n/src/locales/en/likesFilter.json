@@ -1,0 +1,14 @@
+{
+  "likesFilter.title": "Sort & filter",
+  "likesFilter.open": "Sort & filter",
+  "likesFilter.openActive": "Sort & filter (on)",
+  "likesFilter.locked": "Sorting and filtering your likes come with Premium.",
+  "likesFilter.sort": "Sort by",
+  "likesFilter.sort.new": "Newest",
+  "likesFilter.sort.near": "Nearest",
+  "likesFilter.sort.specs": "Most shared specs",
+  "likesFilter.show": "Show",
+  "likesFilter.verified": "Everyone here is verified.",
+  "likesFilter.apply": "Show {count} people",
+  "likesFilter.reset": "Reset"
+}

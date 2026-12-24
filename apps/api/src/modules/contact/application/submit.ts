@@ -35,6 +35,8 @@ export interface NewSubmission {
   topic: string | null;
   name: string | null;
   email: string | null;
+  /** The organisation of an investor enquiry (`company`); null for the other forms. */
+  company: string | null;
   message: string;
   payloadEnc: Uint8Array | null;
   sourcePage: string | null;
@@ -85,6 +87,7 @@ export interface SubmissionInput {
   topic?: string;
   name?: string;
   email?: string;
+  company?: string;
   message: string;
   /** Sealed into `payload_enc`; absent or empty, nothing is sealed. */
   extra?: Record<string, unknown>;
@@ -127,6 +130,7 @@ export const submit = async (
       topic: input.topic ?? null,
       name: input.name ?? null,
       email: input.email ?? null,
+      company: input.company ?? null,
       message: input.message,
       payloadEnc,
       sourcePage: input.sourcePage ?? null,
