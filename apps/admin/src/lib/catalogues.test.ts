@@ -444,7 +444,18 @@ describe('languages and report reasons (MOD-02-ADM-03b)', () => {
 
   it('shows a language by its English, else its own name', () => {
     expect(displayLabel(L, new Map([['lang.yo', 'Yoruba (API)']]))).toBe('Yoruba (API)');
-    expect(displayLabel(L, undefined)).toBe('Yorùbá');
+    // The bundle carries the 34 seeded language names (P-0951): English first.
+    expect(displayLabel(L, undefined)).toBe('Yoruba');
+    // A language the bundle has no English for shows by its own name (GAP-MOD02-121).
+    expect(
+      displayLabel(
+        {
+          kind: 'languages',
+          row: { ...language, code: 'qa', name_key: 'lang.qa', native_name: 'Qaa' },
+        },
+        undefined,
+      ),
+    ).toBe('Qaa');
     expect(displayLabel(P, undefined)).toBe(bundledText('prompt.perfect_sunday'));
     expect(defaultLabelKey('languages', 'pt-BR')).toBe('lang.pt_br');
     expect(defaultLabelKey('report-reasons', 'spam')).toBe('report.spam');

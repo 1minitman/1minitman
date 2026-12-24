@@ -1,0 +1,83 @@
+/**
+ * The register of placeholder copy (P-0951, TRX-726; coordinator, 24 Dec 2026). Each key here has
+ * plain English in the bundle so a member never sees a bare key, but the words are ours, not the
+ * owner's: each is listed with the copy gap it waits on, and none may ship to production until the
+ * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
+ */
+export const PLACEHOLDER_COPY = {
+  // GAP-MOD10-15: 25
+  'compare.calls_audio_video': 'GAP-MOD10-15',
+  'compare.chat_full': 'GAP-MOD10-15',
+  'compare.chat_message_effects': 'GAP-MOD10-15',
+  'compare.chat_open_conversations': 'GAP-MOD10-15',
+  'compare.chat_read_receipts': 'GAP-MOD10-15',
+  'compare.chat_skip_intro': 'GAP-MOD10-15',
+  'compare.direct_specs_per_week': 'GAP-MOD10-15',
+  'compare.discovery_international': 'GAP-MOD10-15',
+  'compare.discovery_international_countries': 'GAP-MOD10-15',
+  'compare.discovery_rewind': 'GAP-MOD10-15',
+  'compare.discovery_specs_per_day': 'GAP-MOD10-15',
+  'compare.groups_own_max': 'GAP-MOD10-15',
+  'compare.groups_post': 'GAP-MOD10-15',
+  'compare.intro_one_minute': 'GAP-MOD10-15',
+  'compare.likes_see_who': 'GAP-MOD10-15',
+  'compare.likes_sort_filter': 'GAP-MOD10-15',
+  'compare.media_clips_max': 'GAP-MOD10-15',
+  'compare.media_photos_max': 'GAP-MOD10-15',
+  'compare.presence_invisible': 'GAP-MOD10-15',
+  'compare.profile_premium_sections': 'GAP-MOD10-15',
+  'compare.react_like_somewhat': 'GAP-MOD10-15',
+  'compare.safety_cross_border_briefing': 'GAP-MOD10-15',
+  'compare.spotlight_priority': 'GAP-MOD10-15',
+  'compare.spotlight_turns_per_week': 'GAP-MOD10-15',
+  'compare.verification_carrier_check': 'GAP-MOD10-15',
+  // GAP-MOD09-94: 9
+  'sanction.abuse_rule': 'GAP-MOD09-94',
+  'sanction.ban_evasion': 'GAP-MOD09-94',
+  'sanction.chargeback': 'GAP-MOD09-94',
+  'sanction.contact_details': 'GAP-MOD09-94',
+  'sanction.fake_identity': 'GAP-MOD09-94',
+  'sanction.harassment': 'GAP-MOD09-94',
+  'sanction.inappropriate_photos': 'GAP-MOD09-94',
+  'sanction.money_request': 'GAP-MOD09-94',
+  'sanction.offline_behaviour': 'GAP-MOD09-94',
+  // GAP-MOD09-47: 4
+  'age_check.age_unclear': 'GAP-MOD09-47',
+  'age_check.possible_minor': 'GAP-MOD09-47',
+  'reason.age_check.age_unclear': 'GAP-MOD09-47',
+  'reason.age_check.possible_minor': 'GAP-MOD09-47',
+  // GAP-MOD02-15: 30
+  'badge.fix.face_not_clear': 'GAP-MOD02-15',
+  'badge.not_approved.other': 'GAP-MOD02-15',
+  'badge.not_approved.photo_mismatch': 'GAP-MOD02-15',
+  'reason.badge_fix.face_not_clear': 'GAP-MOD02-15',
+  'help.cta.get_badge': 'GAP-MOD02-15',
+  'help.cta.plan_billing': 'GAP-MOD02-15',
+  'ncat.daily': 'GAP-MOD02-15',
+  'ncat.service': 'GAP-MOD02-15',
+  'opt.comms_style': 'GAP-MOD02-15',
+  'opt.faith': 'GAP-MOD02-15',
+  'opt.faith_practice': 'GAP-MOD02-15',
+  'opt.kids_have': 'GAP-MOD02-15',
+  'opt.love_language': 'GAP-MOD02-15',
+  'opt.traits': 'GAP-MOD02-15',
+  'q.comms_style': 'GAP-MOD02-15',
+  'q.diet': 'GAP-MOD02-15',
+  'q.drink': 'GAP-MOD02-15',
+  'q.education': 'GAP-MOD02-15',
+  'q.exercise': 'GAP-MOD02-15',
+  'q.faith': 'GAP-MOD02-15',
+  'q.faith_practice': 'GAP-MOD02-15',
+  'q.genotype': 'GAP-MOD02-15',
+  'q.love_language': 'GAP-MOD02-15',
+  'q.sleep': 'GAP-MOD02-15',
+  'q.smoke': 'GAP-MOD02-15',
+  'q.work': 'GAP-MOD02-15',
+  'opt.drink.prefer_not': 'GAP-MOD02-15',
+  'opt.kids.prefer_not': 'GAP-MOD02-15',
+  'opt.kids_want.prefer_not': 'GAP-MOD02-15',
+  'opt.smoke.prefer_not': 'GAP-MOD02-15',
+} as const satisfies Record<string, PlaceholderGap>;
+
+/** The copy gaps a placeholder may wait on. */
+export type PlaceholderGap = 'GAP-MOD10-15' | 'GAP-MOD09-94' | 'GAP-MOD09-47' | 'GAP-MOD02-15';

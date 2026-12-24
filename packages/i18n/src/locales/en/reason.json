@@ -21,5 +21,8 @@
   "reason.sanction.money_request_repeat": "Money request (repeat)",
   "reason.sanction.no_breach": "No breach found",
   "reason.sanction.offline_behaviour": "Offline behaviour",
-  "reason.sanction.permanent_minor": "Possible minor (permanent)"
+  "reason.sanction.permanent_minor": "Possible minor (permanent)",
+  "reason.age_check.age_unclear": "Age unclear",
+  "reason.age_check.possible_minor": "Possibly under 18",
+  "reason.badge_fix.face_not_clear": "Face not clear"
 }
