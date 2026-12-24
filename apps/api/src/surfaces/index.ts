@@ -4,8 +4,10 @@ import {
   type SubmissionStore,
   type VerificationStore,
   mountBadgeRoutes,
+  mountLivenessRoutes,
   mountPhoneStepRoutes,
   mountVerificationRoutes,
+  type LivenessStep,
   type PhoneStep,
 } from '../modules/verification';
 import {
@@ -749,6 +751,8 @@ export interface SurfaceDeps {
   statusSaved?: (memberId: string, presence: Presence) => Promise<void>;
   /** MOD-06-API-03: the badge phone step (B1, B2). Absent, both routes answer 503. */
   badgePhone?: PhoneStep;
+  /** MOD-06-API-04: the face check (B5). Absent, both routes answer 503. */
+  badgeLiveness?: LivenessStep;
   /** MOD-03-API-07: phone sign-in (P1). Absent, both routes answer 503. */
   memberPhone?: PhoneSignIn;
   /** MOD-03-API-06b: D17's sign-in methods. Absent, the three routes answer 503. */
@@ -1001,6 +1005,10 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.memberSend ? { sender: deps.memberSend } : {}),
     });
     // MOD-06-API-02: B0 and B7.
+    mountLivenessRoutes(router, {
+      guards: deps.auth.member,
+      ...(deps.badgeLiveness ? { liveness: deps.badgeLiveness } : {}),
+    });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),

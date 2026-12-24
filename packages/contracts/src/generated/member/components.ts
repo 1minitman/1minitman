@@ -2993,27 +2993,6 @@ export interface components {
             location: components["schemas"]["VenuePoint"];
             distance_km: number | null;
         };
-        BadgePhoneChallenge: {
-            /** Format: uuid */
-            challenge_id: string;
-            /** Format: date-time */
-            resend_at: string;
-        };
-        BadgePhoneStart: {
-            e164: string;
-            /** @enum {string} */
-            channel: "sms" | "whatsapp";
-            badge_context?: components["schemas"]["BadgeContext"];
-        };
-        BadgeStepResult: {
-            application: components["schemas"]["BadgeApplication"];
-        };
-        BadgePhoneConfirm: {
-            /** Format: uuid */
-            challenge_id: string;
-            code: string;
-            badge_context?: components["schemas"]["BadgeContext"];
-        };
         BadgeLivenessSession: {
             session_id: string;
             client: {
@@ -3035,6 +3014,27 @@ export interface components {
         } | {
             /** @enum {boolean} */
             manual_review: true;
+        };
+        BadgePhoneChallenge: {
+            /** Format: uuid */
+            challenge_id: string;
+            /** Format: date-time */
+            resend_at: string;
+        };
+        BadgePhoneStart: {
+            e164: string;
+            /** @enum {string} */
+            channel: "sms" | "whatsapp";
+            badge_context?: components["schemas"]["BadgeContext"];
+        };
+        BadgeStepResult: {
+            application: components["schemas"]["BadgeApplication"];
+        };
+        BadgePhoneConfirm: {
+            /** Format: uuid */
+            challenge_id: string;
+            code: string;
+            badge_context?: components["schemas"]["BadgeContext"];
         };
     };
     responses: never;

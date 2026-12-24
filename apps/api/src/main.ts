@@ -354,11 +354,15 @@ import {
 } from './modules/member-administration';
 import {
   badgePaymentFor,
+  createLivenessStep,
   createPhoneStep,
   ensureDraft,
+  mainPhotoAccepted,
   markStepDone,
+  placeholderLivenessVendor,
   placeholderNumberLookup,
   postgresBadgeStore,
+  postgresLivenessStore,
   postgresPhoneStepStore,
   postgresSubmissionStore,
   postgresVerificationStore,
@@ -1631,6 +1635,13 @@ const app = createApp({
     }),
     // MOD-06-API-03: B1 and B2. No code sender is wired until MOD-11's template (GAP-MOD03-36,
     // P-0420), so both routes answer 503; the line-type lookup is a placeholder (GAP-MOD06-14).
+    // MOD-06-API-04: B5. The AWS Face Liveness adapter waits for the owner's credentials; the
+    // placeholder vendor refuses in production (GAP-MOD06-19).
+    badgeLiveness: createLivenessStep({
+      store: postgresLivenessStore(database),
+      vendor: placeholderLivenessVendor(env.APP_ENV),
+      tracking: { ensureDraft, markStepDone, readApplicationView, mainPhotoAccepted },
+    }),
     badgePhone: createPhoneStep({
       otp: credentialCore.otp,
       store: postgresPhoneStepStore(database),
