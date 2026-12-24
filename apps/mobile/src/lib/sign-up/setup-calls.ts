@@ -131,9 +131,13 @@ export const searchCities = async (query: string): Promise<CityOption[]> => {
     .map(({ id, name, country, admin_area }) => ({ id, name, country, admin_area }));
 };
 
-export type LocationChoice =
+export type LocationChoice = (
   | { source: 'gps'; latitude: number; longitude: number; precise_ok: boolean }
-  | { source: 'city'; city_id: number };
+  | { source: 'city'; city_id: number }
+) & {
+  /** A beta city's invite code, sent again with the same choice once asked for (P-0946). */
+  invite_code?: string;
+};
 
 /**
  * C6: the member's location. A GPS point first records the `location` consent (C6), since a

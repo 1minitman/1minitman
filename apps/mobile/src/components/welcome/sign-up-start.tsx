@@ -7,6 +7,7 @@ import { AUTH_LINKS, linkFor, type AuthLinks } from '@/lib/auth/links';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { LanguageChip } from '@/components/language/language-chip';
+import { useFlag } from '@/stores/flags';
 
 export interface SignUpStartProps {
   /** Where the links go; the build's own by default, tests pass their own. */
@@ -26,7 +27,9 @@ export const splitPlaces = (message: string): { text: string; place?: string }[]
 /**
  * A5, how to join (board M-A5): e-mail, Google or Apple, the privacy promise, the terms line and
  * the way to sign in. A choice whose screen is not built yet is not shown, and Terms and Privacy
- * Policy are plain words until their pages exist (`AUTH_LINKS`, GAP-MOD03-91).
+ * Policy are plain words until their pages exist (`AUTH_LINKS`, GAP-MOD03-91). While
+ * `registration.open` is off, sign-ups are paused: A5 says so and offers no way to join, only the
+ * way to sign in (P-0946, the behaviour half of GAP-MOD03-09).
  */
 export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
   const t = useTranslate();
@@ -57,6 +60,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
     privacy: linkFor('privacy', links),
   };
   const signIn = linkFor('signIn', links);
+  const open = useFlag('registration.open');
 
   return (
     <SafeAreaView className="flex-1 bg-bg px-4 pb-2" testID="signUp">
@@ -83,16 +87,16 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
           </View>
           <View className="gap-2">
             <Text variant="h1" accessibilityRole="header" className="text-center">
-              {t('auth.signUp.start.title')}
+              {t(open ? 'auth.signUp.start.title' : 'auth.signUp.paused.title')}
             </Text>
-            <Text muted className="text-center">
-              {t('auth.signUp.start.body')}
+            <Text muted className="text-center" testID={open ? undefined : 'signUp.paused'}>
+              {t(open ? 'auth.signUp.start.body' : 'error.registration_closed')}
             </Text>
           </View>
         </View>
 
         <View className="mt-9 gap-3">
-          {choices.map((choice) => {
+          {(open ? choices : []).map((choice) => {
             const href = linkFor(choice.link, links);
             if (!href) return null;
             return (

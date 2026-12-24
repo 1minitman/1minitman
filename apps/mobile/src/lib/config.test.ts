@@ -91,7 +91,17 @@ describe('the start-up step (P-0714)', () => {
       'groups.enabled': false,
       'calls.enabled': false,
       'spotlight.enabled': false,
+      // Not in the answer: stays as the shell starts it (open).
+      'registration.open': true,
     });
+  });
+
+  test('registration.open off reaches the shell (A5 pauses sign-ups, P-0946)', async () => {
+    const fetch = jest.fn(async (_: FetchConfigOptions) =>
+      CONFIG({ flags: { 'registration.open': false } }),
+    );
+    await createConfigStep(fetch).run(new AbortController().signal);
+    expect(useFlagsStore.getState().flags['registration.open']).toBe(false);
   });
 
   test('a failure with nothing cached is the start-up failure', async () => {

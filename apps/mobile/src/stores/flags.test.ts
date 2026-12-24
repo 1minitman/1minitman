@@ -15,6 +15,7 @@ describe('shell flags', () => {
       'groups.enabled': true,
       'calls.enabled': true,
       'spotlight.enabled': false,
+      'registration.open': true,
     });
   });
 
