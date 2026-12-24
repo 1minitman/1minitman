@@ -113,6 +113,8 @@ import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modu
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
+import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
+import { postgresStoryStore } from './modules/stories';
 import { createEntitlementResolver, createEntitlementSignal } from '@1minitman/entitlements';
 import {
   createCatalogueRepository,
@@ -1239,6 +1241,7 @@ const app = createApp({
           ),
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
+          cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
@@ -1246,6 +1249,13 @@ const app = createApp({
     // MOD-14-API-07 (P-0565, TRX-350): website contact submissions and safety reports, stored
     // and acknowledged here; the worker's `contact.route_submissions` opens their tickets and
     // cases (P-0640, TRX-424).
+    // MOD-15-API-09 part a (P-0859, TRX-633): job applications; CVs open from the uploads' storage.
+    careers: {
+      apply: postgresApplyStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
+      applications: postgresApplicationsStore(adminDatabase, exportsStorage),
+    },
+    // MOD-15-API-09 part b (P-0913, TRX-688): story shares; W08 carries the partner's link.
+    stories: postgresStoryStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
     contact: {
       store: postgresContactStore(database),
       cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,

@@ -139,6 +139,7 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       writes.push(`countries:${codes.join(',')}`);
       return Promise.resolve([...codes]);
     },
+    savedCountries: () => Promise.resolve([]),
     completeGoldStep: (step) => {
       writes.push(`step:${step}`);
       return Promise.resolve();
@@ -349,7 +350,12 @@ const ports = (status: string): MemberAuthPorts => ({
   tokens: {
     verify: (token) =>
       Promise.resolve(
-        token === 'good' ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' } : null,
+        token === 'good'
+          ? { memberId: MEMBER, sessionId: 's', clientKind: 'app' }
+          : // P-0919: a billing web app session.
+            token === 'good-web'
+            ? { memberId: MEMBER, sessionId: 'w', clientKind: 'web' }
+            : null,
       ),
   },
   denyList: { isDenied: () => Promise.resolve(false) },
@@ -460,6 +466,31 @@ describe('the upgrade routes (P-0877)', () => {
       (await send(root, 'POST', '/pending-actions', { ...action, extra: 1 })).status,
     ]).toEqual([422, 422, 422, 422, 422]);
   });
+
+  test("P-0919 (review of #888): over HTTP, a web session leaves a held plan's action open; an app session completes it", async () => {
+    const open = {
+      id: id(40),
+      kind: 'open_chat' as const,
+      gate: 'premium' as const,
+      target_user_id: id(41),
+      target_ref: null,
+      created_at: NOW.toISOString(),
+      expires_at: NOW.toISOString(),
+    };
+    const { service, writes } = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const root = app(service);
+    const web = await get(root, '?plan=premium', 'good-web');
+    expect(web.status).toBe(200);
+    expect(((await web.json()) as { pending_action: { kind: string } }).pending_action.kind).toBe(
+      'open_chat',
+    );
+    expect(writes).toEqual([]);
+    expect((await get(root, '?plan=premium')).status).toBe(200);
+    expect(writes).toEqual([`completed:${id(40)}`]);
+  });
 });
 
 describe('upgrade (GET /v1/upgrade)', () => {
@@ -478,7 +509,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
     });
     const error = (await service
-      .upgrade(MEMBER, 'premium')
+      .upgrade(MEMBER, 'premium', 'app')
       .catch((e: unknown) => e)) as ProblemError;
     expect([error.code, (error.details as { upsell?: string }).upsell]).toEqual([
       'entitlement',
@@ -491,7 +522,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       upgradeSteps: () => Promise.resolve(['career', 'lifestyle', 'pay']),
       openPendingAction: () => Promise.resolve(open),
     });
-    const view = await service.upgrade(MEMBER, 'premium');
+    const view = await service.upgrade(MEMBER, 'premium', 'app');
     expect(view).toEqual({
       plan: 'premium',
       held: false,
@@ -520,11 +551,23 @@ describe('upgrade (GET /v1/upgrade)', () => {
     const { service } = fakeStore({
       upgradeSteps: () => Promise.resolve(['international', 'safety_briefing', 'media']),
     });
-    const view = await service.upgrade(MEMBER, 'gold');
+    const view = await service.upgrade(MEMBER, 'gold', 'app');
     expect([view.steps.map((s) => `${s.step}:${s.done}`), view.next]).toEqual([
       ['international:true', 'safety_briefing:true', 'media:true', 'pay:false'],
       'pay',
     ]);
+  });
+
+  test('P-0919 (GAP-MOD10-110): a web read shows the open action of a held plan and leaves it open; only the app completes it', async () => {
+    const { service, writes } = fakeStore({
+      standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
+      openPendingAction: () => Promise.resolve(open),
+    });
+    const web = await service.upgrade(MEMBER, 'premium', 'web');
+    expect([web.held, web.pending_action?.kind]).toEqual([true, 'open_chat']);
+    expect(writes).toEqual([]);
+    await service.upgrade(MEMBER, 'premium', 'app');
+    expect(writes).toEqual([`completed:${id(40)}`]);
   });
 
   test('a held plan: no steps, and the open action delivered once (completed by this read)', async () => {
@@ -532,7 +575,7 @@ describe('upgrade (GET /v1/upgrade)', () => {
       standing: () => Promise.resolve({ role: 'SUPER', verified: true }),
       openPendingAction: () => Promise.resolve(open),
     });
-    const premium = await service.upgrade(MEMBER, 'premium');
+    const premium = await service.upgrade(MEMBER, 'premium', 'app');
     expect([premium.held, premium.steps, premium.next, premium.pending_action?.kind]).toEqual([
       true,
       [],
@@ -544,8 +587,8 @@ describe('upgrade (GET /v1/upgrade)', () => {
     const classic = fakeStore({
       standing: () => Promise.resolve({ role: 'CLASSIC', verified: true }),
     });
-    expect((await classic.service.upgrade(MEMBER, 'gold')).held).toBe(false);
-    expect((await classic.service.upgrade(MEMBER, 'premium')).held).toBe(true);
+    expect((await classic.service.upgrade(MEMBER, 'gold', 'app')).held).toBe(false);
+    expect((await classic.service.upgrade(MEMBER, 'premium', 'app')).held).toBe(true);
   });
 });
 
@@ -674,5 +717,49 @@ describe('readLapseChoices (GET /v1/me/lapse-choices)', () => {
       (await get(app())).status,
       (await get(app(fakeStore().service))).status,
     ]).toEqual([401, 403, 503, 200]);
+  });
+});
+
+// P-0922 (TRX-697, GAP-MOD10-112): GD2's read-back.
+describe('readInternational (GET /v1/me/international)', () => {
+  test('none saved is an empty list; saved countries come back in order; a read writes nothing', async () => {
+    const empty = fakeStore();
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['KE', 'GH']) });
+    expect([
+      await empty.service.readInternational(MEMBER),
+      await saved.service.readInternational(MEMBER),
+      empty.writes,
+      saved.writes,
+    ]).toEqual([{ countries: [] }, { countries: ['KE', 'GH'] }, [], []]);
+  });
+
+  test('the PUT’s access: a Gold member reads; an unverified non-Gold member is refused', async () => {
+    const gold = fakeStore({ standing: () => Promise.resolve({ role: 'SUPER', verified: false }) });
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+      savedCountries: () => Promise.resolve(['GH']),
+    });
+    expect([
+      await problem(gold.service.readInternational(MEMBER)),
+      await problem(basic.service.readInternational(MEMBER)),
+    ]).toEqual(['ok', 'entitlement']);
+  });
+
+  test('the route: sign-in first, a suspended member refused, 503 without the service, 200 with the list, 403 when unverified', async () => {
+    const get = (root: ReturnType<typeof app>, token = 'good') =>
+      root.request('/v1/me/international', { headers: { Authorization: `Bearer ${token}` } });
+    const saved = fakeStore({ savedCountries: () => Promise.resolve(['GH']) }).service;
+    const basic = fakeStore({
+      standing: () => Promise.resolve({ role: 'BASIC', verified: false }),
+    }).service;
+    const ok = await get(app(saved));
+    expect([
+      (await get(app(), 'bad')).status,
+      (await get(app(undefined, 'suspended'))).status,
+      (await get(app())).status,
+      ok.status,
+      await ok.json(),
+      (await get(app(basic))).status,
+    ]).toEqual([401, 403, 503, 200, { countries: ['GH'] }, 403]);
   });
 });

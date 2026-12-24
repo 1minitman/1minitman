@@ -62,7 +62,7 @@ const ArticleRow = ({ article }: { article: HelpArticleSummary }) => {
  * H1 Help & feedback (MOD-14-MOB-01, P-0718; plan §3.2 and §7). Search (debounced), topics and
  * popular articles open H1A; "Email us" uses config `contacts.help` (GAP-MOD14-10, TRX-035);
  * feedback (1–5 and up to 500 characters) goes through the outbox, so it is sent once, offline
- * too. Chat (H1B) and the legal links (MOD-16) wait for their screens. Offline, what was read
+ * too. "Chat with support" opens H1B (P-0878); the legal links (MOD-16) wait for their screens. Offline, what was read
  * stays on screen.
  */
 export default function Help() {
@@ -197,17 +197,25 @@ export default function Help() {
           )}
         </View>
 
-        {email && !blocked ? (
+        {blocked ? null : (
           <View className="gap-1" testID="help.contact">
             <Text variant="label">{t('help.contact')}</Text>
             <Button
-              label={fillMessage(t('help.email'), { email })}
+              label={t('help.chat.open')}
               variant="secondary"
-              onPress={() => void Linking.openURL(`mailto:${email}`).catch(() => undefined)}
-              testID="help.email"
+              onPress={() => router.push('/help/chat')}
+              testID="help.chat"
             />
+            {email ? (
+              <Button
+                label={fillMessage(t('help.email'), { email })}
+                variant="secondary"
+                onPress={() => void Linking.openURL(`mailto:${email}`).catch(() => undefined)}
+                testID="help.email"
+              />
+            ) : null}
           </View>
-        ) : null}
+        )}
 
         {blocked ? null : (
           <View className="gap-2" testID="help.feedback">

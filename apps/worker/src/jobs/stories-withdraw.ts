@@ -1,0 +1,100 @@
+import { withWorkerTx, type Database } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
+import { defineJob } from '../platform/job';
+
+/*
+ * `stories.withdraw` (MOD-15-WRK-02b, P-0858; TRX-632; DN-18; coordinator rulings of 23 Dec 2026).
+ * Every 15 minutes (cron from migration 0259) it takes every story a partner has withdrawn from
+ * (`story_consents.withdrawn_at`, set by the consent flow, MOD-15-API-09) and, as a repair, any
+ * story marked withdrawn that is not archived (Q3). Each is withdrawn as `POST /cms/stories/{id}/
+ * withdraw` does (P-0855): with every row of its translation group (the couple's consent covers
+ * every locale), `consent_status = 'withdrawn'`, `withdrawn_at` and `status = 'archived'` through
+ * the workflow guard, which takes the live snapshot offline (B2); a row that was live gets an
+ * `unpublish` revision and an `unpublish` publish run, so `site.publish` purges its page within the
+ * 24-hour SLA. Rows are locked in id order, so a run and an admin's withdrawal cannot deadlock. An
+ * archived, withdrawn story is never taken again. Ids and counts only in the log.
+ */
+
+export const STORIES_WITHDRAW_JOB = 'stories.withdraw';
+
+export interface StoriesWithdrawOptions {
+  /** Tests only: consider these stories and no others (the suites share a database). */
+  onlyIds?: readonly string[];
+}
+
+/** A story due: a partner withdrew, or it is marked withdrawn and still not archived. */
+const DUE = sql`s.status <> 'archived' AND (
+    s.consent_status = 'withdrawn'
+    OR EXISTS (SELECT 1 FROM story_consents c WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))`;
+
+export const withdrawStories = async (
+  database: Database,
+  options: StoriesWithdrawOptions = {},
+): Promise<{ stories: number; unpublished: number }> => {
+  const scope = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
+  const due = (await database.db.execute(sql`
+    SELECT s.id::text AS id FROM stories s
+     WHERE ${DUE} AND (${scope}::uuid[] IS NULL OR s.id = ANY (${scope}::uuid[]))
+     ORDER BY s.id`)) as unknown as { id: string }[];
+  const outcome = { stories: 0, unpublished: 0 };
+  for (const { id } of due) {
+    const done = await withWorkerTx(database, async (tx) => {
+      const [first] = (await tx.execute(sql`
+        SELECT translation_group_id::text AS group_id FROM stories WHERE id = ${id}::uuid`)) as unknown as {
+        group_id: string | null;
+      }[];
+      if (!first) return { stories: 0, unpublished: 0 };
+      const rows = (await tx.execute(sql`
+        SELECT s.id::text AS id, s.version, s.live_revision_id IS NOT NULL AS live,
+               s.status <> 'archived' OR s.consent_status <> 'withdrawn' AS open
+          FROM stories s
+         WHERE s.id = ${id}::uuid
+            OR (${first.group_id}::uuid IS NOT NULL AND s.translation_group_id = ${first.group_id}::uuid)
+         ORDER BY s.id FOR UPDATE`)) as unknown as {
+        id: string;
+        version: number;
+        live: boolean;
+        open: boolean;
+      }[];
+      const counted = { stories: 0, unpublished: 0 };
+      for (const story of rows.filter((r) => r.open)) {
+        await tx.execute(sql`
+          UPDATE stories
+             SET consent_status = 'withdrawn', withdrawn_at = coalesce(withdrawn_at, now()),
+                 status = 'archived'
+           WHERE id = ${story.id}::uuid`);
+        counted.stories += 1;
+        if (story.live) {
+          // As the admin withdrawal: the unpublish is a revision holding the row as it now is (a
+          // restore copies back only the fields an editor may set), then the site rebuilds.
+          await tx.execute(sql`
+            INSERT INTO content_revisions (entity_type, entity_id, version, kind, status, data)
+            SELECT 'stories', ${story.id},
+                   (SELECT coalesce(max(r.version), 0) + 1 FROM content_revisions r
+                     WHERE r.entity_type = 'stories' AND r.entity_id = ${story.id}),
+                   'unpublish', 'archived', to_jsonb(s)
+              FROM stories s WHERE s.id = ${story.id}::uuid`);
+          await tx.execute(sql`
+            INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, trigger)
+            VALUES ('stories', ${story.id}, ${Math.max(1, Number(story.version))}, 'queued', 'unpublish')`);
+          counted.unpublished += 1;
+        }
+      }
+      return counted;
+    });
+    outcome.stories += done.stories;
+    outcome.unpublished += done.unpublished;
+  }
+  return outcome;
+};
+
+export const createStoriesWithdraw = (options: StoriesWithdrawOptions = {}) =>
+  defineJob({
+    name: STORIES_WITHDRAW_JOB,
+    async handle(_payload, { database, logger }) {
+      const outcome = await withdrawStories(database, options);
+      if (outcome.stories > 0) logger.info('withdrawn stories taken offline', outcome);
+    },
+  });
+
+export const storiesWithdraw = createStoriesWithdraw();

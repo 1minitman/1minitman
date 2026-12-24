@@ -18,10 +18,10 @@ const statements = (tx: Tx): SubmissionTx => ({
   async insert(row) {
     const rows = await tx.execute<{ reference: string; priority: 'normal' | 'urgent' }>(sql`
       INSERT INTO contact_submissions
-        (id, kind, topic, name, email, message, payload_enc, source_page, locale, safety_category,
+        (id, kind, topic, name, email, company, message, payload_enc, source_page, locale, safety_category,
          ip_prefix, ip, user_agent, bot_score, retention_until)
       VALUES (${row.id}::uuid, ${row.kind}::contact_kind_t, ${row.topic}, ${row.name},
-              ${row.email}::citext, ${row.message},
+              ${row.email}::citext, ${row.company}, ${row.message},
               ${row.payloadEnc === null ? null : Buffer.from(row.payloadEnc)}::bytea,
               ${row.sourcePage}, ${row.locale}::app_locale,
               ${row.safetyCategory}::web_safety_category_t, ${row.ipPrefix}::cidr,
