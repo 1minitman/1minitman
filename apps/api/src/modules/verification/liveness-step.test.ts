@@ -21,7 +21,18 @@ import { placeholderLivenessVendor } from './infrastructure/liveness-vendor';
 
 const MEMBER = '0190a000-0000-7000-8000-000000000414';
 const APP = '0190a000-0000-7000-8000-0000000004f1';
-const VIEW = { id: APP, status: 'draft', steps_done: ['face_check'] };
+// The application view in the contract's whole shape (the response gate, GAP-MOD19-11, checks the
+// body the route sends).
+const VIEW = {
+  id: APP,
+  status: 'draft',
+  steps_done: ['face_check'],
+  current_step: 'about',
+  trigger_surface: null,
+  fix_step: null,
+  submitted_at: null,
+  sla_due_at: null,
+};
 
 const problemOf = async (work: Promise<unknown>) => {
   try {

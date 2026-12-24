@@ -14,8 +14,6 @@ import {
   meetupFeedbackRoute,
   meetupProposalRoute,
   meetupRsvpRoute,
-  badgeLivenessResultRoute,
-  badgeLivenessSessionRoute,
   BUILD_STATUS_EXTENSION,
 } from '@1minitman/contracts/routes';
 import type { Router } from '../platform/http/router';
@@ -31,9 +29,7 @@ import type { Router } from '../platform/http/router';
 
 /** The routes registered docs-only, by the task that builds each handler. */
 export const DOCS_ONLY_MEMBER_ROUTES = [
-  // MOD-06-API-04
-  badgeLivenessSessionRoute,
-  badgeLivenessResultRoute,
+  // MOD-06-API-04 (P-0414) mounted the liveness session and result
   // MOD-08-API-04
   // MOD-08-API-05 (mounted by P-0798)
   // MOD-08-API-06

@@ -47,8 +47,6 @@ const member = {
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
 };
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
-
 export const badgeOverviewRoute = createRoute({
   ...member,
   method: 'get',
@@ -116,12 +114,11 @@ export const badgeLivenessSessionRoute = createRoute({
   request: { body: { content: json(LivenessSessionRequestSchema), required: false } },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'consent_missing',
       'main_photo_required',
       'locked',
       'provider_error',
-      'dependency_unavailable',
     ),
     200: { description: 'The vendor session.', content: json(LivenessSessionSchema) },
   },
@@ -136,7 +133,13 @@ export const badgeLivenessResultRoute = createRoute({
     'Safe to repeat: keyed on the vendor session. `manual_review: true` sends the check to a person.',
   request: { body: { content: json(LivenessResultRequestSchema), required: true } },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'illegal_state', 'provider_error'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'not_found',
+      'illegal_state',
+      'provider_error',
+    ),
     200: { description: 'The result and tries left.', content: json(LivenessResultSchema) },
   },
 });
