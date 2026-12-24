@@ -947,6 +947,24 @@ REVOKE UPDATE ON international_countries, lapse_choices, partner_preference_lang
                 partner_preference_options, partner_preference_sections
   FROM app_api;
 
+-- P-0976 (TRX-751, GAP-MOD00-99; migration 0280) · The member API's login holds exactly the sequence
+-- privileges it uses: the blanket grant above gives USAGE and SELECT on every sequence; it keeps
+-- USAGE on the six serial defaults its own inserts evaluate and SELECT on none (no currval or
+-- lastval). Identity columns need no sequence privilege; definer functions run as the owner.
+-- `app-api-grants.test.ts` lists every sequence in `public` with what app_api holds and why.
+REVOKE ALL ON SEQUENCE abuse_rule_failures_id_seq, abuse_rule_hits_id_seq, admin_audit_log_id_seq,
+                      admin_login_attempts_id_seq, cities_id_seq, edge_security_events_id_seq,
+                      help_categories_id_seq, industries_id_seq, job_application_ref_seq,
+                      journal_categories_id_seq, legal_hold_ref_seq, login_attempts_id_seq,
+                      options_id_seq, products_id_seq, prompts_id_seq, reaction_history_id_seq,
+                      refund_ref_seq, role_history_id_seq, safety_escalation_ref_seq,
+                      subscription_events_id_seq, support_ticket_ref_seq, trust_signals_id_seq,
+                      vendor_health_checks_id_seq, vibe_tags_id_seq
+  FROM app_api;
+REVOKE SELECT ON SEQUENCE analytics_events_id_seq, api_request_samples_id_seq, appeal_ref_seq, contact_public_ref_seq,
+                          privacy_request_ref_seq, report_public_ref_seq
+  FROM app_api;
+
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
 -- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions
