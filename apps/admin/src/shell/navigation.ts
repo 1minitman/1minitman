@@ -161,6 +161,8 @@ export const NAVIGATION: NavGroup[] = [
       {
         label: 'admin.nav.revenue_refunds',
         to: '/revenue/refunds',
+        // P-0890: A20's disputes share the item (its tabs switch between them).
+        pages: ['/revenue/refunds', '/revenue/disputes'],
         module: 'A20',
         milestone: 'M5',
         permission: 'billing.read',
