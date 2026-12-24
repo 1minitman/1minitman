@@ -16,6 +16,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { countText, type QueueCount } from './queue-counts';
 import { t, type MessageKey } from '../lib/i18n';
 import type { NavGroup } from './navigation';
 import { isCurrentItem } from './page-title';
@@ -48,6 +49,8 @@ export interface NavTreeProps {
   /** Larger targets for touch (the drawer below 1024 px). */
   touch?: boolean;
   onNavigate?: () => void;
+  /** Review queue counts by navigation path (P-0893): "14 · 3 overdue" beside the item. */
+  counts?: ReadonlyMap<string, QueueCount>;
 }
 
 /**
@@ -63,6 +66,7 @@ export const NavTree = ({
   rail = false,
   touch = false,
   onNavigate,
+  counts,
 }: NavTreeProps) => {
   const path = useRouterState({ select: (state) => state.location.pathname });
   return (
@@ -122,7 +126,15 @@ export const NavTree = ({
                       aria-current={isCurrentItem(item, path) ? 'page' : undefined}
                       activeOptions={{ exact: true }}
                     >
-                      {t(item.label)}
+                      <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
+                      {counts?.get(item.to) ? (
+                        <span
+                          className="ms-2 shrink-0 text-caption font-semibold text-fg-2 tabular-nums"
+                          data-testid="nav.queue_count"
+                        >
+                          {countText(counts.get(item.to)!)}
+                        </span>
+                      ) : null}
                     </Link>
                   </li>
                 ))}

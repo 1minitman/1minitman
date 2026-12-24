@@ -7,52 +7,10 @@
  * `api-coordinator` before a fix (P-0616 part b onwards).
  */
 export const CONTRACT_VIOLATIONS: Record<string, string> = {
-  'admin GET /billing/disputes 403 schema:instance':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin GET /billing/disputes 403 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin GET /billing/disputes 403 schema:status':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin GET /billing/disputes 403 schema:title':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin GET /billing/disputes 403 schema:type':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'admin PATCH /sanctions/reasons/{code} 409 code:illegal_state':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem code illegal_state not declared for 409: contract gap',
   'admin POST /abuse-rules/{id}/test 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
-  'admin POST /billing/disputes/{id}/accept 403 schema:instance':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/accept 403 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/accept 403 schema:status':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/accept 403 schema:title':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/accept 403 schema:type':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/evidence-pack 403 schema:instance':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/evidence-pack 403 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/evidence-pack 403 schema:status':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/evidence-pack 403 schema:title':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/disputes/{id}/evidence-pack 403 schema:type':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/refunds 403 schema:instance':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/refunds 403 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/refunds 403 schema:status':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/refunds 403 schema:title':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'admin POST /billing/refunds 403 schema:type':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member DELETE /me/sessions/{id} 401 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'member DELETE /messages/{id} 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
   'member GET /config 200 schema:config':
@@ -91,22 +49,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member PATCH /conversations/{id} 429 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
-  'member POST /auth/device/start 422 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/device/verify 422 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/logout 401 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/logout-others 401 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/password/login 422 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/password/reset/start 503 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/reauth 503 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /auth/refresh 422 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'member POST /badge/fix 200 schema:application.id':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: 200/201 body differs from its schema: route or fixture',
   'member POST /badge/submit 200 schema:application.id':
@@ -121,14 +63,6 @@ export const CONTRACT_VIOLATIONS: Record<string, string> = {
     'measured 16 Dec 2026 (P-0616 part a); triage pending: rate-limit 429 not declared on a rate-limited route: contract gap',
   'member POST /me/media/{id}/restore 409 code:media_not_ready':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: problem code media_not_ready not declared for 409: contract gap',
-  'member POST /me/security/sign-ins/{id}/answer 503 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member POST /reports 401 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member PUT /me/password 503 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
-  'member PUT /me/settings 503 schema:request_id':
-    'measured 16 Dec 2026 (P-0616 part a); triage pending: problem body from a test router without the request context (no request_id): likely harness',
   'none GET /health 404 undeclared':
     'measured 16 Dec 2026 (P-0616 part a); triage pending: status 404 not declared: contract gap or test artefact',
   'none GET /ready 404 undeclared':

@@ -7,10 +7,8 @@ import { DOCS_ONLY_MEMBER_ROUTES, DOCS_ONLY_PUBLIC_ROUTES } from './docs-only';
 // The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01,
 // P-0425; MOD-08-API-01, P-0439). A handler task that mounts one of these removes it here and in
 // docs-only.ts in the same change.
-const EXPECTED = [
-  // MOD-06-API-04
-  'POST /v1/verification/liveness/session',
-  'POST /v1/verification/liveness/result',
+const EXPECTED: string[] = [
+  // MOD-06-API-04 (P-0414) mounted the liveness session and result
   // MOD-08-API-04
   // MOD-08-API-05 (mounted by P-0798)
   // MOD-08-API-06

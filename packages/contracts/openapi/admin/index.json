@@ -52,6 +52,7 @@
     "paths-prices.json",
     "paths-privacy.json",
     "paths-prompts.json",
+    "paths-queues.json",
     "paths-reports.json",
     "paths-research.json",
     "paths-risk.json",

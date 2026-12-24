@@ -474,3 +474,21 @@ export const postgresEscalationsStore = (database: Database): EscalationsStore =
       return { kind: input.kind, phone, coarse_area: coarseArea };
     }),
 });
+
+/**
+ * A04's count of the safety desk (P-0893): escalations not resolved or a false alarm, in scope, as
+ * the desk lists them. Escalations carry no due time, so there is no overdue count.
+ */
+export const escalationQueueCounts = async (
+  database: Database,
+  actor: Pick<EscalationActor, 'adminId' | 'scopes'>,
+): Promise<{ open: number; overdue: null }> => {
+  const [row] = await database.db.execute<{ open: number }>(sql`
+    SELECT count(*)::int AS open
+      FROM safety_escalations e
+      JOIN users u ON u.id = e.user_id
+      LEFT JOIN profiles p ON p.user_id = e.user_id
+     WHERE e.status NOT IN ${CLOSED}
+       AND ${escalationScopeCondition(actor.scopes, actor.adminId, scopeColumns)}`);
+  return { open: row?.open ?? 0, overdue: null };
+};

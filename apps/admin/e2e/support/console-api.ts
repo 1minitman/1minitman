@@ -329,6 +329,8 @@ const DEFAULTS: Record<string, Handler> = {
   },
   'GET /admin/v1/approvals': () => ({ status: 200, json: emptyPage }),
   'GET /admin/v1/approvals/count': () => ({ status: 200, json: { count: 0 } }),
+  // A04 queue counts (P-0893): none by default; a spec answers its own.
+  'GET /admin/v1/queues/counts': () => ({ status: 200, json: { items: [] } }),
   'GET /admin/v1/me': (_body, state) =>
     over(state) ??
     (signedIn(state) ? { status: 200, json: me(state) } : problem(401, 'unauthenticated')),

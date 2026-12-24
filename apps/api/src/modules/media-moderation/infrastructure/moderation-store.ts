@@ -829,3 +829,28 @@ export const postgresModerationStore = (
 });
 
 export { PERMISSION as MODERATION_PERMISSION };
+
+/** A04's count of this queue (P-0893): open and overdue, as its list counts them, in scope. */
+export const mediaQueueCounts = async (
+  database: Database,
+  actor: Pick<ModerationActor, 'adminId' | 'scopes'>,
+): Promise<{ open: number; overdue: number }> => {
+  const [row] = await database.db.execute<{ open: number; overdue: number }>(sql`
+    SELECT count(*)::int AS open,
+           (count(*) FILTER (WHERE moderation_cases.sla_due_at < now()))::int AS overdue
+      FROM moderation_cases
+      JOIN media_assets m ON m.id = moderation_cases.source_id
+      LEFT JOIN users u ON u.id = m.user_id
+     WHERE moderation_cases.source_table = ${SOURCE}
+       AND moderation_cases.kind::text IN (${sql.join(
+         MEDIA_CASE_KINDS.map((kind) => sql`${kind}`),
+         sql`, `,
+       )})
+       AND moderation_cases.status IN ('queued', 'claimed')
+       AND ${scopeCondition(actor.scopes, actor.adminId, {
+         country: sql`COALESCE(moderation_cases.country, u.country)`,
+         queue: sql`moderation_cases.kind::text`,
+         claimedBy: sql`moderation_cases.claimed_by`,
+       })}`);
+  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0 };
+};
