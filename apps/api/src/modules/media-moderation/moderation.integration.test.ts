@@ -18,6 +18,10 @@ import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-acces
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import type { MemberNotifier } from './application/ports';
 import { createModerationModule } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
 // is synthetic and this run's own (its members, media and cases), removed after; assertions read
@@ -109,11 +113,13 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`mod.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`mod.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Mod${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -239,6 +245,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, method: string, path: string, body?: unknown, on = app) =>

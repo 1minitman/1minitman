@@ -25,6 +25,10 @@ import {
   type MemberSessionRevoker,
 } from './index';
 import type { BillingPort, SessionDenyList } from './application/member-actions-ports';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-05-API-05 on PostgreSQL: A11 restrict, suspend and lift (rules 9–12, 15; TRX-214). Every row
 // is this run's own (its members and admins); rows the append-only ledger points at stay.
@@ -154,8 +158,8 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, last_name, country, status)
-      VALUES (${`san.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${country}, 'active')
+      INSERT INTO users (email, first_name, last_name, status)
+      VALUES (${`san.${run}.${n}@example.test`}, 'Synthetic', 'Member', 'active')
       RETURNING id::text AS id`);
     const id = row!.id;
     await database.db.execute(sql`
@@ -166,6 +170,8 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
         INSERT INTO sessions (user_id, auth_method, absolute_expires_at, client_kind)
         VALUES (${id}::uuid, 'password', now() + interval '30 days', 'app')`);
     }
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(id, country);
     members.push(id);
     return id;
   };
@@ -239,6 +245,8 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     );
     await database.close();
     await memberDatabase.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, path: string, body: unknown) =>

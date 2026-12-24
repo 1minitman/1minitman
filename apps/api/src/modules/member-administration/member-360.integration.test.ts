@@ -38,6 +38,10 @@ import {
   MEMBER_VIEW_ACTION,
   type PiiSubject,
 } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-05-API-03a on PostgreSQL: `GET /admin/v1/members/{id}` and the 03a tabs (plan §4.1; rules
 // 2, 3, 5–7) and the row-level reveal. One member carries a synthetic row in every section; the
@@ -255,10 +259,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     };
     const id = await withAdminTx(database, async (tx) => {
       const [user] = (await tx.execute(sql`
-        INSERT INTO users (email, first_name, last_name, status, onboarding_step, country,
+        INSERT INTO users (email, first_name, last_name, status, onboarding_step,
                            deleted_at, plan)
         VALUES (${member.email}, ${member.firstName}, ${member.lastName}, ${status}::account_status_t,
-                10, ${country}, ${status === 'deleted' ? sql`now()` : sql`NULL`}, 'premium')
+                10, ${status === 'deleted' ? sql`now()` : sql`NULL`}, 'premium')
         RETURNING id`)) as unknown as { id: string }[];
       await tx.execute(sql`
         INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention,
@@ -271,6 +275,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         VALUES (${user!.id}::uuid, ${member.phone}, 'NG', now())`);
       return user!.id;
     });
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(id, country, cityId, { latitude: 6.5244, longitude: 3.3792 });
     members.push(id);
     return { id, ...member };
   };
@@ -661,6 +667,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   test('GET /members/{id}: the header and overview, masked, and exactly one member.view', async () => {
