@@ -165,6 +165,39 @@ test('after the 202, BL1 is read again until its banner shows the cancel', async
   expect(sent(seen, 'GET /v1/me/billing').length).toBeGreaterThan(before);
 });
 
+test('changing the reasons after a refused cancel sends a new key; a plain retry keeps it', async ({
+  page,
+}) => {
+  let calls = 0;
+  const seen = await signedIn(page, {
+    'POST /v1/billing/flutterwave/subscription/cancel': () => {
+      calls += 1;
+      return calls < 3
+        ? problem(503, 'dependency_unavailable')
+        : {
+            status: 202,
+            json: { cancel_at_period_end: true, ends_at: '2027-01-10T12:00:00.000Z' },
+          };
+    },
+  });
+  await page.goto('/');
+  await page.getByTestId('manage.open').click();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelProblem')).toBeVisible();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelProblem')).toBeVisible();
+  await page.getByTestId('manage.reason.met').check();
+  await expect(page.getByTestId('manage.cancelProblem')).toHaveCount(0);
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelled')).toBeVisible();
+  const keys = sent(seen, 'POST /v1/billing/flutterwave/subscription/cancel').map(
+    (request) => request.headers['idempotency-key'],
+  );
+  expect(keys).toHaveLength(3);
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[1]);
+});
+
 test('Gold: the switch to Premium shows when it starts, with nothing to pay now, and schedules it', async ({
   page,
 }) => {

@@ -55,7 +55,9 @@ export const ManagePlan = () => {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<CancelReason[]>([]);
   const [settleUntil, setSettleUntil] = useState<number | null>(null);
-  const cancelKey = useActionKey();
+  // The cancel's key is kept for retries of the same body; changing the reasons after a refused
+  // cancel is a new request, so it gets a new key (review of #906: else 409 idempotency_key_reused).
+  const [cancelKey, setCancelKey] = useState(() => crypto.randomUUID());
   const lowerKey = useActionKey();
 
   const lowerPreview = useQuery({
@@ -184,11 +186,15 @@ export const ManagePlan = () => {
               <label key={reason} className="flex items-center gap-2.5">
                 <Checkbox
                   checked={chosen.includes(reason)}
-                  onChange={() =>
+                  onChange={() => {
                     setChosen((now) =>
                       now.includes(reason) ? now.filter((r) => r !== reason) : [...now, reason],
-                    )
-                  }
+                    );
+                    if (cancel.isError) {
+                      setCancelKey(crypto.randomUUID());
+                      cancel.reset();
+                    }
+                  }}
                   data-testid={`manage.reason.${reason}`}
                 />
                 <span>{lookup(`billing.cancel.reason.${reason}`) ?? reason}</span>
