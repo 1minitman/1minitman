@@ -538,3 +538,20 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
     });
   },
 });
+
+/**
+ * The A33 overview's Reports open tile (P-0970): reports open, triaged or in review now, and those
+ * past their due time, as the report list counts them, in the admin's `reports.read` scope.
+ */
+export const reportQueueCounts = async (
+  database: Database,
+  actor: { adminId: string; scopes: readonly Scope[] },
+): Promise<{ open: number; overdue: number }> => {
+  const [row] = await database.db.execute<{ open: number; overdue: number }>(sql`
+    SELECT count(*)::int AS open,
+           (count(*) FILTER (WHERE reports.sla_due_at < now()))::int AS overdue
+      ${REPORT_FROM}
+     WHERE reports.status::text = ANY(${OPEN})
+       AND ${reportScopeSql(actor.scopes, actor.adminId)}`);
+  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0 };
+};

@@ -105,9 +105,13 @@ import {
   watchersOnDecide,
 } from './modules/safety-cases';
 import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
-import { postgresAdminAnalytics } from './modules/analytics-admin';
-import { postgresSafetyReports } from './modules/safety-reports';
-import { banRequesterFrom, createBadgeReviewModule } from './modules/verification';
+import { postgresAdminAnalytics, readOnlyReader } from './modules/analytics-admin';
+import { postgresSafetyReports, reportQueueCounts } from './modules/safety-reports';
+import {
+  badgeQueueCounts,
+  banRequesterFrom,
+  createBadgeReviewModule,
+} from './modules/verification';
 import { postgresResearch } from './modules/research';
 import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
@@ -293,6 +297,7 @@ import {
   venuesCodecs,
   createEscalations,
   escalationEvents,
+  escalationQueueCounts,
   postgresEscalationsStore,
   postgresAdminEventsStore,
   escalationReassigner,
@@ -1386,6 +1391,17 @@ const app = createApp({
     adminAnalytics: {
       analytics: postgresAdminAnalytics(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+    },
+    // MOD-18-API-03 (P-0970, TRX-745): the A33 overview, each queue counted by its own store.
+    adminOverview: {
+      reader: readOnlyReader(adminDatabase),
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      queues: {
+        badges: (actor) => badgeQueueCounts(adminDatabase, actor),
+        reports: (actor) => reportQueueCounts(adminDatabase, actor),
+        escalations: (actor) => escalationQueueCounts(adminDatabase, actor),
+      },
+      approvalsWaiting: (adminId) => adminAccess.approvals.count(adminId, 'waiting'),
     },
     // MOD-17-API-05 (P-0656, TRX-437): the security incidents register.
     networkIncidents: postgresIncidents(adminDatabase),

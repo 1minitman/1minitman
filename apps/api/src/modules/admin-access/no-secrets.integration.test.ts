@@ -87,11 +87,11 @@ import { createSafetyCatalogueModule } from '../safety-catalogue';
 import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
-import { postgresAdminAnalytics } from '../analytics-admin';
+import { postgresAdminAnalytics, readOnlyReader } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { createTrafficStore } from '../network-traffic';
-import { postgresSafetyReports } from '../safety-reports';
+import { postgresSafetyReports, reportQueueCounts } from '../safety-reports';
 import {
   createCmsMediaService,
   postgresCmsCollectionsStore,
@@ -101,10 +101,15 @@ import {
 } from '../cms';
 import { postgresApplicationsStore } from '../careers';
 import { createWaitlistAdminStore } from '../waitlist';
-import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
+import {
+  createEscalations,
+  escalationQueueCounts,
+  postgresAdminEventsStore,
+  postgresEscalationsStore,
+} from '../meetups';
 import { postgresResearch } from '../research';
 import { postgresAnalyticsReports } from '../analytics-reports';
-import { createBadgeReviewModule } from '../verification';
+import { badgeQueueCounts, createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
 import { createLegalRepository } from '../legal-documents';
 import {
@@ -922,7 +927,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
     if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
     // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
-    if (path.startsWith('/analytics/')) {
+    // The A33 overview (MOD-18-API-03, P-0970) reads the same kind of range.
+    if (path.startsWith('/analytics/') || path === '/overview') {
       return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
     }
     if (path === '/config/app-versions/preview') {
@@ -1248,6 +1254,21 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         analytics: postgresAdminAnalytics(database),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
+      },
+      // MOD-18-API-03 (P-0970): the A33 overview on the real reads and queue stores.
+      adminOverview: {
+        reader: readOnlyReader(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+        queues: {
+          badges: (actor: Parameters<typeof badgeQueueCounts>[1]) =>
+            badgeQueueCounts(database, actor),
+          reports: (actor: Parameters<typeof reportQueueCounts>[1]) =>
+            reportQueueCounts(database, actor),
+          escalations: (actor: Parameters<typeof escalationQueueCounts>[1]) =>
+            escalationQueueCounts(database, actor),
+        },
+        approvalsWaiting: (adminId: string) => access.approvals.count(adminId, 'waiting'),
       },
       // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
       safetyReports: {

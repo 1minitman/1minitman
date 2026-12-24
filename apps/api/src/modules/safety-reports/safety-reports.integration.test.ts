@@ -19,7 +19,7 @@ import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
 import { adminReportGetRoute } from '@1minitman/contracts/routes';
 import { expectContract } from '../../surfaces/contract-response.test-support';
-import { postgresSafetyReports, type SafetyReports } from './index';
+import { postgresSafetyReports, reportQueueCounts, type SafetyReports } from './index';
 import {
   endPlacementForTest,
   placeMemberForTest,
@@ -330,6 +330,25 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     const evidence = await call(ghana, 'POST', `/reports/${ng.id}/evidence`, { reason });
     expect(evidence.status).toBe(404);
     expect((await auditOf(ng.id)).length).toBe(0);
+  });
+
+  test('the A33 Reports open tile (P-0970): open, triaged or in review, and overdue, in scope', async () => {
+    // A reserved test country of its own, so the shared database's other reports do not count.
+    const country = 'QN';
+    const late = await report({ country });
+    await report({ country });
+    const closed = await report({ country });
+    await database.db.execute(sql`
+      UPDATE reports SET sla_due_at = now() - interval '1 minute' WHERE id = ${late.id}::uuid`);
+    await database.db.execute(sql`
+      UPDATE reports SET status = 'dismissed' WHERE id = ${closed.id}::uuid`);
+    const counted = (scopes: { kind: 'country' | 'global'; value: string | null }[]) =>
+      reportQueueCounts(database, { adminId: global.adminId, scopes });
+    expect(await counted([{ kind: 'country', value: country }])).toEqual({ open: 2, overdue: 1 });
+    expect(await counted([{ kind: 'country', value: 'QM' }])).toEqual({ open: 0, overdue: 0 });
+    const all = await counted([{ kind: 'global', value: null }]);
+    expect(all.open).toBeGreaterThanOrEqual(2);
+    expect(all.overdue).toBeGreaterThanOrEqual(1);
   });
 
   test('one report by id (P-0653): the list’s item and its version; out of scope or unknown is 404; nothing audited', async () => {

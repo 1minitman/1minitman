@@ -236,7 +236,12 @@ import { mountCatalogueRoutes, type SafetyCatalogue } from '../modules/safety-ca
 import { mountSafetyCaseRoutes, type CaseExtras, type SafetyCases } from '../modules/safety-cases';
 import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
-import { mountAdminAnalyticsRoutes, type AdminAnalytics } from '../modules/analytics-admin';
+import {
+  mountAdminAnalyticsRoutes,
+  mountOverviewRoutes,
+  type AdminAnalytics,
+  type OverviewPorts,
+} from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
 import { mountAppealRoutes, type SafetyAppeals } from '../modules/safety-appeals';
 import { mountQueueCountRoutes } from '../modules/queue-counts';
@@ -500,6 +505,8 @@ export interface SurfaceDeps {
     analytics: AdminAnalytics;
     scopesOf: ModerationRoutesDeps['scopesOf'];
   };
+  /** MOD-18-API-03 (P-0970): the A33 overview. Left out, the route exists and answers 503. */
+  adminOverview?: OverviewPorts;
   /**
    * MOD-09-API-07 (P-0491): A14 reports and their frozen evidence. Left out, the routes exist and
    * answer 503; `scopesOf` reads an admin's scopes for a permission (`adminScopes`).
@@ -1490,6 +1497,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       scopesOf: deps.adminAnalytics?.scopesOf ?? noScopes,
       ...(deps.adminAnalytics ? { analytics: deps.adminAnalytics.analytics } : {}),
+    });
+    // MOD-18-API-03 (P-0970): the A33 overview.
+    mountOverviewRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.adminOverview ? { overview: deps.adminOverview } : {}),
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
     mountReportRoutes(router, {
