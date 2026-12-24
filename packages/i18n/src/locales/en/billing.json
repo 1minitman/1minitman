@@ -89,5 +89,8 @@
   "billing.billedVia.google_play": "Billed through Google Play",
   "billing.billedVia.flutterwave": "Billed on the web",
   "billing.card.expires": "Expires {date}",
-  "billing.card.change": "Change card"
+  "billing.card.change": "Change card",
+  "billing.lapse.link": "What to keep when your plan ends",
+  "billing.lapse.renew": "Renew instead",
+  "billing.lapse.renewNote": "Your plan keeps going where you pay for it, and nothing is hidden."
 }

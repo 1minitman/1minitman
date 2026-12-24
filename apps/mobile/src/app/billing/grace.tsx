@@ -5,6 +5,7 @@ import { Linking, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { LapseLink } from '@/components/billing/lapse-link';
 import {
   BILLING_KEY,
   BILLING_WEB_APP_KEY,
@@ -88,7 +89,11 @@ export default function Grace() {
       <View className="px-4">
         <AuthHeader title={t('billing.title')} onBack={() => router.back()} />
       </View>
-      <View className="gap-4 px-4">{body()}</View>
+      <View className="gap-4 px-4">
+        {body()}
+        {/* What to keep if the payment never goes through (BL6, P-0934). */}
+        <LapseLink testID="bl5.lapse" />
+      </View>
     </SafeAreaView>
   );
 }

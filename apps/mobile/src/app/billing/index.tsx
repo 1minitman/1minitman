@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { LapseLink } from '@/components/billing/lapse-link';
 import {
   BILLING_KEY,
   BILLING_WEB_APP_KEY,
@@ -179,6 +180,8 @@ export default function PlanAndBilling() {
           testID="billing.history"
           onPress={go('/billing/history')}
         />
+        {/* BL6 while a lapse is coming (P-0934). */}
+        <LapseLink testID="bl1.lapse" />
         {stage ? (
           <Button
             label={t('billing.trial.title')}

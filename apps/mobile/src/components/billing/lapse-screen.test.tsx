@@ -1,7 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Linking } from 'react-native';
 import LapseChoices from '@/app/billing/lapse';
+import { billingCalls } from '@/lib/billing';
+import { billing, subscription } from '@/lib/billing.test-support';
 import { chatsCalls } from '@/lib/chats';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { lapseCalls } from '@/lib/lapse';
 import { chat, lapse, slot } from '@/lib/lapse.test-support';
@@ -16,6 +21,10 @@ jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('@/lib/lapse', () => ({
   ...jest.requireActual('@/lib/lapse'),
   lapseCalls: { view: jest.fn(), save: jest.fn() },
+}));
+jest.mock('@/lib/billing', () => ({
+  ...jest.requireActual('@/lib/billing'),
+  billingCalls: { billing: jest.fn() },
 }));
 jest.mock('@/lib/chats', () => ({
   ...jest.requireActual('@/lib/chats'),
@@ -60,6 +69,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   useNetworkStore.setState({ online: true });
   view.mockResolvedValue(lapse());
+  useConfigStore.setState({ config: null });
+  jest.mocked(billingCalls.billing).mockResolvedValue(billing());
   jest.mocked(settingsCalls.me).mockResolvedValue({ media: MEDIA } as never);
   jest.mocked(chatsCalls.conversations).mockResolvedValue({
     items: [chat(1), chat(2), chat(3)],
@@ -156,5 +167,39 @@ describe('BL6 what to keep', () => {
     expect(screen.getByTestId('bl6.count.photos')).toHaveTextContent('3 photos');
     await act(async () => useNetworkStore.setState({ online: false }));
     expect(screen.getByTestId('bl6.save')).toBeDisabled();
+  });
+});
+
+describe('BL6 Renew instead (P-0934)', () => {
+  const WEB = 'https://billing.example.test';
+  const webPlan = () =>
+    billing({
+      subscription: subscription({ billed_via: 'flutterwave' }),
+      store_manage_url: null,
+    });
+
+  it("opens where the plan is billed: the store's page for a store plan", async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await show();
+    await fireEvent.press(screen.getByTestId('bl6.renew'));
+    expect(openURL).toHaveBeenCalledWith(billing().store_manage_url);
+  });
+
+  it('the billing web app for a web plan; hidden while it is unset or not https', async () => {
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.mocked(billingCalls.billing).mockResolvedValue(webPlan());
+    await show();
+    expect(screen.queryByTestId('bl6.renew')).toBeNull();
+    await screen.unmount();
+    useConfigStore.setState({
+      config: CONFIG({ config: { 'billing.web_app_url': 'http://billing.example.test' } }),
+    });
+    await show();
+    expect(screen.queryByTestId('bl6.renew')).toBeNull();
+    await screen.unmount();
+    useConfigStore.setState({ config: CONFIG({ config: { 'billing.web_app_url': WEB } }) });
+    await show();
+    await fireEvent.press(screen.getByTestId('bl6.renew'));
+    expect(openURL).toHaveBeenCalledWith(WEB);
   });
 });
