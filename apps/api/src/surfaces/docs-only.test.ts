@@ -2,43 +2,29 @@ import { describe, expect, test } from 'bun:test';
 import { BUILD_STATUS_EXTENSION } from '@1minitman/contracts/routes';
 import { buildOpenApiDocument, createApp } from '../app';
 import { testAppDeps } from '../platform/observability/test-support';
-import { DOCS_ONLY_MEMBER_ROUTES } from './docs-only';
+import { DOCS_ONLY_MEMBER_ROUTES, DOCS_ONLY_PUBLIC_ROUTES } from './docs-only';
 
 // The docs-only member routes (coordinator, 12 Dec 2026; MOD-06-API-01, P-0409; MOD-07-API-01,
 // P-0425; MOD-08-API-01, P-0439). A handler task that mounts one of these removes it here and in
 // docs-only.ts in the same change.
 const EXPECTED = [
-  // MOD-09-API-05
-  'POST /v1/me/age-check',
-  // MOD-07-API-02
-  'GET /v1/discovery/deck',
-  // MOD-07-API-05
-  'GET /v1/specs/{userId}',
-  // MOD-07-API-06
-  'GET /v1/likes',
-  'GET /v1/matches/{id}',
-  // MOD-07-API-07
-  'PUT /v1/me/status',
-  // MOD-07-API-08
-  'GET /v1/spotlight',
-  'PUT /v1/me/spotlight',
-  // MOD-08-API-02
-  'GET /v1/matches',
+  // MOD-06-API-04
+  'POST /v1/verification/liveness/session',
+  'POST /v1/verification/liveness/result',
   // MOD-08-API-04
-  // MOD-08-API-05
-  'GET /v1/conversations/{id}/messages',
-  'GET /v1/conversations/{id}/media',
+  // MOD-08-API-05 (mounted by P-0798)
   // MOD-08-API-06
   // MOD-08-API-07
   // MOD-08-API-08
   // MOD-08-API-09
-  // MOD-08-API-11
-  'POST /v1/conversations/{id}/calls',
-  'POST /v1/calls/{id}/answer',
-  'POST /v1/calls/{id}/decline',
-  'POST /v1/calls/{id}/end',
-  'POST /v1/calls/{id}/feedback',
+  // MOD-13-API-06 and -07 (MOD-13-API-01, P-0548); MOD-13-API-05 mounted the trusted contacts; MOD-13-API-02 mounted GET /v1/venues,
+  // MOD-13-API-03 the meet-up create, read, answer, proposal and cancel, MOD-13-API-04 the
+  // check-in, snooze and help, MOD-13-API-08 the feedback (P-0768)
 ];
+
+/** The docs-only public routes (MOD-13-API-01, P-0548). */
+// MOD-13-API-06 (P-0577) mounted the share page; nothing public is docs-only now.
+const EXPECTED_PUBLIC: string[] = [];
 
 type Operation = Record<string, unknown>;
 const operations = (surface: 'member' | 'admin' | 'public') => {
@@ -66,14 +52,25 @@ describe('docs-only member routes', () => {
       .map(({ name }) => name)
       .sort();
     expect(marked).toEqual([...EXPECTED].sort());
-    for (const surface of ['admin', 'public'] as const) {
-      expect(operations(surface).filter(({ op }) => BUILD_STATUS_EXTENSION in op)).toEqual([]);
-    }
+    expect(operations('admin').filter(({ op }) => BUILD_STATUS_EXTENSION in op)).toEqual([]);
+  });
+
+  test('the public list and document agree, each marked not-built', () => {
+    expect(
+      DOCS_ONLY_PUBLIC_ROUTES.map(
+        (route) => `${route.method.toUpperCase()} /public/v1${route.path}`,
+      ),
+    ).toEqual(EXPECTED_PUBLIC);
+    const marked = operations('public')
+      .filter(({ op }) => op[BUILD_STATUS_EXTENSION] === 'not-built')
+      .map(({ name }) => name)
+      .sort();
+    expect(marked).toEqual([...EXPECTED_PUBLIC].sort());
   });
 
   test('none of them has a handler: each answers 404', async () => {
     const app = createApp(testAppDeps());
-    for (const name of EXPECTED) {
+    for (const name of [...EXPECTED, ...EXPECTED_PUBLIC]) {
       const [method, template] = name.split(' ') as [string, string];
       // A path parameter gets a well-formed id, so a 404 means no handler, not a bad path.
       const path = template.replace(/\{[^}]+\}/g, '0190a5a0-0000-7000-8000-000000000000');
@@ -83,6 +80,17 @@ describe('docs-only member routes', () => {
         ...(method === 'GET' ? {} : { body: '{}' }),
       });
       expect({ name, status: res.status }).toEqual({ name, status: 404 });
+    }
+  });
+
+  test('MOD-08 (P-0798): the thread and media reads are mounted: signed out, each asks for sign-in', async () => {
+    const app = createApp(testAppDeps());
+    for (const path of [
+      '/v1/conversations/0190a5a0-0000-7000-8000-000000000000/messages',
+      '/v1/conversations/0190a5a0-0000-7000-8000-000000000000/media',
+    ]) {
+      const res = await app.request(path, { headers: { authorization: 'Bearer not-a-token' } });
+      expect({ path, status: res.status }).toEqual({ path, status: 401 });
     }
   });
 });
