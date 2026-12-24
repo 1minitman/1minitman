@@ -24,6 +24,8 @@ export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   blocked: '/settings/blocked',
   // P3 (P-0778).
   partnerPreferences: '/upgrade/preferences',
+  // Plan & billing, the minimal hub (P-0899) until BL1 (P-0908).
+  plan: '/billing',
   // GD3 (P-0915).
   safetyBriefing: '/upgrade/safety-briefing',
 };
