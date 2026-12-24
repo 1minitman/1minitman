@@ -24,26 +24,26 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 
 | Module                                                                                                                   | State           | Since       | Last entry | Open gaps |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
-| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-0721     | 60        |
-| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | Admin           | 11 Dec 2026 | P-0631     | 0         |
-| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Web             | 13 Dec 2026 | P-0474     | 7         |
-| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Mobile          | 11 Dec 2026 | P-0666     | 12        |
-| [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | API gate passed | 17 Dec 2026 | P-0671     | 7         |
-| [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | API gate passed | 18 Dec 2026 | P-0695     | 3         |
-| [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | API in progress | 13 Dec 2026 | P-0470     | 11        |
-| [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-0698     | 7         |
-| [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API in progress | 13 Dec 2026 | P-0527     | 13        |
-| [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API in progress | 13 Dec 2026 | P-0653     | 13        |
-| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API in progress | 14 Dec 2026 | P-0662     | 12        |
-| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-0612     | 13        |
-| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API in progress | 16 Dec 2026 | P-0617     | 12        |
-| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-0710     | 12        |
-| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-0684     | 18        |
-| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-0620     | 16        |
-| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-0709     | 11        |
-| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-0699     | 9         |
-| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0654     | 13        |
-| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-0661     | 6         |
+| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-0964     | 60        |
+| [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | Admin           | 11 Dec 2026 | P-0933     | 0         |
+| [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Web             | 13 Dec 2026 | P-0951     | 7         |
+| [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Mobile          | 11 Dec 2026 | P-0952     | 12        |
+| [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | API gate passed | 17 Dec 2026 | P-0925     | 7         |
+| [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | API gate passed | 18 Dec 2026 | P-0796     | 3         |
+| [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | API in progress | 13 Dec 2026 | P-0972     | 14        |
+| [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-0929     | 7         |
+| [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API gate passed | 21 Dec 2026 | P-0945     | 4         |
+| [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API gate passed | 21 Dec 2026 | P-0879     | 10        |
+| [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-0947     | 17        |
+| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-0984     | 10        |
+| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-0984     | 5         |
+| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-0984     | 10        |
+| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-0984     | 18        |
+| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-0984     | 16        |
+| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-0984     | 9         |
+| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-0984     | 4         |
+| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0984     | 9         |
+| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-0984     | 6         |
 
 <!-- board:end -->
 
