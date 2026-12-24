@@ -38,6 +38,7 @@ import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as RevenueDriftRouteImport } from './routes/revenue.drift'
 import { Route as RevenueInvoicesRouteImport } from './routes/revenue.invoices'
+import { Route as RevenueOffersRouteImport } from './routes/revenue.offers'
 import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
 import { Route as SafetyRiskRouteImport } from './routes/safety.risk'
 import { Route as SafetySanctionsRouteImport } from './routes/safety.sanctions'
@@ -64,6 +65,8 @@ import { Route as PlatformFlagsKeyRouteImport } from './routes/platform.flags.$k
 import { Route as PlatformFlagsNewRouteImport } from './routes/platform.flags.new'
 import { Route as RevenueReconciliationIndexRouteImport } from './routes/revenue.reconciliation.index'
 import { Route as RevenueReconciliationRunIdRouteImport } from './routes/revenue.reconciliation.$runId'
+import { Route as RevenueReportsIndexRouteImport } from './routes/revenue.reports.index'
+import { Route as RevenueReportsExportsRouteImport } from './routes/revenue.reports.exports'
 import { Route as RevenueSubscriptionsIndexRouteImport } from './routes/revenue.subscriptions.index'
 import { Route as RevenueSubscriptionsSubscriptionIdRouteImport } from './routes/revenue.subscriptions.$subscriptionId'
 import { Route as RevenueTransactionsIndexRouteImport } from './routes/revenue.transactions.index'
@@ -236,6 +239,11 @@ const RevenueInvoicesRoute = RevenueInvoicesRouteImport.update({
   path: '/revenue/invoices',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RevenueOffersRoute = RevenueOffersRouteImport.update({
+  id: '/revenue/offers',
+  path: '/revenue/offers',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
   id: '/safety/macros',
   path: '/safety/macros',
@@ -370,6 +378,16 @@ const RevenueReconciliationRunIdRoute =
     path: '/revenue/reconciliation/$runId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RevenueReportsIndexRoute = RevenueReportsIndexRouteImport.update({
+  id: '/revenue/reports/',
+  path: '/revenue/reports/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RevenueReportsExportsRoute = RevenueReportsExportsRouteImport.update({
+  id: '/revenue/reports/exports',
+  path: '/revenue/reports/exports',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RevenueSubscriptionsIndexRoute =
   RevenueSubscriptionsIndexRouteImport.update({
     id: '/revenue/subscriptions/',
@@ -539,6 +557,7 @@ export interface FileRoutesByFullPath {
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
+  '/revenue/offers': typeof RevenueOffersRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -557,6 +576,7 @@ export interface FileRoutesByFullPath {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/reconciliation/$runId': typeof RevenueReconciliationRunIdRoute
+  '/revenue/reports/exports': typeof RevenueReportsExportsRoute
   '/revenue/subscriptions/$subscriptionId': typeof RevenueSubscriptionsSubscriptionIdRoute
   '/revenue/transactions/$transactionId': typeof RevenueTransactionsTransactionIdRoute
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
@@ -576,6 +596,7 @@ export interface FileRoutesByFullPath {
   '/engagement/groups/': typeof EngagementGroupsIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/revenue/reconciliation/': typeof RevenueReconciliationIndexRoute
+  '/revenue/reports/': typeof RevenueReportsIndexRoute
   '/revenue/subscriptions/': typeof RevenueSubscriptionsIndexRoute
   '/revenue/transactions/': typeof RevenueTransactionsIndexRoute
   '/revenue/webhooks/': typeof RevenueWebhooksIndexRoute
@@ -622,6 +643,7 @@ export interface FileRoutesByTo {
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
+  '/revenue/offers': typeof RevenueOffersRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -640,6 +662,7 @@ export interface FileRoutesByTo {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/reconciliation/$runId': typeof RevenueReconciliationRunIdRoute
+  '/revenue/reports/exports': typeof RevenueReportsExportsRoute
   '/revenue/subscriptions/$subscriptionId': typeof RevenueSubscriptionsSubscriptionIdRoute
   '/revenue/transactions/$transactionId': typeof RevenueTransactionsTransactionIdRoute
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
@@ -659,6 +682,7 @@ export interface FileRoutesByTo {
   '/engagement/groups': typeof EngagementGroupsIndexRoute
   '/platform/flags': typeof PlatformFlagsIndexRoute
   '/revenue/reconciliation': typeof RevenueReconciliationIndexRoute
+  '/revenue/reports': typeof RevenueReportsIndexRoute
   '/revenue/subscriptions': typeof RevenueSubscriptionsIndexRoute
   '/revenue/transactions': typeof RevenueTransactionsIndexRoute
   '/revenue/webhooks': typeof RevenueWebhooksIndexRoute
@@ -706,6 +730,7 @@ export interface FileRoutesById {
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
+  '/revenue/offers': typeof RevenueOffersRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -724,6 +749,7 @@ export interface FileRoutesById {
   '/platform/flags/$key': typeof PlatformFlagsKeyRoute
   '/platform/flags/new': typeof PlatformFlagsNewRoute
   '/revenue/reconciliation/$runId': typeof RevenueReconciliationRunIdRoute
+  '/revenue/reports/exports': typeof RevenueReportsExportsRoute
   '/revenue/subscriptions/$subscriptionId': typeof RevenueSubscriptionsSubscriptionIdRoute
   '/revenue/transactions/$transactionId': typeof RevenueTransactionsTransactionIdRoute
   '/revenue/webhooks/$webhookId': typeof RevenueWebhooksWebhookIdRoute
@@ -743,6 +769,7 @@ export interface FileRoutesById {
   '/engagement/groups/': typeof EngagementGroupsIndexRoute
   '/platform/flags/': typeof PlatformFlagsIndexRoute
   '/revenue/reconciliation/': typeof RevenueReconciliationIndexRoute
+  '/revenue/reports/': typeof RevenueReportsIndexRoute
   '/revenue/subscriptions/': typeof RevenueSubscriptionsIndexRoute
   '/revenue/transactions/': typeof RevenueTransactionsIndexRoute
   '/revenue/webhooks/': typeof RevenueWebhooksIndexRoute
@@ -791,6 +818,7 @@ export interface FileRouteTypes {
     | '/platform/webhooks'
     | '/revenue/drift'
     | '/revenue/invoices'
+    | '/revenue/offers'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -809,6 +837,7 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/reconciliation/$runId'
+    | '/revenue/reports/exports'
     | '/revenue/subscriptions/$subscriptionId'
     | '/revenue/transactions/$transactionId'
     | '/revenue/webhooks/$webhookId'
@@ -828,6 +857,7 @@ export interface FileRouteTypes {
     | '/engagement/groups/'
     | '/platform/flags/'
     | '/revenue/reconciliation/'
+    | '/revenue/reports/'
     | '/revenue/subscriptions/'
     | '/revenue/transactions/'
     | '/revenue/webhooks/'
@@ -874,6 +904,7 @@ export interface FileRouteTypes {
     | '/platform/webhooks'
     | '/revenue/drift'
     | '/revenue/invoices'
+    | '/revenue/offers'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -892,6 +923,7 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/reconciliation/$runId'
+    | '/revenue/reports/exports'
     | '/revenue/subscriptions/$subscriptionId'
     | '/revenue/transactions/$transactionId'
     | '/revenue/webhooks/$webhookId'
@@ -911,6 +943,7 @@ export interface FileRouteTypes {
     | '/engagement/groups'
     | '/platform/flags'
     | '/revenue/reconciliation'
+    | '/revenue/reports'
     | '/revenue/subscriptions'
     | '/revenue/transactions'
     | '/revenue/webhooks'
@@ -957,6 +990,7 @@ export interface FileRouteTypes {
     | '/platform/webhooks'
     | '/revenue/drift'
     | '/revenue/invoices'
+    | '/revenue/offers'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -975,6 +1009,7 @@ export interface FileRouteTypes {
     | '/platform/flags/$key'
     | '/platform/flags/new'
     | '/revenue/reconciliation/$runId'
+    | '/revenue/reports/exports'
     | '/revenue/subscriptions/$subscriptionId'
     | '/revenue/transactions/$transactionId'
     | '/revenue/webhooks/$webhookId'
@@ -994,6 +1029,7 @@ export interface FileRouteTypes {
     | '/engagement/groups/'
     | '/platform/flags/'
     | '/revenue/reconciliation/'
+    | '/revenue/reports/'
     | '/revenue/subscriptions/'
     | '/revenue/transactions/'
     | '/revenue/webhooks/'
@@ -1041,6 +1077,7 @@ export interface RootRouteChildren {
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   RevenueDriftRoute: typeof RevenueDriftRoute
   RevenueInvoicesRoute: typeof RevenueInvoicesRoute
+  RevenueOffersRoute: typeof RevenueOffersRoute
   SafetyMacrosRoute: typeof SafetyMacrosRoute
   SafetyRiskRoute: typeof SafetyRiskRoute
   SafetySanctionsRoute: typeof SafetySanctionsRoute
@@ -1059,6 +1096,7 @@ export interface RootRouteChildren {
   PlatformFlagsKeyRoute: typeof PlatformFlagsKeyRoute
   PlatformFlagsNewRoute: typeof PlatformFlagsNewRoute
   RevenueReconciliationRunIdRoute: typeof RevenueReconciliationRunIdRoute
+  RevenueReportsExportsRoute: typeof RevenueReportsExportsRoute
   RevenueSubscriptionsSubscriptionIdRoute: typeof RevenueSubscriptionsSubscriptionIdRoute
   RevenueTransactionsTransactionIdRoute: typeof RevenueTransactionsTransactionIdRoute
   RevenueWebhooksWebhookIdRoute: typeof RevenueWebhooksWebhookIdRoute
@@ -1078,6 +1116,7 @@ export interface RootRouteChildren {
   EngagementGroupsIndexRoute: typeof EngagementGroupsIndexRoute
   PlatformFlagsIndexRoute: typeof PlatformFlagsIndexRoute
   RevenueReconciliationIndexRoute: typeof RevenueReconciliationIndexRoute
+  RevenueReportsIndexRoute: typeof RevenueReportsIndexRoute
   RevenueSubscriptionsIndexRoute: typeof RevenueSubscriptionsIndexRoute
   RevenueTransactionsIndexRoute: typeof RevenueTransactionsIndexRoute
   RevenueWebhooksIndexRoute: typeof RevenueWebhooksIndexRoute
@@ -1301,6 +1340,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RevenueInvoicesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/revenue/offers': {
+      id: '/revenue/offers'
+      path: '/revenue/offers'
+      fullPath: '/revenue/offers'
+      preLoaderRoute: typeof RevenueOffersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/safety/macros': {
       id: '/safety/macros'
       path: '/safety/macros'
@@ -1481,6 +1527,20 @@ declare module '@tanstack/react-router' {
       path: '/revenue/reconciliation/$runId'
       fullPath: '/revenue/reconciliation/$runId'
       preLoaderRoute: typeof RevenueReconciliationRunIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/revenue/reports/': {
+      id: '/revenue/reports/'
+      path: '/revenue/reports'
+      fullPath: '/revenue/reports/'
+      preLoaderRoute: typeof RevenueReportsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/revenue/reports/exports': {
+      id: '/revenue/reports/exports'
+      path: '/revenue/reports/exports'
+      fullPath: '/revenue/reports/exports'
+      preLoaderRoute: typeof RevenueReportsExportsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/revenue/subscriptions/': {
@@ -1697,6 +1757,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   RevenueDriftRoute: RevenueDriftRoute,
   RevenueInvoicesRoute: RevenueInvoicesRoute,
+  RevenueOffersRoute: RevenueOffersRoute,
   SafetyMacrosRoute: SafetyMacrosRoute,
   SafetyRiskRoute: SafetyRiskRoute,
   SafetySanctionsRoute: SafetySanctionsRoute,
@@ -1715,6 +1776,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformFlagsKeyRoute: PlatformFlagsKeyRoute,
   PlatformFlagsNewRoute: PlatformFlagsNewRoute,
   RevenueReconciliationRunIdRoute: RevenueReconciliationRunIdRoute,
+  RevenueReportsExportsRoute: RevenueReportsExportsRoute,
   RevenueSubscriptionsSubscriptionIdRoute:
     RevenueSubscriptionsSubscriptionIdRoute,
   RevenueTransactionsTransactionIdRoute: RevenueTransactionsTransactionIdRoute,
@@ -1735,6 +1797,7 @@ const rootRouteChildren: RootRouteChildren = {
   EngagementGroupsIndexRoute: EngagementGroupsIndexRoute,
   PlatformFlagsIndexRoute: PlatformFlagsIndexRoute,
   RevenueReconciliationIndexRoute: RevenueReconciliationIndexRoute,
+  RevenueReportsIndexRoute: RevenueReportsIndexRoute,
   RevenueSubscriptionsIndexRoute: RevenueSubscriptionsIndexRoute,
   RevenueTransactionsIndexRoute: RevenueTransactionsIndexRoute,
   RevenueWebhooksIndexRoute: RevenueWebhooksIndexRoute,
