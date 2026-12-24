@@ -23,6 +23,7 @@ import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 const SEARCH_DEBOUNCE_MS = 350;
@@ -122,154 +123,159 @@ export default function Help() {
       <View className="px-4">
         <AuthHeader title={t('help.title')} onBack={() => router.back()} />
       </View>
-      <ScrollView contentContainerClassName="gap-5 px-4 pb-10" keyboardShouldPersistTaps="handled">
-        <Text variant="h2" accessibilityRole="header">
-          {t('help.heading')}
-        </Text>
-        <TextInput
-          value={typed}
-          onChangeText={setTyped}
-          placeholder={t('help.search')}
-          accessibilityLabel={t('help.search')}
-          returnKeyType="search"
-          className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
-          testID="help.search"
-        />
+      <KeyboardSafe>
+        <ScrollView
+          contentContainerClassName="gap-5 px-4 pb-10"
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text variant="h2" accessibilityRole="header">
+            {t('help.heading')}
+          </Text>
+          <TextInput
+            value={typed}
+            onChangeText={setTyped}
+            placeholder={t('help.search')}
+            accessibilityLabel={t('help.search')}
+            returnKeyType="search"
+            className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
+            testID="help.search"
+          />
 
-        {loadError && !articles.data && !categories.data ? (
-          <View className="gap-3">
-            <ErrorText testID="help.error">
-              {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
-            </ErrorText>
-            <Button
-              label={t('common.retry')}
-              variant="secondary"
-              onPress={() => {
-                void categories.refetch();
-                void articles.refetch();
-              }}
-              testID="help.retry"
-            />
-          </View>
-        ) : null}
-
-        {!listing && categories.data ? (
-          <View className="gap-1" testID="help.topics">
-            <Text variant="label">{t('help.topics')}</Text>
-            {categories.data.map((category) => (
-              <Pressable
-                key={category.key}
-                accessibilityRole="button"
-                onPress={() => {
-                  select();
-                  setTopic(category.key);
-                }}
-                className="min-h-touch flex-row items-center gap-3"
-                testID={`help.topic.${category.key}`}
-              >
-                <Feather name={ICONS[category.icon] ?? 'help-circle'} size={18} color={fg} />
-                <Text>
-                  {(t(category.title_key as MessageKey) as string | undefined) ?? category.key}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        ) : null}
-
-        <View className="gap-1" testID="help.articles">
-          {!listing ? <Text variant="label">{t('help.popular')}</Text> : null}
-          {topic && !query ? (
-            <Button
-              label={t('help.allTopics')}
-              variant="ghost"
-              onPress={() => setTopic(null)}
-              testID="help.topic.clear"
-            />
-          ) : null}
-          {articles.isPending ? (
-            <Skeleton className="h-16 w-full rounded" />
-          ) : articles.data?.length === 0 && query ? (
-            <Text muted testID="help.search.empty">
-              {fillMessage(t('help.search.empty'), { q: query })}
-            </Text>
-          ) : (
-            articles.data?.map((article) => <ArticleRow key={article.slug} article={article} />)
-          )}
-        </View>
-
-        {blocked ? null : (
-          <View className="gap-1" testID="help.contact">
-            <Text variant="label">{t('help.contact')}</Text>
-            <Button
-              label={t('help.chat.open')}
-              variant="secondary"
-              onPress={() => router.push('/help/chat')}
-              testID="help.chat"
-            />
-            {email ? (
+          {loadError && !articles.data && !categories.data ? (
+            <View className="gap-3">
+              <ErrorText testID="help.error">
+                {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
+              </ErrorText>
               <Button
-                label={fillMessage(t('help.email'), { email })}
+                label={t('common.retry')}
                 variant="secondary"
-                onPress={() => void Linking.openURL(`mailto:${email}`).catch(() => undefined)}
-                testID="help.email"
+                onPress={() => {
+                  void categories.refetch();
+                  void articles.refetch();
+                }}
+                testID="help.retry"
               />
-            ) : null}
-          </View>
-        )}
+            </View>
+          ) : null}
 
-        {blocked ? null : (
-          <View className="gap-2" testID="help.feedback">
-            <Text variant="title">{t('help.feedback.title')}</Text>
-            <View className="flex-row gap-2" accessibilityRole="radiogroup">
-              {[1, 2, 3, 4, 5].map((value) => (
+          {!listing && categories.data ? (
+            <View className="gap-1" testID="help.topics">
+              <Text variant="label">{t('help.topics')}</Text>
+              {categories.data.map((category) => (
                 <Pressable
-                  key={value}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: rating === value }}
-                  accessibilityLabel={fillMessage(t('help.feedback.rating'), { count: value })}
+                  key={category.key}
+                  accessibilityRole="button"
                   onPress={() => {
                     select();
-                    setRating(value);
-                    setSent(null);
+                    setTopic(category.key);
                   }}
-                  className="h-11 w-11 items-center justify-center"
-                  testID={`help.rating.${value}`}
+                  className="min-h-touch flex-row items-center gap-3"
+                  testID={`help.topic.${category.key}`}
                 >
-                  <Feather
-                    name="star"
-                    size={24}
-                    color={fg}
-                    style={{ opacity: value <= rating ? 1 : 0.3 }}
-                  />
+                  <Feather name={ICONS[category.icon] ?? 'help-circle'} size={18} color={fg} />
+                  <Text>
+                    {(t(category.title_key as MessageKey) as string | undefined) ?? category.key}
+                  </Text>
                 </Pressable>
               ))}
             </View>
-            <TextInput
-              multiline
-              value={text}
-              onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
-              placeholder={t('help.feedback.placeholder')}
-              accessibilityLabel={t('help.feedback.placeholder')}
-              className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
-              testID="help.feedback.text"
-            />
-            <Text variant="caption" muted className="text-right" testID="help.feedback.count">
-              {fillMessage(t('help.feedback.count'), { count: text.length, max: FEEDBACK_MAX })}
-            </Text>
-            <Button
-              label={t('help.feedback.send')}
-              disabled={rating < 1}
-              onPress={send}
-              testID="help.feedback.send"
-            />
-            {sent ? (
-              <Text muted testID="help.feedback.done">
-                {t(sent === 'queued' ? 'help.feedback.queued' : 'help.feedback.sent')}
-              </Text>
+          ) : null}
+
+          <View className="gap-1" testID="help.articles">
+            {!listing ? <Text variant="label">{t('help.popular')}</Text> : null}
+            {topic && !query ? (
+              <Button
+                label={t('help.allTopics')}
+                variant="ghost"
+                onPress={() => setTopic(null)}
+                testID="help.topic.clear"
+              />
             ) : null}
+            {articles.isPending ? (
+              <Skeleton className="h-16 w-full rounded" />
+            ) : articles.data?.length === 0 && query ? (
+              <Text muted testID="help.search.empty">
+                {fillMessage(t('help.search.empty'), { q: query })}
+              </Text>
+            ) : (
+              articles.data?.map((article) => <ArticleRow key={article.slug} article={article} />)
+            )}
           </View>
-        )}
-      </ScrollView>
+
+          {blocked ? null : (
+            <View className="gap-1" testID="help.contact">
+              <Text variant="label">{t('help.contact')}</Text>
+              <Button
+                label={t('help.chat.open')}
+                variant="secondary"
+                onPress={() => router.push('/help/chat')}
+                testID="help.chat"
+              />
+              {email ? (
+                <Button
+                  label={fillMessage(t('help.email'), { email })}
+                  variant="secondary"
+                  onPress={() => void Linking.openURL(`mailto:${email}`).catch(() => undefined)}
+                  testID="help.email"
+                />
+              ) : null}
+            </View>
+          )}
+
+          {blocked ? null : (
+            <View className="gap-2" testID="help.feedback">
+              <Text variant="title">{t('help.feedback.title')}</Text>
+              <View className="flex-row gap-2" accessibilityRole="radiogroup">
+                {[1, 2, 3, 4, 5].map((value) => (
+                  <Pressable
+                    key={value}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: rating === value }}
+                    accessibilityLabel={fillMessage(t('help.feedback.rating'), { count: value })}
+                    onPress={() => {
+                      select();
+                      setRating(value);
+                      setSent(null);
+                    }}
+                    className="h-11 w-11 items-center justify-center"
+                    testID={`help.rating.${value}`}
+                  >
+                    <Feather
+                      name="star"
+                      size={24}
+                      color={fg}
+                      style={{ opacity: value <= rating ? 1 : 0.3 }}
+                    />
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                multiline
+                value={text}
+                onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
+                placeholder={t('help.feedback.placeholder')}
+                accessibilityLabel={t('help.feedback.placeholder')}
+                className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
+                testID="help.feedback.text"
+              />
+              <Text variant="caption" muted className="text-right" testID="help.feedback.count">
+                {fillMessage(t('help.feedback.count'), { count: text.length, max: FEEDBACK_MAX })}
+              </Text>
+              <Button
+                label={t('help.feedback.send')}
+                disabled={rating < 1}
+                onPress={send}
+                testID="help.feedback.send"
+              />
+              {sent ? (
+                <Text muted testID="help.feedback.done">
+                  {t(sent === 'queued' ? 'help.feedback.queued' : 'help.feedback.sent')}
+                </Text>
+              ) : null}
+            </View>
+          )}
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

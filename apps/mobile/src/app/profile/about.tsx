@@ -16,6 +16,7 @@ import { dayOf, profileCalls, type Profile, type ProfilePatch } from '@/lib/prof
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { charCount, NICKNAME_MAX } from '@/lib/sign-up/rules';
 import { usePreferencesStore } from '@/stores/preferences';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 /** The contract's bio ceiling (`BioSchema`, 300). */
 const BIO_MAX = BioSchema.maxLength ?? 300;
@@ -134,88 +135,90 @@ export default function AboutYou() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.PM3">
-      <ScrollView contentContainerClassName="grow px-4 pb-8" keyboardShouldPersistTaps="handled">
-        <AuthHeader onBack={() => router.back()} title={t('pm3.title')} />
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="grow px-4 pb-8" keyboardShouldPersistTaps="handled">
+          <AuthHeader onBack={() => router.back()} title={t('pm3.title')} />
 
-        {stale ? (
-          <View className="mt-3 gap-2" testID="pm3.stale">
-            <ErrorText testID="pm3.stale.message">{t('error.precondition_failed')}</ErrorText>
-            <Button
-              label={t('pm3.reload')}
-              variant="secondary"
-              testID="pm3.reload"
-              onPress={() => void reload()}
+          {stale ? (
+            <View className="mt-3 gap-2" testID="pm3.stale">
+              <ErrorText testID="pm3.stale.message">{t('error.precondition_failed')}</ErrorText>
+              <Button
+                label={t('pm3.reload')}
+                variant="secondary"
+                testID="pm3.reload"
+                onPress={() => void reload()}
+              />
+            </View>
+          ) : null}
+          {failure ? (
+            <View className="mt-3">
+              <ErrorText testID="pm3.error">{failure}</ErrorText>
+            </View>
+          ) : null}
+
+          <View className="mt-4 gap-4">
+            <TextField
+              label={t('pm3.nickname')}
+              value={draft.nickname}
+              onChangeText={(value) => edit('nickname', value)}
+              editable={!cooldown && !saving}
+              maxLength={NICKNAME_MAX}
+              autoCapitalize="none"
+              autoCorrect={false}
+              hint={
+                cooldown
+                  ? fillMessage(t('pm1.nickname.next'), {
+                      date: dayOf(profile.nickname_next_change_at!, locale),
+                    })
+                  : t('pm3.nickname.hint')
+              }
+              error={fieldErrors.nickname ?? null}
+              testID="pm3.nickname"
+            />
+            <TextField
+              label={t('pm3.bio')}
+              value={draft.bio}
+              onChangeText={(value) => edit('bio', value)}
+              editable={!saving}
+              multiline
+              hint={fillMessage(t('pm3.bio.count'), { count: charCount(draft.bio), max: BIO_MAX })}
+              error={
+                fieldErrors.bio ??
+                (charCount(draft.bio) > BIO_MAX
+                  ? fillMessage(t('error.field.too_long'), { label: t('pm3.bio'), max: BIO_MAX })
+                  : null)
+              }
+              testID="pm3.bio"
+            />
+            <ChoiceCards<Intention>
+              legend={t('pm1.intention')}
+              choices={INTENTIONS.map((intention) => ({
+                value: intention,
+                label: t(`auth.setUp.intention.${intention}`),
+                hint: t(`auth.setUp.intention.${intention}.hint`),
+                testID: `pm3.intention.${intention}`,
+              }))}
+              value={draft.intention}
+              onChange={(intention) => edit('intention', intention)}
+              testID="pm3.intention"
             />
           </View>
-        ) : null}
-        {failure ? (
-          <View className="mt-3">
-            <ErrorText testID="pm3.error">{failure}</ErrorText>
+
+          <View className="mt-6">
+            <Button
+              label={t(saving ? 'pm3.saving' : 'pm3.save')}
+              testID="pm3.save"
+              disabled={!dirty || saving || tooLong || stale || online === false}
+              onPress={() => void save()}
+            />
+            {online === false ? (
+              <Text variant="body-sm" muted className="mt-2" testID="pm3.offline">
+                {t('pm1.offline')}
+              </Text>
+            ) : null}
           </View>
-        ) : null}
-
-        <View className="mt-4 gap-4">
-          <TextField
-            label={t('pm3.nickname')}
-            value={draft.nickname}
-            onChangeText={(value) => edit('nickname', value)}
-            editable={!cooldown && !saving}
-            maxLength={NICKNAME_MAX}
-            autoCapitalize="none"
-            autoCorrect={false}
-            hint={
-              cooldown
-                ? fillMessage(t('pm1.nickname.next'), {
-                    date: dayOf(profile.nickname_next_change_at!, locale),
-                  })
-                : t('pm3.nickname.hint')
-            }
-            error={fieldErrors.nickname ?? null}
-            testID="pm3.nickname"
-          />
-          <TextField
-            label={t('pm3.bio')}
-            value={draft.bio}
-            onChangeText={(value) => edit('bio', value)}
-            editable={!saving}
-            multiline
-            hint={fillMessage(t('pm3.bio.count'), { count: charCount(draft.bio), max: BIO_MAX })}
-            error={
-              fieldErrors.bio ??
-              (charCount(draft.bio) > BIO_MAX
-                ? fillMessage(t('error.field.too_long'), { label: t('pm3.bio'), max: BIO_MAX })
-                : null)
-            }
-            testID="pm3.bio"
-          />
-          <ChoiceCards<Intention>
-            legend={t('pm1.intention')}
-            choices={INTENTIONS.map((intention) => ({
-              value: intention,
-              label: t(`auth.setUp.intention.${intention}`),
-              hint: t(`auth.setUp.intention.${intention}.hint`),
-              testID: `pm3.intention.${intention}`,
-            }))}
-            value={draft.intention}
-            onChange={(intention) => edit('intention', intention)}
-            testID="pm3.intention"
-          />
-        </View>
-
-        <View className="mt-6">
-          <Button
-            label={t(saving ? 'pm3.saving' : 'pm3.save')}
-            testID="pm3.save"
-            disabled={!dirty || saving || tooLong || stale || online === false}
-            onPress={() => void save()}
-          />
-          {online === false ? (
-            <Text variant="body-sm" muted className="mt-2" testID="pm3.offline">
-              {t('pm1.offline')}
-            </Text>
-          ) : null}
-        </View>
-      </ScrollView>
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

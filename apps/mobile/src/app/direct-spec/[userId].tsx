@@ -15,6 +15,7 @@ import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { NOTE_MAX_DEFAULT, NoteMaxSchema, perWeek, requestsCalls } from '@/lib/requests';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -113,7 +114,9 @@ export default function DirectSpecScreen() {
           {name ? fillMessage(t('d11.titleTo'), { name }) : t('d11.title')}
         </Text>
       </View>
-      <ScrollView contentContainerClassName="gap-4 px-4 py-4">{body}</ScrollView>
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="gap-4 px-4 py-4">{body}</ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 

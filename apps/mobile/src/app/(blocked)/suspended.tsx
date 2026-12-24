@@ -24,6 +24,7 @@ import {
   type Standing,
 } from '@/lib/standing';
 import { usePreferencesStore } from '@/stores/preferences';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 type Translate = ReturnType<typeof useTranslate>;
 
@@ -113,80 +114,82 @@ export default function Suspended() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.H6">
-      <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
-        <Text variant="h2" accessibilityRole="header" className="mt-6" testID="h6.title">
-          {t(banned ? 'h6.title.banned' : 'h6.title.suspended')}
-        </Text>
-        <Text testID="h6.body">
-          {known(t, restriction?.message_key ?? null) ?? t('h6.body.default')}
-        </Text>
-        {!banned && restriction ? (
-          <Text muted testID="h6.until">
-            {restriction.ends_at
-              ? fillMessage(t('h6.until'), { date: endDateOf(restriction.ends_at, locale) })
-              : t('h6.permanent')}
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
+          <Text variant="h2" accessibilityRole="header" className="mt-6" testID="h6.title">
+            {t(banned ? 'h6.title.banned' : 'h6.title.suspended')}
           </Text>
-        ) : null}
+          <Text testID="h6.body">
+            {known(t, restriction?.message_key ?? null) ?? t('h6.body.default')}
+          </Text>
+          {!banned && restriction ? (
+            <Text muted testID="h6.until">
+              {restriction.ends_at
+                ? fillMessage(t('h6.until'), { date: endDateOf(restriction.ends_at, locale) })
+                : t('h6.permanent')}
+            </Text>
+          ) : null}
 
-        {appeal ? (
-          <Text testID="h6.appeal.status">
-            {sent
-              ? fillMessage(t('h6.appeal.sent'), {
-                  ref: sent.public_ref,
-                  hours: data.appeal_reply_hours,
-                })
-              : appealLine(t, appeal, data.appeal_reply_hours)}
-          </Text>
-        ) : restriction && canAppealNow(data, openedAt) ? (
-          appealing ? (
-            <AppealForm
-              title={t('h6.appeal.title')}
-              sendLabel={t('h6.appeal.send')}
-              disabled={online === false}
-              send={(text) => standingCalls.appeal(restriction.id, text)}
-              onSent={(made) => {
-                setSent(made);
-                setAppealing(false);
-                void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
-              }}
-              onCancel={() => setAppealing(false)}
-              testID="h6.appeal.form"
-            />
-          ) : (
+          {appeal ? (
+            <Text testID="h6.appeal.status">
+              {sent
+                ? fillMessage(t('h6.appeal.sent'), {
+                    ref: sent.public_ref,
+                    hours: data.appeal_reply_hours,
+                  })
+                : appealLine(t, appeal, data.appeal_reply_hours)}
+            </Text>
+          ) : restriction && canAppealNow(data, openedAt) ? (
+            appealing ? (
+              <AppealForm
+                title={t('h6.appeal.title')}
+                sendLabel={t('h6.appeal.send')}
+                disabled={online === false}
+                send={(text) => standingCalls.appeal(restriction.id, text)}
+                onSent={(made) => {
+                  setSent(made);
+                  setAppealing(false);
+                  void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
+                }}
+                onCancel={() => setAppealing(false)}
+                testID="h6.appeal.form"
+              />
+            ) : (
+              <Button
+                label={t('h6.appeal')}
+                disabled={online === false}
+                onPress={() => setAppealing(true)}
+                testID="h6.appeal"
+              />
+            )
+          ) : restriction ? (
+            <Text muted testID="h6.appeal.closed">
+              {t('h6.appeal.closed')}
+            </Text>
+          ) : null}
+
+          {data.actions.includes('export') ? (
+            <ExportPanel locale={locale} contact={contact} online={online !== false} />
+          ) : null}
+
+          {/* H1, now open to them (P-0785, GAP-MOD14-64). */}
+          {data.actions.includes('help') ? (
             <Button
-              label={t('h6.appeal')}
-              disabled={online === false}
-              onPress={() => setAppealing(true)}
-              testID="h6.appeal"
+              label={t('h6.help')}
+              variant="secondary"
+              onPress={() => router.push('/help')}
+              testID="h6.help"
             />
-          )
-        ) : restriction ? (
-          <Text muted testID="h6.appeal.closed">
-            {t('h6.appeal.closed')}
-          </Text>
-        ) : null}
+          ) : null}
 
-        {data.actions.includes('export') ? (
-          <ExportPanel locale={locale} contact={contact} online={online !== false} />
-        ) : null}
-
-        {/* H1, now open to them (P-0785, GAP-MOD14-64). */}
-        {data.actions.includes('help') ? (
           <Button
-            label={t('h6.help')}
-            variant="secondary"
-            onPress={() => router.push('/help')}
-            testID="h6.help"
+            label={t('h6.signOut')}
+            variant="ghost"
+            onPress={() => void signOut()}
+            testID="h6.signOut"
           />
-        ) : null}
-
-        <Button
-          label={t('h6.signOut')}
-          variant="ghost"
-          onPress={() => void signOut()}
-          testID="h6.signOut"
-        />
-      </ScrollView>
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

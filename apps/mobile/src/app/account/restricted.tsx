@@ -13,6 +13,7 @@ import { fillMessage } from '@/lib/format';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { canAppealNow, STANDING_KEY, standingCalls, type Appeal } from '@/lib/standing';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 /**
  * AS1, account under review (MOD-05-MOB-01, P-0715; plan §3.2 and §7). Stages: under review →
@@ -39,77 +40,79 @@ export default function Restricted() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.AS1">
       <AuthHeader title={t('as1.title')} onBack={() => router.back()} />
-      <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
-        {!data ? (
-          standing.error ? (
-            <View className="mt-4 gap-3">
-              <ErrorText testID="as1.error">
-                {messageOr(t, messageKeyFor(toAppError(standing.error)), 'error.internal')}
-              </ErrorText>
-              <Button
-                label={t('common.retry')}
-                variant="secondary"
-                onPress={() => void standing.refetch()}
-                testID="as1.retry"
-              />
-            </View>
-          ) : (
-            <View className="mt-4 gap-2" testID="as1.loading">
-              <Skeleton className="h-6 w-1/2 rounded" />
-              <Skeleton className="h-24 w-full rounded" />
-            </View>
-          )
-        ) : (
-          <>
-            <Text variant="label" className="mt-4" testID="as1.stage">
-              {t(`as1.stage.${stage!}` as MessageKey)}
-            </Text>
-            {stage === 'cleared' ? (
-              <View className="gap-2">
-                <Text testID="as1.cleared">{t('as1.cleared.body')}</Text>
-                {data.credited_days > 0 ? (
-                  <Text testID="as1.credit">
-                    {fillMessage(t('as1.cleared.credit'), { days: data.credited_days })}
-                  </Text>
-                ) : null}
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="gap-4 px-4 pb-8">
+          {!data ? (
+            standing.error ? (
+              <View className="mt-4 gap-3">
+                <ErrorText testID="as1.error">
+                  {messageOr(t, messageKeyFor(toAppError(standing.error)), 'error.internal')}
+                </ErrorText>
+                <Button
+                  label={t('common.retry')}
+                  variant="secondary"
+                  onPress={() => void standing.refetch()}
+                  testID="as1.retry"
+                />
               </View>
             ) : (
-              <>
-                {restriction && restriction.scope.length > 0 ? (
-                  <View className="gap-1" testID="as1.limited">
-                    <Text variant="title">{t('as1.limited')}</Text>
-                    {restriction.scope.map((scope) => (
-                      <Text key={scope} testID={`as1.scope.${scope}`}>
-                        {`• ${t(`as1.scope.${scope}` as MessageKey)}`}
-                      </Text>
-                    ))}
-                  </View>
-                ) : null}
-                {appeal ? (
-                  <Text testID="as1.sent">
-                    {fillMessage(t('as1.side.sent'), {
-                      ref: appeal.public_ref,
-                      hours: data.appeal_reply_hours,
-                    })}
-                  </Text>
-                ) : restriction && canAppealNow(data, openedAt) ? (
-                  <AppealForm
-                    title={t('as1.side.title')}
-                    sendLabel={t('as1.side.send')}
-                    disabled={online === false}
-                    send={(text) => standingCalls.appeal(restriction.id, text)}
-                    onSent={(made) => {
-                      setSent(made);
-                      void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
-                    }}
-                    testID="as1.side"
-                  />
-                ) : null}
-              </>
-            )}
-          </>
-        )}
-      </ScrollView>
+              <View className="mt-4 gap-2" testID="as1.loading">
+                <Skeleton className="h-6 w-1/2 rounded" />
+                <Skeleton className="h-24 w-full rounded" />
+              </View>
+            )
+          ) : (
+            <>
+              <Text variant="label" className="mt-4" testID="as1.stage">
+                {t(`as1.stage.${stage!}` as MessageKey)}
+              </Text>
+              {stage === 'cleared' ? (
+                <View className="gap-2">
+                  <Text testID="as1.cleared">{t('as1.cleared.body')}</Text>
+                  {data.credited_days > 0 ? (
+                    <Text testID="as1.credit">
+                      {fillMessage(t('as1.cleared.credit'), { days: data.credited_days })}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : (
+                <>
+                  {restriction && restriction.scope.length > 0 ? (
+                    <View className="gap-1" testID="as1.limited">
+                      <Text variant="title">{t('as1.limited')}</Text>
+                      {restriction.scope.map((scope) => (
+                        <Text key={scope} testID={`as1.scope.${scope}`}>
+                          {`• ${t(`as1.scope.${scope}` as MessageKey)}`}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+                  {appeal ? (
+                    <Text testID="as1.sent">
+                      {fillMessage(t('as1.side.sent'), {
+                        ref: appeal.public_ref,
+                        hours: data.appeal_reply_hours,
+                      })}
+                    </Text>
+                  ) : restriction && canAppealNow(data, openedAt) ? (
+                    <AppealForm
+                      title={t('as1.side.title')}
+                      sendLabel={t('as1.side.send')}
+                      disabled={online === false}
+                      send={(text) => standingCalls.appeal(restriction.id, text)}
+                      onSent={(made) => {
+                        setSent(made);
+                        void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
+                      }}
+                      testID="as1.side"
+                    />
+                  ) : null}
+                </>
+              )}
+            </>
+          )}
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }

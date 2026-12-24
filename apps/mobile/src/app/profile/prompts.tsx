@@ -29,6 +29,7 @@ import {
 } from '@/lib/prompts';
 import { ME_KEY } from '@/lib/settings';
 import { z } from 'zod';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 type Editing = {
   position: PromptPosition;
@@ -276,64 +277,68 @@ export default function Prompts() {
       <View className="px-4">
         <AuthHeader onBack={() => router.back()} title={t('pm8.title')} />
       </View>
-      <ScrollView contentContainerClassName="gap-5 px-4 pb-8">
-        {!online ? (
-          <Text muted testID="pm8.offline">
-            {t('pm8.offline')}
-          </Text>
-        ) : null}
-        {mine.data && catalogue.data ? (
-          PROMPT_POSITIONS.map((position) => {
-            const answer = answerAt(position);
-            return (
-              <View
-                key={position}
-                className="gap-2 rounded border border-border p-3"
-                testID={`pm8.slot.${position}`}
-              >
-                {editing?.position === position ? (
-                  editor(editing)
-                ) : answer ? (
-                  answered(answer)
-                ) : (
-                  <Button
-                    label={t('pm8.add')}
-                    variant="secondary"
-                    onPress={() => setEditing({ position, promptId: null, text: '', mode: 'text' })}
-                    disabled={busy || !online || editing !== null}
-                    testID={`pm8.add.${position}`}
-                  />
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="gap-5 px-4 pb-8">
+          {!online ? (
+            <Text muted testID="pm8.offline">
+              {t('pm8.offline')}
+            </Text>
+          ) : null}
+          {mine.data && catalogue.data ? (
+            PROMPT_POSITIONS.map((position) => {
+              const answer = answerAt(position);
+              return (
+                <View
+                  key={position}
+                  className="gap-2 rounded border border-border p-3"
+                  testID={`pm8.slot.${position}`}
+                >
+                  {editing?.position === position ? (
+                    editor(editing)
+                  ) : answer ? (
+                    answered(answer)
+                  ) : (
+                    <Button
+                      label={t('pm8.add')}
+                      variant="secondary"
+                      onPress={() =>
+                        setEditing({ position, promptId: null, text: '', mode: 'text' })
+                      }
+                      disabled={busy || !online || editing !== null}
+                      testID={`pm8.add.${position}`}
+                    />
+                  )}
+                </View>
+              );
+            })
+          ) : mine.error || catalogue.error ? (
+            <View className="gap-2">
+              <ErrorText testID="pm8.loadError">
+                {messageOr(
+                  t,
+                  messageKeyFor(toAppError(mine.error ?? catalogue.error)),
+                  'error.internal',
                 )}
-              </View>
-            );
-          })
-        ) : mine.error || catalogue.error ? (
-          <View className="gap-2">
-            <ErrorText testID="pm8.loadError">
-              {messageOr(
-                t,
-                messageKeyFor(toAppError(mine.error ?? catalogue.error)),
-                'error.internal',
-              )}
-            </ErrorText>
-            <Button
-              label={t('common.retry')}
-              variant="secondary"
-              onPress={() => {
-                void mine.refetch();
-                void catalogue.refetch();
-              }}
-              testID="pm8.retry"
-            />
-          </View>
-        ) : (
-          <View className="gap-3" testID="pm8.loading">
-            <Skeleton className="h-24 w-full rounded" />
-            <Skeleton className="h-24 w-full rounded" />
-          </View>
-        )}
-        {error ? <ErrorText testID="pm8.error">{error}</ErrorText> : null}
-      </ScrollView>
+              </ErrorText>
+              <Button
+                label={t('common.retry')}
+                variant="secondary"
+                onPress={() => {
+                  void mine.refetch();
+                  void catalogue.refetch();
+                }}
+                testID="pm8.retry"
+              />
+            </View>
+          ) : (
+            <View className="gap-3" testID="pm8.loading">
+              <Skeleton className="h-24 w-full rounded" />
+              <Skeleton className="h-24 w-full rounded" />
+            </View>
+          )}
+          {error ? <ErrorText testID="pm8.error">{error}</ErrorText> : null}
+        </ScrollView>
+      </KeyboardSafe>
       {removed ? (
         <View className="px-4 pb-2">
           <UndoToast

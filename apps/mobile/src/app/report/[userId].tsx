@@ -24,6 +24,7 @@ import {
 } from '@/lib/safety';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
+import { KeyboardSafe } from '@/components/keyboard-safe';
 
 type Step = 'reason' | 'details' | 'sent';
 
@@ -159,208 +160,210 @@ export default function Report() {
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.H3">
-      <ScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-6">
-        {step === 'reason' ? (
-          <>
-            <Text variant="h2" accessibilityRole="header">
-              {fillMessage(t('h3.title'), { name: who })}
-            </Text>
-            <Text muted>{t('h3.private')}</Text>
-            {reasons.data ? (
-              <View accessibilityRole="radiogroup" accessibilityLabel={t('h3.reason')}>
-                {reasons.data.map((reason) => {
-                  const on = reason.key === reasonKey;
-                  return (
-                    <Pressable
-                      key={reason.key}
-                      accessibilityRole="radio"
-                      accessibilityState={{ checked: on }}
-                      onPress={() => {
-                        if (on) return;
-                        select();
-                        setReasonKey(reason.key);
-                      }}
-                      className="min-h-touch flex-row items-center justify-between gap-3 border-b border-border py-2"
-                      testID={`h3.reason.${reason.key}`}
-                    >
-                      <View className="flex-1">
-                        <Text>{messageOr(t, reason.label_key as MessageKey, 'h3.reason')}</Text>
-                        {reason.human_within_1h ? (
-                          <Text variant="caption" muted testID={`h3.reason.${reason.key}.fast`}>
-                            {t('h3.withinHour')}
-                          </Text>
-                        ) : null}
-                      </View>
-                      <View
-                        className={`h-5 w-5 rounded-full border-2 border-fg ${on ? 'bg-fg' : ''}`}
-                        importantForAccessibility="no"
-                      />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            ) : reasons.error ? (
-              <View className="gap-2">
-                <ErrorText testID="h3.reasons.error">
-                  {messageOr(t, messageKeyFor(toAppError(reasons.error)), 'error.internal')}
-                </ErrorText>
-                <Button
-                  label={t('common.retry')}
-                  variant="secondary"
-                  onPress={() => void reasons.refetch()}
-                  testID="h3.reasons.retry"
-                />
-              </View>
-            ) : (
-              <View className="gap-2" testID="h3.reasons.loading">
-                <Skeleton className="h-11 w-full rounded" />
-                <Skeleton className="h-11 w-full rounded" />
-              </View>
-            )}
-            <Button
-              label={t('h3.next')}
-              onPress={() => setStep('details')}
-              disabled={reasonKey === null}
-              testID="h3.next"
-            />
-            <Button
-              label={t('h3.cancel')}
-              variant="ghost"
-              onPress={() => router.back()}
-              testID="h3.cancel"
-            />
-          </>
-        ) : step === 'details' ? (
-          <>
-            <Text variant="h2" accessibilityRole="header">
-              {t('h3.details.title')}
-            </Text>
-            <TextField
-              label={t('h3.details')}
-              value={details}
-              onChangeText={setDetails}
-              multiline
-              placeholder={t('h3.details.placeholder')}
-              hint={fillMessage(t('h3.details.count'), {
-                count: lengthOf(details.trim()),
-                max: REPORT_DETAILS_MAX,
-              })}
-              error={
-                tooLong
-                  ? fillMessage(t('error.field.too_long'), {
-                      label: t('h3.details'),
-                      max: REPORT_DETAILS_MAX,
-                    })
-                  : null
-              }
-              testID="h3.details"
-            />
-            {fromChat ? (
-              <View className="min-h-touch flex-row items-center gap-3">
-                <Text className="flex-1">{t('h3.includeMessages')}</Text>
-                <Switch
-                  accessibilityLabel={t('h3.includeMessages')}
-                  value={includeMessages}
-                  onValueChange={setIncludeMessages}
-                  testID="h3.includeMessages"
-                />
-              </View>
-            ) : null}
-            {aboutGroup ? null : (
-              <View className="min-h-touch flex-row items-center gap-3">
-                <Text className="flex-1">{fillMessage(t('h3.alsoBlock'), { name: who })}</Text>
-                <Switch
-                  accessibilityLabel={fillMessage(t('h3.alsoBlock'), { name: who })}
-                  value={alsoBlock}
-                  onValueChange={setAlsoBlock}
-                  testID="h3.alsoBlock"
-                />
-              </View>
-            )}
-            <View className="gap-2" testID="h3.shots">
-              {shots.map((id, index) => (
-                <View key={id} className="min-h-touch flex-row items-center gap-3">
-                  <Text className="flex-1">
-                    {fillMessage(t('h3.shots.item'), { n: index + 1 })}
-                  </Text>
+      <KeyboardSafe>
+        <ScrollView contentContainerClassName="gap-4 px-4 pb-8 pt-6">
+          {step === 'reason' ? (
+            <>
+              <Text variant="h2" accessibilityRole="header">
+                {fillMessage(t('h3.title'), { name: who })}
+              </Text>
+              <Text muted>{t('h3.private')}</Text>
+              {reasons.data ? (
+                <View accessibilityRole="radiogroup" accessibilityLabel={t('h3.reason')}>
+                  {reasons.data.map((reason) => {
+                    const on = reason.key === reasonKey;
+                    return (
+                      <Pressable
+                        key={reason.key}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: on }}
+                        onPress={() => {
+                          if (on) return;
+                          select();
+                          setReasonKey(reason.key);
+                        }}
+                        className="min-h-touch flex-row items-center justify-between gap-3 border-b border-border py-2"
+                        testID={`h3.reason.${reason.key}`}
+                      >
+                        <View className="flex-1">
+                          <Text>{messageOr(t, reason.label_key as MessageKey, 'h3.reason')}</Text>
+                          {reason.human_within_1h ? (
+                            <Text variant="caption" muted testID={`h3.reason.${reason.key}.fast`}>
+                              {t('h3.withinHour')}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <View
+                          className={`h-5 w-5 rounded-full border-2 border-fg ${on ? 'bg-fg' : ''}`}
+                          importantForAccessibility="no"
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : reasons.error ? (
+                <View className="gap-2">
+                  <ErrorText testID="h3.reasons.error">
+                    {messageOr(t, messageKeyFor(toAppError(reasons.error)), 'error.internal')}
+                  </ErrorText>
                   <Button
-                    label={t('h3.shots.remove')}
-                    variant="ghost"
-                    onPress={() => setShots((list) => list.filter((other) => other !== id))}
-                    disabled={busy}
-                    testID={`h3.shots.remove.${index + 1}`}
+                    label={t('common.retry')}
+                    variant="secondary"
+                    onPress={() => void reasons.refetch()}
+                    testID="h3.reasons.retry"
                   />
                 </View>
-              ))}
-              {shot.state && shot.busy ? (
-                <Text muted testID="h3.shots.uploading">
-                  {t('h3.shots.uploading')}
+              ) : (
+                <View className="gap-2" testID="h3.reasons.loading">
+                  <Skeleton className="h-11 w-full rounded" />
+                  <Skeleton className="h-11 w-full rounded" />
+                </View>
+              )}
+              <Button
+                label={t('h3.next')}
+                onPress={() => setStep('details')}
+                disabled={reasonKey === null}
+                testID="h3.next"
+              />
+              <Button
+                label={t('h3.cancel')}
+                variant="ghost"
+                onPress={() => router.back()}
+                testID="h3.cancel"
+              />
+            </>
+          ) : step === 'details' ? (
+            <>
+              <Text variant="h2" accessibilityRole="header">
+                {t('h3.details.title')}
+              </Text>
+              <TextField
+                label={t('h3.details')}
+                value={details}
+                onChangeText={setDetails}
+                multiline
+                placeholder={t('h3.details.placeholder')}
+                hint={fillMessage(t('h3.details.count'), {
+                  count: lengthOf(details.trim()),
+                  max: REPORT_DETAILS_MAX,
+                })}
+                error={
+                  tooLong
+                    ? fillMessage(t('error.field.too_long'), {
+                        label: t('h3.details'),
+                        max: REPORT_DETAILS_MAX,
+                      })
+                    : null
+                }
+                testID="h3.details"
+              />
+              {fromChat ? (
+                <View className="min-h-touch flex-row items-center gap-3">
+                  <Text className="flex-1">{t('h3.includeMessages')}</Text>
+                  <Switch
+                    accessibilityLabel={t('h3.includeMessages')}
+                    value={includeMessages}
+                    onValueChange={setIncludeMessages}
+                    testID="h3.includeMessages"
+                  />
+                </View>
+              ) : null}
+              {aboutGroup ? null : (
+                <View className="min-h-touch flex-row items-center gap-3">
+                  <Text className="flex-1">{fillMessage(t('h3.alsoBlock'), { name: who })}</Text>
+                  <Switch
+                    accessibilityLabel={fillMessage(t('h3.alsoBlock'), { name: who })}
+                    value={alsoBlock}
+                    onValueChange={setAlsoBlock}
+                    testID="h3.alsoBlock"
+                  />
+                </View>
+              )}
+              <View className="gap-2" testID="h3.shots">
+                {shots.map((id, index) => (
+                  <View key={id} className="min-h-touch flex-row items-center gap-3">
+                    <Text className="flex-1">
+                      {fillMessage(t('h3.shots.item'), { n: index + 1 })}
+                    </Text>
+                    <Button
+                      label={t('h3.shots.remove')}
+                      variant="ghost"
+                      onPress={() => setShots((list) => list.filter((other) => other !== id))}
+                      disabled={busy}
+                      testID={`h3.shots.remove.${index + 1}`}
+                    />
+                  </View>
+                ))}
+                {shot.state && shot.busy ? (
+                  <Text muted testID="h3.shots.uploading">
+                    {t('h3.shots.uploading')}
+                  </Text>
+                ) : null}
+                {shot.state?.phase === 'refused' || shot.state?.phase === 'failed' ? (
+                  <ErrorText testID="h3.shots.error">
+                    {shot.state.phase === 'refused'
+                      ? refusalText(t, shot.state.refusal)
+                      : messageOr(t, messageKeyFor(shot.state.error), 'error.internal')}
+                  </ErrorText>
+                ) : null}
+                {shots.length < REPORT_SCREENSHOTS_MAX ? (
+                  <Button
+                    label={fillMessage(t('h3.shots.add'), {
+                      count: shots.length,
+                      max: REPORT_SCREENSHOTS_MAX,
+                    })}
+                    variant="secondary"
+                    onPress={() => void shot.start('evidence')}
+                    disabled={busy || shot.busy || !online}
+                    testID="h3.shots.add"
+                  />
+                ) : null}
+              </View>
+              {!online ? (
+                <Text muted testID="h3.offline">
+                  {t('h3.offline')}
                 </Text>
               ) : null}
-              {shot.state?.phase === 'refused' || shot.state?.phase === 'failed' ? (
-                <ErrorText testID="h3.shots.error">
-                  {shot.state.phase === 'refused'
-                    ? refusalText(t, shot.state.refusal)
-                    : messageOr(t, messageKeyFor(shot.state.error), 'error.internal')}
-                </ErrorText>
+              {error ? <ErrorText testID="h3.error">{error}</ErrorText> : null}
+              <Button
+                label={t(error ? 'common.retry' : 'h3.send')}
+                onPress={() => void send()}
+                disabled={busy || !online || tooLong || shot.busy}
+                testID="h3.send"
+              />
+              <Button
+                label={t('h3.back')}
+                variant="ghost"
+                onPress={() => setStep('reason')}
+                disabled={busy}
+                testID="h3.back"
+              />
+            </>
+          ) : (
+            <View className="gap-4" testID="h3.sent">
+              <Text variant="h2" accessibilityRole="header">
+                {t('h3.sent.title')}
+              </Text>
+              <Text>{t('h3.sent.body')}</Text>
+              {sent ? (
+                <Text selectable testID="h3.sent.ref">
+                  {fillMessage(t('h3.sent.ref'), { ref: sent.public_ref })}
+                </Text>
               ) : null}
-              {shots.length < REPORT_SCREENSHOTS_MAX ? (
-                <Button
-                  label={fillMessage(t('h3.shots.add'), {
-                    count: shots.length,
-                    max: REPORT_SCREENSHOTS_MAX,
-                  })}
-                  variant="secondary"
-                  onPress={() => void shot.start('evidence')}
-                  disabled={busy || shot.busy || !online}
-                  testID="h3.shots.add"
-                />
+              {alsoBlock && !aboutGroup ? (
+                <Text muted testID="h3.sent.blocked">
+                  {fillMessage(t('h4.blocked.title'), { name: who })}
+                </Text>
               ) : null}
+              <Button
+                label={t('h3.done')}
+                onPress={() => (alsoBlock ? router.replace('/chats') : router.back())}
+                testID="h3.done"
+              />
             </View>
-            {!online ? (
-              <Text muted testID="h3.offline">
-                {t('h3.offline')}
-              </Text>
-            ) : null}
-            {error ? <ErrorText testID="h3.error">{error}</ErrorText> : null}
-            <Button
-              label={t(error ? 'common.retry' : 'h3.send')}
-              onPress={() => void send()}
-              disabled={busy || !online || tooLong || shot.busy}
-              testID="h3.send"
-            />
-            <Button
-              label={t('h3.back')}
-              variant="ghost"
-              onPress={() => setStep('reason')}
-              disabled={busy}
-              testID="h3.back"
-            />
-          </>
-        ) : (
-          <View className="gap-4" testID="h3.sent">
-            <Text variant="h2" accessibilityRole="header">
-              {t('h3.sent.title')}
-            </Text>
-            <Text>{t('h3.sent.body')}</Text>
-            {sent ? (
-              <Text selectable testID="h3.sent.ref">
-                {fillMessage(t('h3.sent.ref'), { ref: sent.public_ref })}
-              </Text>
-            ) : null}
-            {alsoBlock && !aboutGroup ? (
-              <Text muted testID="h3.sent.blocked">
-                {fillMessage(t('h4.blocked.title'), { name: who })}
-              </Text>
-            ) : null}
-            <Button
-              label={t('h3.done')}
-              onPress={() => (alsoBlock ? router.replace('/chats') : router.back())}
-              testID="h3.done"
-            />
-          </View>
-        )}
-      </ScrollView>
+          )}
+        </ScrollView>
+      </KeyboardSafe>
     </SafeAreaView>
   );
 }
