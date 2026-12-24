@@ -24,6 +24,11 @@ export interface Manage {
   lowerPlan: 'premium' | null;
   /** In grace or on hold: retry the failed renewal with a card. */
   retryCard: boolean;
+  /**
+   * P-0936 (TRX-711): set to end, or switching down at the period end: "Keep my plan" undoes it
+   * (`POST /v1/billing/flutterwave/subscription/resume`, P-0935). Not while a renewal has failed.
+   */
+  keep: boolean;
 }
 
 /** Null when the web has nothing to offer: no live plan, or one billed by a store. */
@@ -40,6 +45,7 @@ export const manageOf = (billing: BillingSummary | undefined): Manage | null => 
     cancel: !ending,
     lowerPlan: subscription.plan === 'gold' && !ending && !scheduled && !failing ? 'premium' : null,
     retryCard: failing,
+    keep: (ending || scheduled) && !failing,
   };
 };
 
@@ -50,6 +56,13 @@ export const manageOf = (billing: BillingSummary | undefined): Manage | null => 
 export const cancelBody = (chosen: readonly CancelReason[]) => ({
   reasons: CANCEL_REASONS.filter((reason) => chosen.includes(reason)),
 });
+
+/** P-0936: BL1 shows the undo once its banner no longer says the plan ends or switches. */
+export const keepApplied = (billing: BillingSummary | undefined) =>
+  billing !== undefined &&
+  billing.banner !== 'cancelled_ends_soon' &&
+  billing.banner !== 'switching_down' &&
+  billing.subscription?.scheduled_plan == null;
 
 /** BL1 shows the cancel once its banner says so (applied within about a minute). */
 export const cancelApplied = (billing: BillingSummary | undefined) =>
@@ -75,6 +88,8 @@ export const manageRefusalKey = (reason: string): MessageKey | null => {
       return 'web.billing.manage.storeBilled';
     case 'not_in_grace':
       return 'web.billing.manage.notInGrace';
+    case 'illegal_state':
+      return 'web.billing.manage.nothingToKeep';
     case 'dependency_unavailable':
       return 'web.billing.manage.unavailable';
     default:

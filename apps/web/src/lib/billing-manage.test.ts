@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BillingSummary } from './billing-account';
 import {
+  keepApplied,
   cancelApplied,
   cancelBody,
   CANCEL_REASONS,
@@ -41,11 +42,17 @@ describe('P-0907: what the web may do with the live plan', () => {
   });
 
   it('Premium: cancel (its lower plan is Free, the cancel itself); Gold: also switch to Premium', () => {
-    expect(manageOf(live())).toEqual({ cancel: true, lowerPlan: null, retryCard: false });
+    expect(manageOf(live())).toEqual({
+      cancel: true,
+      lowerPlan: null,
+      retryCard: false,
+      keep: false,
+    });
     expect(manageOf(live({ plan: 'gold' }))).toEqual({
       cancel: true,
       lowerPlan: 'premium',
       retryCard: false,
+      keep: false,
     });
   });
 
@@ -54,7 +61,7 @@ describe('P-0907: what the web may do with the live plan', () => {
       manageOf(live({ plan: 'gold' }, 'grace')),
       manageOf(live({ plan: 'gold' }, 'on_hold')),
       manageOf(live({ plan: 'gold', grace_ends_at: '2027-01-12T12:00:00.000Z' })),
-    ]).toEqual(Array(3).fill({ cancel: true, lowerPlan: null, retryCard: true }));
+    ]).toEqual(Array(3).fill({ cancel: true, lowerPlan: null, retryCard: true, keep: false }));
   });
 
   it('already ending: no cancel and no switch; already switching: no second switch', () => {
@@ -62,8 +69,8 @@ describe('P-0907: what the web may do with the live plan', () => {
       manageOf(live({ plan: 'gold' }, 'cancelled_ends_soon')),
       manageOf(live({ plan: 'gold', scheduled_plan: 'premium' }, 'switching_down')),
     ]).toEqual([
-      { cancel: false, lowerPlan: null, retryCard: false },
-      { cancel: true, lowerPlan: null, retryCard: false },
+      { cancel: false, lowerPlan: null, retryCard: false, keep: true },
+      { cancel: true, lowerPlan: null, retryCard: false, keep: true },
     ]);
   });
 });
@@ -101,6 +108,7 @@ describe('P-0907: the downgrade preview and the refusals', () => {
         'subscription_ending',
         'store_billed',
         'not_in_grace',
+        'illegal_state',
         'dependency_unavailable',
         'not_found',
       ].map(manageRefusalKey),
@@ -109,8 +117,30 @@ describe('P-0907: the downgrade preview and the refusals', () => {
       'web.billing.manage.ending',
       'web.billing.manage.storeBilled',
       'web.billing.manage.notInGrace',
+      'web.billing.manage.nothingToKeep',
       'web.billing.manage.unavailable',
       null,
     ]);
+  });
+});
+
+describe('P-0936: Keep my plan', () => {
+  it('offered for a plan set to end or switching down; not while a renewal has failed', () => {
+    expect([
+      manageOf(live({}, 'cancelled_ends_soon'))?.keep,
+      manageOf(live({ plan: 'gold', scheduled_plan: 'premium' }, 'switching_down'))?.keep,
+      manageOf(live({ grace_ends_at: '2027-01-12T12:00:00.000Z' }, 'cancelled_ends_soon'))?.keep,
+      manageOf(live())?.keep,
+    ]).toEqual([true, true, false, false]);
+  });
+
+  it('applied once BL1 no longer says the plan ends or switches', () => {
+    expect([
+      keepApplied(live()),
+      keepApplied(live({}, 'cancelled_ends_soon')),
+      keepApplied(live({ scheduled_plan: 'premium' }, 'switching_down')),
+      keepApplied(live({ scheduled_plan: 'premium' }, 'active')),
+      keepApplied(undefined),
+    ]).toEqual([true, false, false, false, false]);
   });
 });

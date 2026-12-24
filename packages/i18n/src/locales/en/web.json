@@ -101,5 +101,9 @@
   "web.billing.manage.storeBilled": "Your plan is billed by the app store. Change it there.",
   "web.billing.manage.notInGrace": "Your plan has no failed renewal to pay.",
   "web.billing.manage.unavailable": "This can't be done on the web right now. Try again later.",
+  "web.billing.manage.keepPlan": "Keep my plan",
+  "web.billing.manage.keepNote": "Changed your mind? Keep your plan and it renews as usual, at its own price.",
+  "web.billing.manage.kept": "Done. Your plan renews on {date}.",
+  "web.billing.manage.nothingToKeep": "There's nothing to undo: your plan isn't set to end or change.",
   "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it."
 }

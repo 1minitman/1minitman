@@ -357,3 +357,62 @@ test('already cancelled: no second cancel is offered', async ({ page }) => {
   await expect(page.getByTestId('manage')).toBeVisible();
   await expect(page.getByTestId('manage.open')).toHaveCount(0);
 });
+
+// P-0936 (TRX-711): "Keep my plan" undoes the cancel or the scheduled downgrade (P-0935's route).
+test('a plan set to end: Keep my plan undoes it with a key, says when it renews, and BL1 follows', async ({
+  page,
+}) => {
+  let kept = false;
+  const seen = await signedIn(page, {
+    'GET /v1/me/billing': () => (kept ? billing() : billing({}, 'cancelled_ends_soon')),
+    'POST /v1/billing/flutterwave/subscription/resume': () => {
+      kept = true;
+      return { status: 202, json: { undid: 'cancel', renews_at: '2027-01-10T12:00:00.000Z' } };
+    },
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('manage.keep')).toContainText(
+    'Changed your mind? Keep your plan and it renews as usual, at its own price.',
+  );
+  await expectNoAxeViolations(page);
+  await page.getByTestId('manage.keepPlan').click();
+  await expect(page.getByTestId('manage.kept')).toContainText(
+    'Done. Your plan renews on 10 Jan 2027.',
+  );
+  await expect(page.getByTestId('plan.banner.active')).toBeVisible({ timeout: 12_000 });
+  const [resume] = sent(seen, 'POST /v1/billing/flutterwave/subscription/resume');
+  expect(resume?.headers['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+test('a switch down scheduled: Keep my plan is offered too; nothing to undo has its own line', async ({
+  page,
+}) => {
+  await signedIn(page, {
+    'GET /v1/me/billing': () => billing({ scheduled_plan: 'premium' }, 'switching_down', 'gold'),
+    'POST /v1/billing/flutterwave/subscription/resume': () => problem(409, 'illegal_state'),
+  });
+  await page.goto('/');
+  await page.getByTestId('manage.keepPlan').click();
+  await expect(page.getByTestId('manage.keepProblem')).toContainText(
+    "There's nothing to undo: your plan isn't set to end or change.",
+  );
+});
+
+test('no Keep my plan for a plan renewing as usual, or set to end while a renewal has failed', async ({
+  page,
+}) => {
+  await signedIn(page, {});
+  await page.goto('/');
+  await expect(page.getByTestId('manage')).toBeVisible();
+  await expect(page.getByTestId('manage.keep')).toHaveCount(0);
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+  await answerHealth(page, HEALTH);
+  await signedIn(page, {
+    'GET /v1/me/billing': () =>
+      billing({ grace_ends_at: '2027-01-12T12:00:00.000Z' }, 'cancelled_ends_soon'),
+  });
+  await page.goto('/');
+  await expect(page.getByTestId('manage.retry')).toBeVisible();
+  await expect(page.getByTestId('manage.keep')).toHaveCount(0);
+});
