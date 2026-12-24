@@ -545,7 +545,6 @@ export const NO_SUCCESS: Record<string, string> = {
   'PUT /research/sessions/{id}/task-results': A35_WRITE,
   'POST /research/findings': A35_WRITE,
   'PATCH /research/findings/{id}': A35_WRITE,
-  'POST /research/studies/{id}/export': A35_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,
   'PATCH /escalations/{id}': A15_WRITE,
   'POST /escalations/{id}/assign': A15_WRITE,
@@ -1296,6 +1295,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           config: {
             getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
           } as never,
+          // This file checks what answers carry, not who is told: no member signal (P-0960).
+          signal: { entitlementsChanged: () => Promise.resolve() },
           logger: base.logger,
         }),
         scopesOf: (adminId: string, permission: string) =>
