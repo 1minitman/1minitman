@@ -114,8 +114,11 @@ const useCitySearch = (query: string) => {
  * the rounded distance; "Allow location" then asks the system (foreground only). Allowed: the
  * point (with whether it is precise) and the `location` consent are sent, onboarding is
  * completed, and My Specs opens with the coach. Denied, or "Enter my city instead": the city
- * search (plan §5), and "Use {city}" saves that city instead. A beta city that needs an invite,
- * or a waitlist city, is refused with the error module's message (GAP-MOD03-09).
+ * search (plan §5), and "Use {city}" saves that city instead. A beta city that needs an invite
+ * (`invite_required`) asks for the code, which goes again with the same choice; a wrong, used or
+ * expired code is shown on the field. A waitlist city (`market_waitlist`) says so, with no link to
+ * the website's waitlist yet (GAP-MOD03-114). Either can go back and pick another city (P-0946,
+ * the behaviour half of GAP-MOD03-09; the board's visuals are still to come).
  */
 export const LocationScreen = () => {
   const t = useTranslate();
@@ -127,6 +130,13 @@ export const LocationScreen = () => {
   const [picked, setPicked] = useState<CityOption | null>(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  // A choice the API refused until it has an invite code, or for a city on the waitlist.
+  const [held, setHeld] = useState<{
+    choice: LocationChoice;
+    reason: 'invite' | 'waitlist';
+  } | null>(null);
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const cities = useCitySearch(query);
 
   const finish = async (choice: LocationChoice) => {
@@ -148,6 +158,47 @@ export const LocationScreen = () => {
     }
   };
 
+  /** Saves the choice; a refusal that needs the member's answer holds the choice for it. */
+  const attempt = async (choice: LocationChoice) => {
+    try {
+      await finish(choice);
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      if (error.reason === 'invite_required') {
+        setHeld({ choice, reason: 'invite' });
+        return;
+      }
+      if (error.reason === 'market_waitlist') {
+        setHeld({ choice, reason: 'waitlist' });
+        return;
+      }
+      const field = error.fields.find((entry) => entry.path === 'invite_code');
+      if (field && choice.invite_code !== undefined) {
+        setInviteError(errorMessage(t, error));
+        return;
+      }
+      throw thrown;
+    }
+  };
+
+  const sendInvite = () =>
+    run(async () => {
+      if (!held || inviteCode.trim() === '') return;
+      tap();
+      setInviteError(null);
+      await attempt({ ...held.choice, invite_code: inviteCode.trim() });
+    });
+
+  const pickAnother = () => {
+    tap();
+    setHeld(null);
+    setInviteCode('');
+    setInviteError(null);
+    setFormError(null);
+    setPicked(null);
+    setMode('city');
+  };
+
   const allow = () =>
     run(async () => {
       tap();
@@ -157,15 +208,66 @@ export const LocationScreen = () => {
         return;
       }
       const point = await currentPoint();
-      await finish({ source: 'gps', ...point, precise_ok: access.precise });
+      await attempt({ source: 'gps', ...point, precise_ok: access.precise });
     });
 
   const confirmCity = () =>
     run(async () => {
       if (!picked) return;
       tap();
-      await finish({ source: 'city', city_id: picked.id });
+      await attempt({ source: 'city', city_id: picked.id });
     });
+
+  if (held) {
+    const waitlist = held.reason === 'waitlist';
+    return (
+      <SignUpFrame
+        step={10}
+        overline={t('auth.setUp.overline.finish')}
+        title={t(
+          waitlist ? 'auth.setUp.location.waitlistTitle' : 'auth.setUp.location.inviteTitle',
+        )}
+        body={t(waitlist ? 'error.market_waitlist' : 'error.invite_required')}
+        testID={waitlist ? 'location.waitlist' : 'location.invite'}
+        footer={
+          <>
+            {formError ? <ErrorText testID="location.error">{formError}</ErrorText> : null}
+            {waitlist ? null : (
+              <Button
+                label={t('auth.signUp.continue')}
+                disabled={saving || inviteCode.trim() === ''}
+                onPress={() => void sendInvite()}
+                testID="location.invite.send"
+              />
+            )}
+            <Button
+              label={t('auth.setUp.location.pickAnother')}
+              variant="ghost"
+              disabled={saving}
+              onPress={pickAnother}
+              testID="location.pickAnother"
+            />
+          </>
+        }
+      >
+        {waitlist ? null : (
+          <TextField
+            label={t('auth.setUp.location.inviteCode')}
+            value={inviteCode}
+            onChangeText={(next) => {
+              setInviteCode(next);
+              if (inviteError) setInviteError(null);
+            }}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={64}
+            error={inviteError}
+            testID="location.inviteCode"
+          />
+        )}
+      </SignUpFrame>
+    );
+  }
 
   if (mode === 'primer') {
     return (

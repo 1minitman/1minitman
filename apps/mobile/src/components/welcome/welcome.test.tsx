@@ -9,6 +9,7 @@ import { welcomeLeadsIn } from '@/lib/auth/welcome-routes';
 import { RING_START_SECONDS, timeLabel } from './countdown-ring';
 import { SignUpStart, splitPlaces } from './sign-up-start';
 import { WelcomeFrame } from './welcome-frame';
+import { useFlagsStore } from '@/stores/flags';
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
@@ -217,6 +218,21 @@ describe('A5 sign-up choice', () => {
     await fireEvent.press(screen.getByTestId('signUp.email'));
     await fireEvent.press(screen.getByTestId('signUp.signIn'));
     expect(mockPush.mock.calls.flat()).toEqual(['/email', '/sign-in']);
+  });
+
+  it('sign-ups paused (registration.open off, P-0946): says so, offers no way to join, still signs in', async () => {
+    useFlagsStore.getState().setFlags({ 'registration.open': false });
+    await render(<SignUpStart links={ALL} />);
+    expect(screen.getByRole('header')).toHaveTextContent('Sign-ups are paused');
+    expect(screen.getByTestId('signUp.paused')).toHaveTextContent(
+      'Sign-ups are paused right now. Try again later.',
+    );
+    for (const id of ['signUp.email', 'signUp.google', 'signUp.apple']) {
+      expect(screen.queryByTestId(id)).toBeNull();
+    }
+    await fireEvent.press(screen.getByTestId('signUp.signIn'));
+    expect(mockPush).toHaveBeenCalledWith('/sign-in');
+    useFlagsStore.getState().reset();
   });
 
   it('opens each choice, the legal pages and sign-in once they are built', async () => {

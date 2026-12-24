@@ -101,21 +101,102 @@ describe('C6 · Location', () => {
     expect(save).toHaveBeenCalledWith({ source: 'city', city_id: 2 });
   });
 
-  it('"Enter my city instead" and back; no city matches; a waitlist city is refused', async () => {
+  it('"Enter my city instead" and back; no city matches', async () => {
     search.mockResolvedValueOnce([]).mockResolvedValue([lagos]);
-    save.mockRejectedValueOnce(refused('market_waitlist', { status: 403 }));
     await render(<Screen />);
     await fireEvent.press(screen.getByTestId('location.useCity'));
     await fireEvent.changeText(screen.getByTestId('location.citySearch'), 'Zz');
     expect(await screen.findByTestId('location.noCity')).toHaveTextContent('No city matches “Zz”.');
-    await fireEvent.changeText(screen.getByTestId('location.citySearch'), 'Lag');
-    await fireEvent.press(await screen.findByTestId('location.city.1'));
-    await fireEvent.press(screen.getByTestId('location.confirmCity'));
-    expect(await screen.findByTestId('location.error')).toBeOnTheScreen();
-    expect(complete).not.toHaveBeenCalled();
-    expect(mockRouter.replace).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByTestId('location.usePrimer'));
     expect(screen.getByRole('header')).toHaveTextContent('See people near you');
+  });
+
+  // P-0946, the behaviour half of GAP-MOD03-09.
+  const pickLagos = async () => {
+    search.mockResolvedValue([lagos, lekki]);
+    await fireEvent.press(screen.getByTestId('location.useCity'));
+    await fireEvent.changeText(screen.getByTestId('location.citySearch'), 'La');
+    await fireEvent.press(await screen.findByTestId('location.city.1'));
+    await fireEvent.press(screen.getByTestId('location.confirmCity'));
+  };
+
+  it('a waitlist city says so, with no link yet, and another city can be picked', async () => {
+    save.mockRejectedValueOnce(refused('market_waitlist', { status: 403 }));
+    await render(<Screen />);
+    await pickLagos();
+    expect(await screen.findByTestId('location.waitlist')).toHaveTextContent(
+      /We're not in your city yet.*Join the waitlist and we'll tell you when we open/,
+    );
+    expect(screen.queryByTestId('location.invite.send')).toBeNull();
+    expect(complete).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('location.pickAnother'));
+    expect(await screen.findByText('Where are you based?')).toBeOnTheScreen();
+    await fireEvent.changeText(screen.getByTestId('location.citySearch'), 'Le');
+    await fireEvent.press(await screen.findByTestId('location.city.2'));
+    await fireEvent.press(screen.getByTestId('location.confirmCity'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/specs'));
+    expect(save).toHaveBeenLastCalledWith({ source: 'city', city_id: 2 });
+  });
+
+  it('a beta city asks for the invite code and sends it with the same city', async () => {
+    save.mockRejectedValueOnce(refused('invite_required', { status: 403 }));
+    await render(<Screen />);
+    await pickLagos();
+    expect(await screen.findByTestId('location.invite')).toHaveTextContent(
+      /Your city needs an invite.*need an invite code for now/,
+    );
+    expect(screen.getByTestId('location.invite.send')).toBeDisabled();
+    await fireEvent.changeText(screen.getByTestId('location.inviteCode'), ' ABC123 ');
+    await fireEvent.press(screen.getByTestId('location.invite.send'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/specs'));
+    expect(save).toHaveBeenLastCalledWith({ source: 'city', city_id: 1, invite_code: 'ABC123' });
+  });
+
+  it('a wrong, used or expired code shows on the field and stays', async () => {
+    save.mockRejectedValueOnce(refused('invite_required', { status: 403 })).mockRejectedValueOnce(
+      refused('validation', {
+        status: 422,
+        fields: [{ path: 'invite_code', code: 'not_allowed', message: 'unknown code' }],
+      }),
+    );
+    await render(<Screen />);
+    await pickLagos();
+    await fireEvent.changeText(await screen.findByTestId('location.inviteCode'), 'WRONG');
+    await fireEvent.press(screen.getByTestId('location.invite.send'));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('location.invite')).toBeOnTheScreen();
+    expect(screen.getByTestId('location.inviteCode.error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('location.error')).toBeNull();
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it('a GPS point in a beta city is sent again with the code', async () => {
+    ask.mockResolvedValue({ state: 'granted', precise: false });
+    point.mockResolvedValue({ latitude: 6.5, longitude: 3.4 });
+    save.mockRejectedValueOnce(refused('invite_required', { status: 403 }));
+    await render(<Screen />);
+    await fireEvent.press(screen.getByTestId('location.allow'));
+    await fireEvent.changeText(await screen.findByTestId('location.inviteCode'), 'XYZ');
+    await fireEvent.press(screen.getByTestId('location.invite.send'));
+    await waitFor(() =>
+      expect(save).toHaveBeenLastCalledWith({
+        source: 'gps',
+        latitude: 6.5,
+        longitude: 3.4,
+        precise_ok: false,
+        invite_code: 'XYZ',
+      }),
+    );
+  });
+
+  it('from the GPS path, "Pick another city" opens the city search', async () => {
+    ask.mockResolvedValue({ state: 'granted', precise: true });
+    point.mockResolvedValue({ latitude: 6.5, longitude: 3.4 });
+    save.mockRejectedValueOnce(refused('market_waitlist', { status: 403 }));
+    await render(<Screen />);
+    await fireEvent.press(screen.getByTestId('location.allow'));
+    await fireEvent.press(await screen.findByTestId('location.pickAnother'));
+    expect(await screen.findByText('Where are you based?')).toBeOnTheScreen();
   });
 
   it('a failed position or save on the GPS path shows the error and stays', async () => {

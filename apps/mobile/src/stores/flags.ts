@@ -13,12 +13,18 @@ export interface ShellFlags {
   'calls.enabled': boolean;
   /** MF6 Spotlight (P-0910): unreachable while off; off until the configuration says on. */
   'spotlight.enabled': boolean;
+  /**
+   * A5 (P-0946): off, sign-ups are paused and A5 offers none (the API refuses them too,
+   * `registration_closed`); open until the configuration says otherwise.
+   */
+  'registration.open': boolean;
 }
 
 export const FLAG_DEFAULTS: ShellFlags = {
   'groups.enabled': true,
   'calls.enabled': false,
   'spotlight.enabled': false,
+  'registration.open': true,
 };
 
 interface FlagsState {
