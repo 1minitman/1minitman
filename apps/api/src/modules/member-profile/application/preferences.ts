@@ -4,7 +4,7 @@ import {
   DISCOVERY_COUNT_STEP,
 } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
-import { checkAnswers, preferenceSetsFor } from '../domain/options';
+import { checkAnswers, preferenceSetsFor, profileSetsFor, visibleAnswers } from '../domain/options';
 import {
   answersCompleteLifestyle,
   LIFESTYLE_STEP,
@@ -141,6 +141,30 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
       return deps.store.inTransaction(memberId, async (tx) => {
         const [catalogue, writer] = await Promise.all([tx.catalogue(), tx.writer()]);
         return { items: preferenceSetsFor(catalogue, writer) };
+      });
+    },
+
+    /** `GET /v1/me/profile-sets` (P-0925, GAP-MOD04-53): the sections P1, P2 and P4 ask about. */
+    async profileSets(memberId: string) {
+      return deps.store.inTransaction(memberId, async (tx) => {
+        const [catalogue, writer] = await Promise.all([tx.catalogue(), tx.writer()]);
+        return { items: profileSetsFor(catalogue, writer) };
+      });
+    },
+
+    /**
+     * `GET /v1/me/answers` (P-0925, GAP-MOD04-53): what the PUT answers, read only: the saved
+     * answers (a consent-gated set only while its consent is held) and the stored strength.
+     */
+    async answers(memberId: string): Promise<OwnAnswers> {
+      return deps.store.inTransaction(memberId, async (tx) => {
+        const [catalogue, writer, answers, strength] = await Promise.all([
+          tx.catalogue(),
+          tx.writer(),
+          tx.answers(),
+          tx.storedStrength(),
+        ]);
+        return { answers: visibleAnswers(answers, catalogue, writer), profile_strength: strength };
       });
     },
 

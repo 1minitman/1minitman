@@ -1,10 +1,12 @@
 import {
+  answersGetRoute,
   answersPutRoute,
   discoveryCountRoute,
   discoveryDraftCountRoute,
   preferencesGetRoute,
   preferencesPutRoute,
   preferenceSetsRoute,
+  profileSetsRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
@@ -28,6 +30,7 @@ export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDe
   router.use('/me/answers', deps.guards.requireMember());
   router.use('/me/preferences', deps.guards.requireMember());
   router.use('/me/preference-sets', deps.guards.requireMember());
+  router.use('/me/profile-sets', deps.guards.requireMember());
   router.use('/discovery/count', deps.guards.requireMember());
   // Both counts, saved and draft, share one budget (GAP-MOD07-44).
   router.use('/discovery/count', rateLimit(deps.rateLimits, 'discovery.count'));
@@ -56,6 +59,14 @@ export const mountPreferencesRoutes = (router: Router, deps: PreferencesRoutesDe
   // P3's sections (P-0779, GAP-MOD04-49): per member, as consent-gated sets depend on them.
   router.openapi(preferenceSetsRoute, async (c) =>
     c.json(await service().preferenceSets(currentMember(c).memberId), 200),
+  );
+
+  // P1, P2 and P4's sections and the saved answers read back (P-0925, GAP-MOD04-53).
+  router.openapi(profileSetsRoute, async (c) =>
+    c.json(await service().profileSets(currentMember(c).memberId), 200),
+  );
+  router.openapi(answersGetRoute, async (c) =>
+    c.json(await service().answers(currentMember(c).memberId), 200),
   );
 
   router.openapi(discoveryCountRoute, async (c) =>
