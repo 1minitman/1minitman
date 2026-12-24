@@ -421,3 +421,4 @@ export {
   type OverviewInterval,
   type RevenuePoint,
 } from './analytics-overview';
+export { otpDelivery, type OtpDelivery } from './analytics-otp';

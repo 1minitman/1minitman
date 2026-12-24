@@ -42,6 +42,17 @@ const toChallenge = (row: Row): OtpChallenge => ({
 
 const minutes = (value: number) => sql`make_interval(mins => ${value})`;
 
+/**
+ * The country of an E.164 number by `countries.dial_code` (migration 0278, P-0979): the longest
+ * dial code the number starts with, when exactly one country has it; null otherwise.
+ */
+export const countryOfNumber = (phone: string) => sql`(
+  SELECT CASE WHEN count(*) = 1 THEN min(c.iso2::text) END
+    FROM countries c
+   WHERE c.dial_code = (SELECT d.dial_code FROM countries d
+                         WHERE starts_with(${phone}, d.dial_code)
+                         ORDER BY length(d.dial_code) DESC LIMIT 1))`;
+
 export const createCredentialStore = (database: Database): CredentialStore => {
   const { db } = database;
   return {
@@ -82,6 +93,9 @@ export const createCredentialStore = (database: Database): CredentialStore => {
           maxAttempts: input.maxAttempts,
           deviceId: input.deviceId,
           ip: input.ip,
+          // GAP-MOD18-12 (P-0979): the country of the longest matching dial code, or null when
+          // several countries share it (as +1 does); the number itself is not stored.
+          country: input.phone === null ? null : countryOfNumber(input.phone),
         })
         .returning();
       return toChallenge(row!);

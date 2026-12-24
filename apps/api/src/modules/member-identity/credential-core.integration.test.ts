@@ -19,7 +19,11 @@ import {
   localIntegrityVerifier,
   otpCooldownKey,
 } from './infrastructure/credential-adapters';
-import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
+import {
+  countryOfNumber,
+  createCredentialConfig,
+  createCredentialStore,
+} from './infrastructure/credential-store';
 
 // Integration: needs the local PostgreSQL and Redis (`pnpm services:up`, `pnpm db:migrate`).
 // Every row and key uses a destination made unique per run and is deleted afterwards; the seeded
@@ -78,7 +82,7 @@ afterAll(async () => {
 
 const newChallenge = (
   hash: string,
-  overrides: { maxAttempts?: number; ttlMinutes?: number } = {},
+  overrides: { maxAttempts?: number; ttlMinutes?: number; phone?: string | null } = {},
 ) => ({
   purpose: 'phone_verify' as const,
   channel: 'sms' as const,
@@ -91,6 +95,7 @@ const newChallenge = (
   maxAttempts: overrides.maxAttempts ?? 3,
   deviceId: null,
   ip: '192.0.2.10',
+  phone: overrides.phone ?? null,
 });
 
 describe.skipIf(!ready)('credential store on PostgreSQL (MOD-03-API-01)', () => {
@@ -140,6 +145,65 @@ describe.skipIf(!ready)('credential store on PostgreSQL (MOD-03-API-01)', () => 
     const newer = await store.createChallenge(newChallenge(hash, { ttlMinutes: 5 }));
     expect(newer.expiresAt.getTime() - newer.createdAt.getTime()).toBe(300_000);
     expect((await store.liveChallenge(hash, 'phone_verify'))?.id).toBe(newer.id);
+  });
+
+  test('GAP-MOD18-12: a phone code records its country from the dial code; shared or none is null; the number is not stored', async () => {
+    const countryOf = async (id: string) => {
+      const [row] = await admin!.db.execute<{ country: string | null; delivered: boolean }>(sql`
+        SELECT country::text AS country,
+               (delivered_at IS NULL AND delivery_failed_at IS NULL) AS delivered
+          FROM otp_challenges WHERE id = ${id}::uuid`);
+      return row!;
+    };
+    const number = `+2348${run.slice(0, 6)}0001`;
+    const ng = await store.createChallenge(
+      newChallenge(track(destinationHash('sms', number)), { phone: number }),
+    );
+    expect(await countryOf(ng.id)).toEqual({ country: 'NG', delivered: true });
+    // A dial code several countries share names none of them.
+    const [shared] = await admin!.db.execute<{ dial_code: string }>(sql`
+      SELECT dial_code FROM countries GROUP BY dial_code HAVING count(*) > 1 ORDER BY 1 LIMIT 1`);
+    const sharedNumber = `${shared!.dial_code}55501${run.slice(0, 4)}`;
+    const both = await store.createChallenge(
+      newChallenge(track(destinationHash('sms', sharedNumber)), { phone: sharedNumber }),
+    );
+    expect((await countryOf(both.id)).country).toBeNull();
+    // An e-mail code has no country.
+    const mail = await store.createChallenge({
+      ...newChallenge(track(destinationHash('email', `otp.${run}@example.test`))),
+      channel: 'email',
+      purpose: 'reauth',
+    });
+    expect((await countryOf(mail.id)).country).toBeNull();
+    // Only the hash and the hint hold the number.
+    const [stored] = await owner!.db.execute<{ found: boolean }>(sql`
+      SELECT EXISTS (SELECT 1 FROM otp_challenges WHERE id = ${ng.id}::uuid
+                        AND row_to_json(otp_challenges)::text LIKE ${`%${number}%`}) AS found`);
+    expect(stored!.found).toBe(false);
+  });
+
+  test('GAP-MOD18-12: the longest dial code a number starts with decides its country', async () => {
+    // Two made-up countries whose codes nest (+997 and +9971), in a transaction rolled back.
+    class Rollback extends Error {}
+    let seen: Record<string, string | null> = {};
+    try {
+      await owner!.db.transaction(async (tx) => {
+        await tx.execute(sql`
+          INSERT INTO countries (iso2, name_key, dial_code)
+          VALUES ('QU', 'country.qu', '+997'), ('QV', 'country.qv', '+9971')`);
+        const of = async (phone: string) => {
+          const [row] = await tx.execute<{ country: string | null }>(
+            sql`SELECT ${countryOfNumber(phone)} AS country`,
+          );
+          return row!.country;
+        };
+        seen = { long: await of('+997155501234'), short: await of('+997255501234') };
+        throw new Rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof Rollback)) throw error;
+    }
+    expect(seen).toEqual({ long: 'QV', short: 'QU' });
   });
 
   test('a resend adds a send and never moves expiry past created_at + 10 minutes', async () => {

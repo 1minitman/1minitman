@@ -32,6 +32,7 @@
   "admin.metric.moderation_sla": "Open moderation cases per queue, and how many are past their due time, as of the last refresh.",
   "admin.metric.monthly_paid_retention": "Paying members at the start of the month still paying at its end, divided by those paying at its start.",
   "admin.metric.onboarded": "Members who completed onboarding in the range.",
+  "admin.metric.otp_delivery_success": "Sign-in and verification codes sent by text to numbers in a country (Nigeria at launch) that the provider reported delivered, divided by those sent. Counted from the providers' delivery receipts.",
   "admin.metric.paid": "Members whose first successful Premium or Gold monthly purchase or trial conversion was in the range.",
   "admin.metric.refunds": "Refunds and chargebacks in US dollars, production only.",
   "admin.metric.report_sla_compliance": "Reports resolved before their due time, divided by resolved reports.",

@@ -141,6 +141,7 @@ export const createOtpService = (deps: OtpServiceDeps) => {
         maxAttempts,
         deviceId: input.deviceId ?? null,
         ip: input.ip ?? null,
+        phone: input.channel === 'email' ? null : input.destination,
       });
     }
     return {

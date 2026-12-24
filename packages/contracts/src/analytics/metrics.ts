@@ -6,8 +6,9 @@
  * and the query cannot drift. No tile or chart returns a value without a registered definition
  * (rule 17).
  *
- * The rows are the §3.5 metric registry and the A33 overview tiles of §3.2. Not here: OTP delivery
- * success (no data path, GAP-MOD18-12), the website measures (§3.5 gives no definition beyond "as
+ * The rows are the §3.5 metric registry and the A33 overview tiles of §3.2. OTP delivery success
+ * has its data path since migration 0278 (P-0979); the receipts that fill it wait on the phone
+ * sender (GAP-MOD03-36). Not here: the website measures (§3.5 gives no definition beyond "as
  * defined", [WEB §1.4]), the usability scorecard (A35's own summary) and the MRR tiles
  * (GAP-MOD10-114).
  */
@@ -104,6 +105,13 @@ export const METRICS = [
     unit: 'rate',
     memberCount: true,
     source: 'subscriptions',
+  },
+  {
+    id: 'otp_delivery_success',
+    area: 'growth',
+    unit: 'rate',
+    memberCount: false,
+    source: 'otp_challenges.delivered_at, country',
   },
   // Matching (A33 row 2; A34 matching health).
   {

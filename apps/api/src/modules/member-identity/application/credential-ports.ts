@@ -39,6 +39,11 @@ export interface NewOtpChallenge {
   maxAttempts: number;
   deviceId: string | null;
   ip: string | null;
+  /**
+   * The E.164 number of a phone code, used only to record the destination's country from its dial
+   * code (migration 0278, GAP-MOD18-12); never stored. Null for an e-mail code.
+   */
+  phone: string | null;
 }
 
 /** `account_lockouts` [SQL]: what a lock is about and why. */

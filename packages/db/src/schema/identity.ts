@@ -415,6 +415,11 @@ export const otpChallenges = pgTable('otp_challenges', {
   deviceId: uuid('device_id'),
   ip: inet(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** The destination's country from its dial code (migration 0278; null for e-mail or shared). */
+  country: isoCountry(),
+  /** The provider's delivery receipt (0278; written once the phone sender is wired, GAP-MOD18-12). */
+  deliveredAt: timestamp('delivered_at', TIMESTAMPTZ),
+  deliveryFailedAt: timestamp('delivery_failed_at', TIMESTAMPTZ),
 });
 
 /** Member sign-in attempts, for lockouts. PII: personal (IP). */
