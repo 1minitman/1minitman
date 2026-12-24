@@ -31,6 +31,19 @@ await policies.reload();
 
 // The member surface pauses every write in read-only mode, including routes a module adds later
 // (MOD-02 rule 12, MOD-02-API-04).
+/**
+ * A surface served as `createApp` serves it: the request context and the error handler in front, so
+ * a problem body carries its `request_id` (P-0953; GAP-MOD19-11's baseline named these). Built after
+ * a test adds its routes, since a mounted router's routes are copied when it is mounted.
+ */
+const served = (router: ReturnType<typeof createSurfaceRouter>) => {
+  const app = createRouter();
+  app.use('*', requestContext(createLogger('error')));
+  app.onError(errorHandler);
+  app.route('/', router);
+  return app;
+};
+
 describe('the member surface', () => {
   const surface = (readOnly: boolean) => {
     const router = createSurfaceRouter('member', {
@@ -44,7 +57,7 @@ describe('the member surface', () => {
   };
 
   test('a write answers 503 maintenance while read-only mode is on', async () => {
-    const res = await surface(true).request('/v1/probe', { method: 'POST' });
+    const res = await served(surface(true)).request('/v1/probe', { method: 'POST' });
     expect(res.status).toBe(503);
     expect(res.headers.get('retry-after')).toBe('30');
   });
@@ -68,8 +81,12 @@ describe('the member surface', () => {
     const body = path === '/auth/refresh' ? JSON.stringify({ refresh_token: '' }) : undefined;
     const headers = body ? { 'content-type': 'application/json' } : undefined;
     expect(
-      (await router.request(`/v1${path}`, { method: 'POST', ...(body ? { body, headers } : {}) }))
-        .status,
+      (
+        await served(router).request(`/v1${path}`, {
+          method: 'POST',
+          ...(body ? { body, headers } : {}),
+        })
+      ).status,
     ).toBe(status);
   });
 
@@ -80,7 +97,7 @@ describe('the member surface', () => {
     ['DELETE', '/me/sessions'],
     ['DELETE', `/me/sessions/${crypto.randomUUID()}`],
   ])('%s %s stays open in read-only mode (TRX-144 (4))', async (method, path) => {
-    expect((await surface(true).request(`/v1${path}`, { method })).status).toBe(401);
+    expect((await served(surface(true)).request(`/v1${path}`, { method })).status).toBe(401);
   });
 
   test('a write next to an exempt one is still paused', async () => {
@@ -88,21 +105,26 @@ describe('the member surface', () => {
     router.post('/auth/password/reset/start', (c) => c.json({ ok: true }));
     router.post('/reports/:id/evidence', (c) => c.json({ ok: true }));
     // Re-auth and the PM6 answer are not sign-in steps: they stay paused (coordinator, API-04).
-    expect((await router.request('/v1/auth/reauth', { method: 'POST' })).status).toBe(503);
+    expect((await served(router).request('/v1/auth/reauth', { method: 'POST' })).status).toBe(503);
     expect(
-      (await router.request('/v1/me/security/sign-ins/1/answer', { method: 'POST' })).status,
+      (await served(router).request('/v1/me/security/sign-ins/1/answer', { method: 'POST' }))
+        .status,
     ).toBe(503);
-    expect((await router.request('/v1/auth/password/reset/start', { method: 'POST' })).status).toBe(
-      503,
-    );
-    expect((await router.request('/v1/reports/1/evidence', { method: 'POST' })).status).toBe(503);
+    expect(
+      (await served(router).request('/v1/auth/password/reset/start', { method: 'POST' })).status,
+    ).toBe(503);
+    expect(
+      (await served(router).request('/v1/reports/1/evidence', { method: 'POST' })).status,
+    ).toBe(503);
     // Settings and the password change are not sign-out: paused.
-    expect((await router.request('/v1/me/settings', { method: 'PUT' })).status).toBe(503);
-    expect((await router.request('/v1/me/password', { method: 'PUT' })).status).toBe(503);
+    expect((await served(router).request('/v1/me/settings', { method: 'PUT' })).status).toBe(503);
+    expect((await served(router).request('/v1/me/password', { method: 'PUT' })).status).toBe(503);
   });
 
   test('and passes when it is off', async () => {
-    expect((await surface(false).request('/v1/probe', { method: 'POST' })).status).toBe(200);
+    expect((await served(surface(false)).request('/v1/probe', { method: 'POST' })).status).toBe(
+      200,
+    );
   });
 
   // MOD-03-API-05: the reset routes are mounted on the member surface. Unwired they answer 503,

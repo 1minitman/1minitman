@@ -22,7 +22,8 @@ const guards: AdminGuards = {
   requireAdmin: (permission) =>
     createMiddleware<AppEnv>(async (c, next) => {
       if (c.req.header('x-test-deny') === permission) {
-        return c.json({ reason: 'permission' }, 403);
+        // As the real guard refuses (P-0953): a problem body, with its request_id.
+        throw new ProblemError('permission', { permission });
       }
       c.set('admin', { adminId: ADMIN, sessionId: SESSION });
       await next();
