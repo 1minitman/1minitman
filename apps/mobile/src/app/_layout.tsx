@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NetworkBanner } from '@/components/network-banner';
 import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { StandingGuard } from '@/components/standing/standing-guard';
+import { PlanActivation } from '@/components/upgrade/plan-activation';
 import { AppProviders } from '@/providers/app-providers';
 import { useAppFonts } from '@/providers/fonts';
 import { initSentry, withSentry } from '@/lib/sentry';
@@ -44,6 +45,7 @@ function RootLayout() {
       <NetworkBanner />
       <ReadOnlyGate />
       <StandingGuard />
+      <PlanActivation />
       {/*
         The screens measure the safe area from here, below the banner: when the banner is up it
         already covers the status bar, and a screen must not leave that gap a second time.
