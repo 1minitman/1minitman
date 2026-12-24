@@ -318,9 +318,27 @@ describe('routes', () => {
       err.mockRestore();
     }
     expect(lines.length).toBeGreaterThan(0);
-    expect(lines.filter((line) => line.includes('short-lived') || line.includes('0.97'))).toEqual(
-      [],
+    // Every logged value, not the raw text: a timestamp such as "18:00:10.979Z" holds "0.97"
+    // (merger-deployer, #949's merge group). A value leaks if it is the score, or a string holding
+    // the token or the score as a number of its own.
+    const values = (value: unknown): unknown[] =>
+      value !== null && typeof value === 'object' ? Object.values(value).flatMap(values) : [value];
+    const parsed = (line: string): unknown => {
+      try {
+        return JSON.parse(line) as unknown;
+      } catch {
+        return line;
+      }
+    };
+    const leaks = lines.filter((line) =>
+      values(parsed(line)).some(
+        (value) =>
+          value === 0.97 ||
+          (typeof value === 'string' &&
+            (value.includes('short-lived') || /(?<![\d.:])0\.97(?!\d)/.test(value))),
+      ),
     );
+    expect(leaks).toEqual([]);
   });
 
   test('unwired 503, no token 401, bad bodies 422', async () => {
