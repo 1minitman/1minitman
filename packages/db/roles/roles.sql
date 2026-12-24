@@ -884,6 +884,20 @@ REVOKE ALL ON mv_admin_daily_kpis, mv_admin_daily_kpis_by_country, mv_active_use
 REVOKE SELECT, UPDATE, DELETE ON analytics_events FROM app_api;
 GRANT SELECT (id) ON analytics_events TO app_api;
 
+-- P-0959 (TRX-734, GAP-MOD18-23; migration 0267) · The member API's login holds no privilege on
+-- an object without row security unless it uses it: these 29 tables and views are read and written
+-- only by the admin API and the worker (or by no one), yet the blanket grant above gave app_api
+-- SELECT, INSERT, UPDATE and DELETE on them. `app-api-grants.test.ts` fails on the next such object:
+-- each one app_api can reach has row security on or sits on its allow-list with the reason.
+REVOKE ALL ON admin_audit_log, billing_credits, broadcast_campaigns, carrier_checks, disputes,
+              email_suppressions, entitlements, feature_waitlist, identity_links, invoice_counter,
+              job_run_requests, legal_holds, moderation_case_watchers, notification_push_tickets,
+              offer_campaigns, offer_code_pools, payouts, reconciliation_items, reconciliation_runs,
+              risk_ips, role_history, trusted_contact_messages, vendor_health_checks, worker_jobs,
+              v_admin_effective_permissions, v_admin_mfa_gaps, v_offer_pool_stock,
+              v_public_plan_prices, v_role_drift
+  FROM app_api;
+
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.
 -- New partitions get the same from ensure_monthly_partitions(). Only `public`: pg-boss partitions

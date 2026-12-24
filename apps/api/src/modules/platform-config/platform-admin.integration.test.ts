@@ -47,13 +47,15 @@ import { PgBoss } from 'pg-boss';
 
 const url = process.env.ADMIN_DATABASE_URL;
 const queueUrl = process.env.QUEUE_DATABASE_URL;
-const memberUrl = process.env.DATABASE_URL;
+// P-0959: the worker's login stands in for one without the queue (only app_admin_api reads
+// pgboss.job); the member login no longer reads worker_jobs at all (migration 0267).
+const blindUrl = process.env.WORKER_DATABASE_URL;
 
-describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on PostgreSQL', () => {
+describe.skipIf(!url || !queueUrl || !blindUrl)('the platform admin API on PostgreSQL', () => {
   let database: Database;
   let production: Database;
   let queue: Database;
-  let member: Database;
+  let blindDatabase: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let unwiredApp: ReturnType<typeof createApp>;
@@ -175,7 +177,12 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     // The one queue grant of roles.sql (TRX-136), which lands on the `pnpm db:roles` after
     // pg-boss first made pgboss.job; made here as the queue's own login, as roles.sql makes it.
     await queue.db.execute(sql`GRANT SELECT ON pgboss.job TO app_admin_api`);
-    member = createDatabase({ url: memberUrl ?? '', surface: 'member', appEnv: 'local', max: 1 });
+    blindDatabase = createDatabase({
+      url: blindUrl ?? '',
+      surface: 'worker',
+      appEnv: 'local',
+      max: 1,
+    });
     access = createAdminAccess({ appEnv: 'local', database });
     registerPlatformExecutors(
       access.approvalRegistry,
@@ -293,7 +300,7 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
         .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
     });
     await queue.db.execute(sql`SELECT pgboss.delete_queue(${jobOk})`);
-    await Promise.all([database.close(), production.close(), queue.close(), member.close()]);
+    await Promise.all([database.close(), production.close(), queue.close(), blindDatabase.close()]);
   });
 
   const call = (
@@ -849,8 +856,8 @@ describe.skipIf(!url || !queueUrl || !memberUrl)('the platform admin API on Post
     });
 
     test('without a readable queue the catalogue still answers; runs are 503', async () => {
-      // The member login has no access to the pgboss schema.
-      const blind = createPlatformAdminRepository(member);
+      // A login with no access to the pgboss schema (the worker's; P-0959).
+      const blind = createPlatformAdminRepository(blindDatabase);
       const page = await blind.listJobs({ limit: 100 });
       const job = page.items.find((item) => item.name === jobOk);
       expect(job).toMatchObject({ runs_available: false, last_run: null });
