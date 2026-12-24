@@ -2,11 +2,14 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { BILLING_KEY, BILLING_WEB_APP_KEY, billingCalls, manageUrl } from '@/lib/billing';
 import { CONVERSATIONS_KEY, chatsCalls } from '@/lib/chats';
+import { useConfig } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
@@ -41,7 +44,9 @@ const dateOf = (iso: string, locale: string) =>
  * It starts from the saved choice, else from the defaults `billing.grace` would apply (plan rule
  * 11). "Save my choices" is off while over a limit or offline; the answer says until when the rest
  * stays hidden before it is deleted. With no lapse coming (409 `illegal_state`) it says there is
- * nothing to choose. "Renew instead" comes with BL1 (P-0908), which holds where the plan is billed.
+ * nothing to choose. "Renew instead" (P-0934) opens where the plan is billed, as BL1's manage link:
+ * the store's page for a store plan, the billing web app for a web plan (https only; hidden when
+ * unknown). BL1, BL4 and BL5 link here while a lapse is coming.
  */
 export default function LapseChoices() {
   const t = useTranslate();
@@ -52,6 +57,12 @@ export default function LapseChoices() {
   const select = useHaptic('selection');
   const view = useQuery({ queryKey: LAPSE_KEY, queryFn: lapseCalls.view });
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  // "Renew instead" (P-0934): where the plan is billed, as BL1's manage link (https only).
+  const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
+  const renewUrl = manageUrl(
+    billing.data,
+    useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null),
+  );
   const chats = useQuery({
     queryKey: CONVERSATIONS_KEY,
     queryFn: () => chatsCalls.conversations(),
@@ -240,6 +251,19 @@ export default function LapseChoices() {
         <Text testID="bl6.saved" accessibilityLiveRegion="polite">
           {fillMessage(t('billing.lapse.saved'), { date: dateOf(saved.hide_until, locale) })}
         </Text>
+      ) : null}
+      {renewUrl ? (
+        <View className="gap-1">
+          <Button
+            label={t('billing.lapse.renew')}
+            variant="secondary"
+            testID="bl6.renew"
+            onPress={() => void Linking.openURL(renewUrl).catch(() => undefined)}
+          />
+          <Text variant="caption" muted>
+            {t('billing.lapse.renewNote')}
+          </Text>
+        </View>
       ) : null}
     </>,
   );

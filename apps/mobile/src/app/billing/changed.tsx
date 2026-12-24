@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { LapseLink } from '@/components/billing/lapse-link';
 import { BILLING_KEY, billingCalls, longDate } from '@/lib/billing';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
@@ -73,6 +74,8 @@ export default function PlanChanged() {
       </View>
       <View className="gap-4 px-4">
         {body()}
+        {/* What to keep, while the plan is ending or stepping down (BL6, P-0934). */}
+        <LapseLink testID="bl4.lapse" />
         <Button
           label={t('billing.done')}
           variant="secondary"

@@ -21,6 +21,8 @@ import {
 } from '@/lib/billing.test-support';
 import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
+import { lapseCalls } from '@/lib/lapse';
+import { lapse } from '@/lib/lapse.test-support';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { reportError } from '@/lib/sentry';
@@ -37,6 +39,10 @@ jest.mock('expo-router', () => ({
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
+jest.mock('@/lib/lapse', () => ({
+  ...jest.requireActual('@/lib/lapse'),
+  lapseCalls: { view: jest.fn(), save: jest.fn() },
+}));
 jest.mock('@/lib/billing', () => ({
   ...jest.requireActual('@/lib/billing'),
   billingCalls: {
@@ -89,6 +95,29 @@ beforeEach(() => {
   useConfigStore.setState({ config: null });
   calls.billing.mockResolvedValue(billing());
   calls.trial.mockResolvedValue(eligibility());
+  // No lapse coming: the API answers 409 and no BL6 link shows (P-0934).
+  jest.mocked(lapseCalls.view).mockRejectedValue(problem('illegal_state', 409));
+});
+
+describe('the way to BL6 from BL1, BL4 and BL5 (P-0934)', () => {
+  const screens = [
+    ['BL1', <BillingHub key="bl1" />, 'bl1.lapse'],
+    ['BL4', <PlanChanged key="bl4" />, 'bl4.lapse'],
+    ['BL5', <Grace key="bl5" />, 'bl5.lapse'],
+  ] as const;
+
+  it.each(screens)('%s: no link while no lapse is coming', async (_name, ui, id) => {
+    await show(ui);
+    expect(screen.queryByTestId(id)).toBeNull();
+  });
+
+  it.each(screens)('%s: while a lapse is coming, the link opens BL6', async (_name, ui, id) => {
+    jest.mocked(lapseCalls.view).mockResolvedValue(lapse());
+    await show(ui);
+    expect(screen.getByTestId(id)).toHaveTextContent('What to keep when your plan ends');
+    await fireEvent.press(screen.getByTestId(id));
+    expect(mockRouter.push).toHaveBeenCalledWith('/billing/lapse');
+  });
 });
 
 describe('BL1 plan & billing (P-0908)', () => {
