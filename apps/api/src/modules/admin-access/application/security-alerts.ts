@@ -151,6 +151,53 @@ export const networkKey = (ip: string | null, cut: { v4: number; v6: number }): 
 export const RUNS_MAX = 8;
 /** Keys (admin and address) whose failure waits for its alert rules; past it they are dropped. */
 export const PENDING_MAX = 1000;
+/** How long drain sleeps between looks when work is queued with nothing running (P-0927). */
+export const STRANDED_SLEEP_MS = 10;
+
+/** A queue of work as `drainQueue` sees it: what is running now, and how much waits. */
+export interface DrainableQueue {
+  running: () => Promise<unknown>[];
+  queued: () => number;
+}
+
+/**
+ * Waits for a queue's work, running or queued, up to `timeoutMs`; returns how much was left when
+ * it gave up (0 when it all ended). The deadline is read off the clock on every pass. With nothing
+ * running it waits in short sleeps, never on an empty set: queued work with nothing running would
+ * never start, and an empty set resolves at once, so the loop would spin and its timer never fire
+ * (P-0927). That state is said once, as a count (`onStranded`), so it is seen, not only survived.
+ */
+export const drainQueue = async (
+  queue: DrainableQueue,
+  timeoutMs: number,
+  onStranded: (count: number) => void,
+): Promise<number> => {
+  const deadline = Date.now() + timeoutMs;
+  let stranded = false;
+  for (;;) {
+    const running = queue.running();
+    const left = running.length + queue.queued();
+    if (left === 0) return 0;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return left;
+    if (running.length === 0 && !stranded) {
+      stranded = true;
+      onStranded(queue.queued());
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = new Promise<void>((resolve) => {
+      timer = setTimeout(
+        resolve,
+        running.length > 0 ? remaining : Math.min(remaining, STRANDED_SLEEP_MS),
+      );
+    });
+    try {
+      await (running.length > 0 ? Promise.race([Promise.all(running), tick]) : tick);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+};
 
 export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
   const now = deps.now ?? (() => new Date());
@@ -256,25 +303,13 @@ export const createSecurityAlerts = (deps: SecurityAlertsDeps) => {
     return Promise.resolve();
   };
 
-  /**
-   * Waits for the failed steps' rules still running, up to `timeoutMs`, for a graceful
-   * shutdown; returns how many were still running when it gave up (they are then dropped).
-   */
-  const drain = async (timeoutMs: number): Promise<number> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timedOut = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), timeoutMs);
-    });
-    try {
-      while (active.size > 0 || pending.size > 0) {
-        const done = await Promise.race([Promise.all([...active.values()]), timedOut]);
-        if (done === 'timeout') return active.size + pending.size;
-      }
-      return 0;
-    } finally {
-      clearTimeout(timer);
-    }
-  };
+  /** Waits for the rules still running or queued, for a graceful shutdown (see `drainQueue`). */
+  const drain = (timeoutMs: number): Promise<number> =>
+    drainQueue(
+      { running: () => [...active.values()], queued: () => pending.size },
+      timeoutMs,
+      (count) => deps.logger?.warn('stranded alert work', { rule: 'after_failure', count }),
+    );
 
   const signInAlerts: SignInAlerts = {
     afterFailure,
