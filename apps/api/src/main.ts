@@ -376,6 +376,7 @@ import {
   createMemberDirectory,
   createMemberReveals,
   createRevealStore,
+  memberSearchProvider,
   registerMemberExportExecutors,
 } from './modules/member-administration';
 import {
@@ -685,9 +686,10 @@ registerRiskExecutors(adminAccess.approvalRegistry);
 // MOD-09-API-08: the sanctions ladder changes only through its own executor (rule 27).
 registerLadderExecutor(adminAccess.approvalRegistry);
 // Admin global search (MOD-00 stage B): modules register their result types here; each is read
-// only by the holders of its permission, checked by MOD-01's pipeline. None is registered yet
-// (members come with MOD-04).
+// only by the holders of its permission, checked by MOD-01's pipeline. Members (P-0893): a
+// nickname or an id's last 8, through the directory's own where-clause, never an email or phone.
 const adminSearchRegistry = createAdminSearchRegistry();
+adminSearchRegistry.register(memberSearchProvider(adminDatabase));
 const adminSearch = createAdminSearch({
   registry: adminSearchRegistry,
   ports: adminAccess.ports,
@@ -1351,6 +1353,11 @@ const app = createApp({
     safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
     safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyLadder: { database: adminDatabase },
+    queueCounts: {
+      database: adminDatabase,
+      scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      appealSlaHours: () => platformConfig.remoteConfig.getOr('appeals.sla_hours', 48),
+    },
     safetyAppeals: {
       appeals: safetyAppeals,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

@@ -293,3 +293,38 @@ export const createMemberDirectory = (
     return Number(row?.n ?? 0) === ids.length;
   },
 });
+
+/** The global search's member group (P-0893): the provider's type key. */
+export const MEMBER_SEARCH_TYPE = 'members';
+
+/**
+ * Members in A04's global search (MOD-00-ADM-03, P-0893; coordinator, 24 Dec 2026): a nickname
+ * prefix or an id's last 8, through the directory's own scope and where-clause, so it never finds
+ * a member `/members` would not. An email or phone is never looked up here: it finds nobody and
+ * writes no audit row, and the console points to the Members page, where rule 4's audited
+ * identifier search lives. Registered under `users.read`; the framework runs it for a global
+ * holder only.
+ */
+export const memberSearchProvider = (database: Database) => ({
+  type: MEMBER_SEARCH_TYPE,
+  permission: DIRECTORY_PERMISSION,
+  async search(query: { q: string; limit: number; admin: { adminId: string } }) {
+    const search = searchOf(query.q, identifierQuery);
+    if (!search || search.kind === 'email' || search.kind === 'phone') return [];
+    const scope = directoryScope(
+      await adminScopes(database, query.admin.adminId, DIRECTORY_PERMISSION),
+    );
+    const { builder } = directoryQuery(
+      database.db,
+      { limit: 25, sort: 'created_at:desc' },
+      directoryWhere({}, search, scope),
+    );
+    const rows = ((await builder) as unknown as DirectoryRow[]).slice(0, query.limit);
+    return rows.map((row) => ({
+      id: row.id,
+      title: row.nickname ?? `…${row.id.slice(-8)}`,
+      subtitle: [`…${row.id.slice(-8)}`, row.country].filter(Boolean).join(' · '),
+      link: `/members/${row.id}`,
+    }));
+  },
+});

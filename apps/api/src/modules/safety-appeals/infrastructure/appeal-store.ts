@@ -572,3 +572,22 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
     },
   };
 };
+
+/** A04's count of this queue (P-0893): open and overdue, as its list counts them, in scope. */
+export const appealQueueCounts = async (
+  database: Database,
+  actor: { adminId: string; scopes: readonly Scope[] },
+  slaHours: number,
+): Promise<{ open: number; overdue: number }> => {
+  const [row] = await database.db.execute<{ open: number; overdue: number }>(sql`
+    SELECT count(*)::int AS open,
+           (count(*) FILTER (
+              WHERE COALESCE(c.sla_due_at, a.created_at + make_interval(hours => ${slaHours})) < now()
+           ))::int AS overdue
+      FROM appeals a
+      JOIN users u ON u.id = a.user_id
+      LEFT JOIN moderation_cases c ON c.id = a.case_id
+     WHERE a.status IN ('submitted', 'in_review')
+       AND ${appealScopeSql(actor.scopes, actor.adminId)}`);
+  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0 };
+};

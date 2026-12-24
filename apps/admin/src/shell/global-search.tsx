@@ -1,10 +1,16 @@
 import type { AdminSearchItem } from '@1minitman/contracts';
 import { Spinner, cn } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { forwardRef, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { internalLink, moveActive, searchTerm, searchTypeLabel } from '../lib/console-shell';
+import {
+  internalLink,
+  looksLikeIdentifier,
+  moveActive,
+  searchTerm,
+  searchTypeLabel,
+} from '../lib/console-shell';
 import { t } from '../lib/i18n';
 import { searchQuery } from './console-queries';
 
@@ -160,6 +166,14 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
               </div>
             ))}
           </div>
+          {term.state === 'ready' && looksLikeIdentifier(term.q) ? (
+            <p className="px-3.5 py-2 text-body-sm text-fg-2" data-testid="shell.search.identifier">
+              {t('admin.search.identifier_hint')}{' '}
+              <Link to="/members" className="underline" onClick={() => setOpen(false)}>
+                {t('admin.search.identifier_link')}
+              </Link>
+            </p>
+          ) : null}
           <SearchState
             state={term.state}
             pending={term.state === 'ready' && (results.isPending || settled !== raw)}

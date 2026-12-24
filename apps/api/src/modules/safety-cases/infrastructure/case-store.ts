@@ -864,3 +864,18 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
     },
   };
 };
+
+/** A04's count of this queue (P-0893): open and overdue, as its list counts them, in scope. */
+export const caseQueueCounts = async (
+  database: Database,
+  actor: { adminId: string; scopes: readonly Scope[] },
+): Promise<{ open: number; overdue: number }> => {
+  const [row] = await database.db.execute<{ open: number; overdue: number }>(sql`
+    SELECT count(*)::int AS open,
+           (count(*) FILTER (WHERE moderation_cases.sla_due_at < now()))::int AS overdue
+      FROM moderation_cases
+     WHERE moderation_cases.kind::text = ANY(${a14Kinds()})
+       AND moderation_cases.status IN ('queued', 'claimed')
+       AND ${caseScopeSql(actor.scopes, actor.adminId)}`);
+  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0 };
+};

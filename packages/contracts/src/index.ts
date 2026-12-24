@@ -64,6 +64,7 @@ export * from './schemas/broadcasts';
 export * from './schemas/notification-templates';
 export * from './schemas/notification-logs';
 export * from './schemas/admin-moderation';
+export * from './schemas/admin-queue-counts';
 export * from './schemas/announcements';
 export * from './schemas/push-tokens';
 export * from './schemas/notification-preferences';

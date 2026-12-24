@@ -23,5 +23,7 @@
   "admin.shell.error_body": "Something failed while showing this page. Nothing was changed.",
   "admin.shell.module_not_built": "This module is not built yet. It is planned for milestone {milestone}.",
   "admin.shell.spec": "Spec",
-  "admin.shell.view_permission": "View permission"
+  "admin.shell.view_permission": "View permission",
+  "admin.shell.queue_count": "{open}",
+  "admin.shell.queue_count_overdue": "{open} · {overdue} overdue"
 }

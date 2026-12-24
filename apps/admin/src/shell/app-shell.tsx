@@ -28,6 +28,7 @@ import { UrgentBanner } from './urgent-banner';
 import { useOnline } from './use-online';
 import { useEnvironment } from './use-environment';
 import { UserMenu } from './user-menu';
+import { QUEUE_PERMISSIONS, countsByPath, queueCountsQuery } from './queue-counts';
 
 // Per-browser, like the theme: whether the desktop navigation is folded to the icon rail.
 const RAIL_KEY = 'mm-nav-rail';
@@ -86,6 +87,11 @@ export const AppShell = ({
     [signedIn],
   );
   const access = signedIn ? pageAccess(path, signedIn) : 'open';
+  // A04 queue counts (P-0893): only for an admin who reads some review queue.
+  const readsQueues =
+    signedIn?.permissions.some((item) => QUEUE_PERMISSIONS.includes(item.key)) ?? false;
+  const queueCounts = useQuery({ ...queueCountsQuery, enabled: readsQueues }).data;
+  const counts = useMemo(() => countsByPath(queueCounts ?? []), [queueCounts]);
   const home = groups[0]?.items[0];
 
   const leave = useMutation({
@@ -305,6 +311,7 @@ export const AppShell = ({
               currentGroup={currentGroup}
               expanded={expanded}
               rail={rail}
+              counts={counts}
               // On the rail a group opens the full navigation over the page, with that group open.
               onToggleGroup={(group) => {
                 if (!rail) return toggleGroup(group);
@@ -381,6 +388,7 @@ export const AppShell = ({
             expanded={expanded}
             onToggleGroup={toggleGroup}
             touch
+            counts={counts}
             onNavigate={() => setDrawerOpen(false)}
           />
         </nav>

@@ -55,6 +55,7 @@ import type { paths as paths_plans } from './admin/paths-plans';
 import type { paths as paths_prices } from './admin/paths-prices';
 import type { paths as paths_privacy } from './admin/paths-privacy';
 import type { paths as paths_prompts } from './admin/paths-prompts';
+import type { paths as paths_queues } from './admin/paths-queues';
 import type { paths as paths_reports } from './admin/paths-reports';
 import type { paths as paths_risk } from './admin/paths-risk';
 import type { paths as paths_roles } from './admin/paths-roles';
@@ -122,6 +123,7 @@ export interface paths
     paths_prices,
     paths_privacy,
     paths_prompts,
+    paths_queues,
     paths_reports,
     paths_risk,
     paths_roles,

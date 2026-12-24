@@ -5,6 +5,7 @@ import { Clock, Lock } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { listenForApprovals } from '../access/approval-events';
 import { listenForAudit } from '../access/audit-events';
+import { listenForQueueCounts } from '../shell/queue-counts';
 import { api } from '../lib/api';
 import { apiNow } from '../lib/api-clock';
 import { t } from '../lib/i18n';
@@ -158,6 +159,7 @@ export const SessionWatch = () => {
     });
     listenForApprovals(source, queryClient, toast);
     listenForAudit(source);
+    listenForQueueCounts(source, queryClient);
     return () => {
       source.close();
       setStreaming(false);
