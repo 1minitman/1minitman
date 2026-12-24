@@ -408,3 +408,16 @@ export {
   type WaitlistEntryFilters,
 } from './waitlist-admin';
 export { scheduleNextRunAt, type ScheduleCalendar } from './analytics-schedule';
+export {
+  dailyActiveSeries,
+  kpiSeries,
+  moderationTotals,
+  monthlyActiveCount,
+  openDisputes,
+  revenueSeries,
+  roleDriftCount,
+  viewsRefreshedAt,
+  type KpiPoint,
+  type OverviewInterval,
+  type RevenuePoint,
+} from './analytics-overview';

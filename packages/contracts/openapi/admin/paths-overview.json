@@ -1,0 +1,528 @@
+{
+  "paths": {
+    "/admin/v1/overview": {
+      "get": {
+        "tags": [
+          "Admin analytics"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "analytics.read",
+        "x-rate-limit-policy": null,
+        "summary": "The A33 overview",
+        "description": "The tiles and charts the admin may see, each naming its registered metric (`definition_id`, rule 17); a tile whose permission the admin lacks is absent, never zeroed (rule 13). Growth tiles and the sign-ups chart: `analytics.read`, in the admin’s country scope (by member country; a city, queue or own grant covers no country, so those tiles show \"All markets only\"). Queue tiles, live, in the scope of their own read permission: verifications (`badges.review`), reports (`reports.read`), moderation SLA (`cases.read`, global only: it is read from `mv_moderation_sla`), safety escalations (`safety.escalations`). Revenue tiles and chart: `analytics.read` held globally, as A23 reads it. Role drift: `roles.read` held globally. Approvals waiting for you: `approvals.decide`. A period tile carries the previous period of the same length (`comparison`; null when it falls outside the view’s 90 days), a series per `interval`, and its view’s last refresh (`as_of`, rule 16). A range longer than 90 days, backwards or not a real date is 422 (rule 15); a country outside the admin’s `analytics.read` scope is 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "First UTC day, inclusive."
+            },
+            "required": true,
+            "description": "First UTC day, inclusive.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "description": "Last UTC day, inclusive; at most 90 days on."
+            },
+            "required": true,
+            "description": "Last UTC day, inclusive; at most 90 days on.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$"
+            },
+            "required": false,
+            "name": "country",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "day",
+                "week"
+              ],
+              "default": "day"
+            },
+            "required": false,
+            "name": "interval",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The overview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminOverview": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "day",
+              "week"
+            ]
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminOverviewTile"
+            }
+          },
+          "charts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminOverviewChart"
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "interval",
+          "country",
+          "tiles",
+          "charts"
+        ]
+      },
+      "AdminOverviewTile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "install",
+              "signup",
+              "onboarded",
+              "verified",
+              "first_match",
+              "first_intro",
+              "first_chat",
+              "paid",
+              "funnel_conversion",
+              "retention",
+              "dau",
+              "mau",
+              "signup_completion",
+              "badge_submitted_7d",
+              "badge_auto_decided",
+              "badge_decision_time",
+              "verified_to_premium_30d",
+              "monthly_paid_retention",
+              "matches",
+              "maybe_matches",
+              "intros_started",
+              "intros_completed",
+              "messages_sent",
+              "match_rate",
+              "maybe_share",
+              "intro_start_rate",
+              "intro_completion",
+              "keep_talking_rate",
+              "expired_intro_rate",
+              "reports_per_1000_active",
+              "report_sla_compliance",
+              "under_1h_compliance",
+              "escalation_ack_time",
+              "blocks_per_1000_active",
+              "restriction_rate",
+              "appeal_overturn_rate",
+              "fake_scam_reports_per_1000",
+              "verifications_pending",
+              "reports_open",
+              "moderation_sla",
+              "escalations_open",
+              "gross_revenue",
+              "black_badge_fees",
+              "refunds",
+              "disputes_open",
+              "role_drift",
+              "approvals_waiting"
+            ]
+          },
+          "definition_id": {
+            "type": "string",
+            "enum": [
+              "install",
+              "signup",
+              "onboarded",
+              "verified",
+              "first_match",
+              "first_intro",
+              "first_chat",
+              "paid",
+              "funnel_conversion",
+              "retention",
+              "dau",
+              "mau",
+              "signup_completion",
+              "badge_submitted_7d",
+              "badge_auto_decided",
+              "badge_decision_time",
+              "verified_to_premium_30d",
+              "monthly_paid_retention",
+              "matches",
+              "maybe_matches",
+              "intros_started",
+              "intros_completed",
+              "messages_sent",
+              "match_rate",
+              "maybe_share",
+              "intro_start_rate",
+              "intro_completion",
+              "keep_talking_rate",
+              "expired_intro_rate",
+              "reports_per_1000_active",
+              "report_sla_compliance",
+              "under_1h_compliance",
+              "escalation_ack_time",
+              "blocks_per_1000_active",
+              "restriction_rate",
+              "appeal_overturn_rate",
+              "fake_scam_reports_per_1000",
+              "verifications_pending",
+              "reports_open",
+              "moderation_sla",
+              "escalations_open",
+              "gross_revenue",
+              "black_badge_fees",
+              "refunds",
+              "disputes_open",
+              "role_drift",
+              "approvals_waiting"
+            ]
+          },
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "comparison": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "value": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "suppressed": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "value",
+              "suppressed"
+            ]
+          },
+          "series": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AdminOverviewPoint"
+            }
+          },
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "link": {
+            "type": "string"
+          },
+          "all_markets_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "definition_id",
+          "value",
+          "suppressed",
+          "overdue",
+          "comparison",
+          "series",
+          "as_of",
+          "link",
+          "all_markets_only"
+        ]
+      },
+      "AdminOverviewPoint": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "suppressed": {
+            "type": "boolean"
+          },
+          "start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "suppressed",
+          "start"
+        ]
+      },
+      "AdminOverviewChart": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "enum": [
+              "signups_vs_verified",
+              "gross_revenue_by_product"
+            ]
+          },
+          "definition_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "install",
+                "signup",
+                "onboarded",
+                "verified",
+                "first_match",
+                "first_intro",
+                "first_chat",
+                "paid",
+                "funnel_conversion",
+                "retention",
+                "dau",
+                "mau",
+                "signup_completion",
+                "badge_submitted_7d",
+                "badge_auto_decided",
+                "badge_decision_time",
+                "verified_to_premium_30d",
+                "monthly_paid_retention",
+                "matches",
+                "maybe_matches",
+                "intros_started",
+                "intros_completed",
+                "messages_sent",
+                "match_rate",
+                "maybe_share",
+                "intro_start_rate",
+                "intro_completion",
+                "keep_talking_rate",
+                "expired_intro_rate",
+                "reports_per_1000_active",
+                "report_sla_compliance",
+                "under_1h_compliance",
+                "escalation_ack_time",
+                "blocks_per_1000_active",
+                "restriction_rate",
+                "appeal_overturn_rate",
+                "fake_scam_reports_per_1000",
+                "verifications_pending",
+                "reports_open",
+                "moderation_sla",
+                "escalations_open",
+                "gross_revenue",
+                "black_badge_fees",
+                "refunds",
+                "disputes_open",
+                "role_drift",
+                "approvals_waiting"
+              ]
+            }
+          },
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "all_markets_only": {
+            "type": "boolean"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminOverviewPoint"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "points"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "definition_ids",
+          "as_of",
+          "all_markets_only",
+          "lines"
+        ]
+      }
+    }
+  }
+}

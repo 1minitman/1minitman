@@ -20,6 +20,7 @@ export * from './notification-templates';
 export * from './notification-logs';
 export * from './admin-moderation';
 export * from './admin-queue-counts';
+export * from './admin-overview';
 export * from './announcements';
 export * from './member-announcements';
 export * from './member-push-tokens';

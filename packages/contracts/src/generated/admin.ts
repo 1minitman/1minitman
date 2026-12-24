@@ -50,6 +50,7 @@ import type { paths as paths_members_id } from './admin/paths-members-id';
 import type { paths as paths_network } from './admin/paths-network';
 import type { paths as paths_notifications } from './admin/paths-notifications';
 import type { paths as paths_offers } from './admin/paths-offers';
+import type { paths as paths_overview } from './admin/paths-overview';
 import type { paths as paths_permissions } from './admin/paths-permissions';
 import type { paths as paths_plans } from './admin/paths-plans';
 import type { paths as paths_prices } from './admin/paths-prices';
@@ -119,6 +120,7 @@ export interface paths
     paths_network,
     paths_notifications,
     paths_offers,
+    paths_overview,
     paths_permissions,
     paths_plans,
     paths_prices,

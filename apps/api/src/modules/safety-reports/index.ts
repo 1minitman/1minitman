@@ -27,6 +27,7 @@ export {
 export { mountReportRoutes, type ReportRoutesDeps } from './http/report-routes';
 export {
   postgresSafetyReports,
+  reportQueueCounts,
   reportScopeSql,
   reportView,
   type ReportStoreDeps,

@@ -41,8 +41,11 @@ const realDay = (day: string): number => {
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === day ? ms : Number.NaN;
 };
 
-/** Rule 15's bound: a range of real calendar dates (UTC), `from` ≤ `to`, at most 90 days. */
-const rangeChecked = <
+/**
+ * Rule 15's bound: a range of real calendar dates (UTC), `from` ≤ `to`, at most 90 days. Shared
+ * with the A33 overview's query (P-0970).
+ */
+export const rangeChecked = <
   T extends z.ZodObject<{ from: typeof CalendarDateSchema; to: typeof CalendarDateSchema }>,
 >(
   schema: T,
@@ -60,7 +63,7 @@ const rangeChecked = <
     }
   });
 
-const rangeShape = {
+export const rangeShape = {
   from: CalendarDateSchema.describe('First UTC day, inclusive.'),
   to: CalendarDateSchema.describe('Last UTC day, inclusive; at most 90 days on.'),
 };

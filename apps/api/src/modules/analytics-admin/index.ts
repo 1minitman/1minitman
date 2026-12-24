@@ -14,3 +14,11 @@ export {
   readOnlyReader,
   type AnalyticsReader,
 } from './infrastructure/postgres-analytics';
+// MOD-18-API-03 (P-0970, TRX-745): the A33 overview.
+export {
+  buildOverview,
+  figure,
+  OVERVIEW_PERMISSIONS,
+  type OverviewPorts,
+} from './application/overview';
+export { mountOverviewRoutes, type OverviewRoutesDeps } from './http/overview-routes';

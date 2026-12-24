@@ -149,11 +149,16 @@ export { setMemberRoleForTest, type MemberRoleForTest } from './test-fixtures';
 export { CLOSED_FRAME_CASES } from './closed-frame-cases';
 export type { ClosedFrameCase, ClosedFrameMember, ClosedFrameReason } from './closed-frame-cases';
 // MOD-18-API-04b (P-0607): the MOD-18 domain fixture (P-0606), for the API's route tests.
+// MOD-18-API-03 (P-0970): with the view fixture (P-0596), for the overview's route test.
 export {
   BIG_COUNTRY,
+  FIXTURE_COUNTRY,
+  loadAnalyticsFixture,
   loadDomainFixture,
+  OTHER_COUNTRY,
   refreshAnalyticsViews,
   SMALL_COUNTRY,
+  type AnalyticsFixture,
   type DomainFixture,
 } from './test-fixtures-analytics';
 

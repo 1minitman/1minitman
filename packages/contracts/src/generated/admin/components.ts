@@ -8443,6 +8443,48 @@ export interface components {
                 ends_at: string;
             }[];
         };
+        AdminOverview: {
+            from: string;
+            to: string;
+            /** @enum {string} */
+            interval: "day" | "week";
+            country: string | null;
+            tiles: components["schemas"]["AdminOverviewTile"][];
+            charts: components["schemas"]["AdminOverviewChart"][];
+        };
+        AdminOverviewTile: {
+            /** @enum {string} */
+            id: "install" | "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid" | "funnel_conversion" | "retention" | "dau" | "mau" | "signup_completion" | "badge_submitted_7d" | "badge_auto_decided" | "badge_decision_time" | "verified_to_premium_30d" | "monthly_paid_retention" | "matches" | "maybe_matches" | "intros_started" | "intros_completed" | "messages_sent" | "match_rate" | "maybe_share" | "intro_start_rate" | "intro_completion" | "keep_talking_rate" | "expired_intro_rate" | "reports_per_1000_active" | "report_sla_compliance" | "under_1h_compliance" | "escalation_ack_time" | "blocks_per_1000_active" | "restriction_rate" | "appeal_overturn_rate" | "fake_scam_reports_per_1000" | "verifications_pending" | "reports_open" | "moderation_sla" | "escalations_open" | "gross_revenue" | "black_badge_fees" | "refunds" | "disputes_open" | "role_drift" | "approvals_waiting";
+            /** @enum {string} */
+            definition_id: "install" | "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid" | "funnel_conversion" | "retention" | "dau" | "mau" | "signup_completion" | "badge_submitted_7d" | "badge_auto_decided" | "badge_decision_time" | "verified_to_premium_30d" | "monthly_paid_retention" | "matches" | "maybe_matches" | "intros_started" | "intros_completed" | "messages_sent" | "match_rate" | "maybe_share" | "intro_start_rate" | "intro_completion" | "keep_talking_rate" | "expired_intro_rate" | "reports_per_1000_active" | "report_sla_compliance" | "under_1h_compliance" | "escalation_ack_time" | "blocks_per_1000_active" | "restriction_rate" | "appeal_overturn_rate" | "fake_scam_reports_per_1000" | "verifications_pending" | "reports_open" | "moderation_sla" | "escalations_open" | "gross_revenue" | "black_badge_fees" | "refunds" | "disputes_open" | "role_drift" | "approvals_waiting";
+            value: number | null;
+            suppressed: boolean;
+            overdue: number | null;
+            comparison: {
+                value: number | null;
+                suppressed: boolean;
+            } | null;
+            series: components["schemas"]["AdminOverviewPoint"][] | null;
+            as_of: string | null;
+            link: string;
+            all_markets_only: boolean;
+        };
+        AdminOverviewPoint: {
+            value: number | null;
+            suppressed: boolean;
+            start: string;
+        };
+        AdminOverviewChart: {
+            /** @enum {string} */
+            id: "signups_vs_verified" | "gross_revenue_by_product";
+            definition_ids: ("install" | "signup" | "onboarded" | "verified" | "first_match" | "first_intro" | "first_chat" | "paid" | "funnel_conversion" | "retention" | "dau" | "mau" | "signup_completion" | "badge_submitted_7d" | "badge_auto_decided" | "badge_decision_time" | "verified_to_premium_30d" | "monthly_paid_retention" | "matches" | "maybe_matches" | "intros_started" | "intros_completed" | "messages_sent" | "match_rate" | "maybe_share" | "intro_start_rate" | "intro_completion" | "keep_talking_rate" | "expired_intro_rate" | "reports_per_1000_active" | "report_sla_compliance" | "under_1h_compliance" | "escalation_ack_time" | "blocks_per_1000_active" | "restriction_rate" | "appeal_overturn_rate" | "fake_scam_reports_per_1000" | "verifications_pending" | "reports_open" | "moderation_sla" | "escalations_open" | "gross_revenue" | "black_badge_fees" | "refunds" | "disputes_open" | "role_drift" | "approvals_waiting")[];
+            as_of: string | null;
+            all_markets_only: boolean;
+            lines: {
+                key: string;
+                points: components["schemas"]["AdminOverviewPoint"][];
+            }[];
+        };
         AdminPermissionList: {
             items: components["schemas"]["AdminPermission"][];
         };
