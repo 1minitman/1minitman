@@ -372,4 +372,55 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
     ]);
     expect(await auditOf(r.id)).toEqual(['analytics.report.create', 'analytics.report.delete']);
   });
+
+  test('next_run_at, rule 19, against the zone’s own clock: daily earlier today runs tomorrow; weekly on today’s weekday runs today when later and in 7 days when earlier', async () => {
+    const r = await report(owner);
+    const zone = 'Africa/Lagos';
+    const [now] = await database.db.execute<{ local: string }>(sql`
+      SELECT to_char(now() AT TIME ZONE ${zone}, 'YYYY-MM-DD"T"HH24:MI:SS') AS local`);
+    const local = new Date(`${now!.local}Z`); // the zone's wall clock, read as UTC for arithmetic
+    const minutes = local.getUTCHours() * 60 + local.getUTCMinutes();
+    // Avoid the minutes around midnight, where "earlier" or "later" today cannot be chosen.
+    if (minutes < 5 || minutes > 23 * 60 + 50) return;
+    const hhmm = (m: number) =>
+      `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const day = (offset: number) =>
+      new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate() + offset))
+        .toISOString()
+        .slice(0, 10);
+    const isoDow = ((local.getUTCDay() + 6) % 7) + 1;
+    const make = async (extra: Json) =>
+      (await ok(
+        await call(scheduler, 'POST', '/admin/v1/analytics/schedules', {
+          report_id: r.id,
+          timezone: zone,
+          recipient_admin_ids: [owner.adminId],
+          reason,
+          ...extra,
+        }),
+        201,
+      )) as Json & { id: string };
+    const localRun = async (id: string) => {
+      const [row] = await database.db.execute<{ at: string }>(sql`
+        SELECT to_char(next_run_at AT TIME ZONE timezone, 'YYYY-MM-DD HH24:MI') AS at
+          FROM scheduled_exports WHERE id = ${id}::uuid`);
+      return row!.at;
+    };
+    const earlier = hhmm(minutes - 2);
+    const later = hhmm(minutes + 5);
+    const daily = await make({ frequency: 'daily', run_time_local: earlier });
+    expect(await localRun(daily.id)).toBe(`${day(1)} ${earlier}`);
+    const weeklyLater = await make({
+      frequency: 'weekly',
+      run_weekday: isoDow,
+      run_time_local: later,
+    });
+    expect(await localRun(weeklyLater.id)).toBe(`${day(0)} ${later}`);
+    const weeklyEarlier = await make({
+      frequency: 'weekly',
+      run_weekday: isoDow,
+      run_time_local: earlier,
+    });
+    expect(await localRun(weeklyEarlier.id)).toBe(`${day(7)} ${earlier}`);
+  });
 });
