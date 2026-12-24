@@ -3,10 +3,7 @@
 import type { RedisClient } from 'bun';
 import type { Database, Tx } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
-import {
-  noPendingActionCapture,
-  type PendingActionCapture,
-} from './application/pending-action-capture';
+import type { PendingActionCapture } from './application/pending-action-capture';
 import type { PublishToUser, ReactionOutbox } from './application/ports';
 import { createReactions, type Reactions } from './application/reactions';
 import type { ServedSet } from './application/served-set';
@@ -20,18 +17,14 @@ import { redisServedSet } from './infrastructure/redis-served-set';
 
 // MOD-07-API-04: reactions, undo, rewind; the served set
 export {
-  noPendingActionCapture,
+  pendingActionCaptureVia,
   type PendingActionCapture,
+  type PendingActionStore,
   type PendingReaction,
 } from './application/pending-action-capture';
 export type { PairMatch, PublishToUser, ReactionOutbox, ReactionStore } from './application/ports';
-export {
-  reactionReplayer,
-  REPLAYED_REACTION_KINDS,
-  type PendingActionReplayerShape,
-  type PendingActionToReplayShape,
-  type ReplayOutcomeShape,
-} from './application/reaction-replayer';
+export { reactionReplayer, REPLAYED_REACTION_KINDS } from './application/reaction-replayer';
+export { pendingReactionCapture, pendingReactionReplay } from './pending-reactions';
 export {
   BLACK_BADGE_UPSELL,
   createReactions,
@@ -46,6 +39,7 @@ export {
   type ReactionUndone,
 } from './application/reactions';
 export { previousDay, type ServedSet } from './application/served-set';
+export { createServedRecorder, type ServedRecorder } from './application/served-recorder';
 export type { RestrictionCheck, RestrictionScope } from './application/shared-ports';
 export { mountReactionRoutes, type ReactionRoutesDeps } from './http/reaction-routes';
 export { localDayIn, memberLocalDay } from './infrastructure/member-local-day';
@@ -90,8 +84,8 @@ export interface DiscoveryModuleDeps {
   outbox: ReactionOutbox;
   publish: PublishToUser;
   logger: Logger;
-  /** Defaults to `noPendingActionCapture` (PLACEHOLDER, GAP-MOD07-18). */
-  pendingCapture?: PendingActionCapture;
+  /** MOD-06's pending-action store, adapted (`pendingActionCaptureVia`; P-0776, GAP-MOD07-18). */
+  pendingCapture: PendingActionCapture;
   /** Defaults to the Redis served set. */
   servedSet?: ServedSet;
   /** GAP-MOD07-21. Defaults to `postgresRestrictionCheck` in the reaction's transaction. */
@@ -110,7 +104,7 @@ export const createDiscoveryModule = (
     reactions: createReactions({
       store: postgresReactionStore(deps.database),
       servedSet,
-      pendingCapture: deps.pendingCapture ?? noPendingActionCapture,
+      pendingCapture: deps.pendingCapture,
       restrictionCheckFor: deps.restrictionCheckFor ?? postgresRestrictionCheck,
       outbox: deps.outbox,
       publish: deps.publish,
@@ -143,7 +137,6 @@ export {
   DECK_REFILL_BELOW,
   distanceBand,
   parseDistanceBands,
-  rankCandidates,
   type DeckCandidate,
 } from './domain/deck';
 export { postgresDeckReader } from './infrastructure/deck-reader';
@@ -154,6 +147,9 @@ export { visibleToViewer } from './infrastructure/visibility';
 export {
   createHideList,
   createSpecProfiles,
+  HIDDEN_LIST,
+  type HiddenRow,
+  type HideListDeps,
   type HiddenProfiles,
   type HideList,
   type SpecProfile,
@@ -220,3 +216,50 @@ export {
   unreadBadgeKey,
 } from './infrastructure/likes-store';
 export { postgresMatchReader } from './infrastructure/match-store';
+// P-0618 (TRX-403): the cards' photo signer and consent check, shared by the spec profile, the
+// likes list and the match views (and the deck, P-0621).
+export { databaseAppliedSpecConsent, variantCardPhotoSigner } from './infrastructure/card-ports';
+// P-0621 (TRX-404): the deck's adapters and its route.
+export {
+  postgresCandidateSource,
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
+} from './infrastructure/deck-adapters';
+export { mountDeckRoute, type DeckRouteDeps } from './http/deck-routes';
+
+// MOD-07-API-07 (P-0433, TRX-236): D2 status.
+export {
+  blockedNoteCode,
+  effectivePresence,
+  INVISIBLE_ENTITLEMENT,
+  INVISIBLE_UPSELL,
+  PRESENCE_VALUES,
+  type MemberStatus,
+  type MemberStatusView,
+  type Presence,
+} from './domain/status';
+export {
+  createMemberStatus,
+  type MemberStatusDeps,
+  type MemberStatusService,
+  type StatusStore,
+} from './application/status';
+export { postgresStatusStore } from './infrastructure/status-store';
+export { mountStatusRoutes, type StatusRoutesDeps } from './http/status-routes';
+
+// P-0437 (TRX-238): the live presence writer on the socket heartbeat.
+export {
+  createPresenceWriter,
+  isActiveNow,
+  PRESENCE_PREF_TTL_SECONDS,
+  PRESENCE_TTL_SECONDS,
+  type LivePresenceStore,
+  type PreferenceSource,
+  type PresenceWriter,
+} from './application/presence';
+export {
+  postgresPreferenceSource,
+  presencePrefKey,
+  redisLivePresence,
+} from './infrastructure/presence-store';

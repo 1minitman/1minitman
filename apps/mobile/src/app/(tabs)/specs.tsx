@@ -1,56 +1,417 @@
-import { Button, Text } from '@1minitman/ui-native';
+import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { healthQuery } from '@/lib/api';
-import { env } from '@/lib/env';
+import { SpecCardView } from '@/components/discovery/spec-card';
+import { ErrorText } from '@/components/feedback';
+import { FirstRunCoach } from '@/components/set-up/first-run-coach';
+import { RestrictedBanner } from '@/components/standing/restricted-banner';
+import {
+  deckKey,
+  discoveryCalls,
+  OFFERED_TABS,
+  react,
+  type Deck,
+  type OfferedTab,
+  type ReactionKind,
+  type SpecCard,
+} from '@/lib/discovery';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { useTranslate } from '@/lib/i18n';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { useIsOnline } from '@/lib/network';
+import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
+import { StatusChip } from '@/components/status/status-chip';
+import { UndoToast } from '@/components/undo-toast';
 
-// D1 My Specs. For now it proves the chain: app -> typed client -> API.
+/** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
+const PREFETCH_AT = 3;
+
+type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued' };
+
+/**
+ * D1 My Specs (MOD-07-MOB-01, P-0676). For you and International: Nearby and New are not offered
+ * until their rules exist (GAP-MOD07-32, GAP-MOD07-33). One card at a time from
+ * `GET /v1/discovery/deck`, the next page fetched before the last card. The reaction bar's
+ * buttons are named for the member ("Like Amaka"), and a swipe does the same; the card also
+ * carries them as accessibility actions. A Pass can be undone until `undo_until`. Offline, a
+ * reaction is kept in the outbox under its client id and sent once the connection is back
+ * (exactly once: the server's replay check). States: loading, the empty deck (ES1, with the
+ * filters it names), the scarcity card, International opening soon, the daily cap (AS6, by
+ * role), a locked tab, an error. An upsell's target that is not built has no button; its copy
+ * stays (GAP-MOD07-37). A match opens D5 (P-0677). A next page that fails is asked for again
+ * with the next reaction; with no card left it shows the error with Try again, not ES1.
+ */
 export default function SpecsScreen() {
-  const health = useQuery(healthQuery);
-  const tap = useHaptic('selection');
   const t = useTranslate();
+  const router = useRouter();
+  const online = useIsOnline();
+  const tap = useHaptic('selection');
   const showMenu = useMenuStore((state) => state.show);
+  // Reacted to or hidden from D4: no longer in the deck (P-0678).
+  const gone = useDeckStore((state) => state.gone);
+  // GD6's "Explore international specs" opens on the international tab (P-0915).
+  const asked = useLocalSearchParams<{ tab?: string }>().tab;
+  const [tab, setTab] = useState<OfferedTab>(
+    asked === 'international' ? 'international' : 'for_you',
+  );
+  // D1 is usually mounted already under GD6, so a later `?tab=` is followed too (adjusted while
+  // rendering, React's pattern for state that follows a prop), and the param is then cleared so the
+  // same request can come again after the member has changed tab.
+  const [followed, setFollowed] = useState(asked);
+  if (asked !== followed) {
+    setFollowed(asked);
+    if (asked === 'international') setTab('international');
+  }
+  useEffect(() => {
+    if (asked !== undefined) router.setParams({ tab: undefined });
+  }, [asked, router]);
+  const deck = useQuery({ queryKey: deckKey(tab), queryFn: () => discoveryCalls.deck(tab) });
+  // The queue is derived: the page read, the pages fetched after it, less what was reacted to.
+  const [removed, setRemoved] = useState<ReadonlySet<string>>(new Set());
+  const [more, setMore] = useState<{ base: Deck; cards: SpecCard[]; cursor: string | null } | null>(
+    null,
+  );
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  // The cap applies to the page it was met on: a fresh page (tomorrow, another tab) clears it.
+  const [cappedOn, setCappedOn] = useState<Deck | null>(null);
+  const [busy, setBusy] = useState(false);
+  const fetching = useRef<string | null>(null);
+  // The cursor whose page failed: retried by the next reaction, or by Try again when no card is left.
+  const [pageFailed, setPageFailed] = useState<string | null>(null);
 
-  const status = health.isPending
-    ? 'Checking the service…'
-    : health.isError
-      ? `Can't reach the service at ${env.apiUrl}`
-      : `Connected · ${health.data.environment} · v${health.data.version}`;
+  const base = deck.data ?? null;
+  const extra = more && more.base === base ? more : null;
+  const queue = (base ? [...base.cards, ...(extra?.cards ?? [])] : []).filter(
+    (item) => !removed.has(item.user_id) && !gone.has(item.user_id),
+  );
+  const cursor = extra ? extra.cursor : (base?.next_cursor ?? null);
+  const capped = cappedOn !== null && cappedOn === base;
+
+  // The next page, fetched before the last card is shown (once per cursor).
+  useEffect(() => {
+    if (
+      !base ||
+      queue.length > PREFETCH_AT ||
+      cursor === null ||
+      fetching.current === cursor ||
+      pageFailed === cursor
+    ) {
+      return;
+    }
+    fetching.current = cursor;
+    discoveryCalls
+      .deck(tab, cursor)
+      .then((page) =>
+        setMore((previous) => ({
+          base,
+          cards: [...(previous && previous.base === base ? previous.cards : []), ...page.cards],
+          cursor: page.next_cursor,
+        })),
+      )
+      .catch(() => {
+        fetching.current = null;
+        setPageFailed(cursor);
+      });
+  }, [base, queue.length, cursor, tab, pageFailed]);
+
+  // The Undo toast goes when its window closes (the shared UndoToast, P-0754).
+  const clearNotice = useCallback(() => setNotice(null), []);
+
+  const card = queue[0] ?? null;
+
+  const onReact = async (kind: ReactionKind) => {
+    if (!card || busy) return;
+    tap();
+    setBusy(true);
+    setFailure(null);
+    try {
+      const outcome = await react(card, kind, tab);
+      setRemoved((now) => new Set(now).add(card.user_id));
+      setPageFailed(null);
+      if (!outcome.sent) {
+        setNotice(outcome.queued ? { kind: 'queued' } : null);
+        if (!outcome.queued) setFailure(t('deck.notSaved'));
+      } else if (outcome.result.match) {
+        setNotice(null);
+        router.push(`/match/${outcome.result.match.id}`);
+      } else if (kind === 'pass' && outcome.result.undo_until) {
+        setNotice({ kind: 'undo', card, until: outcome.result.undo_until });
+      } else {
+        setNotice(null);
+      }
+    } catch (thrown) {
+      const error = toAppError(thrown);
+      if (error.reason === 'quota_exhausted') setCappedOn(base);
+      else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const undo = async (passed: SpecCard) => {
+    setNotice(null);
+    try {
+      await discoveryCalls.undo(passed.user_id);
+      setRemoved((now) => {
+        const next = new Set(now);
+        next.delete(passed.user_id);
+        return next;
+      });
+    } catch (thrown) {
+      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    }
+  };
+
+  const error = deck.error ? toAppError(deck.error) : null;
+  const quota = deck.data?.quota;
+
+  const body = () => {
+    if (deck.isPending) {
+      return (
+        <View className="gap-3" testID="deck.loading">
+          <Skeleton className="aspect-[3/4] w-full rounded" />
+          <Skeleton className="h-12 w-full rounded" />
+        </View>
+      );
+    }
+    if (capped || error?.reason === 'quota_exhausted') {
+      return (
+        <View className="gap-2" testID="deck.capped">
+          <Text variant="h3">{t('deck.capped.title')}</Text>
+          <Text muted>{t('deck.capped.body')}</Text>
+          {/* The plan's upsell CTAs (B0, D15) wait for those screens (GAP-MOD07-37); D7 is built. */}
+          <Button
+            label={t('deck.capped.likes')}
+            variant="secondary"
+            testID="deck.capped.likes"
+            onPress={() => router.push('/likes')}
+          />
+        </View>
+      );
+    }
+    if (error?.reason === 'entitlement') {
+      return (
+        <View className="gap-2" testID="deck.locked">
+          <Text variant="h3">{t(`deck.locked.${tab}`)}</Text>
+        </View>
+      );
+    }
+    if (error) {
+      return (
+        <View className="gap-3">
+          <ErrorText testID="deck.error">
+            {messageOr(t, messageKeyFor(error), 'error.internal')}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="deck.retry"
+            onPress={() => void deck.refetch()}
+          />
+        </View>
+      );
+    }
+    if (card) {
+      return (
+        <>
+          <SpecCardView
+            card={card}
+            position={1}
+            count={queue.length}
+            disabled={busy}
+            onReact={(kind) => void onReact(kind)}
+            onOpen={() => router.push(`/spec/${card.user_id}?tab=${tab}`)}
+          />
+          <View className="mt-3 flex-row gap-2" testID="deck.reactions">
+            {(['pass', 'somewhat', 'like'] as const).map((kind) => (
+              <View key={kind} className="flex-1">
+                <Button
+                  label={t(`deck.button.${kind}`)}
+                  accessibilityLabel={fillMessage(t(`deck.react.${kind}`), { name: card.nickname })}
+                  variant={kind === 'like' ? 'primary' : 'secondary'}
+                  testID={`deck.react.${kind}`}
+                  disabled={busy}
+                  onPress={() => void onReact(kind)}
+                />
+              </View>
+            ))}
+          </View>
+        </>
+      );
+    }
+    if (pageFailed !== null) {
+      return (
+        <View className="gap-3" testID="deck.pageFailed">
+          <ErrorText testID="deck.pageFailed.message">
+            {t(online === false ? 'deck.offline' : 'deck.pageFailed')}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="deck.pageRetry"
+            onPress={() => setPageFailed(null)}
+          />
+        </View>
+      );
+    }
+    const data = deck.data;
+    if (data?.opening_soon) {
+      return (
+        <View className="gap-2" testID="deck.openingSoon">
+          <Text variant="h3">{t('deck.openingSoon.title')}</Text>
+          <Text muted>
+            {fillMessage(t('deck.openingSoon.body'), { count: data.opening_soon.waitlist_count })}
+          </Text>
+        </View>
+      );
+    }
+    if (data?.scarcity) {
+      const { scarcity } = data;
+      // The city by name (P-0730, GAP-MOD07-43).
+      const city = scarcity.city_name;
+      return (
+        <View className="gap-2" testID="deck.scarcity">
+          <Text variant="h3" testID="deck.scarcity.left">
+            {fillMessage(
+              t(scarcity.specs_left === 1 ? 'deck.scarcity.left.one' : 'deck.scarcity.left.other'),
+              {
+                count: scarcity.specs_left,
+              },
+            )}
+          </Text>
+          <Text muted testID="deck.scarcity.joined">
+            {fillMessage(
+              t(
+                scarcity.joined_this_week === 1
+                  ? 'deck.scarcity.joined.one'
+                  : 'deck.scarcity.joined.other',
+              ),
+              { count: scarcity.joined_this_week, city },
+            )}
+          </Text>
+          {/* D1·F pre-set to the suggested distance (P-0732, GAP-MOD07-44). */}
+          {scarcity.suggested_distance_km ? (
+            <Button
+              label={fillMessage(t('deck.scarcity.widen'), { km: scarcity.suggested_distance_km })}
+              variant="secondary"
+              testID="deck.scarcity.widen"
+              onPress={() =>
+                router.push({
+                  pathname: '/filters',
+                  params: { distance: String(scarcity.suggested_distance_km) },
+                })
+              }
+            />
+          ) : null}
+        </View>
+      );
+    }
+    const empty = data?.empty;
+    return (
+      <View className="gap-2" testID="deck.empty">
+        <Text variant="h3">{t(`deck.empty.${empty?.reason ?? 'no_candidates'}`)}</Text>
+        {empty ? (
+          <Text muted testID="deck.empty.filters">
+            {fillMessage(t('deck.empty.filters'), {
+              km: empty.filters.max_distance_km,
+              min: empty.filters.age_min,
+              max: empty.filters.age_max,
+            })}
+          </Text>
+        ) : null}
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D1">
-      <View className="flex-1 justify-center gap-4 px-4">
-        <Text variant="label" muted>
-          Don't waste my time.
-        </Text>
-        <Text variant="h1">My Specs</Text>
-        <Text muted testID="specs.status.api">
-          {status}
-        </Text>
-        <Button
-          label="Try again"
-          variant="secondary"
-          testID="specs.status.retry"
-          onPress={() => {
-            tap();
-            void health.refetch();
-          }}
-        />
-        {/* Until D1 is built, where the member's photo in the header opens the menu (D3). */}
-        <Button
-          label={t('menu.open')}
-          variant="secondary"
-          testID="specs.menu"
-          onPress={() => {
-            tap();
-            showMenu();
-          }}
-        />
+      <RestrictedBanner />
+      <View className="flex-1 px-4">
+        <View className="flex-row items-center justify-between pt-2">
+          <Text variant="h2">{t('deck.title')}</Text>
+          <StatusChip />
+          {/* D1·F (P-0732). */}
+          <Button
+            label={t('filters.open')}
+            variant="ghost"
+            testID="specs.filters"
+            onPress={() => {
+              tap();
+              router.push('/filters');
+            }}
+          />
+          {/* Until the header photo is built, this opens the menu (D3). */}
+          <Button
+            label={t('menu.open')}
+            variant="ghost"
+            testID="specs.menu"
+            onPress={() => {
+              tap();
+              showMenu();
+            }}
+          />
+        </View>
+        <View className="mt-2 flex-row gap-2" accessibilityRole="tablist" testID="deck.tabs">
+          {OFFERED_TABS.map((name) => (
+            <Pressable
+              key={name}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: tab === name }}
+              onPress={() => setTab(name)}
+              className={`min-h-11 justify-center rounded px-3 ${tab === name ? 'bg-inverse-bg' : 'border border-border'}`}
+              testID={`deck.tab.${name}`}
+            >
+              <Text className={tab === name ? 'text-inverse-fg' : 'text-fg'}>
+                {t(`deck.tab.${name}`)}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+        {quota && quota.limit !== null ? (
+          <Text variant="body-sm" muted className="mt-2" testID="deck.counter">
+            {fillMessage(t('deck.counter'), { used: quota.used, limit: quota.limit })}
+          </Text>
+        ) : null}
+        {online === false ? (
+          <Text variant="body-sm" muted className="mt-1" testID="deck.offline">
+            {t('deck.offline')}
+          </Text>
+        ) : null}
+        {failure ? (
+          <View className="mt-2">
+            <ErrorText testID="deck.failure">{failure}</ErrorText>
+          </View>
+        ) : null}
+        <View className="mt-3 flex-1">{body()}</View>
       </View>
+      {notice?.kind === 'undo' ? (
+        <View className="border-t border-border px-4 py-3">
+          <UndoToast
+            message={t('deck.notice.undo')}
+            undoLabel={t('deck.undo')}
+            until={notice.until}
+            onUndo={() => void undo(notice.card)}
+            onExpire={clearNotice}
+            testID="deck.notice.undo"
+          />
+        </View>
+      ) : notice ? (
+        <View
+          className="flex-row items-center justify-between gap-3 border-t border-border px-4 py-3"
+          accessibilityLiveRegion="polite"
+          testID={`deck.notice.${notice.kind}`}
+        >
+          <Text className="shrink">{t(`deck.notice.${notice.kind}`)}</Text>
+        </View>
+      ) : null}
+      {/* C8: the first-run coach over My Specs, once (MOD-03-MOB-05). */}
+      <FirstRunCoach />
     </SafeAreaView>
   );
 }

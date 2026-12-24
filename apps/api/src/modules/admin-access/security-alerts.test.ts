@@ -52,6 +52,8 @@ const sharedPasswordHash = () => (passwordHashOnce ??= hashPassword(PASSWORD));
 describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), rules 22–23)', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
+  /** Waits for the failed steps' alert rules, which run after the answer (P-0914). */
+  let alertsSettled: () => Promise<void>;
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
   /** 10:00 UTC is 11:00 in Lagos, outside the seeded off-hours window (00:00–05:00). */
@@ -149,8 +151,12 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
       .filter((c) => !c.endsWith('='))
       .join('; ');
 
-  const wrongPassword = (email: string, from: string) =>
-    post('/auth/password', { email, password: 'not the passphrase' }, from);
+  /** A wrong password, once its alert rules have run (they run after the answer, P-0914). */
+  const wrongPassword = async (email: string, from: string) => {
+    const res = await post('/auth/password', { email, password: 'not the passphrase' }, from);
+    await alertsSettled();
+    return res;
+  };
 
   /**
    * A full sign-in. The clock moves a minute first, so each sign-in has a TOTP step of its own
@@ -218,6 +224,9 @@ describe.skipIf(!url)('admin sign-in alerts on PostgreSQL (MOD-01-API-09 (a), ru
         passwordFloorMs: 0,
       },
     });
+    alertsSettled = async () => {
+      expect(await access.signIn!.securityAlerts.drain(10_000)).toBe(0);
+    };
     const base = testAppDeps();
     const policies = createPolicyStore(
       staticPolicySource([

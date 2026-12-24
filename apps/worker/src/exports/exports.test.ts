@@ -7,6 +7,16 @@ import {
   planOf,
   requestOf,
 } from '../jobs/exports-admin-build';
+import {
+  BILLING_TABLES,
+  billingColumns,
+  billingExportKey,
+  cellOf,
+  csvHead,
+  csvRow,
+  REVENUE_COLUMNS,
+  revenueExportKey,
+} from './billing-file';
 import { matrixCsv, matrixExportKey } from './matrix-file';
 import {
   AUDIT_EXPORT_COLUMNS,
@@ -235,6 +245,35 @@ describe('what a claim builds', () => {
   test('a matrix in another format, or a kind the job does not know, is refused', () => {
     expect(() => planOf(claim('A05', 'role_matrix', 'jsonl'))).toThrow('format');
     expect(() => planOf(claim('A07', 'role_matrix'))).toThrow('kind');
-    expect(() => planOf(claim('A09', 'members'))).toThrow('kind');
+    // A09 `members` is the member export's plan now (MOD-05-API-02); A12 has none.
+    expect(() => planOf(claim('A12', 'members'))).toThrow('kind');
+  });
+});
+
+describe('billing and revenue files (P-0529)', () => {
+  test('a whole number is written as itself; any other cell is guarded and quoted as needed', () => {
+    expect(cellOf('975')).toBe('975');
+    expect(cellOf('-975')).toBe('-975');
+    expect(cellOf('-9.5')).toBe("'-9.5");
+    expect(cellOf('=1+1')).toBe("'=1+1");
+    expect(cellOf('a,b')).toBe('"a,b"');
+    expect(cellOf(null)).toBe('');
+    expect(csvRow(['a', 'b'], { a: '1', b: null })).toBe('1,\r\n');
+    expect(csvHead(REVENUE_COLUMNS)).toBe(
+      'day,provider,product,country,paid_count,gross_usd_cents,refunds_usd_cents\r\n',
+    );
+  });
+
+  test('one object per export: a retry replaces it', () => {
+    expect(billingExportKey('0193')).toBe('billing/0193.csv');
+    expect(revenueExportKey('0193')).toBe('revenue/0193.csv');
+  });
+
+  test('no member detail column in any billing file', () => {
+    for (const table of BILLING_TABLES) {
+      for (const column of billingColumns(table)) {
+        expect(column).not.toMatch(/email|phone|name|nickname|birth/);
+      }
+    }
   });
 });

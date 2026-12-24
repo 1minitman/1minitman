@@ -1,6 +1,8 @@
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { ProblemError } from '../../../platform/errors';
+import { createCursorCodec } from '../../../platform/pagination';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 
 // Refunds (MOD-10-API-08a, P-0519; plan §4.3 A20; rules 13–15; TRX-308). The API writes only the
@@ -185,8 +187,115 @@ export const refundExecutor: ApprovalExecutor<RefundChange> = {
   },
 };
 
+const refundRetryChange = z.object({ refund_id: z.uuid() }).strict();
+export type RefundRetryChange = z.infer<typeof refundRetryChange>;
+
+interface RetryTarget {
+  status: string;
+  attention: string | null;
+  store_guided: boolean;
+  amount: number;
+}
+
+/** The refund to retry, locked, on this transaction only; null when it is not there. */
+const lockRetryTarget = async (tx: Tx, transactionId: string | null, refundId: string) => {
+  if (!transactionId || !/^[0-9a-f-]{36}$/i.test(transactionId)) return null;
+  const [row] = await rows(
+    tx,
+    sql`SELECT status, attention, store_guided, amount_usd_cents::int AS amount FROM refunds
+         WHERE id = ${refundId}::uuid AND transaction_id = ${transactionId}::uuid
+         FOR UPDATE`,
+  );
+  return (row as RetryTarget | undefined) ?? null;
+};
+
+/**
+ * `billing.refund.retry` (P-0939; TRX-714, GAP-MOD10-117; coordinator, 24 Dec 2026): a failed
+ * refund asked again, under a second admin's approval as a new refund is (rule 14). The approval
+ * targets the transaction, as `refund_approval_guard()` checks; the row stays `failed`, its history
+ * shown, until the approval runs, then goes back to `pending` with the new approval, the requester,
+ * a new provider key and a new hand-off. Its attempts and last failure stay.
+ */
+export const refundRetryExecutor: ApprovalExecutor<RefundRetryChange> = {
+  action: 'billing.refund.retry',
+  permissionKey: 'billing.refund_large',
+  targetType: 'transactions',
+  parse: (change) => refundRetryChange.safeParse(change).data ?? null,
+  // Re-checked on approval (rule 34): a refund no longer failed, or now waiting for an admin, is
+  // approval_target_changed (coordinator, 24 Dec 2026).
+  async current(tx, transactionId, change) {
+    const refund = await lockRetryTarget(tx, transactionId, change.refund_id);
+    return refund ? { refund_status: refund.status, attention: refund.attention } : null;
+  },
+  async check(tx, transactionId, change) {
+    const refund = await lockRetryTarget(tx, transactionId, change.refund_id);
+    if (!refund) return { code: 'not_found' };
+    if (refund.store_guided) {
+      return {
+        code: 'store_billed',
+        details: { detail: 'Apple refunds App Store purchases: the member asks Apple.' },
+      };
+    }
+    if (refund.status !== 'failed') {
+      return {
+        code: 'illegal_state',
+        details: { detail: `Only a failed refund is retried (this one is ${refund.status}).` },
+      };
+    }
+    if (refund.attention !== null) {
+      return {
+        code: 'illegal_state',
+        details: {
+          detail: `The refund waits for an admin (${refund.attention}): look it up first.`,
+        },
+      };
+    }
+    // Rule 15 again: a failed refund holds nothing, so asking again must still fit.
+    return refusalOf(await lockPaid(tx, transactionId), refund.amount);
+  },
+  // At most one retry waiting per refund (coordinator, 24 Dec 2026). Checked here, once the new
+  // request is written and only then: `check` runs again on approval, when the request being
+  // approved is itself still pending. Another one waiting answers 409 `duplicate`, naming it, and
+  // the throw undoes this request; two at once both refuse, never both pass.
+  async afterRequest(tx, { approvalId, change }) {
+    const [other] = await rows(
+      tx,
+      sql`SELECT id::text AS id FROM admin_approvals
+           WHERE action = 'billing.refund.retry' AND status = 'pending' AND id <> ${approvalId}::uuid
+             AND payload -> 'after' ->> 'refund_id' = ${change.refund_id}
+           ORDER BY requested_at LIMIT 1`,
+    );
+    if (other) {
+      throw new ProblemError('duplicate', {
+        detail: `A retry of this refund is waiting for approval: ${String(other.id)}.`,
+      });
+    }
+  },
+  async execute(tx, { approvalId, targetId, change, requestedBy }) {
+    const paid = await lockPaid(tx, targetId);
+    const before = await lockRetryTarget(tx, targetId, change.refund_id);
+    await tx.execute(sql`
+      UPDATE refunds
+         SET status = 'pending', approval_id = ${approvalId}::uuid, admin_id = ${requestedBy}::uuid,
+             idempotency_key = ${`approval:${approvalId}`}, submitted_at = NULL, completed_at = NULL
+       WHERE id = ${change.refund_id}::uuid`);
+    await tx.execute(sql`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES (${REFUNDABLE[paid!.provider]!}, ${`refund:${change.refund_id}:${approvalId}`},
+              'refund.request', true,
+              ${JSON.stringify({ source: 'refund', data: { refund_id: change.refund_id } })}::jsonb)
+      ON CONFLICT (provider, event_id) DO NOTHING`);
+    return {
+      before: { refund_status: before?.status ?? null },
+      after: { refund_status: 'pending', refund_id: change.refund_id },
+      plain: ['refund_status', 'refund_id'],
+    };
+  },
+};
+
 export const registerBillingExecutors = (registry: ApprovalRegistry): void => {
   registry.register(refundExecutor);
+  registry.register(refundRetryExecutor);
 };
 
 export interface AdminRefund {
@@ -198,6 +307,9 @@ export interface AdminRefund {
   status: string;
   initiated_by: string;
   admin_id: string | null;
+  member: { id: string; nickname: string | null };
+  product: string;
+  provider: string;
   approval_id: string | null;
   provider_refund_id: string | null;
   access_action: string | null;
@@ -209,31 +321,89 @@ export interface AdminRefund {
   completed_at: string | null;
 }
 
+export interface RefundFilter {
+  transactionId?: string;
+  status?: string;
+  reason?: string;
+  provider?: string;
+  initiatedBy?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  amountMin?: number;
+  amountMax?: number;
+}
+
+export interface RefundPage {
+  items: AdminRefund[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
 export interface RefundReads {
-  list(filter: { transactionId?: string; status?: string }): Promise<AdminRefund[]>;
+  list(filter: RefundFilter, page?: { limit?: number; cursor?: string }): Promise<RefundPage>;
   get(id: string): Promise<AdminRefund | null>;
 }
 
+/** Newest first: (created_at, id), the key as whole microseconds since the epoch (P-0939). */
+const refundCodec = createCursorCodec({
+  list: 'admin.billing.refunds',
+  sort: 'created_at:desc',
+  kind: 'timestamp',
+});
+
 const COLUMNS = sql`
-  id::text AS id, public_ref, transaction_id::text AS transaction_id,
-  amount_usd_cents::int AS amount_usd_cents, reason::text AS reason, status,
-  initiated_by::text AS initiated_by, admin_id::text AS admin_id, approval_id::text AS approval_id,
-  provider_refund_id, access_action, failure_message, attempts::int AS attempts, store_guided, attention,
-  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
-  to_char(completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at`;
+  r.id::text AS id, r.public_ref, r.transaction_id::text AS transaction_id,
+  r.amount_usd_cents::int AS amount_usd_cents, r.reason::text AS reason, r.status,
+  r.initiated_by::text AS initiated_by, r.admin_id::text AS admin_id,
+  r.approval_id::text AS approval_id, r.provider_refund_id, r.access_action, r.failure_message,
+  r.attempts::int AS attempts, r.store_guided, r.attention,
+  to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at,
+  to_char(r.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS completed_at,
+  json_build_object('id', t.user_id::text, 'nickname', pf.nickname) AS member,
+  p.code AS product, t.provider::text AS provider`;
+/** P-0939: each refund with its transaction's member, product and provider. */
+const FROM = sql`refunds r JOIN transactions t ON t.id = r.transaction_id
+  JOIN products p ON p.id = t.product_id LEFT JOIN profiles pf ON pf.user_id = t.user_id`;
 
 export const postgresRefundReads = (database: Database): RefundReads => ({
   // Reads only: one statement each, no transaction (writes go through the approval engine).
-  async list({ transactionId, status }) {
-    return (await database.db.execute(sql`
-      SELECT ${COLUMNS} FROM refunds
-       WHERE (${transactionId ?? null}::uuid IS NULL OR transaction_id = ${transactionId ?? null}::uuid)
-         AND (${status ?? null}::text IS NULL OR status = ${status ?? null})
-       ORDER BY created_at DESC, id DESC LIMIT 100`)) as unknown as AdminRefund[];
+  async list(f, page = {}) {
+    const limit = page.limit ?? 100;
+    const after = refundCodec.decode(page.cursor);
+    const afterAt = after
+      ? sql`(timestamptz 'epoch' + (${after.key}::bigint / 1000000) * interval '1 second'
+              + (${after.key}::bigint % 1000000) * interval '1 microsecond')`
+      : null;
+    const found = (await database.db.execute(sql`
+      SELECT ${COLUMNS}, ((extract(epoch from r.created_at) * 1000000)::bigint)::text AS cursor_key
+        FROM ${FROM}
+       WHERE (${f.transactionId ?? null}::uuid IS NULL OR r.transaction_id = ${f.transactionId ?? null}::uuid)
+         AND (${f.status ?? null}::text IS NULL OR r.status = ${f.status ?? null})
+         AND (${f.reason ?? null}::text IS NULL OR r.reason::text = ${f.reason ?? null})
+         AND (${f.provider ?? null}::text IS NULL OR t.provider::text = ${f.provider ?? null})
+         AND (${f.initiatedBy ?? null}::text IS NULL OR r.initiated_by::text = ${f.initiatedBy ?? null})
+         AND (${f.createdFrom ?? null}::timestamptz IS NULL OR r.created_at >= ${f.createdFrom ?? null}::timestamptz)
+         AND (${f.createdTo ?? null}::timestamptz IS NULL OR r.created_at < ${f.createdTo ?? null}::timestamptz)
+         AND (${f.amountMin ?? null}::int IS NULL OR r.amount_usd_cents >= ${f.amountMin ?? null}::int)
+         AND (${f.amountMax ?? null}::int IS NULL OR r.amount_usd_cents <= ${f.amountMax ?? null}::int)
+         ${afterAt ? sql`AND (r.created_at, r.id) < (${afterAt}, ${after!.id}::uuid)` : sql``}
+       ORDER BY r.created_at DESC, r.id DESC
+       LIMIT ${limit + 1}`)) as unknown as (AdminRefund & { cursor_key: string })[];
+    const more = found.length > limit;
+    const items = found.slice(0, limit);
+    const last = items[items.length - 1];
+    return {
+      items: items.map(({ cursor_key: _key, ...row }) => row),
+      next_cursor:
+        more && last
+          ? refundCodec.encode({ key: last.cursor_key, id: last.id, toward: 'next' })
+          : null,
+      has_more: more,
+    };
   },
   async get(id) {
     const [row] = (await database.db.execute(
-      sql`SELECT ${COLUMNS} FROM refunds WHERE id = ${id}::uuid`,
+      sql`SELECT ${COLUMNS} FROM ${FROM} WHERE r.id = ${id}::uuid`,
     )) as unknown as AdminRefund[];
     return row ?? null;
   },

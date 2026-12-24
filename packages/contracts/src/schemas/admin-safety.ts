@@ -6,6 +6,7 @@ import {
   VelocityThresholdSchema,
 } from './abuse-rules';
 import { AdminReasonSchema } from './admin';
+import { DISPUTE_STATUSES } from './dispute-status';
 import { ReasonCodeSchema } from './admin-moderation';
 import { CursorQuerySchema, cursorPage, directedListQuerySchema } from './pagination';
 import { AppLocaleSchema, IsoCountrySchema } from './primitives';
@@ -77,6 +78,32 @@ export const AdminCaseSchema = z
         public_ref: ReportRefSchema,
         reason_key: ReportReasonKeySchema,
         severity: PrioritySchema,
+      })
+      .nullable(),
+    /**
+     * A chargeback review case (`payment_risk`, source `disputes`; MOD-10 rule 23, P-0870): the
+     * lost dispute's ids and amounts, never card data; null for other cases.
+     */
+    dispute: z
+      .object({
+        dispute_id: z.uuid(),
+        provider_dispute_id: z.string(),
+        transaction_id: z.uuid(),
+        amount_usd_cents: z.number().int().nonnegative(),
+        status: z.enum(DISPUTE_STATUSES),
+        closed_at: z.iso.datetime().nullable(),
+      })
+      .nullable(),
+    /**
+     * What the case suggests a moderator does (MOD-10 rule 23): a chargeback review case suggests
+     * a restriction with source `chargeback` and reason `chargeback`, confirmed through the
+     * `sanction` decision or dismissed. Never applied by itself. Null for other cases.
+     */
+    suggestion: z
+      .object({
+        action: z.literal('restrict'),
+        source: z.literal('chargeback'),
+        reason_code: z.literal('chargeback'),
       })
       .nullable(),
     claimed_by: AdminRefSchema.nullable(),
@@ -202,6 +229,26 @@ export const AdminCaseDecideSchema = z
     reason: AdminReasonSchema,
   })
   .openapi('AdminCaseDecide');
+
+/**
+ * A sanction reason as A14's decide panel offers it (P-0807, TRX-582): open to `cases.claim`, the
+ * active codes with the decisions each allows, decided by the server (rule 15: a `minor` reason is
+ * never a warning, restriction or suspension; a restriction or suspension needs the reason's member
+ * message). Only decisions a case can carry out are listed.
+ */
+export const AdminCaseReasonSchema = z
+  .object({
+    code: z.string(),
+    category: z.enum(SANCTION_CATEGORIES),
+    label_key: z.string(),
+    member_message_key: z.string().nullable(),
+    is_permanent: z.boolean(),
+    allowed_actions: z.array(z.enum(CASE_DECISIONS)),
+  })
+  .openapi('AdminCaseReason');
+export const AdminCaseReasonListSchema = z
+  .object({ items: z.array(AdminCaseReasonSchema) })
+  .openapi('AdminCaseReasonList');
 
 export const AdminCaseWatchSchema = z
   .object({ case_id: z.uuid(), watching: z.boolean() })

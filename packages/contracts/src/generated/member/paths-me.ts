@@ -6,6 +6,121 @@
 import type { components } from './components';
 
 export interface paths {
+    "/v1/me/spotlight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Opt out of Spotlight (MF6)
+         * @description `profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SpotlightOptOut"];
+                };
+            };
+            responses: {
+                /** @description Saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SpotlightOptOut"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -15,7 +130,7 @@ export interface paths {
         };
         /**
          * The signed-in member
-         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26).
+         * @description Identity, status, role, plan, onboarding step and language. `deletion_scheduled_for` is present only while the account is `deletion_pending` (rule 26). `presence_pref` and `status_note` are the member’s own D2 status as `PUT /v1/me/status` answers it (GAP-MOD07-41). `unread` carries the tab badges’ counts (TRX-035, P-0882): conversations with unread messages, new likes, unread activity and pending Direct Specs, each counted as its list counts; the app refreshes `/me` on the socket’s events.
          */
         get: {
             parameters: {
@@ -37,6 +152,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -110,6 +234,24 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -176,6 +318,24 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -222,8 +382,35 @@ export interface paths {
                         "application/json": components["schemas"]["MemberSettings"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -305,6 +492,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -349,6 +545,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -415,6 +620,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -497,6 +711,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials */
                 401: {
                     headers: {
@@ -506,7 +729,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -515,7 +738,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `password_reset_required`: Password reset required */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `password_reset_required`: Password reset required */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -551,7 +774,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -610,6 +833,15 @@ export interface paths {
                         "application/json": components["schemas"]["Profile"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -619,8 +851,26 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -664,7 +914,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -684,7 +934,75 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read the member’s saved answers
+         * @description GAP-MOD04-53 (P-0925): what `PUT /v1/me/answers` answers, read only: every set the member has answered and the stored profile strength (nothing is recomputed). A consent-gated set (faith, genotype) is left out while the member’s latest record of its consent is a withdrawal; its rows are erased within 30 days (`sensitive.erase`, LG6).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member’s own answers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Answers"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         /**
          * Save option answers
          * @description P1, P2, P4 and GD2: replaces the named option sets. Faith and genotype need their consent (403 `consent_missing`); a premium-only set needs a verified member (403 `entitlement`), and is used only while `profile.premium_sections` is held (TRX-068). Profile strength is recomputed in the same transaction (TRX-069).
@@ -711,6 +1029,15 @@ export interface paths {
                         "application/json": components["schemas"]["Answers"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -720,7 +1047,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required; `consent_missing`: Consent missing */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `consent_missing`: Consent missing; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -738,183 +1065,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/preferences": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Save partner preferences
-         * @description P3: replaces the whole preferences document. Deal-breakers (Premium) and international (Gold) are accepted from a verified member and used only while the entitlement is held (TRX-068); an unverified member setting either gets 403 `entitlement`.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["Preferences"];
-                };
-            };
-            responses: {
-                /** @description The preferences as saved. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["Preferences"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `dependency_unavailable`: Dependency unavailable */
-                503: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/lapse-choices": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Save what to keep when the plan lapses (BL6)
-         * @description Only while a lapse is coming: a Premium or Gold subscription set to end at the period end, or in its grace period; otherwise 409 `illegal_state`. Every id must be the member’s own photo, clip or open conversation (404 `not_found`); the main photo must be kept, and the kept photos, clips and conversations must fit the role the member will hold after the lapse (`media.photos_max`, `media.clips_max`, `chat.open_conversations`), else 422 `validation`. Replaces any earlier choice for that subscription. Media above the limit stay hidden until `hide_until` (the lapse plus `lapse.hide_extras_days`, at most 90 days from the save; GAP-MOD10-43), then are deleted. Skipped, `billing.grace` applies the defaults (rule 11).
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["LapseChoicesPut"];
-                };
-            };
-            responses: {
-                /** @description The saved choices. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["LapseChoices"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `illegal_state`: Illegal state */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -941,7 +1092,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -959,38 +1110,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/international": {
+    "/v1/me/preferences": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
         /**
-         * Save the international countries (GD2)
-         * @description Replaces the list. From a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01): the countries are stored, and used only while a Gold role is active; saving records the flow’s international step. An unverified member gets 403 `entitlement`. Each country must take international members (`countries.allows_international`) and the list fits Gold’s `discovery.international_countries` (at most 5), else 422 `validation`.
+         * Read partner preferences
+         * @description P3 and D1·F (GAP-MOD07-44): the document `PUT /v1/me/preferences` accepts and answers, as saved, or the defaults when nothing is saved yet.
          */
-        put: {
+        get: {
             parameters: {
                 query?: never;
                 header?: never;
                 path?: never;
                 cookie?: never;
             };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["InternationalPut"];
-                };
-            };
+            requestBody?: never;
             responses: {
-                /** @description The member’s countries, in order. */
+                /** @description The preferences as saved. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["International"];
+                        "application/json": components["schemas"]["Preferences"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -1002,8 +1148,99 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Save partner preferences
+         * @description P3: replaces the whole preferences document. Deal-breakers (Premium) and international (Gold) are accepted from a verified member and used only while the entitlement is held (TRX-068); an unverified member setting either gets 403 `entitlement`.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["Preferences"];
+                };
+            };
+            responses: {
+                /** @description The preferences as saved. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Preferences"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1029,7 +1266,532 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/preference-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The preference sections P3 asks about
+         * @description P3 (GAP-MOD04-49, P-0779): the option sets with `in_preferences`, in the catalogue’s order, for "open to" and the deal-breaker switches; read each set’s options with `GET /v1/options/option-set.<key>`. A set that needs a consent (faith, genotype) is listed only while the member’s latest record of that consent is a grant (rule 4).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The sections. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreferenceSets"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/profile-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The profile sections the member may answer
+         * @description P1, P2 and P4 (GAP-MOD04-53, P-0925): the option sets with `in_profile`, in the catalogue’s order; read each set’s options with `GET /v1/options/option-set.<key>`. A set that needs a consent (faith, genotype) is listed only while the member’s latest record of that consent is a grant (rule 4). A premium-only set is listed with its flag; saving it needs a verified member (`PUT /v1/me/answers`, 403 `entitlement`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The sections. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProfileSets"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/lapse-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What the plan lapse will keep (BL6)
+         * @description Only while a lapse is coming, as the PUT (409 `illegal_state` otherwise): the role after the lapse and its limits (`media.photos_max`, `media.clips_max`, `chat.open_conversations`; null is no limit), the saved choice or null, and `hide_until`: the saved one, else what a save now would get, null while `lapse.hide_extras_days` is unset.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The lapse and the choice. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LapseChoicesView"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Save what to keep when the plan lapses (BL6)
+         * @description Only while a lapse is coming: a Premium or Gold subscription set to end at the period end, or in its grace period; otherwise 409 `illegal_state`. Every id must be the member’s own photo, clip or open conversation (404 `not_found`); the main photo must be kept, and the kept photos, clips and conversations must fit the role the member will hold after the lapse (`media.photos_max`, `media.clips_max`, `chat.open_conversations`), else 422 `validation`. Replaces any earlier choice for that subscription. Media above the limit stay hidden until `hide_until` (the lapse plus `lapse.hide_extras_days`, at most 90 days from the save; GAP-MOD10-43), then are deleted. Skipped, `billing.grace` applies the defaults (rule 11).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["LapseChoicesPut"];
+                };
+            };
+            responses: {
+                /** @description The saved choices. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LapseChoices"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/international": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the saved international countries (GD2)
+         * @description The countries the member saved with the PUT, in their saved order; an empty list when none are saved. Same access as the PUT: a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01); an unverified member gets 403 `entitlement`. Reading records no step and grants nothing.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The member’s countries, in order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["International"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Save the international countries (GD2)
+         * @description Replaces the list. From a Gold member, or a verified member (Black Badge) in the Gold flow (GAP-MOD10-01): the countries are stored, and used only while a Gold role is active; saving records the flow’s international step. An unverified member gets 403 `entitlement`. Each country must take international members (`countries.allows_international`) and the list fits Gold’s `discovery.international_countries` (at most 5), else 422 `validation`. The member’s own country (`users.country`) is refused with `not_allowed` on its entry (`countries.<index>`; P-0938).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["InternationalPut"];
+                };
+            };
+            responses: {
+                /** @description The member’s countries, in order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["International"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1082,6 +1844,15 @@ export interface paths {
                         "application/json": components["schemas"]["SafetyBriefingAck"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1091,8 +1862,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1118,7 +1898,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1174,6 +1954,15 @@ export interface paths {
                         "application/json": components["schemas"]["MediaSlots"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1183,7 +1972,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1192,7 +1981,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `main_photo_required`: Main photo required */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `main_photo_required`: Main photo required */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1212,6 +2001,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1257,6 +2055,15 @@ export interface paths {
                         "application/json": components["schemas"]["MediaSlots"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1266,7 +2073,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1284,7 +2091,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `media_not_ready`: Media not ready */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `media_not_ready`: Media not ready */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1304,6 +2111,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1363,7 +2179,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1381,7 +2197,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `main_photo_required`: Main photo required */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `main_photo_required`: Main photo required */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1401,6 +2217,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1457,7 +2282,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1468,6 +2293,15 @@ export interface paths {
                 };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1495,6 +2329,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1545,8 +2388,26 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1563,7 +2424,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `already_answered`: Already answered */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `already_answered`: Already answered */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1590,7 +2451,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1646,6 +2507,15 @@ export interface paths {
                         "application/json": components["schemas"]["OnboardingStepResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1655,7 +2525,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `age_gate_blocked`: Age gate blocked */
+                /** @description `suspended`: Account suspended; `age_gate_blocked`: Age gate blocked; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1664,7 +2534,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `illegal_state`: Illegal state */
+                /** @description `deletion_state`: Deletion state; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1691,7 +2561,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1744,7 +2614,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `illegal_state`: Illegal state */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state; `onboarding_incomplete`: Onboarding incomplete; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1762,7 +2641,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1811,6 +2690,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1820,7 +2708,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `cooldown`: Cooldown; `nickname_unavailable`: Nickname unavailable; `illegal_state`: Illegal state */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state; `cooldown`: Cooldown; `nickname_unavailable`: Nickname unavailable; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1847,7 +2744,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1899,6 +2796,15 @@ export interface paths {
                         "application/json": components["schemas"]["LocationResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -1908,7 +2814,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `invite_required`: Invite required; `market_waitlist`: Market waitlist */
+                /** @description `suspended`: Account suspended; `invite_required`: Invite required; `market_waitlist`: Market waitlist; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1917,7 +2823,102 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `illegal_state`: Illegal state */
+                /** @description `deletion_state`: Deletion state; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/consents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My consent history (LG6)
+         * @description The current state per kind (the newest row of each, `v_current_consents`) and one page of the append-only history, newest first (rule 9: every acceptance and withdrawal is its own row). Genotype and faith carry `erase_by` while a withdrawal’s erasure is open.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The state and one page of history. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyConsents"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1955,6 +2956,1180 @@ export interface paths {
                 };
             };
         };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/privacy/sensitive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Grant or withdraw genotype and faith consent (LG6)
+         * @description Rule 10: a withdrawal writes a `withdrawn` consent row and opens a privacy request of kind `erase_sensitive` (`source` `app`, one open request per kind) due `privacy.sla_days.erase_sensitive` days later; `sensitive.erase` erases the answers by then. A grant writes a `granted` row. The row takes the Privacy Policy version served to the member (GAP-MOD16-25). A switch already in the state asked writes nothing. Answers with the state of both kinds.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SensitiveConsentsRequest"];
+                };
+            };
+            responses: {
+                /** @description The state of both kinds. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SensitiveConsents"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deletion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete my account (AS2–AS3)
+         * @description Rules 13–16. Needs a re-authentication within the window, by password or e-mail code (403 `reauth_required` otherwise, also for a window opened before the method was recorded), and an `Idempotency-Key`. In one transaction: the deletion is scheduled for the request time + 14 days with the method recorded, the account becomes `deletion_pending`, the profile is hidden, every session is revoked and put on the deny list (if the deny list cannot be written nothing changes: 503), and N20 is queued with the date. `store_cancel_warned` is set when an App Store or Google Play subscription is live. A resend with the same key, also after the account became `deletion_pending`, answers the first result. Active and restricted members only: a scheduled deletion, a suspended or a banned account is 409 `deletion_state`; such members ask through a privacy request instead, which respects legal holds (their erasure right is routed, not denied).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeletionRequest"];
+                };
+            };
+            responses: {
+                /** @description Scheduled. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DeletionScheduled"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Keep my account (AS5)
+         * @description Rule 17: cancels the scheduled deletion, restores the status the account had before and shows the profile again unless it is hidden for another reason. 409 `deletion_state` when nothing is scheduled, the deletion already ran, or the console scheduled it.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Kept. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My latest data export (LG6)
+         * @description The member’s latest export request: its state and dates (requested, building, held, ready until `link_expires_at`, expired, failed). 404 when the member has never asked.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The latest request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberDataExport"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Request a copy of my data (LG6)
+         * @description Rule 11: needs a re-authentication within the last 5 minutes (403 `reauth_required`) and an `Idempotency-Key`. Once a day: a second request the same day (`UNIQUE (user_id, requested_on)`) or past `export.user` is 429 `rate_limited` with `retry_after_seconds` until the next day starts. Answers 202 with the new row (`requested`); `export.build` (MOD-16-WRK-01) builds the file and N27 tells the member. Every account state but deleted may export (TRX-005).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Requested. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberDataExport"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/export/download-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A download link for my latest data export (LG6)
+         * @description Ruling Q1: needs a re-authentication within the last 5 minutes (403 `reauth_required`). On the latest export, while ready: a signed link that lives at most 5 minutes and never past `link_expires_at`. Not ready yet: 409 `illegal_state`; past its link: 410 `expired`; none: 404; no object storage: 503 `dependency_unavailable`. The first link sets `downloaded_at`; later links are allowed until the link ends. No `Idempotency-Key` (coordinator ruling, 16 Dec 2026): the route mints a short-lived bearer link and changes no state beyond the set-once `downloaded_at`, so each call answers a fresh link and none is kept for replay.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The signed link. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberDataExportLink"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `expired`: Expired */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/privacy-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My privacy requests
+         * @description The member’s own requests from every source (the app, the web form, e-mail, the DPO), newest first, with their reference, kind, state and dates. Never the DPO’s notes, handler, evidence or reason text.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The requests. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberPrivacyRequests"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Ask the DPO about my data
+         * @description Opens a privacy request: access, rectify (with `field` `birth_date` or `other`), object, `restrict_processing` or `erase_account`. Active, restricted, suspended and banned members only; a suspended or banned member, refused AS2, asks here. The data export and LG6 keep their own routes. One open request per kind: another while one is open or in progress is 409 `privacy_request_open`. The due date is the kind’s `privacy.sla_days` key (503 while unset); the DPO is told in the console. Needs an `Idempotency-Key`: a resend answers the first result.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    "idempotency-key": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberPrivacyRequestCreate"];
+                };
+            };
+            responses: {
+                /** @description Opened. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MemberPrivacyRequest"];
+                    };
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `privacy_request_open`: Privacy request open; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/trusted-contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trusted contacts (LG4)
+         * @description The caller’s live contacts with their status (Active, or Waiting for yes).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The contacts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TrustedContacts"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Add a trusted contact (LG4)
+         * @description Starts `waiting_opt_in` and queues exactly one opt-in message (rule 14). At most `trusted_contacts.max` live contacts and no duplicate number (rule 13): 409 `illegal_state`; 422 `validation` for an invalid number or the member’s own; 404 `not_found` if the new contact is removed before it is read back (GAP-MOD13-23).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AddTrustedContactRequest"];
+                };
+            };
+            responses: {
+                /** @description The new contact. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TrustedContact"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/trusted-contacts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a trusted contact (LG4)
+         * @description TRX-037 replaces the id-less route. The contact’s live share links are revoked. Safe to repeat; 404 for another member’s contact.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Removed. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/group-invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My group invites (TRX-037)
+         * @description Pending invites to the caller, newest first.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["GroupInvitesPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `feature_disabled`: Feature disabled */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1996,8 +4171,35 @@ export interface paths {
                         "application/json": components["schemas"]["Vibes"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2016,6 +4218,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2070,8 +4281,35 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2124,8 +4362,35 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2182,7 +4447,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -2191,7 +4456,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `illegal_state`: Illegal state */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2202,6 +4467,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2257,8 +4531,35 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2275,8 +4576,113 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The people the caller hid (H5)
+         * @description Members hidden from My Specs (D4), newest first: the counterpart of `DELETE /v1/me/hidden/{userId}`. Nickname and photo are null for someone no longer shown to the caller (deleted, blocked either way, or their profile hidden); the row stays so it can be shown again. The blocked list is MOD-09's `GET /v1/me/blocked`.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    limit?: number;
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description One page of hidden members. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HiddenMemberPage"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2316,6 +4722,15 @@ export interface paths {
                         "application/json": components["schemas"]["LikesFilter"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -2325,8 +4740,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2345,6 +4769,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2402,8 +4835,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2422,6 +4864,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2480,8 +4931,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2500,6 +4960,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2555,8 +5024,26 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `restricted`: Account restricted */
+                /** @description `suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2633,8 +5120,35 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `validation`: Validation failed */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2710,6 +5224,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
                     headers: {
@@ -2719,7 +5242,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `not_rendered`: Not rendered */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_rendered`: Not rendered */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2730,6 +5253,15 @@ export interface paths {
                 };
                 /** @description `validation`: Validation failed */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2759,103 +5291,6 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/age-check": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send ID for an age check
-         * @description Rule 19: answers an open age-check request on the caller's account with an ID image, the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). No open request is 409 `illegal_state`; an ID already sent and waiting for review is 409 `already_requested`. The case goes back to the queue for a reviewer.
-         */
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["AgeCheckSubmit"];
-                };
-            };
-            responses: {
-                /** @description Sent; the request is under review. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["AgeCheck"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `suspended`: Account suspended */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `not_found`: Not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `media_not_ready`: Media not ready; `illegal_state`: Illegal state; `already_requested`: Already requested */
-                409: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-            };
-        };
         delete?: never;
         options?: never;
         head?: never;
@@ -2896,6 +5331,15 @@ export interface paths {
                         "application/json": components["schemas"]["MemberStatusSaved"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -2905,8 +5349,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `entitlement`: Entitlement required */
+                /** @description `suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -2932,87 +5385,8 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-            };
-        };
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/me/spotlight": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Opt out of Spotlight (MF6)
-         * @description `profiles.spotlight_opt_out`. 404 `feature_disabled` while `spotlight.enabled` is off. Naturally idempotent.
-         */
-        put: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["SpotlightOptOut"];
-                };
-            };
-            responses: {
-                /** @description Saved. */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["SpotlightOptOut"];
-                    };
-                };
-                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
-                401: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `entitlement`: Entitlement required */
-                403: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `feature_disabled`: Feature disabled */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `validation`: Validation failed */
-                422: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
-                    };
-                };
-                /** @description `internal`: Internal error */
-                500: {
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3067,8 +5441,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3123,6 +5506,15 @@ export interface paths {
                         "application/json": components["schemas"]["SignInMethods"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `provider_token_invalid`: Provider token invalid */
                 401: {
                     headers: {
@@ -3132,7 +5524,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3141,7 +5533,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `method_already_linked`: Method already linked; `provider_conflict`: Provider conflict */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `method_already_linked`: Method already linked; `provider_conflict`: Provider conflict */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3186,7 +5578,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3244,7 +5636,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `reauth_required`: Re-authentication required; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3262,7 +5654,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `last_method`: Last sign-in method */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `last_method`: Last sign-in method */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3289,7 +5681,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3336,6 +5728,24 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3407,8 +5817,26 @@ export interface paths {
                         "application/json": components["schemas"]["PromptAnswer"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3425,7 +5853,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `prompt_already_used`: Prompt already used; `media_not_ready`: Media not ready */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `prompt_already_used`: Prompt already used; `media_not_ready`: Media not ready */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3452,7 +5880,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3497,8 +5925,26 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3524,7 +5970,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3582,6 +6028,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `not_found`: Not found */
                 404: {
                     headers: {
@@ -3591,7 +6046,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `slot_taken`: Slot taken; `prompt_already_used`: Prompt already used */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `slot_taken`: Slot taken; `prompt_already_used`: Prompt already used */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3627,7 +6082,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3653,7 +6108,7 @@ export interface paths {
         };
         /**
          * Account standing
-         * @description H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005).
+         * @description H6 and AS1: the live sanction (the most severe when several are live), the appeal of it, whether and until when an appeal is accepted (`appeals.window_days`), the reply promise (`appeals.sla_hours`), paid days credited back at the last lift, and the actions offered. Open to every live account status, suspended and banned included (TRX-005). `legal` lists the Terms, Privacy and Guidelines versions the member is asked to re-accept (MOD-16-API-01b; GAP-MOD16-02, -22): read-only, `blocking` once the version is in effect.
          */
         get: {
             parameters: {
@@ -3675,6 +6130,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3704,6 +6168,121 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/age-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send ID for an age check
+         * @description Rule 19: answers an open age-check request on the caller's account with an ID image, the caller's own completed `evidence` upload (404 otherwise; 409 `media_not_ready` while it is processing). No open request is 409 `illegal_state`; an ID already sent and waiting for review is 409 `already_requested`. The case goes back to the reviewer who asked when they still can take it, else to the queue, and that reviewer is told (MOD-09-API-05, TRX-291).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AgeCheckSubmit"];
+                };
+            };
+            responses: {
+                /** @description Sent; the request is under review. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgeCheck"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `media_not_ready`: Media not ready; `illegal_state`: Illegal state; `already_requested`: Already requested */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -3750,8 +6329,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3836,7 +6424,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -3854,7 +6442,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `illegal_state`: Illegal state */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3881,7 +6469,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -3933,6 +6521,15 @@ export interface paths {
                         "application/json": components["schemas"]["PushToken"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -3942,8 +6539,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -3969,7 +6575,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4004,6 +6610,15 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -4013,8 +6628,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4040,7 +6664,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4094,8 +6718,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4149,6 +6782,15 @@ export interface paths {
                         "application/json": components["schemas"]["NotificationPreferences"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -4158,7 +6800,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `consent_missing`: Consent missing */
+                /** @description `suspended`: Account suspended; `consent_missing`: Consent missing; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -4167,7 +6809,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `category_locked`: Category locked */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `category_locked`: Category locked */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -4194,7 +6836,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -4253,8 +6895,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4337,8 +6988,17 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -4355,7 +7015,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;

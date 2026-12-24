@@ -56,7 +56,8 @@
                     "provider_email_unverified",
                     "voip_blocked",
                     "not_allowed",
-                    "self"
+                    "self",
+                    "self_lockout"
                   ]
                 },
                 "message": {
@@ -255,6 +256,264 @@
           "downloaded_at"
         ]
       },
+      "AdminCmsStep": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          },
+          "comment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "AdminCmsSchedule": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          },
+          "publish_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reason",
+          "publish_at"
+        ],
+        "additionalProperties": false
+      },
+      "AdminCmsRevisionList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminCmsRevision"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AdminCmsRevision": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "save",
+              "submit",
+              "approve",
+              "publish",
+              "unpublish",
+              "restore"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "draft",
+              "in_review",
+              "approved",
+              "scheduled",
+              "published",
+              "archived",
+              null
+            ]
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "status",
+          "comment",
+          "created_by",
+          "created_at"
+        ]
+      },
+      "AdminCmsSeo": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 70
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 170
+          },
+          "og_image": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "canonical_override": {
+            "type": "string"
+          },
+          "noindex": {
+            "type": "boolean"
+          },
+          "breadcrumb_label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 30
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "full_name": {
+            "type": "string"
+          },
+          "email_masked": {
+            "type": "string"
+          },
+          "current_location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "right_to_work": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "yes",
+              "no",
+              "needs_sponsorship",
+              null
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "received",
+              "reviewing",
+              "interview",
+              "offer",
+              "hired",
+              "not_progressed",
+              "withdrawn"
+            ]
+          },
+          "consent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "consent_future_roles": {
+            "type": "boolean"
+          },
+          "retention_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cv_scan_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pending",
+              "clean",
+              "infected",
+              "rejected_type",
+              null
+            ]
+          },
+          "internal_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "The `ETag` an edit sends back."
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "reference",
+          "full_name",
+          "email_masked",
+          "current_location",
+          "right_to_work",
+          "status",
+          "consent_at",
+          "consent_future_roles",
+          "retention_until",
+          "created_at",
+          "cv_scan_status",
+          "internal_notes",
+          "version"
+        ]
+      },
       "AdminCatalogueLanguage": {
         "type": "object",
         "properties": {
@@ -297,6 +556,58 @@
           "is_active",
           "etag"
         ]
+      },
+      "AdminHelpReason": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 2000
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "SanctionsLadderStep": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "warn",
+              "restrict",
+              "suspend",
+              "ban"
+            ]
+          },
+          "duration_hours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 87600
+          },
+          "scope": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "new_conversations",
+                "direct_specs",
+                "group_posts",
+                "discovery",
+                "spotlight"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "additionalProperties": false
       },
       "AdminAgeCheck": {
         "type": [
@@ -402,6 +713,37 @@
           "reason"
         ],
         "additionalProperties": false
+      },
+      "VenueCategory": {
+        "type": "string",
+        "enum": [
+          "cafe",
+          "restaurant",
+          "gallery",
+          "park",
+          "mall",
+          "culture",
+          "other_public"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
       }
     },
     "parameters": {}

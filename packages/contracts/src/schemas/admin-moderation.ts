@@ -100,6 +100,13 @@ export const AdminMediaQueueItemSchema = z
     claimed_at: z.string().nullable(),
     escalated_at: z.string().nullable(),
     ...MediaFieldsSchema,
+    /**
+     * A 5-minute link to the smallest rendition the pipeline kept (never the blurred one or the raw
+     * upload), so the card shows what a bulk decision decides (P-0891); null while the media is
+     * still processing.
+     */
+    preview_url: z.string().nullable(),
+    preview_expires_at: z.string().nullable(),
   })
   .openapi('AdminMediaQueueItem');
 
@@ -227,3 +234,21 @@ export const AdminPromptDecisionSchema = z
     removed_at: z.string().nullable(),
   })
   .openapi('AdminPromptDecision');
+
+/**
+ * A `media_reject` reason the reviewer picks to reject (rule 17): the active rows of
+ * `decision_reasons` in `sort` order (P-0891). `label_key` names the reviewer's label and
+ * `member_message_key` the notice the member is sent.
+ */
+export const AdminMediaRejectReasonSchema = z
+  .object({
+    code: z.string(),
+    label_key: z.string(),
+    member_message_key: z.string().nullable(),
+    sort: z.number().int(),
+  })
+  .openapi('AdminMediaRejectReason');
+
+export const AdminMediaRejectReasonListSchema = z
+  .object({ items: z.array(AdminMediaRejectReasonSchema) })
+  .openapi('AdminMediaRejectReasonList');

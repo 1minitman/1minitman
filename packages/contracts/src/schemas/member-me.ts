@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import { MEMBER_ROLE_VALUES } from './catalogues';
+import { PresenceSchema } from './discovery';
 import { AppLocaleSchema } from './primitives';
 import {
   MediaSlotSchema,
@@ -23,6 +24,22 @@ export const ACCOUNT_STATUSES = [
 export const PLAN_VALUES = ['free', 'premium', 'gold'] as const;
 
 /** `GET /v1/me`: the base identity fields; MOD-04 adds its blocks to this object. */
+/**
+ * The tab badges' counts (P-0882; TRX-035, GAP-MOD00-06; [DD §14]), each as the list it opens
+ * counts: D8's conversations with unread messages (muted ones too), D1's new likes (MOD-07 rule
+ * 21; every member sees the count, D7), D16's unread activity and H7's pending Direct Specs. Raw
+ * counts: the app caps what it shows. Group chats have no count here yet (GAP-MOD00-98).
+ */
+export const MeUnreadSchema = z
+  .object({
+    chats: z.number().int().nonnegative(),
+    likes: z.number().int().nonnegative(),
+    activity: z.number().int().nonnegative(),
+    requests: z.number().int().nonnegative(),
+  })
+  .strict()
+  .openapi('MeUnread');
+
 export const MeSchema = z
   .object({
     id: z.uuid(),
@@ -46,6 +63,16 @@ export const MeSchema = z
     media: z.array(MediaSlotSchema),
     prompts: PromptsSummarySchema,
     upgrade_progress: UpgradeProgressSchema,
+    /**
+     * D2's own status (GAP-MOD07-41, P-0729): what `PUT /v1/me/status` saved, as that route
+     * answers it, so `invisible` without `presence.invisible` reads `online`. `online` and null
+     * until the member has a profile or sets a status.
+     */
+    presence_pref: PresenceSchema,
+    /** The status note, at most 40 characters; null when none is set or it was cleared. */
+    status_note: z.string().nullable(),
+    /** P-0882 (TRX-035): the tab badges' counts, refreshed by the app on the socket's events. */
+    unread: MeUnreadSchema,
   })
   .openapi('Me');
 

@@ -1,0 +1,251 @@
+import {
+  answerCheckin,
+  recordMeetupFeedback,
+  raiseEscalation,
+  snoozeCheckin,
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  proposeMeetupTime,
+  respondMeetup,
+  withMemberTx,
+  type Database,
+  type Tx,
+} from '@1minitman/db';
+import { sql, type SQL } from 'drizzle-orm';
+import type {
+  CheckinRow,
+  MeetupDetailRow,
+  MeetupRow,
+  MeetupsStore,
+  ProposalRow,
+  RsvpRow,
+} from '../application/meetup-ports';
+
+// Meet-ups on PostgreSQL (MOD-13-API-03, P-0555; TRX-340), each call in the member's own
+// transaction. Writes are migration 0154's definers (packages/db `meetup-writes.ts`); reads run
+// under 0142's row security with 0150's group rule, so what comes back is what the member may see
+// (rule 19: never an RSVP of a member blocked with them). No location of a member is read here: a
+// venue's point is a public place.
+
+const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
+
+const iso = (column: SQL) =>
+  sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+interface RawMeetup {
+  id: string;
+  kind: 'date' | 'group';
+  title: string;
+  cost_note: string | null;
+  created_by: string;
+  conversation_id: string | null;
+  group_id: string | null;
+  venue_id: string;
+  venue_name: string;
+  venue_area: string | null;
+  venue_category: string;
+  venue_busy: string | null;
+  latitude: number;
+  longitude: number;
+  starts_at: string;
+  ends_at: string;
+  capacity: number | null;
+  join_rule: string;
+  status: string;
+  share_with_trusted: boolean;
+  invite_expires_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason_code: string | null;
+}
+
+const toMeetup = (r: RawMeetup): MeetupRow => ({
+  id: r.id,
+  kind: r.kind,
+  title: r.title,
+  costNote: r.cost_note,
+  createdBy: r.created_by,
+  conversationId: r.conversation_id,
+  groupId: r.group_id,
+  venue: {
+    id: r.venue_id,
+    name: r.venue_name,
+    area: r.venue_area,
+    category: r.venue_category,
+    busyHoursNote: r.venue_busy,
+    latitude: Number(r.latitude),
+    longitude: Number(r.longitude),
+  },
+  startsAt: r.starts_at,
+  endsAt: r.ends_at,
+  capacity: r.capacity === null ? null : Number(r.capacity),
+  joinRule: r.join_rule,
+  status: r.status,
+  shareWithTrusted: r.share_with_trusted,
+  inviteExpiresAt: r.invite_expires_at,
+  cancelledAt: r.cancelled_at,
+  cancelReasonCode: r.cancel_reason_code,
+});
+
+const meetupSql = (meetupId: string) => sql`
+  SELECT m.id::text AS id, m.kind::text AS kind, m.title, m.cost_note, m.created_by::text AS created_by,
+         m.conversation_id::text AS conversation_id, m.group_id::text AS group_id,
+         v.id::text AS venue_id, v.name AS venue_name, v.area AS venue_area,
+         v.category AS venue_category, v.busy_hours_note AS venue_busy,
+         ST_Y(v.location::geometry) AS latitude, ST_X(v.location::geometry) AS longitude,
+         ${iso(sql`m.starts_at`)} AS starts_at, ${iso(sql`m.ends_at`)} AS ends_at, m.capacity,
+         m.join_rule::text AS join_rule, m.status::text AS status, m.share_with_trusted,
+         ${iso(sql`m.invite_expires_at`)} AS invite_expires_at,
+         ${iso(sql`m.cancelled_at`)} AS cancelled_at, m.cancel_reason_code
+    FROM meetups m JOIN venues v ON v.id = m.venue_id
+   WHERE m.id = ${meetupId}::uuid`;
+
+interface RawRsvp {
+  user_id: string;
+  status: string;
+  added_to_calendar: boolean;
+  responded_at: string | null;
+}
+
+const toRsvp = (r: RawRsvp): RsvpRow => ({
+  userId: r.user_id,
+  status: r.status,
+  addedToCalendar: r.added_to_calendar,
+  respondedAt: r.responded_at,
+});
+
+const rsvpColumns = sql`r.user_id::text AS user_id, r.status::text AS status, r.added_to_calendar,
+  ${iso(sql`r.responded_at`)} AS responded_at`;
+
+interface RawProposal {
+  id: string;
+  proposed_by: string;
+  starts_at: string;
+  status: string;
+  created_at: string;
+}
+
+const toProposal = (p: RawProposal): ProposalRow => ({
+  id: p.id,
+  proposedBy: p.proposed_by,
+  startsAt: p.starts_at,
+  status: p.status,
+  createdAt: p.created_at,
+});
+
+const proposalColumns = sql`p.id::text AS id, p.proposed_by::text AS proposed_by,
+  ${iso(sql`p.starts_at`)} AS starts_at, p.status, ${iso(sql`p.created_at`)} AS created_at`;
+
+/** The member's own check-in (0142: their own rows only), never its coarse location. */
+const ownCheckin = async (
+  tx: Tx,
+  memberId: string,
+  meetupId: string,
+): Promise<CheckinRow | null> => {
+  const [checkin] = await rows<{
+    status: string;
+    due_at: string;
+    respond_by: string;
+    snooze_count: number;
+    responded_at: string | null;
+    response: string | null;
+  }>(
+    tx,
+    sql`SELECT c.status::text AS status, ${iso(sql`c.due_at`)} AS due_at,
+               ${iso(sql`c.respond_by`)} AS respond_by, c.snooze_count,
+               ${iso(sql`c.responded_at`)} AS responded_at, c.response
+          FROM safety_checkins c
+         WHERE c.meetup_id = ${meetupId}::uuid AND c.user_id = ${memberId}::uuid`,
+  );
+  return checkin
+    ? {
+        status: checkin.status,
+        dueAt: checkin.due_at,
+        respondBy: checkin.respond_by,
+        snoozeCount: Number(checkin.snooze_count),
+        respondedAt: checkin.responded_at,
+        response: checkin.response,
+      }
+    : null;
+};
+
+export const postgresMeetupsStore = (database: Database): MeetupsStore => {
+  const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
+    withMemberTx(database, memberId, run);
+
+  const read = async (tx: Tx, meetupId: string) => {
+    const [raw] = await rows<RawMeetup>(tx, meetupSql(meetupId));
+    return raw ? toMeetup(raw) : null;
+  };
+
+  return {
+    create: (memberId, input) =>
+      as(memberId, (tx) => createMeetup(tx, { actorId: memberId, ...input })),
+    read: (memberId, meetupId) => as(memberId, (tx) => read(tx, meetupId)),
+    detail: (memberId, meetupId) =>
+      as(memberId, async (tx): Promise<MeetupDetailRow | null> => {
+        const meetup = await read(tx, meetupId);
+        if (!meetup) return null;
+        const rsvps = await rows<RawRsvp>(
+          tx,
+          sql`SELECT ${rsvpColumns} FROM meetup_rsvps r WHERE r.meetup_id = ${meetupId}::uuid
+               ORDER BY r.responded_at NULLS LAST, r.user_id`,
+        );
+        const [counts] = await rows<{ going: number; maybe: number }>(
+          tx,
+          sql`SELECT count(*) FILTER (WHERE r.status = 'going')::int AS going,
+                     count(*) FILTER (WHERE r.status = 'maybe')::int AS maybe
+                FROM meetup_rsvps r WHERE r.meetup_id = ${meetupId}::uuid`,
+        );
+        const proposals = await rows<RawProposal>(
+          tx,
+          sql`SELECT ${proposalColumns} FROM meetup_time_proposals p
+               WHERE p.meetup_id = ${meetupId}::uuid ORDER BY p.created_at DESC, p.id DESC`,
+        );
+        const myCheckin = await ownCheckin(tx, memberId, meetupId);
+        return {
+          ...meetup,
+          rsvps: rsvps.map(toRsvp),
+          goingCount: Number(counts?.going ?? 0),
+          maybeCount: Number(counts?.maybe ?? 0),
+          proposals: proposals.map(toProposal),
+          myCheckin,
+        };
+      }),
+    respond: (memberId, meetupId, status, addedToCalendar) =>
+      as(memberId, (tx) =>
+        respondMeetup(tx, { actorId: memberId, meetupId, status, addedToCalendar }),
+      ),
+    propose: (memberId, meetupId, startsAt) =>
+      as(memberId, (tx) => proposeMeetupTime(tx, { actorId: memberId, meetupId, startsAt })),
+    cancel: (memberId, meetupId, note) =>
+      as(memberId, (tx) => cancelMeetup(tx, { actorId: memberId, meetupId, note })),
+    cancelForPair: (memberId, otherId) =>
+      as(memberId, (tx) => cancelMeetupsForPair(tx, { actorId: memberId, otherId })),
+    rsvp: (memberId, meetupId) =>
+      as(memberId, async (tx) => {
+        const [raw] = await rows<RawRsvp>(
+          tx,
+          sql`SELECT ${rsvpColumns} FROM meetup_rsvps r
+               WHERE r.meetup_id = ${meetupId}::uuid AND r.user_id = ${memberId}::uuid`,
+        );
+        return raw ? toRsvp(raw) : null;
+      }),
+    answerCheckin: (memberId, meetupId, response) =>
+      as(memberId, (tx) => answerCheckin(tx, { actorId: memberId, meetupId, response })),
+    recordFeedback: (memberId, meetupId, feeling) =>
+      as(memberId, (tx) => recordMeetupFeedback(tx, { actorId: memberId, meetupId, feeling })),
+    snoozeCheckin: (memberId, meetupId) =>
+      as(memberId, (tx) => snoozeCheckin(tx, { actorId: memberId, meetupId })),
+    checkin: (memberId, meetupId) => as(memberId, (tx) => ownCheckin(tx, memberId, meetupId)),
+    raise: (input) => as(input.userId, (tx) => raiseEscalation(tx, input)),
+    proposal: (memberId, proposalId) =>
+      as(memberId, async (tx) => {
+        const [raw] = await rows<RawProposal>(
+          tx,
+          sql`SELECT ${proposalColumns} FROM meetup_time_proposals p WHERE p.id = ${proposalId}::uuid`,
+        );
+        return raw ? toProposal(raw) : null;
+      }),
+  };
+};

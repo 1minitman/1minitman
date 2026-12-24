@@ -11,6 +11,7 @@ import type { paths as paths_admin_login_attempts } from './admin/paths-admin-lo
 import type { paths as paths_admin_sessions } from './admin/paths-admin-sessions';
 import type { paths as paths_admins } from './admin/paths-admins';
 import type { paths as paths_age_checks } from './admin/paths-age-checks';
+import type { paths as paths_analytics } from './admin/paths-analytics';
 import type { paths as paths_announcements } from './admin/paths-announcements';
 import type { paths as paths_appeals } from './admin/paths-appeals';
 import type { paths as paths_approvals } from './admin/paths-approvals';
@@ -22,22 +23,40 @@ import type { paths as paths_break_glass } from './admin/paths-break-glass';
 import type { paths as paths_broadcasts } from './admin/paths-broadcasts';
 import type { paths as paths_cases } from './admin/paths-cases';
 import type { paths as paths_catalogues } from './admin/paths-catalogues';
+import type { paths as paths_cms } from './admin/paths-cms';
+import type { paths as paths_cms_collections } from './admin/paths-cms-collections';
+import type { paths as paths_cms_stories_careers_investors } from './admin/paths-cms-stories-careers-investors';
 import type { paths as paths_config } from './admin/paths-config';
+import type { paths as paths_consent_receipts } from './admin/paths-consent-receipts';
 import type { paths as paths_email_suppressions } from './admin/paths-email-suppressions';
+import type { paths as paths_entitlements } from './admin/paths-entitlements';
+import type { paths as paths_escalations } from './admin/paths-escalations';
+import type { paths as paths_events } from './admin/paths-events';
 import type { paths as paths_exports } from './admin/paths-exports';
+import type { paths as paths_feedback } from './admin/paths-feedback';
 import type { paths as paths_grants } from './admin/paths-grants';
+import type { paths as paths_groups } from './admin/paths-groups';
+import type { paths as paths_help } from './admin/paths-help';
 import type { paths as paths_i18n } from './admin/paths-i18n';
 import type { paths as paths_invites } from './admin/paths-invites';
 import type { paths as paths_jobs } from './admin/paths-jobs';
+import type { paths as paths_legal } from './admin/paths-legal';
 import type { paths as paths_macros } from './admin/paths-macros';
 import type { paths as paths_matrix } from './admin/paths-matrix';
 import type { paths as paths_me } from './admin/paths-me';
 import type { paths as paths_media } from './admin/paths-media';
 import type { paths as paths_members } from './admin/paths-members';
+import type { paths as paths_members_id } from './admin/paths-members-id';
+import type { paths as paths_network } from './admin/paths-network';
 import type { paths as paths_notifications } from './admin/paths-notifications';
+import type { paths as paths_offers } from './admin/paths-offers';
 import type { paths as paths_permissions } from './admin/paths-permissions';
+import type { paths as paths_plans } from './admin/paths-plans';
+import type { paths as paths_prices } from './admin/paths-prices';
+import type { paths as paths_privacy } from './admin/paths-privacy';
 import type { paths as paths_prompts } from './admin/paths-prompts';
 import type { paths as paths_reports } from './admin/paths-reports';
+import type { paths as paths_research } from './admin/paths-research';
 import type { paths as paths_risk } from './admin/paths-risk';
 import type { paths as paths_roles } from './admin/paths-roles';
 import type { paths as paths_sanctions } from './admin/paths-sanctions';
@@ -45,8 +64,12 @@ import type { paths as paths_saved_views } from './admin/paths-saved-views';
 import type { paths as paths_search } from './admin/paths-search';
 import type { paths as paths_security } from './admin/paths-security';
 import type { paths as paths_security_alerts } from './admin/paths-security-alerts';
+import type { paths as paths_spotlight } from './admin/paths-spotlight';
 import type { paths as paths_stream } from './admin/paths-stream';
+import type { paths as paths_support } from './admin/paths-support';
 import type { paths as paths_templates } from './admin/paths-templates';
+import type { paths as paths_trials } from './admin/paths-trials';
+import type { paths as paths_venues } from './admin/paths-venues';
 
 export interface paths
   extends paths__root,
@@ -56,6 +79,7 @@ export interface paths
     paths_admin_sessions,
     paths_admins,
     paths_age_checks,
+    paths_analytics,
     paths_announcements,
     paths_appeals,
     paths_approvals,
@@ -67,22 +91,40 @@ export interface paths
     paths_broadcasts,
     paths_cases,
     paths_catalogues,
+    paths_cms,
+    paths_cms_collections,
+    paths_cms_stories_careers_investors,
     paths_config,
+    paths_consent_receipts,
     paths_email_suppressions,
+    paths_entitlements,
+    paths_escalations,
+    paths_events,
     paths_exports,
+    paths_feedback,
     paths_grants,
+    paths_groups,
+    paths_help,
     paths_i18n,
     paths_invites,
     paths_jobs,
+    paths_legal,
     paths_macros,
     paths_matrix,
     paths_me,
     paths_media,
     paths_members,
+    paths_members_id,
+    paths_network,
     paths_notifications,
+    paths_offers,
     paths_permissions,
+    paths_plans,
+    paths_prices,
+    paths_privacy,
     paths_prompts,
     paths_reports,
+    paths_research,
     paths_risk,
     paths_roles,
     paths_sanctions,
@@ -90,8 +132,12 @@ export interface paths
     paths_search,
     paths_security,
     paths_security_alerts,
+    paths_spotlight,
     paths_stream,
-    paths_templates {}
+    paths_support,
+    paths_templates,
+    paths_trials,
+    paths_venues {}
 export type { components };
 export type webhooks = Record<string, never>;
 export type $defs = Record<string, never>;

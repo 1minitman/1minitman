@@ -1,4 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { saveStep } from '@/lib/sign-up/calls';
 import { PasswordScreen } from './password-screen';
 import { refused, validation } from './test-errors';
@@ -10,6 +12,8 @@ const mockRouter = {
   canGoBack: jest.fn(() => true),
 };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('@/lib/sign-up/calls', () => ({
   ...jest.requireActual<object>('@/lib/sign-up/calls'),
@@ -37,7 +41,7 @@ describe('E5 · Create a password', () => {
     // No composition hint: rule 5 and STD-21 set no composition rules (GAP-MOD03-96).
     expect(screen.queryByText('Letters and numbers')).toBeNull();
     expect(screen.getByLabelText('Not a common or leaked password')).toBeOnTheScreen();
-    // The minimum length is not known until the app reads config (MOD-02-MOB-01).
+    // Without the minimum in config the length rule is not drawn (P-0880).
     expect(screen.queryByTestId('signUpPassword.ruleLength')).toBeNull();
     expect(
       screen.getByText('Your progress is saved from here. You can finish the rest anytime.'),
@@ -106,8 +110,8 @@ describe('E5 · Create a password', () => {
     await fireEvent(screen.getByTestId('signUpPassword.confirm'), 'submitEditing');
 
     expect(save).toHaveBeenCalledWith({ step: 'password', password: 'Abcdef1!' });
-    // Step 5 is C1, MOD-03-MOB-05's: the entry route's fallback until it lands.
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/specs'));
+    // Step 5 is C1 · Your birthday (MOD-03-MOB-05).
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/birthday'));
   });
 
   it.each([
@@ -139,5 +143,78 @@ describe('E5 · Create a password', () => {
     expect(screen.getByTestId('signUpPassword.error').props.accessibilityLiveRegion).toBe(
       'assertive',
     );
+  });
+});
+
+describe('E5 · the minimum from config (P-0880, GAP-MOD03-93)', () => {
+  afterEach(() => useConfigStore.setState({ config: null }));
+  beforeEach(() => useConfigStore.setState({ config: CONFIG() }));
+
+  it('draws the length rule, met once long enough, and the meter counts it', async () => {
+    await render(<PasswordScreen />);
+    const rule = screen.getByTestId('signUpPassword.ruleLength');
+    expect(rule.props.accessibilityLabel).toBe('At least 12 characters');
+    expect(rule.props.accessibilityState).toEqual({ checked: false });
+    await typePassword('Abcdefgh1!x');
+    expect(screen.getByTestId('signUpPassword.ruleLength').props.accessibilityState).toEqual({
+      checked: false,
+    });
+    expect(screen.getByTestId('signUpPassword.strength')).toHaveTextContent(/TOO WEAK/);
+    await typePassword('Abcdefgh1!xy');
+    expect(screen.getByTestId('signUpPassword.ruleLength').props.accessibilityState).toEqual({
+      checked: true,
+    });
+    expect(screen.getByTestId('signUpPassword.strength')).not.toHaveTextContent(/TOO WEAK/);
+  });
+
+  it('one short is not sent, and the field says the minimum', async () => {
+    await render(<PasswordScreen />);
+    await typePassword('Abcdefgh1!x');
+    await typeConfirm('Abcdefgh1!x');
+    await press();
+    expect(save).not.toHaveBeenCalled();
+    expect(screen.getByTestId('signUpPassword.input.error')).toHaveTextContent(
+      'Password needs at least 12 characters.',
+    );
+  });
+
+  it("the server's too_short names the minimum when it is known", async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': 8 } }) });
+    save.mockRejectedValueOnce(validation('password', 'too_short'));
+    await render(<PasswordScreen />);
+    await typePassword('Abcdefgh1!');
+    await typeConfirm('Abcdefgh1!');
+    await press();
+    await waitFor(() =>
+      expect(screen.getByTestId('signUpPassword.input.error')).toHaveTextContent(
+        'Password needs at least 8 characters.',
+      ),
+    );
+  });
+
+  it('one character: the singular rule', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': 1 } }) });
+    await render(<PasswordScreen />);
+    expect(screen.getByTestId('signUpPassword.ruleLength').props.accessibilityLabel).toBe(
+      'At least 1 character',
+    );
+  });
+
+  it.each([0, 257])('a minimum of %i is out of range: no rule and no local check', async (min) => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': min } }) });
+    await render(<PasswordScreen />);
+    expect(screen.queryByTestId('signUpPassword.ruleLength')).toBeNull();
+    await typePassword('Abc1!');
+    await typeConfirm('Abc1!');
+    await press();
+    expect(save).toHaveBeenCalledWith({ step: 'password', password: 'Abc1!' });
+  });
+
+  it('a value that is not a sane number is skipped', async () => {
+    useConfigStore.setState({
+      config: CONFIG({ config: { 'auth.password_min_length': 'twelve' } }),
+    });
+    await render(<PasswordScreen />);
+    expect(screen.queryByTestId('signUpPassword.ruleLength')).toBeNull();
   });
 });

@@ -3,7 +3,17 @@
 /** The documents written as parts. The others stay one file each. */
 export declare const SPLIT_DOCUMENTS: readonly string[];
 
-/** The part a path belongs to: its first segment after `prefix`, or `_root` outside it. */
+/** First segments whose paths under one record are a part of their own, `<segment>-id` (P-0711). */
+export declare const RECORD_PARTS: readonly string[];
+
+/** First segments whose paths go to another part by their second segment (P-0854). */
+export declare const SUBSEGMENT_PARTS: Readonly<Record<string, Readonly<Record<string, string>>>>;
+
+/**
+ * The part a path belongs to: its first segment after `prefix` (with `-id` when the segment is
+ * in `RECORD_PARTS` and the next one is a path parameter; the part `SUBSEGMENT_PARTS` names for
+ * its second segment), or `_root` outside it.
+ */
 export declare const partKey: (path: string, prefix: string) => string;
 
 /** The files of a split document, by file name, in write order. */

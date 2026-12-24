@@ -1,7 +1,7 @@
 import type { ClientKind } from '../../../platform/auth';
 import { forgetEndedSessionsPushTokens, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { createHash } from 'node:crypto';
-import type { MemberPrincipal } from '../../../platform/auth';
+import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { dummyPasswordHash, verifyPassword } from '../../../platform/passwords';
@@ -20,6 +20,7 @@ import {
   type SignInOutcome,
   type SignInStore,
 } from './sign-in';
+import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
 /*
  * Member sign-in, MOD-03-API-04: L1 password login, L2 / L3 new-device code, PM6 "Was this
@@ -68,7 +69,7 @@ export interface SignInRepository extends SignInStore {
 export interface SignInSessions extends SessionStarter {
   revoke(tx: Tx, input: { memberId: string; reason: SessionRevokeReason }): Promise<string[]>;
   deny(sessionIds: string[]): Promise<void>;
-  openReauthWindow(sessionId: string): Promise<void>;
+  openReauthWindow(sessionId: string, method?: ReauthMethod): Promise<void>;
 }
 
 /** Sends a code to a phone by SMS, WhatsApp or voice. Unwired until MOD-11's template: 503. */
@@ -85,6 +86,8 @@ export interface CodePhoneSender {
 }
 
 export interface MemberSignInDeps {
+  /** A17 device bans (P-0864): a banned device is refused first, as `device_unavailable`. */
+  deviceBans: DeviceBans;
   database: Database;
   repository: SignInRepository;
   pending: PendingSignIns;
@@ -191,6 +194,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
   const login = async (input: LoginInput): Promise<SignInOutcome> => {
     const email = normaliseEmail(input.email);
     const fingerprint = deviceHash(input.deviceId);
+    await refuseBannedDevice(deps.deviceBans, fingerprint);
     const identifierHash = accountSubject(email);
     const account = await repository.accountByEmail(email);
     const who = { memberId: account?.id ?? null, identifierHash, fingerprint };
@@ -414,7 +418,11 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
       if (challenge.userId !== account.id) throw new ProblemError('code_expired');
     }
     try {
-      await deps.sessions.openReauthWindow(principal.sessionId);
+      // The method is the window's value: deletion records it (MOD-16-API-04, plan rule 13).
+      await deps.sessions.openReauthWindow(
+        principal.sessionId,
+        'password' in proof ? 'password' : 'email_code',
+      );
     } catch (error) {
       deps.logger.error('re-auth window not written', {
         error: error instanceof Error ? error.message : String(error),

@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { createWebCheckoutModule, postgresWebCheckoutStore } from './index';
+import type { FlutterwaveClient, PaymentLinkInput } from '@1minitman/billing';
+import { createWebCheckout, createWebCheckoutModule, postgresWebCheckoutStore } from './index';
 
 // MOD-10-API-04a (P-0512) on PostgreSQL: the web-checkout store's reads as the member (row
 // security) and its one write, the verify hand-off to `billing.sync`. Rows this file creates are
@@ -46,6 +47,8 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM entitlement_grants WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM role_history WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`DELETE FROM sessions WHERE user_id = ANY(${ids}::uuid[])`;
+      await owner`DELETE FROM devices WHERE user_id = ANY(${ids}::uuid[])`;
       await owner`DELETE FROM users WHERE id = ANY(${ids}::uuid[])`;
     }
     if (handOffIds.length > 0) {
@@ -124,6 +127,48 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     });
   });
 
+  test('rule 5 (P-0818): a held store subscription (on_hold) or a paused one is still live, so a new plan is refused', async () => {
+    const store = postgresWebCheckoutStore(database);
+    for (const status of ['on_hold', 'paused', 'grace', 'cancelled'] as const) {
+      const id = await member(true);
+      await owner`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   environment, status, current_period_start, current_period_end,
+                                   latest_event_at, grace_ends_at, paused_at, paused_reason)
+        VALUES (${id}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave',
+                ${`sub-${status}-${id}`}, 'sandbox', ${status}::subscription_status_t, now(),
+                now() + interval '1 month', now(),
+                ${status === 'grace' ? new Date(Date.now() + 86_400_000) : null},
+                ${status === 'paused' ? new Date() : null},
+                ${status === 'paused' ? 'suspension' : null})`;
+      expect({ status, live: (await store.facts(id)).liveSubscription }).toEqual({
+        status,
+        live: true,
+      });
+    }
+    // Ended ones are not: a lapsed plan leaves the member free to buy again.
+    const ended = await member(true);
+    await owner`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 environment, status, current_period_start, current_period_end,
+                                 latest_event_at, lapsed_at)
+      VALUES (${ended}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave',
+              ${`sub-lapsed-${ended}`}, 'sandbox', 'lapsed', now() - interval '2 months',
+              now() - interval '1 month', now(), now() - interval '1 month')`;
+    expect((await store.facts(ended)).liveSubscription).toBe(false);
+  });
+
+  test('rule 1 (P-0818): a paid Black Badge is a product, never a subscription: no live plan to change or cancel', async () => {
+    const store = postgresWebCheckoutStore(database);
+    const id = await member(true);
+    await payment(id, 'black_badge', 'succeeded');
+    expect(await store.facts(id)).toMatchObject({ badgePaid: true, liveSubscription: false });
+    expect(await store.livePlan(id)).toBeNull();
+    const [rows] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM subscriptions WHERE user_id = ${id}::uuid`;
+    expect(rows!.n).toBe(0);
+  });
+
   test('price: the active Flutterwave price for a product; none for an unknown code', async () => {
     const store = postgresWebCheckoutStore(database);
     const badge = await store.price('black_badge');
@@ -192,7 +237,7 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     expect((await store.livePlan(user))?.flutterwaveActionable).toBe(false);
   });
 
-  test('P-0516 handOffChange: one stored event per subscription and kind', async () => {
+  test('P-0516 handOffChange: one stored event per request (P-0875: keyed on the member’s Idempotency-Key)', async () => {
     const store = postgresWebCheckoutStore(database);
     const user = await member();
     const subscriptionId = crypto.randomUUID();
@@ -201,22 +246,48 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       subscriptionId,
       memberId: user,
       reasons: ['cost'],
+      requestKey: 'key-a',
     });
-    await store.handOffChange({ kind: 'cancel', subscriptionId, memberId: user, reasons: ['met'] });
+    // The same request again (a retry): nothing new.
+    await store.handOffChange({
+      kind: 'cancel',
+      subscriptionId,
+      memberId: user,
+      reasons: ['met'],
+      requestKey: 'key-a',
+    });
+    // Another request: its own hand-off (a cancel after an admin's resume).
+    await store.handOffChange({
+      kind: 'cancel',
+      subscriptionId,
+      memberId: user,
+      reasons: ['few'],
+      requestKey: 'key-b',
+    });
     await store.handOffChange({
       kind: 'downgrade',
       subscriptionId,
       memberId: user,
       plan: 'premium',
+      requestKey: 'key-c',
     });
+    // P-0935: the member's undo, once per key, applied as an admin's resume is.
+    for (let i = 0; i < 2; i += 1) {
+      await store.handOffChange({
+        kind: 'uncancel',
+        subscriptionId,
+        memberId: user,
+        requestKey: 'key-d',
+      });
+    }
     const rows = await owner<{ event_id: string; event_type: string; payload: unknown }[]>`
       SELECT event_id, event_type, payload FROM webhook_events
-       WHERE provider = 'flutterwave' AND event_id LIKE ${`%:${subscriptionId}`}
+       WHERE provider = 'flutterwave' AND event_id LIKE ${`%:${subscriptionId}:%`}
        ORDER BY event_id`;
     handOffIds.push(...rows.map((r) => r.event_id));
     expect([...rows]).toEqual([
       {
-        event_id: `cancel:${subscriptionId}`,
+        event_id: `cancel:${subscriptionId}:key-a`,
         event_type: 'subscription.cancel',
         payload: {
           source: 'cancel',
@@ -224,14 +295,125 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
         },
       },
       {
-        event_id: `downgrade:${subscriptionId}`,
+        event_id: `cancel:${subscriptionId}:key-b`,
+        event_type: 'subscription.cancel',
+        payload: {
+          source: 'cancel',
+          data: { subscription_id: subscriptionId, member_id: user, reasons: ['few'] },
+        },
+      },
+      {
+        event_id: `downgrade:${subscriptionId}:key-c`,
         event_type: 'subscription.downgrade',
         payload: {
           source: 'downgrade',
           data: { subscription_id: subscriptionId, member_id: user, plan: 'premium' },
         },
       },
+      {
+        event_id: `uncancel:${subscriptionId}:key-d`,
+        event_type: 'subscription.uncancel',
+        payload: {
+          source: 'uncancel',
+          data: {
+            subscription_id: subscriptionId,
+            member_id: user,
+            requested_by: `member:${user}`,
+          },
+        },
+      },
     ]);
+  });
+
+  test('P-0535 sessionDevice: the device of the member’s own session; none for another’s or none', async () => {
+    const store = postgresWebCheckoutStore(database);
+    const session = async (user: string, withDevice: boolean) => {
+      const [device] = withDevice
+        ? await owner<{ id: string }[]>`
+            INSERT INTO devices (user_id, fingerprint_hash, platform)
+            VALUES (${user}::uuid, ${Buffer.from(crypto.getRandomValues(new Uint8Array(32)))}, 'web')
+            RETURNING id::text AS id`
+        : [];
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO sessions (user_id, device_id, auth_method, client_kind, absolute_expires_at)
+        VALUES (${user}::uuid, ${device?.id ?? null}::uuid, 'password', 'web', now() + interval '1 day')
+        RETURNING id::text AS id`;
+      return { session: row!.id, device: device?.id ?? null };
+    };
+    const me = await member();
+    const mine = await session(me, true);
+    expect(await store.sessionDevice(me, mine.session)).toBe(mine.device);
+    expect(await store.sessionDevice(await member(), mine.session)).toBeNull();
+    const bare = await session(me, false);
+    expect(await store.sessionDevice(me, bare.session)).toBeNull();
+    expect(await store.sessionDevice(me, crypto.randomUUID())).toBeNull();
+  });
+
+  test('P-0885 nextRenewal: one calendar month on by the database, as billing.sync sets a new web period', async () => {
+    const store = postgresWebCheckoutStore(database);
+    expect(await store.nextRenewal(new Date('2026-12-11T00:00:00Z'))).toEqual(
+      new Date('2027-01-11T00:00:00Z'),
+    );
+    // The month's end is kept (no spill into March), exactly as flutterwave-sync.ts's expression.
+    const at = new Date('2027-01-31T12:00:00Z');
+    expect(await store.nextRenewal(at)).toEqual(new Date('2027-02-28T12:00:00Z'));
+    const [sync] = await owner<{ next: Date }[]>`
+      SELECT ${at.toISOString()}::timestamptz + interval '1 month' AS next`;
+    expect(await store.nextRenewal(at)).toEqual(sync!.next);
+  });
+
+  test('P-0885: on the real store, the preview at an instant is what the change charges at that instant', async () => {
+    const gold = prices.gold_monthly!;
+    const [before] = await owner<{ ref: string }[]>`
+      SELECT provider_product_id AS ref FROM prices WHERE id = ${gold.id}::uuid`;
+    // The Gold payment plan loaded for this test only (seeded as TBD:, GAP-MOD10-12).
+    await owner`UPDATE prices SET provider_product_id = 'it-p0885-gold' WHERE id = ${gold.id}::uuid`;
+    try {
+      const user = await member(true);
+      await owner`
+        INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                   environment, status, current_period_start, current_period_end,
+                                   latest_event_at)
+        VALUES (${user}::uuid, 'premium', ${prices.premium_monthly!.id}::uuid, 'flutterwave', '77',
+                'sandbox', 'active', '2026-12-01T00:00:00Z', '2026-12-31T00:00:00Z', now())`;
+      const links: PaymentLinkInput[] = [];
+      const client = {
+        createPaymentLink: (input: PaymentLinkInput) => {
+          links.push(input);
+          return Promise.resolve(`https://checkout.example.invalid/${input.txRef}`);
+        },
+      } as unknown as FlutterwaveClient;
+      const checkout = createWebCheckout({
+        store: postgresWebCheckoutStore(database),
+        flutterwave: () => client,
+        webUrl: 'https://web.example.invalid',
+        now: () => new Date('2026-12-11T00:00:00Z'),
+      });
+      const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
+      const preview = await checkout.preview(caller, 'gold');
+      expect(links).toEqual([]);
+      const premium = prices.premium_monthly!.cents;
+      // Twenty of thirty days unused, rounded half up (GAP-MOD10-10).
+      const credit = Math.floor((premium * 20 * 86_400 * 2 + 30 * 86_400) / (2 * 30 * 86_400));
+      expect(preview).toEqual({
+        plan: 'gold',
+        current_plan: 'premium',
+        kind: 'upgrade',
+        current_price_usd_cents: premium,
+        new_price_usd_cents: gold.cents,
+        credit_usd_cents: credit,
+        due_usd_cents: gold.cents - credit,
+        as_of: '2026-12-11T00:00:00.000Z',
+        next_renewal_at: '2027-01-11T00:00:00.000Z',
+        effective_at: null,
+      });
+      const changed = await checkout.change(caller, 'gold');
+      expect(changed.due_usd_cents).toBe(preview.due_usd_cents);
+      expect(changed.credit_usd_cents).toBe(preview.credit_usd_cents);
+      expect(links.map((link) => link.amountUsdCents)).toEqual([preview.due_usd_cents!]);
+    } finally {
+      await owner`UPDATE prices SET provider_product_id = ${before!.ref} WHERE id = ${gold.id}::uuid`;
+    }
   });
 
   test('the module: web only by default; configured, it reads the member before Flutterwave', async () => {
@@ -245,20 +427,19 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
     const user = await member();
     await payment(user, 'black_badge', 'succeeded');
     const caller = { memberId: user, sessionId: crypto.randomUUID(), clientKind: 'web' as const };
-    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
-      'web_only',
-    );
-    const web = () => Promise.resolve(true);
+    // Rule 2 by the session's client (P-0593): an app session is refused before anything is read.
     expect(
       await reasonOf(
-        createWebCheckoutModule({ database, env, isWebSession: web }).checkout(caller),
+        createWebCheckoutModule({ database, env }).checkout({ ...caller, clientKind: 'app' }),
       ),
-    ).toBe('already_paid');
+    ).toBe('web_only');
+    expect(await reasonOf(createWebCheckoutModule({ database, env }).checkout(caller))).toBe(
+      'already_paid',
+    );
     for (const off of [{ FLUTTERWAVE_SECRET_KEY: '' }, { BILLING_WEB_URL: '' }]) {
       const module = createWebCheckoutModule({
         database,
         env: { ...env, ...off },
-        isWebSession: web,
       });
       expect(await reasonOf(module.checkout(caller))).toBe('dependency_unavailable');
     }

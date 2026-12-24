@@ -1,6 +1,13 @@
 import { postgresDisputeStore, postgresRefundReads } from '../billing';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { postgresAdminSupportStore } from '../support';
+import {
+  postgresAdminHelpStore,
+  postgresFeedbackStore,
+  postgresSupportMacroStore,
+} from '../help-admin';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
+import { createAdminBillingStore } from '../billing';
 import { insertFaceTemplateFixture, withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminApprovals,
@@ -32,6 +39,7 @@ import {
   staticPolicySource,
 } from '../../platform/rate-limit';
 import { createCatalogueRepository, registerCatalogueExecutors } from '../catalogues';
+import { postgresSpotlightAdmin, SPOTLIGHT_PERMISSION } from '../spotlight';
 import { createRecordingSenders } from '@1minitman/messaging';
 import { createConsoleRepository } from '../console';
 import {
@@ -51,26 +59,63 @@ import {
 } from '../platform-config';
 import {
   createMember360Store,
+  createMemberDirectory,
   createMemberReveals,
   createRevealStore,
   createRowReveals,
+  createMemberActions,
+  createSanctions,
+  noopBillingPort,
+  postgresMemberActionStore,
+  postgresMemberScope,
+  postgresSanctionOptions,
+  postgresSanctionStore,
   createRowRevealStore,
+  registerMemberAdminExecutors,
 } from '../member-administration';
+import { createSessionTokens } from '../member-identity';
 import postgres from 'postgres';
 import {
   createDirectorySnapshotStore,
   createTranslationsModule,
   icuProblem,
 } from '../translations';
+import { createAdminBillingWrites, createPayouts } from '../billing';
 import { createModerationModule } from '../media-moderation';
 import { createQueueRegistry } from '../review-queue';
 import { createSafetyCatalogueModule } from '../safety-catalogue';
 import { createCaseExtras, createSafetyCasesModule } from '../safety-cases';
 import { createSafetyRulesModule } from '../safety-rules';
 import { postgresSafetyRisk, registerRiskExecutors } from '../safety-risk';
+import { postgresAdminAnalytics } from '../analytics-admin';
+import { postgresIncidents } from '../network-incidents';
+import { createDetectionStore, createIpRuleReads } from '../network-rules';
+import { createTrafficStore } from '../network-traffic';
 import { postgresSafetyReports } from '../safety-reports';
+import {
+  createCmsMediaService,
+  postgresCmsCollectionsStore,
+  postgresCmsSettingsStore,
+  postgresCmsStore,
+  postgresPublishingStore,
+} from '../cms';
+import { postgresApplicationsStore } from '../careers';
+import { createWaitlistAdminStore } from '../waitlist';
+import { createEscalations, postgresAdminEventsStore, postgresEscalationsStore } from '../meetups';
+import { postgresResearch } from '../research';
 import { createBadgeReviewModule } from '../verification';
 import { createSafetyAppealsModule } from '../safety-appeals';
+import { createLegalRepository } from '../legal-documents';
+import {
+  createAdminConsentReads,
+  createAdminConsentReceiptReads,
+  createAdminDeletionReads,
+  createAdminLegalHoldReads,
+  createAdminExportStore,
+  createAdminPrivacyRequestStore,
+  createPrivacyEvidenceService,
+  createAdminRetentionReads,
+} from '../privacy';
 import { newRecoveryCodes } from './domain/recovery-codes';
 import { base32Decode, base32Encode, generateTotpSecret, totpCode, totpStep } from './domain/totp';
 import {
@@ -81,6 +126,7 @@ import {
   TOTP_SECRET_COLUMN,
 } from './index';
 import { adminScopes } from './infrastructure/admin-reader';
+import { createGroupsAdmin, postgresGroupsAdminStore } from '../groups';
 import { softwareAuthenticator } from './software-authenticator.test-support';
 
 // MOD-01 exit gate, item 8 (plan §10; MOD-01-QA-followup-no-secrets-in-responses, P-0219): no
@@ -161,6 +207,9 @@ const CONFIG_WRITE =
 const A13_WRITE =
   'a MOD-04 A13 decision: it needs a member’s media or prompt answer waiting in a review queue, which the scan does not create; its answer carries media, case and answer fields only, never admin, session or factor data (MOD-04’s own tests drive each to success); it answers here with 404';
 
+const A18_WRITE =
+  'a MOD-12 A18 group action: it needs a group within the admin’s scope, which the scan does not create; its answer carries group fields and counts only, never admin, session or factor data, nor a message body (MOD-12’s own tests drive each to success: groups-admin.integration.test.ts); it answers here with 404';
+
 const A14_WRITE =
   'a MOD-09 A14 case write: it needs a report, escalation or rule-hit case in a queue, which the scan does not create; its answer carries case, member-reference and admin display-name fields only, never session, factor or credential data (MOD-09’s own tests drive each to success); it answers here with 404';
 const A17_WRITE =
@@ -175,20 +224,178 @@ const CATALOGUE_WRITE =
 const A16_WRITE =
   'a MOD-09 A16 write: an appeal needs a member’s sanction and appeal, which the scan does not create (404), and a ladder change needs If-Match with the stored version (428); their answers carry appeal, ladder and approval fields only, never session, factor or credential data (MOD-09’s own tests drive each to success)';
 
+const LEGAL_WRITE =
+  'a MOD-16 legal write: a draft needs a valid body (kind, a two-part version, locale, title, Markdown body), a change needs If-Match on the row and a draft, a native review needs a pcm or fr draft, and publishing files an approval request for a draft that passes the publish checks; the scan sends none of these; their answers carry legal-document and approval fields only, never session, factor or credential data (MOD-16-API-01’s and MOD-16-API-01b’s own tests drive each to success)';
+const HELP_ADMIN_WRITE =
+  'a help, macro or workflow write needs a reason and its fields in the body, which the scan’s empty body does not carry (422), and an existing category, article or macro; the help-admin integration test proves the 2xx (MOD-14-API-04)';
+const A28_WRITE =
+  'a MOD-15 A28 page, section or block write: a create needs a full body and every other write an existing page or block with its ETag, which the scan does not build; its answer carries content and workflow fields only, never session, factor or credential data (MOD-15-API-02’s own tests drive each to success); it answers here with 422 or 428';
+const A28_SETTINGS_WRITE =
+  'a MOD-15 A28 settings or redirect write: it needs a value or redirect body and, to change a row, its ETag, which the scan does not build; its answer carries setting, redirect and approval fields only, never session, factor or credential data (MOD-15-API-04’s own tests drive each to success); it answers here with 422 or 428';
+const A29_COLLECTION_WRITE =
+  'a MOD-15 A29 collection write (P-0854): an FAQ, press item or journal article needs a full body to be created and an existing row with its ETag for every other write, a link check a coverage item with its URL, a category or author edit an existing row with its ETag, none of which the scan sends or creates; their answers carry content, workflow, link-check, category and author fields only, never session, factor or credential data (cms/collections.integration.test.ts drives each to success); it answers here with 422 or 428';
+const A29_COLLECTION_WRITES = Object.fromEntries([
+  ...(['faqs', 'press', 'journal/articles'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A29_COLLECTION_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A29_COLLECTION_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      ...(kind === 'press' ? [] : ['native-review']),
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A29_COLLECTION_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A29_COLLECTION_WRITE],
+  ]),
+  ['POST /cms/press/{id}/link-check', A29_COLLECTION_WRITE],
+  ['PATCH /cms/journal/categories/{id}', A29_COLLECTION_WRITE],
+  ['POST /cms/authors', A29_COLLECTION_WRITE],
+  ['PATCH /cms/authors/{id}', A29_COLLECTION_WRITE],
+  [
+    'POST /cms/preview-links',
+    'a MOD-15 preview link (P-0856): it needs a reason, an item type, an id and a locale in the body, which the scan does not send, and an existing item; its answer carries the signed token, its path and expiry only, never session, factor or credential data (cms/publishing.integration.test.ts drives it to success); it answers here with 422',
+  ],
+]);
+const A29_STORY_WRITE =
+  'a MOD-15 A29 story, job or investor-document write (P-0855): a create needs a full body and every other write an existing row with its ETag, a withdrawal an existing story and a finance sign-off an investor document with figures, none of which the scan sends or creates; their answers carry content, workflow, consent-status and sign-off fields only, never session, factor, credential or partner email data (cms/stories-careers-investors.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
+const A29_STORY_WRITES = Object.fromEntries([
+  ...(['stories', 'careers', 'investors'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A29_STORY_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A29_STORY_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      ...(kind === 'stories' ? ['native-review'] : []),
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A29_STORY_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A29_STORY_WRITE],
+  ]),
+  ['POST /cms/stories/{id}/withdraw', A29_STORY_WRITE],
+  ['POST /cms/investors/{id}/finance-signoff', A29_STORY_WRITE],
+]);
+const A28_WRITES = Object.fromEntries(
+  (['pages', 'blocks'] as const).flatMap((kind) => [
+    [`POST /cms/${kind}`, A28_WRITE],
+    [`PATCH /cms/${kind}/{id}`, A28_WRITE],
+    ...[
+      'submit',
+      'approve',
+      'return',
+      'publish',
+      'schedule',
+      'unpublish',
+      'archive',
+      'native-review',
+    ].map((step) => [`POST /cms/${kind}/{id}/${step}`, A28_WRITE]),
+    [`POST /cms/${kind}/{id}/revisions/{rev}/restore`, A28_WRITE],
+  ]),
+);
+const A28_MEDIA_WRITE =
+  'a MOD-15 A28 media library write (P-0769): an upload URL needs a reason, the item’s rule 6 fields and the cms.media limits, a complete needs an uploading item with its file in storage, and an edit needs an existing item with its ETag, none of which the scan sends or creates; their answers carry media fields, usage and a presigned PUT only, never a stored key, a hash or session, factor or credential data (cms/media.integration.test.ts drives each to success); it answers here with 422, 428 or 503 (no storage)';
+const A18_MEETUP_WRITE =
+  'a MOD-13 A18 write (P-0849): an event cancel needs a group meet-up the scan does not create (404), a venue add needs a reason and a venue body the scan does not send (422), and a venue edit an If-Match and an existing venue (428 or 404); their answers carry event and venue fields only (a venue is a public place), never session, factor or credential data (meetups/admin-events.integration.test.ts drives each to success)';
+const A35_WRITE =
+  'a MOD-18 A35 research write (P-0954): each needs a reason and a body the scan does not send (422), or a study, participant, session or finding the scan does not create (404); their answers carry study, task, pseudonymous participant, session and finding fields only, never session, factor or credential data (research/research.integration.test.ts drives each to success)';
+const A15_WRITE =
+  'a MOD-13 A15 desk write: it needs a member’s open safety escalation, which the scan does not create; its answer is the queue row (no name, number, place, admin, session or factor data), and MOD-13’s own tests drive each to success (meetups/escalations.integration.test.ts); it answers here with 404';
+
+const ERASE_NOW_WRITE =
+  'a MOD-16 erase-now request: it needs a reason and a member with no legal hold, and files an approval request under users.erase; the scan sends neither; its answer carries approval fields only, never session, factor or credential data (MOD-16-API-04’s own tests drive it to success)';
+const DETECTION_WRITE =
+  'a MOD-17 detection write: proposing or dismissing needs a detection, which only the detection job creates and the scan does not; a proposal answers 202 with the approval id only, a dismissal the detection with its subject (a prefix or a hash, never an address)';
+const IP_RULE_WRITE =
+  'a MOD-17 IP rule write: each files an approval request under security.ip_lists (step-up, a second holder approves), and a change needs a rule the scan does not create; the request answers 202 with the approval id only, never the network';
+const LEGAL_HOLD_WRITE =
+  'a MOD-16 legal-hold write: placing needs a reason, a future review date and an existing subject, and releasing needs a live hold, none of which the scan sends or creates; each files an approval request under privacy.legal_holds and its answer carries approval fields only, never session, factor or credential data (MOD-16-API-05a’s own tests drive each to success)';
+const PRIVACY_REQUEST_WRITE =
+  'a MOD-16 privacy request write: logging one needs a kind, a source and a member or address, and the other writes need an open request, none of which the scan sends or creates; their answers carry the request row, its address always masked, never session, factor or credential data (MOD-16-API-05b’s own tests drive each to success); it answers here with 404 or 422';
+const PRIVACY_EVIDENCE_WRITE =
+  'a MOD-16 privacy evidence write (P-0759): an upload needs an open privacy request and the evidence upload limits, a complete needs an upload in quarantine, neither of which the scan creates; their answers carry the evidence id, type, size and state, a presigned PUT, never a stored key, a hash, a download link or session, factor or credential data (privacy/privacy-evidence.integration.test.ts drives each to success); it answers here with 404 or 503';
+const A36_EXPORT_WRITE =
+  'a MOD-16 A36 export write: creating one needs a privacy request of kind access or export naming a member, and a retry needs a failed export, neither of which the scan creates; their answers carry export and request-reference fields only, never the storage key or session, factor or credential data (MOD-16-API-03’s own tests drive each to success); it answers here with 404';
+
+const A29_WRITE =
+  'a MOD-15 A29 waitlist write: every one needs a reason in its body, the export and the launch message a format or a live city and a second admin, and an invite or a revoke a confirmed entry or a sent invite, none of which the scan sends or creates; their answers carry approval, invite and entry-reference fields only, never an address, an invite code or session, factor or credential data (MOD-15-API-08b’s own tests drive each to success: waitlist/waitlist-admin.integration.test.ts); it answers here with 422';
+
 /**
  * The write operations the scan does not drive to a 2xx, each with the reason. The gate checks
  * that exactly these, and no other write, never answered 2xx: a new operation, or a write that
  * stops succeeding, fails the gate until it is driven to success or named here.
  */
 export const NO_SUCCESS: Record<string, string> = {
+  'POST /members/{id}/restrictions/{rid}/lift':
+    'a MOD-05 lift: it needs the id of a sanction the scan creates in the same run, which the static list cannot name; its answer has the shape of the create, which the scan drives to success, and carries no admin, session or factor data; it answers here with 404',
+  'POST /members/{id}/bans/{rid}/lift':
+    'a MOD-05 unban: it needs an executed ban, which a second admin must approve; the scan asks for a ban and approves none; it answers here with 404',
+  'POST /members/{id}/suspensions/{rid}/lift':
+    'a MOD-05 lift: as the restriction lift; it answers here with 404',
+  'POST /billing/webhooks/{id}/replay':
+    'needs a failed, signed billing webhook event; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/drift/{user_id}/resync':
+    'needs a member id; the scan names no member, so it is 404 (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  'POST /billing/reconciliation/items/{id}/explain':
+    'needs an open reconciliation difference; the scan stores none (MOD-10-API-10b, proved in admin-billing.integration.test.ts)',
+  ...Object.fromEntries(
+    ['cancel', 'resume', 'pause', 'unpause', 'change'].map((action) => [
+      `POST /billing/subscriptions/{id}/${action}`,
+      'an A19 subscription action (P-0875): billing.subscriptions needs a recent re-authentication, which the scan does not perform, and a web subscription the scan does not create; its answer carries the subscription id, the action and the hand-off id only; proved in subscription-actions.integration.test.ts',
+    ]),
+  ),
+  'POST /prices':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /prices/{id}/close':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'PUT /entitlements/matrix':
+    'A21 change (MOD-10-API-10c): plans.manage needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /billing/payouts/import':
+    'A23 payouts import (P-0876): it needs a canonical payouts CSV of one provider and a reason, which the scan does not send; its answer is a provider and four counts, never admin, session or factor data; proved in admin-billing.integration.test.ts; it answers here with 422',
+  'POST /billing/exports':
+    'A19 export (MOD-10-API-10d): billing.export needs a recent re-authentication, which the scan does not perform; proved in admin-billing.integration.test.ts',
+  'POST /offers/{id}/publish':
+    'A22 is deferred (OD-01): publishing always answers 409 offers_disabled (MOD-10-API-10a)',
+  'POST /support/tickets/{id}/messages':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/notes':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'PATCH /support/tickets/{id}':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/merge':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /support/tickets/{id}/escalate':
+    'needs a support ticket within scope, which the scan does not make; the support integration test proves the 2xx (MOD-14-API-03)',
+  'POST /help/categories': HELP_ADMIN_WRITE,
+  'PATCH /help/categories/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles': HELP_ADMIN_WRITE,
+  'PATCH /help/articles/{id}': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/submit': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/native-review': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/approve': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/publish': HELP_ADMIN_WRITE,
+  'POST /help/articles/{id}/archive': HELP_ADMIN_WRITE,
+  'POST /support/macros': HELP_ADMIN_WRITE,
+  'PATCH /support/macros/{id}': HELP_ADMIN_WRITE,
+  'DELETE /support/macros/{id}': HELP_ADMIN_WRITE,
   'POST /billing/refunds':
     'needs a paid transaction of a member the scan made, which it does not make; the refunds integration test proves the 202 (MOD-10-API-08a)',
+  'POST /billing/refunds/{id}/retry':
+    'needs a failed refund of a paid transaction, which only billing.sync records; the refunds integration test proves the 202 and the approval (P-0939)',
   'POST /billing/disputes/{id}/accept':
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
+  'POST /billing/disputes/{id}/evidence-pack':
+    'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 200 (MOD-10-API-08c)',
   'POST /billing/disputes/{id}/submit':
     'needs an open dispute, which only billing.disputes_sync writes from Flutterwave; the disputes integration test proves the 202 (MOD-10-API-08b)',
   'POST /break-glass/close':
     'needs an open break-glass grant on the single break-glass account of the shared database; opening one ends that account’s sessions and opens an incident',
+  'POST /members/exports':
+    'needs members in the shared database inside the scan admin’s scope, and answers only 202 for an approval request; its own test proves the request and the export (member-directory.integration.test.ts)',
   'POST /exports/{id}/download-link':
     'needs a finished export file, which the export worker builds in object storage; the scan runs no worker',
   'POST /catalogues/prompts': CONFIG_WRITE,
@@ -232,6 +439,14 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /media/{id}/decide': A13_WRITE,
   'POST /media/bulk-decide': A13_WRITE,
   'POST /prompts/{id}/decide': A13_WRITE,
+  'POST /groups/{id}/approve': A18_WRITE,
+  'POST /groups/{id}/pause': A18_WRITE,
+  'POST /groups/{id}/resume': A18_WRITE,
+  'POST /groups/{id}/remove': A18_WRITE,
+  'POST /groups/{id}/dismiss-reports': A18_WRITE,
+  'POST /groups/{id}/transfer': A18_WRITE,
+  'POST /groups/{id}/request-rename': A18_WRITE,
+  'POST /groups/{id}/members/{userId}/remove': A18_WRITE,
   'POST /cases/claim-next': A14_WRITE,
   'POST /cases/{id}/claim': A14_WRITE,
   'POST /cases/{id}/release': A14_WRITE,
@@ -263,6 +478,82 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /reports/{id}/resolve': A14_REPORT_WRITE,
   'POST /reports/{id}/duplicate': A14_REPORT_WRITE,
   'POST /reports/{id}/evidence': A14_REPORT_WRITE,
+  // MOD-16-API-01 (P-0575): legal authoring and publication.
+  'POST /legal': LEGAL_WRITE,
+  'PATCH /legal/{id}': LEGAL_WRITE,
+  'POST /legal/{id}/publish': LEGAL_WRITE,
+  ...A28_WRITES,
+  ...A29_COLLECTION_WRITES,
+  ...A29_STORY_WRITES,
+  'PUT /cms/pages/{id}/sections': A28_WRITE,
+  'DELETE /cms/blocks/{id}': A28_WRITE,
+  'PUT /cms/settings/{key}': A28_SETTINGS_WRITE,
+  'POST /cms/redirects': A28_SETTINGS_WRITE,
+  'POST /cms/media/upload-url': A28_MEDIA_WRITE,
+  'POST /cms/media/{id}/complete': A28_MEDIA_WRITE,
+  // P-0857: a reprocess needs a reason and a ready item not yet processed (422 here).
+  'POST /cms/media/{id}/reprocess': A28_MEDIA_WRITE,
+  // P-0859: an application edit needs a reason and If-Match on an existing application; a CV open
+  // a reason and a clean CV; the scan creates neither (422, 428 or 404). Their answers carry
+  // application fields (the email masked) or a signed download, never session or credential data.
+  'PATCH /cms/applications/{id}':
+    'a MOD-15 A29 application edit (P-0859): it needs a reason and If-Match on an existing application, which the scan does not create; its answer carries application fields with the email masked (careers.integration.test.ts drives it to success); it answers here with 422 or 428',
+  'POST /cms/applications/{id}/cv':
+    'a MOD-15 A29 CV open (P-0859): it needs a reason and an application with a clean CV, which the scan does not create; its answer is a signed download and its expiry (careers.integration.test.ts drives it to success); it answers here with 422 or 404',
+  'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
+  'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
+  'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
+  // MOD-16-API-01b (P-0583): the native review of a pcm or fr draft.
+  'POST /legal/{id}/native-review': LEGAL_WRITE,
+  // MOD-16-API-04 (P-0624): "Erase now" files an approval request.
+  'POST /privacy/deletions/{user_id}/erase-now': ERASE_NOW_WRITE,
+  // MOD-16-API-03 (P-0627): A36 Exports.
+  'POST /privacy/requests/{id}/export': A36_EXPORT_WRITE,
+  'POST /privacy/exports/{id}/retry': A36_EXPORT_WRITE,
+  // MOD-16-API-05a (P-0702): legal holds, placed and released through approval requests.
+  'POST /privacy/legal-holds': LEGAL_HOLD_WRITE,
+  'POST /network/ip-rules': IP_RULE_WRITE,
+  'PATCH /network/ip-rules/{id}': IP_RULE_WRITE,
+  'POST /network/detections/{id}/propose': DETECTION_WRITE,
+  'POST /network/detections/{id}/dismiss': DETECTION_WRITE,
+  'PATCH /privacy/legal-holds/{id}': LEGAL_HOLD_WRITE,
+  // MOD-16-API-05b (P-0703): the A36 privacy request register.
+  'POST /privacy/requests': PRIVACY_REQUEST_WRITE,
+  'PATCH /privacy/requests/{id}': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/complete': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/reject': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/withdraw': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/rectify-birth-date': PRIVACY_REQUEST_WRITE,
+  'POST /privacy/requests/{id}/evidence/upload-url': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/complete': PRIVACY_EVIDENCE_WRITE,
+  'POST /privacy/requests/{id}/evidence/{evidenceId}/view': PRIVACY_EVIDENCE_WRITE,
+  // P-0713: the reveal needs a reason and a request the scan does not make; it answers 404 or 422,
+  // and its own tests check the unmasked answer is no-store and audited.
+  'POST /privacy/requests/{id}/reveal': PRIVACY_REQUEST_WRITE,
+  'POST /events/{id}/cancel': A18_MEETUP_WRITE,
+  'POST /venues': A18_MEETUP_WRITE,
+  'PATCH /venues/{id}': A18_MEETUP_WRITE,
+  // MOD-18-API-06 (P-0954): A35 research.
+  'POST /research/studies': A35_WRITE,
+  'PATCH /research/studies/{id}': A35_WRITE,
+  'POST /research/studies/{id}/tasks': A35_WRITE,
+  'PATCH /research/studies/{id}/tasks/{taskId}': A35_WRITE,
+  'POST /research/participants': A35_WRITE,
+  'PATCH /research/participants/{id}': A35_WRITE,
+  'POST /research/sessions': A35_WRITE,
+  'PATCH /research/sessions/{id}': A35_WRITE,
+  'PUT /research/sessions/{id}/task-results': A35_WRITE,
+  'POST /research/findings': A35_WRITE,
+  'PATCH /research/findings/{id}': A35_WRITE,
+  'POST /escalations/{id}/acknowledge': A15_WRITE,
+  'PATCH /escalations/{id}': A15_WRITE,
+  'POST /escalations/{id}/assign': A15_WRITE,
+  'POST /escalations/{id}/reveal': A15_WRITE,
+  // MOD-15-API-08b (P-0645): A29 waitlist export, launch message, invite and revoke.
+  'POST /cms/waitlist/export': A29_WRITE,
+  'POST /cms/waitlist/notify-launch': A29_WRITE,
+  'POST /cms/waitlist/{id}/invite': A29_WRITE,
+  'POST /cms/beta-invites/{id}/revoke': A29_WRITE,
 };
 
 /** One argon2 hash of the test password for every fixture in this file: each hash costs
@@ -585,10 +876,41 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     }
     // Search needs a term of 2 to 100 characters; with no provider registered it answers
     // `{ groups: [] }`, which is still scanned.
+    // A23 revenue (MOD-10-API-10a): a range of dates, at most 366 days.
+    if (path === '/reports/revenue') {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
+    // MOD-17-API-03a (P-0844): the network reads take a range (at most network.max_range_days).
+    if (path === '/network/rollups' || path === '/network/samples') {
+      return `?from=${day.toISOString()}&to=${now.toISOString()}`;
+    }
+    if (path === '/network/top') {
+      return `?dimension=ip_prefix&from=${day.toISOString()}&to=${now.toISOString()}`;
+    }
     if (path === '/search') return '?q=scan';
+    // A35 research lists are read per study (P-0954); an unknown study answers 404.
+    if (
+      path === '/research/participants' ||
+      path === '/research/sessions' ||
+      path === '/research/findings'
+    ) {
+      return `?study_id=${crypto.randomUUID()}`;
+    }
     if (path === '/saved-views') return '?module=A98';
     // A17 related accounts are read per member; an unknown member answers 404.
     if (path === '/risk/identity-links') return `?user_id=${crypto.randomUUID()}`;
+    // MOD-16-API-02 (P-0592): A36 Consents of the scan member, whose consent record carries an
+    // address and a user agent that are needles (masked in the answer).
+    if (path === '/privacy/consents') return memberId ? `?user_id=${memberId}` : '';
+    // MOD-16-API-03 (P-0627): A36 Exports, ready rows first among them the scan member's, whose
+    // storage key is a needle.
+    if (path === '/privacy/exports') return '?status=ready&limit=100';
+    // A rotation week's Monday and a city id; with no turns there the list is empty or a 404.
+    if (path === '/spotlight') return '?week=2026-12-14&city_id=1';
+    // The A34 analytics tabs (MOD-18-API-04b, P-0607) read a range of UTC days (rule 15: at most 90).
+    if (path.startsWith('/analytics/')) {
+      return `?from=${day.toISOString().slice(0, 10)}&to=${now.toISOString().slice(0, 10)}`;
+    }
     if (path === '/config/app-versions/preview') {
       return '?platform=ios&min_supported=1.0.0&latest=1.0.0';
     }
@@ -662,6 +984,15 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
     registerConfigExecutors(access.approvalRegistry);
     registerPlatformExecutors(access.approvalRegistry);
     registerCatalogueExecutors(access.approvalRegistry);
+    // MOD-05-API-06: the scan asks for a ban and a duplicate resolution; nothing is approved.
+    registerMemberAdminExecutors(access.approvalRegistry, {
+      sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+      deny: { deny: () => Promise.resolve() },
+      signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+      billing: noopBillingPort,
+      logger: { warn: () => undefined },
+      appEnv: 'local',
+    });
     registerTemplateExecutors(access.approvalRegistry);
     registerBroadcastExecutors(access.approvalRegistry);
     registerRiskExecutors(access.approvalRegistry);
@@ -731,7 +1062,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         }),
       },
       notificationLogs: createDeliveryLogs({ database }),
-      memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
+      memberAdmin: {
+        reveals: createMemberReveals({ store: createRevealStore(database) }),
+        directory: createMemberDirectory(database),
+      },
       member360: {
         reads: createMember360Store(database),
         rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
@@ -744,9 +1078,72 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       platformAdmin: { repository: createPlatformAdminRepository(database) },
       catalogues: { repository: createCatalogueRepository(database) },
+      // MOD-14-API-03: the support inbox on the real store; the member is never told here.
+      adminSupport: {
+        store: postgresAdminSupportStore(database, {
+          announcer: {
+            inTransaction: () => Promise.resolve(),
+            afterCommit: () => Promise.resolve(),
+          },
+        }),
+        scopesOf: () => Promise.resolve([{ kind: 'global' as const, value: null }]),
+      },
+      // MOD-14-API-04: help centre, support macros and feedback on the real stores.
+      adminHelp: {
+        help: postgresAdminHelpStore(database),
+        macros: postgresSupportMacroStore(database),
+        feedback: postgresFeedbackStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       adminRefunds: postgresRefundReads(database),
       adminDisputes: postgresDisputeStore(database),
+      spotlight: {
+        admin: postgresSpotlightAdmin(database),
+        scopesOf: (adminId: string) => adminScopes(database, adminId, SPOTLIGHT_PERMISSION),
+      },
       console: { repository: createConsoleRepository(database) },
+      // MOD-12-API-09: A18 Groups on the real store (no frames: nobody is connected).
+      // MOD-10-API-10a: the admin billing reads, scanned like every other read.
+      adminBilling: createAdminBillingStore(database),
+      adminBillingWrites: createAdminBillingWrites(database),
+      payouts: createPayouts(database),
+      adminGroups: {
+        groups: createGroupsAdmin({
+          store: postgresGroupsAdminStore(database),
+          publish: () => Promise.resolve(),
+          logger: base.logger,
+          flags: { isOn: () => Promise.resolve(true) },
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-05-API-04: the member actions, against the scan's synthetic member (revocation only
+      // touches rows, so the token side needs no keys or Redis).
+      memberBans: { scope: postgresMemberScope(database) },
+      memberActions: createMemberActions({
+        store: postgresMemberActionStore({
+          database,
+          sessions: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        sessions: { deny: () => Promise.resolve() },
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+        billing: noopBillingPort,
+        logger: { warn: () => undefined },
+      }),
+      // MOD-05-API-05: sanctions against the same synthetic member.
+      memberSanctions: createSanctions({
+        store: postgresSanctionStore({
+          database,
+          revoker: createSessionTokens({ database, redis: {} as never, access: {} as never }),
+        }),
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+        denyList: { deny: () => Promise.resolve() },
+        billing: noopBillingPort,
+        signal: { changed: () => Promise.resolve(), entitlementsChanged: () => Promise.resolve() },
+      }),
       // MOD-04-API-05: A13 on the real store; config at its fallbacks, no stream, no storage.
       mediaModeration: {
         moderation: createModerationModule({
@@ -805,6 +1202,32 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-15-API-02: A28 pages, sections and blocks on the real store.
+      // P-0769: the A28 media library on the real store; no storage, config unset (reads only).
+      cms: {
+        store: postgresCmsStore(database),
+        settings: postgresCmsSettingsStore(database),
+        media: createCmsMediaService({
+          database,
+          config: { get: () => Promise.resolve(null) } as never,
+          logger: base.logger,
+        }),
+        // P-0854: the A29 categories and authors on the real store; the link check never runs
+        // (the scan sends no If-Match), so no checker.
+        collections: postgresCmsCollectionsStore(database),
+        // P-0856: the publish runs list on the real store (no preview secret: a link is 503).
+        publishing: postgresPublishingStore(database),
+      },
+      // MOD-15-API-09a (P-0859): the A29 applications on the real store (no storage: a CV is 503).
+      careers: { applications: postgresApplicationsStore(database, null) },
+      // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
+      waitlistAdmin: createWaitlistAdminStore(database),
+      // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.
+      adminAnalytics: {
+        analytics: postgresAdminAnalytics(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
       // MOD-09-API-07: A14 reports on the real store; config at its fallbacks, no signer.
       safetyReports: {
         reports: postgresSafetyReports({
@@ -816,6 +1239,55 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
       },
+      // MOD-16-API-01 (P-0575): legal authoring on the real store.
+      legalDocuments: createLegalRepository(database),
+      // MOD-13-API-09: A15 on the real store; events go nowhere.
+      safetyDesk: {
+        escalations: createEscalations({
+          store: postgresEscalationsStore(database),
+          events: { created: () => Promise.resolve(), updated: () => Promise.resolve() },
+          logger: base.logger,
+        }),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-13-API-10a (P-0849): A18 group events and venues on the real store.
+      research: postgresResearch(database),
+      adminEvents: {
+        events: postgresAdminEventsStore(database),
+        scopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
+      },
+      // MOD-16-API-02 (P-0592): A36 Consents on the real store.
+      privacyConsents: createAdminConsentReads(database),
+      consentReceiptReads: createAdminConsentReceiptReads(database),
+      // MOD-16-API-04 (P-0624): A36 Deletions on the real store.
+      privacyDeletions: createAdminDeletionReads(database),
+      privacyLegalHolds: createAdminLegalHoldReads(database),
+      privacyRequests: createAdminPrivacyRequestStore(database),
+      // P-0759: evidence on the real store; no storage, so its writes answer 503 after their checks.
+      privacyEvidence: createPrivacyEvidenceService({
+        database,
+        config: { get: () => Promise.resolve(null) } as never,
+        appEnv: 'local',
+        logger: base.logger,
+      }),
+      privacyRetention: createAdminRetentionReads(database),
+      // MOD-16-API-03 (P-0627): A36 Exports on the real store; the scan member's export below
+      // carries a storage key that no answer may show.
+      privacyExports: createAdminExportStore(database),
+      // MOD-17-API-05 (P-0656): A32 incidents on the real store; one is opened and contained below.
+      networkIncidents: postgresIncidents(database),
+      // MOD-17-API-04 (P-0773): IP rules on the real store.
+      networkIpRules: createIpRuleReads(database),
+      networkDetections: createDetectionStore(database),
+      networkTraffic: createTrafficStore(database),
+      // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
+      memberSanctionOptions: postgresSanctionOptions({
+        database,
+        scope: postgresMemberScope(database),
+        durations: () => Promise.resolve({}),
+      }),
       // MOD-06-API-07: A12 on the real store.
       badgeReview: {
         review: createBadgeReviewModule({
@@ -823,6 +1295,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           config: {
             getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback),
           } as never,
+          // This file checks what answers carry, not who is told: no member signal (P-0960).
+          signal: { entitlementsChanged: () => Promise.resolve() },
           logger: base.logger,
         }),
         scopesOf: (adminId: string, permission: string) =>
@@ -928,6 +1402,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           .set({ revokedAt: new Date(), revokeReason: 'test_cleanup' })
           .where(and(inArray(adminSessions.adminId, ids), isNull(adminSessions.revokedAt)));
       }
+      await tx.execute(sql`DELETE FROM users WHERE email = ${`scan.keep.${run}@example.test`}`);
+      // MOD-05-API-04's synthetic member stays: its content clear wrote a `moderation_actions`
+      // row, which is append-only (a deleted member would null its target). Tagged with the run.
       const roles = [roleId, ...roleIds].filter(Boolean);
       if (roles.length > 0) {
         await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roles));
@@ -1181,6 +1658,21 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             failedLogins: 5,
             lockReason: 'failed_logins',
           });
+          // MOD-05-API-04: one synthetic member with a profile for the member actions.
+          const [scanMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+            VALUES (${`scan.actions.${run}@example.test`}, 'Scanmember', 'Synthetic', 'active', 10, 'NG')
+            RETURNING id::text AS id`);
+          const member = scanMember!.id;
+          await database.db.execute(sql`
+            INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, bio)
+            VALUES (${member}::uuid, 'ScanNick', DATE '1995-01-01', 'woman', 'men', 'long_term', 'Scan bio')`);
+          // MOD-05-API-06: the account a duplicate request keeps.
+          const [scanKeep] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, last_name, status, onboarding_step, country)
+            VALUES (${`scan.keep.${run}@example.test`}, 'Scankeep', 'Synthetic', 'active', 10, 'NG')
+            RETURNING id::text AS id`);
+          const keep = scanKeep!.id;
           const custom = await throwawayRole('custom');
           const retired = await throwawayRole('retired', true);
           const held = await throwawayRole('held');
@@ -1299,6 +1791,14 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ],
             ['POST /break-glass/activate', 'POST', '/break-glass/activate', session, {}],
             ['POST /matrix/exports', 'POST', '/matrix/exports', session, { format: 'csv' }],
+            // P-0529: A23's export, daily totals only.
+            [
+              'POST /reports/revenue/exports',
+              'POST',
+              '/reports/revenue/exports',
+              session,
+              { from: '2026-01-01', to: '2026-01-31', include_sandbox: false, format: 'csv' },
+            ],
             [
               'POST /audit/exports',
               'POST',
@@ -1326,6 +1826,86 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               '/config/vendors/termii/rotate-secret',
               session,
               {},
+            ],
+            ['PATCH /members/{id}', 'PATCH', `/members/${member}`, session, { locale: 'fr' }],
+            [
+              'POST /members/{id}/nickname/reset',
+              'POST',
+              `/members/${member}/nickname/reset`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/content/clear',
+              'POST',
+              `/members/${member}/content/clear`,
+              session,
+              { fields: ['bio'], reason_code: 'harassment' },
+            ],
+            [
+              'POST /members/{id}/profile/hide',
+              'POST',
+              `/members/${member}/profile/hide`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/{id}/sessions/revoke',
+              'POST',
+              `/members/${member}/sessions/revoke`,
+              session,
+              {},
+            ],
+            [
+              'POST /members/sessions/revoke',
+              'POST',
+              '/members/sessions/revoke',
+              session,
+              { member_ids: [member] },
+            ],
+            [
+              'POST /members/{id}/grants',
+              'POST',
+              `/members/${member}/grants`,
+              session,
+              { plan: 'premium', ends_at: new Date(Date.now() + 86_400_000).toISOString() },
+            ],
+            [
+              'POST /members/{id}/credits',
+              'POST',
+              `/members/${member}/credits`,
+              session,
+              { days: 1, credit_reason: 'goodwill' },
+            ],
+            // MOD-05-API-06: asked only (202); the scan approves neither, and cancels them.
+            [
+              'POST /members/{id}/bans',
+              'POST',
+              `/members/${member}/bans`,
+              session,
+              { reason_code: 'harassment' },
+            ],
+            [
+              'POST /members/duplicates/resolve',
+              'POST',
+              '/members/duplicates/resolve',
+              session,
+              { keep_id: keep, close_id: member, outcome: 'innocent' },
+            ],
+            // MOD-05-API-05, last: a suspension ends the member's sessions.
+            [
+              'POST /members/{id}/restrictions',
+              'POST',
+              `/members/${member}/restrictions`,
+              session,
+              { reason_code: 'harassment', duration_hours: 24, reason: 'no-secrets scan' },
+            ],
+            [
+              'POST /members/{id}/suspensions',
+              'POST',
+              `/members/${member}/suspensions`,
+              session,
+              { reason_code: 'harassment', days: 7, reason: 'no-secrets scan' },
             ],
           ];
           const asked = new Map<string, string>();
@@ -1497,6 +2077,17 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             answers.length,
           );
 
+          // P-0694 (GAP-MOD05-18): the identifier search takes the e-mail or phone in the body;
+          // its answer (checked from here on with the reveal's values) carries neither.
+          for (const q of [pii.email, pii.phone]) {
+            const found = await call('POST /members/search', 'POST', '/members/search', session, {
+              q,
+            });
+            expect(found.status).toBe(200);
+            expect(found.res.headers.get('cache-control')).toBe('no-store');
+            expect(answers.at(-1)!.body).toContain(memberId);
+          }
+
           // MOD-05-API-03a: the scan member gets a device, a consent record, a password, a push
           // token, a face template, a liveness session and a precise location. Member 360 reads
           // them all in the loop below (the member's id fills `/members/{id}…`); none of these
@@ -1510,6 +2101,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             livenessRef: `liveness-scan-${run}-${letters}`,
             templateRef: new Uint8Array(randomBytes(48)),
             fingerprint: new Uint8Array(randomBytes(32)),
+            // MOD-16-API-03 (P-0627): the object key of a ready data export; A36 Exports lists the
+            // row and must never show it.
+            exportKey: `exports/scan-${run}-${letters}-archive.zip`,
           };
           const scanDevice = await withAdminTx(database, async (tx) => {
             const id = sql`${memberId}::uuid`;
@@ -1539,7 +2133,18 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
               await tx.execute(sql`
                 INSERT INTO consent_records (user_id, kind, action, version, screen_code, ip, user_agent)
                 VALUES (${id}, 'terms', 'granted', '0.9', 'C5', ${scan.consentIp}::inet, ${scan.userAgent})`);
+              // MOD-16-API-06 (P-0706): a consent receipt for GET /consent-receipts to read.
+              await tx.execute(sql`
+                INSERT INTO consent_receipts (choices, policy_version, gpc, locale)
+                VALUES ('{"analytics": true, "marketing": false}'::jsonb, '1.0', true, 'en')`);
             }
+            // Requested the day before: MOD-05-API-03b's tabs (below) file today's export for the same
+            // member, and one member files at most one a day (UNIQUE (user_id, requested_on)).
+            await tx.execute(sql`
+              INSERT INTO data_export_requests (user_id, status, requested_on, ready_at, storage_key,
+                                                bytes, link_expires_at)
+              VALUES (${id}, 'ready', CURRENT_DATE - 1, now(), ${scan.exportKey}, 4096,
+                      now() + interval '1 day')`);
             return device!.id;
           });
           add('MOD-05 member secrets: password hash, push token, liveness reference', [
@@ -1551,6 +2156,7 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ...byteForms(scan.templateRef),
             ...byteForms(scan.fingerprint),
           ]);
+          add('MOD-16 member data export storage key', [scan.exportKey]);
           add('MOD-05 member location and consent address', [
             '3.412345',
             '6.454321',
@@ -1831,6 +2437,32 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           );
           expect(removed.status).toBe(204);
 
+          // A32 incidents (MOD-17-API-05, P-0656): one opened and moved to contained behind its
+          // ETag, so the sweep reads both write answers for secrets.
+          const incident = await call(
+            'POST /network/incidents',
+            'POST',
+            '/network/incidents',
+            session,
+            {
+              title: `Scan incident ${run}`,
+              severity: 3,
+              category: 'scraping',
+              reason: 'The scan of every admin answer',
+            },
+          );
+          expect(incident.status).toBe(201);
+          const contained = await call(
+            'PATCH /network/incidents/{id}',
+            'PATCH',
+            `/network/incidents/${String(incident.json.id)}`,
+            session,
+            { status: 'contained', reason: 'The scan of every admin answer' },
+            false,
+            { 'if-match': incident.res.headers.get('etag') ?? '' },
+          );
+          expect(contained.status).toBe(200);
+
           // A12 (MOD-06-API-07): a synthetic member's paid, submitted application with its case,
           // a liveness session and a check whose vendor references are needles (rule 19: never in
           // an answer), and a sampled auto-decision for the QA verdict. Every badge write is
@@ -1933,6 +2565,39 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
             ).status,
           ).toBe(200);
 
+          // MOD-07-API-08: Spotlight's skip and cancel, each on its own scheduled turn of a
+          // synthetic member (no city: a global scope matches it); the member goes at the end.
+          const [spotMember] = await database.db.execute<{ id: string }>(sql`
+            INSERT INTO users (email, first_name, status, onboarding_step)
+            VALUES (${`spot-scan-${run}@example.invalid`}, 'Scan', 'active', 10)
+            RETURNING id::text AS id`);
+          const turnIds: string[] = [];
+          for (const turnNo of [1, 2]) {
+            const [turn] = await database.db.execute<{ id: string }>(sql`
+              INSERT INTO spotlight_rotations (user_id, week_start, turn_no, starts_at, ends_at)
+              VALUES (${spotMember!.id}::uuid, DATE '2026-12-14', ${turnNo},
+                      now() + interval '1 day', now() + interval '1 day 30 minutes')
+              RETURNING id::text AS id`);
+            turnIds.push(turn!.id);
+          }
+          try {
+            for (const [verb, id] of [
+              ['skip', turnIds[0]],
+              ['cancel', turnIds[1]],
+            ] as const) {
+              const changed = await call(
+                `POST /spotlight/{id}/${verb}`,
+                'POST',
+                `/spotlight/${id}/${verb}`,
+                session,
+                { reason: `Scan ${verb}` },
+              );
+              expect(changed.status).toBe(200);
+            }
+          } finally {
+            await database.db.execute(sql`DELETE FROM users WHERE id = ${spotMember!.id}::uuid`);
+          }
+
           await storedSecrets([
             a.adminId,
             b.adminId,
@@ -1971,8 +2636,9 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
 
           // Every operation: reads with real ids (and with unknown well-formed ones, for the 404
           // bodies), the writes not yet driven to success with an empty body and unknown ids. The
-          // sign-out runs last; the stream is an open response with no body to wait for.
-          const skipped = ['GET /stream'];
+          // sign-out runs last; the streams are open responses with no body to wait for (the Live
+          // stream, P-0845, sends only sampled requests: prefixes, never a secret).
+          const skipped = ['GET /stream', 'GET /network/stream'];
           /** The steps that may set the session cookie (issue, renew or clear it). */
           const ISSUING = [
             'POST /auth/password',
@@ -2020,8 +2686,8 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
           const member360 = answers.filter(
             (x) => x.route.startsWith('GET /members/{id}') && !x.route.endsWith('(unknown)'),
           );
-          // 8 parts of 03a and the 7 tabs of 03b (TRX-218).
-          expect(member360.length).toBe(15);
+          // 8 parts of 03a and the 7 tabs of 03b (TRX-218), and the A11 sanction options (P-0695).
+          expect(member360.length).toBe(16);
           expect(member360.filter((x) => x.status !== 200).map((x) => x.route)).toEqual([]);
 
           const scanned = new Set(answers.map((answer) => answer.route.replace(/ \(.*\)$/, '')));

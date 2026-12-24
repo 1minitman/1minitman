@@ -3,7 +3,10 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { containsPattern, postgresChatReader } from './index';
+import { variantCardPhotoSigner } from '../discovery/infrastructure/card-ports';
+import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import type { OtherMemberRow } from './application/chat-ports';
+import { containsPattern, postgresChatReader, postgresChatSigner } from './index';
 
 // The chat reads on PostgreSQL (MOD-08-API-05, P-0449; rules 12 and 24; TRX-255), as the member, so
 // 0071's participant policies and profiles_read decide every row; and the EXPLAIN checks of the
@@ -336,6 +339,161 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(plans!.thread).toMatch(
         /idx_messages_thread|messages_\w+_conversation_id_created_at_idx/,
       );
+    });
+
+    test('P-0825 (GAP-MOD08-62): the list and search sign the other member’s shown main photo; a hidden profile, a block or a removed photo signs nothing', async () => {
+      const variants: VariantSigner = {
+        sign: ({ mediaId }) =>
+          Promise.resolve({
+            url: `https://media.test/${mediaId}`,
+            mime_type: 'image/jpeg',
+            expires_at: '2030-01-01T00:00:00.000Z',
+          }),
+      };
+      const signer = postgresChatSigner(
+        database,
+        variants,
+        variantCardPhotoSigner(database, variants),
+      );
+      /** A main photo as media.process and moderation leave it. */
+      const mainPhoto = async (userId: string) => {
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    face_match, moderation_status)
+          VALUES (${userId}::uuid, 'photo', ${`p/${run}/${crypto.randomUUID()}`}, 'image/jpeg',
+                  100, 'active', 'match', 'approved')
+          RETURNING id::text AS id`);
+        await admin.db.execute(sql`
+          INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+          VALUES (${userId}::uuid, ${row!.id}::uuid, 'photo', 1, true)`);
+        return row!.id;
+      };
+      const signedPhotos = async (me: string) =>
+        Promise.all(
+          (await reader().list(me, undefined, 10)).map(async (r) => [
+            r.otherNickname,
+            r.otherPhotoMediaId
+              ? await signer.photo({ userId: r.otherUserId, mediaId: r.otherPhotoMediaId })
+              : null,
+          ]),
+        );
+      const me = await member('Viewer');
+      const ada = await member('Photoada');
+      const photo = await mainPhoto(ada);
+      await conversation(me, ada, 'open', 1);
+      expect(await signedPhotos(me)).toEqual([['Photoada', `https://media.test/${photo}`]]);
+      const found = await reader().search(me, { pattern: containsPattern('Photoada'), limit: 10 });
+      expect(found?.map((r) => r.otherPhotoMediaId)).toEqual([photo]);
+      // A hidden profile: the placeholder, with no photo.
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true WHERE user_id = ${ada}::uuid`,
+      );
+      expect(await signedPhotos(me)).toEqual([[null, null]]);
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = false WHERE user_id = ${ada}::uuid`,
+      );
+      // A removed photo: no id, so nothing to sign; and the cards' signer refuses it anyway.
+      await admin.db.execute(
+        sql`UPDATE media_assets SET status = 'deleted', deleted_at = now() WHERE id = ${photo}::uuid`,
+      );
+      expect(await signedPhotos(me)).toEqual([['Photoada', null]]);
+      expect(await signer.photo({ userId: ada, mediaId: photo })).toBeNull();
+      // A block, either way: the other member's profile and photo are not readable.
+      const bo = await member('Photobo');
+      await mainPhoto(bo);
+      const blocked = await conversation(me, bo, 'open', 0);
+      await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${bo}::uuid, ${me}::uuid, 'chat_actions')`);
+      const rows = await reader().list(me, undefined, 10);
+      expect(rows.find((r) => r.conversationId === blocked)).toMatchObject({
+        otherNickname: null,
+        otherPhotoMediaId: null,
+      });
+      // Without storage, nothing is signed.
+      expect(
+        await postgresChatSigner(database, undefined).photo({ userId: ada, mediaId: photo }),
+      ).toBeNull();
+    });
+
+    test('P-0837 (GAP-MOD08-63): the thread’s other member, nickname, main photo and verification while readable; a hidden, blocked or erased profile shows only the id', async () => {
+      const me = await member('Reader');
+      const ada = await member('Otherada');
+      await admin.db.execute(
+        sql`UPDATE users SET is_verified = true, verified_at = now() WHERE id = ${ada}::uuid`,
+      );
+      const [photo] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                  moderation_status)
+        VALUES (${ada}::uuid, 'photo', ${`p/${run}/${crypto.randomUUID()}`}, 'image/jpeg', 100,
+                'active', 'match', 'approved')
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${ada}::uuid, ${photo!.id}::uuid, 'photo', 1, true)`);
+      const conv = await conversation(me, ada);
+      expect(await reader().other(me, conv)).toEqual({
+        matchId: null,
+        userId: ada,
+        nickname: 'Otherada',
+        mainPhotoMediaId: photo!.id,
+        isVerified: true,
+      });
+      // Ada reads me the same way; a stranger reads nothing.
+      expect((await reader().other(ada, conv))?.userId).toBe(me);
+      expect(await reader().other(await member('Stranger'), conv)).toBeNull();
+      const placeholder: OtherMemberRow = {
+        matchId: null,
+        userId: ada,
+        nickname: null,
+        mainPhotoMediaId: null,
+        isVerified: false,
+      };
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = true WHERE user_id = ${ada}::uuid`,
+      );
+      expect(await reader().other(me, conv)).toEqual(placeholder);
+      await admin.db.execute(
+        sql`UPDATE profiles SET is_hidden = false WHERE user_id = ${ada}::uuid`,
+      );
+      await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${me}::uuid, ${ada}::uuid, 'chat_actions')`);
+      expect(await reader().other(me, conv)).toEqual(placeholder);
+      // Erased: the profile is gone (MOD-16 erasure removes it); only the id is left.
+      const bo = await member('Erasedbo');
+      const withBo = await conversation(me, bo);
+      await admin.db.execute(sql`DELETE FROM profiles WHERE user_id = ${bo}::uuid`);
+      expect(await reader().other(me, withBo)).toEqual({
+        matchId: null,
+        userId: bo,
+        nickname: null,
+        mainPhotoMediaId: null,
+        isVerified: false,
+      });
+    });
+
+    test('P-0837 (GAP-MOD08-64): a match chat carries its match id in the list and the thread’s read; a Direct Spec chat none', async () => {
+      const me = await member('Matcher');
+      const ada = await member('Matchada');
+      const [a, b] = me < ada ? [me, ada] : [ada, me];
+      const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+        RETURNING id::text AS id`);
+      const [conv] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO conversations (kind, user_a, user_b, match_id, state, last_message_at)
+        VALUES ('match', ${a}::uuid, ${b}::uuid, ${m!.id}::uuid, 'open', now())
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO conversation_participants (conversation_id, user_id)
+        VALUES (${conv!.id}::uuid, ${a}::uuid), (${conv!.id}::uuid, ${b}::uuid)`);
+      const direct = await conversation(me, await member('Directbo'), 'open', 5);
+      const listed = await reader().list(me, undefined, 10);
+      expect(Object.fromEntries(listed.map((r) => [r.conversationId, r.matchId]))).toEqual({
+        [conv!.id]: m!.id,
+        [direct]: null,
+      });
+      expect((await reader().other(me, conv!.id))?.matchId).toBe(m!.id);
+      expect((await reader().other(me, direct))?.matchId).toBeNull();
     });
   },
 );

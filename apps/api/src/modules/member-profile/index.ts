@@ -54,9 +54,27 @@ export { mountMediaRoutes, type MediaRoutesDeps } from './http/media-routes';
 // MOD-04-API-followup-variant-url-signer (P-0407, TRX-219): signed GETs of processed renditions.
 export {
   ADMIN_URL_MAX_SECONDS,
+  BLURRED_RENDITIONS,
   createVariantSigner,
   urlSeconds,
   variantKeyOf,
   type SignedVariant,
   type VariantSigner,
 } from './infrastructure/variant-signer';
+// P-0760 (TRX-537): console links to processed evidence, signed in `originals`.
+export {
+  isSignableEvidence,
+  signEvidenceOriginal,
+  type EvidenceAsset,
+  type SignedEvidence,
+} from './infrastructure/evidence-signer';
+
+// P-0759 (TRX-536): the upload limits and file signatures privacy evidence is checked against.
+export {
+  hasSignature,
+  limitsOfKind,
+  matchesSignature,
+  parseUploadLimits,
+  pdfEvidenceRefused,
+  urlTtlSeconds,
+} from './domain/media';

@@ -11,6 +11,7 @@ import {
   AdminMediaIdParamSchema,
   AdminModerationQueuePageSchema,
   AdminModerationQueueQuerySchema,
+  AdminMediaRejectReasonListSchema,
   AdminPromptAnswerIdParamSchema,
   AdminPromptDecideSchema,
   AdminPromptDecisionSchema,
@@ -60,6 +61,19 @@ export const adminModerationQueueRoute = createRoute({
   responses: {
     ...problemResponses(...READ_PROBLEMS),
     200: { description: 'One page of the queue.', content: body(AdminModerationQueuePageSchema) },
+  },
+});
+
+export const adminMediaRejectReasonListRoute = createRoute({
+  ...base,
+  method: 'get',
+  path: '/media/reject-reasons',
+  summary: 'Media reject reasons',
+  description:
+    'The active `decision_reasons` of domain `media_reject`, in `sort` order: the codes a reject takes (rule 17). Read-only; P-0891.',
+  responses: {
+    ...problemResponses(...READ_PROBLEMS),
+    200: { description: 'The reason codes.', content: body(AdminMediaRejectReasonListSchema) },
   },
 });
 

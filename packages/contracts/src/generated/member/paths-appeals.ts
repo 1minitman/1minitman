@@ -41,8 +41,26 @@ export interface paths {
                         "application/json": components["schemas"]["Appeal"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -95,7 +113,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;

@@ -8,12 +8,19 @@ import type {
   MemberPlanChoicesStore,
   MemberPlanChoicesTx,
   MemberRole,
+  PendingActionRow,
 } from '../application/ports';
 
 // PostgreSQL side of MOD-10-API-07 (P-0514, TRX-301). Every function runs inside the caller's member
 // transaction; none of these tables has a row-level policy, so each query names the member's id.
 
 const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unknown as T[];
+
+const isoOf = (column: SQL) =>
+  sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+const PENDING_COLUMNS = sql`id::text AS id, kind, gate, target_user_id::text AS target_user_id,
+  target_ref::text AS target_ref, ${isoOf(sql`created_at`)} AS created_at,
+  ${isoOf(sql`expires_at`)} AS expires_at`;
 const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 const uuids = (ids: readonly string[]) => sql`${`{${ids.join(',')}}`}::uuid[]`;
@@ -52,6 +59,22 @@ const CHOICE_COLUMNS = sql`subscription_id::text AS subscription_id, to_role::te
   ${iso(sql`hide_until`)} AS hide_until, ${iso(sql`saved_at`)} AS saved_at`;
 const ACK_COLUMNS = sql`briefing_version::int AS briefing_version, cards_viewed::int[] AS cards_viewed,
   ${iso(sql`acknowledged_at`)} AS acknowledged_at, ${iso(sql`expires_at`)} AS expires_at`;
+
+/**
+ * The member's international countries in their saved order, without their current home country
+ * (P-0940, TRX-715): one saved before a later change of `users.country` never shows (P-0938
+ * refuses it on save).
+ */
+const savedCountriesOf = async (tx: Tx, memberId: string): Promise<string[]> => {
+  const saved = await rows<{ code: string }>(
+    tx,
+    sql`SELECT ic.country::text AS code FROM international_countries ic
+         WHERE ic.user_id = ${memberId}::uuid
+           AND ic.country IS DISTINCT FROM (SELECT u.country FROM users u WHERE u.id = ${memberId}::uuid)
+         ORDER BY ic.position, ic.country`,
+  );
+  return saved.map((row) => row.code);
+};
 
 /** The subscription environments a lapse can come from (GAP-MOD10-35: production only in production). */
 export type SubscriptionEnvironment = 'production' | 'sandbox';
@@ -127,6 +150,16 @@ const billingTx = (
     return found.map((row) => row.id);
   },
 
+  async savedLapseChoice(subscriptionId) {
+    const [row] = await rows<LapseChoiceRow>(
+      tx,
+      sql`SELECT ${CHOICE_COLUMNS} FROM lapse_choices
+           WHERE user_id = ${memberId}::uuid AND subscription_id = ${subscriptionId}::uuid
+           ORDER BY saved_at DESC LIMIT 1`,
+    );
+    return row ?? null;
+  },
+
   async replaceLapseChoice(input): Promise<LapseChoiceRow> {
     await tx.execute(sql`
       DELETE FROM lapse_choices
@@ -177,12 +210,17 @@ const billingTx = (
         SELECT ${memberId}::uuid, c.code, c.n::smallint
           FROM unnest(${texts(codes)}) WITH ORDINALITY AS c(code, n)`);
     }
-    const saved = await rows<{ code: string }>(
+    return savedCountriesOf(tx, memberId);
+  },
+
+  savedCountries: () => savedCountriesOf(tx, memberId),
+
+  async homeCountry() {
+    const [row] = await rows<{ country: string | null }>(
       tx,
-      sql`SELECT country::text AS code FROM international_countries
-           WHERE user_id = ${memberId}::uuid ORDER BY position, country`,
+      sql`SELECT country::text AS country FROM users WHERE id = ${memberId}::uuid`,
     );
-    return saved.map((row) => row.code);
+    return row?.country ?? null;
   },
 
   async completeGoldStep(step) {
@@ -190,6 +228,60 @@ const billingTx = (
       INSERT INTO upgrade_progress (user_id, flow, step)
       VALUES (${memberId}::uuid, 'gold', ${step})
       ON CONFLICT DO NOTHING`);
+  },
+
+  async upgradeSteps(flow) {
+    const done = await rows<{ step: string }>(
+      tx,
+      sql`SELECT step FROM upgrade_progress
+           WHERE user_id = ${memberId}::uuid AND flow = ${flow}::plan_t`,
+    );
+    return done.map((row) => row.step);
+  },
+
+  async openPendingAction(gate) {
+    const [row] = await rows<PendingActionRow>(
+      tx,
+      sql`SELECT ${PENDING_COLUMNS} FROM pending_actions
+           WHERE user_id = ${memberId}::uuid AND gate = ${gate} AND completed_at IS NULL
+             AND expires_at > now()
+           FOR UPDATE`,
+    );
+    return row ?? null;
+  },
+
+  async completePendingAction(id) {
+    await tx.execute(sql`
+      UPDATE pending_actions SET completed_at = now()
+       WHERE id = ${id}::uuid AND user_id = ${memberId}::uuid AND completed_at IS NULL`);
+  },
+
+  async replacePendingAction(input) {
+    // One open action per member and gate (`uq_pending_action_open`): the newer replaces it, as
+    // MOD-06's badge context does for its gate (P-0417).
+    await tx.execute(sql`
+      DELETE FROM pending_actions
+       WHERE user_id = ${memberId}::uuid AND gate = ${input.gate} AND completed_at IS NULL`);
+    const [row] = await rows<PendingActionRow>(
+      tx,
+      sql`INSERT INTO pending_actions (user_id, kind, target_user_id, target_ref, gate)
+          VALUES (${memberId}::uuid, ${input.kind}, ${input.targetUserId}::uuid,
+                  ${input.targetRef}::uuid, ${input.gate})
+          RETURNING ${PENDING_COLUMNS}`,
+    );
+    return row!;
+  },
+
+  async targetAvailable(targetUserId) {
+    const [row] = await rows<{ ok: boolean }>(
+      tx,
+      sql`SELECT true AS ok FROM users u
+           WHERE u.id = ${targetUserId}::uuid AND u.id <> ${memberId}::uuid
+             AND u.status = 'active' AND u.deleted_at IS NULL
+             -- Either way, through the shared check (blocks' rows are each side's own).
+             AND NOT is_blocked_pair(${memberId}::uuid, u.id)`,
+    );
+    return row?.ok === true;
   },
 
   briefingRefreshMonths: () => configInt(tx, 'gold.briefing_refresh_months'),

@@ -14,6 +14,11 @@ export interface NavItem {
   /** The permission that shows the item; null when every admin has the page. */
   permission: string | null;
   /**
+   * Other permissions that also show it, any one being enough: a page whose tabs each need their
+   * own (A17's risk tabs, `cases.read` or `network.read`; coordinator, 22 Dec 2026).
+   */
+  alsoFor?: readonly string[];
+  /**
    * Other routes of the same module, with the pages under them: the item stays current there
    * (A05's permissions, matrix and grants pages sit under "Roles" on the boards).
    */
@@ -82,6 +87,13 @@ export const NAVIGATION: NavGroup[] = [
         permission: 'cases.read',
       },
       {
+        label: 'admin.nav.safety_reports',
+        to: '/safety/reports',
+        module: 'A14',
+        milestone: 'M4',
+        permission: 'reports.read',
+      },
+      {
         label: 'admin.nav.safety_desk',
         to: '/safety/desk',
         module: 'A15',
@@ -102,6 +114,28 @@ export const NAVIGATION: NavGroup[] = [
         milestone: 'M4',
         permission: 'cases.read',
       },
+      {
+        label: 'admin.nav.safety_sanctions',
+        to: '/safety/sanctions',
+        module: 'A16',
+        milestone: 'M4',
+        permission: 'sanctions.manage',
+      },
+      {
+        label: 'admin.nav.safety_risk',
+        to: '/safety/risk',
+        module: 'A17',
+        milestone: 'M4',
+        permission: 'cases.read',
+        alsoFor: ['network.read'],
+      },
+      {
+        label: 'admin.nav.safety_macros',
+        to: '/safety/macros',
+        module: 'A14',
+        milestone: 'M4',
+        permission: 'macros.manage',
+      },
     ],
   },
   {
@@ -110,6 +144,16 @@ export const NAVIGATION: NavGroup[] = [
       {
         label: 'admin.nav.revenue_subscriptions',
         to: '/revenue/subscriptions',
+        // P-0888: A19's ledger pages share the item (their tabs switch between them).
+        pages: [
+          '/revenue/subscriptions',
+          '/revenue/transactions',
+          '/revenue/invoices',
+          // P-0911: A19's operations.
+          '/revenue/drift',
+          '/revenue/webhooks',
+          '/revenue/reconciliation',
+        ],
         module: 'A19',
         milestone: 'M5',
         permission: 'billing.read',
@@ -117,6 +161,8 @@ export const NAVIGATION: NavGroup[] = [
       {
         label: 'admin.nav.revenue_refunds',
         to: '/revenue/refunds',
+        // P-0890: A20's disputes share the item (its tabs switch between them).
+        pages: ['/revenue/refunds', '/revenue/disputes'],
         module: 'A20',
         milestone: 'M5',
         permission: 'billing.read',
@@ -127,6 +173,14 @@ export const NAVIGATION: NavGroup[] = [
         module: 'A21',
         milestone: 'M5',
         permission: 'billing.read',
+      },
+      {
+        label: 'admin.nav.revenue_offers',
+        // P-0889: A22's flag-off state only (offers.enabled = false; OD-01).
+        to: '/revenue/offers',
+        module: 'A22',
+        milestone: 'M5',
+        permission: 'offers.read',
       },
       {
         label: 'admin.nav.revenue_reports',
@@ -197,6 +251,27 @@ export const NAVIGATION: NavGroup[] = [
       {
         label: 'admin.nav.support_inbox',
         to: '/support/inbox',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'support.tickets',
+      },
+      {
+        label: 'admin.nav.support_macros',
+        to: '/support/macros',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'macros.manage',
+      },
+      {
+        label: 'admin.nav.support_help',
+        to: '/support/help',
+        module: 'A27',
+        milestone: 'M6',
+        permission: 'help.manage',
+      },
+      {
+        label: 'admin.nav.support_feedback',
+        to: '/support/feedback',
         module: 'A27',
         milestone: 'M6',
         permission: 'support.tickets',

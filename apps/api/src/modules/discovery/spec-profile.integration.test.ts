@@ -183,6 +183,97 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await reader().photoIds(viewer, target)).toEqual([main, third]);
   });
 
+  /** A clip or voice recording of `userId` (P-0786), approved and active unless told otherwise. */
+  const media = async (
+    userId: string,
+    kind: 'clip' | 'voice_prompt',
+    tag: string,
+    { status = 'active', durationMs = null }: { status?: string; durationMs?: number | null } = {},
+  ) => {
+    const active = status === 'active';
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status, duration_ms)
+      VALUES (${userId}::uuid, ${kind}::media_kind_t, ${`s/${run}/${userId}/${tag}`},
+              ${kind === 'clip' ? 'video/mp4' : 'audio/aac'}, 100, ${status}, 'not_required',
+              ${active ? 'approved' : 'pending'}, ${durationMs})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+  const clipSlot = async (userId: string, mediaId: string, position: number, hidden?: string) =>
+    admin.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, hidden_reason)
+      VALUES (${userId}::uuid, ${mediaId}::uuid, 'clip', ${position}, ${hidden ?? null})`);
+  const answer = async (
+    userId: string,
+    position: number,
+    over: { status?: string; text?: string; voice?: string; removed?: boolean } = {},
+  ) => {
+    const [row] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, media_id,
+                                  voice_duration_ms, moderation_status, removed_at)
+      VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort, id OFFSET ${position - 1} LIMIT 1),
+              ${position}, ${over.voice ? 'voice' : 'text'}::prompt_answer_kind_t,
+              ${over.voice ? null : (over.text ?? `Answer ${position}`)}, ${over.voice ?? null}::uuid,
+              ${over.voice ? 6500 : null}, ${over.status ?? 'approved'}::moderation_status_t,
+              ${over.removed ? sql`now()` : null})
+      RETURNING id::text AS id`);
+    return row!.id;
+  };
+
+  test('P-0786: the clip is the first shown one by position; pending, plan-hidden and later clips are not it', async () => {
+    const viewer = await member();
+    const target = await member();
+    expect(await reader().clip(viewer, target)).toBeNull();
+    await clipSlot(target, await media(target, 'clip', 'c1', { status: 'processing' }), 1);
+    await clipSlot(target, await media(target, 'clip', 'c2'), 2, 'plan_lapsed');
+    const shown = await media(target, 'clip', 'c3', { durationMs: 12000 });
+    await clipSlot(target, shown, 3);
+    await clipSlot(target, await media(target, 'clip', 'c4'), 4);
+    expect(await reader().clip(viewer, target)).toEqual({ mediaId: shown, durationMs: 12000 });
+  });
+
+  test('P-0786: prompts are the approved, live answers in position order, text and voice; pending and removed are not; each carries its answer id (P-0839)', async () => {
+    const viewer = await member();
+    const target = await member();
+    const voice = await media(target, 'voice_prompt', 'v1');
+    const second = await answer(target, 2, { voice });
+    const first = await answer(target, 1, { text: 'Market runs' });
+    await answer(target, 3, { status: 'pending' });
+    const got = await reader().prompts(viewer, target);
+    expect(
+      got.map((row) => [
+        row.id,
+        row.position,
+        row.kind,
+        row.text,
+        row.mediaId,
+        row.voiceDurationMs,
+      ]),
+    ).toEqual([
+      [first, 1, 'text', 'Market runs', null, null],
+      [second, 2, 'voice', null, voice, 6500],
+    ]);
+    expect(got.every((row) => row.textKey.length > 0)).toBe(true);
+
+    const other = await member();
+    await answer(other, 1, { removed: true });
+    expect(await reader().prompts(viewer, other)).toEqual([]);
+  });
+
+  test('P-0786: a blocked pair sees no clip and no prompts (row security), both ways', async () => {
+    const viewer = await member();
+    const target = await member();
+    await clipSlot(target, await media(target, 'clip', 'b1'), 1);
+    await answer(target, 1, { text: 'Hello' });
+    expect(await reader().clip(viewer, target)).not.toBeNull();
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${target}::uuid, ${viewer}::uuid, 'spec_profile')`);
+    expect(await reader().clip(viewer, target)).toBeNull();
+    expect(await reader().prompts(viewer, target)).toEqual([]);
+  });
+
   test('interests are the vibe tags in order; shared specs are answers both hold, never prefer-not-to-say', async () => {
     const viewer = await member();
     const target = await member();
@@ -247,6 +338,77 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await hidden().unhide(viewer, target)).toBe('shown');
     expect(await reader().profile(viewer, target)).not.toBeNull();
     expect(await inDeckSource(viewer, target)).toBe(true);
+  });
+
+  test('MOD-09 rule 12 (GAP-MOD09-25): a blocked pair reads as an unknown member on D4, both ways: no profile, no photos', async () => {
+    const viewer = await member();
+    const blocker = await member({ east: 5 });
+    const blockedByViewer = await member({ east: 6 });
+    await photo(blocker, 'active', true, 1);
+    await photo(blockedByViewer, 'active', true, 1);
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES
+        (${blocker}::uuid, ${viewer}::uuid, 'spec_profile'),
+        (${viewer}::uuid, ${blockedByViewer}::uuid, 'spec_profile')`);
+    const nobody = crypto.randomUUID();
+    const seen = async (target: string) => ({
+      profile: await reader().profile(viewer, target),
+      photos: await reader().photoIds(viewer, target),
+    });
+    const unknown = await seen(nobody);
+    expect(unknown).toEqual({ profile: null, photos: [] });
+    // GET /v1/specs/{id} answers 404 on a null profile (createSpecProfiles), so the member who was
+    // blocked gets exactly what an id nobody holds gets, and nothing says why.
+    expect(await seen(blocker)).toEqual(unknown);
+    expect(await seen(blockedByViewer)).toEqual(unknown);
+  });
+
+  test('GET /v1/me/hidden (P-0752): newest first by keyset; someone no longer shown keeps the row without nickname or photo', async () => {
+    const viewer = await member();
+    const [a, b, c] = [await member(), await member(), await member()];
+    const main = await photo(a, 'active', true, 1);
+    for (const target of [a, b, c]) expect(await hidden().hide(viewer, target)).toBe('hidden');
+    // Fixed times, so the order does not depend on the clock.
+    for (const [target, minutes] of [
+      [a, 30],
+      [b, 20],
+      [c, 10],
+    ] as const) {
+      await admin.db.execute(sql`
+        UPDATE hidden_profiles SET created_at = now() - ${minutes} * interval '1 minute'
+         WHERE user_id = ${viewer}::uuid AND hidden_user_id = ${target}::uuid`);
+    }
+    // Another viewer's hides are never listed.
+    const other = await member();
+    expect(await hidden().hide(other, a)).toBe('hidden');
+
+    const all = await hidden().list(viewer, { cursor: null, limit: 10 });
+    expect(all.map((row) => row.userId)).toEqual([c, b, a]);
+    expect(all.find((row) => row.userId === a)).toMatchObject({
+      nickname: expect.stringMatching(/^Spc/),
+      mainPhotoMediaId: main,
+    });
+    // Keyset: the second page starts after the first page's last row.
+    const first = await hidden().list(viewer, { cursor: null, limit: 2 });
+    expect(first.map((row) => row.userId)).toEqual([c, b]);
+    const second = await hidden().list(viewer, {
+      cursor: { key: first[1]!.key, id: first[1]!.userId },
+      limit: 2,
+    });
+    expect(second.map((row) => row.userId)).toEqual([a]);
+
+    // b blocks the viewer and c's account is deleted: both rows stay, with neither name nor photo.
+    await admin.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${b}::uuid, ${viewer}::uuid, 'spec_profile')`);
+    await admin.db.execute(sql`
+      UPDATE users SET status = 'deleted'::account_status_t, deleted_at = now() WHERE id = ${c}::uuid`);
+    const after = await hidden().list(viewer, { cursor: null, limit: 10 });
+    expect(after.map((row) => [row.userId, row.nickname, row.mainPhotoMediaId])).toEqual([
+      [c, null, null],
+      [b, null, null],
+      [a, expect.stringMatching(/^Spc/), main],
+    ]);
   });
 
   test('hide refuses self, an unknown member and a blocked pair; unhide refuses only an unknown member', async () => {

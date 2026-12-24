@@ -12,14 +12,13 @@ import {
   MediaUploadSchema,
 } from '../schemas/member-media';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // MOD-04-API-04 (P-0387; TRX-204; MOD-04 plan §4.1, §4.3 rules 6–13). Uploads go to the
 // quarantine bucket only (rule 8); nothing here returns an object key or a download URL.
 
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
 
-/** Refusals of the member guard (GAP-MOD03-62) that the catalogue words today. */
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
 const member = {
   tags: ['Member media'],
   security: MEMBER_TOKEN_SECURITY,
@@ -38,7 +37,8 @@ export const mediaUploadUrlRoute = createRoute({
     '`unsupported_media_type`); in production, PDF ' +
     'evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against ' +
     '`media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the ' +
-    "member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's " +
+    "member's biometric consent when the newest record is a withdrawal (403 `consent_missing`, " +
+    "rule 7; no record yet is allowed, P-0671); for a photo or clip, the plan's " +
     'cap, counting the slots and the uploads not yet completed (403 `entitlement` with the ' +
     '`upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that ' +
     'accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and ' +
@@ -48,7 +48,7 @@ export const mediaUploadUrlRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'rate_limited',
       'unsupported_media_type',
       'payload_too_large',
@@ -78,7 +78,7 @@ export const mediaCompleteRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'upload_mismatch',
       'dependency_unavailable',
@@ -100,7 +100,7 @@ export const mediaOrderRoute = createRoute({
     'photo (409 `main_photo_required`, rule 11).',
   request: { body: { content: json(MediaOrderSchema), required: true } },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'main_photo_required'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'main_photo_required'),
     200: { description: 'The slots in their new order.', content: json(MediaSlotsSchema) },
   },
 });
@@ -116,7 +116,7 @@ export const mediaMainRoute = createRoute({
     'slot 1 takes its old place.',
   request: { body: { content: json(MediaMainSchema), required: true } },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'not_found', 'media_not_ready'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'not_found', 'media_not_ready'),
     200: { description: 'The slots.', content: json(MediaSlotsSchema) },
   },
 });
@@ -134,7 +134,7 @@ export const mediaDeleteRoute = createRoute({
     'the same time.',
   request: { params: MediaIdParamsSchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'not_found', 'main_photo_required'),
+    ...problemResponses('validation', ...memberGuardProblems(), 'not_found', 'main_photo_required'),
     200: {
       description: 'Deleted; restorable until `undo_until`.',
       content: json(MediaDeletedSchema),
@@ -153,7 +153,13 @@ export const mediaRestoreRoute = createRoute({
     'deleted answers its slot.',
   request: { params: MediaIdParamsSchema },
   responses: {
-    ...problemResponses('validation', ...MEMBER_GUARD, 'not_found', 'window_closed', 'entitlement'),
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(),
+      'not_found',
+      'window_closed',
+      'entitlement',
+    ),
     200: { description: 'Restored.', content: json(MediaRestoredSchema) },
   },
 });
@@ -172,7 +178,7 @@ export const mediaReviewRequestRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'already_requested',
       'illegal_state',

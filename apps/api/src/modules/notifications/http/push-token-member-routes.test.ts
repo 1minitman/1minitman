@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import type { PushToken } from '@1minitman/contracts';
+import { forgetPushTokenRoute, registerPushTokenRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../../surfaces/contract-response.test-support';
 import {
   createMemberGuards,
   denyAllMemberAuthPorts,
@@ -160,5 +162,44 @@ describe('DELETE /v1/me/push-tokens', () => {
     );
     expect(fake.calls).toHaveLength(0);
     expect((await call(appWith(), 'DELETE', { token: EXPO })).status).toBe(503);
+  });
+});
+
+// MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): both routes against their contracts, every
+// declared status but 500 (the error handler's one test): each body as declared, each problem code
+// one the route declares for its status.
+describe('POST and DELETE /v1/me/push-tokens against their contracts (P-0603)', () => {
+  const send = (
+    app: ReturnType<typeof appWith>,
+    method: 'POST' | 'DELETE',
+    body: unknown,
+    auth: string | null = bearer,
+  ) =>
+    app.request('/v1/me/push-tokens', {
+      method,
+      headers: { 'content-type': 'application/json', ...(auth ? { authorization: auth } : {}) },
+      body: JSON.stringify(body),
+    });
+  const cases = [
+    { route: registerPushTokenRoute, method: 'POST' as const, ok: 200, body: REGISTER },
+    { route: forgetPushTokenRoute, method: 'DELETE' as const, ok: 204, body: { token: EXPO } },
+  ];
+
+  test('success, 401, 403, 422 and 503, each as declared', async () => {
+    for (const { route, method, ok, body } of cases) {
+      await expectContract(route, await send(appWith(store().pushTokens), method, body), ok);
+      await expectContract(route, await send(appWith(store().pushTokens), method, body, null), 401);
+      await expectContract(
+        route,
+        await send(appWith(store().pushTokens, 'suspended'), method, body),
+        403,
+      );
+      await expectContract(
+        route,
+        await send(appWith(store().pushTokens), method, { token: 'not-an-expo-token' }),
+        422,
+      );
+      await expectContract(route, await send(appWith(), method, body), 503);
+    }
   });
 });

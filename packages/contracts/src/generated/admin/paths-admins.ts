@@ -43,7 +43,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -81,6 +81,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -146,7 +155,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -184,6 +193,15 @@ export interface paths {
                 };
                 /** @description `internal`: Internal error */
                 500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -238,7 +256,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -283,6 +301,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
             };
         };
         put?: never;
@@ -320,7 +347,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -338,7 +365,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -442,7 +469,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -460,7 +487,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -570,7 +597,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -588,7 +615,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -698,7 +725,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -716,7 +743,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -826,7 +853,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -844,7 +871,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -954,7 +981,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -972,7 +999,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1082,7 +1109,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1100,7 +1127,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1219,7 +1246,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminApprovalAccepted"];
                     };
                 };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1237,7 +1264,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
                 403: {
                     headers: {
                         [name: string]: unknown;

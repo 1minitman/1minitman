@@ -27,6 +27,8 @@ import {
 } from './infrastructure/account-repository';
 import { postgresAccountStatus } from './infrastructure/account-status';
 import { createSignOut } from './infrastructure/sign-out';
+import { meSessionsDeleteOthersRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -167,6 +169,11 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
         media: [],
         prompts: { count: 0, positions: [] },
         upgrade_progress: { premium: [], gold: [] },
+        // MOD-07's D2 status (GAP-MOD07-41): online and no note while no status reader is wired.
+        presence_pref: 'online',
+        status_note: null,
+        // P-0882 (TRX-035): the tab badges' counts, all zero while no counter is wired.
+        unread: { chats: 0, likes: 0, activity: 0, requests: 0 },
       });
       const pendingId = await newMember(true);
       const pending = await json(await call(await signIn(pendingId), 'GET', '/me'));
@@ -176,6 +183,40 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       await admin.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${id}::uuid`);
       expect((await call(pair, 'GET', '/me')).status).toBe(401);
       expect((await app.request('/v1/me')).status).toBe(401);
+    });
+
+    test('GAP-MOD07-41: GET /v1/me carries the D2 status the status reader gives for this member', async () => {
+      const id = await newMember();
+      const asked: string[] = [];
+      const withStatus = appWith({
+        ...fullDeps(),
+        status: {
+          own: (memberId) => {
+            asked.push(memberId);
+            return Promise.resolve({ presence_pref: 'dnd', status_note: 'At the gym' });
+          },
+        },
+      });
+      const me = await json(await call(await signIn(id), 'GET', '/me', undefined, withStatus));
+      expect(me).toMatchObject({ id, presence_pref: 'dnd', status_note: 'At the gym' });
+      expect(asked).toEqual([id]);
+    });
+
+    test('P-0882 (TRX-035): GET /v1/me carries the unread counts the counter gives for this member', async () => {
+      const id = await newMember();
+      const asked: string[] = [];
+      const withUnread = appWith({
+        ...fullDeps(),
+        unread: {
+          counts: (memberId) => {
+            asked.push(memberId);
+            return Promise.resolve({ chats: 2, likes: 12, activity: 3, requests: 1 });
+          },
+        },
+      });
+      const me = await json(await call(await signIn(id), 'GET', '/me', undefined, withUnread));
+      expect(me).toMatchObject({ id, unread: { chats: 2, likes: 12, activity: 3, requests: 1 } });
+      expect(asked).toEqual([id]);
     });
 
     test('GAP-MOD03-75: /me and signing out take every status but deleted; the rest the default', async () => {
@@ -689,6 +730,41 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       ] as const) {
         expect((await call(me, method, path, undefined, bare)).status).toBe(503);
       }
+    });
+
+    // MOD-19-QA-followup-route-coverage-1 (P-0603, TRX-388): DELETE /v1/me/sessions against its
+    // contract: 204 ends every other session and keeps this one, 401 without a token, 503 when the
+    // sign-out dependency is unwired. 500 is the error handler's one test; the route has no 429.
+    test('DELETE /v1/me/sessions: 204 ends the others, 401 without a token, 503 unwired (contract)', async () => {
+      const id = await newMember();
+      const me = await signIn(id);
+      const second = await signIn(id);
+      const third = await signIn(id);
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions'),
+        204,
+      );
+      expect(await sessionRow(second.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(third.sessionId)).toEqual({
+        revoked: true,
+        reason: 'sign_out_others',
+      });
+      expect(await sessionRow(me.sessionId)).toEqual({ revoked: false, reason: null });
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await app.request('/v1/me/sessions', { method: 'DELETE' }),
+        401,
+      );
+      const { signOut: _unwired, ...rest } = fullDeps();
+      await expectContract(
+        meSessionsDeleteOthersRoute,
+        await call(me, 'DELETE', '/me/sessions', undefined, appWith(rest)),
+        503,
+      );
     });
   },
 );

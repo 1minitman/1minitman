@@ -1,12 +1,15 @@
 import { CASE_DECISIONS } from '@1minitman/contracts';
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../platform/errors';
+import { MINOR_CATEGORY } from '../member-administration';
 import { createQueueRegistry, QueueRegistryError } from '../review-queue';
 import {
   type CaseStore,
+  caseReasonDecisions,
   caseVisible,
   createSafetyCases,
   isSafetyCaseKind,
+  MINOR_REASON_CATEGORY,
   safetyCaseEvents,
   type SafetyCaseEvents,
   registerSafetyQueues,
@@ -110,6 +113,49 @@ describe('decisions', () => {
   });
 });
 
+describe('the reasons a decision may give (P-0807, TRX-582)', () => {
+  test('MOD-05’s under-18 category is the one decide refuses', () => {
+    expect(MINOR_REASON_CATEGORY).toBe(MINOR_CATEGORY);
+  });
+
+  test('a reason with a member message allows every decision a case can carry out', () => {
+    expect(caseReasonDecisions({ category: 'harassment', member_message_key: 'm.k' })).toEqual([
+      'dismiss',
+      'warn',
+      'restrict',
+      'suspend',
+      'ban',
+      'escalate',
+    ]);
+  });
+
+  test('an under-18 reason is never a warning, restriction or suspension (rule 15)', () => {
+    expect(caseReasonDecisions({ category: 'minor', member_message_key: 'm.k' })).toEqual([
+      'dismiss',
+      'ban',
+      'escalate',
+    ]);
+  });
+
+  test('without a member message: no restriction or suspension (MOD-05’s command needs one)', () => {
+    expect(caseReasonDecisions({ category: 'spam', member_message_key: null })).toEqual([
+      'dismiss',
+      'warn',
+      'ban',
+      'escalate',
+    ]);
+  });
+
+  test('never a decision a case cannot carry out (GAP-MOD09-41)', () => {
+    const offered = new Set(
+      caseReasonDecisions({ category: 'harassment', member_message_key: 'm.k' }),
+    );
+    for (const decision of CASE_DECISIONS) {
+      expect(offered.has(decision)).toBe(routeDecision(decision).kind !== 'not_allowed');
+    }
+  });
+});
+
 describe('the service: events after commit', () => {
   const effects = {
     queue: 'report',
@@ -124,6 +170,7 @@ describe('the service: events after commit', () => {
   const fakeStore = (decide: CaseStore['decide']): CaseStore => ({
     list: () => Promise.resolve({ items: [] } as never),
     detail: () => Promise.resolve(view),
+    reasons: () => Promise.resolve({ items: [] }),
     claimNext: () => Promise.resolve({ case: view, effects }),
     claim: () => Promise.resolve({ case: view, effects }),
     release: () => Promise.resolve({ case: view, effects: { ...effects, claimedBy: null } }),

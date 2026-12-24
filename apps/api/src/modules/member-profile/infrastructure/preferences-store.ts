@@ -10,6 +10,7 @@ import type { StrengthPlan } from '../application/ports';
 import type { CountQuery, PreferencesStore } from '../application/preferences-ports';
 import type { Catalogue, CatalogueSet, SetWrite } from '../domain/options';
 import type { PreferencesDocument, PreferencesWrite } from '../domain/preferences';
+import { recordUpgradeSteps } from './profile-store';
 
 // PostgreSQL side of answers, preferences and the pool count (MOD-04-API-02, P-0385). Every
 // function runs inside the caller's member transaction (`withMemberTx`); the answer and preference
@@ -22,6 +23,9 @@ const rows = async <T>(tx: Tx, query: SQL) => (await tx.execute(query)) as unkno
 export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
   const sets = await rows<{
     key: string;
+    label_key: string;
+    question_key: string | null;
+    sort: number;
     in_profile: boolean;
     in_preferences: boolean;
     multi_select: boolean;
@@ -31,7 +35,7 @@ export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
     can_be_dealbreaker: boolean;
   }>(
     tx,
-    sql`SELECT key, in_profile, in_preferences, multi_select, max_select,
+    sql`SELECT key, label_key, question_key, sort, in_profile, in_preferences, multi_select, max_select,
                needs_consent::text AS needs_consent, premium_only, can_be_dealbreaker
           FROM option_sets`,
   );
@@ -51,6 +55,9 @@ export const readCatalogue = async (tx: Tx): Promise<Catalogue> => {
       set.key,
       {
         key: set.key,
+        labelKey: set.label_key,
+        questionKey: set.question_key,
+        sort: Number(set.sort),
         inProfile: set.in_profile,
         inPreferences: set.in_preferences,
         multiSelect: set.multi_select,
@@ -121,6 +128,15 @@ export const replaceAnswers = async (tx: Tx, memberId: string, writes: readonly 
         VALUES (${memberId}::uuid, ${optionId}, ${write.setKey})`);
     }
   }
+};
+
+/** `profiles.profile_strength`, as the last recompute stored it (0 without a profile row). */
+export const readStoredStrength = async (tx: Tx, memberId: string): Promise<number> => {
+  const [row] = await rows<{ strength: number | string | null }>(
+    tx,
+    sql`SELECT profile_strength AS strength FROM profiles WHERE user_id = ${memberId}::uuid`,
+  );
+  return Number(row?.strength ?? 0);
 };
 
 /** Every answered set with its option keys, in the catalogue's order. */
@@ -300,7 +316,9 @@ export const postgresPreferencesStore = (database: Database): PreferencesStore =
         knownLanguages: (codes) => knownLanguages(tx, codes),
         replaceAnswers: (writes) => replaceAnswers(tx, memberId, writes),
         answers: () => readAnswers(tx, memberId),
+        storedStrength: () => readStoredStrength(tx, memberId),
         writePreferences: (write) => writePreferences(tx, memberId, write),
+        completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
         preferences: () => readPreferences(tx, memberId),
         dealbreakerOptions: () => dealbreakerOptions(tx, memberId),
         countMatches: (query) => countMatches(tx, memberId, query),

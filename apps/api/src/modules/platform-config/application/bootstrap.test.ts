@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { ConfigBootstrapSchema } from '@1minitman/contracts';
 import type { AppVersionRow, MaintenanceWindowRow } from '../domain/bootstrap';
 import type { FlagCaller } from '../domain/flags';
 import { createConfigBootstrap, NO_PUBLISHES, type BootstrapSource } from './bootstrap';
@@ -26,8 +27,14 @@ const window: MaintenanceWindowRow = {
   statusPageUrl: 'https://status.example.test',
 };
 
+type SourceCountry = Awaited<ReturnType<BootstrapSource['countries']>>[number];
+
 const setup = (
-  over: { flags?: Record<string, boolean>; windows?: MaintenanceWindowRow[] } = {},
+  over: {
+    flags?: Record<string, boolean>;
+    windows?: MaintenanceWindowRow[];
+    countries?: SourceCountry[];
+  } = {},
 ) => {
   const seen: { callers: FlagCaller[]; versionQueries: string[] } = {
     callers: [],
@@ -61,9 +68,21 @@ const setup = (
         { code: 'yo', nativeName: 'Yorùbá' },
       ]),
     countries: () =>
-      Promise.resolve([
-        { iso2: 'NG', nameKey: 'country.ng', dialCode: '+234', defaultLocale: 'en' },
-      ]),
+      Promise.resolve(
+        over.countries ?? [
+          {
+            iso2: 'NG',
+            nameKey: 'country.ng',
+            dialCode: '+234',
+            defaultLocale: 'en',
+            emergencyNumber: '112',
+            emergencyNumberVerified: true,
+            allowsInternational: true,
+            isLaunchMarket: true,
+            defaultMarketStatus: null,
+          },
+        ],
+      ),
     contacts: () => Promise.resolve({ help: 'help@example.test' }),
   };
   const bootstrap = createConfigBootstrap({
@@ -104,13 +123,107 @@ describe('createConfigBootstrap', () => {
         { code: 'en', native_name: 'English' },
         { code: 'pcm', native_name: 'Naijá' },
       ],
-      countries: [{ iso2: 'NG', name_key: 'country.ng', dial_code: '+234', default_locale: 'en' }],
+      countries: [
+        {
+          iso2: 'NG',
+          name_key: 'country.ng',
+          dial_code: '+234',
+          default_locale: 'en',
+          emergency_number: '112',
+          emergency_number_verified: true,
+          allows_international: true,
+          is_launch_market: true,
+          default_market_status: null,
+        },
+      ],
       i18n: { en: 3, pcm: 1, fr: 0 },
       contacts: { help: 'help@example.test' },
       oauth: { google_web_client_id: null, apple_services_id: null },
       sign_in: { phone: false },
     });
     expect(seen.versionQueries).toEqual(['ios@2026-12-09T12:00:00.000Z']);
+  });
+
+  test('MOD-13 rule 21 (P-0851): each country carries its emergency number, none when null, flagged when not confirmed', async () => {
+    const country = (iso2: string, emergencyNumber: string | null, verified: boolean) => ({
+      iso2,
+      nameKey: `country.${iso2.toLowerCase()}`,
+      dialCode: '+1',
+      defaultLocale: 'en' as const,
+      emergencyNumber,
+      emergencyNumberVerified: verified,
+      allowsInternational: false,
+      isLaunchMarket: false,
+      defaultMarketStatus: null,
+    });
+    const { bootstrap } = setup({
+      countries: [
+        country('AA', null, false),
+        country('BB', '199', false),
+        country('CC', '112', true),
+        // A verification with no number (the CHECK forbids it) is never shown as confirmed.
+        country('DD', null, true),
+      ],
+    });
+    const body = await bootstrap({ platform: 'ios', version: '1.3.0' });
+    expect(
+      body.countries.map((c) => [c.iso2, c.emergency_number, c.emergency_number_verified]),
+    ).toEqual([
+      ['AA', null, false],
+      ['BB', '199', false],
+      ['CC', '112', true],
+      ['DD', null, false],
+    ]);
+    expect(ConfigBootstrapSchema.safeParse(body).success).toBe(true);
+  });
+
+  test('P-0916 (TRX-691, GAP-MOD10-109): each country carries its market columns as stored', async () => {
+    const base = {
+      nameKey: 'country.x',
+      dialCode: '+1',
+      defaultLocale: 'en' as const,
+      emergencyNumber: null,
+      emergencyNumberVerified: false,
+    };
+    const { bootstrap } = setup({
+      countries: [
+        {
+          ...base,
+          iso2: 'NG',
+          allowsInternational: true,
+          isLaunchMarket: true,
+          defaultMarketStatus: 'beta',
+        },
+        {
+          ...base,
+          iso2: 'GH',
+          allowsInternational: true,
+          isLaunchMarket: false,
+          defaultMarketStatus: 'waitlist',
+        },
+        {
+          ...base,
+          iso2: 'KE',
+          allowsInternational: false,
+          isLaunchMarket: false,
+          defaultMarketStatus: null,
+        },
+      ],
+    });
+    const body = await bootstrap({ platform: 'ios', version: '1.3.0' });
+    expect(
+      body.countries.map((c) => [
+        c.iso2,
+        c.allows_international,
+        c.is_launch_market,
+        c.default_market_status,
+      ]),
+    ).toEqual([
+      ['NG', true, true, 'beta'],
+      ['GH', true, false, 'waitlist'],
+      ['KE', false, false, null],
+    ]);
+    expect(ConfigBootstrapSchema.safeParse(body).success).toBe(true);
   });
 
   test('flags are evaluated signed out, with platform and app version (TRX-128 (3))', async () => {

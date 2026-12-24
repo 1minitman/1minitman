@@ -43,6 +43,15 @@ export interface paths {
                         "application/json": components["schemas"]["TokenPair"] | components["schemas"]["WebAccessToken"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `token_reuse`: Refresh token reused */
                 401: {
                     headers: {
@@ -52,7 +61,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused */
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -131,6 +140,24 @@ export interface paths {
                         "application/json": components["schemas"]["PasswordResetStarted"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `cooldown`: Cooldown */
                 409: {
                     headers: {
@@ -176,7 +203,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -228,6 +255,24 @@ export interface paths {
                         "application/json": components["schemas"]["PasswordResetToken"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `code_expired`: Code expired */
                 410: {
                     headers: {
@@ -264,7 +309,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -318,6 +363,15 @@ export interface paths {
                         "application/json": components["schemas"]["TokenPair"] | components["schemas"]["WebAccessToken"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
                     headers: {
@@ -327,7 +381,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused */
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -354,7 +408,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -402,6 +456,15 @@ export interface paths {
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -473,7 +536,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused */
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -545,6 +608,15 @@ export interface paths {
                         "application/json": components["schemas"]["PasswordLoginResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `invalid_credentials`: Invalid credentials */
                 401: {
                     headers: {
@@ -554,7 +626,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed */
+                /** @description `csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -651,8 +723,26 @@ export interface paths {
                         "application/json": components["schemas"]["CodeSent"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -759,6 +849,15 @@ export interface paths {
                         "application/json": components["schemas"]["DeviceVerifyResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
                     headers: {
@@ -768,7 +867,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused */
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -841,7 +940,7 @@ export interface paths {
         put?: never;
         /**
          * E-mail a re-authentication code
-         * @description For members who re-authenticate with a code instead of a password (GAP-MOD03-44).
+         * @description For members who re-authenticate with a code instead of a password (GAP-MOD03-44). A suspended or banned member may too, for the data export (GAP-MOD03-113, TRX-005).
          */
         post: {
             parameters: {
@@ -870,7 +969,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `cooldown`: Cooldown */
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `cooldown`: Cooldown */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -906,7 +1014,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -934,7 +1042,7 @@ export interface paths {
         put?: never;
         /**
          * Re-authenticate this session
-         * @description The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.
+         * @description The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause. A suspended or banned member may re-authenticate, for the data export (GAP-MOD03-113, TRX-005); their other routes still refuse them.
          */
         post: {
             parameters: {
@@ -956,8 +1064,35 @@ export interface paths {
                     };
                     content?: never;
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1001,7 +1136,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1055,7 +1190,16 @@ export interface paths {
                         "application/json": components["schemas"]["EmailStartResponse"];
                     };
                 };
-                /** @description `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed */
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1109,7 +1253,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1164,7 +1308,16 @@ export interface paths {
                         "application/json": components["schemas"]["EmailVerifyResponse"];
                     };
                 };
-                /** @description `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused */
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1200,6 +1353,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -1209,7 +1371,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1263,6 +1425,15 @@ export interface paths {
                         "application/json": components["schemas"]["OAuthSignInResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `provider_token_invalid`: Provider token invalid */
                 401: {
                     headers: {
@@ -1272,7 +1443,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1326,7 +1497,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1380,6 +1551,15 @@ export interface paths {
                         "application/json": components["schemas"]["OAuthSignInResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `provider_token_invalid`: Provider token invalid */
                 401: {
                     headers: {
@@ -1389,7 +1569,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused */
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1443,7 +1623,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1495,8 +1675,26 @@ export interface paths {
                         "application/json": components["schemas"]["CodeSent"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1549,7 +1747,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1603,6 +1801,15 @@ export interface paths {
                         "application/json": components["schemas"]["OAuthLinkResponse"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `invalid_credentials`: Invalid credentials */
                 401: {
                     headers: {
@@ -1612,7 +1819,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `csrf_failed`: Cross-site request refused */
+                /** @description `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1675,7 +1882,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1727,7 +1934,16 @@ export interface paths {
                         "application/json": components["schemas"]["PhoneCodeSent"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed */
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1790,7 +2006,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -1844,7 +2060,16 @@ export interface paths {
                         "application/json": components["schemas"]["MemberSignedInResponse"];
                     };
                 };
-                /** @description `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused */
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;
@@ -1898,7 +2123,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;

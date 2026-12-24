@@ -1,0 +1,15 @@
+{
+  "admin.overview.title": "Overview",
+  "admin.overview.description": "The console shell is running. Dashboard tiles arrive with module A33 (milestone M8).",
+  "admin.overview.platform": "Platform status",
+  "admin.overview.api": "API",
+  "admin.overview.database": "Database",
+  "admin.overview.redis": "Redis",
+  "admin.overview.checking": "Checking",
+  "admin.overview.unreachable": "Not reachable",
+  "admin.overview.running": "Running · v{version} · {environment}",
+  "admin.overview.unknown": "Unknown",
+  "admin.overview.up": "Up",
+  "admin.overview.up_latency": "Up · {latency} ms",
+  "admin.overview.down": "Down"
+}

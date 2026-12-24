@@ -244,6 +244,15 @@ export interface paths {
                         "application/json": components["schemas"]["BadgePhoneChallenge"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -253,7 +262,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `number_in_use`: Number in use */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -298,7 +316,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -350,6 +368,15 @@ export interface paths {
                         "application/json": components["schemas"]["BadgeStepResult"];
                     };
                 };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
                     headers: {
@@ -359,7 +386,16 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `number_in_use`: Number in use */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -395,6 +431,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description `internal`: Internal error */
                 500: {
                     headers: {
@@ -404,7 +449,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `dependency_unavailable`: Dependency unavailable */
+                /** @description `dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance */
                 503: {
                     headers: {
                         [name: string]: unknown;

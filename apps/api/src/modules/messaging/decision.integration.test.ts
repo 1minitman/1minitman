@@ -6,7 +6,7 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import type { AbuseRuleEvaluator } from '../member-identity';
-import { createIntroService, type IntroPresence } from './index';
+import { chatMediaSigning, createIntroService, type IntroPresence } from './index';
 
 // The intro decision on PostgreSQL as the member (MOD-08-API-04, P-0448, TRX-258; rules 5–7, 9):
 // when it may be made, the blind wait, both keep, move on, the Free member's saved intro, refusals
@@ -68,6 +68,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
         return Promise.resolve();
       },
       logger: createLogger('error'),
+      signMedia: chatMediaSigning(undefined),
     });
 
   beforeAll(() => {
@@ -143,7 +144,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     expect(await service().decide(i.a, i.id, 'keep')).toEqual({ outcome: 'waiting' });
   });
 
-  test('blind: the first keep waits with no frame; both keep opens the conversation and tells both', async () => {
+  test('rule 5: blind: the first keep waits with no frame; both keep opens the conversation and tells both', async () => {
     frames.length = 0;
     const i = await intro();
     expect(await service().decide(i.a, i.id, 'keep')).toEqual({ outcome: 'waiting' });
@@ -173,7 +174,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     expect(slots!.n).toBe(0);
   });
 
-  test('one moves on: the match ends for both, with the cooldown both ways', async () => {
+  test('rule 6: one moves on: the match ends for both, with the cooldown both ways', async () => {
     frames.length = 0;
     const i = await intro();
     await service().decide(i.a, i.id, 'keep');
@@ -184,7 +185,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     expect(cool!.n).toBe(2);
   });
 
-  test('a Free member’s keep is saved; after both keep they are offered Premium (403 entitlement)', async () => {
+  test('rule 7: a Free member’s keep is saved; after both keep they are offered Premium (403 entitlement)', async () => {
     const i = await intro();
     plans.set(i.b, { full: false, open: 0 });
     try {
@@ -220,7 +221,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     expect(await refusal(service().decide(await user(), mine.id, 'keep'))).toBe('not_found');
   });
 
-  test('Gold past the day’s soft cap of new conversations gets the fair-use notice; Premium never', async () => {
+  test('rule 9: Gold past the day’s soft cap of new conversations gets the fair-use notice; Premium never', async () => {
     await withSharedTablesLock(async () => {
       await admin.db.execute(sql`
         UPDATE remote_config SET value = '0'::jsonb WHERE key = 'chat.gold_new_conversations_daily_soft_cap'`);
@@ -245,6 +246,55 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
       } finally {
         await admin.db.execute(sql`
           UPDATE remote_config SET value = '100'::jsonb WHERE key = 'chat.gold_new_conversations_daily_soft_cap'`);
+      }
+    }, adminUrl);
+  });
+
+  test('rule 9 boundaries: at a cap of 1 the first new conversation of the UTC day has no notice and the second has; yesterday’s do not count; a huge cap never notices; the chat always opens', async () => {
+    /** Another conversation of `member`'s, joined at `joinedAt`. */
+    const joined = async (member: string, joinedAt: ReturnType<typeof sql>) => {
+      const other = await user();
+      const [a, b] = [member, other].sort() as [string, string];
+      const [c] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO conversations (kind, user_a, user_b, state)
+        VALUES ('direct_spec', ${a}::uuid, ${b}::uuid, 'open') RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO conversation_participants (conversation_id, user_id, joined_at)
+        VALUES (${c!.id}::uuid, ${member}::uuid, ${joinedAt}), (${c!.id}::uuid, ${other}::uuid, now())`);
+    };
+    const keepBoth = async (gold: { a: string; b: string; id: string }) => {
+      plans.set(gold.b, { full: true, open: null });
+      await service().decide(gold.a, gold.id, 'keep');
+      const decided = await service().decide(gold.b, gold.id, 'keep');
+      expect(decided).toMatchObject({ outcome: 'both_keep' });
+      expect(decided.conversation_id).toBeDefined();
+      return decided.notice;
+    };
+    const midnight = sql`date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
+    const setCap = (cap: number) =>
+      admin.db.execute(sql`
+        UPDATE remote_config SET value = ${JSON.stringify(cap)}::jsonb
+         WHERE key = 'chat.gold_new_conversations_daily_soft_cap'`);
+    await withSharedTablesLock(async () => {
+      await setCap(1);
+      try {
+        // The first today: at the cap, not past it.
+        expect(await keepBoth(await intro())).toBeUndefined();
+        // One more joined a microsecond before UTC midnight: yesterday's, not counted.
+        const late = await intro();
+        await joined(late.b, sql`${midnight} - interval '1 microsecond'`);
+        expect(await keepBoth(late)).toBeUndefined();
+        // One more joined at UTC midnight: today's, so this is the second, past the cap.
+        const second = await intro();
+        await joined(second.b, midnight);
+        expect(await keepBoth(second)).toEqual({ key: 'chat.fair_use' });
+        await setCap(1_000_000);
+        const huge = await intro();
+        await joined(huge.b, sql`now()`);
+        await joined(huge.b, sql`now()`);
+        expect(await keepBoth(huge)).toBeUndefined();
+      } finally {
+        await setCap(100);
       }
     }, adminUrl);
   });
@@ -351,7 +401,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     expect(await refusal(service().skip(await user(), mine.id))).toBe('not_found');
   });
 
-  test('skip is 409 when the pair already has a live thread (one per pair)', async () => {
+  test('rule 17: skip is 409 when the pair already has a live thread (one per pair)', async () => {
     const i = await intro('waiting');
     await admin.db.execute(sql`
       INSERT INTO conversations (kind, user_a, user_b, match_id, state)

@@ -1,0 +1,404 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AccessibilityInfo } from 'react-native';
+import {
+  GestureHandlerRootView,
+  State,
+  type PanGestureHandler,
+} from 'react-native-gesture-handler';
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
+import SpecsScreen from '@/app/(tabs)/specs';
+import { discoveryCalls, react, type Deck, type SpecCard } from '@/lib/discovery';
+import { AppError } from '@/lib/errors';
+import { useNetworkStore } from '@/lib/network';
+import { useDeckStore } from '@/stores/deck';
+import { useMenuStore } from '@/stores/menu';
+
+// MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
+jest.mock('@/components/set-up/first-run-coach', () => ({ FirstRunCoach: () => null }));
+jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), setParams: jest.fn() };
+let mockParams: { tab?: string } = {};
+jest.mock('expo-router', () => ({
+  useRouter: () => mockRouter,
+  useLocalSearchParams: () => mockParams,
+}));
+jest.mock('@/lib/discovery', () => ({
+  ...jest.requireActual('@/lib/discovery'),
+  discoveryCalls: { deck: jest.fn(), react: jest.fn(), undo: jest.fn() },
+  react: jest.fn(),
+}));
+
+const calls = jest.mocked(discoveryCalls);
+const reactTo = jest.mocked(react);
+/** An Undo window still open when the test runs. */
+const soon = () => new Date(Date.now() + 10_000).toISOString();
+const card = (n: number, extra: Partial<SpecCard> = {}): SpecCard => ({
+  user_id: `0190f0f0-0000-7000-8000-00000000000${n}`,
+  nickname: ['Amaka', 'Bisi', 'Chidi', 'Dayo', 'Ese'][n - 1]!,
+  age: 25 + n,
+  is_verified: n === 1,
+  photo_url: null,
+  distance_band: 'Within 5 km',
+  shared_specs: n === 1 ? ['Books', 'Jollof'] : [],
+  active_now: n === 1,
+  ...extra,
+});
+const deckOf = (cards: SpecCard[], extra: Partial<Deck> = {}): Deck => ({
+  tab: 'for_you',
+  cards,
+  quota: { used: 3, limit: 30 },
+  next_cursor: null,
+  ...extra,
+});
+const problem = (reason: string, status: number) =>
+  new AppError({
+    reason,
+    status,
+    requestId: 'req-1',
+    retry: status >= 500 ? 'backoff' : 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+
+const open = async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await render(
+    <GestureHandlerRootView>
+      <QueryClientProvider client={client}>
+        <SpecsScreen />
+      </QueryClientProvider>
+    </GestureHandlerRootView>,
+  );
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  // Reset these, not only clear: a test's unused one-off answers must not reach the next test.
+  for (const mock of [reactTo, calls.deck, calls.react, calls.undo, mockRouter.push])
+    mock.mockReset();
+  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+  mockParams = {};
+  useNetworkStore.setState({ online: true });
+  useDeckStore.setState({ gone: new Set() });
+  calls.deck.mockResolvedValue(deckOf([card(1), card(2), card(3), card(4), card(5)]));
+  reactTo.mockResolvedValue({ sent: true, result: { reaction_id: 'r', replayed: false } });
+});
+
+describe('D1 My Specs', () => {
+  it('offers For you and International only; shows the card as the API words it', async () => {
+    await open();
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.tab.for_you')).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.tab.international')).toBeOnTheScreen();
+    expect(screen.queryByTestId('deck.tab.nearby')).toBeNull();
+    expect(screen.queryByTestId('deck.tab.new')).toBeNull();
+    expect(screen.getByTestId('deck.card.distance')).toHaveTextContent('Within 5 km');
+    expect(screen.getByTestId('deck.card.verified')).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.card.active')).toBeOnTheScreen();
+    expect(screen.getByText('Books')).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.counter')).toHaveTextContent('3 of 30 today');
+    expect(screen.getByTestId('deck.card').props.accessibilityLabel).toBe(
+      'Amaka, 26, verified, Within 5 km, active now, card 1 of 5',
+    );
+  });
+
+  it('the reaction buttons are named for the member; Like moves to the next card', async () => {
+    await open();
+    await screen.findByText('Amaka, 26');
+    expect(screen.getByTestId('deck.react.like').props.accessibilityLabel).toBe('Like Amaka');
+    expect(screen.getByTestId('deck.react.pass').props.accessibilityLabel).toBe('Pass Amaka');
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() => expect(reactTo).toHaveBeenCalledWith(card(1), 'like', 'for_you'));
+    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
+  });
+
+  it('the card carries Like, Somewhat and Pass as actions: no swipe needed', async () => {
+    await open();
+    const shown = await screen.findByTestId('deck.card');
+    expect(shown.props.accessibilityActions.map((a: { label: string }) => a.label)).toEqual([
+      'Like Amaka',
+      'Somewhat Amaka',
+      'Pass Amaka',
+      'View profile',
+    ]);
+    await act(async () => {
+      fireEvent(shown, 'accessibilityAction', { nativeEvent: { actionName: 'somewhat' } });
+    });
+    await waitFor(() => expect(reactTo).toHaveBeenCalledWith(card(1), 'somewhat', 'for_you'));
+  });
+
+  it('a tap or "View profile" opens D4 on the tab the card is in (P-0678)', async () => {
+    await open();
+    const shown = await screen.findByTestId('deck.card');
+    await fireEvent.press(shown);
+    expect(mockRouter.push).toHaveBeenLastCalledWith(`/spec/${card(1).user_id}?tab=for_you`);
+    await act(async () => {
+      fireEvent(shown, 'accessibilityAction', { nativeEvent: { actionName: 'viewProfile' } });
+    });
+    expect(mockRouter.push).toHaveBeenCalledTimes(2);
+  });
+
+  it('a member dealt with from D4 is no longer in the deck', async () => {
+    await open();
+    await screen.findByText('Amaka, 26');
+    await act(async () => useDeckStore.getState().done(card(1).user_id));
+    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
+    expect(screen.queryByText('Amaka, 26')).toBeNull();
+  });
+
+  it('a swipe right likes and a swipe left passes; a nudge does nothing', async () => {
+    await open();
+    await screen.findByTestId('deck.card');
+    const swipe = async (dx: number) =>
+      act(async () => {
+        fireGestureHandler<PanGestureHandler>(getByGestureTestId('deck.swipe'), [
+          { state: State.BEGAN, translationX: 0 },
+          { state: State.ACTIVE, translationX: dx / 2 },
+          { state: State.END, translationX: dx },
+        ]);
+      });
+    await swipe(40);
+    expect(reactTo).not.toHaveBeenCalled();
+    await swipe(160);
+    await waitFor(() => expect(reactTo).toHaveBeenLastCalledWith(card(1), 'like', 'for_you'));
+    await screen.findByText('Bisi, 27');
+    await swipe(-160);
+    await waitFor(() => expect(reactTo).toHaveBeenLastCalledWith(card(2), 'pass', 'for_you'));
+  });
+
+  it('a Pass can be undone in its window: the card comes back', async () => {
+    reactTo.mockResolvedValue({
+      sent: true,
+      result: { reaction_id: 'r', replayed: false, undo_until: soon() },
+    });
+    calls.undo.mockResolvedValue();
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.pass'));
+    expect(await screen.findByTestId('deck.notice.undo')).toHaveTextContent(/Passed\./);
+    await fireEvent.press(screen.getByTestId('deck.notice.undo.undo'));
+    await waitFor(() => expect(calls.undo).toHaveBeenCalledWith(card(1).user_id));
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
+  it('a match opens D5 (P-0677)', async () => {
+    reactTo.mockResolvedValue({
+      sent: true,
+      result: {
+        reaction_id: 'r',
+        replayed: false,
+        match: { id: card(5).user_id, kind: 'match', intro_session_id: null },
+      },
+    });
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith(`/match/${card(5).user_id}`));
+  });
+
+  it('a next page that failed is asked for again with the next reaction', async () => {
+    calls.deck
+      .mockResolvedValueOnce(deckOf([card(1), card(2)], { next_cursor: 'c2' }))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockResolvedValueOnce(deckOf([card(3)], { next_cursor: null }));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(3));
+    expect(calls.deck).toHaveBeenLastCalledWith('for_you', 'c2');
+  });
+
+  it('with no card left and the next page failed: the error with Try again, not ES1', async () => {
+    calls.deck
+      .mockResolvedValueOnce(deckOf([card(1)], { next_cursor: 'c2' }))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503))
+      .mockResolvedValueOnce(deckOf([card(2)], { next_cursor: null }));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledTimes(2));
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    expect(await screen.findByTestId('deck.pageFailed')).toBeOnTheScreen();
+    expect(screen.queryByTestId('deck.empty')).toBeNull();
+    await fireEvent.press(screen.getByTestId('deck.pageRetry'));
+    expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
+  });
+
+  it('offline: kept and said so; if it cannot be kept, said so too', async () => {
+    useNetworkStore.setState({ online: false });
+    reactTo.mockResolvedValueOnce({ sent: false, queued: true });
+    await open();
+    expect(await screen.findByTestId('deck.offline')).toBeOnTheScreen();
+    // The note shows before the deck arrives: wait for the card.
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    expect(await screen.findByTestId('deck.notice.queued')).toBeOnTheScreen();
+    reactTo.mockResolvedValueOnce({ sent: false, queued: false });
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    expect(await screen.findByTestId('deck.failure')).toBeOnTheScreen();
+  });
+
+  it('at the daily cap, from a reaction or the deck, AS6 shows with no upsell button', async () => {
+    reactTo.mockRejectedValueOnce(problem('quota_exhausted', 402));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    expect(await screen.findByTestId('deck.capped')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: /Upgrade|Verify/ })).toBeNull();
+  });
+
+  it('the deck read at the cap shows AS6', async () => {
+    calls.deck.mockRejectedValue(problem('quota_exhausted', 402));
+    await open();
+    expect(await screen.findByTestId('deck.capped')).toBeOnTheScreen();
+  });
+
+  it('International below Gold says so, with no upsell button; switching tabs reads that deck', async () => {
+    calls.deck.mockImplementation(async (tab) => {
+      if (tab === 'international') throw problem('entitlement', 403);
+      return deckOf([card(1)]);
+    });
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.tab.international'));
+    expect(await screen.findByText('International is part of Gold.')).toBeOnTheScreen();
+    expect(calls.deck).toHaveBeenCalledWith('international');
+  });
+
+  it('opened from GD6 (tab=international), it reads the international deck first (P-0915)', async () => {
+    mockParams = { tab: 'international' };
+    await open();
+    await screen.findByText('Amaka, 26');
+    expect(calls.deck).toHaveBeenCalledWith('international');
+    expect(calls.deck).not.toHaveBeenCalledWith('for_you');
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ tab: undefined });
+  });
+
+  it('already open on For you, a later tab=international from GD6 still moves it (P-0915)', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = () => (
+      <GestureHandlerRootView>
+        <QueryClientProvider client={client}>
+          <SpecsScreen />
+        </QueryClientProvider>
+      </GestureHandlerRootView>
+    );
+    await render(tree());
+    await screen.findByText('Amaka, 26');
+    expect(calls.deck).not.toHaveBeenCalledWith('international');
+    expect(mockRouter.setParams).not.toHaveBeenCalled();
+    mockParams = { tab: 'international' };
+    await screen.rerender(tree());
+    await waitFor(() => expect(calls.deck).toHaveBeenCalledWith('international'));
+    expect(mockRouter.setParams).toHaveBeenCalledWith({ tab: undefined });
+  });
+
+  it('another failure says so and can be tried again', async () => {
+    calls.deck.mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    await open();
+    expect(await screen.findByTestId('deck.error')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('deck.retry'));
+    expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
+  it('the empty deck names its reason and the filters', async () => {
+    calls.deck.mockResolvedValue(
+      deckOf([], {
+        empty: {
+          reason: 'no_candidates',
+          filters: { max_distance_km: 25, age_min: 24, age_max: 35 },
+        },
+      }),
+    );
+    await open();
+    expect(await screen.findByText('No one matches your filters right now.')).toBeOnTheScreen();
+    expect(screen.getByTestId('deck.empty.filters')).toHaveTextContent('Up to 25 km, ages 24–35.');
+  });
+
+  it('seen everyone today', async () => {
+    calls.deck.mockResolvedValue(
+      deckOf([], {
+        empty: {
+          reason: 'seen_all_today',
+          filters: { max_distance_km: 25, age_min: 24, age_max: 35 },
+        },
+      }),
+    );
+    await open();
+    expect(
+      await screen.findByText("You've seen everyone for today. Come back tomorrow."),
+    ).toBeOnTheScreen();
+  });
+
+  it('the scarcity card: real counts, one spec, one person, the city by name (P-0717, GAP-MOD07-43)', async () => {
+    calls.deck.mockResolvedValue(
+      deckOf([], {
+        scarcity: {
+          specs_left: 1,
+          joined_this_week: 1,
+          city_id: 1,
+          city_name: 'Lagos',
+          suggested_distance_km: 25,
+        },
+      }),
+    );
+    await open();
+    expect(await screen.findByText('1 spec left near you today')).toBeOnTheScreen();
+    expect(screen.getByText('1 person joined Lagos this week')).toBeOnTheScreen();
+    // Widening opens D1·F pre-set to the suggestion (P-0732, GAP-MOD07-44); never applied silently.
+    await fireEvent.press(screen.getByTestId('deck.scarcity.widen'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/filters',
+      params: { distance: '25' },
+    });
+  });
+
+  it('at the daily cap, AS6 leads to who liked you (D7); the upsells wait (GAP-MOD07-37)', async () => {
+    calls.deck.mockRejectedValue(problem('quota_exhausted', 402));
+    await open();
+    await fireEvent.press(await screen.findByTestId('deck.capped.likes'));
+    expect(mockRouter.push).toHaveBeenCalledWith('/likes');
+    expect(screen.queryByText(/Black Badge|Go Premium/)).toBeNull();
+  });
+
+  it('International before a second market is opening soon', async () => {
+    calls.deck.mockResolvedValue(
+      deckOf([], { tab: 'international', opening_soon: { waitlist_count: 40 } }),
+    );
+    await open();
+    expect(await screen.findByText('40 people are waiting for it.')).toBeOnTheScreen();
+  });
+
+  it('the next page is read before the last cards', async () => {
+    calls.deck
+      .mockResolvedValueOnce(deckOf([card(1), card(2)], { next_cursor: 'c2' }))
+      .mockResolvedValueOnce(deckOf([card(3)], { next_cursor: null }));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() => expect(calls.deck).toHaveBeenLastCalledWith('for_you', 'c2'));
+    await waitFor(() =>
+      expect(screen.getByTestId('deck.card').props.accessibilityLabel).toMatch(/card 1 of 3$/),
+    );
+  });
+
+  it('with no daily cap there is no counter; the menu button opens the menu', async () => {
+    calls.deck.mockResolvedValue(deckOf([card(1)], { quota: { used: 0, limit: null } }));
+    const show = jest.fn();
+    useMenuStore.setState({ show } as never);
+    await open();
+    await screen.findByText('Amaka, 26');
+    expect(screen.queryByTestId('deck.counter')).toBeNull();
+    await fireEvent.press(screen.getByTestId('specs.menu'));
+    expect(show).toHaveBeenCalled();
+  });
+
+  it('loads with a skeleton', async () => {
+    calls.deck.mockReturnValue(new Promise<Deck>(() => {}));
+    await open();
+    expect(screen.getByTestId('deck.loading')).toBeOnTheScreen();
+  });
+});

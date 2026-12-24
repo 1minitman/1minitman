@@ -62,6 +62,12 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
       return row.status === 'failed' ? 'failed' : 'succeeded';
     }),
 
+  async sessionDevice(memberId, sessionId) {
+    const [row] = await database.db.execute<{ device_id: string | null }>(sql`
+      SELECT device_id::text AS device_id FROM sessions
+       WHERE id = ${sessionId}::uuid AND user_id = ${memberId}::uuid`);
+    return row?.device_id ?? null;
+  },
   async handOff(txRef, flutterwaveId) {
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
@@ -110,6 +116,13 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
       return live;
     }),
 
+  async nextRenewal(at) {
+    // The month arithmetic billing.sync uses for a new web period (flutterwave-sync.ts).
+    const [row] = await database.db.execute<{ next: string }>(sql`
+      SELECT (${at.toISOString()}::timestamptz + interval '1 month')::text AS next`);
+    return new Date(row!.next);
+  },
+
   async handOffChange(change) {
     const data =
       change.kind === 'cancel'
@@ -118,10 +131,21 @@ export const postgresWebCheckoutStore = (database: Database): WebCheckoutStore =
             member_id: change.memberId,
             reasons: change.reasons,
           }
-        : { subscription_id: change.subscriptionId, member_id: change.memberId, plan: change.plan };
+        : change.kind === 'downgrade'
+          ? {
+              subscription_id: change.subscriptionId,
+              member_id: change.memberId,
+              plan: change.plan,
+            }
+          : // P-0935: applied by billing.sync's uncancel, as an admin's resume is (P-0875).
+            {
+              subscription_id: change.subscriptionId,
+              member_id: change.memberId,
+              requested_by: `member:${change.memberId}`,
+            };
     await database.db.execute(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
-      VALUES ('flutterwave', ${`${change.kind}:${change.subscriptionId}`},
+      VALUES ('flutterwave', ${`${change.kind}:${change.subscriptionId}:${change.requestKey}`},
               ${`subscription.${change.kind}`}, true,
               ${JSON.stringify({ source: change.kind, data })}::jsonb)
       ON CONFLICT (provider, event_id) DO NOTHING`);

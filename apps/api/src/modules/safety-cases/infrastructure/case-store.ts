@@ -25,11 +25,23 @@ import type {
   CaseDetailView,
   CaseListQuery,
   CasePage,
+  CaseReasonList,
   CaseView,
   RestrictionPort,
 } from '../application/ports';
 import { offLadder, readLadder, suggestLadderStep } from '../../safety-ladder';
-import { caseVisible, isSafetyCaseKind, routeDecision, SAFETY_CASE_KINDS } from '../domain/cases';
+import {
+  caseReasonDecisions,
+  caseVisible,
+  CHARGEBACK_CASE,
+  CHARGEBACK_SUGGESTION,
+  isChargebackCase,
+  isSafetyCaseKind,
+  restrictionSourceOf,
+  routeDecision,
+  SAFETY_CASE_KINDS,
+} from '../domain/cases';
+import { heldAutomaticRestriction } from './restrictions';
 
 // A14 cases in PostgreSQL (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21; TRX-279). The
 // claim, release, decide and escalate statements are the shared review queue's; this file adds
@@ -127,6 +139,12 @@ type ViewRow = {
   public_ref: string | null;
   reason_key: string | null;
   severity: number | null;
+  dispute_id: string | null;
+  provider_dispute_id: string | null;
+  transaction_id: string | null;
+  amount_usd_cents: number | null;
+  dispute_status: string | null;
+  dispute_closed_at: string | null;
   claimed_by: string | null;
   claimed_by_name: string | null;
   claimed_at: string | null;
@@ -147,6 +165,9 @@ const VIEW_COLUMNS = sql`moderation_cases.id, moderation_cases.kind::text AS kin
   COALESCE(u.deleted_at IS NOT NULL, false) AS erased,
   moderation_cases.source_table, moderation_cases.source_id,
   r.public_ref, r.reason_key, r.severity,
+  d.id::text AS dispute_id, d.provider_dispute_id, d.transaction_id::text AS transaction_id,
+  d.amount_usd_cents::int AS amount_usd_cents, d.status::text AS dispute_status,
+  ${iso(sql`d.closed_at`)} AS dispute_closed_at,
   moderation_cases.claimed_by, a.display_name AS claimed_by_name,
   ${iso(sql`moderation_cases.claimed_at`)} AS claimed_at,
   moderation_cases.decision::text AS decision,
@@ -161,7 +182,11 @@ const VIEW_JOINS = sql`
   LEFT JOIN admin_users a ON a.id = moderation_cases.claimed_by
   LEFT JOIN reports r
          ON moderation_cases.source_table = 'reports' AND r.id = moderation_cases.source_id
-  LEFT JOIN report_reasons rr ON rr.key = r.reason_key`;
+  LEFT JOIN report_reasons rr ON rr.key = r.reason_key
+  LEFT JOIN disputes d
+         ON moderation_cases.kind = ${CHARGEBACK_CASE.kind}::case_kind_t
+        AND moderation_cases.source_table = ${CHARGEBACK_CASE.sourceTable}
+        AND d.id = moderation_cases.source_id`;
 
 const toView = (row: ViewRow): CaseView => ({
   id: row.id,
@@ -183,6 +208,24 @@ const toView = (row: ViewRow): CaseView => ({
     row.public_ref && row.reason_key && row.severity !== null
       ? { public_ref: row.public_ref, reason_key: row.reason_key, severity: row.severity }
       : null,
+  dispute:
+    row.dispute_id &&
+    row.provider_dispute_id !== null &&
+    row.transaction_id &&
+    row.amount_usd_cents !== null &&
+    row.dispute_status
+      ? {
+          dispute_id: row.dispute_id,
+          provider_dispute_id: row.provider_dispute_id,
+          transaction_id: row.transaction_id,
+          amount_usd_cents: row.amount_usd_cents,
+          status: row.dispute_status as NonNullable<CaseView['dispute']>['status'],
+          closed_at: row.dispute_closed_at,
+        }
+      : null,
+  // Rule 23: a chargeback review case suggests the chargeback restriction, even once the
+  // dispute row is gone; the moderator confirms it (sanction) or dismisses it.
+  suggestion: isChargebackCase(row) ? CHARGEBACK_SUGGESTION : null,
   claimed_by:
     row.claimed_by && row.claimed_by_name
       ? { admin_id: row.claimed_by, display_name: row.claimed_by_name }
@@ -268,7 +311,7 @@ type SourceRow = {
   source_id: string;
 };
 
-const sourceOf = async (tx: Tx, caseId: string): Promise<SourceRow> => {
+export const sourceOf = async (tx: Tx, caseId: string): Promise<SourceRow> => {
   const [row] = await tx.execute<SourceRow>(sql`
     SELECT c.subject_user_id, c.source_table, c.source_id
       FROM moderation_cases c
@@ -296,7 +339,7 @@ const recordAction = (
             ${input.macro_id ?? null}::uuid)`);
 
 /** Rule 18: a report case's report follows the decision. */
-const resolveReport = async (
+export const resolveReport = async (
   tx: Tx,
   source: SourceRow,
   status: 'dismissed' | 'actioned',
@@ -507,6 +550,23 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
     },
 
     /** Rule 15 404s; opening a case with a subject writes `member.view` [ADM §1.3]. */
+    // P-0807 (TRX-582): the reasons A14's decide panel offers. No personal data; not audited.
+    async reasons(): Promise<CaseReasonList> {
+      const rows = await database.db.execute<{
+        code: string;
+        category: CaseReasonList['items'][number]['category'];
+        label_key: string;
+        member_message_key: string | null;
+        is_permanent: boolean;
+      }>(sql`
+        SELECT code, category, label_key, member_message_key, is_permanent FROM decision_reasons
+         WHERE domain = 'sanction' AND is_active
+         ORDER BY sort, code`);
+      return {
+        items: rows.map((row) => ({ ...row, allowed_actions: caseReasonDecisions(row) })),
+      };
+    },
+
     async detail(actor: CaseActor, caseId: string): Promise<CaseDetailView> {
       // Reads only: the plain admin pool, as A13's reads; every write and the `member.view` read
       // run in `withAuditedAdminTx` (MOD-01 rule 37).
@@ -620,7 +680,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
      * waits for its second admin and the case stays claimed); the rest are refused
      * (GAP-MOD09-41).
      */
-    decide(actor: CaseActor, caseId: string, input: CaseDecideInput): Promise<DecideOutcome> {
+    async decide(actor: CaseActor, caseId: string, input: CaseDecideInput): Promise<DecideOutcome> {
       const route = routeDecision(input.decision);
       if (route.kind === 'not_allowed') {
         return Promise.reject(
@@ -635,136 +695,172 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
           }),
         );
       }
-      return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-        const row = await caseInScope(tx, actor, caseId, { lock: true });
-        requireOwnClaim(row, actor.adminId);
-        await checkReason(tx, input.reason_code);
-        await checkMacro(tx, input.macro_id, input.decision);
-        const source = await sourceOf(tx, caseId);
-        const auditDecision = (after: Record<string, unknown>) =>
-          audit({
-            action: 'case.decide',
-            targetType: 'moderation_case',
-            targetId: row.id,
-            before: { status: row.status },
-            after: { decision: input.decision, reason_code: input.reason_code, ...after },
-            plain: ['decision', 'reason_code', ...Object.keys(after)],
-          });
-        const decided = async (): Promise<DecideOutcome> => {
-          await deps.onDecided?.(tx, {
-            caseId: row.id,
-            decision: input.decision,
-            actorId: actor.adminId,
-          });
-          const view = await viewOf(tx, row.id);
-          return { kind: 'decided', case: view, effects: effectsOf(row, view, true) };
-        };
-
-        switch (route.kind) {
-          case 'close':
-            await decideCases(tx, [row.id], route.action);
-            await recordAction(tx, actor, row.id, source, route.action, input);
-            await resolveReport(tx, source, 'dismissed', input.reason_code);
-            await auditDecision({ status: 'decided' });
-            return decided();
-          case 'escalate':
-            await escalateCases(tx, [row.id]);
-            await recordAction(tx, actor, row.id, source, 'escalate', input);
-            await auditDecision({ status: 'queued' });
-            return decided();
-          case 'sanction': {
-            const memberId = source.subject_user_id;
-            if (!memberId) return notAllowed('decision', 'This case has no member to act on');
-            if (!input.member_message_key) {
-              throw new ProblemError('validation', {
-                errors: [
-                  {
-                    path: 'member_message_key',
-                    code: 'required',
-                    message: 'Required when the decision affects the member',
-                  },
-                ],
-              });
-            }
-            // Rule 26: the decision is checked against the ladder's suggestion for this member
-            // and reason; leaving it (another action or duration) needs a reason.
-            if (
-              input.ladder_version !== undefined &&
-              input.ladder_version !== (await readLadder(tx)).version
-            ) {
-              throw new ProblemError('illegal_state', {
-                detail: 'The sanctions ladder changed. Reload the case and decide again.',
-              });
-            }
-            const suggestion = await suggestLadderStep(tx, memberId, input.reason_code);
-            const leaves =
-              suggestion !== null &&
-              offLadder(suggestion, {
-                action: route.action,
-                ...(input.duration_hours !== undefined
-                  ? { durationHours: input.duration_hours }
-                  : {}),
-              });
-            if (leaves && !input.off_ladder_reason) {
-              throw new ProblemError('validation', {
-                errors: [
-                  {
-                    path: 'off_ladder_reason',
-                    code: 'required',
-                    message: `The ladder suggests ${suggestion.step.action}${
-                      suggestion.step.duration_hours
-                        ? ` for ${suggestion.step.duration_hours} hours`
-                        : ''
-                    }; give a reason to decide otherwise`,
-                  },
-                ],
-              });
-            }
-            const result = await deps.restrictions.apply(tx, actor, {
-              caseId: row.id,
-              memberId,
-              action: route.action,
-              reasonCode: input.reason_code,
-              memberMessageKey: input.member_message_key,
-              ...(input.duration_hours !== undefined
-                ? { durationHours: input.duration_hours }
-                : {}),
-              ...(input.scope ? { scope: input.scope } : {}),
-              ...(input.note !== undefined ? { note: input.note } : {}),
-              ...(suggestion ? { ladderSuggestion: suggestion } : {}),
-              ...(leaves && input.off_ladder_reason
-                ? { offLadderReason: input.off_ladder_reason }
-                : {}),
+      // P-0650: a sanction's follow-ups wait for this transaction's commit.
+      let afterCommit: (() => Promise<void>) | undefined;
+      const answer = await withAuditedAdminTx<DecideOutcome>(
+        database,
+        actor.context,
+        async (tx, audit) => {
+          const row = await caseInScope(tx, actor, caseId, { lock: true });
+          requireOwnClaim(row, actor.adminId);
+          await checkReason(tx, input.reason_code);
+          await checkMacro(tx, input.macro_id, input.decision);
+          const source = await sourceOf(tx, caseId);
+          const auditDecision = (after: Record<string, unknown>) =>
+            audit({
+              action: 'case.decide',
+              targetType: 'moderation_case',
+              targetId: row.id,
+              before: { status: row.status },
+              after: { decision: input.decision, reason_code: input.reason_code, ...after },
+              plain: ['decision', 'reason_code', ...Object.keys(after)],
             });
-            if (result.kind === 'pending_approval') {
-              // Rule 20: the case stays claimed until the approval runs.
-              await tx.execute(sql`
+          const decided = async (): Promise<DecideOutcome> => {
+            await deps.onDecided?.(tx, {
+              caseId: row.id,
+              decision: input.decision,
+              actorId: actor.adminId,
+            });
+            const view = await viewOf(tx, row.id);
+            return { kind: 'decided', case: view, effects: effectsOf(row, view, true) };
+          };
+
+          switch (route.kind) {
+            case 'close': {
+              // P-0680 (TRX-460): a dismissal finds the automatic restriction wrong and lifts it.
+              if (await heldAutomaticRestriction(tx, row.id)) {
+                if (!deps.restrictions.releaseAutomatic) {
+                  throw new ProblemError('dependency_unavailable', {
+                    detail:
+                      'This case holds an automatic restriction that cannot be lifted here yet.',
+                  });
+                }
+                const released = await deps.restrictions.releaseAutomatic(
+                  tx,
+                  actor,
+                  { caseId: row.id, ...(input.note !== undefined ? { note: input.note } : {}) },
+                  audit,
+                );
+                afterCommit = released.afterCommit;
+              }
+              await decideCases(tx, [row.id], route.action);
+              await recordAction(tx, actor, row.id, source, route.action, input);
+              await resolveReport(tx, source, 'dismissed', input.reason_code);
+              await auditDecision({ status: 'decided' });
+              return decided();
+            }
+            case 'escalate':
+              await escalateCases(tx, [row.id]);
+              await recordAction(tx, actor, row.id, source, 'escalate', input);
+              await auditDecision({ status: 'queued' });
+              return decided();
+            case 'sanction': {
+              const memberId = source.subject_user_id;
+              if (!memberId) return notAllowed('decision', 'This case has no member to act on');
+              if (!input.member_message_key) {
+                throw new ProblemError('validation', {
+                  errors: [
+                    {
+                      path: 'member_message_key',
+                      code: 'required',
+                      message: 'Required when the decision affects the member',
+                    },
+                  ],
+                });
+              }
+              // Rule 26: the decision is checked against the ladder's suggestion for this member
+              // and reason; leaving it (another action or duration) needs a reason.
+              if (
+                input.ladder_version !== undefined &&
+                input.ladder_version !== (await readLadder(tx)).version
+              ) {
+                throw new ProblemError('illegal_state', {
+                  detail: 'The sanctions ladder changed. Reload the case and decide again.',
+                });
+              }
+              const suggestion = await suggestLadderStep(tx, memberId, input.reason_code);
+              const leaves =
+                suggestion !== null &&
+                offLadder(suggestion, {
+                  action: route.action,
+                  ...(input.duration_hours !== undefined
+                    ? { durationHours: input.duration_hours }
+                    : {}),
+                });
+              if (leaves && !input.off_ladder_reason) {
+                throw new ProblemError('validation', {
+                  errors: [
+                    {
+                      path: 'off_ladder_reason',
+                      code: 'required',
+                      message: `The ladder suggests ${suggestion.step.action}${
+                        suggestion.step.duration_hours
+                          ? ` for ${suggestion.step.duration_hours} hours`
+                          : ''
+                      }; give a reason to decide otherwise`,
+                    },
+                  ],
+                });
+              }
+              const result = await deps.restrictions.apply(
+                tx,
+                actor,
+                {
+                  caseId: row.id,
+                  memberId,
+                  action: route.action,
+                  reasonCode: input.reason_code,
+                  memberMessageKey: input.member_message_key,
+                  ...(input.duration_hours !== undefined
+                    ? { durationHours: input.duration_hours }
+                    : {}),
+                  ...(input.scope ? { scope: input.scope } : {}),
+                  ...(input.note !== undefined ? { note: input.note } : {}),
+                  ...(suggestion ? { ladderSuggestion: suggestion } : {}),
+                  ...(leaves && input.off_ladder_reason
+                    ? { offLadderReason: input.off_ladder_reason }
+                    : {}),
+                  // MOD-10 rule 23 (P-0870): the confirmed chargeback suggestion.
+                  ...(restrictionSourceOf({ kind: row.kind, source_table: source.source_table }) ===
+                  'chargeback'
+                    ? { restrictionSource: 'chargeback' as const }
+                    : {}),
+                },
+                audit,
+              );
+              afterCommit = result.afterCommit;
+              if (result.kind === 'pending_approval') {
+                // Rule 20: the case stays claimed until the approval runs.
+                await tx.execute(sql`
                 UPDATE moderation_cases SET pending_approval_id = ${result.approvalId}::uuid
                  WHERE id = ${row.id}::uuid`);
-              await auditDecision({ status: 'claimed', pending_approval_id: result.approvalId });
-              const view = await viewOf(tx, row.id);
-              return {
-                kind: 'pending_approval',
-                approvalId: result.approvalId,
-                expiresAt: result.expiresAt,
-                effects: effectsOf(row, view, false),
-              };
+                await auditDecision({ status: 'claimed', pending_approval_id: result.approvalId });
+                const view = await viewOf(tx, row.id);
+                return {
+                  kind: 'pending_approval',
+                  approvalId: result.approvalId,
+                  expiresAt: result.expiresAt,
+                  effects: effectsOf(row, view, false),
+                };
+              }
+              await decideCases(tx, [row.id], route.action);
+              await resolveReport(tx, source, 'actioned', input.reason_code);
+              if (source.source_table === 'reports') {
+                await queueReportReviewedNotice(tx, source.source_id);
+              }
+              await auditDecision({
+                status: 'decided',
+                action_id: result.actionId,
+                ladder_step: suggestion?.step.action ?? null,
+                off_ladder: leaves,
+              });
+              return decided();
             }
-            await decideCases(tx, [row.id], route.action);
-            await resolveReport(tx, source, 'actioned', input.reason_code);
-            if (source.source_table === 'reports') {
-              await queueReportReviewedNotice(tx, source.source_id);
-            }
-            await auditDecision({
-              status: 'decided',
-              action_id: result.actionId,
-              ladder_step: suggestion?.step.action ?? null,
-              off_ladder: leaves,
-            });
-            return decided();
           }
-        }
-      });
+        },
+      );
+      await afterCommit?.();
+      return answer;
     },
   };
 };

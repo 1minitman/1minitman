@@ -6,8 +6,13 @@ import {
 } from '@1minitman/billing';
 import type { FlutterwaveSubscriptionControl } from '@1minitman/billing';
 import type postgres from 'postgres';
-import { BillingSyncRefusal, memberOf } from './sync-common';
-import { applyPause, applyResume, markErasureCancelled } from './web-billing-handoffs';
+import { BillingSyncRefusal, memberOf, termsAcceptedAt } from './sync-common';
+import {
+  applyPause,
+  applyResume,
+  applyUncancel,
+  markErasureCancelled,
+} from './web-billing-handoffs';
 
 // `billing.sync` for Flutterwave (MOD-10-API-04a, P-0512; plan §4.1, rules 1, 3, 4, 19; TRX-302;
 // GAP-MOD10-48). A stored Flutterwave event (the webhook, or the verify route's hand-off) names
@@ -102,6 +107,8 @@ export const applyFlutterwave = async (
   // by request_web_billing_handoff() (0127). An erasure cancels as a member's cancel does.
   if (payload.source === 'pause') return applyPause(tx, client, payload.data ?? {});
   if (payload.source === 'resume') return applyResume(tx, control, payload.data ?? {});
+  // P-0875: an A19 admin's resume of a cancel or a scheduled downgrade.
+  if (payload.source === 'uncancel') return applyUncancel(tx, control, payload.data ?? {});
   if (payload.source === 'erasure_cancel') {
     const member = await applyPlanChange(tx, client, 'cancel', {
       ...(payload.data ?? {}),
@@ -142,16 +149,24 @@ export const applyFlutterwave = async (
   );
   const environment = client.environment;
   const key = `flutterwave:${txRef}`;
+  // Purchase evidence (P-0535; TRX-319): the checkout session's device, only if it is a device of
+  // this member; the terms they had accepted when they paid. Flutterwave documents no 3-D Secure
+  // result we can read (GAP-MOD10-99), and no trusted country reaches here yet (GAP-MOD10-97).
+  const deviceId =
+    verified.deviceId && /^[0-9a-f-]{36}$/i.test(verified.deviceId) ? verified.deviceId : null;
+  const device = tx`(SELECT d.id FROM devices d
+                      WHERE d.id = ${deviceId}::uuid AND d.user_id = ${member}::uuid)`;
 
   if (mismatch === 'status') {
     // Declined or abandoned: kept for the member's history, nothing granted.
     await tx`
       INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
                                 idempotency_key, kind, status, amount_usd_cents, payment_method,
-                                failure_code, environment)
+                                failure_code, environment, device_id, terms_document_id)
       VALUES (${member}::uuid, ${price.product_id}, ${price.price_id}::uuid, 'flutterwave',
               ${verified.id}, ${key}, ${change?.kind ?? 'purchase'}, 'failed', ${expected},
-              ${methodOf(verified.paymentType)}, ${verified.status.slice(0, 40)}, ${environment})
+              ${methodOf(verified.paymentType)}, ${verified.status.slice(0, 40)}, ${environment},
+              ${device}, ${termsAcceptedAt(tx, member, startOf(verified, now))})
       ON CONFLICT (idempotency_key) DO NOTHING`;
     return member;
   }
@@ -164,18 +179,20 @@ export const applyFlutterwave = async (
                               idempotency_key, kind, status, amount_usd_cents,
                               proration_credit_usd_cents, payment_method,
                               card_brand, card_last4, occurred_at, environment,
-                              fulfilment_pending_at)
+                              fulfilment_pending_at, device_id, terms_document_id)
     VALUES (${member}::uuid, ${price.product_id}, ${price.price_id}::uuid, 'flutterwave',
             ${verified.id}, ${key}, ${change?.kind ?? 'purchase'}, 'succeeded', ${expected},
             ${change?.kind === 'upgrade' ? price.amount - expected : 0},
             ${methodOf(verified.paymentType)}, ${card?.brand?.slice(0, 20) ?? null},
             ${card?.last4 ?? null}, ${startOf(verified, now)}::timestamptz, ${environment},
-            ${oneOff ? now.toISOString() : null}::timestamptz)
+            ${oneOff ? now.toISOString() : null}::timestamptz, ${device},
+            ${termsAcceptedAt(tx, member, startOf(verified, now))})
     ON CONFLICT (idempotency_key) DO UPDATE
        SET provider_transaction_id = EXCLUDED.provider_transaction_id, status = 'succeeded',
            payment_method = EXCLUDED.payment_method, card_brand = EXCLUDED.card_brand,
            card_last4 = EXCLUDED.card_last4, occurred_at = EXCLUDED.occurred_at,
-           failure_code = NULL, fulfilment_pending_at = EXCLUDED.fulfilment_pending_at
+           failure_code = NULL, fulfilment_pending_at = EXCLUDED.fulfilment_pending_at,
+           device_id = EXCLUDED.device_id, terms_document_id = EXCLUDED.terms_document_id
      WHERE transactions.status = 'failed'
     RETURNING id::text AS id`;
   // Applied already, by the other copy of this event. A failed attempt on the same reference is
@@ -238,10 +255,16 @@ export const applyFlutterwave = async (
             ${JSON.stringify({ store: 'flutterwave', environment })}::jsonb)`;
   // P-0513 (TRX-300): a web trial converts when its member subscribes on the web while it runs
   // (cancelled or not); a trial that already ended is not a conversion (review, 15 Dec 2026).
-  await tx`
+  const converted = await tx`
     UPDATE trials SET converted_at = now(), subscription_id = ${sub.id}::uuid
      WHERE user_id = ${member}::uuid AND provider = 'flutterwave' AND converted_at IS NULL
-       AND ends_at > now()`;
+       AND ends_at > now()
+    RETURNING id`;
+  // P-0943 (TRX-718, GAP-MOD10-118): the converting payment is a trial conversion, as RevenueCat
+  // records one, so reports by kind agree across providers.
+  if (converted.length > 0) {
+    await tx`UPDATE transactions SET kind = 'trial_conversion' WHERE id = ${paid.id}::uuid`;
+  }
   if (card) await saveCard(tx, member, card);
   // Rule 4: through the entitlement service.
   await tx`
@@ -268,6 +291,9 @@ export interface StoredFlutterwaveEvent {
     plan?: unknown;
     provider_subscription_id?: unknown;
     customer_email?: unknown;
+    /** Who asked: `admin:<id>` for an A19 action (P-0875), MOD-05 or MOD-16 for theirs. */
+    requested_by?: unknown;
+    paused_reason?: unknown;
   };
 }
 
@@ -436,7 +462,7 @@ const applyPlanChange = async (
     await tx`
       INSERT INTO subscription_events (subscription_id, event, from_plan, occurred_at, details)
       VALUES (${held.id}::uuid, 'cancel_scheduled', ${held.plan}, now(),
-              ${JSON.stringify({ store: 'flutterwave', reasons })}::jsonb)`;
+              ${JSON.stringify({ store: 'flutterwave', reasons, requested_by: data.requested_by ?? null })}::jsonb)`;
     return member;
   }
   const plan = data.plan === 'premium' || data.plan === 'gold' ? data.plan : null;
@@ -449,7 +475,7 @@ const applyPlanChange = async (
   await tx`
     INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at, details)
     VALUES (${held.id}::uuid, 'downgrade_scheduled', ${held.plan}, ${plan}, now(),
-            ${JSON.stringify({ store: 'flutterwave', effective_at: held.ends })}::jsonb)`;
+            ${JSON.stringify({ store: 'flutterwave', effective_at: held.ends, requested_by: data.requested_by ?? null })}::jsonb)`;
   return member;
 };
 
@@ -475,4 +501,5 @@ const applyStop = async (
   return data.member_id;
 };
 
-const CANCEL_REASONS = new Set(['cost', 'met', 'few', 'break', 'unsafe', 'other']);
+// `admin_request`: an A19 admin's cancel (P-0875; migration 0254).
+const CANCEL_REASONS = new Set(['cost', 'met', 'few', 'break', 'unsafe', 'other', 'admin_request']);

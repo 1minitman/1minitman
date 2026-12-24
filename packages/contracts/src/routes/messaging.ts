@@ -1,5 +1,4 @@
 import { createRoute, z } from '@hono/zod-openapi';
-import type { ProblemCode } from '../errors/registry';
 import { MatchIdParamsSchema } from '../schemas/discovery';
 import { IdempotencyKeySchema } from '../schemas/headers';
 import {
@@ -40,6 +39,7 @@ import {
   ThreadQuerySchema,
 } from '../schemas/messaging';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // The 1-Minute Intro, chat, Direct Specs and calls (MOD-08-API-01, P-0439; MOD-08 plan §4.1;
 // TRX-241). Every route is registered in the API's OpenAPI document before its handler exists
@@ -59,7 +59,6 @@ const route = (tag: string, policy: string | null = null) => ({
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: policy,
 });
-const SESSION = ['unauthenticated', 'session_expired'] as const satisfies readonly ProblemCode[];
 
 // ---- Matches ----
 
@@ -72,7 +71,7 @@ export const matchesListRoute = createRoute({
     'Active matches with no intro decision yet, newest first, with the other member’s card, the intro session’s state, `intro_expires_at` (hours left: `intro.window_hours`) and `decide_by`. Needs `intro.one_minute` (403 `entitlement`, upsell `B0`). Only the caller’s matches.',
   request: { query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement'),
     200: { description: 'One page.', content: json(MatchesPageSchema) },
   },
 });
@@ -86,7 +85,7 @@ export const matchUnmatchRoute = createRoute({
     'Through `unmatch()`: closes the chat for both members (`conversation.closed`, reason `unmatched`), cannot be undone, and hides the pair for `unmatch.cooldown_days` (rule 19). Returns silently when the match is no longer active. 404 when the caller is not a participant.',
   request: { params: MatchIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Unmatched.' },
   },
 });
@@ -103,7 +102,7 @@ export const introOpenRoute = createRoute({
   request: { params: IntroIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'entitlement',
       'expired',
       'already_decided',
@@ -120,14 +119,14 @@ export const introMessageRoute = createRoute({
   path: '/intros/{id}/message',
   summary: 'Send the one intro message: text or voice note (D6, MF2)',
   description:
-    'One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3).',
+    'One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3). 409 `media_not_ready` while the voice note is still being processed, moderated or transcribed (P-0862); 422 for one rejected, of another kind or not the member’s.',
   request: {
     params: IntroIdParamsSchema,
     body: { content: json(IntroMessageRequestSchema), required: true },
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'already_sent',
@@ -135,6 +134,7 @@ export const introMessageRoute = createRoute({
       'conversation_not_live',
       'not_found',
       'rate_limited',
+      'media_not_ready',
     ),
     200: { description: 'The stored intro message.', content: json(IntroMessageSchema) },
   },
@@ -152,7 +152,13 @@ export const introDecisionRoute = createRoute({
     body: { content: json(IntroDecisionRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'entitlement', 'intro_not_ended', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'entitlement',
+      'intro_not_ended',
+      'not_found',
+    ),
     200: { description: 'The outcome so far.', content: json(IntroDecisionResultSchema) },
   },
 });
@@ -167,7 +173,7 @@ export const introSkipRoute = createRoute({
   request: { params: IntroIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'entitlement',
       'conversation_limit',
       'already_decided',
@@ -188,7 +194,7 @@ export const conversationsListRoute = createRoute({
     '`v_chat_list` rows, by `last_message_at` newest first, keyset paginated. Closed, hidden and archived conversations are not listed.',
   request: { query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'One page.', content: json(ConversationsPageSchema) },
   },
 });
@@ -202,7 +208,7 @@ export const conversationsSearchRoute = createRoute({
     'Nicknames and message bodies in the caller’s own conversations; `conversation_id` limits it to one thread (D10 search in chat). `q` is at least 2 characters (422 `validation`). Scope per GAP-MOD08-12 (Recommendation).',
   request: { query: ConversationSearchQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'Matching conversations.', content: json(ConversationSearchPageSchema) },
   },
 });
@@ -216,7 +222,7 @@ export const conversationThreadRoute = createRoute({
     'Messages newest first with attachments and reactions, keyset paginated with `before`; the caller’s participant state; the other member’s read watermark for viewers with `chat.read_receipts` only (Gold; rule 12). 404 when the caller is not a participant.',
   request: { params: ConversationIdParamsSchema, query: ThreadQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'One page of the thread.', content: json(ThreadPageSchema) },
   },
 });
@@ -227,14 +233,14 @@ export const messageSendRoute = createRoute({
   path: '/conversations/{id}/messages',
   summary: 'Send a message (D9)',
   description:
-    'Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000).',
+    'Needs `chat.full` (403 `entitlement`, upsell `D15` Premium; rule 8); effects need `chat.message_effects` and an active effect the sender’s role meets (rule 11). Limited by `messages.user` (30 a minute) and `messages.daily` (1,000 a day; rule 21). A repeat of `client_msg_id` returns the original message with `replayed: true` (rule 22). Failures map to `send_failure_t` (ES6): 422 `safety_filter` (the message is not stored and never auto-resent; rule 14), 403 `conversation_limit` (upsell `D15` Premium or Gold), 403 `restricted` (new threads only; rule 13), 429 `rate_limited`. 409 `conversation_not_live` when the conversation is not open, and also when either member has blocked the other, so a block is never revealed (TRX-257; 1MM-STD-13 §4.5). `body` at most `chat.message_max_chars` (ceiling 2,000). 409 `media_not_ready` while an attachment is still being processed, moderated or (a voice note) transcribed (P-0862, GAP-MOD08-67): retry later; 422 `validation` for one rejected, of another kind or not the sender’s.',
   request: {
     params: ConversationIdParamsSchema,
     body: { content: json(SendMessageRequestSchema), required: true },
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'conversation_limit',
@@ -243,6 +249,7 @@ export const messageSendRoute = createRoute({
       'rate_limited',
       'conversation_not_live',
       'not_found',
+      'media_not_ready',
     ),
     200: { description: 'The message.', content: json(SendMessageResultSchema) },
   },
@@ -260,7 +267,7 @@ export const conversationReadRoute = createRoute({
     body: { content: json(ReadMarkRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     204: { description: 'Marked.' },
   },
 });
@@ -277,7 +284,7 @@ export const conversationPatchRoute = createRoute({
     body: { content: json(ConversationPatchSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'The caller’s state.', content: json(ParticipantStateSchema) },
   },
 });
@@ -289,7 +296,7 @@ export const conversationMediaRoute = createRoute({
   summary: 'Shared media (D10)',
   request: { params: ConversationIdParamsSchema, query: CursorOnlyQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found'),
     200: { description: 'One page.', content: json(ConversationMediaPageSchema) },
   },
 });
@@ -308,7 +315,7 @@ export const messageReactionSetRoute = createRoute({
     body: { content: json(ReactionSetRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'rate_limited'),
     200: { description: 'The reaction.', content: json(MessageReactionSchema) },
   },
 });
@@ -321,7 +328,7 @@ export const messageReactionDeleteRoute = createRoute({
   description: 'Naturally idempotent. Sends `message.reaction` with `emoji` null.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found', 'rate_limited'),
+    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
     204: { description: 'Removed.' },
   },
 });
@@ -335,7 +342,7 @@ export const messageDeleteRoute = createRoute({
     'Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_found'),
     204: { description: 'Deleted.' },
   },
 });
@@ -355,7 +362,7 @@ export const directSpecCreateRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'entitlement',
       'quota_exhausted',
@@ -379,7 +386,7 @@ export const requestsListRoute = createRoute({
     '`list` `pending` (default) or `filtered` (likely spam; rule 18), with the sender’s card. The sender never sees read status before acceptance (rule 12).',
   request: { query: RequestsQuerySchema },
   responses: {
-    ...problemResponses(...SESSION, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'One page.', content: json(RequestsPageSchema) },
   },
 });
@@ -394,7 +401,7 @@ export const requestAcceptRoute = createRoute({
   request: { params: RequestIdParamsSchema },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'conversation_limit',
       'entitlement',
       'not_pending',
@@ -413,7 +420,7 @@ export const requestDeclineRoute = createRoute({
     'The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.',
   request: { params: RequestIdParamsSchema },
   responses: {
-    ...problemResponses(...SESSION, 'not_pending', 'not_found'),
+    ...problemResponses(...memberGuardProblems(), 'not_pending', 'not_found'),
     204: { description: 'Declined.' },
   },
 });
@@ -435,7 +442,7 @@ export const callStartRoute = createRoute({
   },
   responses: {
     ...problemResponses(
-      ...SESSION,
+      ...memberGuardProblems(),
       'validation',
       'feature_disabled',
       'entitlement',
@@ -457,7 +464,7 @@ const callAction = (action: 'answer' | 'decline' | 'end', summary: string) =>
   }) as const;
 
 const CALL_ACTION_PROBLEMS = problemResponses(
-  ...SESSION,
+  ...memberGuardProblems(),
   'feature_disabled',
   'illegal_state',
   'not_found',
@@ -498,7 +505,13 @@ export const callFeedbackRoute = createRoute({
     body: { content: json(CallFeedbackRequestSchema), required: true },
   },
   responses: {
-    ...problemResponses(...SESSION, 'validation', 'feature_disabled', 'illegal_state', 'not_found'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'feature_disabled',
+      'illegal_state',
+      'not_found',
+    ),
     204: { description: 'Recorded.' },
   },
 });

@@ -5,8 +5,10 @@
 //   index.json          the part files, in the order they are assembled
 //   document.json       everything but the paths, with the schemas two or more parts use
 //   paths-<key>.json    the paths whose first segment after the surface prefix is <key>
-//                       (`paths-_root.json`: paths outside the prefix), with the schemas only
-//                       those paths use
+//                       (`paths-_root.json`: paths outside the prefix; `paths-<key>-id.json`:
+//                       a `RECORD_PARTS` segment's paths under one record; a part named in
+//                       `SUBSEGMENT_PARTS`: a segment's paths by their second segment), with the
+//                       schemas only those paths use
 //
 // A document that is not split stays `openapi/<name>.json`. Read either layout with
 // `readOpenApiDocument` (or `assembleDocument` for another source, such as `git show`): it
@@ -23,14 +25,50 @@ const ROOT_KEY = '_root';
 const SEGMENT = /^[a-z0-9][a-z0-9-]*$/;
 const SCHEMA_REF = '#/components/schemas/';
 
-/** The part a path belongs to: its first segment after `prefix`, or `_root` outside it. */
+/**
+ * First segments whose paths under one record (`<segment>/{…}…`) are a part of their own,
+ * `paths-<segment>-id.json`, because the segment's part alone would reach 500 KB
+ * (MOD-00-REPO-followup-split-members-contract, P-0711: `/admin/v1/members/{id}…`, Member 360
+ * and its actions, apart from the directory's `/admin/v1/members…`).
+ */
+export const RECORD_PARTS = ['members'];
+const PARAMETER = /^\{[^/{}]+\}$/;
+
+/**
+ * First segments whose paths go to another part by their second segment, because the segment's
+ * part alone would reach 500 KB (MOD-15-API-06a, P-0854: the A29 collections, `cms/faqs`,
+ * `cms/press`, `cms/journal` and `cms/authors`, apart from A28's pages, blocks, media and
+ * settings in `cms`).
+ */
+export const SUBSEGMENT_PARTS = {
+  cms: {
+    faqs: 'cms-collections',
+    press: 'cms-collections',
+    journal: 'cms-collections',
+    authors: 'cms-collections',
+    // P-0855: stories, careers and investors, so each part stays under the 500 KB limit.
+    stories: 'cms-stories-careers-investors',
+    careers: 'cms-stories-careers-investors',
+    investors: 'cms-stories-careers-investors',
+  },
+};
+
+/**
+ * The part a path belongs to: its first segment after `prefix` (with `-id` when the segment is
+ * in `RECORD_PARTS` and the next one is a path parameter; the part `SUBSEGMENT_PARTS` names for
+ * its second segment), or `_root` outside it.
+ */
 export const partKey = (path, prefix) => {
   if (!path.startsWith(prefix)) return ROOT_KEY;
-  const segment = path.slice(prefix.length).split('/')[0];
+  const [segment, next] = path.slice(prefix.length).split('/');
   if (!SEGMENT.test(segment)) {
     throw new Error(`No part name for ${path}: first segment "${segment}" is not [a-z0-9-]`);
   }
-  return segment;
+  const sub = next === undefined ? undefined : SUBSEGMENT_PARTS[segment]?.[next];
+  if (sub) return sub;
+  return RECORD_PARTS.includes(segment) && next !== undefined && PARAMETER.test(next)
+    ? `${segment}-id`
+    : segment;
 };
 
 /** The schema names `node` references directly (`$ref: '#/components/schemas/<name>'`). */

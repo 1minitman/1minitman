@@ -282,9 +282,13 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
         }),
       url,
     );
-    await withAdminTx(owner, (tx) =>
-      tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`),
-    );
+    await withAdminTx(owner, async (tx) => {
+      await tx.execute(sql`DELETE FROM remote_config WHERE key LIKE ${`test.cfg_${run}%`}`);
+      // This file's approvals, so no later test's approvals list reads them (P-0661).
+      await tx.execute(
+        sql`DELETE FROM admin_approvals WHERE requested_by = ANY(${`{${admins.join(',')}}`}::uuid[])`,
+      );
+    });
     await Promise.all([
       database.close(),
       production.close(),
@@ -805,6 +809,65 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       await accepted('admin.session_idle_warning_minutes', 4);
     });
 
+    test('MOD-17 rule 8 (P-0846): a detection threshold must have its exact shape; null stays allowed', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      const stuffing = 'security.detect.credential_stuffing';
+      const spraying = 'security.detect.password_spraying';
+      for (const [key, value] of [
+        [stuffing, { window_minutes: 0, threshold: 5 }],
+        [stuffing, { window_minutes: 15 }],
+        [spraying, { window_minutes: 60, threshold: 2 }],
+      ] as const) {
+        const res = await ask(key, value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain('window_minutes');
+      }
+      for (const [key, value] of [
+        [stuffing, { window_minutes: 15, threshold: 50 }],
+        [spraying, { window_minutes: 60, threshold: 2, accounts: 20 }],
+      ] as const) {
+        const res = await ask(key, value);
+        expect(res.status).toBe(202);
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      }
+    });
+
+    test('P-0902 (TRX-677): a *_url key takes an https URL or null; "" only where the seed is ""', async () => {
+      const ask = async (key: string, value: unknown) => {
+        const path = `/config/remote/${key}`;
+        return call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      };
+      for (const [key, value] of [
+        ['billing.apple_refund_url', 'http://reportaproblem.apple.com'],
+        ['billing.store_manage_url.app_store', 'javascript:alert(1)'],
+        ['billing.store_manage_url.google_play', ''],
+        ['email.logo_url', 'https://user:pw@cdn.example.com/logo.png'],
+        // 0258 (P-0901): seeded null, so "" is refused too.
+        ['billing.web_app_url', 'http://pay.example.com'],
+        ['billing.web_app_url', ''],
+      ] as const) {
+        const res = await ask(key, value);
+        expect({ key, status: res.status }).toEqual({ key, status: 422 });
+        expect(JSON.stringify(await json(res))).toContain('An https URL');
+      }
+      for (const [key, value] of [
+        ['billing.apple_refund_url', 'https://reportaproblem.apple.com'],
+        ['billing.store_manage_url.google_play', null],
+        ['email.logo_url', ''],
+        ['email.logo_url', 'https://cdn.example.com/logo.png'],
+        ['billing.web_app_url', 'https://pay.example.com'],
+      ] as const) {
+        const res = await ask(key, value);
+        expect({ key, value, status: res.status }).toEqual({ key, value, status: 202 });
+        const id = (await json(res)).approval_id as string;
+        expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+      }
+    });
+
     test('MOD-01 rule 46: two idle writes in flight run one after the other', async () => {
       // From warning 2 and timeout 30, "warning to 5" and "timeout to 5" each pass alone; together
       // they would leave the warning equal to the timeout. The second waits for the first's lock
@@ -1047,10 +1110,13 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
     // An approved approval inserted for the test, as the engine leaves one before it executes.
     const approved = async (permissionKey: string, targetType: string, targetId: string) => {
       const [row] = (await database.db.execute(
+        // The engine always stores the change as `{ before, after }` (P-0661: a row without it
+        // breaks every later approvals list a test reads).
         sql`INSERT INTO admin_approvals (permission_key, action, target_type, target_id, reason,
-                                         requested_by, status, decided_by, decided_at)
+                                         payload, requested_by, status, decided_by, decided_at)
             VALUES (${permissionKey}, 'test.rule5', ${targetType}, ${targetId}, ${reason},
-                    ${editor.adminId}::uuid, 'approved', ${decider.adminId}::uuid, now())
+                    '{"before": {}, "after": {}}'::jsonb, ${editor.adminId}::uuid, 'approved',
+                    ${decider.adminId}::uuid, now())
             RETURNING id::text AS id`,
       )) as unknown as { id: string }[];
       return row?.id ?? '';

@@ -2,15 +2,20 @@ import type { MessageKey } from '@1minitman/i18n';
 import { fontSizes, size } from '@1minitman/tokens';
 import { PairMark, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs, useRouter } from 'expo-router';
 import type { ComponentProps } from 'react';
 import { Text, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MenuDrawer } from '@/components/menu/menu-drawer';
+import { MenuRow, MenuSection } from '@/components/menu/menu-parts';
+import { badgeText, chatsCount, useUnread } from '@/lib/badges';
+import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
+import { RealtimeProvider } from '@/lib/realtime/realtime';
 import { useTranslate } from '@/lib/i18n';
 import { FONT } from '@/providers/fonts';
 import { useFlag, type ShellFlags } from '@/stores/flags';
+import { useSessionStore } from '@/stores/session';
 
 type IconName = ComponentProps<typeof Feather>['name'];
 
@@ -56,9 +61,11 @@ const MAX_TEXT_SCALE = 2;
  */
 export default function TabsLayout() {
   const t = useTranslate();
+  const router = useRouter();
   const insets = useSafeAreaInsets();
   const select = useHaptic('selection');
   const groupsEnabled = useFlag('groups.enabled');
+  const member = useSessionStore((state) => state.member);
   // The bar grows by what the label grows when the member has asked the phone for larger text,
   // so the label is never cut off at the bottom.
   const textScale = Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_TEXT_SCALE);
@@ -69,9 +76,31 @@ export default function TabsLayout() {
   const border = useThemeColor('border');
 
   const shown = (tab: TabSpec) => tab.flag !== 'groups.enabled' || groupsEnabled;
+  // The tab badges (P-0945): Likes and Chats only (Groups has no count yet, GAP-MOD00-98).
+  const unread = useUnread();
+  const countOf = (tab: TabSpec) =>
+    tab.name === 'likes' ? (unread?.likes ?? 0) : tab.name === 'chats' ? chatsCount(unread) : 0;
+  const badgeOf = (tab: TabSpec) => {
+    const text = badgeText(countOf(tab));
+    return text
+      ? {
+          tabBarBadge: text,
+          tabBarAccessibilityLabel: fillMessage(t('tabs.unread'), {
+            tab: t(tab.label),
+            count: text,
+          }),
+        }
+      : {};
+  };
 
+  // A suspended or banned member has H6 only (MOD-05-MOB-01, P-0715): never the tabs.
+  if (member?.status === 'suspended' || member?.status === 'banned') {
+    return <Redirect href="/suspended" />;
+  }
+
+  // The member socket (P-0810) lives with the signed-in tabs: the screens pushed over them keep it.
   return (
-    <>
+    <RealtimeProvider>
       <Tabs
         screenOptions={{
           headerShown: false,
@@ -97,6 +126,7 @@ export default function TabsLayout() {
             name={tab.name}
             options={{
               title: t(tab.label),
+              ...badgeOf(tab),
               // `href: null` takes the tab out of the bar, and a hidden tab that is open is
               // replaced by the first one shown. Both are expo-router's doing (read at 58.0.34,
               // where the option becomes `hidden`): look again when the router is upgraded.
@@ -132,7 +162,17 @@ export default function TabsLayout() {
           />
         ))}
       </Tabs>
-      <MenuDrawer />
-    </>
+      <MenuDrawer>
+        {/* H1 (P-0718). Other destinations join as their screens are built. */}
+        <MenuSection label={t('menu.support')}>
+          <MenuRow
+            label={t('help.title')}
+            icon="help-circle"
+            onPress={() => router.push('/help')}
+            testID="menu.help"
+          />
+        </MenuSection>
+      </MenuDrawer>
+    </RealtimeProvider>
   );
 }

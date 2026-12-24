@@ -2,15 +2,30 @@ import { create } from 'zustand';
 
 /**
  * The public feature flags the shell reads, by their `feature_flags` key. The values here are
- * what the app shows before it has been told anything: the Groups tab is visible. The config
- * task of MOD-02 writes the values `GET /v1/config` returns with `setFlags`; nothing in this
- * file calls the API.
+ * what the app shows before it has been told anything: the Groups tab is visible, and calls are
+ * off (`calls.enabled`, a kill switch that stays off until the owner turns it on, OD-20). The
+ * configuration (`lib/config.ts`, P-0714) writes the values `GET /v1/config` returns, from its
+ * cache at launch and from each answer; nothing in this file calls the API.
  */
 export interface ShellFlags {
   'groups.enabled': boolean;
+  /** MF4 and D9's call button (P-0816): hidden while off; calls themselves come after launch. */
+  'calls.enabled': boolean;
+  /** MF6 Spotlight (P-0910): unreachable while off; off until the configuration says on. */
+  'spotlight.enabled': boolean;
+  /**
+   * A5 (P-0946): off, sign-ups are paused and A5 offers none (the API refuses them too,
+   * `registration_closed`); open until the configuration says otherwise.
+   */
+  'registration.open': boolean;
 }
 
-export const FLAG_DEFAULTS: ShellFlags = { 'groups.enabled': true };
+export const FLAG_DEFAULTS: ShellFlags = {
+  'groups.enabled': true,
+  'calls.enabled': false,
+  'spotlight.enabled': false,
+  'registration.open': true,
+};
 
 interface FlagsState {
   flags: ShellFlags;

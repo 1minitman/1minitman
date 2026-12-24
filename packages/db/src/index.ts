@@ -30,6 +30,13 @@ export type {
 } from './outbox';
 export { enqueueNotification, UnknownTemplateError } from './notification-outbox';
 export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
+// MOD-16-API-05c (P-0704): the retention registry, from 1MM-DB-06 §5, read by A36 and the worker.
+export { RETENTION_REGISTRY, type RetentionRule } from './retention-registry';
+export {
+  CHECKIN_LOCATION_DAYS,
+  expiredCheckinLocations,
+  OPEN_ESCALATION_STATUSES,
+} from './checkin-location';
 export {
   forgetDevicePushTokens,
   forgetEndedSessionsPushTokens,
@@ -84,6 +91,13 @@ export {
   claimTimeoutMinutes,
   releaseStaleClaims,
 } from './review-claims';
+// MOD-09-WRK-01 part (P-0619, TRX-409): the age-check expiry step of cases.release_stale.
+export {
+  AGE_CHECK_EXPIRE_ACTION,
+  AGE_CHECK_TARGET,
+  expireAgeChecks,
+  type ExpiredAgeCheck,
+} from './age-check-expiry';
 export type { ReleasedClaim } from './review-claims';
 export {
   approvalRefusal,
@@ -276,3 +290,111 @@ export type {
 // MOD-09-API-02 (P-0482, TRX-275): the trust-signal writer (migration 0098).
 export { recordTrustSignal, TRUST_SIGNAL_KINDS, TrustSignalWeightMissing } from './trust-signals';
 export type { TrustSignalInput, TrustSignalKind } from './trust-signals';
+// MOD-18-DB-02 (P-0596): the view- and table-backed metric reads, for the admin API.
+export {
+  MAX_RANGE_DAYS,
+  SMALL_CELL,
+  assertRange,
+  memberCell,
+  type MemberCell,
+  rateCell,
+  round4,
+  totalUnlessRevealing,
+  type RateCell,
+  type RateParts,
+} from './analytics-cells';
+export {
+  memberScopeSql,
+  scopedMembersSql,
+  type AnalyticsScope,
+  type MemberFilter,
+} from './analytics-scope';
+export {
+  FUNNEL_STEPS,
+  funnel,
+  type FunnelBreakdown,
+  type FunnelQuery,
+  type FunnelResult,
+  type FunnelStep,
+  type FunnelStepCell,
+  type FunnelTotalCell,
+} from './analytics-funnel';
+export {
+  MAX_RETENTION_PERIODS,
+  retention,
+  type RetentionQuery,
+  type RetentionRow,
+} from './analytics-retention';
+export { matchingHealth, type MatchingHealth, type MatchingQuery } from './analytics-matching';
+export { safetyKpis, type SafetyKpis, type SafetyQuery } from './analytics-safety';
+export { badgeMeasures, type BadgeMeasures, type BadgeQuery } from './analytics-badge';
+export { paidMeasures, type PaidMeasures, type PaidQuery } from './analytics-paid';
+export { markets, type MarketRow, type MarketsQuery, type MarketsTotal } from './analytics-markets';
+export {
+  dailyActiveByPlatform,
+  dailyActiveMembers,
+  installs,
+  moderationQueues,
+  monthlyActiveMembers,
+  overviewForCountry,
+  overviewTotals,
+  revenueForCountry,
+  usabilityScorecard,
+  webRedirects,
+  type CountryRevenue,
+  type CountryTotals,
+  type DayRange,
+  type OverviewTotals,
+  type UsabilityScorecard,
+} from './analytics-reads';
+export {
+  addTrustedContact,
+  removeTrustedContact,
+  answerCheckin,
+  recordMeetupFeedback,
+  raiseEscalation,
+  snoozeCheckin,
+  cancelMeetup,
+  cancelMeetupsForPair,
+  createMeetup,
+  MeetupGuardError,
+  meetupRefusalOf,
+  proposeMeetupTime,
+  respondMeetup,
+} from './meetup-writes';
+export type {
+  AddTrustedContactInput,
+  EscalationKind,
+  RaisedEscalation,
+  RaiseEscalationInput,
+  CreateMeetupInput,
+  MeetupRefusal,
+  MeetupWrite,
+  RespondMeetupResult,
+  RsvpAnswer,
+} from './meetup-writes';
+export { mintShareToken, SHARE_TOKEN_PATTERN, shareTokenHash } from './share-tokens';
+export {
+  liveKinds,
+  recomputedStatus,
+  settleAccountStatus,
+  unhideProfile,
+} from './account-sanctions';
+export type { AccountStatus as SanctionAccountStatus, RestrictionKind } from './account-sanctions';
+// MOD-13-API-09 (P-0587): the A15 queue row, shared by the admin desk and checkin.escalate.
+export {
+  ESCALATION_ROW_SELECT,
+  isoTime,
+  isoTimeOrNull,
+  readEscalationRow,
+  toEscalationRow,
+  type EscalationQueueRow,
+  type EscalationRowRaw,
+} from './escalation-rows';
+
+// MOD-15-API-08b (P-0645): the A29 waitlist filters, shared by the admin API and the worker.
+export {
+  WAITLIST_IDENTIFIER_COLUMN,
+  waitlistEntriesWhere,
+  type WaitlistEntryFilters,
+} from './waitlist-admin';

@@ -4,8 +4,8 @@ import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
-import { abuseSurfaceFor, bodyHash, charCount } from '../domain/send';
-import { messageView, type MessageView } from './chat';
+import { messageSurface, bodyHash, charCount } from '../domain/send';
+import { messageViews, type MessageView } from './chat';
 import type { ChatReader, ChatSigner } from './chat-ports';
 import { scrubbed } from './scrub';
 import type { PublishToUser, SendLimiter, SendStore } from './send-ports';
@@ -120,13 +120,34 @@ export const createMessageSender = (deps: MessageSenderDeps) => {
           throw new ProblemError('dependency_unavailable');
         }
       }
-      // Rule 14: block_inline refuses (never stored); warn_receiver stores the message warned.
+      // P-0862 (GAP-MOD08-67): an attachment still on its way (processing, moderation pending or
+      // flagged, a voice note without its transcript) is 409 media_not_ready, so the client
+      // retries; a rejected one, another kind or one not the sender's stays the definer's 422.
+      const mediaIds = (request.attachments ?? []).map((a) => a.media_id);
+      if (mediaIds.length > 0 && (await deps.store.mediaNotReady(memberId, mediaIds))) {
+        throw new ProblemError('media_not_ready');
+      }
+      // Rule 14: block_inline refuses (never stored); warn_receiver stores the message warned. A
+      // voice note is checked by its transcript, on the same surface and at every send (P-0804).
+      // Past the readiness check, no transcript means it is not the sender's chat voice note.
+      let text = request.body;
+      if (request.kind === 'voice') {
+        const mediaId = request.attachments?.[0]?.media_id;
+        const transcript = mediaId ? await deps.store.voiceTranscript(memberId, mediaId) : null;
+        if (transcript === null) {
+          throw invalid('attachments', 'not_allowed', 'This voice note cannot be sent.');
+        }
+        text = transcript;
+      }
       let verdict: 'clean' | 'warned' = 'clean';
       let flags: string[] = [];
-      if (request.body !== undefined) {
+      if (text !== undefined) {
         const check = await deps.abuse.evaluate({
-          surface: abuseSurfaceFor(context.messageCount, context.earlyCount),
-          text: request.body,
+          surface: messageSurface({
+            messageCount: context.messageCount,
+            earlyCount: context.earlyCount,
+          }),
+          text,
           locale,
           userId: memberId,
           subjectRef: conversationId,
@@ -184,7 +205,8 @@ export const createMessageSender = (deps: MessageSenderDeps) => {
       }
       const row = await deps.reader.message(memberId, conversationId, sent.messageId);
       if (!row) throw new Error('sent message not readable');
-      const message = await messageView(row, deps.signer);
+      const [message] = await messageViews([row], deps.signer, memberId);
+      if (!message) throw new Error('sent message not readable');
       // A replay is the original: it was announced when it was first sent.
       if (!sent.replayed) await announce([context.otherUserId, memberId], message);
       return { message, replayed: sent.replayed };

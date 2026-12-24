@@ -36,6 +36,7 @@ import {
 } from '../notifications/deliver';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import { processResendEvents } from '../notifications/resend-events';
 import { createNotificationsDeliver } from './notifications-deliver';
 
 // notifications.deliver v1 as app_worker: e-mail (MOD-11-WRK-01a, TRX-149), SMS and in-app
@@ -158,6 +159,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
   afterAll(async () => {
     await owner`DELETE FROM inbox_items WHERE user_id = ${memberId}`;
     await clearTest();
+    if (resendIds.length > 0) {
+      await owner`DELETE FROM webhook_events WHERE provider = 'resend' AND event_id IN ${owner(resendIds)}`;
+    }
     // The cascade must not deadlock with partition DDL (40P01): under the shared lock.
     await withSharedTablesLock(() => owner`DELETE FROM users WHERE id = ${memberId}`, migrationUrl);
     await Promise.all([owner.end(), worker.close()]);
@@ -433,6 +437,137 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
   });
 
+  // P-0828 (TRX-602): Resend's stored events, as the API's /webhooks/resend intake stores them
+  // (verified, `received`, named by the Svix message id).
+  const resendIds: string[] = [];
+  const resendEvent = async (type: string, data: Record<string, unknown>) => {
+    const eventId = `msg_${run}_${crypto.randomUUID()}`;
+    await owner`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('resend', ${eventId}, ${type}, true,
+              ${JSON.stringify({ type, created_at: new Date().toISOString(), data })}::text::jsonb)`;
+    resendIds.push(eventId);
+    return eventId;
+  };
+  const eventRow = async (eventId: string) =>
+    (
+      await owner<{ status: string; error: string | null; attempts: number }[]>`
+        SELECT status, last_error AS error, attempts FROM webhook_events
+         WHERE provider = 'resend' AND event_id = ${eventId}`
+    )[0];
+  const suppression = async (address: string) =>
+    (
+      await owner<{ reason: string }[]>`
+        SELECT reason FROM email_suppressions WHERE email = ${address}`
+    )[0]?.reason ?? null;
+  const applyResend = () =>
+    processResendEvents(
+      (fn) => withWorkerTx(worker, fn),
+      () => false,
+    );
+
+  test('rule 13 (P-0828): a Resend hard bounce becomes a suppression, so the next e-mail to that address is not sent', async () => {
+    const address = `bounce.p0828.${run}@example.test`;
+    const event = await resendEvent('email.bounced', {
+      email_id: 're_1',
+      to: [address.toUpperCase()],
+      bounce: { type: 'Permanent', subType: 'General', message: 'mailbox does not exist' },
+    });
+    expect((await applyResend()).suppressed).toBeGreaterThanOrEqual(1);
+    expect(await eventRow(event)).toMatchObject({ status: 'processed', attempts: 1 });
+    expect(await suppression(address)).toBe('hard_bounce');
+    const [logged] = await owner<{ entry: unknown }[]>`
+      SELECT attempt_log -> -1 AS entry FROM webhook_events
+       WHERE provider = 'resend' AND event_id = ${event}`;
+    expect(logged!.entry).toMatchObject({ outcome: 'suppressed' });
+    const id = await other('N91', { address, params: { name: 'B' }, token: 't' });
+    const { emails, deps: d } = deps();
+    expect((await deliver(d))?.outcome).toEqual({
+      kind: 'suppressed',
+      reason: 'suppressed:hard_bounce',
+    });
+    expect(emails).toEqual([]);
+    expect((await state(id)).status).toBe('suppressed');
+  });
+
+  test('P-0828: a complaint suppresses; a soft or undetermined bounce does not; an unsubscribe is raised; run twice, nothing more', async () => {
+    const complained = `complaint.p0828.${run}@example.test`;
+    const soft = `soft.p0828.${run}@example.test`;
+    const undetermined = `undetermined.p0828.${run}@example.test`;
+    const unsubscribed = `unsub.p0828.${run}@example.test`;
+    const manual = `manual.p0828.${run}@example.test`;
+    await owner`INSERT INTO email_suppressions (email, reason)
+                VALUES (${unsubscribed}, 'unsubscribe_marketing'), (${manual}, 'manual')`;
+    const events = {
+      complaint: await resendEvent('email.complained', { email_id: 're_2', to: [complained] }),
+      soft: await resendEvent('email.bounced', {
+        to: [soft],
+        bounce: { type: 'Transient', subType: 'MailboxFull' },
+      }),
+      temporary: await resendEvent('email.bounced', {
+        to: [soft],
+        bounce: { type: 'Temporary', subType: 'MailboxFull' },
+      }),
+      undetermined: await resendEvent('email.bounced', {
+        to: [undetermined],
+        bounce: { type: 'Undetermined' },
+      }),
+      noType: await resendEvent('email.bounced', { to: [unsubscribed, manual] }),
+      unreadable: await resendEvent('email.bounced', { email_id: 're_3' }),
+    };
+    const first = await applyResend();
+    expect(first).toMatchObject({ unreadable: 1 });
+    expect(first.soft_bounce).toBeGreaterThanOrEqual(3);
+    expect([
+      await suppression(complained),
+      await suppression(soft),
+      await suppression(undetermined),
+      await suppression(unsubscribed),
+      await suppression(manual),
+    ]).toEqual(['complaint', null, null, 'hard_bounce', 'manual']);
+    expect(await eventRow(events.soft)).toMatchObject({ status: 'processed' });
+    expect(await eventRow(events.unreadable)).toMatchObject({
+      status: 'failed',
+      error: 'unreadable',
+    });
+    // Run again: every event was taken; nothing is claimed or written twice.
+    expect(await applyResend()).toEqual({});
+    for (const id of Object.values(events)) expect((await eventRow(id))?.attempts).toBe(1);
+  });
+
+  test('P-0828: an event whose suppression always throws is marked failed by its kind and holds back none behind it (#801 review)', async () => {
+    const poison = `poison.p0828.${run}@example.test`;
+    const good = `good.p0828.${run}@example.test`;
+    const fn = `t_p0828_refuse_${run.replace(/[^a-z0-9]/gi, '').toLowerCase()}`;
+    await owner.unsafe(`
+      CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.email = '${poison}' THEN RAISE EXCEPTION 'refused for the test'; END IF;
+        RETURN NEW;
+      END $$`);
+    await owner.unsafe(
+      `CREATE TRIGGER ${fn} BEFORE INSERT ON email_suppressions FOR EACH ROW EXECUTE FUNCTION ${fn}()`,
+    );
+    try {
+      const bad = await resendEvent('email.bounced', { to: [poison] });
+      const ok = await resendEvent('email.bounced', { to: [good] });
+      const counts = await applyResend();
+      expect(counts.failed).toBeGreaterThanOrEqual(1);
+      expect(await eventRow(bad)).toMatchObject({
+        status: 'failed',
+        error: 'P0001',
+        attempts: 1,
+      });
+      expect(await eventRow(ok)).toMatchObject({ status: 'processed', attempts: 1 });
+      expect([await suppression(poison), await suppression(good)]).toEqual([null, 'hard_bounce']);
+      // Not claimed again.
+      expect((await applyResend()).failed ?? 0).toBe(0);
+    } finally {
+      await owner.unsafe(`DROP TRIGGER IF EXISTS ${fn} ON email_suppressions`);
+      await owner.unsafe(`DROP FUNCTION IF EXISTS ${fn}()`);
+    }
+  });
+
   test("rules 4 and 5: a member's e-mail follows the category default or their switch", async () => {
     const off = await forMember('N93');
     const { emails, deps: d } = deps();
@@ -455,6 +590,128 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     } finally {
       await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
     }
+  });
+
+  describe('List-Unsubscribe (P-0612, GAP-MOD11-07)', () => {
+    const API = 'https://api.example.test';
+    /** An optional category no seed or other template touches: e-mail, not required. */
+    const OPTIONAL = `t612_${run}`;
+    const tokensOf = async () => {
+      const [row] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
+      return row!.n;
+    };
+    /**
+     * N93 (e-mail, not required) moved into OPTIONAL for the test, the member's e-mail switched on
+     * for it and for news and likes; all put back after. Every test holds the shared lock.
+     */
+    const withOptional = async <T>(work: () => Promise<T>) => {
+      await owner`INSERT INTO notification_categories (key, label_key, default_email, sort)
+                  VALUES (${OPTIONAL}, 'ncat.likes', true, 99) ON CONFLICT DO NOTHING`;
+      await owner`UPDATE notification_templates SET category_key = ${OPTIONAL} WHERE code = 'N93'`;
+      await owner`INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
+                  VALUES (${memberId}, 'news', 'email', true), (${memberId}, 'likes', 'email', true)`;
+      try {
+        return await work();
+      } finally {
+        await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+        await owner`DELETE FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
+        if (made.length > 0) await owner`DELETE FROM notifications WHERE id IN ${owner(made)}`;
+        made.length = 0;
+        await owner`UPDATE notification_templates SET category_key = 'likes' WHERE code = 'N93'`;
+        await owner`DELETE FROM notification_categories WHERE key = ${OPTIONAL}`;
+      }
+    };
+
+    test('optional e-mail: one fresh link per e-mail, its hash stored, the token only in the header', async () => {
+      await withOptional(async () => {
+        const id = await forMember('N93');
+        const { emails, deps: d } = deps({ apiUrl: API });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        const headers = (emails[0] as { headers?: Record<string, string> }).headers!;
+        expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+        const match =
+          /^<https:\/\/api\.example\.test\/public\/v1\/email\/unsubscribe\?token=([A-Za-z0-9_-]{43})>$/.exec(
+            headers['List-Unsubscribe']!,
+          );
+        expect(match).not.toBeNull();
+        const token = match![1]!;
+        const [stored] = await owner<{ category_key: string; days: number }[]>`
+          SELECT category_key, round(extract(epoch FROM expires_at - created_at) / 86400)::int AS days
+            FROM email_unsubscribe_tokens
+           WHERE token_hash = ${createHash('sha256').update(token).digest()}
+             AND user_id = ${memberId}`;
+        expect(stored).toEqual({ category_key: OPTIONAL, days: 60 });
+        // The raw token is nowhere but the header: not in the row, its params or its error.
+        const [row] = await owner<{ text: string }[]>`
+          SELECT row_to_json(n)::text AS text FROM notifications n WHERE id = ${id}`;
+        expect(row!.text).not.toContain(token);
+        // A second e-mail gets its own link.
+        await forMember('N93');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect(await tokensOf()).toBe(2);
+        const second = (emails[1] as { headers?: Record<string, string> }).headers!;
+        expect(second['List-Unsubscribe']).not.toBe(headers['List-Unsubscribe']);
+      });
+    });
+
+    test('required and transactional e-mail: no header and no token; marketing still waits (v1)', async () => {
+      await withOptional(async () => {
+        const { emails, deps: d } = deps({ apiUrl: API });
+        // Security (transactional), its e-mail required.
+        await memberRow(FIXTURE, 'email', { name: 'Ada' });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        // Likes: N99 requires e-mail, so the category's e-mail cannot be switched off by a link.
+        await forMember('N99');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect(emails).toHaveLength(2);
+        for (const email of emails)
+          expect((email as { headers?: unknown }).headers).toBeUndefined();
+        // News (marketing) is not sent by templates in v1: it waits, and no link is minted.
+        await forMember('N94');
+        expect((await deliver(d))?.outcome).toEqual({
+          kind: 'waiting',
+          reason: 'marketing_not_in_v1',
+        });
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('a transactional category with no template requiring e-mail: no header, no token', async () => {
+      await withOptional(async () => {
+        // Only `is_transactional` can refuse it: N93 does not require e-mail and nothing else in
+        // the category does.
+        await owner`UPDATE notification_categories SET is_transactional = true WHERE key = ${OPTIONAL}`;
+        const { emails, deps: d } = deps({ apiUrl: API });
+        await forMember('N93');
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('mail to a non-member gets no header', async () => {
+      await withOptional(async () => {
+        const { emails, deps: d } = deps({ apiUrl: API });
+        await other('N93', { kind: 'contact' });
+        await deliver(d);
+        expect(emails).toHaveLength(1);
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(await tokensOf()).toBe(0);
+      });
+    });
+
+    test('no PUBLIC_API_URL: sent without the header, no token, the run told', async () => {
+      await withOptional(async () => {
+        await forMember('N93');
+        let missing = 0;
+        const { emails, deps: d } = deps({ unsubscribeBaseMissing: () => (missing += 1) });
+        expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+        expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+        expect(missing).toBe(1);
+        expect(await tokensOf()).toBe(0);
+      });
+    });
   });
 
   test('the claim takes the oldest due row first', async () => {
@@ -664,6 +921,75 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       params: { count: 2 },
     });
     await owner`DELETE FROM notification_preferences WHERE user_id = ${memberId}`;
+  });
+
+  test('P-0828: a failing Resend step is logged by its kind and stops no mail', async () => {
+    const id = await other('N91', { params: { name: 'I' }, token: 't' });
+    const recording = createRecordingSenders();
+    const logger = recordingLogger();
+    let clock = 0;
+    const job = createNotificationsDeliver({
+      settings: () => ({
+        sender: recording.email,
+        smsSenders: { termii: recording.sms },
+        smsVendor: () => Promise.resolve('termii'),
+        cipher,
+        consoleOrigin: CONSOLE,
+        siteUrl: SITE,
+      }),
+      runMs: 2_000,
+      pollMs: 1,
+      now: () => (clock += 10),
+      resendEvents: () => Promise.reject(new TypeError('a bad webhook row')),
+    });
+    await job.handle({}, { database: worker, logger });
+    expect(recording.emails.map((e) => e.idempotencyKey)).toContain(`notification:${id}`);
+    expect((await state(id)).status).toBe('sent');
+    expect(logger.lines).toContainEqual(
+      expect.objectContaining({
+        message: 'resend events not applied',
+        fields: { error: 'TypeError' },
+      }),
+    );
+  });
+
+  test('rule 23 (P-0774): the job logs no message body, no code and no token, whether a row is sent or left waiting', async () => {
+    const token = `tok-${crypto.randomUUID()}`;
+    const name = `Name${run}`;
+    const sent = await other('N91', { params: { name }, token });
+    const code = String(100000 + Math.floor(Math.random() * 899999));
+    const refused = await other('N97', { params: { code } });
+    const recording = createRecordingSenders();
+    const logger = recordingLogger();
+    let clock = 0;
+    const job = createNotificationsDeliver({
+      settings: () => ({
+        sender: recording.email,
+        smsSenders: { termii: recording.sms },
+        smsVendor: () => Promise.resolve('termii'),
+        cipher,
+        consoleOrigin: CONSOLE,
+        siteUrl: SITE,
+      }),
+      runMs: 2_000,
+      pollMs: 1,
+      now: () => (clock += 10),
+    });
+    await job.handle({}, { database: worker, logger });
+    expect(recording.emails.map((e) => e.idempotencyKey)).toContain(`notification:${sent}`);
+    // The code row is taken by the run (sent, or left waiting): either way its code is not logged.
+    expect(await state(refused)).toBeDefined();
+    const text = JSON.stringify(logger.lines);
+    for (const secret of [
+      token,
+      encodeURIComponent(token),
+      name,
+      code,
+      'to join',
+      '@example.test',
+    ]) {
+      expect({ secret, logged: text.includes(secret) }).toEqual({ secret, logged: false });
+    }
   });
 
   test('the job drains due rows, polls, and logs counts and waiting templates once', async () => {

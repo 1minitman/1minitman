@@ -6,7 +6,7 @@
           "Member setup"
         ],
         "summary": "Record a consent",
-        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10.",
+        "description": "C5 and C6. Append-only. During sign-up the C5 kinds need step 9 and `location` step 10; the fourth C5 consent granted moves the account to step 10. A document consent accepts the version in effect and, during its re-accept window, the published version members are asked to accept (MOD-16-API-01b); any other version is 422 `version_not_current`.",
         "security": [
           {
             "memberToken": []
@@ -34,6 +34,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -48,9 +61,24 @@
               }
             }
           },
-          "409": {
-            "description": "`illegal_state`: Illegal state",
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`deletion_state`: Deletion state; `illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "deletion_state",
               "illegal_state"
             ],
             "content": {
@@ -89,9 +117,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -160,7 +189,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
+            "description": "The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or a published version in its re-accept window (`reaccept_from` passed, `effective_at` not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and `location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61)."
           },
           "version": {
             "type": [

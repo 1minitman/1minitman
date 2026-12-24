@@ -2,7 +2,14 @@ import { QueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
+import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
+import { useLikesFilterStore } from './likes';
+import { useChatOutboxStore } from './chat-outbox';
+import { useSupportOutboxStore } from './support';
+import { OVERLAY_KEYS } from './catalogue';
+import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
+import { CONFIG } from './config.test-support';
 import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
 import { defineKey, kv } from './storage/kv';
@@ -10,6 +17,7 @@ import { z } from 'zod';
 
 // The outbox reports through Sentry, whose module Jest cannot load.
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'this-device-only',
   deleteItemAsync: jest.fn(() => Promise.resolve()),
@@ -18,6 +26,26 @@ jest.mock('expo-secure-store', () => ({
 const CACHED = defineKey('test.cached', z.string(), 'none');
 
 describe('clearLocalData', () => {
+  it("keeps the public configuration and the published copy, which are not the member's (P-0714)", async () => {
+    const config = { appVersion: '0.1.0', fetchedAt: 1, config: CONFIG() };
+    kv.set(CONFIG_CACHE, config);
+    // A signed answer (the member's own flags) is in memory when they sign out.
+    applyConfig(CONFIG({ sign_in: { phone: true } }), 'network', 2, { signed: true });
+    const overlay = { version: 2, etag: '"v2"', strings: { 'common.retry': 'Again' } };
+    kv.set(OVERLAY_KEYS.en, overlay);
+    kv.set(CACHED, 'theirs');
+
+    await clearLocalData(new QueryClient());
+
+    expect(kv.get(CACHED)).toBe('none');
+    expect(kv.get(CONFIG_CACHE)).toEqual(config);
+    // The member's answer leaves memory; the public one comes back (resetToPublicConfig).
+    expect(useConfigStore.getState()).toMatchObject({ config: CONFIG(), source: 'cache' });
+    expect(kv.get(OVERLAY_KEYS.en)).toEqual(overlay);
+    kv.remove(OVERLAY_KEYS.en);
+    kv.remove(CONFIG_CACHE);
+  });
+
   it('leaves nothing of the member on the device', async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['v1', 'me'], { nickname: 'someone' });
@@ -35,6 +63,38 @@ describe('clearLocalData', () => {
     expect(queryClient.getQueryData(['v1', 'me'])).toBeUndefined();
     expect(kv.get(CACHED)).toBe('none');
     expect(usePreferencesStore.getState().hapticsEnabled).toBe(true);
+  });
+
+  it("forgets the members this member's deck skipped (P-0678)", async () => {
+    useDeckStore.getState().done('0190f0f0-0000-7000-8000-0000000000d1');
+    await clearLocalData(new QueryClient());
+    expect(useDeckStore.getState().gone.size).toBe(0);
+  });
+
+  it("forgets D7F's filter: the next member starts unfiltered (P-0909)", async () => {
+    useLikesFilterStore.setState({ filter: { sort: 'near', kinds: ['like'] } });
+    await clearLocalData(new QueryClient());
+    expect(useLikesFilterStore.getState().filter).toBeNull();
+  });
+
+  it("forgets the chat messages the outbox could not send: the member's words (P-0883)", async () => {
+    useChatOutboxStore.setState({
+      dropped: [
+        {
+          conversationId: 'c',
+          text: { clientMsgId: 'k', body: 'Private', replyTo: null },
+          error: null,
+        },
+      ],
+    });
+    await clearLocalData(new QueryClient());
+    expect(useChatOutboxStore.getState().dropped).toEqual([]);
+  });
+
+  it("forgets the messages to support the server refused: the member's words (P-0878)", async () => {
+    useSupportOutboxStore.setState({ refused: [{ id: 'x', body: 'Private', error: null }] });
+    await clearLocalData(new QueryClient());
+    expect(useSupportOutboxStore.getState().refused).toEqual([]);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {

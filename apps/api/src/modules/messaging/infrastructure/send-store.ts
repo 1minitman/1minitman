@@ -7,6 +7,7 @@ import {
 } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import type { SendContext, SendStore } from '../application/send-ports';
+import { mediaNotReady } from './media-readiness';
 import {
   EARLY_MESSAGE_COUNT_DEFAULT,
   MESSAGE_MAX_CHARS_DEFAULT,
@@ -22,6 +23,16 @@ export const postgresSendStore = (database: Database): SendStore => {
   const as = <T>(memberId: string, run: (tx: Tx) => Promise<T>) =>
     withMemberTx(database, memberId, run);
   return {
+    mediaNotReady: (memberId, mediaIds) =>
+      as(memberId, (tx) => mediaNotReady(tx, memberId, mediaIds, ['chat_image', 'chat_voice'])),
+    voiceTranscript: (memberId, mediaId) =>
+      as(memberId, async (tx) => {
+        const [row] = await tx.execute<{ transcript: string | null }>(sql`
+          SELECT transcript FROM media_assets
+           WHERE id = ${mediaId}::uuid AND user_id = ${memberId}::uuid AND kind = 'chat_voice'
+             AND deleted_at IS NULL`);
+        return row?.transcript ?? null;
+      }),
     context: (memberId, conversationId) =>
       as(memberId, async (tx): Promise<SendContext | null> => {
         const [row] = await tx.execute<{ other: string; message_count: number }>(sql`

@@ -1,0 +1,216 @@
+import {
+  Button,
+  PairMark,
+  Skeleton,
+  Text,
+  useReduceMotion,
+  useThemeColor,
+} from '@1minitman/ui-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
+import { Image, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ErrorText } from '@/components/feedback';
+import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
+import { playChime } from '@/lib/chime';
+import { discoveryCalls, timeLeft } from '@/lib/discovery';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { useHaptic } from '@/lib/haptics';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import { introCalls } from '@/lib/intros';
+import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
+import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+
+/**
+ * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
+ * The pair mark comes in (still, with reduced motion), a success haptic plays once, and the
+ * other member's photo and name show with the time left for the intro (`intro_expires_at`),
+ * updated each minute. It is plain text a screen reader reads on focus, not a live region, so
+ * it is not announced every minute. "Keep browsing" goes back to the deck.
+ * The match chime plays once with it when the member has sounds on (`sounds_enabled`, off by
+ * default; plan §3.3 and §7 D5), and the silent switch silences it (P-0668, GAP-MOD07-38).
+ * "Start your intro" opens D6, and "Skip intro, open chat" (P-0812) shows with `chat.skip_intro`
+ * (Premium and Gold): it opens the chat (D9) or says why not
+ * (`conversation_limit`; D15 is not built, GAP-MOD07-37). A maybe match is MF1's two-sided view
+ * (MOD-07-MOB-08, P-0884): "You're both a little curious", the intro and "Later", which says how
+ * long it waits (the same `intro_expires_at`); the one-sided view is `app/maybe.tsx`.
+ */
+export default function MatchScreen() {
+  const t = useTranslate();
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const still = useReduceMotion();
+  const success = useHaptic('success');
+  const ink = useThemeColor('fg');
+  const match = useQuery({
+    queryKey: ['discovery', 'match', id],
+    queryFn: () => discoveryCalls.match(id),
+  });
+  const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  const queryClient = useQueryClient();
+  const [skipping, setSkipping] = useState(false);
+  const [skipFailed, setSkipFailed] = useState<string | null>(null);
+  const [fairUse, setFairUse] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const enter = useSharedValue(still ? 1 : 0);
+
+  const ready = match.data !== undefined;
+  // Sounds are off unless the member turned them on; no answer means no sound.
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: settingsCalls.settings,
+    staleTime: 60_000,
+  });
+  const soundsOn = settings.data?.sounds_enabled === true;
+  // The chime plays once per screen, not again when the settings or reduce motion change.
+  const chimed = useRef(false);
+  useEffect(() => {
+    if (!ready || !soundsOn || chimed.current) return;
+    chimed.current = true;
+    playChime();
+  }, [ready, soundsOn]);
+  // Once the match is there: the mark comes in and the haptic plays, once.
+  useEffect(() => {
+    if (!ready) return;
+    success();
+    if (!still) enter.value = withTiming(1, { duration: 400 });
+  }, [ready, still, success, enter]);
+
+  const markStyle = useAnimatedStyle(() => ({
+    opacity: enter.value,
+    transform: [{ scale: 0.8 + enter.value * 0.2 }],
+  }));
+
+  // The countdown moves on each minute.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  if (!match.data) {
+    return (
+      <SafeAreaView
+        className="flex-1 items-center justify-center gap-4 bg-bg px-6"
+        testID="screen.D5"
+      >
+        {match.error ? (
+          <>
+            <ErrorText testID="match.error">
+              {toAppError(match.error).reason === 'not_found'
+                ? t('match.notFound')
+                : messageOr(t, messageKeyFor(toAppError(match.error)), 'error.internal')}
+            </ErrorText>
+            <Button
+              label={t('match.keepBrowsing')}
+              variant="secondary"
+              testID="match.back"
+              onPress={() => router.back()}
+            />
+          </>
+        ) : (
+          <View testID="match.loading">
+            <Skeleton className="h-40 w-40 rounded-full" />
+          </View>
+        )}
+      </SafeAreaView>
+    );
+  }
+
+  const { other, kind, intro_expires_at, intro_session_id: sessionId } = match.data;
+  const left = timeLeft(intro_expires_at, now);
+  const maybe = kind === 'maybe';
+  const canSkip = sessionId !== null && entitlements.data?.entitlements['chat.skip_intro'] === true;
+
+  const skip = async () => {
+    if (!sessionId || skipping) return;
+    setSkipping(true);
+    setSkipFailed(null);
+    try {
+      const result = await introCalls.skip(sessionId);
+      void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
+      void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+      // The Gold fair-use notice is shown before leaving; otherwise straight to the chat.
+      if (result.notice) setFairUse(result.conversation_id);
+      else router.replace(`/chat/${result.conversation_id}`);
+    } catch (thrown) {
+      setSkipFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+    } finally {
+      setSkipping(false);
+    }
+  };
+  return (
+    <SafeAreaView
+      className="flex-1 items-center justify-center gap-5 bg-bg px-6"
+      testID={maybe ? 'screen.MF1' : 'screen.D5'}
+    >
+      <Animated.View style={markStyle} testID="match.mark">
+        <PairMark height={96} color={ink} />
+      </Animated.View>
+      <Text variant="h2" accessibilityRole="header" testID="match.title">
+        {t(maybe ? 'maybe.title' : 'match.title')}
+      </Text>
+      <View className="items-center gap-2">
+        {other.photo_url ? (
+          <Image
+            source={{ uri: other.photo_url }}
+            className="h-28 w-28 rounded-full"
+            testID="match.photo"
+          />
+        ) : null}
+        <Text variant="h3">{`${other.nickname}, ${other.age}`}</Text>
+      </View>
+      <Text muted testID="match.countdown">
+        {fillMessage(t('match.countdown'), left)}
+      </Text>
+      {fairUse !== null ? (
+        <>
+          <Text muted testID="match.fairUse">
+            {t('chat.fair_use')}
+          </Text>
+          <Button
+            label={t('intro.toChat')}
+            testID="match.toChat"
+            onPress={() => router.replace(`/chat/${fairUse}`)}
+          />
+        </>
+      ) : (
+        <View className="w-full gap-3">
+          {sessionId ? (
+            <Button
+              label={t('match.startIntro')}
+              testID="match.startIntro"
+              onPress={() => router.push(`/intro/${match.data.id}`)}
+            />
+          ) : null}
+          {canSkip ? (
+            <Button
+              label={t('match.skipIntro')}
+              variant="secondary"
+              testID="match.skipIntro"
+              disabled={skipping}
+              onPress={() => void skip()}
+            />
+          ) : null}
+          {skipFailed ? <ErrorText testID="match.skipFailed">{skipFailed}</ErrorText> : null}
+          {maybe && sessionId ? (
+            <Button
+              label={fillMessage(t('maybe.later'), left)}
+              variant="secondary"
+              testID="maybe.later"
+              onPress={() => router.back()}
+            />
+          ) : null}
+          <Button
+            label={t('match.keepBrowsing')}
+            variant={sessionId ? 'secondary' : 'primary'}
+            testID="match.keepBrowsing"
+            onPress={() => router.back()}
+          />
+        </View>
+      )}
+    </SafeAreaView>
+  );
+}

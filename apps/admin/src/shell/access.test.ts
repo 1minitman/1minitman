@@ -1,6 +1,6 @@
 import type { AdminMe } from '@1minitman/contracts';
 import { describe, expect, it } from 'vitest';
-import { holdsFrom, homePath, pageAccess, visibleNavigation } from './access';
+import { holdsFrom, homePath, mayOpen, pageAccess, visibleNavigation } from './access';
 import type { NavGroup } from './navigation';
 
 const permission = (key: string): AdminMe['permissions'][number] => ({
@@ -11,7 +11,12 @@ const permission = (key: string): AdminMe['permissions'][number] => ({
   requires_reauth: false,
   scopes: [{ kind: 'global', value: null }],
 });
-const role = { key: 'support', name: 'Support', scope: { kind: 'global', value: null } } as const;
+const role = {
+  id: '0191a2b3-c4d5-7e6f-8a9b-000000000001',
+  key: 'support',
+  name: 'Support',
+  scope: { kind: 'global', value: null },
+} as const;
 const me = (
   keys: string[],
   roles: AdminMe['roles'] = [{ ...role, expires_at: null, is_break_glass: false }],
@@ -62,6 +67,25 @@ describe('holdsFrom', () => {
   });
   it('holds nothing before GET /me has answered', () => {
     expect(holdsFrom(undefined)('audit.read')).toBe(false);
+  });
+});
+
+describe('mayOpen', () => {
+  const item = { permission: 'cases.read', alsoFor: ['network.read'] };
+  it('opens for the permission or any one it is also for (A17, P-0795)', () => {
+    expect(mayOpen(item, holdsFrom(me(['cases.read'])))).toBe(true);
+    expect(mayOpen(item, holdsFrom(me(['network.read'])))).toBe(true);
+    expect(mayOpen(item, holdsFrom(me(['audit.read'])))).toBe(false);
+    expect(mayOpen({ permission: null }, holdsFrom(me([])))).toBe(true);
+  });
+  it('shows and opens Risk for an admin holding only network.read (A17, P-0795)', () => {
+    const paths = visibleNavigation(holdsFrom(me(['network.read']))).flatMap((group) =>
+      group.items.map((item) => item.to),
+    );
+    expect(paths).toContain('/safety/risk');
+    expect(pageAccess('/safety/risk', me(['network.read']))).toBe('open');
+    expect(pageAccess('/safety/risk', me(['cases.read']))).toBe('open');
+    expect(pageAccess('/safety/risk', me(['audit.read']))).toBe('denied');
   });
 });
 

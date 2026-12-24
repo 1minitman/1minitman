@@ -1,10 +1,20 @@
 // The three providers behind `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2). No provider is
 // chosen yet (GAP-MOD04-04; the placeholders are GAP-MOD04-15): the placeholders in `placeholders.ts` stand in, off in production.
 
-export type ProcessedKind = 'photo' | 'clip' | 'voice_prompt';
+/**
+ * The kinds `media.process` renders and moderates. The messaging kinds (P-0804; uploaded since
+ * P-0803): `chat_image` as a photo without a face match or a blurred rendition, `voice_intro` and
+ * `chat_voice` as a voice prompt (an Opus re-encode and the duration).
+ */
+export type ProcessedKind =
+  'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image';
 
-/** What the transcoder cleans: the processed kinds and `evidence` (metadata stripped only; P-0503). */
-export type CleanedKind = ProcessedKind | 'evidence';
+/**
+ * What the transcoder cleans: the processed kinds, `evidence` (metadata stripped only; P-0503) and
+ * `cms_image` (P-0857, TRX-631): a CMS library image or illustration, re-encoded into the website's
+ * AVIF and WebP widths with its metadata stripped. No blurred rendition, face match or moderation.
+ */
+export type CleanedKind = ProcessedKind | 'evidence' | 'cms_image';
 
 export interface Rendition {
   /** File name within the asset's folder in the variants bucket, e.g. `original.jpg`. */
@@ -18,6 +28,13 @@ export interface TranscodeResult {
   renditions: Rendition[];
   /** Measured duration of a clip or voice recording; null when not measured. */
   durationMs: number | null;
+  /**
+   * Photos only: the blurred rendition the likes list shows (P-0445, TRX-248). Provider rule: a
+   * JPEG rendered from the photo scaled down to at most 32 px on its long side, then blurred, so
+   * no feature survives. `media.process` refuses the attempt when it is missing, not a JPEG, or
+   * larger. Clips and voice recordings leave it out.
+   */
+  blurred?: Rendition | null;
   /** A photo with a colour filter never becomes active ([SQL] CHECK). */
   colourFilterDetected: boolean;
   width: number | null;

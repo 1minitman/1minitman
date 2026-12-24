@@ -188,6 +188,36 @@ describe.skipIf(!ready)('MOD-09-API-04: reports on PostgreSQL', () => {
     expect(count!.n).toBe(1);
   });
 
+  test('rule 1: the reported member is never told: no notice, no inbox item, no frame, and the answer names nobody', async () => {
+    const [me, them, other] = [await person(), await person(), await person()];
+    const { id: conversation } = await chat(me, them, ['one']);
+    const told = async (user: string) =>
+      one<{ notices: number; inbox: number }>(sql`
+        SELECT (SELECT count(*)::int FROM notifications WHERE user_id = ${user}::uuid) AS notices,
+               (SELECT count(*)::int FROM inbox_items WHERE user_id = ${user}::uuid) AS inbox`);
+    const before = await told(them);
+    const announcedBefore = announced.length;
+    const answer = await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: them,
+      reason_key: 'harass',
+    });
+    // A report of a member with no conversation answers in the same shape.
+    const plain = await reports.file(me, {
+      ...base,
+      subject_type: 'user',
+      reported_user_id: other,
+      reason_key: 'harass',
+    });
+    expect(await told(them)).toEqual(before);
+    // Without also_block nothing is announced to the conversation the two share.
+    expect(announced.slice(announcedBefore).filter((a) => a.id === conversation)).toEqual([]);
+    expect(Object.keys(answer).sort()).toEqual(Object.keys(plain).sort());
+    expect(JSON.stringify(answer)).not.toContain(them);
+    expect(JSON.stringify(plain)).not.toContain(other);
+  });
+
   test('rule 6: nobody reports themselves', async () => {
     const me = await person();
     expect(

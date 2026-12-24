@@ -4,10 +4,12 @@ import { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { ProviderSheet, useProviderSignIn } from '@/components/auth/provider-sign-in';
 import { ErrorText } from '@/components/feedback';
-import { linkFor } from '@/lib/auth/sign-in-links';
+import { linkFor, phoneSignInLink } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
+import { useConfigSection } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useSignInStore } from '@/stores/sign-in';
@@ -16,8 +18,9 @@ import { useSignInStore } from '@/stores/sign-in';
  * L1 Sign in, and L1·E Wrong password (MOD-03-MOB-06; boards M-L1, M-L1E). E-mail and password;
  * a known device signs in (L4), an unseen one confirms by code (L2), a lockout opens X1. L1·E's
  * line about tries left is not shown: the API's `invalid_credentials` carries no count (the web
- * app does the same). Links to screens other tasks build (Forgot, phone, Google and Apple, Create
- * an account) appear only once their route exists (`linkFor`).
+ * app does the same). Links to screens other tasks build (Forgot, Google and Apple, Create an
+ * account) appear only once their route exists (`linkFor`); "Sign in with phone" (P1) only while
+ * the public config turns it on (`sign_in.phone`, P-0881).
  */
 export default function SignIn() {
   const t = useTranslate();
@@ -31,11 +34,13 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
 
   const forgot = linkFor('forgot');
-  const phone = linkFor('phone');
+  const phone = phoneSignInLink(useConfigSection('sign_in'));
   const google = linkFor('google');
   const apple = linkFor('apple');
   const signUp = linkFor('signUp');
   const go = (route: string) => router.push(route as Href);
+  // Google and Apple (MOD-03-MOB-04): S1 while the provider's sheet is open, then S2, S1·E, L2 or L4.
+  const provider = useProviderSignIn();
 
   const submit = async () => {
     if (busy) return;
@@ -133,9 +138,9 @@ export default function SignIn() {
           </View>
         </View>
 
-        {failure ? (
+        {failure || provider.failure ? (
           <View className="mt-4">
-            <ErrorText testID="signIn.error">{failure}</ErrorText>
+            <ErrorText testID="signIn.error">{failure ?? provider.failure ?? ''}</ErrorText>
           </View>
         ) : null}
 
@@ -178,7 +183,7 @@ export default function SignIn() {
                       label={t('auth.provider.google')}
                       variant="secondary"
                       testID="signIn.google"
-                      onPress={() => go(google)}
+                      onPress={() => void provider.start('google')}
                     />
                   </View>
                 ) : null}
@@ -188,7 +193,7 @@ export default function SignIn() {
                       label={t('auth.provider.apple')}
                       variant="secondary"
                       testID="signIn.apple"
-                      onPress={() => go(apple)}
+                      onPress={() => void provider.start('apple')}
                     />
                   </View>
                 ) : null}
@@ -230,6 +235,7 @@ export default function SignIn() {
           </Text>
         ) : null}
       </ScrollView>
+      <ProviderSheet provider={provider.pending} onCancel={provider.cancel} />
     </SafeAreaView>
   );
 }

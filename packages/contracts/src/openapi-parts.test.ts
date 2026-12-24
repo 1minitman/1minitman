@@ -54,6 +54,28 @@ describe('openapi parts', () => {
     expect(partKey('/admin/v1/me', PREFIX)).toBe('me');
     expect(partKey('/health', PREFIX)).toBe('_root');
     expect(() => partKey('/admin/v1/{id}/x', PREFIX)).toThrow('No part name');
+    // P-0711: a RECORD_PARTS segment's paths under one record are a part of their own.
+    expect(partKey('/admin/v1/members', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/search', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/sessions/revoke', PREFIX)).toBe('members');
+    expect(partKey('/admin/v1/members/{id}', PREFIX)).toBe('members-id');
+    expect(partKey('/admin/v1/members/{id}/bans/{rid}/lift', PREFIX)).toBe('members-id');
+    expect(partKey('/admin/v1/groups/{id}/members/{userId}/remove', PREFIX)).toBe('groups');
+    // P-0854: a SUBSEGMENT_PARTS segment's paths go by their second segment.
+    expect(partKey('/admin/v1/cms/faqs/{id}/publish', PREFIX)).toBe('cms-collections');
+    expect(partKey('/admin/v1/cms/journal/categories', PREFIX)).toBe('cms-collections');
+    expect(partKey('/admin/v1/cms/authors', PREFIX)).toBe('cms-collections');
+    // P-0855: stories, careers and investors in a part of their own.
+    expect(partKey('/admin/v1/cms/stories/{id}/withdraw', PREFIX)).toBe(
+      'cms-stories-careers-investors',
+    );
+    expect(partKey('/admin/v1/cms/careers', PREFIX)).toBe('cms-stories-careers-investors');
+    expect(partKey('/admin/v1/cms/investors/{id}/finance-signoff', PREFIX)).toBe(
+      'cms-stories-careers-investors',
+    );
+    expect(partKey('/admin/v1/cms/pages', PREFIX)).toBe('cms');
+    expect(partKey('/admin/v1/cms/pages/{id}', PREFIX)).toBe('cms');
+    expect(partKey('/admin/v1/cms', PREFIX)).toBe('cms');
   });
 
   test('schemas go with the one part that reaches them; the rest stay shared', () => {

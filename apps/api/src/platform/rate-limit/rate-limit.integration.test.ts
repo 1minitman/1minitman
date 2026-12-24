@@ -1,6 +1,7 @@
 import { createDatabase } from '@1minitman/db';
 import { rateLimitPolicies } from '@1minitman/db/schema';
 import { RedisClient } from 'bun';
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { requestContext } from '../http/middleware';
@@ -67,6 +68,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['media.upload', 'account', 30, 3600, null],
   ['reports.user', 'account', 20, 86400, null],
   ['export.user', 'account', 1, 86400, null],
+  // P-0802 (TRX-577, migration 0233): a member's privacy requests, 5 a day.
+  ['privacy.request', 'account', 5, 86400, null],
   ['public.forms', 'ip', 10, 3600, null],
   ['admin.login', 'account_ip', 10, 900, 1800],
   ['admin.search', 'account', 60, 60, null],
@@ -83,6 +86,15 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['admin.abuse_rule_test', 'account', 30, 60, null],
   // Migration 0134 (GAP-MOD12-04, TRX-315): a member's group messages.
   ['group_messages.user', 'account', 30, 60, null],
+  // Migration 0141 (P-0541, GAP-MOD13-07): the LG5 link reads, trusted-contact opt-ins, help.
+  ['share.read', 'ip', 30, 3600, null],
+  ['trusted_contacts.add', 'account', 5, 86400, null],
+  ['safety.help', 'account', 5, 3600, null],
+  // Migration 0193 (P-0610): the member e-mail unsubscribe, per link and per address.
+  ['public.unsubscribe.token', 'account', 10, 60, null],
+  ['public.unsubscribe.ip', 'ip', 600, 3600, null],
+  // Migration 0215 (P-0731, GAP-MOD07-44): the discovery pool count, saved and draft.
+  ['discovery.count', 'account', 30, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
@@ -124,6 +136,38 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
       });
     }
   });
+
+  test('MOD-08 rule 21: the seeded message limits, 30 a minute and 1,000 a day per member', async () => {
+    // The chat send checks messages.user, then messages.daily (send.ts; send.test.ts proves the
+    // 429). Here the seeded rows themselves: the 31st message in a minute and the 1,001st in a
+    // day are refused, and another member's count is their own.
+    const store = createPolicyStore(postgresPolicySource(database!));
+    await store.reload();
+    const rateLimits: RateLimits = { policies: store, limiter: createMemoryRateLimiter() };
+    const me = `member-${suffix}`;
+    const other = `other-${suffix}`;
+    for (const [policy, max, window] of [
+      ['messages.user', 30, 60],
+      ['messages.daily', 1000, 86400],
+    ] as const) {
+      expect(store.get(policy)).toMatchObject({
+        scope: 'account',
+        maxRequests: max,
+        windowSeconds: window,
+        isActive: true,
+      });
+      for (let i = 1; i <= max; i++) {
+        const check = await checkRateLimit(rateLimits, policy, me, logger);
+        if (check.outcome !== 'allowed') throw new Error(`${policy}: message ${i} refused`);
+      }
+      expect(await checkRateLimit(rateLimits, policy, me, logger)).toMatchObject({
+        outcome: 'limited',
+      });
+      expect(await checkRateLimit(rateLimits, policy, other, logger)).toMatchObject({
+        outcome: 'allowed',
+      });
+    }
+  });
 });
 
 describe.skipIf(!ready)('a changed row changes behaviour without a restart', () => {
@@ -146,7 +190,8 @@ describe.skipIf(!ready)('a changed row changes behaviour without a restart', () 
     for (let i = 0; i < 100 && !expect(store!.get(key)); i++) await Bun.sleep(20);
     if (!expect(store!.get(key))) throw new Error('the change message did not reload the policies');
   };
-  const clearKeys = () => redis!.send('DEL', [`rl:${key}:${ip}`, `lock:${key}:${ip}`]);
+  const subject = createHash('sha256').update(ip).digest('hex');
+  const clearKeys = () => redis!.send('DEL', [`rl:${key}:${subject}`, `lock:${key}:${subject}`]);
 
   beforeAll(async () => {
     await admin!.db.insert(rateLimitPolicies).values({
@@ -190,7 +235,7 @@ describe.skipIf(!ready)('a changed row changes behaviour without a restart', () 
       (p) => p?.lockoutSeconds === 120,
     );
     expect([await hit(), await hit(), await hit()]).toEqual([200, 423, 423]);
-    const ttl = await redis!.pttl(`lock:${key}:${ip}`);
+    const ttl = await redis!.pttl(`lock:${key}:${subject}`);
     expect(ttl).toBeGreaterThan(110_000);
     expect(ttl).toBeLessThanOrEqual(120_000);
   });

@@ -13,7 +13,8 @@ const QUERIES: Record<Exclude<OptionTarget['kind'], 'option-set'>, SQL> = {
   // A city has no is_active: every row is a place a member may pick (market status aside).
   cities: sql`SELECT id, name, ascii_name, country::text AS country, admin_area, market_status
                 FROM cities`,
-  'report-reasons': sql`SELECT key, label_key, sort FROM report_reasons WHERE is_active`,
+  // GAP-MOD09-10 (P-0753): whether a person reviews the reason within the hour.
+  'report-reasons': sql`SELECT key, label_key, sort, human_within_1h FROM report_reasons WHERE is_active`,
   'message-effects': sql`SELECT key, label_key, animation_ref, plays_once, min_role::text AS min_role
                            FROM message_effects WHERE is_active`,
 };

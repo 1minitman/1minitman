@@ -16,10 +16,12 @@ import {
   ReactionRequestSchema,
   ReactionResultSchema,
   ReactionTargetSchema,
+  SpecProfilePromptSchema,
   SpotlightOptOutSchema,
 } from './discovery';
 import { discoveryDeckRoute, reactionCreateRoute } from '../routes/discovery';
 import { ProblemSchema } from './problem';
+import { DirectSpecRequestSchema } from './messaging';
 import { EVENT_TYPE_PATTERN } from './realtime';
 
 const ok = (schema: z.ZodType, value: unknown) => schema.safeParse(value).success;
@@ -119,7 +121,13 @@ describe('the deck', () => {
     expect(
       ok(DeckSchema, {
         ...base,
-        scarcity: { specs_left: 3, joined_this_week: 12, city_id: 4, suggested_distance_km: null },
+        scarcity: {
+          specs_left: 3,
+          joined_this_week: 12,
+          city_id: 4,
+          city_name: 'Lagos',
+          suggested_distance_km: null,
+        },
       }),
     ).toBe(true);
     expect(
@@ -210,5 +218,34 @@ describe('realtime events', () => {
     expect(ok(MatchCreatedDataSchema, { ...data, kind: 'maybe' })).toBe(false);
     expect(ok(MaybeCreatedDataSchema, { ...data, kind: 'maybe' })).toBe(true);
     expect(ok(MaybeCreatedDataSchema, { ...data, kind: 'maybe', other: card })).toBe(false);
+  });
+});
+
+describe('the spec profile prompt (P-0839, GAP-MOD08-66)', () => {
+  const prompt = {
+    id: ID2,
+    position: 1,
+    prompt_id: 4,
+    text_key: 'prompt.weekend',
+    kind: 'text',
+    text: 'Hiking',
+    voice_url: null,
+    voice_url_expires_at: null,
+    voice_duration_ms: null,
+  };
+
+  test('carries the answer id, a uuid, which a Direct Spec takes as prompt_answer_id', () => {
+    expect(ok(SpecProfilePromptSchema, prompt)).toBe(true);
+    const { id: _id, ...withoutId } = prompt;
+    expect(ok(SpecProfilePromptSchema, withoutId)).toBe(false);
+    expect(ok(SpecProfilePromptSchema, { ...prompt, id: '4' })).toBe(false);
+    const parsed = SpecProfilePromptSchema.parse(prompt);
+    expect(
+      ok(DirectSpecRequestSchema, {
+        target_id: ID,
+        note: 'Same here',
+        prompt_answer_id: parsed.id,
+      }),
+    ).toBe(true);
   });
 });

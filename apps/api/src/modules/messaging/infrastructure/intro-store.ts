@@ -10,6 +10,10 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import type { SignedMedia } from '../application/chat-ports';
+import { messageSurface } from '../domain/send';
+import type { SignChatMedia } from './chat-media';
+import { mediaNotReady } from './media-readiness';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
 import {
@@ -71,6 +75,9 @@ export type IntroMessageView = {
   body: string | null;
   media_id: string | null;
   duration_ms: number | null;
+  /** The voice note's short-lived read URL (P-0809): null for text, or until it can be signed. */
+  url: string | null;
+  url_expires_at: string | null;
   created_at: string;
 };
 
@@ -128,6 +135,8 @@ export interface IntroServiceDeps {
   presence: IntroPresence;
   publish: PublishToUser;
   logger: Logger;
+  /** Signs a voice note for a member of its session (`chat_media_variants()`, P-0809). */
+  signMedia: SignChatMedia;
 }
 
 type SessionRow = {
@@ -181,10 +190,30 @@ const readSession = async (tx: Tx, memberId: string, sessionId: string): Promise
   return row;
 };
 
-const view = async (tx: Tx, memberId: string, row: SessionRow): Promise<IntroSessionView> => {
-  const messages = await tx.execute<IntroMessageView>(sql`
+/** A voice note's URL as the member reads it; null for text or when it is not signed. */
+const withUrl = <T extends { media_id: string | null }>(
+  message: T,
+  urls: ReadonlyMap<string, SignedMedia>,
+) => {
+  const signed = message.media_id ? urls.get(message.media_id) : undefined;
+  return { ...message, url: signed?.url ?? null, url_expires_at: signed?.expiresAt ?? null };
+};
+
+const view = async (
+  tx: Tx,
+  memberId: string,
+  row: SessionRow,
+  signMedia: SignChatMedia,
+): Promise<IntroSessionView> => {
+  const stored = await tx.execute<Omit<IntroMessageView, 'url' | 'url_expires_at'>>(sql`
     SELECT ${MESSAGE} FROM intro_messages WHERE intro_session_id = ${row.id}::uuid
      ORDER BY created_at, id`);
+  const urls = await signMedia(
+    tx,
+    memberId,
+    stored.flatMap((m) => (m.media_id ? [m.media_id] : [])),
+  );
+  const messages = stored.map((m) => withUrl(m, urls));
   const mine = sideOf(row, memberId) === 'a';
   return {
     id: row.id,
@@ -281,7 +310,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           );
         }
         const row = await readSession(tx, memberId, sessionId);
-        return { opened, row, view: await view(tx, memberId, row) };
+        return { opened, row, view: await view(tx, memberId, row, deps.signMedia) };
       });
       const { row } = result;
       const frames: { userId: string; type: string; data: Record<string, unknown> }[] = [];
@@ -342,7 +371,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           }
           // GAP-MOD08-21: the intro message is checked as an early-chat message (rule 14).
           const check = await deps.abuse.evaluate({
-            surface: 'message_early',
+            surface: messageSurface({ intro: true }),
             text: input.body,
             locale,
             userId: memberId,
@@ -352,11 +381,24 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           // A `warn_receiver` rule stores it marked, so the receiver can be warned (rule 14).
           if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
         } else {
+          // P-0862 (GAP-MOD08-67): a voice note still on its way (processing, moderation pending
+          // or flagged, no transcript yet) is 409 media_not_ready; the 422s below stay for one
+          // that is not the member's, not a voice intro, or rejected.
+          if (await mediaNotReady(tx, memberId, [input.media_id], ['voice_intro'])) {
+            throw new ProblemError('media_not_ready');
+          }
           // Only a processed, moderated recording of the member's own reaches the other member.
-          const [media] = await tx.execute<{ duration_ms: number | null }>(sql`
-            SELECT duration_ms FROM media_assets
+          const [media] = await tx.execute<{
+            duration_ms: number | null;
+            transcript: string | null;
+          }>(sql`
+            SELECT duration_ms, transcript FROM media_assets
              WHERE id = ${input.media_id}::uuid AND user_id = ${memberId}::uuid
-               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL`);
+               AND kind = 'voice_intro' AND status = 'active' AND deleted_at IS NULL
+               -- P-0862: approved only, as send_message() asks of a chat attachment; an active
+               -- recording whose moderation rejected it was accepted before (send_intro_message
+               -- checks ownership and kind only).
+               AND moderation_status = 'approved'`);
           if (!media || media.duration_ms === null) {
             throw new ProblemError('validation', {
               errors: [
@@ -375,6 +417,28 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
               ],
             });
           }
+          // P-0804: checked by its transcript as intro text is (rule 14, message_early), at every
+          // send. Past the readiness check a missing transcript cannot happen; kept as a guard.
+          if (media.transcript === null) {
+            throw new ProblemError('validation', {
+              errors: [
+                {
+                  path: 'media_id',
+                  code: 'invalid_format',
+                  message: 'This voice note cannot be sent yet.',
+                },
+              ],
+            });
+          }
+          const check = await deps.abuse.evaluate({
+            surface: messageSurface({ intro: true }),
+            text: media.transcript,
+            locale,
+            userId: memberId,
+            subjectRef: row.id,
+          });
+          if (check.blocked) throw new ProblemError('safety_filter');
+          if (check.matches.some((m) => m.action === 'warn_receiver')) verdict = 'warned';
           voice = { media_id: input.media_id, duration_ms: media.duration_ms };
         }
         // `send_intro_message()` (TRX-250) re-checks live state and media ownership under a lock
@@ -409,16 +473,20 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
           }
         }
         const m = sent.message;
-        return {
-          id: m.id,
-          intro_session_id: m.introSessionId,
-          sender_id: m.senderId,
-          kind: m.kind as IntroMessageView['kind'],
-          body: m.body,
-          media_id: m.mediaId,
-          duration_ms: m.durationMs,
-          created_at: new Date(m.createdAt).toISOString(),
-        };
+        const urls = await deps.signMedia(tx, memberId, m.mediaId ? [m.mediaId] : []);
+        return withUrl(
+          {
+            id: m.id,
+            intro_session_id: m.introSessionId,
+            sender_id: m.senderId,
+            kind: m.kind as IntroMessageView['kind'],
+            body: m.body,
+            media_id: m.mediaId,
+            duration_ms: m.durationMs,
+            created_at: new Date(m.createdAt).toISOString(),
+          },
+          urls,
+        );
       });
     },
 

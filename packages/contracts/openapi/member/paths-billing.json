@@ -39,9 +39,37 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -119,10 +147,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `verification_required`: Verification required",
+            "description": "`suspended`: Account suspended; `verification_required`: Verification required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "verification_required"
+              "verification_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -133,10 +162,25 @@
             }
           },
           "409": {
-            "description": "`illegal_state`: Illegal state; `trial_already_used`: Trial already used",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state; `trial_already_used`: Trial already used",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state",
               "trial_already_used"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -160,9 +204,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -214,9 +259,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -239,10 +285,51 @@
               }
             }
           },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -300,6 +387,20 @@
               }
             }
           },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -315,10 +416,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `web_only`: Web checkout only",
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "web_only"
+              "web_only",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -329,8 +431,10 @@
             }
           },
           "409": {
-            "description": "`already_paid`: Already paid; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_paid`: Already paid; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_paid",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -396,9 +500,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -456,6 +561,20 @@
               }
             }
           },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -471,11 +590,12 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `verification_required`: Verification required",
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `verification_required`: Verification required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "web_only",
-              "verification_required"
+              "verification_required",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -486,8 +606,10 @@
             }
           },
           "409": {
-            "description": "`subscription_exists`: Subscription exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `subscription_exists`: Subscription exists; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "subscription_exists",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -553,9 +675,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -619,9 +742,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -635,6 +759,20 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -757,6 +895,20 @@
               }
             }
           },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -785,10 +937,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `web_only`: Web checkout only",
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "web_only"
+              "web_only",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -812,8 +965,10 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `subscription_ending`: Subscription ending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `subscription_ending`: Subscription ending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "subscription_ending",
               "idempotency_key_reused",
@@ -870,6 +1025,171 @@
             "description": "`provider_error`: Provider error",
             "x-problem-codes": [
               "provider_error"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/proration-preview": {
+      "get": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "billing.reads",
+        "summary": "What changing the web plan would cost now (GD5)",
+        "description": "P-0885: the same checks and amounts as `POST /billing/flutterwave/subscription/change`, and nothing is started. An upgrade answers the unused credit, the new price and `due_usd_cents` as of `as_of` (the credit shrinks as the period runs), and `next_renewal_at` if paid now. A downgrade answers nothing due and `effective_at`, the end of the paid period. The refusals are those of the change.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "premium",
+                "gold"
+              ]
+            },
+            "required": true,
+            "name": "plan",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The preview.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProrationPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`payment_declined`: Payment declined",
+            "x-problem-codes": [
+              "payment_declined"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "web_only",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `subscription_ending`: Subscription ending",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
+              "store_billed",
+              "subscription_ending"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
             ],
             "content": {
               "application/problem+json": {
@@ -940,6 +1260,20 @@
               }
             }
           },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
+            "x-problem-codes": [
+              "idempotency_key_required",
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -955,10 +1289,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `web_only`: Web checkout only",
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "web_only"
+              "web_only",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -982,8 +1317,10 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "idempotency_key_reused",
               "idempotency_in_progress"
@@ -1036,9 +1373,174 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/flutterwave/subscription/resume": {
+      "post": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "billing.checkout",
+        "summary": "Keep the web plan: undo its cancel or scheduled downgrade",
+        "description": "P-0935 (TRX-710; GAP-MOD10-115). Before the period ends, undoes the member’s cancel at the period end or scheduled downgrade: the plan renews at its own price and the scheduled change is dropped. Accepted (202) and applied within about a minute by `billing.sync`, as an admin’s resume is (Flutterwave is told first). 409 `illegal_state` when there is nothing to undo, the plan is paused, or the period has ended; 404 without a live plan; 409 `store_billed` for a store plan (rule 8); 503 when Flutterwave named no subscription for the plan (GAP-MOD10-56).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The undo, as it will apply.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionResume"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "web_only",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
+              "store_billed",
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1086,6 +1588,19 @@
               }
             }
           },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -1101,10 +1616,11 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `web_only`: Web checkout only",
+            "description": "`suspended`: Account suspended; `web_only`: Web checkout only; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "web_only"
+              "web_only",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1128,12 +1644,27 @@
             }
           },
           "409": {
-            "description": "`store_billed`: Store billed; `not_in_grace`: Not in grace; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `store_billed`: Store billed; `not_in_grace`: Not in grace; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "store_billed",
               "not_in_grace",
               "idempotency_key_reused",
               "idempotency_in_progress"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
             ],
             "content": {
               "application/problem+json": {
@@ -1183,9 +1714,120 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/billing/restore": {
+      "post": {
+        "tags": [
+          "Member billing"
+        ],
+        "security": [
+          {
+            "memberToken": []
+          }
+        ],
+        "x-rate-limit-policy": "billing.restore",
+        "summary": "Restore store purchases",
+        "description": "BL1 \"Restore purchases\": the member's RevenueCat record is re-read by the worker within a minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. A store subscription is refreshed only if it is already known (GAP-MOD10-54). At most one restore runs per member per clock hour: a repeat within the hour is answered `already_requested` and not run again. 202 with BL1 as it stands now.",
+        "responses": {
+          "202": {
+            "description": "The restore is requested.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingRestore"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "restricted",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1408,6 +2050,83 @@
         ],
         "additionalProperties": false
       },
+      "ProrationPreview": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "premium",
+              "gold"
+            ]
+          },
+          "current_plan": {
+            "type": "string",
+            "enum": [
+              "premium",
+              "gold"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upgrade",
+              "downgrade"
+            ]
+          },
+          "current_price_usd_cents": {
+            "type": "integer"
+          },
+          "new_price_usd_cents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "credit_usd_cents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "due_usd_cents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "next_renewal_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "effective_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "plan",
+          "current_plan",
+          "kind",
+          "current_price_usd_cents",
+          "new_price_usd_cents",
+          "credit_usd_cents",
+          "due_usd_cents",
+          "as_of",
+          "next_renewal_at",
+          "effective_at"
+        ]
+      },
       "SubscriptionCancel": {
         "type": "object",
         "properties": {
@@ -1452,6 +2171,45 @@
           "break",
           "unsafe",
           "other"
+        ]
+      },
+      "SubscriptionResume": {
+        "type": "object",
+        "properties": {
+          "undid": {
+            "type": "string",
+            "enum": [
+              "cancel",
+              "downgrade"
+            ]
+          },
+          "renews_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "undid",
+          "renews_at"
+        ]
+      },
+      "BillingRestore": {
+        "type": "object",
+        "properties": {
+          "restore": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "already_requested"
+            ]
+          },
+          "billing": {
+            "$ref": "#/components/schemas/MemberBilling"
+          }
+        },
+        "required": [
+          "restore",
+          "billing"
         ]
       }
     }

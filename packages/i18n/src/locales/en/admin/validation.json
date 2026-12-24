@@ -1,0 +1,5 @@
+{
+  "admin.validation.empty": "{label}: enter a value.",
+  "admin.validation.too_long": "{label}: too long.",
+  "admin.validation.invalid": "{label}: check the format."
+}

@@ -4,7 +4,9 @@ import {
   passwordLoginRoute,
   reauthRoute,
   reauthStartRoute,
+  REAUTH_MEMBER_STATUSES,
   signInAnswerRoute,
+  SIGNED_IN_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
@@ -97,11 +99,13 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     if (!deps.signIn) throw new ProblemError('dependency_unavailable');
     return deps.signIn;
   };
-  const member = deps.guards.requireMember();
+  // Re-auth also takes a suspended or banned member, whose limited session keeps the data export
+  // (TRX-005), an M+ route; nothing else opens for them (GAP-MOD03-113, P-0727).
+  const reauthMember = deps.guards.requireMember({ allow: REAUTH_MEMBER_STATUSES });
   // PM6 takes every status that can sign in, so a suspended member can still lock out an
   // intruder; a sign-up session has no other device to answer for (GAP-MOD03-62).
   const signInAnswerer = deps.guards.requireMember({
-    allow: ['active', 'restricted', 'suspended', 'banned', 'deletion_pending'],
+    allow: SIGNED_IN_MEMBER_STATUSES,
   });
 
   // `login.ip`: 50 sign-ins per 15 minutes from an address (rule 8). The account pause is counted
@@ -157,13 +161,13 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     return c.json({ ...answerSignedIn(c, web, outcome), device: outcome.device }, 200);
   });
 
-  router.on('POST', '/auth/reauth/start', member);
+  router.on('POST', '/auth/reauth/start', reauthMember);
   router.openapi(reauthStartRoute, async (c) => {
     const sent = await need().reauthStart(currentMember(c), ipOf(c));
     return c.json(codeSent(sent), 202);
   });
 
-  router.on('POST', '/auth/reauth', member);
+  router.on('POST', '/auth/reauth', reauthMember);
   router.openapi(reauthRoute, async (c) => {
     await need().reauth(currentMember(c), c.req.valid('json'));
     return c.body(null, 204);

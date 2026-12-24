@@ -22,7 +22,20 @@ export interface BootstrapSource {
   /** `languages` where `is_app_locale` and `is_active`, by popularity. */
   appLanguages(): Promise<{ code: string; nativeName: string }[]>;
   countries(): Promise<
-    { iso2: string; nameKey: string; dialCode: string; defaultLocale: Locale }[]
+    {
+      iso2: string;
+      nameKey: string;
+      dialCode: string;
+      defaultLocale: Locale;
+      /** MOD-13 rule 21 (P-0851): null when none is recorded. */
+      emergencyNumber: string | null;
+      /** `emergency_number_verified_at` is set (AD-33). */
+      emergencyNumberVerified: boolean;
+      /** P-0916 (TRX-691): `countries.allows_international`, `is_launch_market`, `default_market_status`. */
+      allowsInternational: boolean;
+      isLaunchMarket: boolean;
+      defaultMarketStatus: 'beta' | 'waitlist' | null;
+    }[]
   >;
   /** `site_settings.contacts`: the public mailboxes. */
   contacts(): Promise<Record<string, string>>;
@@ -139,6 +152,14 @@ export const createConfigBootstrap = (deps: {
         name_key: country.nameKey,
         dial_code: country.dialCode,
         default_locale: country.defaultLocale,
+        // MOD-13 rule 21 (P-0851): none when null, flagged when not confirmed.
+        emergency_number: country.emergencyNumber,
+        emergency_number_verified:
+          country.emergencyNumber !== null && country.emergencyNumberVerified,
+        // P-0916 (TRX-691, GAP-MOD10-109): the stored market columns, unchanged.
+        allows_international: country.allowsInternational,
+        is_launch_market: country.isLaunchMarket,
+        default_market_status: country.defaultMarketStatus,
       })),
       i18n,
       contacts,

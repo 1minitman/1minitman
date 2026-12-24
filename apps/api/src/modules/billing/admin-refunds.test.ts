@@ -46,6 +46,9 @@ const refund = {
   attention: null,
   created_at: '2026-12-14T10:00:00.000Z',
   completed_at: null,
+  member: { id: '00000000-0000-7000-8000-0000000000a1', nickname: 'Ada' },
+  product: 'premium_monthly',
+  provider: 'flutterwave',
 };
 
 const appWith = (deps: { approvals?: unknown; reads?: RefundReads }) => {
@@ -153,20 +156,105 @@ describe('admin refunds', () => {
   test('reads: the list by transaction or status, one refund, and 404', async () => {
     const filters: unknown[] = [];
     const reads: RefundReads = {
-      list: (filter) => {
-        filters.push(filter);
-        return Promise.resolve([refund]);
+      list: (filter, page) => {
+        filters.push([filter, page]);
+        return Promise.resolve({ items: [refund], next_cursor: null, has_more: false });
       },
       get: (id) => Promise.resolve(id === refund.id ? refund : null),
     };
     const app = appWith({ reads }) as unknown as Router;
     const list = await app.request(`/admin/v1/billing/refunds?transaction_id=${TX}&status=pending`);
-    expect([list.status, await list.json()]).toEqual([200, { items: [refund] }]);
+    expect([list.status, await list.json()]).toEqual([
+      200,
+      { items: [refund], next_cursor: null, has_more: false },
+    ]);
     await app.request('/admin/v1/billing/refunds');
-    expect(filters).toEqual([{ transactionId: TX, status: 'pending' }, {}]);
+    // P-0939: A20's filters and the page, passed on as given; 100 a page by default, as before.
+    await app.request(
+      '/admin/v1/billing/refunds?reason=goodwill&provider=google_play&initiated_by=system' +
+        '&created_from=2026-12-01T00:00:00Z&created_to=2026-12-31T00:00:00Z' +
+        '&amount_min_usd_cents=0&amount_max_usd_cents=500&limit=25&cursor=abc',
+    );
+    expect(filters).toEqual([
+      [{ transactionId: TX, status: 'pending' }, { limit: 100 }],
+      [{}, { limit: 100 }],
+      [
+        {
+          reason: 'goodwill',
+          provider: 'google_play',
+          initiatedBy: 'system',
+          createdFrom: '2026-12-01T00:00:00Z',
+          createdTo: '2026-12-31T00:00:00Z',
+          amountMin: 0,
+          amountMax: 500,
+        },
+        { limit: 25, cursor: 'abc' },
+      ],
+    ]);
+    expect([
+      (await app.request('/admin/v1/billing/refunds?limit=30')).status,
+      (await app.request('/admin/v1/billing/refunds?provider=paypal')).status,
+    ]).toEqual([422, 422]);
     const one = await app.request(`/admin/v1/billing/refunds/${refund.id}`);
     expect([one.status, await one.json()]).toEqual([200, refund]);
     expect((await app.request(`/admin/v1/billing/refunds/${TX}`)).status).toBe(404);
+  });
+
+  // P-0939 (TRX-714, GAP-MOD10-117): A20's retry of a failed refund.
+  test("retry: billing.refund.retry on the refund's transaction (202); an unknown refund 404; the engine's duplicate 409 names the one waiting", async () => {
+    const asked: unknown[] = [];
+    const reads: RefundReads = {
+      list: () => Promise.resolve({ items: [], next_cursor: null, has_more: false }),
+      get: (id) => Promise.resolve(id === refund.id ? refund : null),
+    };
+    const approvals = {
+      request: (_actor: unknown, request: unknown) => {
+        asked.push(request);
+        return Promise.resolve(
+          asked.length === 1
+            ? {
+                ok: true,
+                approvalId: '00000000-0000-7000-8000-0000000000f7',
+                expiresAt: new Date('2026-12-15T10:00:00Z'),
+              }
+            : {
+                ok: false,
+                code: 'duplicate',
+                details: { detail: 'A retry of this refund is waiting for approval.' },
+              },
+        );
+      },
+    };
+    const app = appWith({ approvals, reads }) as unknown as Router;
+    const retry = (
+      id: string,
+      payload: unknown = { reason: 'the provider was down at the time' },
+    ) =>
+      app.request(`/admin/v1/billing/refunds/${id}/retry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify(payload),
+      });
+    const first = await retry(refund.id);
+    expect([first.status, ((await first.json()) as { approval_id: string }).approval_id]).toEqual([
+      202,
+      '00000000-0000-7000-8000-0000000000f7',
+    ]);
+    expect(asked).toEqual([
+      {
+        action: 'billing.refund.retry',
+        targetId: TX,
+        change: { refund_id: refund.id },
+        reason: 'the provider was down at the time',
+      },
+    ]);
+    const second = await retry(refund.id);
+    expect([second.status, ((await second.json()) as { reason: string }).reason]).toEqual([
+      409,
+      'duplicate',
+    ]);
+    expect((await retry(TX)).status).toBe(404);
+    expect((await retry(refund.id, {})).status).toBe(422);
   });
 
   test('GAP-MOD10-65: by default a plan is revoked now, the badge left to MOD-06', () => {

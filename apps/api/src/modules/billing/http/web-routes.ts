@@ -5,7 +5,9 @@ import {
   flutterwavePaymentStatusRoute,
   flutterwaveSubscriptionCancelRoute,
   flutterwaveSubscriptionChangeRoute,
+  flutterwaveSubscriptionResumeRoute,
   flutterwaveSubscriptionRoute,
+  prorationPreviewRoute,
 } from '@1minitman/contracts/routes';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
@@ -48,12 +50,18 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   const replay = idempotent(deps.idempotency);
   router.on('POST', '/billing/flutterwave/checkout', member, checkoutLimit, replay);
   router.on('POST', '/billing/flutterwave/subscription', member, checkoutLimit, replay);
-  for (const path of ['change', 'cancel', 'payment-method']) {
+  for (const path of ['change', 'cancel', 'resume', 'payment-method']) {
     router.on('POST', `/billing/flutterwave/subscription/${path}`, member, checkoutLimit, replay);
   }
   router.on(
     'GET',
     '/billing/flutterwave/verify',
+    member,
+    rateLimit(deps.rateLimits, 'billing.reads'),
+  );
+  router.on(
+    'GET',
+    '/billing/proration-preview',
     member,
     rateLimit(deps.rateLimits, 'billing.reads'),
   );
@@ -75,12 +83,26 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   router.openapi(flutterwaveSubscriptionChangeRoute, async (c) => {
     const caller = currentMember(c);
     const { plan } = c.req.valid('json');
-    return c.json(await vendor(() => need().change(caller, plan)), 200);
+    // The member's Idempotency-Key keys the hand-off (P-0875): a retry stores nothing new.
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().change(caller, plan, key)), 200);
+  });
+  router.openapi(prorationPreviewRoute, async (c) => {
+    // P-0885: GD5's preview of the change; nothing is started and Flutterwave is not asked.
+    const caller = currentMember(c);
+    const { plan } = c.req.valid('query');
+    return c.json(await need().preview(caller, plan), 200);
   });
   router.openapi(flutterwaveSubscriptionCancelRoute, async (c) => {
     const caller = currentMember(c);
     const { reasons } = c.req.valid('json');
-    return c.json(await vendor(() => need().cancel(caller, reasons)), 202);
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().cancel(caller, reasons, key)), 202);
+  });
+  router.openapi(flutterwaveSubscriptionResumeRoute, async (c) => {
+    const caller = currentMember(c);
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().resume(caller, key)), 202);
   });
   router.openapi(flutterwavePaymentMethodRoute, async (c) => {
     const caller = currentMember(c);

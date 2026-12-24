@@ -1,12 +1,16 @@
 import { act, render, screen } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import type { ReactElement, ReactNode } from 'react';
+import type * as ReactNative from 'react-native';
 import TabsLayout, { TABS } from '@/app/(tabs)/_layout';
 import { useFlagsStore } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
 
 interface ScreenOptions {
   title: string;
+  tabBarBadge?: string;
+  tabBarAccessibilityLabel?: string;
   href?: null;
   tabBarButtonTestID: string;
   tabBarLabel: (props: { focused: boolean; color: string; children: string }) => ReactElement;
@@ -24,6 +28,17 @@ const mockShell: {
   barStyle?: { height: number; paddingTop: number };
 } = { screens: {} };
 
+// The counts' reading is tested in lib/badges.test.ts (P-0945); here, what the bar shows.
+let mockUnread: { chats: number; likes: number; activity: number; requests: number } | undefined;
+jest.mock('@/lib/badges', () => ({
+  ...jest.requireActual('@/lib/badges'),
+  useUnread: () => mockUnread,
+}));
+
+// The socket has its own tests (P-0810).
+jest.mock('@/lib/realtime/realtime', () => ({
+  RealtimeProvider: ({ children }: { children: ReactNode }) => children,
+}));
 jest.mock('expo-router', () => {
   const Tabs = ({
     children,
@@ -42,7 +57,9 @@ jest.mock('expo-router', () => {
     mockShell.screens[name] = options;
     return null;
   };
-  return { Tabs };
+  const { Text } = jest.requireActual<typeof ReactNative>('react-native');
+  const Redirect = ({ href }: { href: string }) => <Text testID="redirect">{href}</Text>;
+  return { Tabs, Redirect, useRouter: () => ({ push: jest.fn() }) };
 });
 
 // The phone's text size, which a test sets. 1 is the size the design is drawn at.
@@ -82,7 +99,48 @@ afterEach(async () => {
 
 const titles = () => TABS.map((tab) => mockShell.screens[tab.name]?.title);
 
+describe('tab badges (P-0945)', () => {
+  afterEach(() => {
+    mockUnread = undefined;
+  });
+
+  it('Likes shows its count, Chats its chats and Direct Specs together; Groups none', async () => {
+    mockUnread = { chats: 2, likes: 5, activity: 7, requests: 1 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBe('5');
+    expect(mockShell.screens.chats?.tabBarBadge).toBe('3');
+    // This file's translator answers `locale:key`, so the label is the key here.
+    expect(mockShell.screens.chats?.tabBarAccessibilityLabel).toBe('en:tabs.unread');
+    expect(mockShell.screens.groups?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.specs?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.me?.tabBarBadge).toBeUndefined();
+  });
+
+  it('nothing at zero or before /me is read; 99+ above 99', async () => {
+    await render(<TabsLayout />);
+    expect(mockShell.screens.chats?.tabBarBadge).toBeUndefined();
+    mockUnread = { chats: 0, likes: 0, activity: 0, requests: 0 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBeUndefined();
+    expect(mockShell.screens.likes?.tabBarAccessibilityLabel).toBeUndefined();
+    mockUnread = { chats: 99, likes: 250, activity: 0, requests: 1 };
+    await render(<TabsLayout />);
+    expect(mockShell.screens.likes?.tabBarBadge).toBe('99+');
+    expect(mockShell.screens.chats?.tabBarBadge).toBe('99+');
+  });
+});
+
 describe('tab shell', () => {
+  it('never shows the tabs to a suspended or banned member: H6 instead (P-0715)', async () => {
+    for (const status of ['suspended', 'banned']) {
+      useSessionStore.setState({ member: { id: 'm', status, onboarding_step: 10 } as never });
+      await render(<TabsLayout />);
+      expect(screen.getByTestId('redirect')).toHaveTextContent('/suspended');
+      await screen.unmount();
+    }
+    useSessionStore.getState().clear();
+  });
+
   it('has the five tabs in the product order', async () => {
     await render(<TabsLayout />);
     expect(TABS.map((tab) => tab.name)).toEqual(['specs', 'likes', 'chats', 'groups', 'me']);

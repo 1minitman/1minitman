@@ -9,8 +9,10 @@ import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
 import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import type { Logger } from '../../platform/logger';
-import type { AbuseRuleEvaluator } from '../member-identity';
+import type { AbuseRuleEvaluator, AbuseVerdict } from '../member-identity';
+import type { SpamSignals } from './domain/spam-score';
 import {
+  nullChatSigner,
   createDirectSpecs,
   intOr,
   limitOf,
@@ -76,6 +78,8 @@ const harness = (
     config?: Record<string, unknown>;
     publishFails?: boolean;
     context?: boolean;
+    signals?: Partial<Omit<SpamSignals, 'noteFlagged'>>;
+    matches?: AbuseVerdict['matches'];
   } = {},
 ) => {
   const calls: { kind: string; value: unknown }[] = [];
@@ -111,6 +115,16 @@ const harness = (
       Promise.resolve((over.decline ?? (() => ({ ok: true, conversationId: CONV })))()),
     openedToday: () => Promise.resolve(over.openedToday ?? 1),
     config: (key) => Promise.resolve(over.config?.[key]),
+    // A settled sender: a year-old account, nothing sent lately, nothing answered.
+    spamSignals: () =>
+      Promise.resolve({
+        accountAgeHours: 24 * 365,
+        sentLastHour: 0,
+        sentLastDay: 0,
+        answeredRecent: 0,
+        declinedRecent: 0,
+        ...over.signals,
+      }),
   };
   const entitlements = {
     resolve: () =>
@@ -125,14 +139,17 @@ const harness = (
   const abuse: AbuseRuleEvaluator = {
     evaluate: (check) => {
       calls.push({ kind: 'abuse', value: check.surface });
-      return Promise.resolve({ matches: [], blocked: over.blocked === true });
+      return Promise.resolve({ matches: over.matches ?? [], blocked: over.blocked === true });
     },
   };
   const service = createDirectSpecs({
     store,
     entitlements,
     abuse,
-    signer: { sign: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`) },
+    signer: {
+      ...nullChatSigner,
+      photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+    },
     codec: requestsCodec(),
     publish: (userId, frame) => {
       calls.push({ kind: 'publish', value: { userId, type: frame.type, data: frame.data } });
@@ -182,7 +199,7 @@ describe('sending a Direct Spec', () => {
       weekLimit: 20,
       abroadLimit: 3,
       expiryDays: 10,
-      spamScore: null,
+      spamScore: 0,
       filtered: false,
     });
     expect(calls.find((c) => c.kind === 'publish')?.value).toEqual({
@@ -191,6 +208,58 @@ describe('sending a Direct Spec', () => {
       data: { request_id: REQ, conversation_id: CONV, kind: 'direct_spec', status: 'pending' },
     });
     expect(lines.join('')).not.toContain(NOTE);
+  });
+
+  // Rule 18 (P-0782, GAP-MOD08-32): likely spam lands in Filtered; the sender is never told, and
+  // the request is still sent.
+  test('rule 18: a likely-spam Direct Spec is sent Filtered, its score stored, the sender shown pending', async () => {
+    const sentFiltered = (input: SendDirectSpecInput): SendDirectSpecResult => ({
+      ...sentOk,
+      status: input.filtered ? 'filtered' : 'pending',
+    });
+    // A brand-new account (0.2) and a warned note (0.5): 0.7, the seeded threshold.
+    const spammy = harness({
+      send: sentFiltered,
+      signals: { accountAgeHours: 0 },
+      matches: [{ ruleId: 'r1', key: 'contact.phone', action: 'warn_receiver' }],
+    });
+    const body = await spammy.service.send(ME, { target_id: ADA, note: NOTE }, 'en');
+    expect(body.status).toBe('pending');
+    expect(body).not.toHaveProperty('spam_score');
+    expect(spammy.calls.find((c) => c.kind === 'send')?.value).toMatchObject({
+      spamScore: 0.7,
+      filtered: true,
+    });
+    // The recipient's frame says where it landed: their Filtered list.
+    expect(spammy.calls.find((c) => c.kind === 'publish')?.value).toMatchObject({
+      data: { status: 'filtered' },
+    });
+
+    // The same signals under a higher threshold stay pending; a flag match counts like a warning.
+    const raised = harness({
+      send: sentFiltered,
+      signals: { accountAgeHours: 0 },
+      matches: [{ ruleId: 'r2', key: 'money.ask', action: 'flag' }],
+      config: { 'dm_request.filter_min_score': 0.71 },
+    });
+    await raised.service.send(ME, { target_id: ADA, note: NOTE }, 'en');
+    expect(raised.calls.find((c) => c.kind === 'send')?.value).toMatchObject({
+      spamScore: 0.7,
+      filtered: false,
+    });
+
+    // An auto_restrict (velocity) match is not the note's content: no note signal.
+    const velocity = harness({
+      matches: [{ ruleId: 'r3', key: 'dm.velocity', action: 'auto_restrict' }],
+    });
+    await velocity.service.send(ME, { target_id: ADA, note: NOTE }, 'en');
+    expect(velocity.calls.find((c) => c.kind === 'send')?.value).toMatchObject({
+      spamScore: 0,
+      filtered: false,
+    });
+    for (const run of [spammy, raised, velocity]) {
+      expect(run.lines.join('')).not.toContain(NOTE);
+    }
   });
 
   test('below Gold, a note too long, or a note the filter blocks: refused before anything is written', async () => {

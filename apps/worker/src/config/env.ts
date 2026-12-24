@@ -53,6 +53,11 @@ const EnvSchema = z
      * the snapshots there with the media token above (P-0348); unset, it reads I18N_SNAPSHOT_DIR.
      */
     R2_BUCKET_I18N_SNAPSHOTS: optional,
+    /**
+     * The invoice documents bucket (`<env>-invoice-documents`, P-0515): `invoices.render` writes
+     * each receipt PDF there with the media token above (P-0526). Unset, nothing is rendered.
+     */
+    R2_BUCKET_INVOICES: optional,
     AWS_REGION: optional,
     AWS_ACCESS_KEY_ID: optional,
     AWS_SECRET_ACCESS_KEY: optional,
@@ -97,6 +102,11 @@ const EnvSchema = z
     }),
     /** The public site's URL, the base of every other web link. */
     PUBLIC_SITE_URL: optional.pipe(z.url().optional()),
+    /**
+     * The API's public URL: the base of the `List-Unsubscribe` link of member marketing and optional
+     * e-mail (P-0612, GAP-MOD11-07). Unset, that mail goes without the header and the run warns.
+     */
+    PUBLIC_API_URL: optional.pipe(z.url().optional()),
     // SMS and the inbox signal (MOD-11-WRK-01b, TRX-151). Termii stays optional everywhere, as on
     // the API: without it SMS rows stay queued. TERMII_SECRET_KEY is the API's (webhooks).
     /** Termii (OD-06): the API key. */
@@ -151,14 +161,18 @@ const EnvSchema = z
     }
     if (
       env.APP_ENV !== 'local' &&
-      (env.ADMIN_CONSOLE_ORIGIN?.startsWith('http:') || env.PUBLIC_SITE_URL?.startsWith('http:'))
+      (env.ADMIN_CONSOLE_ORIGIN?.startsWith('http:') ||
+        env.PUBLIC_SITE_URL?.startsWith('http:') ||
+        env.PUBLIC_API_URL?.startsWith('http:'))
     ) {
       ctx.addIssue({
         code: 'custom',
         path: [
           env.ADMIN_CONSOLE_ORIGIN?.startsWith('http:')
             ? 'ADMIN_CONSOLE_ORIGIN'
-            : 'PUBLIC_SITE_URL',
+            : env.PUBLIC_SITE_URL?.startsWith('http:')
+              ? 'PUBLIC_SITE_URL'
+              : 'PUBLIC_API_URL',
         ],
         message: 'must use https outside local',
       });

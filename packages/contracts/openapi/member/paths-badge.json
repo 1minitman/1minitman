@@ -38,10 +38,51 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -130,10 +171,11 @@
             }
           },
           "403": {
-            "description": "`restricted`: Account restricted; `suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked",
             "x-problem-codes": [
+              "suspended",
               "restricted",
-              "suspended"
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -144,8 +186,10 @@
             }
           },
           "409": {
-            "description": "`badge_steps_incomplete`: Badge steps incomplete; `badge_already_submitted`: Badge already submitted; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `badge_steps_incomplete`: Badge steps incomplete; `badge_already_submitted`: Badge already submitted; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "badge_steps_incomplete",
               "badge_already_submitted",
               "idempotency_key_reused",
@@ -159,10 +203,37 @@
               }
             }
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -212,6 +283,20 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
@@ -225,10 +310,37 @@
               }
             }
           },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
             ],
             "content": {
               "application/problem+json": {
@@ -303,9 +415,25 @@
               }
             }
           },
-          "409": {
-            "description": "`illegal_state`: Illegal state; `badge_steps_incomplete`: Badge steps incomplete; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state; `badge_steps_incomplete`: Badge steps incomplete; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "illegal_state",
               "badge_steps_incomplete",
               "idempotency_key_reused",
@@ -319,10 +447,37 @@
               }
             }
           },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -385,57 +540,7 @@
           "amount_usd_cents",
           "currency"
         ],
-        "description": "Null until MOD-10 serves the price (GAP-MOD06-12, PLACEHOLDER)."
-      },
-      "PendingActionSummary": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "kind": {
-            "type": "string",
-            "enum": [
-              "like",
-              "somewhat",
-              "open_profile",
-              "open_chat",
-              "keep_talking",
-              "direct_spec",
-              "go_international"
-            ]
-          },
-          "gate": {
-            "type": "string",
-            "enum": [
-              "black_badge",
-              "premium",
-              "gold"
-            ]
-          },
-          "target_user_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "kind",
-          "gate",
-          "target_user_id",
-          "created_at",
-          "expires_at"
-        ]
+        "description": "The active USD list price of the Black Badge (its web price); null when unpriced. The store apps show the store SDK's localised price instead."
       },
       "BadgeSubmitted": {
         "type": "object",
@@ -479,6 +584,16 @@
           },
           "refund": {
             "$ref": "#/components/schemas/BadgeRefund"
+          },
+          "pending_action": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PendingActionSummary"
+              },
+              {
+                "description": "After approval, the action the app was stopped at (open_profile, open_chat and the other client kinds), delivered once: this read completes it, and the app performs it (TRX-229). A Like or Somewhat is replayed by the server instead."
+              }
+            ]
           }
         },
         "required": [
@@ -486,7 +601,8 @@
           "fix_step",
           "member_message_key",
           "sla_hours",
-          "refund"
+          "refund",
+          "pending_action"
         ]
       },
       "BadgeRefund": {

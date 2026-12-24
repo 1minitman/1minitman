@@ -4,6 +4,8 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
 import type { MediaProviders, TranscodeResult } from '../media/ports';
 import { placeholderProviders } from '../media/placeholders';
+import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from '../media/blur';
+import { JPEG_64X48 } from '../media/blur-fixtures.test-support';
 import { pollMediaPipeline } from '../media/poller';
 import type { MediaStorage } from '../media/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
@@ -60,13 +62,13 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
   /** An upload the API has completed: in quarantine, `processing`, with a slot for photos and clips. */
   const upload = async (
     memberId: string,
-    kind: 'photo' | 'clip' | 'voice_prompt',
+    kind: 'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image',
     position = 1,
   ) => {
     const [asset] = await worker.db.execute<{ id: string }>(sql`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
       VALUES (${memberId}::uuid, ${kind}::media_kind_t, ${`tmp/${run}/${crypto.randomUUID()}`},
-              ${kind === 'photo' ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4'},
+              ${kind === 'photo' || kind === 'chat_image' ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4'},
               ${JPEG.length}, 'processing')
       RETURNING id::text AS id`);
     const id = asset!.id;
@@ -75,7 +77,7 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       sql`UPDATE media_assets SET storage_key = ${key} WHERE id = ${id}::uuid`,
     );
     s3.seed('media-quarantine', key, JPEG, 'image/jpeg');
-    if (kind !== 'voice_prompt') {
+    if (kind === 'photo' || kind === 'clip') {
       await worker.db.execute(sql`
         INSERT INTO profile_media (user_id, media_id, kind, position)
         VALUES (${memberId}::uuid, ${id}::uuid, ${kind}::media_kind_t, ${position})`);
@@ -99,14 +101,23 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     return Number(row!.s);
   };
   const providers = (
-    overrides: Partial<{ face: string; moderation: string; durationMs: number | null }> = {},
+    overrides: Partial<{
+      face: string;
+      moderation: string;
+      durationMs: number | null;
+      blurred: TranscodeResult['blurred'];
+    }> = {},
   ): MediaProviders => {
     const base = placeholderProviders('local');
     return {
       transcoder: {
         process: async (input) => {
           const out: TranscodeResult = await base.transcoder.process(input);
-          return { ...out, durationMs: overrides.durationMs ?? out.durationMs };
+          return {
+            ...out,
+            durationMs: overrides.durationMs ?? out.durationMs,
+            ...('blurred' in overrides ? { blurred: overrides.blurred } : {}),
+          };
         },
       },
       faceMatcher: {
@@ -167,10 +178,13 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       cases: null,
     });
     const key = renditionKey(member, id, 'original.jpg');
+    const blurredKey = renditionKey(member, id, BLURRED_FILE);
     expect(row.variants).toEqual({
       review: { key, mime: 'image/jpeg', bytes: STRIPPED.length },
+      blurred: { key: blurredKey, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG.length },
     });
     expect(s3.objects.get(`media-variants/${key}`)?.body).toEqual(STRIPPED);
+    expect(s3.objects.get(`media-variants/${blurredKey}`)?.body).toEqual(PLACEHOLDER_BLURRED_JPEG);
     // photos: 1 of min(3, BASIC's 1) = 40
     expect(await strength(member)).toBe(40);
   });
@@ -323,6 +337,137 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       face_match: 'not_required',
       duration_ms: 4000,
     });
+  });
+
+  test('a photo whose blurred rendition is missing or 64 px fails the attempt and stays waiting, nothing stored', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    await expect(runJob(id, providers({ blurred: null }))).rejects.toThrow('no blurred rendition');
+    await expect(
+      runJob(
+        id,
+        providers({ blurred: { name: BLURRED_FILE, mime: 'image/jpeg', bytes: JPEG_64X48 } }),
+      ),
+    ).rejects.toThrow('64x48, over 32 px');
+    const row = await asset(id);
+    expect(row.status).toBe('processing');
+    expect(row.variants).toEqual({});
+    expect(s3.objects.has(`media-variants/${renditionKey(member, id, BLURRED_FILE)}`)).toBe(false);
+  });
+
+  test('P-0804: voice_intro, chat_voice and chat_image are processed with no face check, no slot and no blur; an over-long voice intro is rejected', async () => {
+    const member = await newMember();
+    const intro = await upload(member, 'voice_intro');
+    const chatVoice = await upload(member, 'chat_voice');
+    const image = await upload(member, 'chat_image');
+    await runJob(intro, providers({ face: 'no_match', durationMs: 8_000 }));
+    await runJob(chatVoice, providers({ face: 'no_match', durationMs: 45_000 }));
+    await runJob(image, providers({ face: 'no_match' }));
+    for (const [id, duration] of [
+      [intro, 8000],
+      [chatVoice, 45000],
+      [image, null],
+    ] as const) {
+      const row = await asset(id);
+      expect(row).toMatchObject({
+        status: 'active',
+        face_match: 'not_required',
+        moderation_status: 'approved',
+        duration_ms: duration,
+        slotted: false,
+        cases: null,
+      });
+      expect(Object.keys(row.variants as object)).toEqual(['review']);
+    }
+    const long = await upload(member, 'voice_intro');
+    await runJob(long, providers({ durationMs: 20_001 }));
+    expect(await asset(long)).toMatchObject({ status: 'rejected', duration_ms: null });
+    // Not sent again by the poller: none is still pending.
+    const sent: string[] = [];
+    await pollMediaPipeline({
+      database: worker,
+      queue: {
+        send: async (_n: string, data: object) => (
+          sent.push((data as { media_id: string }).media_id),
+          'job'
+        ),
+      } as never,
+      batchSize: 1000,
+    });
+    for (const id of [intro, chatVoice, image, long]) expect(sent).not.toContain(id);
+  });
+
+  test('P-0804: a chat image moderation rejects is unusable with one flag hit and no restriction; a flagged one opens a media_review case and records no hit', async () => {
+    const member = await newMember();
+    const hitsOf = async (id: string) =>
+      worker.db.execute<{ key: string; action: string; surface: string }>(sql`
+        SELECT r.key, h.action_taken::text AS action, h.surface FROM abuse_rule_hits h
+          JOIN abuse_rules r ON r.id = h.rule_id WHERE h.subject_ref = ${id}::uuid`);
+    const rejected = await upload(member, 'chat_image');
+    await runJob(rejected, providers({ moderation: 'rejected' }));
+    expect(await asset(rejected)).toMatchObject({ status: 'rejected', cases: null });
+    expect((await hitsOf(rejected)).map((row) => ({ ...row }))).toEqual([
+      { key: 'chat_image_rejected', action: 'flag', surface: 'message' },
+    ]);
+    // A repeat run of the settled asset adds nothing.
+    await runJob(rejected, providers({ moderation: 'rejected' }));
+    expect(await hitsOf(rejected)).toHaveLength(1);
+    // One rejection restricts no one (the rule's action is flag, never auto_restrict).
+    const [restrictions] = await worker.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM account_restrictions WHERE user_id = ${member}::uuid`);
+    expect(restrictions!.n).toBe(0);
+    const [rule] = await worker.db.execute<{ action: string; kind: string }>(sql`
+      SELECT action::text AS action, kind::text AS kind FROM abuse_rules WHERE key = 'chat_image_rejected'`);
+    expect(rule).toEqual({ action: 'flag', kind: 'classifier' });
+    // Severe (flagged): handled as a profile photo is, a case for a person, and no hit.
+    const flagged = await upload(member, 'chat_image');
+    await runJob(flagged, providers({ moderation: 'flagged' }));
+    expect(await asset(flagged)).toMatchObject({
+      status: 'processing',
+      moderation_status: 'flagged',
+      cases: ['media_review'],
+    });
+    expect(await hitsOf(flagged)).toHaveLength(0);
+  });
+
+  test('P-0804: the poller sends only kinds media.process handles, so older assets of another kind never starve a batch', async () => {
+    const member = await newMember();
+    // Three stuck assets of a kind the job does not process, older than the photo.
+    for (let i = 0; i < 3; i += 1) {
+      await worker.db.execute(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, created_at)
+        VALUES (${member}::uuid, 'group_avatar', ${`tmp/${run}/${crypto.randomUUID()}`},
+                'image/jpeg', 10, 'processing', now() - interval '3 days')`);
+    }
+    const photo = await upload(member, 'photo', 1);
+    // Older than any other test's pending media, younger than the avatars.
+    await worker.db.execute(
+      sql`UPDATE media_assets SET created_at = now() - interval '2 days' WHERE id = ${photo}::uuid`,
+    );
+    const sent: string[] = [];
+    // Two per pass: without the kind filter the oldest two, both group avatars, would be sent.
+    await pollMediaPipeline({
+      database: worker,
+      queue: {
+        send: async (_n: string, data: object) => (
+          sent.push((data as { media_id: string }).media_id),
+          'job'
+        ),
+      } as never,
+      batchSize: 2,
+    });
+    expect(sent).toContain(photo);
+    const [avatars] = await worker.db.execute<{ ids: string[] }>(sql`
+      SELECT array_agg(id::text) AS ids FROM media_assets
+       WHERE user_id = ${member}::uuid AND kind = 'group_avatar'`);
+    for (const id of avatars!.ids) expect(sent).not.toContain(id);
+  });
+
+  test('a voice prompt stores no blurred rendition', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'voice_prompt');
+    await runJob(id, providers());
+    expect(Object.keys((await asset(id)).variants as object)).toEqual(['review']);
   });
 
   test('without storage settings or the upload, the job fails and leaves the asset waiting', async () => {

@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { IntentionSchema } from './member-onboarding';
+import { cursorPage } from './pagination';
 import { CalendarDateSchema, CursorSchema } from './primitives';
 import { boundedText } from './text';
 
@@ -120,6 +121,8 @@ export const DeckScarcitySchema = z
     specs_left: z.number().int().nonnegative(),
     joined_this_week: z.number().int().nonnegative(),
     city_id: CityIdSchema,
+    /** The city's name (`cities.name`), for the scarcity copy (GAP-MOD07-43, P-0730). */
+    city_name: z.string(),
     suggested_distance_km: z.number().int().min(1).max(500).nullable(),
   })
   .openapi('DeckScarcity');
@@ -167,10 +170,39 @@ export const DeckSchema = z
 /**
  * `GET /v1/specs/{userId}`: the profile shaped by the viewer's role (rule 18, [UF §10.1]). A
  * member without the Black Badge is refused (403 `entitlement`); verified members see photos,
- * interests and bio; the clip, prompts and the Premium and Gold blocks (lifestyle, career,
- * partner preferences, relationship history) have no field shape in a source yet and are added by
- * `MOD-07-API-05` once one exists (P-0425 gap).
+ * interests, bio, the clip and the prompts (P-0786, GAP-MOD07-12). The Premium and Gold blocks
+ * (lifestyle, career, partner preferences, relationship history) wait for a source shape
+ * (GAP-MOD07-35).
  */
+/** D4's clip (P-0786, GAP-MOD07-12): the first shown clip, signed; its length when measured. */
+export const SpecProfileClipSchema = z
+  .object({
+    url: z.url(),
+    url_expires_at: z.iso.datetime(),
+    duration_ms: z.number().int().positive().nullable(),
+  })
+  .openapi('SpecProfileClip');
+
+/**
+ * One of D4's prompt answers (P-0786, GAP-MOD07-12): approved and not removed, in position order.
+ * A text answer carries `text`; a voice answer its signed recording and length.
+ */
+export const SpecProfilePromptSchema = z
+  .object({
+    /** The prompt answer's id (`prompt_answers.id`): a Direct Spec's `prompt_answer_id` (P-0839). */
+    id: z.uuid(),
+    position: z.number().int().min(1).max(3),
+    prompt_id: z.number().int().positive(),
+    /** The prompt's words in the catalogue (`prompts.text_key`). */
+    text_key: z.string(),
+    kind: z.enum(['text', 'voice']),
+    text: z.string().nullable(),
+    voice_url: z.url().nullable(),
+    voice_url_expires_at: z.iso.datetime().nullable(),
+    voice_duration_ms: z.number().int().positive().nullable(),
+  })
+  .openapi('SpecProfilePrompt');
+
 export const SpecProfileSchema = z
   .object({
     user_id: z.uuid(),
@@ -183,6 +215,10 @@ export const SpecProfileSchema = z
     bio: z.string().nullable(),
     distance_band: z.string().nullable(),
     shared_specs: z.array(z.string()),
+    /** Rule 18 (verified viewers): the first shown clip, or null (P-0786). */
+    clip: SpecProfileClipSchema.nullable(),
+    /** Rule 18 (verified viewers): the approved prompt answers, up to 3 (P-0786). */
+    prompts: z.array(SpecProfilePromptSchema).max(3),
   })
   .openapi('SpecProfile');
 
@@ -397,6 +433,16 @@ export const AdminSpotlightTurnSchema = z
     status: SpotlightStatusSchema,
     impressions: z.number().int().nonnegative(),
     likes_received: z.number().int().nonnegative(),
+    /**
+     * The member, as other admin lists show one (P-0787, GAP-MOD07-16 (b)): the nickname, null
+     * once the account is deleted; and the main photo signed for the console (audience `admin`,
+     * at most 5 minutes), both null when there is no shown, approved main photo or no storage.
+     */
+    nickname: z.string().nullable(),
+    photo: z.object({
+      url: z.url().nullable(),
+      url_expires_at: z.iso.datetime().nullable(),
+    }),
   })
   .openapi('AdminSpotlightTurn');
 
@@ -408,3 +454,21 @@ export const AdminSpotlightActionSchema = z
   .object({ reason: AdminReasonSchema })
   .strict()
   .openapi('AdminSpotlightAction');
+
+/**
+ * One person on H5's hidden list (`GET /v1/me/hidden`, P-0752, TRX-529): the counterpart of
+ * `DELETE /v1/me/hidden/{userId}`. Nickname and photo are null when the member is no longer shown
+ * to the viewer (deleted, blocked either way, or their profile hidden); the row stays so it can be
+ * shown again, as the blocked list keeps a member deleted since.
+ */
+export const HiddenMemberSchema = z
+  .object({
+    user_id: z.uuid(),
+    nickname: z.string().nullable(),
+    /** A signed GET of the main photo's processed rendition; null when there is none. */
+    photo_url: z.string().nullable(),
+    photo_url_expires_at: z.iso.datetime().nullable(),
+    hidden_at: z.iso.datetime(),
+  })
+  .openapi('HiddenMember');
+export const HiddenMemberPageSchema = cursorPage(HiddenMemberSchema).openapi('HiddenMemberPage');

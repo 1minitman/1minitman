@@ -1,0 +1,5 @@
+{
+  "admin.config.notification.changed": "Config change approved: {target}",
+  "admin.config.notification.flag_killed": "Kill switch turned off: {flag}",
+  "admin.config.notification.vendor_rotate": "Secret rotation approved: {vendor}"
+}

@@ -11,7 +11,9 @@ import {
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
+import { messageView } from './application/chat';
 import { bodyHash, postgresChatReader, postgresSendStore } from './index';
+import { mediaNotReady } from './infrastructure/media-readiness';
 
 // The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
 // record_message_failure() called as the member, through the store the API uses. Idempotency under
@@ -379,6 +381,197 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(await refusal(me, input(conv, me, { effectKey: `none_${run}` }))).toBe(
         'effect_not_allowed',
       );
+    });
+
+    test('rule 11: an effect must be an active message_effects row whose min_role the sender meets', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      const inactive = `fxi_${run}`;
+      await admin.db.execute(sql`
+        INSERT INTO message_effects (key, label_key, animation_ref, min_role, is_active)
+        VALUES (${inactive}, 'fx', 'fx', 'BASIC', false)`);
+      try {
+        expect(await refusal(me, input(conv, me, { effectKey: effect }))).toBe('sent');
+        // Inactive, above the sender's role, or no such row: one refusal, nothing written.
+        for (const key of [inactive, goldEffect, `none_${run}`]) {
+          expect(await refusal(me, input(conv, me, { effectKey: key }))).toBe('effect_not_allowed');
+        }
+        const [count] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`;
+        expect(count!.n).toBe(1);
+        // Switched back on, the same effect is sent.
+        await admin.db.execute(
+          sql`UPDATE message_effects SET is_active = true WHERE key = ${inactive}`,
+        );
+        expect(await refusal(me, input(conv, me, { effectKey: inactive }))).toBe('sent');
+      } finally {
+        await admin.db.execute(sql`DELETE FROM messages WHERE conversation_id = ${conv}::uuid`);
+        await admin.db.execute(sql`DELETE FROM message_effects WHERE key = ${inactive}`);
+      }
+    });
+
+    test('rule 23: a body with a link or markup is stored and shown byte for byte as text, with no link fields', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      const body =
+        'See https://example.test/a?b=1&c=2 or www.example.test <b>bold</b> [x](http://x.test) <script>alert(1)</script> &amp; 💬';
+      const sent = await store().send(me, input(conv, me, { body }));
+      expect(sent).toMatchObject({ ok: true });
+      const id = (sent as { messageId: string }).messageId;
+      const [stored] = await owner<{ body: string }[]>`
+        SELECT body FROM messages WHERE id = ${id}::uuid`;
+      expect(stored!.body).toBe(body);
+      const row = await postgresChatReader(database).message(me, conv, id);
+      const view = messageView(row!, new Map());
+      expect(view.body).toBe(body);
+      // The contract's message has these fields and no other: no link, preview or markup field.
+      expect(Object.keys(view).sort()).toEqual(
+        [
+          'attachments',
+          'body',
+          'conversation_id',
+          'created_at',
+          'deleted_at',
+          'effect_key',
+          'id',
+          'kind',
+          'meetup_id',
+          'reactions',
+          'reply_to_id',
+          'safety_flags',
+          'safety_verdict',
+          'sender_id',
+        ].sort(),
+      );
+    });
+
+    test('GAP-MOD08-58 and GAP-MOD08-25: an uploaded chat_image or chat_voice that media.process has not handled is refused, and nothing is sent', async () => {
+      const me = await member();
+      const conv = await conversation(me, await member());
+      for (const [kind, msgKind, mime] of [
+        ['chat_image', 'image', 'image/jpeg'],
+        ['chat_voice', 'voice', 'audio/mp4'],
+      ] as const) {
+        for (const status of ['quarantine', 'processing']) {
+          const [row] = await admin.db.execute<{ id: string }>(sql`
+            INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                      moderation_status)
+            VALUES (${me}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                    ${mime}, 100, ${status}::media_status_t, 'pending')
+            RETURNING id::text AS id`);
+          expect(
+            await refusal(me, input(conv, me, { kind: msgKind, body: null, mediaIds: [row!.id] })),
+          ).toBe('media_not_usable');
+        }
+        // Moderation already approved (and, for voice, a stored duration and transcript): only
+        // the status clause stands between a 'processing' asset and a sent message.
+        const [approved] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    moderation_status, duration_ms, transcript)
+          VALUES (${me}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                  ${mime}, 100, 'processing', 'approved',
+                  ${msgKind === 'voice' ? 4000 : null}, ${msgKind === 'voice' ? 'hello' : null})
+          RETURNING id::text AS id`);
+        expect(
+          await refusal(
+            me,
+            input(conv, me, { kind: msgKind, body: null, mediaIds: [approved!.id] }),
+          ),
+        ).toBe('media_not_usable');
+      }
+      const [count] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM messages WHERE conversation_id = ${conv}::uuid`;
+      expect(count!.n).toBe(0);
+    });
+
+    test('GAP-MOD08-67 (P-0862): mediaNotReady is true for the sender’s own chat media still on its way (processing, moderation pending or flagged, a voice note without its transcript), false for a ready one, a rejected one, another member’s or another kind', async () => {
+      const me = await member();
+      const ada = await member();
+      const asset = async (
+        owner: string,
+        over: { kind?: string; status?: string; moderation?: string; transcript?: string | null },
+      ) => {
+        const kind = over.kind ?? 'chat_image';
+        const voice = kind === 'chat_voice';
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    moderation_status, duration_ms, transcript, face_match)
+          VALUES (${owner}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                  ${voice ? 'audio/mp4' : 'image/jpeg'}, 100,
+                  ${over.status ?? 'active'}::media_status_t,
+                  ${over.moderation ?? 'approved'}::moderation_status_t, ${voice ? 4000 : null},
+                  ${voice ? (over.transcript === undefined ? 'hello' : over.transcript) : null},
+                  ${kind === 'photo' ? 'match' : 'pending'}::face_match_t)
+          RETURNING id::text AS id`);
+        return row!.id;
+      };
+      const notReady = async (id: string) => store().mediaNotReady(me, [id]);
+      // Still on its way: 409.
+      expect(await notReady(await asset(me, { status: 'processing' }))).toBe(true);
+      expect(await notReady(await asset(me, { status: 'quarantine', moderation: 'pending' }))).toBe(
+        true,
+      );
+      expect(await notReady(await asset(me, { moderation: 'pending' }))).toBe(true);
+      expect(await notReady(await asset(me, { moderation: 'flagged' }))).toBe(true);
+      expect(await notReady(await asset(me, { kind: 'chat_voice', transcript: null }))).toBe(true);
+      // Ready, or never sendable (the definer's 422): false.
+      expect(await notReady(await asset(me, {}))).toBe(false);
+      expect(await notReady(await asset(me, { kind: 'chat_voice' }))).toBe(false);
+      expect(await notReady(await asset(me, { status: 'rejected', moderation: 'rejected' }))).toBe(
+        false,
+      );
+      expect(await notReady(await asset(me, { moderation: 'rejected' }))).toBe(false);
+      // A rejected voice note with no transcript is never sendable: 422, not a retry.
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', moderation: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      expect(
+        await notReady(
+          await asset(me, { kind: 'chat_voice', status: 'rejected', transcript: null }),
+        ),
+      ).toBe(false);
+      const adas = await asset(ada, { status: 'processing' });
+      expect(await notReady(adas)).toBe(false);
+      // Not by the own-read policy alone: the helper names the sender itself, so another member's
+      // asset still on its way is no 409 (no existence oracle) even where the row can be read.
+      const unscoped = (memberId: string) =>
+        admin.db.transaction((tx) =>
+          mediaNotReady(tx, memberId, [adas], ['chat_image', 'chat_voice']),
+        );
+      expect(await unscoped(ada)).toBe(true);
+      expect(await unscoped(me)).toBe(false);
+      expect(await notReady(await asset(me, { kind: 'voice_intro', moderation: 'pending' }))).toBe(
+        false,
+      );
+      // One not ready among ready ones is enough.
+      const ready = await asset(me, {});
+      const waiting = await asset(me, { moderation: 'pending' });
+      expect(await store().mediaNotReady(me, [ready, waiting])).toBe(true);
+      expect(await store().mediaNotReady(me, [])).toBe(false);
+    });
+
+    test('P-0804: voiceTranscript reads the sender’s own chat voice note’s stored transcript, nothing of another member’s or of another kind', async () => {
+      const me = await member();
+      const ada = await member();
+      const note = async (owner: string, kind: string, transcript: string | null) => {
+        const [row] = await admin.db.execute<{ id: string }>(sql`
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status,
+                                    moderation_status, duration_ms, transcript)
+          VALUES (${owner}::uuid, ${kind}::media_kind_t, ${`s/${run}/${crypto.randomUUID()}`},
+                  'audio/mp4', 100, 'active', 'approved', 4000, ${transcript})
+          RETURNING id::text AS id`);
+        return row!.id;
+      };
+      expect(await store().voiceTranscript(me, await note(me, 'chat_voice', 'see you at 6'))).toBe(
+        'see you at 6',
+      );
+      expect(await store().voiceTranscript(me, await note(me, 'chat_voice', null))).toBeNull();
+      expect(await store().voiceTranscript(me, await note(ada, 'chat_voice', 'theirs'))).toBeNull();
+      expect(
+        await store().voiceTranscript(me, await note(me, 'voice_intro', 'an intro')),
+      ).toBeNull();
     });
 
     test('the definer’s own guards: another member, a blocked verdict, a kind not sent here', async () => {

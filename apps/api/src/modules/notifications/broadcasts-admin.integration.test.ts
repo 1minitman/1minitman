@@ -18,6 +18,10 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createBroadcastRepository, registerBroadcastExecutors } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-11-API-05a on PostgreSQL: the admin broadcast endpoints ([ADM A26]; rules 15–17;
 // GAP-MOD11-27 to -35) and the `broadcast.schedule` executor on the MOD-01 engine. The members
@@ -36,7 +40,9 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   // `X?` codes are user-assigned in ISO 3166-1: no market has one.
-  const country = `X${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)]}`;
+  // P-0952: a reserved test code (TEST_COUNTRY_CODES) of this file's own, as the location write
+  // needs a countries row; the helper adds and removes it.
+  const country = 'QX';
   const admins: string[] = [];
   const roleIds: string[] = [];
   const members: Record<string, string> = {};
@@ -127,13 +133,13 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       consent?: 'granted' | 'withdrawn' | null;
       prefs?: Record<string, boolean>;
     } = {},
-  ) =>
-    withAdminTx(database, async (tx) => {
+  ) => {
+    const made = await withAdminTx(database, async (tx) => {
       const email = `${label}.${run}@example.test`;
       const [row] = (await tx.execute(sql`
-        INSERT INTO users (email, first_name, status, locale, country, email_verified_at)
+        INSERT INTO users (email, first_name, status, locale, email_verified_at)
         VALUES (${email}, 'Synthetic', ${options.status ?? 'active'}::account_status_t,
-                ${options.locale ?? 'en'}::app_locale, ${country},
+                ${options.locale ?? 'en'}::app_locale,
                 ${options.verified ? sql`now()` : null})
         RETURNING id`)) as unknown as { id: string }[];
       const id = row!.id;
@@ -161,6 +167,10 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       }
       return id;
     });
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(made, country);
+    return made;
+  };
 
   const clear = () =>
     withAdminTx(database, async (tx) => {
@@ -261,6 +271,8 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, method: string, path: string, body?: unknown, target = app) =>

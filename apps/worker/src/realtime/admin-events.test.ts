@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  ADMIN_ALL_CHANNEL,
   adminChannel,
+  escalationCreatedMessage,
   adminEventsFromEnv,
   approvalDecidedMessage,
   createAdminEvents,
   type AdminEventRedis,
+  detectionAlertMessage,
 } from './admin-events';
 
 // GAP-MOD01-30: the worker's admin stream event must be the message the API's hub publishes, or
@@ -81,5 +84,85 @@ describe('adminEventsFromEnv', () => {
     });
     expect(events).not.toBeNull();
     expect(urls).toEqual(['redis://localhost:6379']);
+  });
+});
+
+describe('escalation.created (MOD-13-API-09, P-0587)', () => {
+  const row = {
+    id: ID,
+    public_ref: 'SE-7',
+    user_id: ADMIN,
+    kind: 'missed_checkin',
+    status: 'open',
+    meetup_id: null,
+    checkin_id: null,
+    report_id: null,
+    assigned_admin_id: null,
+    contacts_notified_at: null,
+    acknowledged_at: null,
+    resolved_at: null,
+    outcome: null,
+    created_at: AT.toISOString(),
+    member: { nickname: 'Ada', city: 'Lagos' },
+    meetup: null,
+    checkin: null,
+    contacts: { active: 0, notified_at: null },
+  };
+
+  test('the hub’s all-admin message: the row, safety.escalations, the country scope, at', () => {
+    expect(JSON.parse(escalationCreatedMessage(row, 'NG', AT))).toEqual({
+      type: 'escalation.created',
+      data: row,
+      permission: 'safety.escalations',
+      scope: { country: 'NG' },
+      at: AT.toISOString(),
+    });
+    expect(
+      (JSON.parse(escalationCreatedMessage(row, null, AT)) as { scope: unknown }).scope,
+    ).toEqual({});
+  });
+
+  test('published on ch:admin:all, every API instance relays it to the desk', async () => {
+    const sent: [string, string][] = [];
+    const events = createAdminEvents(
+      {
+        publish: (channel, message) => {
+          sent.push([channel, message]);
+          return Promise.resolve(1);
+        },
+        close: () => {},
+      },
+      { now: () => AT },
+    );
+    await events.escalationCreated(row, 'NG');
+    expect(sent).toEqual([[ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, 'NG', AT)]]);
+    expect(ADMIN_ALL_CHANNEL).toBe('ch:admin:all');
+  });
+});
+
+describe('security.alert for a new detection (MOD-17-WRK-02a, P-0846)', () => {
+  test("MOD-01's alert shape on ch:admin:all for network.respond: the detection's id and rule, no admin, never its subject", async () => {
+    const sent: [string, string][] = [];
+    const events = createAdminEvents(
+      {
+        publish: (channel, message) => {
+          sent.push([channel, message]);
+          return Promise.resolve(1);
+        },
+        close: () => {},
+      },
+      { now: () => AT },
+    );
+    const id = '01900000-0000-7000-8000-000000000001';
+    await events.detectionRaised(id, 'credential_stuffing');
+    expect(sent).toEqual([
+      [ADMIN_ALL_CHANNEL, detectionAlertMessage(id, 'credential_stuffing', AT)],
+    ]);
+    expect(JSON.parse(sent[0]![1])).toEqual({
+      type: 'security.alert',
+      data: { id, rule: 'credential_stuffing', admin_id: null },
+      permission: 'network.respond',
+      at: AT.toISOString(),
+    });
   });
 });

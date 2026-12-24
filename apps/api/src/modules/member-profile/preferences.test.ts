@@ -8,9 +8,21 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
-import { createPreferencesService } from './application/preferences';
+import {
+  createMemoryRateLimiter,
+  type RateLimitPolicy,
+  type RateLimits,
+} from '../../platform/rate-limit';
+import { answeredCount, createPreferencesService } from './application/preferences';
 import type { CountQuery, PreferencesStore, PreferencesTx } from './application/preferences-ports';
-import { checkAnswers, type Catalogue, type CatalogueSet } from './domain/options';
+import {
+  checkAnswers,
+  preferenceSetsFor,
+  profileSetsFor,
+  visibleAnswers,
+  type Catalogue,
+  type CatalogueSet,
+} from './domain/options';
 import {
   checkPreferences,
   DEFAULT_PREFERENCES,
@@ -23,6 +35,9 @@ const SESSION = '0190a000-0000-7000-8000-000000000386';
 
 const set = (key: string, values: Partial<CatalogueSet>, optionKeys: string[]): CatalogueSet => ({
   key,
+  labelKey: `set.${key}`,
+  questionKey: null,
+  sort: 0,
   inProfile: true,
   inPreferences: true,
   multiSelect: false,
@@ -220,10 +235,16 @@ describe('checkPreferences (TRX-068)', () => {
 
 /** A store in memory: records what the service asked for. */
 const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
-  const calls: { counts: CountQuery[]; strength: number; replaced: unknown[] } = {
+  const calls: {
+    counts: CountQuery[];
+    strength: number;
+    replaced: unknown[];
+    steps: string[];
+  } = {
     counts: [],
     strength: 0,
     replaced: [],
+    steps: [],
   };
   let current = saved;
   const tx: PreferencesTx = {
@@ -235,6 +256,7 @@ const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
       return Promise.resolve();
     },
     answers: () => Promise.resolve({ smoking: ['never'] }),
+    storedStrength: () => Promise.resolve(42),
     writePreferences: (write) => {
       current = {
         ...write.core,
@@ -245,6 +267,10 @@ const fakeStore = (saved: PreferencesDocument | null = null, matched = 0) => {
       return Promise.resolve();
     },
     preferences: () => Promise.resolve(current),
+    completeUpgradeSteps: (steps) => {
+      calls.steps.push(...steps.map((s) => `${s.flow}:${s.step}`));
+      return Promise.resolve();
+    },
     dealbreakerOptions: () => Promise.resolve([{ setKey: 'smoking', ids: [700] }]),
     countMatches: (query) => {
       calls.counts.push(query);
@@ -274,6 +300,24 @@ describe('the service', () => {
     });
     expect(calls.replaced).toEqual([[{ setKey: 'smoking', optionIds: [700] }]]);
     expect(calls.strength).toBe(1);
+    // No premium section answered: P1 is not done (P-0877).
+    expect(calls.steps).toEqual([]);
+  });
+
+  test('P-0877: answering a premium section completes the Premium flow’s lifestyle step; clearing one does not', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    await service.saveAnswers(MEMBER, { drinking: [] });
+    expect(calls.steps).toEqual([]);
+    await service.saveAnswers(MEMBER, { smoking: ['never'], drinking: ['socially'] });
+    expect(calls.steps).toEqual(['premium:lifestyle']);
+  });
+
+  test('P-0877: saved preferences complete the Premium flow’s preferences step', async () => {
+    const { store, calls } = fakeStore();
+    const service = createPreferencesService({ store, entitlements: entitlements({}) });
+    await service.savePreferences(MEMBER, prefs({ age_min: 25 }));
+    expect(calls.steps).toEqual(['premium:preferences']);
   });
 
   test('a refused answer writes nothing and recomputes nothing', async () => {
@@ -296,10 +340,11 @@ describe('the service', () => {
     });
   });
 
-  test('discoveryCount: the defaults with no saved preferences; exact up to 999, then capped with more (GAP-MOD04-09)', async () => {
+  test('discoveryCount: the defaults with no saved preferences; rounded down to 5s up to 995, then capped with more (GAP-MOD04-09)', async () => {
     const few = fakeStore(null, 12);
     const service = createPreferencesService({ store: few.store, entitlements: entitlements({}) });
-    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 12, more: false });
+    // Rounded down to a multiple of 5 (DISCOVERY_COUNT_STEP).
+    expect(await service.discoveryCount(MEMBER)).toEqual({ count: 10, more: false, few: false });
     expect(few.calls.counts[0]).toMatchObject({
       limit: 1000,
       dealbreakers: [],
@@ -309,14 +354,94 @@ describe('the service', () => {
 
     const many = fakeStore(null, 5000);
     const busy = createPreferencesService({ store: many.store, entitlements: entitlements({}) });
-    expect(await busy.discoveryCount(MEMBER)).toEqual({ count: 999, more: true });
+    expect(await busy.discoveryCount(MEMBER)).toEqual({ count: 999, more: true, few: false });
     const exact = fakeStore(null, 999);
     expect(
       await createPreferencesService({
         store: exact.store,
         entitlements: entitlements({}),
       }).discoveryCount(MEMBER),
-    ).toEqual({ count: 999, more: false });
+    ).toEqual({ count: 995, more: false, few: false });
+  });
+
+  test('answeredCount: 0 is a real zero; 1 to 4 withheld as few; from 5, rounded down to 5s; beyond 999, capped (GAP-MOD07-44)', () => {
+    expect(answeredCount(0)).toEqual({ count: 0, more: false, few: false });
+    for (const size of [1, 2, 3, 4]) {
+      expect(answeredCount(size)).toEqual({ count: 0, more: false, few: true });
+    }
+    expect(answeredCount(5)).toEqual({ count: 5, more: false, few: false });
+    // From the floor up, rounded down to a multiple of 5; the cap keeps 999 with more.
+    for (const [size, shown] of [
+      [6, 5],
+      [9, 5],
+      [10, 10],
+      [12, 10],
+      [13, 10],
+      [14, 10],
+      [15, 15],
+      [999, 995],
+    ] as const) {
+      expect(answeredCount(size)).toEqual({ count: shown, more: false, few: false });
+    }
+    expect(answeredCount(1000)).toEqual({ count: 999, more: true, few: false });
+  });
+
+  test('a draft goes through the same count: checked like the PUT, nothing written, before deal-breakers (GAP-MOD07-44, GAP-MOD07-45)', async () => {
+    const draft = prefs({
+      age_max: 30,
+      include_international: true,
+      options: { smoking: ['never', 'sometimes'] },
+      dealbreakers: ['smoking'],
+    });
+    const without = fakeStore(null, 8);
+    const plain = createPreferencesService({
+      store: without.store,
+      entitlements: entitlements({}),
+    });
+    expect(await plain.discoveryCount(MEMBER, draft)).toEqual({
+      count: 5,
+      more: false,
+      few: false,
+      dealbreakers_applied: false,
+    });
+    expect(without.calls.counts[0]).toMatchObject({
+      limit: 1000,
+      dealbreakers: [],
+      international: false,
+    });
+    expect(without.calls.counts[0]!.preferences.age_max).toBe(30);
+    // Nothing is saved by a draft.
+    expect(await plain.preferences(MEMBER)).toEqual(DEFAULT_PREFERENCES);
+
+    // Even with premium sections held: no deal-breakers at all for a draft, neither its own nor
+    // the saved ones (the fake's saved deal-breaker is 700), and the answer says so.
+    const holding = fakeStore(null, 8);
+    const premium = createPreferencesService({
+      store: holding.store,
+      entitlements: entitlements({
+        'profile.premium_sections': true,
+        'discovery.international': true,
+      }),
+    });
+    expect(await premium.discoveryCount(MEMBER, draft)).toMatchObject({
+      dealbreakers_applied: false,
+    });
+    expect(holding.calls.counts[0]).toMatchObject({ dealbreakers: [], international: true });
+    // A draft naming none carries no flag; the saved count never does.
+    const noneNamed = await premium.discoveryCount(MEMBER, prefs({ age_max: 30 }));
+    expect(noneNamed).not.toHaveProperty('dealbreakers_applied');
+    expect(await premium.discoveryCount(MEMBER)).not.toHaveProperty('dealbreakers_applied');
+    // A draft the PUT refuses is refused alike, before any count.
+    const refusing = fakeStore(null, 8);
+    const bad = createPreferencesService({ store: refusing.store, entitlements: entitlements({}) });
+    let problem: unknown;
+    try {
+      await bad.discoveryCount(MEMBER, prefs({ languages: ['zz'] }));
+    } catch (error) {
+      problem = error;
+    }
+    expect((problem as ProblemError).code).toBe('validation');
+    expect(refusing.calls.counts).toEqual([]);
   });
 
   test('deal-breakers count only with premium sections, international only with the entitlement (TRX-068, TRX-202)', async () => {
@@ -355,7 +480,31 @@ const ports: MemberAuthPorts = {
   accountStatus: { statusOf: () => Promise.resolve('active') },
 };
 
-const appWith = (service?: ReturnType<typeof createPreferencesService>) => {
+/** `discovery.count` (0215) in memory: `max` a minute per member. */
+const countLimits = (max = 30): RateLimits => ({
+  policies: {
+    get: (key) =>
+      key === 'discovery.count'
+        ? ({
+            key,
+            scope: 'account',
+            maxRequests: max,
+            windowSeconds: 60,
+            lockoutSeconds: null,
+            algorithm: 'fixed_window',
+            isActive: true,
+          } as RateLimitPolicy)
+        : undefined,
+    reload: () => Promise.resolve(),
+    loaded: true,
+  },
+  limiter: createMemoryRateLimiter(),
+});
+
+const appWith = (
+  service?: ReturnType<typeof createPreferencesService>,
+  rateLimits = countLimits(),
+) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
@@ -363,6 +512,7 @@ const appWith = (service?: ReturnType<typeof createPreferencesService>) => {
   const v1 = createRouter().basePath('/v1') as Router;
   mountPreferencesRoutes(v1, {
     guards: createMemberGuards(ports),
+    rateLimits,
     ...(service ? { preferences: service } : {}),
   });
   app.route('/', v1);
@@ -402,10 +552,132 @@ describe('the routes', () => {
 
   test('GET /v1/discovery/count answers the count; without a service, 503; without a token, 401', async () => {
     const ok = await call(appWith(service()), 'GET', '/v1/discovery/count');
-    expect(await ok.json()).toEqual({ count: 7, more: false });
+    expect(await ok.json()).toEqual({ count: 5, more: false, few: false });
     expect((await call(appWith(), 'GET', '/v1/discovery/count')).status).toBe(503);
     const anonymous = await appWith(service()).request('/v1/discovery/count');
     expect(anonymous.status).toBe(401);
+  });
+
+  test('GET /v1/me/preference-sets answers the sections; without a service, 503; without a token, 401 (P-0779)', async () => {
+    const ok = await call(appWith(service()), 'GET', '/v1/me/preference-sets');
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { items: { key: string }[] };
+    // This member holds the faith consent, so the consent-gated faith set is listed (the
+    // no-consent and withdrawn cases: the unit and integration tests).
+    expect(body.items.map((item) => item.key)).toContain('faith');
+    expect((await call(appWith(), 'GET', '/v1/me/preference-sets')).status).toBe(503);
+    const anonymous = await appWith(service()).request('/v1/me/preference-sets');
+    expect(anonymous.status).toBe(401);
+  });
+
+  test('GET /v1/me/profile-sets answers the profile sections; without a service, 503; without a token, 401 (P-0925)', async () => {
+    const ok = await call(appWith(service()), 'GET', '/v1/me/profile-sets');
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as { items: Record<string, unknown>[] };
+    // in_profile only (pets is not), faith listed as this member holds its consent.
+    expect(body.items.map((item) => item.key).sort()).toEqual([
+      'drinking',
+      'faith',
+      'languages_spoken',
+      'smoking',
+    ]);
+    expect(Object.keys(body.items[0]!).sort()).toEqual([
+      'key',
+      'label_key',
+      'max_select',
+      'multi_select',
+      'premium_only',
+      'question_key',
+    ]);
+    expect((await call(appWith(), 'GET', '/v1/me/profile-sets')).status).toBe(503);
+    expect((await appWith(service()).request('/v1/me/profile-sets')).status).toBe(401);
+  });
+
+  test('GET /v1/me/answers answers the saved answers and the stored strength, nothing recomputed (P-0925)', async () => {
+    const store = fakeStore();
+    const app = appWith(
+      createPreferencesService({ store: store.store, entitlements: entitlements({}) }),
+    );
+    const ok = await call(app, 'GET', '/v1/me/answers');
+    expect(ok.status).toBe(200);
+    expect(await ok.json()).toEqual({ answers: { smoking: ['never'] }, profile_strength: 42 });
+    expect(store.calls.replaced).toEqual([]);
+    expect(store.calls.strength).toBe(0);
+    expect((await call(appWith(), 'GET', '/v1/me/answers')).status).toBe(503);
+    expect((await appWith(service()).request('/v1/me/answers')).status).toBe(401);
+  });
+
+  test('GET /v1/me/preferences answers the saved document, or the defaults (GAP-MOD07-44)', async () => {
+    const none = await call(appWith(service()), 'GET', '/v1/me/preferences');
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual(DEFAULT_PREFERENCES);
+    const saved = prefs({ age_min: 30, intentions: ['friends'] });
+    const app = appWith(
+      createPreferencesService({
+        store: fakeStore(saved, 7).store,
+        entitlements: entitlements({}),
+      }),
+    );
+    expect(await (await call(app, 'GET', '/v1/me/preferences')).json()).toEqual(saved);
+  });
+
+  test('POST /v1/discovery/count counts a draft, no-store; an invalid draft is 422 (GAP-MOD07-44)', async () => {
+    const app = appWith(service());
+    const ok = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 30 }));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('cache-control')).toBe('no-store');
+    expect(await ok.json()).toEqual({ count: 5, more: false, few: false });
+    const bad = await call(app, 'POST', '/v1/discovery/count', prefs({ age_min: 40, age_max: 30 }));
+    expect(bad.status).toBe(422);
+    expect((await call(appWith(), 'POST', '/v1/discovery/count', prefs())).status).toBe(503);
+  });
+
+  test('a pool of 1 to 4 never answers its size on either route (GAP-MOD07-44)', async () => {
+    for (const size of [1, 2, 3, 4]) {
+      const app = appWith(
+        createPreferencesService({
+          store: fakeStore(null, size).store,
+          entitlements: entitlements({}),
+        }),
+      );
+      for (const answer of [
+        await call(app, 'GET', '/v1/discovery/count'),
+        await call(app, 'POST', '/v1/discovery/count', prefs()),
+      ]) {
+        expect(answer.status).toBe(200);
+        expect(await answer.json()).toEqual({ count: 0, more: false, few: true });
+      }
+    }
+  });
+
+  test('above the floor, one matching candidate more does not change either answer (12 and 13 read 10; review of #708)', async () => {
+    for (const size of [12, 13]) {
+      const app = appWith(
+        createPreferencesService({
+          store: fakeStore(null, size).store,
+          entitlements: entitlements({}),
+        }),
+      );
+      for (const answer of [
+        await call(app, 'GET', '/v1/discovery/count'),
+        await call(app, 'POST', '/v1/discovery/count', prefs()),
+      ]) {
+        expect(await answer.json()).toEqual({ count: 10, more: false, few: false });
+      }
+    }
+  });
+
+  test('both counts share discovery.count: past the budget, 429 on either (migration 0215)', async () => {
+    const app = appWith(service(), countLimits(3));
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(200);
+    expect((await call(app, 'POST', '/v1/discovery/count', prefs())).status).toBe(200);
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(200);
+    const refused = await call(app, 'POST', '/v1/discovery/count', prefs());
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('rate_limited');
+    expect((await call(app, 'GET', '/v1/discovery/count')).status).toBe(429);
+    // The preferences routes are not counted.
+    expect((await call(app, 'GET', '/v1/me/preferences')).status).toBe(200);
   });
 });
 
@@ -432,5 +704,84 @@ describe('has_current_consent() (TRX-208)', () => {
       'utf8',
     );
     expect(store).toContain('dealbreakerMatchCountSql(');
+  });
+});
+
+describe('preference sets (P-0779)', () => {
+  const writer = (consents: string[] = []) => ({ verified: false, consents: new Set(consents) });
+  const listed = (consents?: string[]) =>
+    preferenceSetsFor(
+      new Map([
+        ['faith', set('faith', { needsConsent: 'faith', sort: 1 }, ['christian'])],
+        ['smoking', set('smoking', { sort: 3 }, ['never'])],
+        ['drinking', set('drinking', { sort: 2, canBeDealbreaker: false }, ['never'])],
+        ['height', set('height', { inPreferences: false, sort: 0 }, ['tall'])],
+      ]),
+      writer(consents),
+    );
+
+  test('in_preferences only, in catalogue order, with what P3 needs', () => {
+    expect(listed()).toEqual([
+      {
+        key: 'drinking',
+        label_key: 'set.drinking',
+        question_key: null,
+        multi_select: false,
+        max_select: null,
+        can_be_dealbreaker: false,
+        premium_only: false,
+      },
+      expect.objectContaining({ key: 'smoking', can_be_dealbreaker: true }),
+    ]);
+  });
+
+  test('a consent-gated set only with that consent granted', () => {
+    expect(listed(['faith']).map((s) => s.key)).toEqual(['faith', 'drinking', 'smoking']);
+    expect(listed(['genotype']).map((s) => s.key)).toEqual(['drinking', 'smoking']);
+  });
+});
+
+describe('profile sets and answers read back (P-0925, GAP-MOD04-53)', () => {
+  const writer = (consents: string[] = []) => ({ verified: false, consents: new Set(consents) });
+  const sets: Catalogue = new Map([
+    ['faith', set('faith', { needsConsent: 'faith', sort: 1 }, ['christian'])],
+    ['smoking', set('smoking', { sort: 3 }, ['never'])],
+    ['drinking', set('drinking', { sort: 2, premiumOnly: true }, ['never'])],
+    ['ideal_date', set('ideal_date', { inProfile: false, sort: 0 }, ['walk'])],
+  ]);
+
+  test('in_profile only, in catalogue order, without the deal-breaker flag; premium-only listed with its flag', () => {
+    expect(profileSetsFor(sets, writer())).toEqual([
+      {
+        key: 'drinking',
+        label_key: 'set.drinking',
+        question_key: null,
+        multi_select: false,
+        max_select: null,
+        premium_only: true,
+      },
+      expect.objectContaining({ key: 'smoking', premium_only: false }),
+    ]);
+  });
+
+  test('a consent-gated set only with that consent granted', () => {
+    expect(profileSetsFor(sets, writer(['faith'])).map((s) => s.key)).toEqual([
+      'faith',
+      'drinking',
+      'smoking',
+    ]);
+    expect(profileSetsFor(sets, writer(['genotype'])).map((s) => s.key)).toEqual([
+      'drinking',
+      'smoking',
+    ]);
+  });
+
+  test('answers: a consent-gated set only while its consent is held; other sets, and sets no longer in the catalogue, as saved', () => {
+    const saved = { faith: ['christian'], smoking: ['never'], retired: ['x'] };
+    expect(visibleAnswers(saved, sets, writer(['faith']))).toEqual(saved);
+    expect(visibleAnswers(saved, sets, writer())).toEqual({
+      smoking: ['never'],
+      retired: ['x'],
+    });
   });
 });

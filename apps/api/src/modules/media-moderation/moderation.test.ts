@@ -158,11 +158,12 @@ const effects = (over: Partial<WriteEffects> = {}): WriteEffects => ({
   memberId: 'm1',
   country: 'NG',
   queues: ['media_review'],
-  notify: { kind: 'media_rejected', reasonCode: 'nudity' },
+  notify: { kind: 'media_rejected', reasonCode: 'nudity', memberMessageKey: 'media.reject.nudity' },
   ...over,
 });
 
 const fakeStore = (): ModerationStore => ({
+  rejectReasons: () => Promise.resolve([]),
   queue: () => Promise.resolve({ items: [] }),
   detail: () => Promise.resolve({ media_id: 'x' }),
   claim: () => Promise.resolve({ media_id: 'x', cases: [], effects: effects({ notify: null }) }),
@@ -182,7 +183,9 @@ const fakeStore = (): ModerationStore => ({
       answer_id: 'a',
       moderation_status: 'rejected',
       removed_at: null,
-      effects: effects({ notify: { kind: 'prompt_removed', reasonCode: 'spam_text' } }),
+      effects: effects({
+        notify: { kind: 'prompt_removed', reasonCode: 'spam_text', memberMessageKey: null },
+      }),
     }),
 });
 
@@ -213,7 +216,7 @@ describe('the moderation service', () => {
         },
       },
       notify: (n) => {
-        seen.notices.push(`${n.kind}:${n.reasonCode}`);
+        seen.notices.push(`${n.kind}:${n.reasonCode}:${n.memberMessageKey ?? '-'}`);
         return Promise.reject(new Error('mail down'));
       },
       warn: () => {
@@ -229,10 +232,10 @@ describe('the moderation service', () => {
       await moderation.decide(actor, 'x', { decision: 'reject', reason: 'r' } as never),
     ).not.toHaveProperty('effects');
     expect(seen.events).toEqual(['counts:media_review']);
-    expect(seen.notices).toEqual(['media_rejected:nudity']);
+    expect(seen.notices).toEqual(['media_rejected:nudity:media.reject.nudity']);
     expect(seen.warnings).toBe(1);
     await moderation.decidePrompt(actor, 'a', { decision: 'remove', reason: 'r' } as never);
-    expect(seen.notices.at(-1)).toBe('prompt_removed:spam_text');
+    expect(seen.notices.at(-1)).toBe('prompt_removed:spam_text:-');
   });
 
   test('claim and release announce the holder; reads pass through', async () => {
@@ -276,7 +279,12 @@ describe('the moderation service', () => {
     });
     expect(await moderation.decide(actor, 'x', {} as never)).toMatchObject({ status: 'rejected' });
     expect(
-      await noMemberNotice({ kind: 'media_rejected', memberId: 'm', reasonCode: 'nudity' }),
+      await noMemberNotice({
+        kind: 'media_rejected',
+        memberId: 'm',
+        reasonCode: 'nudity',
+        memberMessageKey: 'media.reject.nudity',
+      }),
     ).toBeUndefined();
   });
 });

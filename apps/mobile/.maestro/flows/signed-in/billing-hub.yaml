@@ -1,0 +1,46 @@
+# BL1 to BL2 (P-0931): with a web Premium plan and two payments (dev-fixtures --billing active),
+# the member goes Profile → Settings → Plan & billing, sees where the plan is billed, no way to
+# BL6 (no lapse is coming), then the billing history with both payments.
+appId: ${APP_ID}
+name: BL1 · plan and billing, then the history
+tags:
+  - signed-in
+  - billing
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- tapOn:
+    id: 'settings.plan'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.BL1'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'bl1.billedVia'
+    timeout: 15000
+- assertNotVisible:
+    id: 'bl1.lapse'
+- takeScreenshot: bl1-active
+- tapOn:
+    id: 'billing.history'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.BL2'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'bl2.row.*'
+    timeout: 15000
+- assertVisible:
+    text: '.*Renewal.*'
+- assertVisible:
+    text: '.*Purchase.*'
+- takeScreenshot: bl2-history

@@ -1,15 +1,47 @@
-import type { CASE_DECISIONS } from '@1minitman/contracts';
+import { CASE_DECISIONS } from '@1minitman/contracts';
 import type { Scope } from '../../admin-access';
 
 // A14 cases as rules without a database (MOD-09-API-06, P-0487; plan §4.3 rules 13–15, 18–21;
 // TRX-279). The claim mechanics are the shared review queue's (MOD-04-API-05, R29).
 
-/** The case kinds A14 reviews, each its own queue (key = kind = the `queue` scope value). */
-export const SAFETY_CASE_KINDS = ['report', 'safety_escalation', 'abuse_rule_hit'] as const;
+/**
+ * The case kinds A14 reviews, each its own queue (key = kind = the `queue` scope value).
+ * `payment_risk` holds the chargeback review cases (MOD-10 rule 23, P-0870).
+ */
+export const SAFETY_CASE_KINDS = [
+  'report',
+  'safety_escalation',
+  'abuse_rule_hit',
+  'payment_risk',
+] as const;
 export type SafetyCaseKind = (typeof SAFETY_CASE_KINDS)[number];
 
 export const isSafetyCaseKind = (kind: string): kind is SafetyCaseKind =>
   (SAFETY_CASE_KINDS as readonly string[]).includes(kind);
+
+/**
+ * MOD-10 rule 23 (P-0870; TRX-645; GAP-MOD10-100, the owner's decision of 23 Dec 2026): the case
+ * a lost card dispute opens (the worker's `billing.disputes_sync` and `billing.sync`), one per
+ * dispute. It suggests a restriction with source `chargeback`; nothing is applied until a
+ * moderator confirms it through the `sanction` decision, or dismisses it.
+ */
+export const CHARGEBACK_CASE = { kind: 'payment_risk', sourceTable: 'disputes' } as const;
+
+export const isChargebackCase = (row: { kind: string; source_table: string }): boolean =>
+  row.kind === CHARGEBACK_CASE.kind && row.source_table === CHARGEBACK_CASE.sourceTable;
+
+/** What a chargeback review case suggests (the seeded sanction reason `chargeback`). */
+export const CHARGEBACK_SUGGESTION = {
+  action: 'restrict',
+  source: 'chargeback',
+  reason_code: 'chargeback',
+} as const;
+
+/** The `account_restrictions.source` a case's confirmed restriction carries. */
+export const restrictionSourceOf = (row: {
+  kind: string;
+  source_table: string;
+}): 'chargeback' | 'moderator' => (isChargebackCase(row) ? 'chargeback' : 'moderator');
 
 /** The permission a reviewer holds to work an A14 queue (also the routes' claim permission). */
 export const QUEUE_PERMISSION = 'cases.claim';
@@ -64,6 +96,28 @@ export type DecisionRoute =
   | { kind: 'sanction'; action: 'warn' | 'restrict' | 'suspend' | 'ban' }
   /** No owning command yet: 422 `validation`, field code `not_allowed` (GAP-MOD09-41). */
   | { kind: 'not_allowed' };
+
+/** The sanctions-ladder category of an under-18 finding (MOD-05's `MINOR_CATEGORY`). */
+export const MINOR_REASON_CATEGORY = 'minor';
+
+/**
+ * The decisions a case may give with a sanction reason (P-0807, TRX-582), as decide enforces them:
+ * none that a case cannot carry out (GAP-MOD09-41); dismiss, escalate and ban with any active
+ * reason; never a warning, restriction or suspension for a `minor` reason (rule 15, P-0673); a
+ * restriction or suspension only with a reason that has a member message (MOD-05's command needs
+ * it). The console offers only these; the decide path still refuses the rest on its own.
+ */
+export const caseReasonDecisions = (reason: {
+  category: string | null;
+  member_message_key: string | null;
+}): CaseDecision[] =>
+  CASE_DECISIONS.filter((decision) => {
+    const route = routeDecision(decision);
+    if (route.kind === 'not_allowed') return false;
+    if (route.kind !== 'sanction' || route.action === 'ban') return true;
+    if (reason.category === MINOR_REASON_CATEGORY) return false;
+    return route.action === 'warn' || reason.member_message_key !== null;
+  });
 
 export const routeDecision = (decision: CaseDecision): DecisionRoute => {
   switch (decision) {

@@ -6,6 +6,12 @@ import Entry from '@/app/index';
 import { AppError } from '@/lib/errors';
 import { BOOTSTRAP_STEPS, type BootstrapStep } from '@/lib/bootstrap-steps';
 import { reportError } from '@/lib/sentry';
+import { useSessionStore } from '@/stores/session';
+import { applyConfig, CONFIG_CACHE, useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
+import { kv } from '@/lib/storage/kv';
+import { SNOOZE_KEY, StartGated } from '@/lib/version-gate';
+import { AUTH_LINKS } from '@/lib/auth/links';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
@@ -27,12 +33,23 @@ const network = (isConnected: boolean) =>
 const refresh = jest.mocked(NetInfo.refresh);
 
 const startedOn = Platform.OS;
+/** The links as shipped; a test that changes them gets them back. */
+const SHIPPED_LINKS = { ...AUTH_LINKS };
+const setLinks = (links: typeof AUTH_LINKS) => {
+  for (const key of Object.keys(AUTH_LINKS) as (keyof typeof AUTH_LINKS)[]) delete AUTH_LINKS[key];
+  Object.assign(AUTH_LINKS, links);
+};
 beforeEach(() => {
   Platform.OS = startedOn;
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
 afterEach(() => {
   mockSteps.length = 0;
+  kv.remove(SNOOZE_KEY);
+  kv.remove(CONFIG_CACHE);
+  useConfigStore.setState({ config: null, source: null, fetchedAt: null });
+  useSessionStore.getState().clear();
+  setLinks(SHIPPED_LINKS);
   jest.restoreAllMocks();
 });
 
@@ -46,7 +63,27 @@ describe('A0 entry', () => {
     expect(screen.getByTestId('splash.slogan')).toHaveTextContent("Don't waste my time.");
   });
 
-  it('goes on to the first screen once the app has started', async () => {
+  it('keeps the tabs for a device with no session while the welcome flow leads nowhere', async () => {
+    setLinks({});
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
+  });
+
+  it('a signed-out start opens the welcome flow at A1, with the links as shipped (P-0658)', async () => {
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/welcome/1'));
+  });
+
+  it('goes on to home for a signed-in active member', async () => {
+    useSessionStore.getState().setMember({
+      id: '0190a000-0000-7000-8000-000000000216',
+      status: 'active',
+      onboarding_step: 10,
+      onboarding_completed_at: '2026-12-01T00:00:00.000Z',
+      locale: 'en',
+    });
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
@@ -155,5 +192,46 @@ describe('A0 entry', () => {
     await waitFor(() => expect(screen.getByTestId('splash.failed')).toBeOnTheScreen());
     expect(screen.queryByTestId('splash.failed.reference')).toBeNull();
     expect(screen.getByTestId('splash.failed.message')).toHaveTextContent(/quote reference –\./);
+  });
+});
+
+describe('A0 and OB1 (P-0719)', () => {
+  const UPDATE = CONFIG().update;
+  const configStepWith = (config: ReturnType<typeof CONFIG>, gated: boolean): BootstrapStep => ({
+    name: 'config',
+    run: async () => {
+      applyConfig(config, 'network');
+      if (gated) throw new StartGated();
+    },
+  });
+
+  it('a required update stops the start: OB1, and no first screen', async () => {
+    refresh.mockResolvedValue(network(true));
+    const required = CONFIG({
+      update: { ...UPDATE, state: 'required', store_url: 'https://apps.example.test/1minitman' },
+    });
+    mockSteps.push(configStepWith(required, true));
+    await render(<Entry />);
+    expect(await screen.findByTestId('screen.OB1.required')).toBeOnTheScreen();
+    expect(screen.queryByTestId('redirect')).toBeNull();
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    await fireEvent.press(screen.getByTestId('ob1.update'));
+    expect(open).toHaveBeenCalledWith('https://apps.example.test/1minitman');
+  });
+
+  it('a recommended update is offered once; "Not now" snoozes it and goes on', async () => {
+    refresh.mockResolvedValue(network(true));
+    const recommended = CONFIG({ update: { ...UPDATE, state: 'recommended', latest: '0.2.0' } });
+    mockSteps.push(configStepWith(recommended, false));
+    await render(<Entry />);
+    expect(await screen.findByTestId('screen.OB1.recommended')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('ob1.notNow'));
+    expect(await screen.findByTestId('redirect')).toBeOnTheScreen();
+    expect(kv.get(SNOOZE_KEY)).toMatchObject({ latest: '0.2.0' });
+    // Snoozed: the next launch goes straight on.
+    await screen.unmount();
+    await render(<Entry />);
+    expect(await screen.findByTestId('redirect')).toBeOnTheScreen();
+    expect(screen.queryByTestId('screen.OB1.recommended')).toBeNull();
   });
 });

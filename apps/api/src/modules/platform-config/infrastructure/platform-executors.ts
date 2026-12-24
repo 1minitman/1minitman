@@ -3,6 +3,7 @@ import { translate } from '@1minitman/i18n';
 import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
+import { linkDetection, proposable, reopenDetection } from '../../network-rules';
 import { isTimeZone, secretKeyPath } from '../domain/platform-admin';
 import { withConfigNews, type ConfigNews } from './config-news';
 
@@ -48,9 +49,21 @@ const rateLimitUpdate = z
     is_active: z.boolean(),
   })
   .partial()
+  // P-0781 (MOD-17 rule 7; coordinator ruling (d)): a change proposed as the response to a
+  // detection names it; the detection is linked when asked and reopened if the request closes.
+  // It is not a policy field: never set, compared or audited as one.
+  .extend({ detection_id: z.uuid().optional() })
   .strict()
-  .refine(nonEmpty);
+  .refine((change) => policyFields(change).length > 0);
 type RateLimitUpdate = z.infer<typeof rateLimitUpdate>;
+/** The policy columns a change sets: every key but the detection link. */
+function policyFields(change: object): string[] {
+  return Object.keys(change).filter((key) => key !== 'detection_id');
+}
+const policyChange = (change: RateLimitUpdate): Row =>
+  Object.fromEntries(
+    policyFields(change).map((key) => [key, change[key as keyof RateLimitUpdate]]),
+  );
 
 const lockPolicy = async (tx: Tx, key: string | null) =>
   key === null
@@ -72,19 +85,43 @@ export const rateLimitUpdateExecutor = (
   parse: (change) => rateLimitUpdate.safeParse(change).data ?? null,
   async current(tx, key, change) {
     const row = await lockPolicy(tx, key);
-    return row ? pick(row, Object.keys(change)) : null;
+    return row ? pick(row, policyFields(change)) : null;
   },
+  async check(tx, key, change) {
+    if (change.detection_id === undefined) return null;
+    const subject = await proposable(tx, change.detection_id, {
+      action: 'security.rate_limit.update',
+      targetId: key,
+    });
+    return subject
+      ? null
+      : {
+          code: 'illegal_state',
+          details: { detail: 'This detection already has a response, or is dismissed.' },
+        };
+  },
+  async afterRequest(tx, { approvalId, change, requestedBy, audit }) {
+    if (change.detection_id === undefined) return;
+    await linkDetection(tx, {
+      detectionId: change.detection_id,
+      approvalId,
+      requestedBy,
+      response: 'rate_limit',
+      audit,
+    });
+  },
+  onClosed: (tx, { approvalId }) => reopenDetection(tx, approvalId),
   async execute(tx, { approvalId, targetId, change, requestedBy }) {
     const before = await lockPolicy(tx, targetId);
     await tx.execute(sql`
       UPDATE rate_limit_policies
-         SET ${sql.join(setters(change), sql`, `)}, approval_id = ${approvalId}::uuid,
+         SET ${sql.join(setters(policyChange(change)), sql`, `)}, approval_id = ${approvalId}::uuid,
              updated_by = ${requestedBy}::uuid
        WHERE key = ${targetId}`);
-    const fields = Object.keys(change);
+    const fields = policyFields(change);
     return {
       before: pick(before, fields),
-      after: change,
+      after: policyChange(change),
       plain: fields,
       // Rule 15: the change reaches every API instance without a deploy.
       ...(publish ? { afterCommit: async () => void (await publish()) } : {}),

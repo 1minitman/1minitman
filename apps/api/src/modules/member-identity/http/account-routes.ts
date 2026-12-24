@@ -9,14 +9,11 @@ import {
   meSessionsListRoute,
   meSettingsGetRoute,
   meSettingsPutRoute,
+  LIVE_MEMBER_STATUSES,
 } from '@1minitman/contracts/routes';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Context } from 'hono';
-import {
-  currentMember,
-  type AccountStatus,
-  type MemberGuards,
-} from '../../../platform/auth/member';
+import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { setETag } from '../../../platform/concurrency/if-match';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -24,6 +21,7 @@ import type { Router } from '../../../platform/http/router';
 import type { PasswordChange } from '../infrastructure/password-change';
 import type { SignOut } from '../infrastructure/sign-out';
 import type { AccountRepository } from '../infrastructure/account-repository';
+import { NO_UNREAD, type UnreadCounts } from '../infrastructure/unread-counts';
 import { clearOnSignOut, type WebSessionOptions } from './web-session';
 
 /** What the account routes need; without them (no database or tokens) every route answers 503. */
@@ -40,7 +38,22 @@ export interface AccountRoutesDeps {
    * adds (plan §4.1). Absent, those blocks answer empty.
    */
   profile?: { readOwn(memberId: string): Promise<OwnProfileBlocks> };
+  /**
+   * MOD-07's D2 status `GET /v1/me` adds (GAP-MOD07-41, P-0729), passed in as the profile is so
+   * this module does not import discovery. Absent: `online` and no note.
+   */
+  status?: { own(memberId: string): Promise<OwnStatus> };
+  /** P-0882 (TRX-035): the tab badges' counts. Absent: every count 0. */
+  unread?: UnreadCounts;
 }
+
+/** The member's own D2 status in `GET /v1/me`. */
+export interface OwnStatus {
+  presence_pref: 'online' | 'away' | 'dnd' | 'invisible';
+  status_note: string | null;
+}
+
+const NO_STATUS: OwnStatus = { presence_pref: 'online', status_note: null };
 
 /** The blocks of `GET /v1/me` that MOD-04 owns. */
 export interface OwnProfileBlocks {
@@ -69,14 +82,7 @@ const found = <T>(value: T | null): T => {
 };
 
 /** Every account status but `deleted` (GAP-MOD03-75). */
-export const ANY_LIVE_STATUS: readonly AccountStatus[] = [
-  'onboarding',
-  'active',
-  'restricted',
-  'suspended',
-  'banned',
-  'deletion_pending',
-];
+export const ANY_LIVE_STATUS = LIVE_MEMBER_STATUSES;
 
 /** `GET /v1/me`, entitlements, settings, sessions, sign-out and password (MOD-03-API-08). */
 export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Router => {
@@ -97,12 +103,16 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
   router.openapi(meRoute, async (c) => {
     const memberId = currentMember(c).memberId;
     const me = found(await need(deps.repository).me(memberId));
-    const blocks = deps.profile ? await deps.profile.readOwn(memberId) : NO_PROFILE;
+    const [blocks, status, unread] = await Promise.all([
+      deps.profile ? deps.profile.readOwn(memberId) : NO_PROFILE,
+      deps.status ? deps.status.own(memberId) : NO_STATUS,
+      deps.unread ? deps.unread.counts(memberId) : NO_UNREAD,
+    ]);
     // The profile's version is the `ETag` a `PATCH /v1/me/profile` sends back (rule 1).
     if (blocks.profile) setETag(c, String(blocks.profile.version));
     // The media slots carry short-lived signed URLs (P-0407): never cached past their expiry.
     c.header('Cache-Control', 'no-store');
-    return c.json({ ...me, ...blocks } as never, 200);
+    return c.json({ ...me, ...blocks, ...status, unread } as never, 200);
   });
 
   router.openapi(meEntitlementsRoute, async (c) => {

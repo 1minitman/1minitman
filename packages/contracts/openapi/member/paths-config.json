@@ -53,6 +53,19 @@
               }
             }
           },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
@@ -162,13 +175,44 @@
                     "pcm",
                     "fr"
                   ]
+                },
+                "emergency_number": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "emergency_number_verified": {
+                  "type": "boolean"
+                },
+                "allows_international": {
+                  "type": "boolean"
+                },
+                "is_launch_market": {
+                  "type": "boolean"
+                },
+                "default_market_status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "beta",
+                    "waitlist",
+                    null
+                  ]
                 }
               },
               "required": [
                 "iso2",
                 "name_key",
                 "dial_code",
-                "default_locale"
+                "default_locale",
+                "emergency_number",
+                "emergency_number_verified",
+                "allows_international",
+                "is_launch_market",
+                "default_market_status"
               ]
             }
           },

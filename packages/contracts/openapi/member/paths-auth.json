@@ -55,6 +55,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `token_reuse`: Refresh token reused",
             "x-problem-codes": [
@@ -71,9 +84,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -155,6 +169,32 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "409": {
             "description": "`cooldown`: Cooldown",
             "x-problem-codes": [
@@ -221,9 +261,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -262,6 +303,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PasswordResetToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -320,9 +387,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -385,6 +453,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
@@ -399,9 +480,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -438,9 +520,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -475,6 +558,19 @@
             "x-problem-codes": [
               "unauthenticated",
               "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -545,9 +641,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -629,6 +726,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`invalid_credentials`: Invalid credentials",
             "x-problem-codes": [
@@ -643,10 +753,12 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed",
+            "description": "`csrf_failed`: Cross-site request refused; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "csrf_failed",
-              "integrity_failed"
+              "integrity_failed",
+              "device_unavailable",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -754,10 +866,36 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -892,6 +1030,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
@@ -906,9 +1057,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -993,7 +1145,7 @@
           "Member auth"
         ],
         "summary": "E-mail a re-authentication code",
-        "description": "For members who re-authenticate with a code instead of a password (GAP-MOD03-44).",
+        "description": "For members who re-authenticate with a code instead of a password (GAP-MOD03-44). A suspended or banned member may too, for the data export (GAP-MOD03-113, TRX-005).",
         "security": [
           {
             "memberToken": []
@@ -1025,9 +1177,24 @@
               }
             }
           },
-          "409": {
-            "description": "`cooldown`: Cooldown",
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
             "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `cooldown`: Cooldown",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "cooldown"
             ],
             "content": {
@@ -1078,9 +1245,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1099,7 +1267,7 @@
           "Member auth"
         ],
         "summary": "Re-authenticate this session",
-        "description": "The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.",
+        "description": "The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause. A suspended or banned member may re-authenticate, for the data export (GAP-MOD03-113, TRX-005); their other routes still refuse them.",
         "security": [
           {
             "memberToken": []
@@ -1120,12 +1288,52 @@
           "204": {
             "description": "Re-authenticated for 5 minutes."
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired; `invalid_credentials`: Invalid credentials",
             "x-problem-codes": [
               "unauthenticated",
               "session_expired",
               "invalid_credentials"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -1189,9 +1397,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1249,12 +1458,27 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed",
+            "description": "`registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "registration_closed",
               "age_gate_blocked",
-              "integrity_failed"
+              "integrity_failed",
+              "device_unavailable",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1330,9 +1554,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1401,12 +1626,27 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused",
+            "description": "`age_gate_blocked`: Age gate blocked; `integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "age_gate_blocked",
               "integrity_failed",
-              "csrf_failed"
+              "device_unavailable",
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1456,6 +1696,19 @@
               }
             }
           },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "500": {
             "description": "`internal`: Internal error",
             "x-problem-codes": [
@@ -1470,9 +1723,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1528,6 +1782,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`provider_token_invalid`: Provider token invalid",
             "x-problem-codes": [
@@ -1542,12 +1809,14 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "registration_closed",
               "age_gate_blocked",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1623,9 +1892,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1681,6 +1951,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`provider_token_invalid`: Provider token invalid",
             "x-problem-codes": [
@@ -1695,12 +1978,14 @@
             }
           },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `registration_closed`: Registration closed; `age_gate_blocked`: Age gate blocked; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
+              "device_unavailable",
               "registration_closed",
               "age_gate_blocked",
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1776,9 +2061,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1821,10 +2107,36 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in",
             "x-problem-codes": [
               "unauthenticated"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -1900,9 +2212,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -1958,6 +2271,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `invalid_credentials`: Invalid credentials",
             "x-problem-codes": [
@@ -1973,9 +2299,10 @@
             }
           },
           "403": {
-            "description": "`csrf_failed`: Cross-site request refused",
+            "description": "`csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "csrf_failed"
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2065,9 +2392,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2110,10 +2438,25 @@
               }
             }
           },
-          "403": {
-            "description": "`integrity_failed`: Integrity check failed",
+          "400": {
+            "description": "`bad_request`: Bad request",
             "x-problem-codes": [
-              "integrity_failed"
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "integrity_failed",
+              "device_unavailable",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2202,9 +2545,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -2260,11 +2604,26 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "403": {
-            "description": "`integrity_failed`: Integrity check failed; `csrf_failed`: Cross-site request refused",
+            "description": "`integrity_failed`: Integrity check failed; `device_unavailable`: Device unavailable; `csrf_failed`: Cross-site request refused; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "integrity_failed",
-              "csrf_failed"
+              "device_unavailable",
+              "csrf_failed",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -2341,9 +2700,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {

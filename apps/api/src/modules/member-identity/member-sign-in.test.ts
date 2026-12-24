@@ -50,6 +50,7 @@ const signInWith = (found: PasswordAccount | null) => {
   } as unknown as LockoutService;
   const signIn = createMemberSignIn({
     database: {} as Database,
+    deviceBans: { isBanned: () => Promise.resolve(false) },
     repository,
     pending: {} as never,
     sessions: {} as never,

@@ -14,7 +14,8 @@ import type { ReportStore } from './report-ports';
  * caller's own screenshots), opens or joins the reported member's case (rule 5), writes the money
  * trust signal (rule 8) and, with `also_block`, blocks the member (rule 7). After it commits, a
  * money report from a reporter not counted before is checked against the `money.reports` velocity
- * rule, whose `auto_restrict` goes to the restriction port (GAP-MOD09-30).
+ * rule, whose `auto_restrict` hit the worker's `abuse.auto_restrict` turns into a restriction pending
+ * review (P-0680, TRX-460).
  *
  * Rule 1: nothing is sent to the reported member, and every refusal that depends on them (unknown,
  * blocked the caller, a subject that is not theirs) is the same 404.
@@ -72,10 +73,33 @@ export const createReports = (deps: ReportsDeps): Reports => {
           }
         }
 
-        // GAP-MOD09-36: messages are asked only where there is a conversation to freeze.
-        const includeMessages =
-          asksForMessages(input) && (await tx.hasConversationWith(subject.reportedUserId));
         const dueAt = slaDueAt(now(), reason.slaMinutes);
+        if (subject.reportedUserId === null) {
+          // A group (P-0738): about the group, no member. No messages, money signal or block;
+          // A18's review case (coordinator, Q5 (c)).
+          const report = await tx.insertReport({
+            reportedUserId: null,
+            input,
+            includeMessages: false,
+            severity: reason.severity,
+            slaDueAt: dueAt,
+          });
+          if (input.screenshot_media_ids.length > 0) {
+            await tx.addScreenshots(report.id, input.screenshot_media_ids);
+          }
+          await tx.openOrJoinGroupCase({
+            id: report.id,
+            groupId: subject.groupId,
+            severity: reason.severity,
+            slaDueAt: dueAt,
+          });
+          return { report, reportedUserId: null, countMoney: false, closed: [] };
+        }
+        // GAP-MOD09-36: messages are asked only where there is something to freeze: the pair's
+        // conversation, or (P-0738) the group room the reported message is in.
+        const includeMessages =
+          asksForMessages(input) &&
+          (subject.groupMessage === true || (await tx.hasConversationWith(subject.reportedUserId)));
         const report = await tx.insertReport({
           reportedUserId: subject.reportedUserId,
           input,
@@ -83,7 +107,10 @@ export const createReports = (deps: ReportsDeps): Reports => {
           severity: reason.severity,
           slaDueAt: dueAt,
         });
-        if (includeMessages) await tx.freezeMessages(report.id);
+        if (includeMessages) {
+          if (subject.groupMessage) await tx.freezeGroupMessages(report.id);
+          else await tx.freezeMessages(report.id);
+        }
         if (subject.callId) await tx.freezeCall(report.id, subject.callId);
         if (input.screenshot_media_ids.length > 0) {
           await tx.addScreenshots(report.id, input.screenshot_media_ids);
@@ -117,7 +144,7 @@ export const createReports = (deps: ReportsDeps): Reports => {
       }
 
       // Rule 8: one count per distinct reporter; the rule decides, after the report is safe.
-      if (filed.countMoney) {
+      if (filed.countMoney && filed.reportedUserId) {
         try {
           await deps.abuse.evaluate({
             surface: 'report',

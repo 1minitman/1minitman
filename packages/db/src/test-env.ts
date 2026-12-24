@@ -148,3 +148,14 @@ export { setMemberRoleForTest, type MemberRoleForTest } from './test-fixtures';
 // (MOD-09-WRK-02, P-0497; GAP-MOD09-52).
 export { CLOSED_FRAME_CASES } from './closed-frame-cases';
 export type { ClosedFrameCase, ClosedFrameMember, ClosedFrameReason } from './closed-frame-cases';
+// MOD-18-API-04b (P-0607): the MOD-18 domain fixture (P-0606), for the API's route tests.
+export {
+  BIG_COUNTRY,
+  loadDomainFixture,
+  refreshAnalyticsViews,
+  SMALL_COUNTRY,
+  type DomainFixture,
+} from './test-fixtures-analytics';
+
+// P-0704: a face template row for API tests, which may not name its sealed column (TRX-199).
+export { insertSyntheticFaceTemplate } from './test-fixtures-biometric';

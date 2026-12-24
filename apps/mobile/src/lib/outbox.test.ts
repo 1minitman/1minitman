@@ -106,6 +106,20 @@ describe('outbox', () => {
     expect(server.calls()).toHaveLength(3);
   });
 
+  it('discards one item unsent when the member deletes it; the rest still go (P-0883)', async () => {
+    const server = fakeServer();
+    const outbox = make();
+    const first = outbox.enqueue('test.reaction', { target: 'a', action: 'like' });
+    outbox.enqueue('test.reaction', { target: 'b', action: 'pass' });
+    onChange.mockClear();
+    expect(outbox.discard(first!.id)).toBe(true);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(outbox.discard(first!.id)).toBe(false);
+    outbox.registerSender('test.reaction', { send: server.send });
+    await outbox.flush();
+    expect(server.received()).toEqual(['b']);
+  });
+
   it('a sender that was replaced cannot remove the one that replaced it', async () => {
     const old = fakeServer();
     const current = fakeServer();
@@ -137,6 +151,16 @@ describe('outbox', () => {
     const item = outbox.enqueue('test.reaction', { target: 'a', action: 'like' });
     expect(item?.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
     await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+  });
+
+  it('keeps the id it is given, so a replay carries the client id already tried (P-0676)', async () => {
+    const outbox = make();
+    const tried = '0190f0f0-0000-7000-8000-0000000000f1';
+    expect(outbox.enqueue('test.reaction', { target: 'a' }, tried)?.id).toBe(tried);
+    const sent: string[] = [];
+    outbox.registerSender('test.reaction', { send: async (item) => void sent.push(item.id) });
+    await outbox.flush();
+    expect(sent).toEqual([tried]);
   });
 
   it('gives each item an id of its own, which the caller gets back', () => {

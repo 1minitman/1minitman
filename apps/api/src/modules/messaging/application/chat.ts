@@ -8,7 +8,14 @@ import {
   THREAD_PAGE_SIZE,
   watermarkAsked,
 } from '../domain/chat';
-import type { ChatReader, ChatSigner, MessageRow, ParticipantRow, Position } from './chat-ports';
+import type {
+  ChatReader,
+  ChatSigner,
+  MessageRow,
+  ParticipantRow,
+  Position,
+  SignedMedia,
+} from './chat-ports';
 import { scrubbed } from './scrub';
 
 // `GET /v1/conversations`, `/conversations/search`, `/conversations/{id}/messages` and
@@ -58,8 +65,11 @@ export const participantView = (participant: ParticipantRow) => ({
   last_read_message_id: participant.lastReadMessageId,
 });
 
-/** A stored message as the contract shows it (the thread, the send, `message.new`). */
-export const messageView = async (row: MessageRow, signer: ChatSigner) => ({
+/**
+ * A stored message as the contract shows it (the thread, the send, `message.new`), with the
+ * attachment URLs signed for its viewer (`messageViews`).
+ */
+export const messageView = (row: MessageRow, urls: ReadonlyMap<string, SignedMedia>) => ({
   id: row.id,
   conversation_id: row.conversationId,
   sender_id: row.senderId,
@@ -71,14 +81,15 @@ export const messageView = async (row: MessageRow, signer: ChatSigner) => ({
   meetup_id: row.meetupId,
   safety_verdict: row.safetyVerdict,
   safety_flags: row.safetyFlags,
-  attachments: await Promise.all(
-    row.attachments.map(async (a) => ({
-      id: a.id,
-      media_id: a.mediaId,
-      position: a.position,
-      url: await signer.sign({ userId: a.ownerId, mediaId: a.mediaId }),
-    })),
-  ),
+  attachments: row.attachments.map((a) => ({
+    id: a.id,
+    media_id: a.mediaId,
+    position: a.position,
+    url: urls.get(a.mediaId)?.url ?? null,
+    // P-0862 (GAP-MOD08-67): when the link lapses, and a voice note's length; null when unsigned.
+    url_expires_at: urls.get(a.mediaId)?.expiresAt ?? null,
+    duration_ms: urls.get(a.mediaId)?.durationMs ?? null,
+  })),
   reactions: row.reactions.map((r) => ({
     message_id: r.messageId,
     user_id: r.userId,
@@ -89,16 +100,24 @@ export const messageView = async (row: MessageRow, signer: ChatSigner) => ({
   deleted_at: row.deletedAt,
 });
 
-export type MessageView = Awaited<ReturnType<typeof messageView>>;
+export type MessageView = ReturnType<typeof messageView>;
+
+/** The messages as `viewerId` reads them: every attachment signed in one call. */
+export const messageViews = async (
+  rows: readonly MessageRow[],
+  signer: ChatSigner,
+  viewerId: string,
+): Promise<MessageView[]> => {
+  const urls = await signer.attachments(
+    viewerId,
+    rows.flatMap((r) => r.attachments.map((a) => a.mediaId)),
+  );
+  return rows.map((r) => messageView(r, urls));
+};
 
 export const createChatReads = (deps: ChatReadsDeps) => {
   const photo = (userId: string, mediaId: string | null) =>
-    mediaId ? deps.signer.sign({ userId, mediaId }) : Promise.resolve(null);
-
-  const attachmentUrl = (ownerId: string, mediaId: string) =>
-    deps.signer.sign({ userId: ownerId, mediaId });
-
-  const message = (row: MessageRow) => messageView(row, deps.signer);
+    mediaId ? deps.signer.photo({ userId, mediaId }) : Promise.resolve(null);
 
   return {
     /** D8: closed, hidden and archived conversations are left out (the view). */
@@ -114,6 +133,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
           rows.map(async (r) => ({
             conversation_id: r.conversationId,
             kind: r.kind,
+            match_id: r.matchId,
             state: r.state,
             other_user_id: r.otherUserId,
             other_nickname: r.otherNickname,
@@ -201,9 +221,21 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         ? await deps.reader.watermark(memberId, conversationId)
         : null;
       const last = rows.at(-1);
+      const other = await deps.reader.other(memberId, conversationId);
       return {
         participant: participantView(participant),
-        items: await Promise.all(rows.map(message)),
+        // P-0837 (GAP-MOD08-64): D10's Unmatch target.
+        match_id: other?.matchId ?? null,
+        // P-0837 (GAP-MOD08-63): D9's header and Report/Block target.
+        other: other
+          ? {
+              user_id: other.userId,
+              nickname: other.nickname,
+              photo_url: await photo(other.userId, other.mainPhotoMediaId),
+              is_verified: other.isVerified,
+            }
+          : null,
+        items: await messageViews(rows, deps.signer, memberId),
         next_before:
           more && last
             ? deps.codecs.thread.encode({ key: last.cursorKey, id: last.id, toward: 'next' })
@@ -229,13 +261,19 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         CHAT_PAGE_SIZE,
       );
       const last = rows.at(-1);
+      const urls = await deps.signer.attachments(
+        memberId,
+        rows.map((r) => r.mediaId),
+      );
       return {
         items: await Promise.all(
-          rows.map(async (r) => ({
+          rows.map((r) => ({
             id: r.id,
             media_id: r.mediaId,
             position: r.position,
-            url: await attachmentUrl(r.ownerId, r.mediaId),
+            url: urls.get(r.mediaId)?.url ?? null,
+            url_expires_at: urls.get(r.mediaId)?.expiresAt ?? null,
+            duration_ms: urls.get(r.mediaId)?.durationMs ?? null,
             message_id: r.messageId,
             kind: r.kind,
             created_at: r.createdAt,

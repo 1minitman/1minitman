@@ -227,16 +227,26 @@ const takeCases = async (
   return taken;
 };
 
-/** The reason code is an active `media_reject` reason (rule 17). */
-const checkRejectReason = async (tx: Tx, code: string) => {
-  const [found] = await tx.execute<{ ok: boolean }>(sql`
-    SELECT true AS ok FROM decision_reasons
-     WHERE domain = 'media_reject' AND code = ${code} AND is_active`);
+/** A reason's member message key, when the reason exists and has one (P-0646). */
+const reasonRow = async (tx: Tx, domain: string, code: string) => {
+  const [found] = await tx.execute<{ member_message_key: string | null }>(sql`
+    SELECT member_message_key FROM decision_reasons
+     WHERE domain = ${domain} AND code = ${code} AND is_active`);
+  return found;
+};
+
+/**
+ * The reason code is an active `media_reject` reason (rule 17); answers its member message key,
+ * which the member's notice carries.
+ */
+const checkRejectReason = async (tx: Tx, code: string): Promise<string | null> => {
+  const found = await reasonRow(tx, 'media_reject', code);
   if (!found) {
     throw new ProblemError('validation', {
       errors: [{ path: 'reason_code', code: 'not_allowed', message: 'Unknown reject reason' }],
     });
   }
+  return found.member_message_key;
 };
 
 const effectsOf = (
@@ -404,6 +414,39 @@ const previewOf = (
   };
 };
 
+type Variants = Record<string, { key?: unknown; mime?: unknown; bytes?: unknown }> | null;
+
+/** The member-safe blurred photo (P-0445) is not what a moderator decides on. */
+const NOT_A_THUMBNAIL = new Set(['blurred']);
+
+/**
+ * A queue card's thumbnail (P-0891): the smallest rendition the pipeline kept, by its stored
+ * size, else the review rendition; never the blurred one, never the raw upload. Null while the
+ * media is still processing.
+ */
+const thumbnailOf = (
+  variants: Variants,
+  storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+) => {
+  if (!storage || !variants) return { preview_url: null, preview_expires_at: null };
+  const kept = Object.entries(variants).filter(
+    ([name, rendition]) => !NOT_A_THUMBNAIL.has(name) && typeof rendition.key === 'string',
+  );
+  const sized = kept.filter(([, rendition]) => typeof rendition.bytes === 'number');
+  const [, smallest] =
+    sized.length > 0
+      ? sized.reduce((best, next) =>
+          (next[1].bytes as number) < (best[1].bytes as number) ? next : best,
+        )
+      : (kept.find(([name]) => name === 'review') ?? kept[0] ?? [null, null]);
+  if (!smallest) return { preview_url: null, preview_expires_at: null };
+  const link = storage.presignDownload(
+    { bucket: 'variants', key: smallest.key as string },
+    { expiresInSeconds: PREVIEW_SECONDS },
+  );
+  return { preview_url: link.url, preview_expires_at: link.expiresAt.toISOString() };
+};
+
 export const postgresModerationStore = (
   database: Database,
   deps: { storage?: Pick<ObjectStorage, 'presignDownload'> } = {},
@@ -465,6 +508,7 @@ export const postgresModerationStore = (
           case_kind: string;
           case_status: CaseRow['status'];
           media_id: string;
+          variants: Variants;
           cursor_key: string;
         }
     >(sql`
@@ -478,7 +522,7 @@ export const postgresModerationStore = (
              m.moderation_labels, m.face_match::text AS face_match,
              m.face_match_score::float8 AS face_match_score,
              m.ai_generated_score::float8 AS ai_generated_score, m.colour_filter_detected,
-             m.duration_ms, p.nickname, u.country::text AS country,
+             m.duration_ms, m.variants, p.nickname, u.country::text AS country,
              ${iso(sql`m.created_at`)} AS uploaded_at, ${page.key} AS cursor_key
         FROM moderation_cases
         JOIN media_assets m ON m.id = moderation_cases.source_id
@@ -509,7 +553,22 @@ export const postgresModerationStore = (
       claimed_at: row.claimed_at,
       escalated_at: row.escalated_at,
       ...mediaFields({ ...row, id: row.media_id, is_main: false }),
+      ...thumbnailOf(row.variants, deps.storage),
     }));
+  },
+
+  async rejectReasons() {
+    return [
+      ...(await database.db.execute<{
+        code: string;
+        label_key: string;
+        member_message_key: string | null;
+        sort: number;
+      }>(sql`
+        SELECT code, label_key, member_message_key, sort::int AS sort FROM decision_reasons
+         WHERE domain = 'media_reject' AND is_active
+         ORDER BY sort, code`)),
+    ];
   },
 
   async detail(actor, mediaId) {
@@ -598,7 +657,7 @@ export const postgresModerationStore = (
         faceMatch: input.face_match,
         reasonCode: input.reason_code,
       });
-      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const messageKey = input.reason_code ? await checkRejectReason(tx, input.reason_code) : null;
       const taken = await takeCases(tx, actor, row, open, timeoutMinutes);
       const closed = await applyMediaPlan(
         tx,
@@ -619,7 +678,11 @@ export const postgresModerationStore = (
         effects: effectsOf(row, closed, {
           notify:
             plan.notify && input.reason_code
-              ? { kind: 'media_rejected', reasonCode: input.reason_code }
+              ? {
+                  kind: 'media_rejected',
+                  reasonCode: input.reason_code,
+                  memberMessageKey: messageKey,
+                }
               : null,
         }),
       };
@@ -628,7 +691,7 @@ export const postgresModerationStore = (
 
   bulkDecide(actor, input, timeoutMinutes) {
     return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-      if (input.reason_code) await checkRejectReason(tx, input.reason_code);
+      const messageKey = input.reason_code ? await checkRejectReason(tx, input.reason_code) : null;
       const ids = [...new Set(input.media_ids)].sort();
       // Every member's media lock first, in one order, so two bulk decisions never deadlock.
       for (const owner of await ownersOf(tx, ids)) await lockMemberMedia(tx, owner);
@@ -662,7 +725,11 @@ export const postgresModerationStore = (
           effectsOf(row, closed, {
             notify:
               plan.notify && input.reason_code
-                ? { kind: 'media_rejected', reasonCode: input.reason_code }
+                ? {
+                    kind: 'media_rejected',
+                    reasonCode: input.reason_code,
+                    memberMessageKey: messageKey,
+                  }
                 : null,
           }),
         );
@@ -746,7 +813,14 @@ export const postgresModerationStore = (
           queues: [PROMPT_QUEUE],
           notify:
             plan.remove && input.reason_code
-              ? { kind: 'prompt_removed', reasonCode: input.reason_code }
+              ? {
+                  kind: 'prompt_removed',
+                  reasonCode: input.reason_code,
+                  // No prompt_remove reasons are seeded yet (GAP-MOD04-12): null until they are.
+                  memberMessageKey:
+                    (await reasonRow(tx, 'prompt_remove', input.reason_code))?.member_message_key ??
+                    null,
+                }
               : null,
         },
       };

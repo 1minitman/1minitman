@@ -25,6 +25,7 @@ import {
   AdminCaseDecideSchema,
   AdminCaseDetailSchema,
   AdminCaseListQuerySchema,
+  AdminCaseReasonListSchema,
   AdminCasePageSchema,
   AdminCaseQaSchema,
   AdminCaseReleaseSchema,
@@ -128,6 +129,19 @@ export const adminCaseListRoute = createRoute({
   responses: {
     ...problemResponses(...READ),
     200: { description: 'One page of cases.', content: body(AdminCasePageSchema) },
+  },
+});
+
+export const adminCaseReasonsRoute = createRoute({
+  ...common(CASES, 'cases.claim'),
+  method: 'get',
+  path: '/cases/reasons',
+  summary: 'The reasons a case decision may give',
+  description:
+    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
+  responses: {
+    ...problemResponses(...READ),
+    200: { description: 'The reasons.', content: body(AdminCaseReasonListSchema) },
   },
 });
 
@@ -349,6 +363,24 @@ export const adminReportListRoute = createRoute({
   },
 });
 
+export const adminReportGetRoute = createRoute({
+  ...common(REPORTS, 'reports.read'),
+  method: 'get',
+  path: '/reports/{id}',
+  summary: 'One report',
+  description:
+    'The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
+  request: { params: AdminSafetyIdParamsSchema },
+  responses: {
+    ...problemResponses(...READ, 'not_found'),
+    200: {
+      description: 'The report.',
+      headers: z.object({ ETag: ETagSchema }),
+      content: body(AdminReportSchema),
+    },
+  },
+});
+
 export const adminReportTriageRoute = createRoute({
   ...common(REPORTS, 'reports.action'),
   method: 'patch',
@@ -435,7 +467,8 @@ export const adminMacroListRoute = createRoute({
   method: 'get',
   path: '/macros',
   summary: 'Safety macros',
-  description: 'For the decision panel’s picker; using one still needs the reviewer to confirm.',
+  description:
+    'For the decision panel’s picker (`cases.read`) and the safety macros page (`macros.manage`, P-0819); either one. Using a macro still needs the reviewer to confirm.',
   request: { query: AdminMacroListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -832,6 +865,7 @@ export const adminRiskIpsRoute = createRoute({
 /** Every route of this file: the planned admin document until the handlers exist (P-0483). */
 export const ADMIN_SAFETY_ROUTES = [
   adminCaseListRoute,
+  adminCaseReasonsRoute,
   adminCaseGetRoute,
   adminCaseClaimNextRoute,
   adminCaseClaimRoute,
@@ -845,6 +879,7 @@ export const ADMIN_SAFETY_ROUTES = [
   adminAgeCheckDocumentRoute,
   adminCaseQaRoute,
   adminReportListRoute,
+  adminReportGetRoute,
   adminReportTriageRoute,
   adminReportResolveRoute,
   adminReportDuplicateRoute,

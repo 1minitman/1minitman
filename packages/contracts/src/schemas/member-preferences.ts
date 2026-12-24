@@ -99,11 +99,83 @@ export const PreferencesSchema = z
 /** The count stops here (GAP-MOD04-09): beyond it, `more` is true. */
 export const DISCOVERY_COUNT_CAP = 999;
 
+/**
+ * The privacy floor of the pool count (GAP-MOD07-44, P-0731; coordinator, 20 Dec 2026): a pool of
+ * 1 to 4 is answered `{count: 0, few: true}`, never its size. A count is a probe: narrow filters
+ * (an exact age, 1 km, verified only) that answer 1 tell a member that someone with those traits
+ * is near, and a draft count makes such probes cheap. Below this many matches the number is
+ * withheld on both counts, saved and draft, so neither can be used to get round the other.
+ */
+export const DISCOVERY_COUNT_FLOOR = 5;
+
+/**
+ * Above the floor, both counts round down to a multiple of this (5, 10, 15 … 995; beyond 999 the
+ * cap answers 999 with `more`), coordinator 20 Dec 2026, from the review of #708: two drafts that
+ * differ by one filter, both at or above the floor, would otherwise tell their exact difference,
+ * and a difference of 1 or 2 is as telling as a small pool. Rounded, one candidate more or fewer
+ * rarely changes the answer.
+ */
+export const DISCOVERY_COUNT_STEP = 5;
+
 export const DiscoveryCountSchema = z
   .object({
-    count: z.number().int().min(0).max(DISCOVERY_COUNT_CAP),
+    count: z
+      .number()
+      .int()
+      .min(0)
+      .max(DISCOVERY_COUNT_CAP)
+      .openapi({
+        description:
+          `A multiple of ${DISCOVERY_COUNT_STEP} rounded down from ${DISCOVERY_COUNT_FLOOR} up, ` +
+          `or ${DISCOVERY_COUNT_CAP} with \`more\`; 0 for none and below the floor.`,
+      }),
     more: z.boolean().openapi({
       description: `True when more than ${DISCOVERY_COUNT_CAP} members match (GAP-MOD04-09).`,
     }),
+    few: z.boolean().openapi({
+      description:
+        `True when 1 to ${DISCOVERY_COUNT_FLOOR - 1} members match: \`count\` is then 0, never ` +
+        'the number (the privacy floor, GAP-MOD07-44). False for a real zero.',
+    }),
+    dealbreakers_applied: z
+      .literal(false)
+      .optional()
+      .openapi({
+        description:
+          'Only on a draft count whose draft names deal-breakers: always false, as a draft is ' +
+          'counted before deal-breakers (GAP-MOD07-45). Absent otherwise; the saved count applies ' +
+          'the saved deal-breakers while `profile.premium_sections` is held.',
+      }),
   })
   .openapi('DiscoveryCount');
+
+/**
+ * One preference section P3 asks about (`GET /v1/me/preference-sets`, P-0779, GAP-MOD04-49): an
+ * option set with `in_preferences`. Its options are read with `GET /v1/options/option-set.<key>`.
+ * A set that needs a consent (faith, genotype) is listed only to a member whose latest record of
+ * that consent is a grant, so it never reaches a member who has not consented (rule 4).
+ */
+export const PreferenceSetSchema = z
+  .object({
+    key: SetKey,
+    label_key: z.string(),
+    question_key: z.string().nullable(),
+    multi_select: z.boolean(),
+    max_select: z.number().int().nullable(),
+    /** A deal-breaker switch is offered (Premium, `profile.premium_sections`). */
+    can_be_dealbreaker: z.boolean(),
+    /** Asked of verified members only while in the Premium flow (TRX-068). */
+    premium_only: z.boolean(),
+  })
+  .openapi('PreferenceSet');
+export const PreferenceSetsSchema = z
+  .object({ items: z.array(PreferenceSetSchema) })
+  .openapi('PreferenceSets');
+
+/** One profile section, as `GET /v1/me/profile-sets` lists it (P-0925, GAP-MOD04-53). */
+export const ProfileSetSchema = PreferenceSetSchema.omit({ can_be_dealbreaker: true }).openapi(
+  'ProfileSet',
+);
+export const ProfileSetsSchema = z
+  .object({ items: z.array(ProfileSetSchema) })
+  .openapi('ProfileSets');

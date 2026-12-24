@@ -129,8 +129,8 @@ describe.skipIf(!memberUrl || !adminUrl)(
         userId,
         spotlight: false,
         sharedSpecs: [],
-        lastActiveAt: '2026-12-12T08:00:00.000Z',
-        distanceKm: i,
+        lastActive: 'today',
+        distanceBand: String(i),
       }));
       const store = new Map<string, DeckCandidate[]>();
       const cache: DeckCache = {
@@ -189,7 +189,8 @@ describe.skipIf(!memberUrl || !adminUrl)(
         age_min: 24,
         age_max: 38,
       });
-      expect(await reader().cityOf(plain)).toBe(city);
+      // The city's name comes in the same read (GAP-MOD07-43).
+      expect(await reader().cityOf(plain)).toEqual({ id: city, name: `Deck ${run}` });
       expect(await reader().cityOf(await newMember())).toBeNull();
     });
 

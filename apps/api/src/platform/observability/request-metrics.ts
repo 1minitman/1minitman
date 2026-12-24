@@ -14,6 +14,12 @@ export const UNKNOWN_PLATFORM = 'unknown';
 export const UNKNOWN_COUNTRY = 'ZZ';
 
 /**
+ * `asn` when it is unknown: the column default. No source gives the ASN at the origin yet
+ * (TRX-089, GAP-MOD17-04: a Cloudflare-forwarded header or a local database, 0 when unknown).
+ */
+export const UNKNOWN_ASN = 0;
+
+/**
  * Samples: every 5xx and 1% of the rest, as the `api_request_samples` table comment states
  * [SQL]. The rate is a schema fact, not a tunable.
  */
@@ -40,6 +46,8 @@ export interface RequestObservation {
   appVersion: string | null;
   /** The registry code of a problem response (`reason`), or null. */
   errorCode: string | null;
+  /** The client stack (`userAgentFamily()`); `unknown` without a header (P-0772). */
+  userAgentFamily: string;
 }
 
 /** A row of `api_request_rollups` [SQL]. */
@@ -60,7 +68,29 @@ export interface RollupRow {
   bytesOut: number;
 }
 
-/** A row of `api_request_samples` [SQL]; `user_hash`, `asn` and `user_agent_family` stay null (GAP-MOD00-39). */
+/**
+ * A row of `api_request_ip_rollups` [SQL] (MOD-17-API-01, P-0772): one minute, one /24 or /48
+ * prefix, its ASN, country, route and user-agent family. Prefixes only (rule 10).
+ */
+export interface IpRollupRow {
+  bucketStart: Date;
+  ipPrefix: string;
+  asn: number;
+  country: string;
+  routeKey: string;
+  userAgentFamily: string;
+  requests: number;
+  errors: number;
+  rateLimited: number;
+  status4xx: number;
+  status5xx: number;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  p99Ms: number | null;
+  bytesOut: number;
+}
+
+/** A row of `api_request_samples` [SQL]; `user_hash` stays null (GAP-MOD00-39). */
 export interface SampleRow {
   at: Date;
   requestId: string;
@@ -73,12 +103,22 @@ export interface SampleRow {
   appVersion: string | null;
   errorCode: string | null;
   country: string | null;
+  /** P-0772: `UNKNOWN_ASN` until a source exists (GAP-MOD17-04). */
+  asn: number;
+  userAgentFamily: string;
 }
 
 /** What one drain hands to the sink. */
 export interface MetricsBatch {
   rollups: RollupRow[];
+  /** P-0772: per prefix; empty for requests with no client address. */
+  ipRollups: IpRollupRow[];
   samples: SampleRow[];
+}
+
+interface IpBucket {
+  row: Omit<IpRollupRow, 'p50Ms' | 'p95Ms' | 'p99Ms'>;
+  latencies: number[];
 }
 
 interface Bucket {
@@ -99,6 +139,11 @@ export interface RequestMetrics {
 export interface RequestMetricsOptions {
   /** Uniform in [0, 1); replaced in tests. */
   random?: () => number;
+  /**
+   * Each sample as it is taken (MOD-17-API-03b, P-0845: the Live view). Called synchronously and
+   * guarded: whatever it throws is dropped, so it can never fail a request.
+   */
+  onSample?: (sample: SampleRow) => void;
 }
 
 export const minuteStart = (ms: number): number => Math.floor(ms / MINUTE_MS) * MINUTE_MS;
@@ -125,6 +170,7 @@ const isRateLimited = (status: number) => status === 429;
 export const createRequestMetrics = (options: RequestMetricsOptions = {}): RequestMetrics => {
   const random = options.random ?? Math.random;
   const buckets = new Map<string, Bucket>();
+  const ipBuckets = new Map<string, IpBucket>();
   let samples: SampleRow[] = [];
 
   const record = (o: RequestObservation) => {
@@ -160,8 +206,48 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
       bucket.row.bytesOut += Math.max(0, o.bytesOut);
       bucket.latencies.push(latency);
 
+      // P-0772: the same request per prefix, when the client address is known.
+      if (o.ipPrefix !== null) {
+        const ipKey = [
+          bucketStart,
+          o.ipPrefix,
+          UNKNOWN_ASN,
+          o.country,
+          o.routeKey,
+          o.userAgentFamily,
+        ].join('\u0000');
+        let ip = ipBuckets.get(ipKey);
+        if (!ip) {
+          ip = {
+            row: {
+              bucketStart: new Date(bucketStart),
+              ipPrefix: o.ipPrefix,
+              asn: UNKNOWN_ASN,
+              country: o.country,
+              routeKey: o.routeKey,
+              userAgentFamily: o.userAgentFamily,
+              requests: 0,
+              errors: 0,
+              rateLimited: 0,
+              status4xx: 0,
+              status5xx: 0,
+              bytesOut: 0,
+            },
+            latencies: [],
+          };
+          ipBuckets.set(ipKey, ip);
+        }
+        ip.row.requests += 1;
+        if (isError(o.status)) ip.row.errors += 1;
+        if (isRateLimited(o.status)) ip.row.rateLimited += 1;
+        if (cls === 4) ip.row.status4xx += 1;
+        if (cls === 5) ip.row.status5xx += 1;
+        ip.row.bytesOut += Math.max(0, o.bytesOut);
+        ip.latencies.push(latency);
+      }
+
       if (o.status >= 500 || random() < SAMPLE_RATE_NON_ERROR) {
-        samples.push({
+        const sample: SampleRow = {
           at: new Date(o.at),
           requestId: o.requestId,
           routeKey: o.routeKey,
@@ -173,7 +259,15 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
           appVersion: o.appVersion,
           errorCode: o.errorCode,
           country: o.country,
-        });
+          asn: UNKNOWN_ASN,
+          userAgentFamily: o.userAgentFamily,
+        };
+        samples.push(sample);
+        try {
+          options.onSample?.(sample);
+        } catch {
+          // The Live view never fails a request.
+        }
       }
     } catch {
       // Metrics never fail a request.
@@ -193,9 +287,21 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
         p99Ms: percentile(sorted, 99),
       });
     }
+    const ipRollups: IpRollupRow[] = [];
+    for (const [key, ip] of ipBuckets) {
+      if (ip.row.bucketStart.getTime() >= beforeMs) continue;
+      ipBuckets.delete(key);
+      const sorted = ip.latencies.sort((a, b) => a - b);
+      ipRollups.push({
+        ...ip.row,
+        p50Ms: percentile(sorted, 50),
+        p95Ms: percentile(sorted, 95),
+        p99Ms: percentile(sorted, 99),
+      });
+    }
     const taken = samples;
     samples = [];
-    return { rollups, samples: taken };
+    return { rollups, ipRollups, samples: taken };
   };
 
   return { record, drain };
@@ -204,5 +310,5 @@ export const createRequestMetrics = (options: RequestMetricsOptions = {}): Reque
 /** Records nothing: for an app built without the flusher (tests). */
 export const noopRequestMetrics: RequestMetrics = {
   record: () => undefined,
-  drain: () => ({ rollups: [], samples: [] }),
+  drain: () => ({ rollups: [], ipRollups: [], samples: [] }),
 };

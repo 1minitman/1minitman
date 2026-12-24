@@ -2,6 +2,7 @@ import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { suggestVibes } from '../domain/vibes';
+import type { PendingReplay } from './pending-replay';
 import {
   ensureDraft,
   markStepDone,
@@ -15,12 +16,17 @@ import {
 
 export interface BadgeOverview {
   application: BadgeApplicationView | null;
-  /** GAP-MOD06-12 (PLACEHOLDER): MOD-10 serves the Black Badge price; null until then. */
-  price: null;
+  /**
+   * The active USD list price of product `black_badge`: its Flutterwave (web) price, the USD
+   * reference; null when unpriced (GAP-MOD06-12, P-0961; coordinator, 24 Dec 2026). The store
+   * apps show the store SDK's localised price instead, once the store flow exists.
+   */
+  price: { amount_usd_cents: number; currency: 'USD' } | null;
   pending_action: {
     kind: string;
     gate: string;
     target_user_id: string | null;
+    target_ref: string | null;
     created_at: string;
     expires_at: string;
   } | null;
@@ -32,20 +38,37 @@ const SMALLINT_MAX = 32767;
 const iso = (column: string) =>
   sql`to_char(${sql.identifier(column)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-export const postgresBadgeStore = (database: Database) => ({
-  /** B0: the open application (else the latest), the price block and the live pending action. */
-  overview: (memberId: string): Promise<BadgeOverview> =>
-    withMemberTx(database, memberId, async (tx) => {
+export const postgresBadgeStore = (database: Database, replay?: PendingReplay) => ({
+  /**
+   * B0: the open application (else the latest), the price block and the live pending action.
+   * First replays a verified member's open Like or Somewhat (TRX-229), so a crash after the
+   * approval is recovered here.
+   */
+  overview: async (memberId: string): Promise<BadgeOverview> => {
+    await replay?.replay(memberId);
+    return withMemberTx(database, memberId, async (tx) => {
       const application = await readApplicationView(tx, memberId, { latest: true });
       const [action] = await tx.execute<NonNullable<BadgeOverview['pending_action']>>(sql`
-        SELECT kind, gate, target_user_id::text AS target_user_id,
+        SELECT kind, gate, target_user_id::text AS target_user_id, target_ref::text AS target_ref,
                ${iso('created_at')} AS created_at, ${iso('expires_at')} AS expires_at
           FROM pending_actions
          WHERE user_id = ${memberId}::uuid AND gate = 'black_badge'
            AND completed_at IS NULL AND expires_at > now()
          ORDER BY created_at DESC LIMIT 1`);
-      return { application, price: null, pending_action: action ?? null };
-    }),
+      // The current row per product and provider is the active one without an end (MOD-10's
+      // `uq_prices_current`), as the plans list reads it.
+      const [price] = await tx.execute<{ amount_usd_cents: number }>(sql`
+        SELECT pr.amount_usd_cents::int AS amount_usd_cents
+          FROM products p
+          JOIN prices pr ON pr.product_id = p.id AND pr.is_active AND pr.valid_to IS NULL
+         WHERE p.code = 'black_badge' AND p.is_active AND pr.provider = 'flutterwave'`);
+      return {
+        application,
+        price: price ? { amount_usd_cents: Number(price.amount_usd_cents), currency: 'USD' } : null,
+        pending_action: action ?? null,
+      };
+    });
+  },
 
   /**
    * B7: 3–10 active tags replace the member's vibes, in the order given (`position`), as the

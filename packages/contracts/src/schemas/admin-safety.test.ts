@@ -26,6 +26,8 @@ describe('admin safety routes', () => {
     );
     expect(table).toEqual({
       'GET /cases': 'cases.read',
+      // P-0807: deciding needs the reasons, so cases.claim (TRX-582).
+      'GET /cases/reasons': 'cases.claim',
       'GET /cases/{id}': 'cases.read',
       'POST /cases/claim-next': 'cases.claim',
       'POST /cases/{id}/claim': 'cases.claim',
@@ -40,6 +42,7 @@ describe('admin safety routes', () => {
       'POST /age-checks/{id}/document': 'age_checks.view_document',
       'POST /cases/{id}/qa': 'cases.assign',
       'GET /reports': 'reports.read',
+      'GET /reports/{id}': 'reports.read',
       'PATCH /reports/{id}': 'reports.action',
       'POST /reports/{id}/resolve': 'reports.action',
       'POST /reports/{id}/duplicate': 'reports.action',

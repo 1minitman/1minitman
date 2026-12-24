@@ -1,0 +1,286 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { createDatabase, type Database } from '@1minitman/db';
+import postgres from 'postgres';
+import { createMeetups, postgresMeetupsStore } from './index';
+
+// MOD-13-API-03 (P-0555; TRX-340) on PostgreSQL through the member login: the service and store
+// over migration 0154's definers and 0142's row security (0150's group rule). A date from create
+// to accept by a new time to cancel, read by each person; a group event whose detail never names
+// who else is going, and hides a member blocked with the caller (rule 19); rule 29's pair cancel;
+// a stranger's 404. Fixtures go in through the owner and are deleted in afterAll.
+
+const memberUrl = process.env.DATABASE_URL;
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
+const run = crypto.randomUUID().slice(0, 8);
+// Letters only for a group name: ck_groups_name_contact refuses a run of five digits.
+const word = run.replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!);
+const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
+  let database: Database;
+  let owner: postgres.Sql;
+  const users: string[] = [];
+  let venue = '';
+  let n = 0;
+  const meetups = () =>
+    createMeetups({
+      store: postgresMeetupsStore(database),
+      entitlements: { resolve: () => Promise.resolve({ entitlements: {} }) } as never,
+    });
+
+  const person = async (verified = true) => {
+    n += 1;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, country, is_verified, verified_at)
+      VALUES (${`mt.${run}.${n}@example.test`}, 'NG', ${verified}, ${verified ? new Date() : null})
+      RETURNING id::text AS id`;
+    users.push(row!.id);
+    return row!.id;
+  };
+  const chat = async (x: string, y: string) => {
+    const [low, high] = x < y ? [x, y] : [y, x];
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO conversations (kind, user_a, user_b, state)
+      VALUES ('direct_spec', ${low}, ${high}, 'open') RETURNING id::text AS id`;
+    await owner`
+      INSERT INTO conversation_participants (conversation_id, user_id, holds_slot, slot_acquired_at)
+      VALUES (${row!.id}, ${x}, true, now()), (${row!.id}, ${y}, true, now())`;
+    return row!.id;
+  };
+
+  beforeAll(async () => {
+    database = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local' });
+    owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO venues (name, area, category, location)
+      VALUES (${`Meet ${run}`}, 'Lekki', 'cafe', 'SRID=4326;POINT(3.4219 6.4281)')
+      RETURNING id::text AS id`;
+    venue = row!.id;
+  });
+  afterAll(async () => {
+    if (users.length > 0) {
+      await owner`DELETE FROM safety_escalations WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM meetups WHERE created_by = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM messages WHERE sender_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM conversations WHERE user_a = ANY(${users}::uuid[]) OR user_b = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM group_members WHERE group_id IN (SELECT id FROM groups WHERE owner_id = ANY(${users}::uuid[]))`;
+      await owner`DELETE FROM groups WHERE owner_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM blocks WHERE blocker_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM role_history WHERE user_id = ANY(${users}::uuid[])`;
+      await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
+    }
+    if (venue) await owner`DELETE FROM venues WHERE id = ${venue}::uuid`;
+    await owner.end();
+    await database.close();
+  });
+
+  test('a date: create, both read it, a new time is suggested and accepted, then cancelled; a stranger reads nothing', async () => {
+    const [a, b, stranger] = [await person(), await person(), await person()];
+    const conversation = await chat(a, b);
+    const m = meetups();
+    const created = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: conversation,
+      share_with_trusted: true,
+    });
+    expect(created).toMatchObject({
+      kind: 'date',
+      status: 'proposed',
+      created_by: a,
+      venue: { id: venue, location: { latitude: 6.4281, longitude: 3.4219 } },
+    });
+    const byB = await m.detail(b, created.id);
+    expect(byB.rsvps.map((r) => [r.user_id, r.status])).toEqual([[b, 'invited']]);
+    expect(byB.my_rsvp).toMatchObject({ user_id: b, status: 'invited' });
+
+    const proposed = await m.propose(b, created.id, { starts_at: inHours(30) });
+    expect(proposed).toMatchObject({
+      proposal: { proposed_by: b, status: 'pending' },
+      meetup_status: 'new_time_suggested',
+    });
+    const accepted = await m.respond(a, created.id, { status: 'going', added_to_calendar: true });
+    expect(accepted).toMatchObject({
+      rsvp: { user_id: a, status: 'going', added_to_calendar: true },
+      meetup_status: 'accepted',
+    });
+    const after = await m.detail(a, created.id);
+    expect([after.status, after.proposals.map((p) => p.status)]).toEqual([
+      'accepted',
+      ['accepted'],
+    ]);
+    expect(Math.abs(Date.parse(after.starts_at) - Date.parse(inHours(30)))).toBeLessThan(60_000);
+
+    await expect(m.detail(stranger, created.id)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(m.cancel(stranger, created.id, {})).rejects.toMatchObject({ code: 'not_found' });
+    const cancelled = await m.cancel(b, created.id, { reason: 'Something came up' });
+    expect([cancelled.status, cancelled.cancel_reason_code]).toEqual([
+      'cancelled',
+      'member_cancelled',
+    ]);
+    // A second invite opens once the first is cancelled.
+    const again = await m.create(b, {
+      kind: 'date',
+      title: 'Lunch',
+      venue_id: venue,
+      starts_at: inHours(48),
+      conversation_id: conversation,
+      share_with_trusted: false,
+    });
+    expect(again.status).toBe('proposed');
+    await expect(
+      m.create(a, {
+        kind: 'date',
+        title: 'Dinner',
+        venue_id: venue,
+        starts_at: inHours(50),
+        conversation_id: conversation,
+        share_with_trusted: true,
+      }),
+    ).rejects.toMatchObject({ code: 'illegal_state' });
+  });
+
+  test('a group event: counts and the caller’s own RSVP only, a member blocked with the caller not counted (blocked pairs, MOD-12 rule 19); join rules through the service', async () => {
+    const [host, c, d, blocked] = [
+      await person(),
+      await person(),
+      await person(false),
+      await person(),
+    ];
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${host}, ${`Readers ${word}`}, 'active', now()) RETURNING id::text AS id`;
+    for (const [member, role] of [
+      [host, 'owner'],
+      [c, 'member'],
+      [d, 'member'],
+      [blocked, 'member'],
+    ] as const) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${group!.id}, ${member}, ${role}::group_role_t, 'active', now())`;
+    }
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${c}, ${blocked}, 'group')`;
+    const m = meetups();
+    const ev = await m.create(host, {
+      kind: 'group',
+      title: 'Book club',
+      venue_id: venue,
+      starts_at: inHours(72),
+      group_id: group!.id,
+      capacity: 10,
+      share_with_trusted: true,
+    });
+    await expect(
+      m.create(c, {
+        kind: 'group',
+        title: 'Not mine',
+        venue_id: venue,
+        starts_at: inHours(72),
+        group_id: group!.id,
+        share_with_trusted: true,
+      }),
+    ).rejects.toMatchObject({ code: 'permission' });
+    await expect(
+      m.respond(d, ev.id, { status: 'going', added_to_calendar: false }),
+    ).rejects.toMatchObject({
+      code: 'verification_required',
+    });
+    await m.respond(blocked, ev.id, { status: 'going', added_to_calendar: false });
+    const mine = await m.respond(c, ev.id, { status: 'maybe', added_to_calendar: false });
+    expect(mine).toMatchObject({
+      rsvp: { user_id: c, status: 'maybe' },
+      meetup_status: 'scheduled',
+    });
+    const seen = await m.detail(c, ev.id);
+    expect({
+      rsvps: seen.rsvps,
+      going: seen.going_count,
+      maybe: seen.maybe_count,
+      mine: seen.my_rsvp?.status,
+    }).toEqual({
+      rsvps: [],
+      // The host only: the member c blocked is not counted for c.
+      going: 1,
+      maybe: 1,
+      mine: 'maybe',
+    });
+    expect((await m.detail(host, ev.id)).going_count).toBe(2);
+  });
+
+  test('rule 29: cancelMeetupsForPair cancels the actor’s open dates with the other member only', async () => {
+    const [a, b, c] = [await person(), await person(), await person()];
+    const ab = await chat(a, b);
+    const ac = await chat(a, c);
+    const m = meetups();
+    const withB = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: ab,
+      share_with_trusted: true,
+    });
+    const withC = await m.create(a, {
+      kind: 'date',
+      title: 'Tea',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: ac,
+      share_with_trusted: true,
+    });
+    // Only after a block (the caller's own pair, blocked).
+    await expect(m.cancelMeetupsForPair(b, a)).rejects.toMatchObject({ code: 'illegal_state' });
+    await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${b}, ${a}, 'chat_actions')`;
+    expect(await m.cancelMeetupsForPair(b, a)).toBe(1);
+    expect([(await m.detail(a, withB.id)).status, (await m.detail(a, withC.id)).status]).toEqual([
+      'cancelled',
+      'proposed',
+    ]);
+  });
+
+  test('EV5 through the member login: an accepted date’s check-in is the member’s own; ok, a snooze, and help that returns one escalation per client id', async () => {
+    const [a, b] = [await person(), await person()];
+    const conversation = await chat(a, b);
+    const m = meetups();
+    const created = await m.create(a, {
+      kind: 'date',
+      title: 'Coffee',
+      venue_id: venue,
+      starts_at: inHours(24),
+      conversation_id: conversation,
+      share_with_trusted: true,
+    });
+    await expect(m.snoozeCheckin(a, created.id)).rejects.toMatchObject({ code: 'not_found' });
+    await m.respond(b, created.id, { status: 'going', added_to_calendar: false });
+    const mine = (await m.detail(a, created.id)).my_checkin;
+    expect(mine).toMatchObject({ status: 'scheduled', snooze_count: 0, response: null });
+    expect(mine!.due_at).toBe((await m.detail(a, created.id)).ends_at);
+    const snoozed = await m.snoozeCheckin(a, created.id);
+    expect([snoozed.status, snoozed.snooze_count]).toEqual(['snoozed', 1]);
+    await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({
+      code: 'illegal_state',
+    });
+    await owner`UPDATE safety_checkins SET due_at = now() - interval '5 minutes',
+                       respond_by = now() + interval '10 minutes'
+                 WHERE meetup_id = ${created.id}::uuid AND user_id = ${b}::uuid`;
+    const ok = await m.answerCheckin(b, created.id, { response: 'ok' });
+    expect([ok.status, ok.response]).toEqual(['ok', 'ok']);
+    await expect(m.answerCheckin(b, created.id, { response: 'ok' })).rejects.toMatchObject({
+      code: 'illegal_state',
+    });
+    const key = crypto.randomUUID();
+    const help = await m.help(a, { kind: 'need_help', meetup_id: created.id, client_id: key });
+    const again = await m.help(a, { kind: 'need_help', meetup_id: created.id, client_id: key });
+    expect(help.public_ref).toMatch(/^SE-\d+$/);
+    expect(again).toEqual(help);
+    const [count] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM safety_escalations WHERE user_id = ${a}::uuid`;
+    expect(count!.n).toBe(1);
+    await expect(
+      m.raiseEscalation({ userId: b, kind: 'need_help', meetupId: created.id, clientId: key }),
+    ).resolves.toMatchObject({ created: true });
+  });
+});

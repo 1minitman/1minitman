@@ -3,11 +3,12 @@ import type {
   AdminCaseListQuerySchema,
   AdminCaseSchema,
   AdminCaseDetailSchema,
+  AdminCaseReasonListSchema,
   AdminCasePageSchema,
 } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import type { z } from 'zod';
-import type { AuditContext, Scope } from '../../admin-access';
+import type { AuditContext, AuditFn, Scope } from '../../admin-access';
 
 // The ports of A14 cases (MOD-09-API-06, P-0487; TRX-279). `MOD-09-API-06b` (P-0490) adds its
 // watch, age-check and QA routes beside these and imports `CaseActor`, `caseInScope` and the
@@ -25,6 +26,7 @@ export type CaseDecideInput = z.output<typeof AdminCaseDecideSchema>;
 export type CaseView = z.input<typeof AdminCaseSchema>;
 export type CaseDetailView = z.input<typeof AdminCaseDetailSchema>;
 export type CasePage = z.input<typeof AdminCasePageSchema>;
+export type CaseReasonList = z.input<typeof AdminCaseReasonListSchema>;
 
 /** A sanction a case decides (warn, restrict, suspend, ban), carried out by MOD-05's commands. */
 export interface SanctionRequest {
@@ -40,12 +42,32 @@ export interface SanctionRequest {
   ladderSuggestion?: unknown;
   /** Rule 26: why the decision leaves the ladder, for `moderation_actions.off_ladder_reason`. */
   offLadderReason?: string;
+  /**
+   * MOD-10 rule 23 (P-0870): a restriction confirmed on a chargeback review case carries
+   * `account_restrictions.source = 'chargeback'`; absent, the moderator's (`moderator`).
+   */
+  restrictionSource?: 'chargeback';
 }
 
 /** What MOD-05's command answers: done (its action row), or sent for a second admin (rule 20). */
 export type SanctionResult =
-  | { kind: 'applied'; actionId: string }
-  | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
+  | {
+      kind: 'applied';
+      actionId: string;
+      /**
+       * P-0650 (TRX-431): what waits for the case's commit (sessions denied, the account signal,
+       * billing). The store runs it after its transaction commits, never inside it; it never
+       * rejects (a failure is logged, the sanction stands).
+       */
+      afterCommit?: () => Promise<void>;
+    }
+  | {
+      kind: 'pending_approval';
+      approvalId: string;
+      expiresAt: string;
+      /** P-0681: the request's announcement, after the decision's transaction commits. */
+      afterCommit?: () => Promise<void>;
+    };
 
 /**
  * MOD-05's sanction commands, run in the case's own transaction so the case, the sanction, the
@@ -54,7 +76,29 @@ export type SanctionResult =
  * P-0490's failed age check bans through this port with reason `minor` (rule 19).
  */
 export interface RestrictionPort {
-  apply(tx: Tx, actor: CaseActor, request: SanctionRequest): Promise<SanctionResult>;
+  /**
+   * `audit`: the case transaction's own audit (P-0650), so the sanction's audit row is announced
+   * with the case's. A restrict or suspend needs it; a ban (P-0681) does not yet.
+   */
+  apply(
+    tx: Tx,
+    actor: CaseActor,
+    request: SanctionRequest,
+    audit?: AuditFn,
+  ): Promise<SanctionResult>;
+  /**
+   * P-0680 (TRX-460): lifts the automatic restriction the case holds (an abuse rule's, with no
+   * end, pending review), in the case's transaction, by MOD-05's lift: N35, its audit row, the
+   * moderator as `lifted_by`. A dismissal runs it; `apply` runs it itself before a restriction or
+   * a suspension replaces it. Without it, a case holding one refuses the dismissal (503), so no
+   * automatic restriction outlives its case.
+   */
+  releaseAutomatic?(
+    tx: Tx,
+    actor: CaseActor,
+    request: { caseId: string; note?: string },
+    audit: AuditFn,
+  ): Promise<{ lifted: boolean; afterCommit?: () => Promise<void> }>;
 }
 
 /** Stream events after commit, and the in-transaction decide hook. */
@@ -95,6 +139,8 @@ export type CaseDecideAnswer =
 export interface SafetyCases {
   list(actor: CaseActor, query: CaseListQuery): Promise<CasePage>;
   detail(actor: CaseActor, caseId: string): Promise<CaseDetailView>;
+  /** P-0807: the active sanction reasons with the decisions each allows. */
+  reasons(): Promise<CaseReasonList>;
   claimNext(actor: CaseActor, input: { kind: string; reason: string }): Promise<CaseView>;
   claim(actor: CaseActor, caseId: string): Promise<CaseView>;
   release(actor: CaseActor, caseId: string): Promise<CaseView>;
@@ -123,6 +169,7 @@ export type DecideOutcome =
 export interface CaseStore {
   list(actor: CaseActor, query: CaseListQuery): Promise<CasePage>;
   detail(actor: CaseActor, caseId: string): Promise<CaseDetailView>;
+  reasons(): Promise<CaseReasonList>;
   claimNext(actor: CaseActor, kind: string, timeoutMinutes: number): Promise<CaseOutcome>;
   claim(actor: CaseActor, caseId: string, timeoutMinutes: number): Promise<CaseOutcome>;
   release(actor: CaseActor, caseId: string): Promise<CaseOutcome>;

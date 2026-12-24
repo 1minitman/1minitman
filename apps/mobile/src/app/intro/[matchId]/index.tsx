@@ -1,0 +1,351 @@
+import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/ui-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ScrollView, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { ErrorText } from '@/components/feedback';
+import { CountdownRing } from '@/components/intro/countdown-ring';
+import { useConfig } from '@/lib/config';
+import { messageKeyFor, toAppError } from '@/lib/errors';
+import { fillMessage } from '@/lib/format';
+import { useHaptic } from '@/lib/haptics';
+import { messageOr, useTranslate } from '@/lib/i18n';
+import {
+  INTRO_TEXT_MAX_DEFAULT,
+  INTRO_VOICE_MAX_DEFAULT,
+  IntroVoiceMaxSchema,
+  RING_WARN_S,
+  clock,
+  introCalls,
+  introKey,
+  introMessages,
+  ringShare,
+  secondsLeft,
+  type IntroSession,
+} from '@/lib/intros';
+import { useIntroSession } from '@/lib/use-intro-session';
+import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
+import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
+import { z } from 'zod';
+
+const TextMaxSchema = z.number().int().min(1).max(1000);
+const length = (text: string) => Array.from(text.trim()).length;
+
+/**
+ * D6 1-Minute Intro, text only (MOD-08-MOB-02, P-0812; MF2's voice note is P-0817). Opening the
+ * screen opens the intro; the minute starts once both members are here (rule 2). Live: the ring
+ * empties over `duration_s` (10 s steps with reduced motion, a `double-soft` haptic at 10 s
+ * left, the time remaining as text), and each member sends one message of at most
+ * `intro.text_max_chars` (rule 3). Untimed intros have no ring. When it ends MF3 takes over.
+ * "Not this time" only leaves: the intro waits until it expires (plan Q1). Without the Black
+ * Badge (403 `entitlement`) it says so; B0 is not built (GAP-MOD07-37). Copy: GAP-MOD08-61.
+ */
+export default function IntroScreen() {
+  const t = useTranslate();
+  const router = useRouter();
+  const { matchId } = useLocalSearchParams<{ matchId: string }>();
+  const { match, session, sessionId } = useIntroSession(matchId);
+  const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
+  const still = useReduceMotion();
+  const warn = useHaptic('double-soft');
+  const queryClient = useQueryClient();
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [voiceMode, setVoiceMode] = useState(false);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const [voiceLine, setVoiceLine] = useState<string | null>(null);
+  const voiceMaxS = useConfig(
+    'intro.voice_max_seconds',
+    IntroVoiceMaxSchema,
+    INTRO_VOICE_MAX_DEFAULT,
+  );
+  const [sendError, setSendError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const warned = useRef(false);
+
+  const data = session.data;
+  const live = data?.status === 'live';
+  const endsAt = live ? data.ends_at : null;
+  const left = secondsLeft(endsAt, now);
+  const { refetch } = session;
+
+  // The clock ticks each second while the minute runs.
+  useEffect(() => {
+    if (!endsAt) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [endsAt]);
+  // 10 s left: the haptic, once. At 0 the session is read again (the server ends it).
+  useEffect(() => {
+    if (left === null) return;
+    if (left <= RING_WARN_S && left > 0 && !warned.current) {
+      warned.current = true;
+      warn();
+    }
+    if (left === 0) void refetch();
+  }, [left, warn, refetch]);
+  // Ended: MF3 takes over.
+  useEffect(() => {
+    if (data?.status === 'ended') router.replace(`/intro/${matchId}/decide`);
+  }, [data?.status, matchId, router]);
+
+  const leave = (
+    <Button
+      label={t('intro.notThisTime')}
+      variant="secondary"
+      testID="intro.notThisTime"
+      onPress={() => router.back()}
+    />
+  );
+  const frame = (body: ReactNode) => (
+    <SafeAreaView className="flex-1 bg-bg" testID="screen.D6">
+      <ScrollView contentContainerClassName="items-center gap-5 px-6 py-8">
+        <Text variant="h2" accessibilityRole="header">
+          {t('intro.title')}
+        </Text>
+        {body}
+      </ScrollView>
+    </SafeAreaView>
+  );
+
+  const failure = match.error ?? session.error;
+  if (failure) {
+    const reason = toAppError(failure).reason;
+    const message =
+      reason === 'entitlement'
+        ? t('intro.badge')
+        : reason === 'not_found'
+          ? t('intro.unavailable')
+          : messageOr(t, messageKeyFor(toAppError(failure)), 'error.internal');
+    return frame(
+      <>
+        <ErrorText testID="intro.error">{message}</ErrorText>
+        {reason === 'expired' || reason === 'already_decided' || reason === 'entitlement' ? (
+          <Button
+            label={t('intro.toChats')}
+            testID="intro.toChats"
+            onPress={() => router.replace('/(tabs)/chats')}
+          />
+        ) : (
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="intro.retry"
+            onPress={() => void (match.error ? match.refetch() : session.refetch())}
+          />
+        )}
+        {leave}
+      </>,
+    );
+  }
+  if (match.data && sessionId === null) {
+    return frame(
+      <>
+        <Text muted testID="intro.unavailable">
+          {t('intro.unavailable')}
+        </Text>
+        {leave}
+      </>,
+    );
+  }
+  if (!match.data || !data) {
+    return frame(
+      <View testID="intro.loading">
+        <Skeleton className="h-40 w-40 rounded-full" />
+      </View>,
+    );
+  }
+
+  const name = match.data.other.nickname;
+  const { mine, theirs } = introMessages(data, match.data.other.user_id);
+
+  const send = async () => {
+    const body = text.trim();
+    if (!body || sending || length(body) > textMax) return;
+    setSending(true);
+    setSendError(null);
+    try {
+      const sent = await introCalls.sendText(data.id, body);
+      queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
+        old ? { ...old, messages: [...old.messages, sent] } : old,
+      );
+      setText('');
+    } catch (thrown) {
+      setSendError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      if (toAppError(thrown).reason === 'already_sent') void refetch();
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // MF2: a voice note instead of text. While it is still being processed (409 `media_not_ready`), the
+  // same note is sent again after a wait, a few times, then it is the member's to try again.
+  const sendVoice = async (mediaId: string) => {
+    setSending(true);
+    setSendError(null);
+    try {
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          const sent = await introCalls.sendVoice(data.id, mediaId);
+          queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
+            old ? { ...old, messages: [...old.messages, sent] } : old,
+          );
+          setVoiceMode(false);
+          setVoiceLine(null);
+          return;
+        } catch (thrown) {
+          const error = toAppError(thrown);
+          const wait = MEDIA_WAITS_MS[attempt];
+          if (!mayBeProcessing(error)) {
+            setVoiceLine(null);
+            setSendError(messageOr(t, messageKeyFor(error), 'error.internal'));
+            if (error.reason === 'already_sent') void refetch();
+            return;
+          }
+          if (wait === undefined) {
+            setVoiceLine(t('intro.voice.stillProcessing'));
+            return;
+          }
+          setVoiceLine(t('intro.voice.processing'));
+          await new Promise((resolve) => setTimeout(resolve, wait));
+          // Left the screen while waiting: the note is not sent again.
+          if (!mounted.current) return;
+        }
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (data.status === 'expired' || data.status === 'decided' || data.status === 'ended') {
+    return frame(
+      <>
+        <Text muted testID={`intro.state.${data.status}`}>
+          {t(data.status === 'ended' ? 'intro.timeUp' : `intro.${data.status}`)}
+        </Text>
+        <Button
+          label={t('intro.toChats')}
+          testID="intro.toChats"
+          onPress={() => router.replace('/(tabs)/chats')}
+        />
+      </>,
+    );
+  }
+
+  if (data.status === 'waiting') {
+    return frame(
+      <>
+        <Text testID="intro.waiting" className="text-center">
+          {fillMessage(t('intro.waiting'), { name })}
+        </Text>
+        {leave}
+      </>,
+    );
+  }
+
+  const tooLong = length(text) > textMax;
+  return frame(
+    <>
+      {data.untimed || left === null ? (
+        <Text muted testID="intro.untimed">
+          {t('intro.untimed')}
+        </Text>
+      ) : (
+        <View className="items-center gap-2">
+          <CountdownRing share={ringShare(left, data.duration_s, still)} />
+          <Text variant="h3" testID="intro.clock">
+            {left === 0
+              ? t('intro.timeUp')
+              : fillMessage(t('intro.timeLeft'), { time: clock(left) })}
+          </Text>
+        </View>
+      )}
+      <View className="w-full gap-2" accessibilityLiveRegion="polite">
+        <Text muted>{fillMessage(t('intro.theirs'), { name })}</Text>
+        {theirs?.kind === 'voice' ? (
+          <VoicePlayer
+            url={theirs.url}
+            durationMs={theirs.duration_ms}
+            label={fillMessage(t('intro.voice.theirs'), { name })}
+            testID="intro.theirVoice"
+          />
+        ) : (
+          <Text testID="intro.theirMessage">
+            {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
+          </Text>
+        )}
+      </View>
+      {mine ? (
+        <View className="w-full gap-2">
+          <Text muted>{t('intro.yours')}</Text>
+          {mine.kind === 'voice' ? (
+            <VoicePlayer
+              url={mine.url}
+              durationMs={mine.duration_ms}
+              label={t('intro.voice.mine')}
+              testID="intro.myVoice"
+            />
+          ) : (
+            <Text testID="intro.myMessage">{mine.body}</Text>
+          )}
+        </View>
+      ) : voiceMode ? (
+        <View className="w-full gap-3">
+          <VoiceRecorder
+            kind="voice_intro"
+            capMs={voiceMaxS * 1000}
+            online={!sending}
+            testID="intro.voice"
+            onCancel={() => setVoiceMode(false)}
+            onUploaded={(mediaId) => void sendVoice(mediaId)}
+          />
+          {voiceLine ? (
+            <Text accessibilityLiveRegion="polite" testID="intro.voice.status">
+              {voiceLine}
+            </Text>
+          ) : null}
+          {sendError ? <ErrorText testID="intro.voice.error">{sendError}</ErrorText> : null}
+        </View>
+      ) : (
+        <View className="w-full gap-3">
+          <TextField
+            label={t('intro.message')}
+            value={text}
+            onChangeText={setText}
+            multiline
+            testID="d6-msg"
+            hint={fillMessage(t('intro.count'), { count: length(text), max: textMax })}
+            error={
+              tooLong
+                ? fillMessage(t('error.field.too_long'), {
+                    label: t('intro.message'),
+                    max: textMax,
+                  })
+                : sendError
+            }
+          />
+          <Button
+            label={t('intro.send')}
+            testID="intro.send"
+            disabled={sending || tooLong || length(text) === 0}
+            onPress={() => void send()}
+          />
+          <Button
+            label={t('voice.record')}
+            variant="ghost"
+            testID="intro.voice.open"
+            onPress={() => setVoiceMode(true)}
+          />
+        </View>
+      )}
+      {leave}
+    </>,
+  );
+}

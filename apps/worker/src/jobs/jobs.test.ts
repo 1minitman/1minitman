@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { compareCatalogue } from '../platform/catalogue';
-import { jobs, pendingJobs } from './index';
+import { jobs, pendingJobs, retentionParts } from './index';
 
 const NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/; // the worker_jobs.name CHECK, digits allowed by 0015
 
@@ -33,6 +33,47 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // admin.grants.expire_audit from 0047 (TRX-198) + face_template.delete from 0060 (TRX-225) +
   // liveness.template from 0061 (TRX-226) + blocks.finalize from 0106 (TRX-286) + invoices.render
   // from 0113 (TRX-293) + media.evidence_purge from 0114 (TRX-294) + billing.disputes_sync from
-  // 0125 (TRX-308); the database test checks the rows.
-  expect(names).toHaveLength(81);
+  // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
+  // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
+  // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
+  // (TRX-460) + privacy_evidence.process from 0222 (TRX-536); the database test checks the rows.
+  expect(names).toHaveLength(88);
+});
+
+test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
+  expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
+    ['media', 'MOD-04'],
+    ['notifications.unsubscribe_tokens', 'MOD-11'],
+    ['report-evidence', 'MOD-09'],
+    ['appeal-evidence', 'MOD-09'],
+    ['auth.records', 'MOD-03'],
+    ['notifications.history', 'MOD-11'],
+    ['support.closed', 'MOD-14'],
+    ['meetups.shares', 'MOD-13'],
+    ['privacy-evidence', 'MOD-16'],
+    ['groups.deleted', 'MOD-12'],
+    ['group_invites.old', 'MOD-12'],
+  ]);
+  expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
+});
+
+// P-0708 (review of #677): the registered erasure.run reads APP_ENV when it runs and fails closed:
+// unset or empty is refused like production, before it touches the database.
+test('the registered erasure.run refuses to run when APP_ENV is unset or empty', async () => {
+  const job = jobs.find((j) => j.name === 'erasure.run');
+  expect(job).toBeDefined();
+  const saved = process.env.APP_ENV;
+  const context = {
+    database: {} as never,
+    logger: { debug() {}, info() {}, warn() {}, error() {} },
+  } as unknown as Parameters<NonNullable<typeof job>['handle']>[1];
+  try {
+    delete process.env.APP_ENV;
+    await expect(job!.handle({}, context)).rejects.toThrow('erasure.run refuses to run');
+    process.env.APP_ENV = '';
+    await expect(job!.handle({}, context)).rejects.toThrow('erasure.run refuses to run');
+  } finally {
+    if (saved === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = saved;
+  }
 });

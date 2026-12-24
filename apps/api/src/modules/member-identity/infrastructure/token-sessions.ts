@@ -3,8 +3,13 @@ import type { SessionAuthMethod, SessionRevokeReason } from '@1minitman/db/schem
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
-import type { ClientKind, RecentAuthCheck } from '../../../platform/auth';
-import { sessionDenyKey } from '../../../platform/auth';
+import type {
+  ClientKind,
+  RecentAuthCheck,
+  ReauthMethod,
+  ReauthWindowMethod,
+} from '../../../platform/auth';
+import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
@@ -93,8 +98,16 @@ export interface SessionTokens {
    * when Redis fails or does not answer within the timeout; the caller decides what that means.
    */
   deny(sessionIds: string[]): Promise<void>;
-  /** Opens the 5-minute re-auth window of a session (after a successful re-authentication). */
-  openReauthWindow(sessionId: string): Promise<void>;
+  /**
+   * Opens the 5-minute re-auth window of a session (after a successful re-authentication), with
+   * the method used as its value. Without a method the value is `1`, which reads as `unknown`.
+   */
+  openReauthWindow(sessionId: string, method?: ReauthMethod): Promise<void>;
+  /**
+   * The method of the session's open window, `unknown` when it names none, null when no window is
+   * open. Rejects when Redis fails or does not answer within the timeout (fail closed).
+   */
+  reauthMethod(sessionId: string): Promise<ReauthWindowMethod | null>;
   /** The `M+` check for `requireRecentAuth()`. */
   recentAuth: RecentAuthCheck;
 }
@@ -114,6 +127,44 @@ const withTimeout = async <T>(promise: Promise<T>, ms: number, what: string): Pr
   }
 };
 
+/** Inserts a refresh token of the session, ending at most at the session's absolute end. */
+const insertRefreshToken = async (tx: Tx, sessionId: string, absoluteEnd: Date) => {
+  const { token, hash } = newRefreshToken();
+  const [row] = await tx.execute<{ id: string; expires_at: string }>(sql`
+    INSERT INTO refresh_tokens (session_id, token_hash, expires_at)
+    VALUES (${sessionId}::uuid, ${hash},
+            LEAST(now() + make_interval(days => ${REFRESH_TOKEN_DAYS}),
+                  ${absoluteEnd.toISOString()}::timestamptz))
+    RETURNING id::text AS id, expires_at::text AS expires_at`);
+  return { id: row!.id, token, expiresAt: new Date(row!.expires_at) };
+};
+
+/**
+ * Opens a session row and its first refresh token inside the caller's member transaction, with
+ * no access token: `startSession()` adds one, and the local member seed (P-0667) hands the
+ * refresh token to the app, which exchanges it. Throws 503 `dependency_unavailable` when the
+ * absolute lifetime is not configured.
+ */
+export const openSession = async (
+  tx: Tx,
+  input: StartSessionInput,
+): Promise<{ sessionId: string; refresh: { token: string; expiresAt: Date } }> => {
+  const [config] = await tx.execute<{ days: unknown }>(
+    sql`SELECT value AS days FROM remote_config WHERE key = ${SESSION_ABSOLUTE_DAYS_KEY}`,
+  );
+  const days = Number(config?.days);
+  if (!Number.isInteger(days) || days < 1) throw new ProblemError('dependency_unavailable');
+  const [session] = await tx.execute<{ id: string; absolute: string }>(sql`
+    INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
+                          client_kind)
+    VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
+            now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
+            ${input.city ?? null}, ${input.clientKind})
+    RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
+  const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
+  return { sessionId: session!.id, refresh };
+};
+
 export const createSessionTokens = (deps: {
   database: Database;
   redis: RedisClient;
@@ -124,18 +175,6 @@ export const createSessionTokens = (deps: {
 }): SessionTokens => {
   const { database, redis, access } = deps;
   const reauthTimeoutMs = deps.reauthTimeoutMs ?? REAUTH_TIMEOUT_MS;
-
-  /** Inserts a refresh token of the session, ending at most at the session's absolute end. */
-  const insertRefreshToken = async (tx: Tx, sessionId: string, absoluteEnd: Date) => {
-    const { token, hash } = newRefreshToken();
-    const [row] = await tx.execute<{ id: string; expires_at: string }>(sql`
-      INSERT INTO refresh_tokens (session_id, token_hash, expires_at)
-      VALUES (${sessionId}::uuid, ${hash},
-              LEAST(now() + make_interval(days => ${REFRESH_TOKEN_DAYS}),
-                    ${absoluteEnd.toISOString()}::timestamptz))
-      RETURNING id::text AS id, expires_at::text AS expires_at`);
-    return { id: row!.id, token, expiresAt: new Date(row!.expires_at) };
-  };
 
   const pairOf = (
     memberId: string,
@@ -165,20 +204,8 @@ export const createSessionTokens = (deps: {
 
   return {
     async startSession(tx, input) {
-      const [config] = await tx.execute<{ days: unknown }>(
-        sql`SELECT value AS days FROM remote_config WHERE key = ${SESSION_ABSOLUTE_DAYS_KEY}`,
-      );
-      const days = Number(config?.days);
-      if (!Number.isInteger(days) || days < 1) throw new ProblemError('dependency_unavailable');
-      const [session] = await tx.execute<{ id: string; absolute: string }>(sql`
-        INSERT INTO sessions (user_id, device_id, auth_method, absolute_expires_at, ip, city,
-                              client_kind)
-        VALUES (${input.memberId}::uuid, ${input.deviceId ?? null}::uuid, ${input.authMethod},
-                now() + make_interval(days => ${days}), ${input.ip ?? null}::inet,
-                ${input.city ?? null}, ${input.clientKind})
-        RETURNING id::text AS id, absolute_expires_at::text AS absolute`);
-      const refresh = await insertRefreshToken(tx, session!.id, new Date(session!.absolute));
-      return pairOf(input.memberId, session!.id, input.clientKind, refresh);
+      const opened = await openSession(tx, input);
+      return pairOf(input.memberId, opened.sessionId, input.clientKind, opened.refresh);
     },
 
     async refresh(refreshToken) {
@@ -203,16 +230,38 @@ export const createSessionTokens = (deps: {
           ended: boolean;
           absolute: string;
           client_kind: ClientKind;
+          device_known: boolean;
+          banned: boolean;
         }>(sql`
           SELECT t.id::text AS id, t.session_id::text AS session_id, s.client_kind,
                  t.used_at IS NOT NULL AS used, t.expires_at <= now() AS expired,
                  s.revoked_at IS NOT NULL AS revoked, s.absolute_expires_at <= now() AS ended,
-                 s.absolute_expires_at::text AS absolute
+                 s.absolute_expires_at::text AS absolute,
+                 d.fingerprint_hash IS NOT NULL AS device_known,
+                 EXISTS (SELECT 1 FROM risk_devices r
+                          WHERE r.fingerprint_hash = d.fingerprint_hash
+                            AND r.banned_at IS NOT NULL) AS banned
             FROM refresh_tokens t JOIN sessions s ON s.id = t.session_id
+            LEFT JOIN devices d ON d.id = s.device_id
            WHERE t.token_hash = ${hash}
              FOR UPDATE OF t, s`);
         if (!row) return { refused: 'unauthenticated' };
         if (row.revoked || row.ended || row.expired) return { refused: 'session_expired' };
+        // P-0864 (GAP-MOD09-68): a device banned in A17 ends its session here and is signed out;
+        // signing in again meets `device_unavailable`. A session with no device to judge (the
+        // billing web app's, or one whose device row is gone) goes on (coordinator, 22 Dec 2026).
+        if (row.banned) {
+          await tx.execute(sql`
+            UPDATE sessions SET revoked_at = now(), revoke_reason = 'admin'
+             WHERE id = ${row.session_id}::uuid`);
+          await forgetEndedSessionsPushTokens(tx, memberId, [row.session_id]);
+          return { refused: 'unauthenticated' };
+        }
+        if (!row.device_known && row.client_kind === 'app') {
+          deps.logger?.warn('refresh: app session without a device row, ban not checked', {
+            kind: 'device_missing',
+          });
+        }
         // The token is claimed only while unused: with the row lock above this is the second
         // guard, so two uses of one token can never both rotate.
         const claimed = row.used
@@ -287,9 +336,14 @@ export const createSessionTokens = (deps: {
 
     deny,
 
-    async openReauthWindow(sessionId) {
-      await redis.set(reauthKey(sessionId), '1', 'EX', REAUTH_SECONDS);
+    async openReauthWindow(sessionId, method) {
+      await redis.set(reauthKey(sessionId), method ?? '1', 'EX', REAUTH_SECONDS);
     },
+
+    reauthMethod: async (sessionId) =>
+      reauthMethodOf(
+        await withTimeout(redis.get(reauthKey(sessionId)), reauthTimeoutMs, 're-auth window'),
+      ),
 
     recentAuth: {
       isRecent: (principal) =>

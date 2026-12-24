@@ -11,6 +11,7 @@ import {
   adminCaseGetRoute,
   adminCaseListRoute,
   adminCaseQaRoute,
+  adminCaseReasonsRoute,
   adminCaseReleaseRoute,
   adminAbuseRuleListRoute,
   adminAbuseRuleCreateRoute,
@@ -32,6 +33,7 @@ import {
   adminAppealEvidenceRoute,
   adminReportDuplicateRoute,
   adminReportEvidenceRoute,
+  adminReportGetRoute,
   adminReportListRoute,
   adminReportResolveRoute,
   adminReportTriageRoute,
@@ -66,6 +68,8 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseReleaseRoute,
   adminCaseAssignRoute,
   adminCaseDecideRoute,
+  // P-0807 (TRX-582): the reasons A14's decide panel offers, open to cases.claim.
+  adminCaseReasonsRoute,
   // MOD-09-API-09 (P-0498): A17 abuse rules.
   adminAbuseRuleListRoute,
   adminAbuseRuleCreateRoute,
@@ -107,6 +111,8 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminAppealEvidenceRoute,
   // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence.
   adminReportListRoute,
+  // P-0653: one report by id.
+  adminReportGetRoute,
   adminReportTriageRoute,
   adminReportResolveRoute,
   adminReportDuplicateRoute,

@@ -123,8 +123,17 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
         key: ref.key,
         expiresInSeconds,
         now: issuedAt,
-        ...(options.responseContentType
-          ? { signedQuery: { 'response-content-type': options.responseContentType } }
+        ...(options.responseContentType || options.responseContentDisposition
+          ? {
+              signedQuery: {
+                ...(options.responseContentType
+                  ? { 'response-content-type': options.responseContentType }
+                  : {}),
+                ...(options.responseContentDisposition
+                  ? { 'response-content-disposition': options.responseContentDisposition }
+                  : {}),
+              },
+            }
           : {}),
       });
       return { url, expiresAt: new Date(issuedAt.getTime() + expiresInSeconds * 1000) };

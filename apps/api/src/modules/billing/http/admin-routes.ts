@@ -1,11 +1,13 @@
 import {
   adminDisputeAcceptRoute,
+  adminDisputeEvidenceRoute,
   adminDisputeGetRoute,
   adminDisputeListRoute,
   adminDisputeSubmitRoute,
   adminRefundCreateRoute,
   adminRefundGetRoute,
   adminRefundListRoute,
+  adminRefundRetryRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
@@ -46,7 +48,7 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
   };
   router.on(
     'POST',
-    '/billing/refunds',
+    ['/billing/refunds', '/billing/refunds/:id/retry'],
     guards.requireAdmin('billing.refund'),
     idempotent(deps.idempotency),
   );
@@ -58,7 +60,11 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
 
   router.on(
     'POST',
-    ['/billing/disputes/:id/accept', '/billing/disputes/:id/submit'],
+    [
+      '/billing/disputes/:id/accept',
+      '/billing/disputes/:id/submit',
+      '/billing/disputes/:id/evidence-pack',
+    ],
     guards.requireAdmin('billing.disputes'),
     idempotent(deps.idempotency),
   );
@@ -93,13 +99,47 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
       throw new ProblemError(result.code, result.details as ProblemDetails | undefined);
     return c.json(approvalAccepted(result), 202);
   });
+  // P-0939 (TRX-714): the retry of a failed refund, approved as a new refund is (rule 14).
+  router.openapi(adminRefundRetryRoute, async (c) => {
+    const body = c.req.valid('json');
+    const refund = await need(deps.reads).get(c.req.valid('param').id);
+    if (!refund) throw new ProblemError('not_found');
+    const admin = currentAdmin(c);
+    const result = await need(deps.approvals).request(
+      {
+        caller: callerFrom(c as unknown as Context<AppEnv>),
+        adminId: admin.adminId,
+        sessionId: admin.sessionId,
+      },
+      {
+        action: 'billing.refund.retry',
+        targetId: refund.transaction_id,
+        change: { refund_id: refund.id },
+        reason: body.reason,
+        ...(body.approver_id ? { approverId: body.approver_id } : {}),
+      },
+    );
+    if (!result.ok)
+      throw new ProblemError(result.code, result.details as ProblemDetails | undefined);
+    return c.json(approvalAccepted(result), 202);
+  });
   router.openapi(adminRefundListRoute, async (c) => {
-    const query = c.req.valid('query');
-    const items = await need(deps.reads).list({
-      ...(query.transaction_id ? { transactionId: query.transaction_id } : {}),
-      ...(query.status ? { status: query.status } : {}),
-    });
-    return c.json({ items } as never, 200);
+    const q = c.req.valid('query');
+    const page = await need(deps.reads).list(
+      {
+        ...(q.transaction_id ? { transactionId: q.transaction_id } : {}),
+        ...(q.status ? { status: q.status } : {}),
+        ...(q.reason ? { reason: q.reason } : {}),
+        ...(q.provider ? { provider: q.provider } : {}),
+        ...(q.initiated_by ? { initiatedBy: q.initiated_by } : {}),
+        ...(q.created_from ? { createdFrom: q.created_from } : {}),
+        ...(q.created_to ? { createdTo: q.created_to } : {}),
+        ...(q.amount_min_usd_cents !== undefined ? { amountMin: q.amount_min_usd_cents } : {}),
+        ...(q.amount_max_usd_cents !== undefined ? { amountMax: q.amount_max_usd_cents } : {}),
+      },
+      { limit: q.limit, ...(q.cursor ? { cursor: q.cursor } : {}) },
+    );
+    return c.json(page as never, 200);
   });
   router.openapi(adminRefundGetRoute, async (c) => {
     const refund = await need(deps.reads).get(c.req.valid('param').id);
@@ -131,7 +171,7 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
     return c.json(dispute as never, 202);
   });
   router.openapi(adminDisputeSubmitRoute, async (c) => {
-    const { reason, comment } = c.req.valid('json');
+    const { reason, comment, sections } = c.req.valid('json');
     const context = auditContextFrom(c as unknown as Context<AppEnv>, {
       permissionKey: 'billing.disputes',
       reason,
@@ -139,8 +179,18 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
     const dispute = await need(deps.disputes).decide(context, c.req.valid('param').id, {
       action: 'decline',
       comment,
+      ...(sections ? { sections } : {}),
     });
     return c.json(dispute as never, 202);
+  });
+  router.openapi(adminDisputeEvidenceRoute, async (c) => {
+    const { reason } = c.req.valid('json');
+    const context = auditContextFrom(c as unknown as Context<AppEnv>, {
+      permissionKey: 'billing.disputes',
+      reason,
+    });
+    const dispute = await need(deps.disputes).buildEvidence(context, c.req.valid('param').id);
+    return c.json(dispute as never, 200);
   });
   return router;
 };

@@ -98,6 +98,7 @@ describe('the Flutterwave client', () => {
       memberId: 'm-1',
       priceId: 'p-1',
       metaEmail: 'member@example.test',
+      deviceId: null,
       change: null,
       createdAt: '2026-12-14T10:00:00.000Z',
     });
@@ -136,16 +137,23 @@ describe('the Flutterwave client', () => {
       paymentPlan: '3807',
       memberId: 'm-1',
       priceId: 'p-gold',
+      // P-0535: the checkout session's device, as purchase evidence.
+      deviceId: 'd-1',
       change: { kind: 'upgrade', fromSubscription: 's-1', amountDueUsdCents: 808 },
     });
     expect((calls[0]?.body as { meta: unknown; amount: number }).meta).toEqual({
       member_id: 'm-1',
       price_id: 'p-gold',
       customer_email: 'member@example.test',
+      device_id: 'd-1',
       change: 'upgrade',
       from_subscription: 's-1',
       amount_due: '808',
     });
+    expect(
+      parseVerified(verifiedBody({ meta: { member_id: 'm-1', price_id: 'p-1', device_id: 'd-1' } }))
+        ?.deviceId,
+    ).toBe('d-1');
     const change = (meta: Record<string, unknown>) =>
       parseVerified(verifiedBody({ meta: { member_id: 'm-1', price_id: 'p-1', ...meta } }))?.change;
     expect(change({ change: 'renewal', from_subscription: 's-2', amount_due: '250' })).toEqual({

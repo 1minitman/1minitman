@@ -25,6 +25,7 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import { createVariantSigner } from '../member-profile';
 import {
   ageOn,
   assertNoUnmaskedPii,
@@ -37,6 +38,10 @@ import {
   MEMBER_VIEW_ACTION,
   type PiiSubject,
 } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-05-API-03a on PostgreSQL: `GET /admin/v1/members/{id}` and the 03a tabs (plan §4.1; rules
 // 2, 3, 5–7) and the row-level reveal. One member carries a synthetic row in every section; the
@@ -59,6 +64,50 @@ interface TabBody {
   tab: string;
   sections: Record<string, Section>;
 }
+
+/**
+ * Whether `body` shows `form`. A bare decimal coordinate ("6.5244") counts only where no digit
+ * comes right before it: inside a longer number it is not a coordinate, and Member 360's
+ * timestamps carry microseconds, so "…T14:22:13.379212Z" would otherwise read as the longitude
+ * 3.3792 (P-0796: a false leak once in a full run, never a location). A coordinate written out
+ * ("6.5244", "POINT(3.3792 6.5244)", "[3.3792,6.5244]", "lat":6.52441) is still found; every
+ * other form is a plain substring, as before.
+ */
+export const showsForm = (body: string, form: string): boolean => {
+  if (!/^-?\d+\.\d+$/.test(form)) return body.includes(form);
+  return new RegExp(`(?<![0-9])${form.replace('.', '\\.')}`).test(body);
+};
+
+describe('the leak check (P-0796)', () => {
+  test('a coordinate written out is a leak; the same digits inside a timestamp or longer number are not', () => {
+    for (const shown of [
+      'POINT(3.3792 6.5244)',
+      '{"type":"Point","coordinates":[3.3792,6.5244]}',
+      '{"lat":6.52441,"lng":3.37921}',
+      'near 6.5244 north',
+      '-6.5244',
+    ]) {
+      expect({ shown, leak: showsForm(shown, '6.5244') || showsForm(shown, '3.3792') }).toEqual({
+        shown,
+        leak: true,
+      });
+    }
+    for (const innocent of [
+      '"created_at":"2026-12-21T14:22:13.379212Z"',
+      '"created_at":"2026-12-21T14:22:16.524412Z"',
+      'id 1773.3792',
+      '106.52440',
+    ]) {
+      expect({
+        innocent,
+        leak: showsForm(innocent, '6.5244') || showsForm(innocent, '3.3792'),
+      }).toEqual({ innocent, leak: false });
+    }
+    // Every other form is matched as before.
+    expect(showsForm('…POINT(3.3792 6.5244)…', 'POINT(3.3792 6.5244)')).toBe(true);
+    expect(showsForm('christian', 'christian')).toBe(true);
+  });
+});
 
 describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', () => {
   let database: Database;
@@ -210,10 +259,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     };
     const id = await withAdminTx(database, async (tx) => {
       const [user] = (await tx.execute(sql`
-        INSERT INTO users (email, first_name, last_name, status, onboarding_step, country,
+        INSERT INTO users (email, first_name, last_name, status, onboarding_step,
                            deleted_at, plan)
         VALUES (${member.email}, ${member.firstName}, ${member.lastName}, ${status}::account_status_t,
-                10, ${country}, ${status === 'deleted' ? sql`now()` : sql`NULL`}, 'premium')
+                10, ${status === 'deleted' ? sql`now()` : sql`NULL`}, 'premium')
         RETURNING id`)) as unknown as { id: string }[];
       await tx.execute(sql`
         INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention,
@@ -226,6 +275,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         VALUES (${user!.id}::uuid, ${member.phone}, 'NG', now())`);
       return user!.id;
     });
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(id, country, cityId, { latitude: 6.5244, longitude: 3.3792 });
     members.push(id);
     return { id, ...member };
   };
@@ -290,6 +341,20 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         VALUES (${id}, 'voice_prompt', ${seeded.storageKeys[2]}, 'audio/ogg', 4096, 5000, 'active',
                 'not_required', 'approved')
         RETURNING id`)) as unknown as { id: string }[];
+      // GAP-MOD05-14 (P-0674): processed renditions in the variants layout for the main photo and
+      // the voice note; the photo out of every slot names its quarantine key, which is never signed.
+      await tx.execute(sql`
+        UPDATE media_assets SET variants = jsonb_build_object('review', jsonb_build_object(
+          'key', 'u/' || ${id}::text || '/' || ${main!.id}::text || '/review.jpg', 'mime', 'image/jpeg'))
+         WHERE id = ${main!.id}::uuid`);
+      await tx.execute(sql`
+        UPDATE media_assets SET variants = jsonb_build_object('review', jsonb_build_object(
+          'key', 'u/' || ${id}::text || '/' || ${voice!.id}::text || '/review.ogg', 'mime', 'audio/ogg'))
+         WHERE id = ${voice!.id}::uuid`);
+      await tx.execute(sql`
+        UPDATE media_assets SET variants = jsonb_build_object('review', jsonb_build_object(
+          'key', ${seeded.storageKeys[1]}::text, 'mime', 'image/jpeg'))
+         WHERE user_id = ${id}::uuid AND status = 'deleted'`);
       // Prompts: a text answer, a voice answer, a removed answer.
       await tx.execute(sql`
         INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer, moderation_status)
@@ -453,7 +518,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
 
   const leaks = (body: string) =>
     neverReturned()
-      .filter(([, forms]) => forms.some((form) => form.length >= 5 && body.includes(form)))
+      .filter(([, forms]) => forms.some((form) => form.length >= 5 && showsForm(body, form)))
       .map(([label]) => label);
 
   const get = (who: Who, path: string) =>
@@ -491,6 +556,22 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         ),
       );
 
+  /** P-0407's signer over a storage that records each presign (GAP-MOD05-14, P-0674). */
+  const presigned: { bucket: string; key: string; seconds?: number }[] = [];
+  const signer = createVariantSigner({
+    storage: {
+      presignDownload: (ref, options = {}) => {
+        presigned.push({ bucket: ref.bucket, key: ref.key, seconds: options.expiresInSeconds });
+        return {
+          url: `https://variants.test/${presigned.length}?X-Amz-Expires=${options.expiresInSeconds}`,
+          expiresAt: new Date(Date.now() + (options.expiresInSeconds ?? 0) * 1000),
+        };
+      },
+    },
+    // A member-side key longer than the console may hold: the admin audience caps it at 300.
+    ttlSeconds: () => Promise.resolve(3600),
+  });
+
   const wire = () => {
     const base = testAppDeps();
     return createApp({
@@ -501,7 +582,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         adminAccess: { readMe: access.readMe },
         memberAdmin: { reveals: createMemberReveals({ store: createRevealStore(database) }) },
         member360: {
-          reads: createMember360Store(database),
+          reads: createMember360Store(database, { signer }),
           rowReveals: createRowReveals({ store: createRowRevealStore(database) }),
         },
       },
@@ -586,6 +667,8 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   test('GET /members/{id}: the header and overview, masked, and exactly one member.view', async () => {
@@ -851,6 +934,56 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
       liveness: seeded.livenessRef,
     });
     expect(leaks(JSON.stringify(stored))).not.toEqual([]);
+  });
+
+  test('GAP-MOD05-14: the header photo, the media slots and a voice answer carry console URLs signed for at most 5 minutes; nothing unsigned, permanent or quarantined leaks', async () => {
+    presigned.length = 0;
+    const started = Date.now();
+    const header = await get(reader, `/members/${nigerian.id}`);
+    const media = await get(reader, `/members/${nigerian.id}/media`);
+    const prompts = await get(reader, `/members/${nigerian.id}/prompts`);
+    const bodies = [header, media, prompts];
+    for (const res of bodies) expect(res.status).toBe(200);
+    const [h, m, p] = (await Promise.all(bodies.map((res) => res.text()))) as [
+      string,
+      string,
+      string,
+    ];
+    type Signed = { url: string | null; url_expires_at: string | null };
+    const photo = (JSON.parse(h) as { header: { photo: Signed } }).header.photo;
+    const tab = JSON.parse(m) as {
+      sections: { slots: { items: Signed[] }; history: { items: Signed[] } };
+    };
+    const voice = (
+      JSON.parse(p) as {
+        sections: { answers: { items: { voice: (Signed & { media_id: string }) | null }[] } };
+      }
+    ).sections.answers.items.find((item) => item.voice)!.voice!;
+    // Signed: the main photo (header and slot) and the voice note, each from the variants bucket.
+    for (const signed of [photo, tab.sections.slots.items[0]!, voice]) {
+      expect(signed.url).toStartWith('https://variants.test/');
+      const expires = Date.parse(signed.url_expires_at!);
+      expect(expires).toBeGreaterThan(started);
+      expect(expires).toBeLessThanOrEqual(Date.now() + 300_000);
+    }
+    // The photo out of every slot names its quarantine key: never signed, so no URL.
+    expect(tab.sections.history.items.map((item) => item.url)).toEqual([null]);
+    expect(presigned.length).toBe(3);
+    for (const ref of presigned) {
+      expect(ref.bucket).toBe('variants');
+      expect(ref.key).toStartWith(`u/${nigerian.id}/`);
+      expect(seeded.storageKeys).not.toContain(ref.key);
+      // The member-side key says an hour; the console's link lives at most 5 minutes [ADM A01].
+      expect(ref.seconds).toBe(300);
+    }
+    // No answer carries a stored key, the variants map or an internal `_` field.
+    for (const body of [h, m, p]) {
+      expect(leaks(body)).toEqual([]);
+      expect(body).not.toContain('"variants"');
+      expect(body).not.toContain('_variants');
+      expect(body).not.toContain('_main_photo');
+      for (const ref of presigned) expect(body).not.toContain(ref.key);
+    }
   });
 
   test('row-level reveal: a device last_ip and a consent ip and user_agent; the audit row holds no value', async () => {

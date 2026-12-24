@@ -24,6 +24,7 @@ import { createSignInStore } from './infrastructure/sign-in-store';
 import { signInMember, type SignInInput, type SignInOutcome } from './application/sign-in';
 import { createRedisPendingSignIns } from './infrastructure/pending-sign-ins';
 import type { SessionTokens as SessionTokensType } from './infrastructure/token-sessions';
+import { postgresDeviceBans } from './infrastructure/device-bans';
 
 // MOD-03 member identity. Each task adds its own block of exports.
 
@@ -61,6 +62,7 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
 export type CredentialCore = ReturnType<typeof createCredentialCore>;
 
 export { fingerprintHash } from './domain/device';
+export { FINAL_ONBOARDING_STEP, ONBOARDING_STEPS } from './domain/onboarding';
 export { integrityVerifierFor } from './infrastructure/credential-adapters';
 
 // MOD-03-API-02: the token service.
@@ -78,6 +80,7 @@ export {
 export {
   createSessionTokens,
   DENY_SECONDS,
+  openSession,
   REAUTH_SECONDS,
   reauthKey,
   REFRESH_TOKEN_DAYS,
@@ -166,6 +169,7 @@ export const createSignInModule = (deps: {
     otp: deps.core.otp,
     lockout: deps.core.lockout,
     integrity: deps.core.integrity,
+    deviceBans: postgresDeviceBans(deps.database),
     senders: deps.senders ?? {},
     logger: deps.logger,
   });
@@ -233,6 +237,13 @@ export {
   type AccountRepository,
 } from './infrastructure/account-repository';
 export { mountAccountRoutes, type AccountRoutesDeps } from './http/account-routes';
+// P-0882 (TRX-035): the tab badges' counts on `GET /v1/me`.
+export {
+  NO_UNREAD,
+  postgresUnreadCounts,
+  type MeUnread,
+  type UnreadCounts,
+} from './infrastructure/unread-counts';
 // MOD-03-API-06a: Google and Apple sign-in, S2 linking and OB4 (rules 16, 18).
 export {
   createOAuthModule,
@@ -253,6 +264,7 @@ export { mountOnboardingRoutes, type OnboardingRoutesDeps } from './http/onboard
 export { createMemberSetupModule, type MemberSetupModuleDeps } from './signup-module';
 export type { MemberSetup } from './application/member-setup';
 export { mountMemberSetupRoutes, type MemberSetupRoutesDeps } from './http/member-setup-routes';
+export { mountPublicLegalRoutes } from './http/public-legal-routes';
 
 // MOD-03-API-07: phone sign-in (P1; GAP-MOD03-34 to -40).
 export { createPhoneSignInModule, type PhoneSignInModuleDeps } from './phone-module';

@@ -115,6 +115,8 @@ export {
   caseVisible,
   isSafetyCaseKind,
   QUEUE_PERMISSION,
+  caseReasonDecisions,
+  MINOR_REASON_CATEGORY,
   routeDecision,
   SAFETY_CASE_KINDS,
   type SafetyCaseKind,
@@ -128,7 +130,13 @@ export {
   postgresCaseStore,
   queueReportReviewedNotice,
 } from './infrastructure/case-store';
-export { unavailableRestrictions } from './infrastructure/restrictions';
+export {
+  mod05Restrictions,
+  unavailableRestrictions,
+  type CaseRestrictionDeps,
+} from './infrastructure/restrictions';
+export { supportTicketCases } from './infrastructure/support-escalation';
+export { caseApprovalLink } from './infrastructure/approval-link';
 export type {
   AgeCheckDecideAnswer,
   AgeCheckDocumentView,

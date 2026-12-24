@@ -44,6 +44,13 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A07: 'audit',
   // P-0538 (TRX-323): the A05 permission matrix export, after its `role.matrix.export`.
   A05: 'role.matrix',
+  // MOD-05-API-02 (P-0396): the member directory's export, `member.export.download`.
+  A09: 'member',
+  // MOD-15-API-08b (P-0645): the A29 waitlist export, after its approval.
+  A29: 'waitlist',
+  // P-0529 (TRX-311): A19 billing and A23 revenue.
+  A19: 'billing',
+  A23: 'revenue',
 };
 
 /** The export went between the permission read and the lock. */

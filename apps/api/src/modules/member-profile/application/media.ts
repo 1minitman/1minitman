@@ -1,9 +1,12 @@
 import { MEDIA_PROCESS_JOB, MEDIA_UPLOAD_KINDS, type MediaUploadKind } from '@1minitman/contracts';
 import {
+  isVerified,
   limitOf,
   MEDIA_CAP_KEYS,
   mediaCapUpsell,
+  roleAtLeast,
   type EntitlementResolver,
+  type MemberRole,
 } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
@@ -38,6 +41,7 @@ import type {
   StrengthPlan,
 } from './ports';
 import { strengthPlanOf } from './profile';
+import { MEDIA_STEPS } from '../domain/upgrade-steps';
 
 // The member's media (MOD-04-API-04, P-0387; MOD-04 plan §4.1, §4.3 rules 6–13; TRX-204).
 // Uploads land in quarantine (rule 8) and nothing here serves them: only the processed variants
@@ -65,7 +69,12 @@ export interface UploadRequest {
   mime_type: string;
   bytes: number;
   sha256: string;
+  /** P4, GD4 (P-0886): the plan the member is upgrading to. */
+  upgrade_plan?: 'premium' | 'gold' | undefined;
 }
+
+/** The role that holds each plan (`CLASSIC` Premium, `SUPER` Gold). */
+const PLAN_ROLE: Record<'premium' | 'gold', MemberRole> = { premium: 'CLASSIC', gold: 'SUPER' };
 
 export interface UploadGrant {
   media_id: string;
@@ -114,7 +123,30 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       key,
       cap: Math.min(limitOf(resolved.entitlements, key), MAX_SLOTS),
       upsell: mediaCapUpsell(resolved.role),
+      role: resolved.role,
     };
+  };
+
+  /**
+   * P4, GD4 (P-0886, TRX-661; TRX-068): an upgrade flow is honoured for a verified member below the
+   * plan named, for a photo or clip; otherwise the member's own cap applies (rule 6).
+   */
+  const flowOf = (
+    cap: Awaited<ReturnType<typeof capOf>> | null,
+    plan: UploadRequest['upgrade_plan'],
+  ): 'premium' | 'gold' | null =>
+    cap && plan && isVerified(cap.role) && !roleAtLeast(cap.role, PLAN_ROLE[plan]) ? plan : null;
+
+  /** The cap for an honoured flow: the target plan's, never below the member's own. */
+  const flowCap = async (
+    tx: MediaTx,
+    cap: Awaited<ReturnType<typeof capOf>>,
+    plan: 'premium' | 'gold',
+  ) => {
+    const target = await tx.roleLimit(PLAN_ROLE[plan], cap.key);
+    if (target === undefined) return cap;
+    const limit = target === null ? MAX_SLOTS : Math.min(target, MAX_SLOTS);
+    return { ...cap, cap: Math.max(cap.cap, limit) };
   };
 
   /** Rule 6: refused at the cap with the upsell target (1MM-STD-13 §5.1). */
@@ -141,9 +173,9 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       const limits = await limitsOf(tx);
       const own = limitsOfKind(limits, request.kind);
       if (!own) {
-        // P-0503 (PLACEHOLDER): no evidence limit is invented; an owner sets them.
+        // P-0503, P-0803: no limit is invented for an optional kind; until it is set, 503.
         throw new ProblemError('dependency_unavailable', {
-          detail: 'evidence upload limits are not set',
+          detail: `${request.kind} upload limits are not set`,
         });
       }
       if (!own.mimeTypes.includes(mimeType)) {
@@ -174,9 +206,12 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       if (request.bytes > maxBytes) {
         throw new ProblemError('payload_too_large', { limit: maxBytes });
       }
-      if (isSlotted(request.kind) && !(await tx.biometricConsentGranted())) {
+      // Rule 7 (P-0671, TRX-451): refused only while the newest biometric consent is a withdrawal.
+      // A member with no record yet may upload: MOD-06 asks for the grant (B3) after a main photo,
+      // and the worker matches a face only against a live template, which needs that grant.
+      if (isSlotted(request.kind) && (await tx.biometricConsentWithdrawn())) {
         throw new ProblemError('consent_missing', {
-          detail: 'photos and clips need biometric consent',
+          detail: 'photos and clips are refused while biometric consent is withdrawn',
         });
       }
       // The same file again while its upload is open: the same asset, a fresh URL.
@@ -188,12 +223,16 @@ export const createMediaService = (deps: MediaServiceDeps) => {
           ttlSeconds: limits.ttlSeconds,
         };
       }
-      if (isSlotted(request.kind) && cap) await checkCap(tx, request.kind, cap);
+      const flow = flowOf(cap, request.upgrade_plan);
+      if (isSlotted(request.kind) && cap) {
+        await checkCap(tx, request.kind, flow ? await flowCap(tx, cap, flow) : cap);
+      }
       const inserted = await tx.insertUpload({
         kind: request.kind,
         mimeType,
         bytes: request.bytes,
         sha256: request.sha256,
+        upgradePlan: flow,
       });
       return { asset: inserted, ttlSeconds: limits.ttlSeconds };
     });
@@ -291,6 +330,9 @@ export const createMediaService = (deps: MediaServiceDeps) => {
     }
 
     const plan = isSlotted(asset.kind) ? await planOf(memberId) : null;
+    // P-0886: an upload an upgrade flow took is checked against the member's own cap on append.
+    const ownCap =
+      asset.upgrade_plan && isSlotted(asset.kind) ? await capOf(memberId, asset.kind) : null;
     const done = await deps.store.inTransaction(memberId, async (tx) => {
       const current = await ownLive(tx, mediaId);
       // Another completion got here first: answer what it left.
@@ -300,7 +342,14 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       await tx.markProcessing(mediaId);
       if (isSlotted(current.kind)) {
         await tx.appendSlot(mediaId, current.kind);
+        // TRX-068 (P-0886): above the member's own cap, it waits hidden for the upgrade.
+        if (ownCap) {
+          const ofKind = (await tx.slots()).filter((slot) => slot.kind === current.kind).length;
+          if (ofKind > ownCap.cap) await tx.hidePendingUpgrade(mediaId);
+        }
         if (plan) await tx.recomputeStrength(plan);
+        // P4 and GD4 (P-0877): a completed photo or clip completes both flows' media step.
+        await tx.completeUpgradeSteps(MEDIA_STEPS);
       }
       // In the same transaction as the status change; a repeat complete never gets here.
       await deps.queue.enqueue({

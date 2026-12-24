@@ -241,6 +241,12 @@ export const IntroMessageSchema = z
     body: z.string().nullable(),
     media_id: z.uuid().nullable(),
     duration_ms: z.number().int().min(INTRO_VOICE_MIN_MS).max(INTRO_VOICE_CEILING_MS).nullable(),
+    /**
+     * The voice note's short-lived read URL and when it lapses (P-0809): null for text, and null
+     * when it cannot be signed (not processed, removed, or the members are blocked).
+     */
+    url: z.url().nullable(),
+    url_expires_at: z.iso.datetime().nullable(),
     created_at: z.iso.datetime(),
   })
   .openapi('IntroMessage');
@@ -325,6 +331,10 @@ export const MessageAttachmentSchema = z
       .min(0)
       .max(MESSAGE_ATTACHMENTS_MAX - 1),
     url: z.url().nullable(),
+    /** When `url` lapses (P-0862, GAP-MOD08-67); null when there is no URL. */
+    url_expires_at: z.iso.datetime().nullable(),
+    /** A voice note's length in milliseconds (P-0862); null for an image or when not signed. */
+    duration_ms: z.number().int().nonnegative().nullable(),
   })
   .openapi('MessageAttachment');
 
@@ -468,6 +478,11 @@ export const ConversationRowSchema = z
     conversation_id: z.uuid(),
     kind: ConversationKindSchema,
     state: ConversationStateSchema,
+    /**
+     * The match a match chat came from, for D10's Unmatch (`POST /v1/matches/{id}/unmatch`; P-0837,
+     * GAP-MOD08-64); null for a Direct Spec chat, and once the match row is gone.
+     */
+    match_id: z.uuid().nullable(),
     other_user_id: z.uuid(),
     /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
     other_nickname: z.string().nullable(),
@@ -540,9 +555,28 @@ export const ReadWatermarkSchema = z
 /** `before`: the keyset cursor of the oldest message the client holds (newest first). */
 export const ThreadQuerySchema = z.object({ before: CursorSchema.optional() });
 
+/**
+ * The other member of the conversation as D9's header and Report/Block target show them (P-0837,
+ * GAP-MOD08-63). `user_id` always; `nickname`, `photo_url` and `is_verified` only while their
+ * profile is readable (not hidden, no block either way, not erased): otherwise null, null, false,
+ * as the chat list shows the placeholder.
+ */
+export const ThreadOtherSchema = z
+  .object({
+    user_id: z.uuid(),
+    nickname: z.string().nullable(),
+    photo_url: z.url().nullable(),
+    is_verified: z.boolean(),
+  })
+  .openapi('ThreadOther');
+
 export const ThreadPageSchema = z
   .object({
     participant: ParticipantStateSchema,
+    /** As `ConversationRow.match_id` (P-0837, GAP-MOD08-64): null for a Direct Spec chat. */
+    match_id: z.uuid().nullable(),
+    /** Null only when the conversation has no other member row (never for a live thread). */
+    other: ThreadOtherSchema.nullable(),
     items: z.array(MessageSchema),
     /** Pass as `before` for the next older page; null at the start of the thread. */
     next_before: CursorSchema.nullable(),

@@ -228,6 +228,24 @@ const countHeld = async (database: Database, now: Date, cutoff: Date) => {
   return Number(row?.n ?? 0);
 };
 
+/**
+ * One member's soft-deleted media, object by object (erasure.run, MOD-16-WRK-02 part two, P-0697):
+ * the same claim, evidence and legal-hold checks as the retention pass, immediately before each
+ * object goes. Answers the assets purged.
+ */
+export const purgeMemberMedia = (
+  database: Database,
+  targets: MediaTargets,
+  memberId: string,
+  signal?: AbortSignal,
+) =>
+  purgeAssets(
+    database,
+    targets,
+    sql`m.user_id = ${memberId}::uuid AND m.deleted_at IS NOT NULL`,
+    signal,
+  );
+
 export interface MediaPurgeDeps {
   /** Read at run time, so a worker without storage settings still starts. */
   storage: () => MediaStorage;
@@ -284,6 +302,8 @@ export const runMediaPurge = async (
 /** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */
 export const mediaRetentionPart = (deps: MediaPurgeDeps): RetentionPart => ({
   name: 'media',
+  // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
+  rules: ['media_soft_deleted'],
   owner: 'MOD-04',
   async run(context) {
     const result = await runMediaPurge(deps, context);

@@ -10,9 +10,10 @@ import {
   pageAllowance,
   parseDistanceBands,
   positiveIntOr,
-  rankCandidates,
   servePage,
   showScarcity,
+  parseDistanceSteps,
+  suggestedDistance,
   type DeckCandidate,
 } from './domain/deck';
 import {
@@ -21,6 +22,13 @@ import {
   redisDeckCache,
   redisPresence,
 } from './infrastructure/redis-deck';
+import {
+  redisRefillQueue,
+  resolverDeckEntitlements,
+  specQuotaPort,
+} from './infrastructure/deck-adapters';
+import type { EntitlementResolver } from '@1minitman/entitlements';
+import type { Database } from '@1minitman/db';
 
 // MOD-07-API-02 (P-0428): the deck without a database (rules 12–17), the coordinator's sensitive
 // spec guard, and the Redis adapters. The reader's SQL is deck.integration.test.ts.
@@ -31,8 +39,8 @@ const candidate = (n: number, over: Partial<DeckCandidate> = {}): DeckCandidate 
   userId: id(n),
   spotlight: false,
   sharedSpecs: [],
-  lastActiveAt: '2026-12-12T08:00:00.000Z',
-  distanceKm: 3,
+  lastActive: 'today',
+  distanceBand: '2',
   ...over,
 });
 
@@ -47,18 +55,6 @@ const problemOf = async (work: Promise<unknown>) => {
 };
 
 describe('domain', () => {
-  test('rule 13: Spotlight, then shared specs, then recently active, then distance; stable', () => {
-    const ranked = rankCandidates([
-      candidate(1, { distanceKm: 1 }),
-      candidate(2, { sharedSpecs: ['a:1', 'b:2'] }),
-      candidate(3, { spotlight: true }),
-      candidate(4, { lastActiveAt: '2026-12-12T09:00:00.000Z' }),
-      candidate(5, { distanceKm: null }),
-      candidate(6, { lastActiveAt: null }),
-    ]);
-    expect(ranked.map((c) => c.userId)).toEqual([id(3), id(2), id(4), id(1), id(5), id(6)]);
-  });
-
   test('a page skips what was served today; refill under 15', () => {
     const cached = [1, 2, 3, 4].map((n) => candidate(n));
     const { page, rest } = servePage(cached, new Set([id(2)]), 2);
@@ -79,6 +75,32 @@ describe('domain', () => {
     expect(distanceBand(42, bands)).toBe('10+');
     expect(distanceBand(null, bands)).toBeNull();
     expect(distanceBand(-1, bands)).toBeNull();
+  });
+
+  test('P-0777: distance steps parse as an ascending list within 1–500, else null', () => {
+    expect(parseDistanceSteps([10, 25, 50, 100, 200, 500])).toEqual([10, 25, 50, 100, 200, 500]);
+    for (const bad of [
+      undefined,
+      null,
+      '10,25',
+      [],
+      [25, 10],
+      [10, 10],
+      [0, 5],
+      [10, 501],
+      [2.5],
+    ]) {
+      expect(parseDistanceSteps(bad)).toBeNull();
+    }
+  });
+
+  test('P-0777: the suggestion is the smallest step above the saved distance; none at or past the last', () => {
+    const steps = [10, 25, 50, 100, 200, 500];
+    expect(suggestedDistance(5, steps)).toBe(10);
+    expect(suggestedDistance(10, steps)).toBe(25);
+    expect(suggestedDistance(30, steps)).toBe(50);
+    expect(suggestedDistance(500, steps)).toBeNull();
+    expect(suggestedDistance(30, null)).toBeNull();
   });
 
   test('scarcity below the threshold; ES1 reasons; config integers', () => {
@@ -120,6 +142,8 @@ describe('sensitive specs (the coordinator’s guard)', () => {
 });
 
 interface Options {
+  /** P-0622: the refill queue; 'fail' rejects every request. */
+  refill?: 'ok' | 'fail';
   restricted?: boolean;
   international?: boolean;
   otherMarket?: boolean;
@@ -134,10 +158,14 @@ interface Options {
   gone?: string[];
   quota?: { used: number; limit: number | null; remaining: number | null };
   outstanding?: number;
+  /** P-0777: the `discovery.distance_steps_km` value read; absent when unset. */
+  steps?: unknown;
 }
 
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
+  /** How often the viewer's city (with its name) is read: once a page, never per card. */
+  const cityReads = { count: 0 };
   const store = new Map<string, DeckCandidate[]>();
   if (options.cached) store.set('for_you', options.cached);
   const served = new Set(options.served ?? []);
@@ -167,7 +195,11 @@ const harness = (options: Options = {}) => {
     },
     reader: {
       localDay: () => Promise.resolve('2026-12-12'),
-      cityOf: () => Promise.resolve(options.city === undefined ? 7 : options.city),
+      cityOf: () => {
+        cityReads.count += 1;
+        const id = options.city === undefined ? 7 : options.city;
+        return Promise.resolve(id === null ? null : { id, name: 'Lagos' });
+      },
       filters: () => Promise.resolve({ max_distance_km: 30, age_min: 25, age_max: 40 }),
       cards: (_v, ids) =>
         Promise.resolve(
@@ -185,7 +217,14 @@ const harness = (options: Options = {}) => {
       joinedThisWeek: () => Promise.resolve(options.joined ?? 20),
       otherMarketOpen: () => Promise.resolve(options.otherMarket ?? false),
       waitlistCount: () => Promise.resolve(12),
-      config: (key) => Promise.resolve(key === 'discovery.scarcity_threshold' ? 5 : undefined),
+      config: (key) =>
+        Promise.resolve(
+          key === 'discovery.scarcity_threshold'
+            ? 5
+            : key === 'discovery.distance_steps_km'
+              ? options.steps
+              : undefined,
+        ),
     },
     signer: {
       sign: ({ mediaId }) =>
@@ -205,8 +244,21 @@ const harness = (options: Options = {}) => {
       outstanding: () => Promise.resolve(options.outstanding ?? 0),
       capProblem: (_m, used, limit) => Promise.resolve({ upsell: 'B0', limit, used }),
     },
+    ...(options.refill
+      ? {
+          refill: {
+            request: (_m: string, refillTab: string) => {
+              calls.push(`refill ${refillTab}`);
+              return options.refill === 'fail'
+                ? Promise.reject(new Error('down'))
+                : Promise.resolve();
+            },
+          },
+          onRefillError: (error: unknown) => calls.push(`refill error ${(error as Error).message}`),
+        }
+      : {}),
   };
-  return { deck: createDeck(deps), calls, store, served };
+  return { deck: createDeck(deps), calls, store, served, cityReads };
 };
 
 describe('deck', () => {
@@ -261,7 +313,7 @@ describe('deck', () => {
   });
 
   test('serves 10 ranked cards, adds them to the served set, caches the rest', async () => {
-    const candidates = Array.from({ length: 30 }, (_, i) => candidate(i + 1, { distanceKm: i }));
+    const candidates = Array.from({ length: 30 }, (_, i) => candidate(i + 1));
     const { deck, calls, store, served } = harness({
       candidates,
       present: [id(1), id(2)],
@@ -294,6 +346,25 @@ describe('deck', () => {
     expect(JSON.stringify(page)).not.toMatch(/distance_km|location|lat|lng/);
   });
 
+  test('the query’s order is kept: the deck never re-sorts (rule 13 is decided in the database)', async () => {
+    const candidates = [candidate(3), candidate(1, { spotlight: true }), candidate(2)];
+    const { deck } = harness({ candidates });
+    const page = (await deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
+    expect(page.cards.map((card) => card.user_id)).toEqual([id(3), id(1), id(2)]);
+  });
+
+  test('nearby and new have no rule yet: 422 on the tab, before any read (GAP-MOD07-32/33)', async () => {
+    for (const unsourced of ['nearby', 'new'] as const) {
+      const { deck, calls } = harness({ candidates: [candidate(1)] });
+      const problem = await problemOf(deck.deck(VIEWER, unsourced));
+      expect(problem.code).toBe('validation');
+      expect(problem.details).toEqual({
+        errors: [{ path: 'tab', code: 'not_allowed', message: 'This tab is not available yet' }],
+      });
+      expect(calls).toEqual([]);
+    }
+  });
+
   test('a cached deck with 15 or more unserved is served without the query; under 15 is refilled', async () => {
     const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
     const full = harness({ cached });
@@ -302,6 +373,44 @@ describe('deck', () => {
     const low = harness({ cached: cached.slice(0, 14), candidates: [candidate(99)] });
     await low.deck.deck(VIEWER, tab);
     expect(low.calls.filter((c) => c.startsWith('query'))).toHaveLength(1);
+  });
+
+  test('with feed.refill (P-0622): under 15 unserved the tab is queued and the list still serves; inline only when the page cannot be filled', async () => {
+    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+    // 14 unserved, a page of 10 fits: queued once, no query, the page served from the list.
+    const low = harness({ cached: cached.slice(0, 14), candidates: [candidate(99)], refill: 'ok' });
+    const page = (await low.deck.deck(VIEWER, tab)) as { cards: unknown[] };
+    expect(page.cards).toHaveLength(10);
+    expect(low.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'refill for_you',
+    ]);
+    // 15 or more unserved: neither.
+    const full = harness({ cached, refill: 'ok' });
+    await full.deck.deck(VIEWER, tab);
+    expect(full.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([]);
+    // 9 unserved cannot fill a page of 10: rebuilt in the request, nothing queued.
+    const short = harness({
+      cached: cached.slice(0, 9),
+      candidates: [candidate(99)],
+      refill: 'ok',
+    });
+    await short.deck.deck(VIEWER, tab);
+    expect(short.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'query for_you 50',
+    ]);
+    // No list at all: rebuilt in the request.
+    const none = harness({ candidates: [candidate(99)], refill: 'ok' });
+    await none.deck.deck(VIEWER, tab);
+    expect(none.calls.filter((c) => c.startsWith('query') || c.startsWith('refill'))).toEqual([
+      'query for_you 50',
+    ]);
+    // A queue that fails never fails the deck.
+    const down = harness({ cached: cached.slice(0, 14), refill: 'fail' });
+    expect(((await down.deck.deck(VIEWER, tab)) as { cards: unknown[] }).cards).toHaveLength(10);
+    expect(down.calls.filter((c) => c.startsWith('refill'))).toEqual([
+      'refill for_you',
+      'refill error down',
+    ]);
   });
 
   test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {
@@ -341,13 +450,19 @@ describe('deck', () => {
 
   test('rule 16: scarcity with real counts below the threshold only, and only with a city', async () => {
     const candidates = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
-    const scarce = (await harness({ candidates, joined: 3 }).deck.deck(VIEWER, tab)) as {
+    const once = harness({ candidates, joined: 3 });
+    const scarce = (await once.deck.deck(VIEWER, tab)) as {
       scarcity: unknown;
+      cards: unknown[];
     };
+    // GAP-MOD07-43: the city's name comes with its id in one read for the page, not one a card.
+    expect(scarce.cards).toHaveLength(10);
+    expect(once.cityReads.count).toBe(1);
     expect(scarce.scarcity).toEqual({
       specs_left: 2,
       joined_this_week: 3,
       city_id: 7,
+      city_name: 'Lagos',
       suggested_distance_km: null,
     });
     expect(
@@ -361,6 +476,26 @@ describe('deck', () => {
         }
       ).scarcity,
     ).toBeUndefined();
+  });
+
+  test('P-0777: the scarcity card suggests the next step above the saved 30 km; international and bad config suggest none', async () => {
+    const candidates = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+    const steps = [10, 25, 50, 100, 200, 500];
+    const scarcityOf = async (options: Options, on: DeckTab = tab) =>
+      (
+        (await harness({ candidates, joined: 3, ...options }).deck.deck(VIEWER, on)) as {
+          scarcity?: { suggested_distance_km: number | null };
+        }
+      ).scarcity;
+    expect((await scarcityOf({ steps }))?.suggested_distance_km).toBe(50);
+    expect((await scarcityOf({ steps: [10, 20] }))?.suggested_distance_km).toBeNull();
+    expect((await scarcityOf({ steps: 'wide' }))?.suggested_distance_km).toBeNull();
+    const international = await scarcityOf(
+      { steps, international: true, otherMarket: true },
+      'international',
+    );
+    expect(international).toBeDefined();
+    expect(international?.suggested_distance_km).toBeNull();
   });
 
   test('restricted from discovery is 403 restricted before anything else', async () => {
@@ -391,11 +526,14 @@ describe('deck', () => {
 });
 
 describe('redis adapters', () => {
-  const memory = (opts: { failExists?: boolean } = {}) => {
+  const memory = (opts: { failExists?: boolean; failGet?: boolean } = {}) => {
     const map = new Map<string, { value: string; seconds: number }>();
     return {
       map,
-      get: (key: string) => Promise.resolve(map.get(key)?.value ?? null),
+      get: (key: string) =>
+        opts.failGet
+          ? Promise.reject(new Error('down'))
+          : Promise.resolve(map.get(key)?.value ?? null),
       set: (key: string, value: string, _mode: 'EX', seconds: number) => (
         map.set(key, { value, seconds }),
         Promise.resolve('OK')
@@ -410,7 +548,7 @@ describe('redis adapters', () => {
     const cache = redisDeckCache(redis);
     const list = [
       candidate(1, { sharedSpecs: ['diet:vegan'] }),
-      candidate(2, { distanceKm: null, lastActiveAt: null }),
+      candidate(2, { distanceBand: null, lastActive: 'older' }),
     ];
     await cache.set(VIEWER, 'nearby', list);
     expect(redis.map.get(deckCacheKey(VIEWER, 'nearby'))?.seconds).toBe(900);
@@ -420,13 +558,31 @@ describe('redis adapters', () => {
     expect(await cache.get(VIEWER, 'new')).toBeNull();
     redis.map.set(deckCacheKey(VIEWER, 'new'), { value: 'nope', seconds: 1 });
     expect(await cache.get(VIEWER, 'new')).toBeNull();
+    // A list cached before P-0621 (a timestamp and kilometres) is rebuilt, never served.
+    const old = {
+      userId: id(1),
+      spotlight: false,
+      sharedSpecs: [],
+      lastActiveAt: null,
+      distanceKm: 3,
+    };
+    redis.map.set(deckCacheKey(VIEWER, 'new'), { value: JSON.stringify([old]), seconds: 1 });
+    expect(await cache.get(VIEWER, 'new')).toBeNull();
+    const badBucket = { ...candidate(1), lastActive: '2026-12-12T08:00:00.000Z' };
+    redis.map.set(deckCacheKey(VIEWER, 'new'), { value: JSON.stringify([badBucket]), seconds: 1 });
+    expect(await cache.get(VIEWER, 'new')).toBeNull();
   });
 
-  test('presence reads presence:{user}; a Redis failure shows nobody present; a slow cache times out', async () => {
+  test('presence reads presence:{user}: online only, never away or dnd (P-0618); a Redis failure shows nobody present; a slow cache times out', async () => {
     const redis = memory();
-    redis.map.set(presenceKey(id(1)), { value: '1', seconds: 120 });
-    expect([...(await redisPresence(redis).present([id(1), id(2)]))]).toEqual([id(1)]);
-    expect([...(await redisPresence(memory({ failExists: true })).present([id(1)]))]).toEqual([]);
+    redis.map.set(presenceKey(id(1)), { value: 'online', seconds: 120 });
+    redis.map.set(presenceKey(id(3)), { value: 'away', seconds: 120 });
+    redis.map.set(presenceKey(id(4)), { value: 'dnd', seconds: 120 });
+    redis.map.set(presenceKey(id(5)), { value: 'junk', seconds: 120 });
+    expect([...(await redisPresence(redis).present([id(1), id(2), id(3), id(4), id(5)]))]).toEqual([
+      id(1),
+    ]);
+    expect([...(await redisPresence(memory({ failGet: true })).present([id(1)]))]).toEqual([]);
     const slow = redisDeckCache(
       {
         get: () => new Promise(() => undefined),
@@ -436,5 +592,70 @@ describe('redis adapters', () => {
       5,
     );
     await expect(slow.get(VIEWER, 'for_you')).rejects.toThrow('timed out');
+  });
+});
+
+describe('the deck’s entitlement and served-set reads (P-0621)', () => {
+  test('international is Gold’s discovery.international; deal-breakers are Premium+’s profile.premium_sections', async () => {
+    const of = (values: Record<string, unknown> | null) =>
+      resolverDeckEntitlements({
+        resolve: () => Promise.resolve(values === null ? null : { entitlements: values }),
+      } as unknown as EntitlementResolver);
+    const gold = of({ 'discovery.international': true, 'profile.premium_sections': true });
+    const premium = of({ 'profile.premium_sections': true, 'discovery.international': 'yes' });
+    const none = of(null);
+    expect([await gold.international(VIEWER), await gold.dealbreakers(VIEWER)]).toEqual([
+      true,
+      true,
+    ]);
+    expect([await premium.international(VIEWER), await premium.dealbreakers(VIEWER)]).toEqual([
+      false,
+      true,
+    ]);
+    expect([await none.international(VIEWER), await none.dealbreakers(VIEWER)]).toEqual([
+      false,
+      false,
+    ]);
+  });
+
+  test('a served set that does not answer in time rejects (the deck fails closed, 503)', async () => {
+    const port = specQuotaPort({
+      database: {} as Database,
+      quota: {
+        remaining: () => Promise.reject(new Error('unused')),
+        capPayload: () => ({ upsell: '', used: 0, limit: 0 }),
+      },
+      ledger: { role: () => Promise.reject(new Error('unused')) },
+      redis: { send: () => new Promise(() => undefined) } as never,
+      timeoutMs: 5,
+    });
+    await expect(port.outstanding(VIEWER, '2026-12-17')).rejects.toThrow('served set timed out');
+  });
+
+  test('the refill queue adds <member>:<tab>:<deal-breaker flag> to feed:refill, as the worker reads it', async () => {
+    const sent: string[][] = [];
+    const queue = (premium: boolean) =>
+      redisRefillQueue({
+        redis: {
+          send: (command: string, args: string[]) => (
+            sent.push([command, ...args]),
+            Promise.resolve(1)
+          ),
+        } as never,
+        entitlements: { dealbreakers: () => Promise.resolve(premium) },
+        prefix: 'test:',
+      });
+    await queue(false).request(VIEWER, 'for_you');
+    await queue(true).request(VIEWER, 'international');
+    expect(sent).toEqual([
+      ['SADD', 'test:feed:refill', `${VIEWER}:for_you:0`],
+      ['SADD', 'test:feed:refill', `${VIEWER}:international:1`],
+    ]);
+    const slow = redisRefillQueue({
+      redis: { send: () => new Promise(() => undefined) } as never,
+      entitlements: { dealbreakers: () => Promise.resolve(false) },
+      timeoutMs: 5,
+    });
+    await expect(slow.request(VIEWER, 'for_you')).rejects.toThrow('refill queue timed out');
   });
 });

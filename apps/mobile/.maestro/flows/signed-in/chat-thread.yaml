@@ -1,0 +1,50 @@
+# D9 chat thread (P-0928): signed in by the dev-fixtures session link, the member opens the seeded
+# conversation from D8 and sends a message; it must leave the composer and show in the thread, so
+# text still in the composer cannot pass. SEND_TEXT is the run's own, not catalogue copy, so
+# matching it by text is safe.
+appId: ${APP_ID}
+name: D9 · send in a chat
+tags:
+  - signed-in
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.row.${CONVERSATION_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'chats.row.${CONVERSATION_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D9'
+    timeout: 15000
+- tapOn:
+    id: 'd9-msg'
+- inputText: ${SEND_TEXT}
+# A tap that lands while iOS is still settling the typed text can be swallowed (seen on the
+# simulator); tap again while the composer still holds the text. A repeat cannot send twice: Send is
+# disabled once the composer is empty.
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: 'd9-msg'
+        text: ${SEND_TEXT}
+    commands:
+      - tapOn:
+          id: 'chat.send'
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      text: ${SEND_TEXT}
+    timeout: 15000
+- assertNotVisible:
+    id: 'd9-msg'
+    text: ${SEND_TEXT}
+- takeScreenshot: d9-sent

@@ -12,7 +12,7 @@
         ],
         "x-rate-limit-policy": "media.upload",
         "summary": "Ask for an upload URL (PM1, PM2, PM8, P4, GD4)",
-        "description": "Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind, and one whose file signature is known (415 `unsupported_media_type`); in production, PDF evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent (403 `consent_missing`, rule 7); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.",
+        "description": "Checks, in order: the `media.upload` rate limit (429); the type against `media.upload.mime_types` for the kind, and one whose file signature is known (415 `unsupported_media_type`); in production, PDF evidence until it can be sanitised (422 `validation` on `mime_type`, GAP-MOD04-43); the size against `media.upload.max_bytes` (413 `payload_too_large`, with `limit`); for a photo or clip, the member's biometric consent when the newest record is a withdrawal (403 `consent_missing`, rule 7; no record yet is allowed, P-0671); for a photo or clip, the plan's cap, counting the slots and the uploads not yet completed (403 `entitlement` with the `upsell` target, rule 6). Answers a presigned `PUT` to the quarantine bucket (rule 8) that accepts exactly the declared `Content-Type` and `Content-Length`, the headers to send, and when the URL expires (`media.upload.url_ttl_seconds`). The same kind and `sha256` while that upload is not completed returns the same `media_id` with a fresh URL.",
         "requestBody": {
           "required": true,
           "content": {
@@ -34,6 +34,19 @@
               }
             }
           },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
             "x-problem-codes": [
@@ -49,11 +62,26 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing; `entitlement`: Entitlement required",
+            "description": "`suspended`: Account suspended; `consent_missing`: Consent missing; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
               "consent_missing",
-              "entitlement"
+              "entitlement",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -129,9 +157,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -194,9 +223,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -220,8 +250,10 @@
             }
           },
           "409": {
-            "description": "`upload_mismatch`: Upload mismatch",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `upload_mismatch`: Upload mismatch",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "upload_mismatch"
             ],
             "content": {
@@ -272,9 +304,10 @@
             }
           },
           "503": {
-            "description": "`dependency_unavailable`: Dependency unavailable",
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
             "x-problem-codes": [
-              "dependency_unavailable"
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -350,9 +383,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
-              "suspended"
+              "suspended",
+              "ip_blocked"
             ],
             "content": {
               "application/problem+json": {
@@ -376,8 +410,10 @@
             }
           },
           "409": {
-            "description": "`already_requested`: Already requested; `illegal_state`: Illegal state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_requested`: Already requested; `illegal_state`: Illegal state",
             "x-problem-codes": [
+              "onboarding_incomplete",
+              "deletion_state",
               "already_requested",
               "illegal_state"
             ],
@@ -406,6 +442,20 @@
             "description": "`internal`: Internal error",
             "x-problem-codes": [
               "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable; `maintenance`: Maintenance",
+            "x-problem-codes": [
+              "dependency_unavailable",
+              "maintenance"
             ],
             "content": {
               "application/problem+json": {
@@ -459,7 +509,10 @@
               "photo",
               "clip",
               "voice_prompt",
-              "evidence"
+              "evidence",
+              "voice_intro",
+              "chat_voice",
+              "chat_image"
             ]
           },
           "mime_type": {
@@ -475,6 +528,13 @@
           "sha256": {
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "upgrade_plan": {
+            "type": "string",
+            "enum": [
+              "premium",
+              "gold"
+            ]
           }
         },
         "required": [
@@ -498,7 +558,10 @@
               "photo",
               "clip",
               "voice_prompt",
-              "evidence"
+              "evidence",
+              "voice_intro",
+              "chat_voice",
+              "chat_image"
             ]
           },
           "status": {

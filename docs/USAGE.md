@@ -39,7 +39,8 @@ A client can never get ahead of the API, because clients only call what the gene
 ## 2. First run
 
 You need: **Node 24** (run `nvm install` in the repo; it reads `.nvmrc`), **pnpm 10**, **Docker Desktop** (running). For the phone app: Xcode
-(iOS simulator) or Android Studio, or the Expo Go app on a real phone.
+(iOS simulator) or Android Studio, and a development build of the app (section 7; Expo Go cannot
+run it).
 
 ```bash
 pnpm install
@@ -65,10 +66,12 @@ applies the database schema, then starts all six programs side by side.
 The terminal shows a list of tasks on the left. Arrow keys pick one; its log shows on the right.
 
 - Pick **`@1minitman/mobile#dev`** and press **`i`** to enter it. Now Metro's keys work:
-  `i` opens the iOS simulator, `a` opens Android, `r` reloads. Press **Ctrl+Z** to leave the task.
+  `i` opens the app in the iOS simulator, `a` on Android, `r` reloads. Metro starts with
+  `--dev-client`, so `i` and `a` open the installed development build; they never install Expo
+  Go. Press **Ctrl+Z** to leave the task.
 - **Ctrl+C** stops everything.
 
-On a real phone: install Expo Go, scan the QR code in the mobile task, and set
+On a real phone: install a development build on it, scan the QR code in the mobile task, and set
 `EXPO_PUBLIC_API_URL` in `.env.development` to your computer's Wi-Fi address (see the note in that
 file), because `localhost` on a phone means the phone.
 
@@ -107,6 +110,40 @@ who has not finished enrolling and it issues a new link (the old one stops worki
 admin it refuses. Until the console has its `/invite/<token>` page (`MOD-01-ADM-01`), accept the
 token with `POST /admin/v1/invites/{token}/accept`.
 
+### A local member for the simulator
+
+Signing in to the app needs an e-mail or SMS code. To skip that on your own machine, a dev tool
+writes a made-up member to the local database and opens a session for it:
+
+```bash
+pnpm --filter @1minitman/api member:dev-seed                                      # active, dev.member@example.test
+pnpm --filter @1minitman/api member:dev-seed --status onboarding --step 6     # part-way through onboarding
+pnpm --filter @1minitman/api member:dev-seed --email qa.two@example.test       # a second member
+```
+
+It prints one line, `oneminitman://dev-session?rt=…`. Copy it and open it in the simulator
+without typing it into the shell, so the token stays out of your shell history:
+
+```bash
+xcrun simctl openurl booted "$(pbpaste)"                                   # iOS
+adb shell am start -a android.intent.action.VIEW -d "$(pbpaste)"           # Android
+```
+
+The app must be a development build made with `APP_ENV=local` (`pnpm --filter @1minitman/mobile ios`).
+It ends whatever session it had, keeps the new one, and opens the member's first screen. A
+release build ignores the link: the code that reads it is not in release bundles, and
+`pnpm --filter @1minitman/mobile check:release-bundle` proves that on real iOS and Android exports.
+
+- **Active** (the default): a finished member, "Dev Member" in Lagos, with a profile and no photos.
+- **Onboarding** at step 3 to 10: the answers of the earlier steps only, as the onboarding screens
+  would have saved them. No password is set: the link is how this member signs in.
+
+The address must be under `@example.test`. The tool refuses unless `APP_ENV` is `local`,
+`DATABASE_URL` points at `localhost` or `127.0.0.1`, and the database itself reports a local
+environment. Run it again with the same address and it opens another session for the same member;
+asking for another status of an existing member is refused. It writes the token nowhere but its
+output.
+
 ## 3. Everyday commands
 
 | Command                                     | What it does                                                                                                                                                   |
@@ -128,6 +165,9 @@ token with `POST /admin/v1/invites/{token}/accept`.
 `admin_audit_log` and a synthetic admin each run, and the log refuses UPDATE and DELETE by design.
 Point long-lived local runs at a separate database you can drop (as the agent worktrees do), and
 recreate it with `pnpm services:reset` when it grows.
+
+**API test timeout.** `pnpm test` gives each `apps/api` test 20 s (`--timeout 20000` in its
+`test` script); a bare `bun test` keeps bun's 5 s default, so pass `--timeout 20000` for a full run.
 
 ## 4. How to add things
 

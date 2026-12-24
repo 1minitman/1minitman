@@ -28,6 +28,9 @@ export interface AppErrorDetails {
   retryAfterSeconds: number | null;
   /** Wrong-code tries still allowed (`tries_left` on `code_wrong`); null when not given. */
   triesLeft?: number | null;
+  /** A quota's size and what is used of it (`limit`, `used` on `quota_exhausted`); null when not given. */
+  limit?: number | null;
+  used?: number | null;
 }
 
 export class AppError extends Error implements AppErrorDetails {
@@ -40,6 +43,8 @@ export class AppError extends Error implements AppErrorDetails {
   readonly until: string | null;
   readonly retryAfterSeconds: number | null;
   readonly triesLeft: number | null;
+  readonly limit: number | null;
+  readonly used: number | null;
 
   constructor(details: AppErrorDetails) {
     // The message is for logs and crash reports: a code and an id, never a person's data.
@@ -54,6 +59,8 @@ export class AppError extends Error implements AppErrorDetails {
     this.until = details.until;
     this.retryAfterSeconds = details.retryAfterSeconds;
     this.triesLeft = details.triesLeft ?? null;
+    this.limit = details.limit ?? null;
+    this.used = details.used ?? null;
   }
 }
 
@@ -113,6 +120,8 @@ export const errorFromResponse = (
     until: problem.until ?? null,
     retryAfterSeconds: problem.retry_after_seconds ?? null,
     triesLeft: problem.tries_left ?? null,
+    limit: problem.limit ?? null,
+    used: problem.used ?? null,
   });
 };
 
@@ -138,6 +147,8 @@ export const withoutCause = (error: AppError): AppError =>
         until: error.until,
         retryAfterSeconds: error.retryAfterSeconds,
         triesLeft: error.triesLeft,
+        limit: error.limit,
+        used: error.used,
       });
 
 const isClientCode = (reason: string): reason is ClientErrorCode =>

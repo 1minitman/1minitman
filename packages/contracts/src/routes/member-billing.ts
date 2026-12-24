@@ -7,17 +7,22 @@ import {
   FlutterwaveSubscriptionStartSchema,
   PaymentReferenceQuerySchema,
   PaymentStatusSchema,
+  ProrationPreviewQuerySchema,
+  ProrationPreviewSchema,
   SubscriptionCancelSchema,
+  SubscriptionResumeSchema,
   SubscriptionChangeSchema,
 } from '../schemas/billing';
 import {
   BillingHistoryPageSchema,
+  BillingRestoreSchema,
   BillingHistoryQuerySchema,
   InvoiceParamSchema,
   InvoicePdfLinkSchema,
   MemberBillingSchema,
 } from '../schemas/member-billing';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
+import { memberGuardProblems } from './member-guard';
 
 // BL1 and BL2, read-only (MOD-10-API-05a, P-0510; plan §4.1; TRX-298). Every route takes the
 // member access token and reads only the member's own rows (row-level security, migration 0118).
@@ -29,8 +34,6 @@ const common = {
   [RATE_LIMIT_POLICY_EXTENSION]: 'billing.reads',
 };
 const json = <T>(schema: T) => ({ 'application/json': { schema } });
-const AUTH_PROBLEMS = ['unauthenticated', 'session_expired', 'dependency_unavailable'] as const;
-
 export const memberBillingRoute = createRoute({
   ...common,
   method: 'get',
@@ -41,7 +44,7 @@ export const memberBillingRoute = createRoute({
     'saved web card (brand, last four and expiry only), the trial and the store link. 403 ' +
     '`restricted` while a restriction is live.',
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'restricted'),
+    ...problemResponses(...memberGuardProblems(), 'restricted'),
     200: { description: 'The billing state.', content: json(MemberBillingSchema) },
   },
 });
@@ -56,7 +59,7 @@ export const memberBillingHistoryRoute = createRoute({
     "pages. Only the deployment's own environment: sandbox rows never show in production.",
   request: { query: BillingHistoryQuerySchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation'),
+    ...problemResponses(...memberGuardProblems(), 'validation'),
     200: { description: 'A page of payments.', content: json(BillingHistoryPageSchema) },
   },
 });
@@ -71,17 +74,22 @@ export const memberInvoicePdfRoute = createRoute({
     'invoice; 409 `not_rendered` while the PDF is being made.',
   request: { params: InvoiceParamSchema },
   responses: {
-    ...problemResponses(...AUTH_PROBLEMS, 'validation', 'not_found', 'not_rendered'),
+    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'not_rendered'),
     200: { description: 'The link.', content: json(InvoicePdfLinkSchema) },
   },
 });
 
 // Web billing through Flutterwave (MOD-10-API-04a, P-0512; plan §4.1; TRX-302). Rule 2: these
-// routes answer only a web-app session (403 `web_only`; GAP-MOD10-50 until sessions record their
-// client). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
+// routes answer only a web-app session (403 `web_only` unless the session's client is `web`;
+// P-0593 closed GAP-MOD10-50). Nothing here takes card data: the member pays on Flutterwave's hosted checkout.
 
-const MEMBER_GUARD = ['unauthenticated', 'session_expired', 'suspended'] as const;
-const IDEMPOTENT = ['idempotency_key_reused', 'idempotency_in_progress'] as const;
+// P-0818 (MOD-10 rule 20): a missing key is 400 `idempotency_key_required` on every route here; it
+// was answered but never declared, so the response check flagged it.
+const IDEMPOTENT = [
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const;
 const member = {
   tags: ['Member billing'],
   security: MEMBER_TOKEN_SECURITY,
@@ -107,7 +115,7 @@ export const flutterwaveCheckoutRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'already_paid',
       'rate_limited',
@@ -137,7 +145,7 @@ export const flutterwaveSubscriptionRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'verification_required',
       'subscription_exists',
@@ -165,7 +173,7 @@ export const flutterwavePaymentStatusRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'not_found',
       'rate_limited',
       'dependency_unavailable',
@@ -200,7 +208,7 @@ export const flutterwaveSubscriptionChangeRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       'payment_declined',
       ...LIVE_PLAN,
@@ -214,6 +222,34 @@ export const flutterwaveSubscriptionChangeRoute = createRoute({
       description: 'The checkout, or the scheduled change.',
       content: json(SubscriptionChangeSchema),
     },
+  },
+});
+
+export const prorationPreviewRoute = createRoute({
+  ...member,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'billing.reads',
+  method: 'get',
+  path: '/billing/proration-preview',
+  summary: 'What changing the web plan would cost now (GD5)',
+  description:
+    'P-0885: the same checks and amounts as `POST /billing/flutterwave/subscription/change`, ' +
+    'and nothing is started. An upgrade answers the unused credit, the new price and ' +
+    '`due_usd_cents` as of `as_of` (the credit shrinks as the period runs), and ' +
+    '`next_renewal_at` if paid now. A downgrade answers nothing due and `effective_at`, the end ' +
+    'of the paid period. The refusals are those of the change.',
+  request: { query: ProrationPreviewQuerySchema },
+  responses: {
+    ...problemResponses(
+      'validation',
+      ...memberGuardProblems(),
+      'web_only',
+      'payment_declined',
+      ...LIVE_PLAN,
+      'subscription_ending',
+      'rate_limited',
+      'dependency_unavailable',
+    ),
+    200: { description: 'The preview.', content: json(ProrationPreviewSchema) },
   },
 });
 
@@ -235,7 +271,7 @@ export const flutterwaveSubscriptionCancelRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       ...LIVE_PLAN,
       'rate_limited',
@@ -246,6 +282,34 @@ export const flutterwaveSubscriptionCancelRoute = createRoute({
       description: 'The cancellation, as it will apply.',
       content: json(SubscriptionCancelSchema),
     },
+  },
+});
+
+export const flutterwaveSubscriptionResumeRoute = createRoute({
+  ...member,
+  method: 'post',
+  path: '/billing/flutterwave/subscription/resume',
+  summary: 'Keep the web plan: undo its cancel or scheduled downgrade',
+  description:
+    'P-0935 (TRX-710; GAP-MOD10-115). Before the period ends, undoes the member’s cancel at the ' +
+    'period end or scheduled downgrade: the plan renews at its own price and the scheduled change ' +
+    'is dropped. Accepted (202) and applied within about a minute by `billing.sync`, as an ' +
+    'admin’s resume is (Flutterwave is told first). 409 `illegal_state` when there is nothing to ' +
+    'undo, the plan is paused, or the period has ended; 404 without a live plan; 409 ' +
+    '`store_billed` for a store plan (rule 8); 503 when Flutterwave named no subscription for the ' +
+    'plan (GAP-MOD10-56).',
+  request: { headers: idempotencyHeader },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'web_only',
+      ...LIVE_PLAN,
+      'illegal_state',
+      'rate_limited',
+      'dependency_unavailable',
+      ...IDEMPOTENT,
+    ),
+    202: { description: 'The undo, as it will apply.', content: json(SubscriptionResumeSchema) },
   },
 });
 
@@ -263,7 +327,7 @@ export const flutterwavePaymentMethodRoute = createRoute({
   request: { headers: idempotencyHeader },
   responses: {
     ...problemResponses(
-      ...MEMBER_GUARD,
+      ...memberGuardProblems(),
       'web_only',
       ...LIVE_PLAN,
       'not_in_grace',
@@ -281,6 +345,26 @@ export const MEMBER_BILLING_ROUTES = [
   flutterwaveSubscriptionRoute,
   flutterwavePaymentStatusRoute,
   flutterwaveSubscriptionChangeRoute,
+  prorationPreviewRoute,
   flutterwaveSubscriptionCancelRoute,
+  flutterwaveSubscriptionResumeRoute,
   flutterwavePaymentMethodRoute,
 ] as const;
+export const memberBillingRestoreRoute = createRoute({
+  ...common,
+  /** 5 an hour per member (owner-approved, MOD-10-DB-01; GAP-MOD10-37). */
+  [RATE_LIMIT_POLICY_EXTENSION]: 'billing.restore',
+  method: 'post',
+  path: '/billing/restore',
+  summary: 'Restore store purchases',
+  description:
+    'BL1 "Restore purchases": the member\'s RevenueCat record is re-read by the worker within a ' +
+    'minute and applied as its webhooks would be; the app re-reads BL1 on `entitlements.changed`. ' +
+    'A store subscription is refreshed only if it is already known (GAP-MOD10-54). At most one ' +
+    'restore runs per member per clock hour: a repeat within the hour is answered ' +
+    '`already_requested` and not run again. 202 with BL1 as it stands now.',
+  responses: {
+    ...problemResponses(...memberGuardProblems(), 'restricted'),
+    202: { description: 'The restore is requested.', content: json(BillingRestoreSchema) },
+  },
+});

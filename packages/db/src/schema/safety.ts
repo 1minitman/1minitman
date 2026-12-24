@@ -167,7 +167,7 @@ export const DECISION_REASON_DOMAINS = [
 ] as const;
 export type DecisionReasonDomain = (typeof DECISION_REASON_DOMAINS)[number];
 
-/** `blocks.surface` (CHECK): where the block was made. */
+/** `blocks.surface` (CHECK): where the block was made; `blocked_list` added by 0218 (P-0755). */
 export const BLOCK_SURFACES = [
   'chat_actions',
   'spec_profile',
@@ -175,6 +175,7 @@ export const BLOCK_SURFACES = [
   'call_ended',
   'group',
   'report',
+  'blocked_list',
 ] as const;
 export type BlockSurface = (typeof BLOCK_SURFACES)[number];
 
@@ -288,6 +289,10 @@ export const abuseRuleHits = pgTable('abuse_rule_hits', {
   subjectRef: uuid('subject_ref'),
   actionTaken: ruleAction('action_taken').notNull(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  /** 0214 (P-0680): when `abuse.auto_restrict` took an `auto_restrict` hit; NULL while it waits. */
+  restrictionHandledAt: timestamp('restriction_handled_at', TIMESTAMPTZ),
+  /** 0214 (P-0680): the restriction it made or joined; NULL when skipped. */
+  restrictionId: uuid('restriction_id'),
 });
 
 /** Device reputation; `risk_score` 0–1. PII: personal. */

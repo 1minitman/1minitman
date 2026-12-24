@@ -1,6 +1,6 @@
 import { deleteMessage, markRead, withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { ActionsStore, ReactionRow, ReactionTarget } from '../application/actions-ports';
+import type { ActionsStore, ReactionTarget } from '../application/actions-ports';
 
 // The conversation actions on PostgreSQL (MOD-08-API-07, P-0451), as the member: the read position
 // and the delete through migration 0087's definer functions; the settings and reactions on the
@@ -99,6 +99,28 @@ export const postgresActionsStore = (database: Database): ActionsStore => {
 
     setReaction: (memberId, target, emoji) =>
       as(memberId, async (tx) => {
+        // Rule 22 (P-0798): the same emoji again returns the stored row as it is.
+        const [same] = await tx.execute<{
+          message_id: string;
+          user_id: string;
+          emoji: string;
+          created_at: string;
+        }>(sql`
+          SELECT message_id::text AS message_id, user_id::text AS user_id, emoji,
+                 ${iso('created_at')} AS created_at
+            FROM message_reactions
+           WHERE conversation_id = ${target.conversationId}::uuid
+             AND message_id = ${target.messageId}::uuid AND user_id = ${memberId}::uuid
+             AND emoji = ${emoji}`);
+        if (same) {
+          return {
+            messageId: same.message_id,
+            userId: same.user_id,
+            emoji: same.emoji,
+            createdAt: same.created_at,
+            replayed: true,
+          };
+        }
         await tx.execute(sql`
           DELETE FROM message_reactions
            WHERE conversation_id = ${target.conversationId}::uuid
@@ -119,7 +141,8 @@ export const postgresActionsStore = (database: Database): ActionsStore => {
           userId: row!.user_id,
           emoji: row!.emoji,
           createdAt: row!.created_at,
-        } satisfies ReactionRow;
+          replayed: false,
+        };
       }),
 
     removeReaction: (memberId, target) =>

@@ -16,7 +16,12 @@ import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
+import type { MemberNotifier } from './application/ports';
 import { createModerationModule } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
 // is synthetic and this run's own (its members, media and cases), removed after; assertions read
@@ -31,6 +36,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   let database: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
+  /** What the member was told (P-0646); production sends nothing yet (GAP-MOD04-13). */
+  const notices: Parameters<MemberNotifier>[0][] = [];
   let prodApp: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
@@ -106,11 +113,13 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`mod.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`mod.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Mod${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -126,6 +135,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       slot?: 'main' | 'hidden' | null;
       country?: string;
       userId?: string;
+      /** `media_assets.variants`; by default one `review` rendition. */
+      variants?: Record<string, { key: string; mime: string; bytes?: number }>;
     } = {},
   ) => {
     const userId = options.userId ?? (await member(options.country));
@@ -139,7 +150,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
               ${audio ? 'audio/ogg' : 'image/jpeg'}, 1000, ${audio ? 5000 : null}, 'processing',
               ${options.faceMatch ?? (audio ? 'not_required' : 'match')}::face_match_t,
               ${options.moderation ?? 'flagged'}::moderation_status_t, ${options.colour ?? false},
-              ${JSON.stringify({ review: { key: `u/${userId}/x/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
+              ${JSON.stringify(options.variants ?? { review: { key: `u/${userId}/x/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
       RETURNING id::text AS id`);
     const mediaId = media!.id;
     if (options.slot) {
@@ -194,6 +205,10 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
           adminStream: hub,
           storage,
           logger: base.logger,
+          notify: (n) => {
+            notices.push(n);
+            return Promise.resolve();
+          },
         }),
         scopesOf: (adminId: string, permission: string) =>
           adminScopes(database, adminId, permission),
@@ -230,6 +245,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       url,
     );
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (who: Who, method: string, path: string, body?: unknown, on = app) =>
@@ -302,6 +319,33 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     });
   });
 
+  test('queue cards carry a 5-minute thumbnail: the smallest kept rendition, never the blurred one (P-0891)', async () => {
+    const sized = await waiting({
+      variants: {
+        review: { key: 'u/t/sized/review.jpg', mime: 'image/jpeg', bytes: 90_000 },
+        w320: { key: 'u/t/sized/w320.jpg', mime: 'image/jpeg', bytes: 12_000 },
+        blurred: { key: 'u/t/sized/blurred.jpg', mime: 'image/jpeg', bytes: 2_000 },
+      },
+    });
+    const unsized = await waiting();
+    const processing = await waiting({ variants: {} });
+    const page = await json(await call(global, 'GET', '/media/queue?tab=media&limit=100'));
+    const card = (mediaId: string) =>
+      (page.items as Json[]).find((item) => item.media_id === mediaId)!;
+    expect(card(sized.mediaId).preview_url).toBe(
+      'https://signed.example.test/variants/u/t/sized/w320.jpg',
+    );
+    const expires = Date.parse(card(sized.mediaId).preview_expires_at as string) - Date.now();
+    expect(expires).toBeGreaterThan(0);
+    expect(expires).toBeLessThanOrEqual(300_000);
+    // No stored sizes: the review rendition.
+    expect(card(unsized.mediaId).preview_url).toBe(
+      `https://signed.example.test/variants/u/${unsized.userId}/x/original.jpg`,
+    );
+    // Nothing processed yet: no link.
+    expect(card(processing.mediaId)).toMatchObject({ preview_url: null, preview_expires_at: null });
+  });
+
   test('the prompts tab lists answers waiting for moderation, in scope', async () => {
     const userId = await member();
     const [answer] = await database.db.execute<{ id: string }>(sql`
@@ -325,6 +369,41 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(body.cases as Json[]).toHaveLength(1);
     expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
     expect((await call(global, 'GET', `/media/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  test('reject reasons: the active media_reject codes in sort order, for any scope (P-0891)', async () => {
+    // An inactive reason is never offered (a reject refuses it too).
+    const retired = `t_mr_${letters}`;
+    await database.db.execute(sql`
+      INSERT INTO decision_reasons (domain, code, label_key, member_message_key, is_active, sort)
+      VALUES ('media_reject', ${retired}, 'reason.media_reject.nudity', NULL, false, 0)`);
+    try {
+      const res = await call(global, 'GET', '/media/reject-reasons');
+      expect(res.status).toBe(200);
+      const items = (await json(res)).items as Json[];
+      expect(items.map((item) => item.code)).toEqual([
+        'contact_details_in_image',
+        'nudity',
+        'not_you',
+        'colour_filter',
+        'other_person_main',
+      ]);
+      expect(items[1]).toEqual({
+        code: 'nudity',
+        label_key: 'reason.media_reject.nudity',
+        member_message_key: 'media.reject.nudity',
+        sort: 2,
+      });
+      // Reasons are not scoped: a queue or a country reviewer picks from the same list.
+      for (const who of [faceQueue, ghana]) {
+        const scoped = await call(who, 'GET', '/media/reject-reasons');
+        expect(scoped.status).toBe(200);
+        expect((await json(scoped)).items).toEqual(items);
+      }
+    } finally {
+      await database.db.execute(sql`
+        DELETE FROM decision_reasons WHERE domain = 'media_reject' AND code = ${retired}`);
+    }
   });
 
   test('claim takes every open case; another reviewer is refused; a stale claim may be taken', async () => {
@@ -447,6 +526,28 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(slots).toHaveLength(0);
     expect(await actionsOf(mediaId)).toEqual([['reject_media', 'nudity']]);
     expect(await auditOf(mediaId)).toEqual(['media.reject']);
+  });
+
+  test("rule 17: the member's notice carries the reason's member_message_key (P-0646)", async () => {
+    const { mediaId, userId } = await waiting({ slot: 'hidden' });
+    const [seeded] = await database.db.execute<{ member_message_key: string }>(sql`
+      SELECT member_message_key FROM decision_reasons
+       WHERE domain = 'media_reject' AND code = 'nudity'`);
+    expect(seeded?.member_message_key).toBeTruthy();
+    const res = await call(global, 'POST', `/media/${mediaId}/decide`, {
+      decision: 'reject',
+      reason_code: 'nudity',
+      reason,
+    });
+    expect(res.status).toBe(200);
+    expect(notices.filter((n) => n.memberId === userId)).toEqual([
+      {
+        kind: 'media_rejected',
+        memberId: userId,
+        reasonCode: 'nudity',
+        memberMessageKey: seeded!.member_message_key,
+      },
+    ]);
   });
 
   test('hide: a main photo hides the profile instead; another photo hides its slot (rule 18)', async () => {

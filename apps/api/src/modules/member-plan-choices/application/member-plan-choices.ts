@@ -1,4 +1,12 @@
-import { INTERNATIONAL_COUNTRIES_MAX, SAFETY_BRIEFING_CARDS } from '@1minitman/contracts';
+import {
+  INTERNATIONAL_COUNTRIES_MAX,
+  SAFETY_BRIEFING_CARDS,
+  UPGRADE_FLOW_STEPS,
+  UPGRADE_GATE_KINDS,
+  type UpgradePlan,
+  type UpgradeStep,
+} from '@1minitman/contracts';
+import { roleAtLeast } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type {
   BriefingAckRow,
@@ -6,7 +14,24 @@ import type {
   LapseLimits,
   MemberPlanChoicesStore,
   MemberPlanChoicesTx,
+  MemberRole,
+  PendingActionKind,
+  PendingActionRow,
 } from './ports';
+import type { ClientKind } from '../../../platform/auth/principals';
+
+/** The contract's `PendingActionSummary` (no row id). */
+const summaryOf = (row: PendingActionRow | null) =>
+  row
+    ? {
+        kind: row.kind,
+        gate: row.gate,
+        target_user_id: row.target_user_id,
+        target_ref: row.target_ref,
+        created_at: row.created_at,
+        expires_at: row.expires_at,
+      }
+    : null;
 
 // MOD-10-API-07 (P-0514, TRX-301; MOD-10 plan §4.1, §4.3 rules 10, 11 and 21). Nothing here grants
 // or revokes: the lapse itself is billing.grace's (MOD-10-WRK-01), through the entitlement service.
@@ -82,6 +107,39 @@ export const createMemberPlanChoices = (deps: {
   const now = deps.now ?? (() => new Date());
 
   /** `PUT /v1/me/lapse-choices` (BL6). */
+  /**
+   * `GET /v1/me/lapse-choices` (BL6 read-back; P-0900, TRX-675): the role after the lapse and its
+   * limits (`role_after_lapse`, so a Black Badge member's are right), the saved choice or null, and
+   * `hide_until`: the saved choice's, else what a save now would get, null while
+   * `lapse.hide_extras_days` is unset. No lapse coming: 409, as the PUT answers.
+   */
+  const readLapseChoices = (memberId: string) =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      const lapsing = await tx.lapsingSubscription();
+      if (!lapsing) {
+        throw new ProblemError('illegal_state', {
+          detail: 'No plan is about to lapse: nothing to choose yet.',
+        });
+      }
+      const toRole = await tx.roleAfterLapse(lapsing.id, lapsing.lapseAt);
+      const [limits, choice, hideDays] = await Promise.all([
+        tx.limitsOf(toRole),
+        tx.savedLapseChoice(lapsing.id),
+        tx.hideExtrasDays(),
+      ]);
+      const hideUntil =
+        choice?.hide_until ??
+        (hideDays === null ? null : hideUntilOf(lapsing.lapseAt, hideDays, now()).toISOString());
+      return {
+        subscription_id: lapsing.id,
+        lapse_at: lapsing.lapseAt.toISOString(),
+        to_role: toRole,
+        limits,
+        choice,
+        hide_until: hideUntil,
+      };
+    });
+
   const saveLapseChoices = (memberId: string, input: LapseChoicesInput): Promise<LapseChoiceRow> =>
     deps.store.inTransaction(memberId, async (tx) => {
       await tx.lockMedia();
@@ -144,6 +202,12 @@ export const createMemberPlanChoices = (deps: {
           `At most ${Math.min(cap, INTERNATIONAL_COUNTRIES_MAX)}`,
         );
       }
+      // P-0938 (TRX-713, GAP-MOD10-116): the member's own country is not international.
+      const home = await tx.homeCountry();
+      const own = home === null ? -1 : countries.indexOf(home);
+      if (own >= 0) {
+        throw invalid(`countries.${own}`, 'not_allowed', `${home} is your own country`);
+      }
       const open = new Set(await tx.internationalCountries(countries));
       const closed = countries.find((code) => !open.has(code));
       if (closed) {
@@ -152,6 +216,16 @@ export const createMemberPlanChoices = (deps: {
       const saved = await tx.replaceCountries(countries);
       await tx.completeGoldStep('international');
       return { countries: saved };
+    });
+
+  /**
+   * `GET /v1/me/international` (GD2 read-back; P-0922, TRX-697): the saved countries in order, an
+   * empty list when none; the PUT's access. Writes nothing and records no step.
+   */
+  const readInternational = (memberId: string): Promise<{ countries: string[] }> =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      await requireGoldFlow(tx);
+      return { countries: await tx.savedCountries() };
     });
 
   /** `POST /v1/me/safety-briefing/ack` (GD3). */
@@ -181,7 +255,110 @@ export const createMemberPlanChoices = (deps: {
       return ack;
     });
 
-  return { saveLapseChoices, saveInternational, acknowledgeBriefing };
+  /** The role that holds each plan (`CLASSIC` Premium, `SUPER` Gold). */
+  const HOLDS: Record<UpgradePlan, MemberRole> = { premium: 'CLASSIC', gold: 'SUPER' };
+
+  /** TRX-068: the upgrade routes are for a verified member (Black Badge). */
+  const requireVerified = async (tx: MemberPlanChoicesTx) => {
+    const standing = await tx.standing();
+    if (!standing.verified) {
+      throw new ProblemError('entitlement', {
+        detail: 'The upgrade flow is open to verified members',
+        entitlement: 'profile.premium_sections',
+        upsell: 'B0',
+      });
+    }
+    return standing;
+  };
+
+  /**
+   * `GET /v1/upgrade?plan=` (D15; P-0877, TRX-652, GAP-MOD10-01): the flow's steps, the first not
+   * done and, once the plan is held, the gate's open action delivered once (no server replay).
+   * Only the app performs the action, so only an app read completes it; a web read shows it and
+   * leaves it open (P-0919, TRX-694, GAP-MOD10-110).
+   */
+  const upgrade = (memberId: string, plan: UpgradePlan, clientKind: ClientKind) =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      const { role } = await requireVerified(tx);
+      const held = roleAtLeast(role, HOLDS[plan]);
+      // P-0926 (TRX-701): the plan's photo and clip slots, for P4/GD4.
+      const limits = await tx.limitsOf(HOLDS[plan]);
+      const mediaLimits = { photos: limits.photos, clips: limits.clips };
+      const action = await tx.openPendingAction(plan);
+      if (held) {
+        if (action && clientKind === 'app') await tx.completePendingAction(action.id);
+        return {
+          plan,
+          held,
+          steps: [],
+          next: null,
+          pending_action: summaryOf(action),
+          media_limits: mediaLimits,
+        };
+      }
+      const done = new Set(await tx.upgradeSteps(plan));
+      const steps = UPGRADE_FLOW_STEPS[plan].map((step: UpgradeStep) => ({
+        step,
+        done: step !== 'pay' && done.has(step),
+      }));
+      return {
+        plan,
+        held,
+        steps,
+        next: steps.find((s) => !s.done)?.step ?? null,
+        pending_action: summaryOf(action),
+        media_limits: mediaLimits,
+      };
+    });
+
+  /** `POST /v1/pending-actions` (P6, GD6; P-0877): the action that opened a paid gate. */
+  const recordPendingAction = (
+    memberId: string,
+    input: {
+      kind: PendingActionKind;
+      gate: UpgradePlan;
+      target_user_id?: string | undefined;
+      target_ref?: string | undefined;
+    },
+  ) =>
+    deps.store.inTransaction(memberId, async (tx) => {
+      await requireVerified(tx);
+      if (!(UPGRADE_GATE_KINDS[input.gate] as readonly string[]).includes(input.kind)) {
+        throw invalid(
+          'kind',
+          'not_allowed',
+          `${input.kind} is not an action of the ${input.gate} gate`,
+        );
+      }
+      const needsTarget = input.kind !== 'go_international';
+      if (needsTarget && !input.target_user_id) {
+        throw invalid('target_user_id', 'required', `Required for ${input.kind}`);
+      }
+      if (!needsTarget && input.target_user_id) {
+        throw invalid('target_user_id', 'not_allowed', `${input.kind} names no member`);
+      }
+      if (input.target_user_id && !(await tx.targetAvailable(input.target_user_id))) {
+        throw new ProblemError('not_found');
+      }
+      return summaryOf(
+        await tx.replacePendingAction({
+          kind: input.kind,
+          gate: input.gate,
+          targetUserId: input.target_user_id ?? null,
+          targetRef: input.target_ref ?? null,
+        }),
+      )!;
+    });
+
+  return {
+    readLapseChoices,
+    saveLapseChoices,
+    saveInternational,
+    readInternational,
+    acknowledgeBriefing,
+    upgrade,
+    recordPendingAction,
+  };
 };
 
 export type MemberPlanChoices = ReturnType<typeof createMemberPlanChoices>;

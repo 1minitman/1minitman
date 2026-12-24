@@ -7,6 +7,7 @@ import type {
 } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import type { z } from 'zod';
+import type { AuditFn } from '../../admin-access';
 import type { CaseActor } from '../../safety-cases';
 
 // The ports of A16 appeals (MOD-09-API-08, P-0494; plan §4.3 rules 21–25; TRX-284).
@@ -28,19 +29,34 @@ export interface LiftRequest {
   /** The action row the restriction came from: the lift's row reverses it (rule 21). */
   reversesActionId: string | null;
   reason: string;
+  /** P-0681: a ban's overturn applies these when its unban runs (rule 25). */
+  decisionNote?: string | null;
+  memberMessageKey?: string | null;
 }
 
 /** Lifted (its action row), or a ban's unban sent for its second admin (rule 25: 202). */
 export type LiftResult =
-  | { kind: 'lifted'; actionId: string }
-  | { kind: 'pending_approval'; approvalId: string; expiresAt: string };
+  | {
+      kind: 'lifted';
+      actionId: string;
+      /** P-0650: what waits for the appeal's commit (the account signal, billing); never rejects. */
+      afterCommit?: () => Promise<void>;
+    }
+  | {
+      kind: 'pending_approval';
+      approvalId: string;
+      expiresAt: string;
+      /** P-0681: the request's announcement, after the decision's transaction commits. */
+      afterCommit?: () => Promise<void>;
+    };
 
 /**
  * MOD-05's lift and unban commands (#395, #403), run in the appeal's transaction. Until they are on
  * `develop` the port is `unavailableLift`: 503 `dependency_unavailable` (GAP-MOD09-56).
  */
 export interface LiftPort {
-  lift(tx: Tx, actor: AppealActor, request: LiftRequest): Promise<LiftResult>;
+  /** `audit`: the appeal transaction's own audit (P-0650); a lift needs it. */
+  lift(tx: Tx, actor: AppealActor, request: LiftRequest, audit?: AuditFn): Promise<LiftResult>;
 }
 
 /** The window a restriction kept a member out of what they paid for. */

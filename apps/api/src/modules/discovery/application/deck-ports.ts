@@ -44,7 +44,8 @@ export interface PresenceReader {
 export interface DeckReader {
   /** The member's local day (MOD-07-API-04's `memberLocalDay`). */
   localDay(memberId: string): Promise<string>;
-  cityOf(memberId: string): Promise<number | null>;
+  /** The member's city and its name (one read, GAP-MOD07-43); null without a city. */
+  cityOf(memberId: string): Promise<{ id: number; name: string } | null>;
   /** The filters ES1's copy names: the viewer's distance and ages (`partner_preferences`). */
   filters(memberId: string): Promise<{ max_distance_km: number; age_min: number; age_max: number }>;
   cards(viewerId: string, ids: readonly string[]): Promise<CardRow[]>;
@@ -74,4 +75,12 @@ export interface QuotaPort {
   ): Promise<{ used: number; limit: number | null; remaining: number | null }>;
   outstanding(memberId: string, localDay: string): Promise<number>;
   capProblem(memberId: string, used: number, limit: number): Promise<ProblemDetails>;
+}
+
+/**
+ * `feed.refill`'s queue (MOD-07 plan §4.2; P-0622, TRX-405): asks the worker to rebuild the member's
+ * cached list for the tab. Idempotent: a member's tab is queued once however often it is asked.
+ */
+export interface RefillQueue {
+  request(memberId: string, tab: DeckTab): Promise<void>;
 }

@@ -12,6 +12,7 @@ import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import { reactionReplayer } from './application/reaction-replayer';
 import { createReactions, type Reactions } from './application/reactions';
+import { createServedRecorder } from './application/served-recorder';
 import type { ServedSet } from './application/served-set';
 import { createSpecQuota, type QuotaCache } from './application/spec-quota';
 import { memberLocalDay } from './infrastructure/member-local-day';
@@ -160,6 +161,39 @@ afterAll(async () => {
 }, 120_000);
 
 describe.skipIf(!ready)('the daily spec-view quota (MOD-07-API-03)', () => {
+  // P-0775 (GAP-MOD07-20, TRX-550): what D7 and D4 show is recorded through the same recorder the
+  // likes list and the spec profile use, into the real served set; showing spends nothing, and
+  // the reaction from there pays the day's quota exactly as one from the deck.
+  const recorder = () => createServedRecorder({ served, localDay: (memberId) => dayOf(memberId) });
+
+  test('P-0775: a card shown on D7 or D4 can be liked back; one not shown is still 404', async () => {
+    const active = await newMember('ACTIVE');
+    const day = await dayOf(active);
+    await recorder().record(active, [targets[0]!]);
+    expect(await counted(active, day)).toBe(0);
+    const reactions = service();
+    expect((await react(reactions, active, targets[0]!, 'like')).reaction_id).toBeString();
+    expect(await counted(active, day)).toBe(1);
+    expect(await problemOf(react(reactions, active, targets[1]!, 'like'))).toEqual({
+      code: 'not_found',
+    });
+  });
+
+  test('P-0775: liking back from D7 or D4 at the cap is 402 quota_exhausted, as from the deck, and writes nothing', async () => {
+    const active = await newMember('ACTIVE');
+    const day = await dayOf(active);
+    await setCount(active, day, 50);
+    await recorder().record(active, [targets[2]!]);
+    const before = await reactionCount(active);
+    expect(await problemOf(react(service(), active, targets[2]!, 'like'))).toMatchObject({
+      code: 'quota_exhausted',
+      limit: 50,
+      used: 50,
+    });
+    expect(await reactionCount(active)).toEqual(before);
+    expect(await counted(active, day)).toBe(50);
+  });
+
   test('BASIC: 25 first reactions, the 26th is 402 with the Black Badge upsell and writes nothing', async () => {
     const basic = await newMember('BASIC');
     const day = await dayOf(basic);

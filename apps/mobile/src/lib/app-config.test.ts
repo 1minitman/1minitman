@@ -1,4 +1,10 @@
-import makeConfig, { googleIosUrlScheme, LOCATION_PURPOSE, resolveAppEnv } from '../../app.config';
+import makeConfig, {
+  googleIosUrlScheme,
+  LOCATION_PURPOSE,
+  MICROPHONE_PURPOSE,
+  PHOTOS_PURPOSE,
+  resolveAppEnv,
+} from '../../app.config';
 
 describe('resolveAppEnv', () => {
   it.each(['local', 'dev', 'demo', 'staging', 'production'])('accepts %s', (name) => {
@@ -52,6 +58,33 @@ describe('the native plugins (P-0364)', () => {
       },
     ]);
     expect(JSON.stringify(config)).not.toMatch(/Always|BACKGROUND_LOCATION/);
+  });
+
+  it('opens the photo library only, with no camera (P-0668); it does not block the microphone (P-0800)', () => {
+    // `microphonePermission: false` here would delete the iOS purpose and block RECORD_AUDIO for
+    // the whole app, silently breaking PM8's recording.
+    expect(plugin('expo-image-picker')).toEqual([
+      'expo-image-picker',
+      { photosPermission: PHOTOS_PURPOSE, cameraPermission: false },
+    ]);
+  });
+
+  it('records voice answers in the foreground only, with its purpose; no background playback (P-0800)', () => {
+    expect(plugin('expo-audio')).toEqual([
+      'expo-audio',
+      {
+        microphonePermission: MICROPHONE_PURPOSE,
+        recordAudioAndroid: true,
+        enableBackgroundPlayback: false,
+      },
+    ]);
+    expect(MICROPHONE_PURPOSE).toMatch(/only while you record/);
+    // The iOS key itself, as expo-audio 58.0.12's plugin drops it.
+    expect(config.ios?.infoPlist).toMatchObject({
+      NSMicrophoneUsageDescription: MICROPHONE_PURPOSE,
+    });
+    // Still no camera anywhere, and the image picker keeps its microphone off.
+    expect(JSON.stringify(config)).not.toMatch(/NSCameraUsageDescription/);
   });
 
   it('adds notifications and Apple sign-in; no Google plugin, and only the app scheme without an iOS client id', () => {

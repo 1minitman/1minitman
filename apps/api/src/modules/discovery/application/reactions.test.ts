@@ -2,7 +2,10 @@ import type { Tx } from '@1minitman/db';
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../../platform/errors';
 import { createLogger } from '../../../platform/logger';
-import { noPendingActionCapture } from './pending-action-capture';
+import type { PendingActionCapture } from './pending-action-capture';
+
+/** A capture that stores nothing: these tests check the route, not MOD-06's store. */
+const noPendingActionCapture: PendingActionCapture = { capture: () => Promise.resolve() };
 import type { ReactionStore } from './ports';
 import { createReactions, hourBucket, outboxKeys } from './reactions';
 import { previousDay } from './served-set';

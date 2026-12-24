@@ -1,0 +1,47 @@
+# H1B chat with support (P-0928): from the menu to Help, then the chat; the member's first message
+# opens the ticket (no fixture needed) and shows in the thread (SUPPORT_TEXT, the run's own text).
+appId: ${APP_ID}
+name: H1B · write to support
+tags:
+  - signed-in
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- tapOn:
+    id: 'specs.menu'
+- tapOn:
+    id: 'menu.help'
+- tapOn:
+    id: 'help.chat'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.H1B'
+    timeout: 15000
+- tapOn:
+    id: 'h1b-msg'
+- inputText: ${SUPPORT_TEXT}
+# A tap that lands while iOS is still settling the typed text can be swallowed (seen on the
+# simulator); tap again while the composer still holds the text. A repeat cannot send twice: Send is
+# disabled once the composer is empty.
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: 'h1b-msg'
+        text: ${SUPPORT_TEXT}
+    commands:
+      - tapOn:
+          id: 'h1b.send'
+      - waitForAnimationToEnd
+- extendedWaitUntil:
+    visible:
+      # Contains: the bubble's accessible text also carries its time and state.
+      text: '.*${SUPPORT_TEXT}.*'
+    timeout: 15000
+- assertNotVisible:
+    id: 'h1b-msg'
+    text: ${SUPPORT_TEXT}
+- takeScreenshot: h1b-sent

@@ -4,9 +4,12 @@ export {
   getObjectBytes,
   getObjectText,
   headObject,
+  listObjects,
   MAX_SINGLE_PUT_BYTES,
   ObjectStoreError,
   putObject,
+  type ListedObject,
+  type ObjectPage,
   type ObjectTarget,
   type PutBody,
 } from './objects';

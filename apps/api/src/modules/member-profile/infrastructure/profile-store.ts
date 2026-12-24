@@ -6,6 +6,7 @@ import {
   type Tx,
 } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import type { UpgradeStepRef } from '../domain/upgrade-steps';
 import type { ProfileChange } from '../domain/profile';
 import type {
   MediaSlotRow,
@@ -85,6 +86,20 @@ export const readPromptPositions = async (tx: Tx, memberId: string): Promise<num
     SELECT position FROM prompt_answers
      WHERE user_id = ${memberId}::uuid AND removed_at IS NULL ORDER BY position`);
   return rows.map((row) => Number(row.position));
+};
+
+/** Upgrade flow steps done (P-0877): once each; a step already done keeps its first time. */
+export const recordUpgradeSteps = async (
+  tx: Tx,
+  memberId: string,
+  steps: readonly UpgradeStepRef[],
+): Promise<void> => {
+  for (const { flow, step } of steps) {
+    await tx.execute(sql`
+      INSERT INTO upgrade_progress (user_id, flow, step)
+      VALUES (${memberId}::uuid, ${flow}::plan_t, ${step})
+      ON CONFLICT DO NOTHING`);
+  }
 };
 
 export const readUpgradeProgress = async (
@@ -182,6 +197,7 @@ export const profileTx = (tx: Tx, memberId: string, signer?: VariantSigner): Pro
   mediaSlots: () => readMediaSlots(tx, memberId, signer),
   promptPositions: () => readPromptPositions(tx, memberId),
   upgradeProgress: () => readUpgradeProgress(tx, memberId),
+  completeUpgradeSteps: (steps) => recordUpgradeSteps(tx, memberId, steps),
   strengthInputs: (plan) => readStrengthInputs(tx, memberId, plan),
   config: (key) => readConfigValue(tx, key),
   knownLanguages: (codes) => knownLanguages(tx, codes),

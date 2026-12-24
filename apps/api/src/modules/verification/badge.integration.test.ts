@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import {
   ensureDraft,
@@ -91,16 +92,57 @@ describe.skipIf(!memberUrl || !adminUrl)('the badge lifecycle on PostgreSQL', ()
     pending_action: { kind: 'like', gate: 'black_badge' },
   };
 
-  test('B0 with nothing started: no application, no price yet, no pending action; no row written', async () => {
+  /** The active web (Flutterwave) Black Badge price, as MOD-10 holds it. */
+  const webPrice = async () => {
+    const [row] = await admin.db.execute<{ amount: number }>(sql`
+      SELECT pr.amount_usd_cents::int AS amount FROM prices pr JOIN products p ON p.id = pr.product_id
+       WHERE p.code = 'black_badge' AND pr.provider = 'flutterwave' AND pr.is_active
+         AND pr.valid_to IS NULL`);
+    return row ? Number(row.amount) : null;
+  };
+
+  test('B0 with nothing started: no application, the web price, no pending action; no row written', async () => {
     const userId = await member();
+    const amount = await webPrice();
+    expect(amount).toBeGreaterThan(0);
     expect(await store().overview(userId)).toEqual({
       application: null,
-      price: null,
+      price: { amount_usd_cents: amount!, currency: 'USD' },
       pending_action: null,
     });
     const rows = await admin.db.execute(sql`
       SELECT 1 FROM badge_applications WHERE user_id = ${userId}::uuid`);
     expect(rows).toHaveLength(0);
+  });
+
+  test('B0 with no active web price: price null, though the stores are priced (GAP-MOD06-12, P-0961)', async () => {
+    const userId = await member();
+    // MOD-10's own row, closed for this test only and put back, under the shared-tables lock.
+    const owner = createDatabase({
+      url: process.env.DATABASE_MIGRATION_URL ?? '',
+      surface: 'admin',
+      appEnv: 'local',
+      max: 1,
+    });
+    const flip = (active: boolean) =>
+      owner.db.execute(sql`
+        UPDATE prices pr SET is_active = ${active}
+          FROM products p
+         WHERE p.id = pr.product_id AND p.code = 'black_badge' AND pr.provider = 'flutterwave'
+           AND pr.valid_to IS NULL`);
+    try {
+      await withSharedTablesLock(async () => {
+        await flip(false);
+        try {
+          expect((await store().overview(userId)).price).toBeNull();
+        } finally {
+          await flip(true);
+        }
+      });
+      expect((await store().overview(userId)).price).not.toBeNull();
+    } finally {
+      await owner.close();
+    }
   });
 
   test('vibes without badge_context only save; with it they start the draft and its pending action', async () => {

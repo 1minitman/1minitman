@@ -1,19 +1,39 @@
 // Ports of the chat reads (MOD-08-API-05, P-0449).
 
-/**
- * A signed URL for one of a member's media (#400's variant signer once wired; TRX-219). Until
- * then `nullChatSigner` answers null, which the contract allows: list and search show no photo.
- * Chat attachments (`chat_image`, `chat_voice`) have no rendition yet (GAP-MOD08-25).
- */
-export interface ChatSigner {
-  sign(input: { userId: string; mediaId: string }): Promise<string | null>;
+/** A short-lived read URL and when it lapses. */
+export interface SignedMedia {
+  url: string;
+  expiresAt: string;
+  /** A voice note's length (P-0862, from `chat_media_variants()`); null for an image. */
+  durationMs?: number | null;
 }
 
-export const nullChatSigner: ChatSigner = { sign: () => Promise.resolve(null) };
+/**
+ * The chat reads' signer (#400's variant signer; TRX-219).
+ * - `attachments`: chat attachments and intro voice notes, only those `viewerId` may see
+ *   (`chat_media_variants()`, migration 0230, P-0809). The answer maps media id to URL; an id left
+ *   out signs to null.
+ * - `photo`: the other member's main photo (the chat list, search, the request card), only when
+ *   shown (P-0825); null otherwise, which the contract allows.
+ */
+export interface ChatSigner {
+  photo(input: { userId: string; mediaId: string }): Promise<string | null>;
+  attachments(
+    viewerId: string,
+    mediaIds: readonly string[],
+  ): Promise<ReadonlyMap<string, SignedMedia>>;
+}
+
+export const nullChatSigner: ChatSigner = {
+  photo: () => Promise.resolve(null),
+  attachments: () => Promise.resolve(new Map()),
+};
 
 export interface ChatRow {
   conversationId: string;
   kind: string;
+  /** The match a match chat came from (D10's Unmatch); null for a Direct Spec chat. */
+  matchId: string | null;
   state: string;
   otherUserId: string;
   /** Null when the other member's profile is not readable (hidden or blocked): a placeholder. */
@@ -47,6 +67,16 @@ export interface SearchHitRow {
 export interface Position {
   key: string;
   id: string;
+}
+
+export interface OtherMemberRow {
+  /** The conversation's match (D10's Unmatch, P-0837); null for a Direct Spec chat. */
+  matchId: string | null;
+  userId: string;
+  nickname: string | null;
+  /** The main photo, only when active and approved and the profile readable. */
+  mainPhotoMediaId: string | null;
+  isVerified: boolean;
 }
 
 export interface ParticipantRow {
@@ -104,6 +134,13 @@ export interface ChatReader {
     memberId: string,
     input: { pattern: string; conversationId?: string; after?: Position; limit: number },
   ): Promise<SearchHitRow[] | null>;
+  /**
+   * The other member of the caller's conversation as D9's header and Report/Block target show
+   * them (P-0837): their id always; nickname, main photo and verification only while their
+   * profile is readable to the caller (0071's `profiles_read`: not hidden, no block either way,
+   * not erased), as the chat list applies it. Null when the caller is not in the conversation.
+   */
+  other(memberId: string, conversationId: string): Promise<OtherMemberRow | null>;
   /** The caller's participant row, or null when they are not in the conversation. */
   participant(memberId: string, conversationId: string): Promise<ParticipantRow | null>;
   thread(

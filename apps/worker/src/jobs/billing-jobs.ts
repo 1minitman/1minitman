@@ -1,0 +1,206 @@
+import type { FlutterwaveClient, RevenueCatClient } from '@1minitman/billing';
+import { runBillingReconcile } from '../billing/billing-reconcile';
+import { runBriefingRefresh } from '../billing/briefing-refresh';
+import { runEntitlementsReconcile } from '../billing/entitlements-reconcile';
+import { runBillingGrace, type GraceDeps } from '../billing/grace';
+import { runInvoices, type InvoiceStorage } from '../billing/invoices';
+import { runLapsePurge } from '../billing/lapse-purge';
+import { loadEnv } from '../config/env';
+import { exportStorageFromEnv } from '../exports/settings';
+import { runTrialReminders } from '../billing/trial-reminder';
+import { retryFailedWebhooks } from '../billing/webhooks-retry';
+import { createWorkerEntitlementSignal } from '../entitlements/signal';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { defineJob } from '../platform/job';
+import {
+  flutterwaveFromProcess,
+  revenueCatFromProcess,
+  signalRedisFromProcess,
+  type SignalRedis,
+} from './billing-sync';
+
+// MOD-10-WRK-01 (P-0521; plan §4.2; TRX-309): `billing.grace`, `billing.trial_reminder` and
+// `webhooks.retry`, on the crons of migration 0113 (`5 * * * *`, `10 * * * *`, every minute).
+
+/**
+ * `billing.grace`: N15 on days 1, 4 and 6, and the end of grace. The Redis for the signal is opened
+ * when a run starts and closed when it ends; without `REDIS_URL` (local only) the cached record
+ * rebuilds on its next read. The lapse port is a no-op: BL6's choices and defaults are applied in
+ * the database on the plan drop (migration 0232, P-0820; GAP-MOD10-66 closed).
+ */
+export const createBillingGrace = (options: {
+  redis: () => SignalRedis | null;
+  afterLapse?: GraceDeps['afterLapse'];
+}) =>
+  defineJob({
+    name: 'billing.grace',
+    expireInSeconds: 600,
+    async handle(_payload, { database, logger, signal }) {
+      const redis = options.redis();
+      try {
+        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const outcome = await runBillingGrace(
+          {
+            database,
+            logger,
+            notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+            afterLapse: options.afterLapse ?? (() => Promise.resolve()),
+          },
+          signal ? { signal } : {},
+        );
+        logger.info('billing.grace finished', { ...outcome });
+      } finally {
+        redis?.close();
+      }
+    },
+  });
+
+export const billingGrace = createBillingGrace({ redis: signalRedisFromProcess });
+
+/** `billing.trial_reminder`: N16 once, in the 24 hours before a store trial's charge. */
+export const billingTrialReminder = defineJob({
+  name: 'billing.trial_reminder',
+  expireInSeconds: 600,
+  async handle(_payload, { database, logger, signal }) {
+    const outcome = await runTrialReminders(database, signal ? { signal } : {});
+    logger.info('billing.trial_reminder finished', { ...outcome });
+  },
+});
+
+/** `webhooks.retry`: failed billing webhook events back to `received` after their backoff. */
+export const webhooksRetry = defineJob({
+  name: 'webhooks.retry',
+  expireInSeconds: 50,
+  async handle(_payload, { database, logger }) {
+    const outcome = await retryFailedWebhooks({
+      database,
+      notifier: postgresFailureNotifier(database),
+    });
+    logger.info('webhooks.retry finished', { ...outcome });
+  },
+});
+
+// MOD-10-WRK-02 (P-0526; plan §4.2, §8 row 13; TRX-313): `billing.reconcile`,
+// `entitlements.reconcile`, `lapse.purge`, `briefing.refresh` and `invoices.render`, on the crons
+// of migration 0113.
+
+/** `billing.reconcile`: our ledger against each configured provider for the previous UTC day. */
+export const createBillingReconcile = (options: {
+  flutterwave: () => Pick<FlutterwaveClient, 'verifyByReference'> | null;
+  revenueCat: () => Pick<RevenueCatClient, 'subscriber'> | null;
+  productionOnly: boolean;
+}) =>
+  defineJob({
+    name: 'billing.reconcile',
+    expireInSeconds: 1800,
+    async handle(_payload, { database, logger }) {
+      const results = await runBillingReconcile({
+        database,
+        flutterwave: options.flutterwave(),
+        revenueCat: options.revenueCat(),
+        productionOnly: options.productionOnly,
+      });
+      const waiting = results.filter((r) => r.state === 'not_configured').map((r) => r.provider);
+      if (waiting.length > 0) logger.warn('billing.reconcile skipped providers', { waiting });
+      logger.info('billing.reconcile finished', {
+        results: results.map((r) => `${r.provider}:${r.state}`),
+      });
+    },
+  });
+
+const productionOnly = (process.env.APP_ENV ?? 'local') === 'production';
+
+export const billingReconcile = createBillingReconcile({
+  flutterwave: () => flutterwaveFromProcess().flutterwave,
+  revenueCat: () =>
+    process.env.REVENUECAT_SECRET_API_KEY?.trim() ? revenueCatFromProcess() : null,
+  productionOnly,
+});
+
+/** `entitlements.reconcile`: every drifted member's role repaired, with a provider re-read. */
+export const createEntitlementsReconcile = (options: { redis: () => SignalRedis | null }) =>
+  defineJob({
+    name: 'entitlements.reconcile',
+    expireInSeconds: 1800,
+    async handle(_payload, { database, logger, signal }) {
+      const redis = options.redis();
+      try {
+        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const outcome = await runEntitlementsReconcile(
+          {
+            database,
+            logger,
+            notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
+          },
+          signal ? { signal } : {},
+        );
+        if (outcome.drifted > 0) logger.warn('entitlements.reconcile found drift', { ...outcome });
+        else logger.info('entitlements.reconcile finished', { ...outcome });
+      } finally {
+        redis?.close();
+      }
+    },
+  });
+
+export const entitlementsReconcile = createEntitlementsReconcile({ redis: signalRedisFromProcess });
+
+/** `lapse.purge`: lapsed extras deleted after their hide, under the legal-hold check. */
+export const lapsePurge = defineJob({
+  name: 'lapse.purge',
+  expireInSeconds: 1800,
+  async handle(_payload, { database, logger, signal }) {
+    const outcome = await runLapsePurge(database, signal ? { signal } : {});
+    logger.info('lapse.purge finished', { ...outcome });
+  },
+});
+
+/** `briefing.refresh`: GD3 shown again to Gold members whose tick has expired. */
+export const briefingRefresh = defineJob({
+  name: 'briefing.refresh',
+  expireInSeconds: 600,
+  async handle(_payload, { database, logger }) {
+    const outcome = await runBriefingRefresh(database);
+    logger.info('briefing.refresh finished', { ...outcome });
+  },
+});
+
+/** The invoice documents bucket from the process settings (the media token, P-0515). */
+export const invoiceStorageFromProcess = (
+  source: Record<string, string | undefined> = process.env,
+): InvoiceStorage => {
+  const env = loadEnv(source);
+  if (!env.R2_BUCKET_INVOICES) return { ok: false, missing: ['R2_BUCKET_INVOICES'] };
+  const storage = exportStorageFromEnv({ ...env, R2_BUCKET_EXPORTS: env.R2_BUCKET_INVOICES });
+  return storage;
+};
+
+/** `invoices.render`: numbers (off in production, GAP-MOD10-88), then PDFs. */
+export const createInvoicesRender = (options: { storage: () => InvoiceStorage; appEnv: string }) =>
+  defineJob({
+    name: 'invoices.render',
+    expireInSeconds: 240,
+    async handle(_payload, { database, logger, signal }) {
+      const storage = options.storage();
+      const outcome = await runInvoices(
+        {
+          database,
+          storage,
+          numbering: options.appEnv !== 'production',
+          onRenderFailed: (invoiceId, error) =>
+            logger.warn('invoices.render could not store a PDF', {
+              invoice: invoiceId,
+              error: error instanceof Error ? error.name : 'error',
+            }),
+        },
+        signal ? { signal } : {},
+      );
+      if (!storage.ok)
+        logger.warn('invoices.render is waiting for storage', { missing: storage.missing });
+      logger.info('invoices.render finished', { ...outcome });
+    },
+  });
+
+export const invoicesRender = createInvoicesRender({
+  storage: invoiceStorageFromProcess,
+  appEnv: process.env.APP_ENV ?? 'local',
+});

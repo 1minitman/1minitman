@@ -90,13 +90,13 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
     });
   });
 
-  test('migration 0067: both jobs have their cron; feed.refill has none yet', async () => {
+  test('migrations 0067 and 0195: the three MOD-07 jobs have their cron', async () => {
     const rows = await worker.db.execute<{ name: string; cron: string | null }>(sql`
       SELECT name, cron FROM worker_jobs
        WHERE name IN ('cooldowns.purge', 'quota.reset', 'feed.refill') ORDER BY name`);
     expect([...rows]).toEqual([
       { name: 'cooldowns.purge', cron: '30 3 * * *' },
-      { name: 'feed.refill', cron: null },
+      { name: 'feed.refill', cron: '* * * * *' },
       { name: 'quota.reset', cron: '0 * * * *' },
     ]);
   });
@@ -111,7 +111,8 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
         VALUES (${memberId}::uuid, 'specs_viewed', ${day}::date, 'day', ${count}, ${limit})`);
     const notices = async (memberId: string) =>
       worker.db.execute<{ template_code: string; dedupe_key: string; params: unknown }>(sql`
-        SELECT template_code, dedupe_key, params FROM notifications WHERE user_id = ${memberId}::uuid`);
+        SELECT template_code, dedupe_key, params FROM notifications WHERE user_id = ${memberId}::uuid
+         ORDER BY dedupe_key`);
     const runAt = (at: Date) =>
       createQuotaReset({ now: () => at, onlyUsers: members }).handle(
         {},
@@ -122,15 +123,16 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
       const capped = await newMember();
       await counter(capped, YESTERDAY, 25, 25);
       await runAt(LAGOS_SIX_PM);
-      expect([...(await notices(capped))]).toEqual([
-        {
+      // N10 goes to push and the inbox (P-0831, MOD-11 rule 3): one row per channel.
+      expect([...(await notices(capped))]).toEqual(
+        ['in_app', 'push'].map((channel) => ({
           template_code: 'N10',
-          dedupe_key: `n10:${capped}:2026-12-12:push`,
+          dedupe_key: `n10:${capped}:2026-12-12:${channel}`,
           params: { count: 25 },
-        },
-      ]);
+        })),
+      );
       await runAt(LAGOS_SIX_PM);
-      expect(await notices(capped)).toHaveLength(1);
+      expect(await notices(capped)).toHaveLength(2);
     });
 
     test('no N10: below the cap, no counter, an hour other than 18:00, not active, or no cap for the role', async () => {
@@ -155,7 +157,7 @@ describe.skipIf(!databaseTestsReady)('the MOD-07 discovery jobs on PostgreSQL (P
       const unknownZone = await newMember({ zone: 'Mars/Olympus_Mons', country: 'NG' });
       await counter(unknownZone, YESTERDAY, 50, 50);
       await runAt(LAGOS_SIX_PM);
-      expect(await notices(unknownZone)).toHaveLength(1);
+      expect(await notices(unknownZone)).toHaveLength(2);
     });
   });
 });

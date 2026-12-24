@@ -345,12 +345,14 @@ export const createOutbox = ({
      * Keeps an action for later. Returns the item, whose `id` the caller also uses for its
      * optimistic update, or null when it was not kept (the device could not save it, the queue
      * is full, or nobody is known to be signed in): the caller then treats the action as failed instead of pretending it is
-     * queued.
+     * queued. `id` is given when the action was already tried once with that client id (a
+     * reaction sent online whose answer was lost): the replay then carries the same id, so the
+     * server's replay check keeps it to one action (P-0676).
      */
-    enqueue(kind: string, payload: OutboxPayload): OutboxItem | null {
+    enqueue(kind: string, payload: OutboxPayload, id: string = newId()): OutboxItem | null {
       // No known member, no queue: the action would have nobody to be sent as.
       if (member === null) return null;
-      const item: OutboxItem = { id: newId(), kind, payload, queuedAt: now(), member, faults: 0 };
+      const item: OutboxItem = { id, kind, payload, queuedAt: now(), member, faults: 0 };
       try {
         const queued = read();
         if (queued.length >= OUTBOX_MAX_ITEMS) return null;
@@ -378,6 +380,18 @@ export const createOutbox = ({
       return () => {
         listeners.delete(listener);
       };
+    },
+
+    /**
+     * Takes one item out unsent, when the member deletes it (ES6, P-0883). True when it was still
+     * queued. One already on its way in a run may still arrive: the server's replay check then
+     * keeps it to one.
+     */
+    discard(id: string): boolean {
+      const queued = read();
+      if (!queued.some((item) => item.id === id)) return false;
+      write(queued.filter((item) => item.id !== id));
+      return true;
     },
 
     /** Everything queued, held items included. */

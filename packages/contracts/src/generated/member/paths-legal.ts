@@ -15,13 +15,15 @@ export interface paths {
         };
         /**
          * Read a legal document
-         * @description C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published.
+         * @description C5 and A5. The current version in the locale asked, else English (GAP-MOD03-60). Outside production the latest draft stands in while nothing is published. With `version`, that published version instead, in effect or not (GAP-MOD16-03, TRX-021; MOD-16-API-01); an unknown or unpublished version is 404.
          */
         get: {
             parameters: {
                 query?: {
                     /** @description Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60). */
                     locale?: "en" | "pcm" | "fr";
+                    /** @description One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies. */
+                    version?: string;
                 };
                 header?: never;
                 path: {
@@ -38,6 +40,15 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["LegalDocument"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `not_found`: Not found */

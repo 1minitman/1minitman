@@ -5,6 +5,7 @@ import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import type { ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
+import { signEvidenceOriginal } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
 import type {
   AppealActor,
@@ -260,21 +261,44 @@ const notifyMember = (tx: Tx, row: Row) =>
     dedupeKey: `appeal:${row.id}`,
   });
 
-/** The rendition to show, as A13 signs it: `review`, else `original`; never the raw upload. */
+/**
+ * The appeal's evidence for the console (P-0760, TRX-537). An appeal attaches only the member's
+ * own `evidence` uploads (`ownEvidence`), which `media.process` cleans into `originals` and gives
+ * no renditions, so they are signed there once processed. Anything else is signed as A13 signs it:
+ * `review`, else `original`, in variants; never the raw upload.
+ */
 const signed = (
-  variants: Record<string, { key?: unknown }> | null,
-  mediaId: string,
+  item: {
+    media_id: string;
+    user_id: string;
+    kind: string;
+    status: string;
+    storage_key: string;
+    variants: Record<string, { key?: unknown }> | null;
+  },
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
 ) => {
-  const rendition = variants?.review ?? variants?.original;
-  if (!storage || !rendition || typeof rendition.key !== 'string') {
-    return { media_id: mediaId, url: null, url_expires_at: null };
+  const none = { media_id: item.media_id, url: null, url_expires_at: null };
+  if (!storage) return none;
+  if (item.kind === 'evidence') {
+    const link = signEvidenceOriginal(storage, {
+      mediaId: item.media_id,
+      userId: item.user_id,
+      kind: item.kind,
+      status: item.status,
+      storageKey: item.storage_key,
+    });
+    return link
+      ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
+      : none;
   }
+  const rendition = item.variants?.review ?? item.variants?.original;
+  if (!rendition || typeof rendition.key !== 'string') return none;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
     { expiresInSeconds: 300 },
   );
-  return { media_id: mediaId, url: link.url, url_expires_at: link.expiresAt.toISOString() };
+  return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
 };
 
 export interface AppealStoreDeps {
@@ -372,13 +396,15 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
      * suspension through MOD-05's lift with its owed paid days credited first; a ban through the
      * unban approval (202). The member gets N28 once the decision is final.
      */
-    decide(
+    async decide(
       actor: AppealActor,
       appealId: string,
       input: AppealDecideInput,
       slaHours: number,
     ): Promise<AppealDecided> {
-      return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      // P-0650: a lift's follow-ups wait for this transaction's commit.
+      let afterCommit: (() => Promise<void>) | undefined;
+      const answer = await withAuditedAdminTx(database, actor.context, async (tx, audit) => {
         const row = await inScope(tx, actor, appealId, slaHours, true);
         if (row.original_admin === actor.adminId) originalDecider();
         if (row.status !== 'in_review' || !row.case_id) {
@@ -441,15 +467,23 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           endsAt: row.lifted_at ?? new Date().toISOString(),
         };
         const days = await deps.credits.owedDays(tx, window);
-        const lifted = await deps.lift.lift(tx, actor, {
-          appealId: row.id,
-          caseId: row.case_id,
-          memberId: row.user_id,
-          restrictionId: row.restriction_id,
-          kind: row.kind!,
-          reversesActionId: row.restriction_action_id,
-          reason: input.reason,
-        });
+        const lifted = await deps.lift.lift(
+          tx,
+          actor,
+          {
+            appealId: row.id,
+            caseId: row.case_id,
+            memberId: row.user_id,
+            restrictionId: row.restriction_id,
+            kind: row.kind!,
+            reversesActionId: row.restriction_action_id,
+            reason: input.reason,
+            decisionNote: input.decision_note ?? null,
+            memberMessageKey: input.member_message_key ?? null,
+          },
+          audit,
+        );
+        afterCommit = lifted.afterCommit;
         if (lifted.kind === 'pending_approval') {
           // The credit belongs to the unban's execution: booked now, a denied or expired approval
           // would leave it for a ban that stands. Until the unban carries it, a ban overturn that
@@ -492,6 +526,8 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
         }
         return close('overturned', row.kind === 'banned' ? 'unban' : 'lift_restriction');
       });
+      await afterCommit?.();
+      return answer;
     },
 
     /** Frozen screenshots only, signed for 5 minutes; every open writes `appeal.evidence.view`. */
@@ -507,9 +543,16 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           id: string;
           caption: string | null;
           media_id: string;
+          user_id: string;
+          kind: string;
+          status: string;
+          storage_key: string;
           variants: Record<string, { key?: unknown }> | null;
         }>(sql`
-          SELECT e.id, e.caption, e.media_id, m.variants
+          SELECT e.id, e.caption, e.media_id::text AS media_id, m.user_id::text AS user_id,
+                 m.kind::text AS kind,
+                 CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS status,
+                 m.storage_key, m.variants
             FROM appeal_evidence e JOIN media_assets m ON m.id = e.media_id
            WHERE e.appeal_id = ${row.id}::uuid ORDER BY e.created_at, e.id`);
         const [me] = await tx.execute<{ display_name: string }>(sql`
@@ -520,7 +563,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signed(item.variants, item.media_id, deps.storage),
+            media: signed(item, deps.storage),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,

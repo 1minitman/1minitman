@@ -33,7 +33,8 @@ const SAMPLES: Record<string, string> = {
   'billing.grace_days': 'billing',
   'lapse.hide_extras_days': 'billing',
   'deletion.grace_days': 'billing',
-  'export.link_valid_days': 'billing',
+  // Moved to the privacy group by migration 0197 (MOD-16-API-03, P-0627).
+  'export.link_valid_days': 'privacy',
   'badge.sla_hours': 'verification',
   'auth.session_absolute_days': 'auth',
   'notifications.quiet_start': 'notifications',

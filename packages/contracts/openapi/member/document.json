@@ -56,7 +56,8 @@
                     "provider_email_unverified",
                     "voip_blocked",
                     "not_allowed",
-                    "self"
+                    "self",
+                    "self_lockout"
                   ]
                 },
                 "message": {
@@ -205,6 +206,115 @@
           "url_expires_at"
         ]
       },
+      "Preferences": {
+        "type": "object",
+        "properties": {
+          "show_me": {
+            "$ref": "#/components/schemas/Interest"
+          },
+          "age_min": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "age_max": {
+            "type": "integer",
+            "minimum": 18,
+            "maximum": 99
+          },
+          "max_distance_km": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          },
+          "intentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Intention"
+            },
+            "minItems": 1,
+            "maxItems": 5
+          },
+          "verified_only": {
+            "type": "boolean"
+          },
+          "active_this_week": {
+            "type": "boolean"
+          },
+          "include_international": {
+            "type": "boolean",
+            "description": "Gold (`discovery.international`); stored from a verified member (TRX-068)."
+          },
+          "open_to_long_distance": {
+            "type": "boolean"
+          },
+          "open_to_relocating": {
+            "type": "boolean"
+          },
+          "open_when_travelling": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z0-9_]{1,40}$",
+                "description": "An option of that set (`options.key`).",
+                "example": "never"
+              },
+              "maxItems": 20
+            },
+            "description": "The options the member is open to, per set that can be a deal-breaker."
+          },
+          "dealbreakers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z_]{2,40}$",
+              "description": "An option set (`option_sets.key`).",
+              "example": "smoking"
+            },
+            "maxItems": 30,
+            "description": "Sets that must match (Premium, `profile.premium_sections`; stored from a verified member, TRX-068). Each needs options in `options`."
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z]{2,3}(-[a-z0-9]{2,8})?$",
+              "example": "yo"
+            },
+            "maxItems": 34
+          }
+        },
+        "required": [
+          "show_me",
+          "age_min",
+          "age_max",
+          "max_distance_km",
+          "intentions",
+          "verified_only",
+          "active_this_week",
+          "include_international",
+          "open_to_long_distance",
+          "open_to_relocating",
+          "open_when_travelling",
+          "options",
+          "dealbreakers",
+          "languages"
+        ],
+        "additionalProperties": false
+      },
+      "Interest": {
+        "type": "string",
+        "enum": [
+          "men",
+          "women",
+          "both"
+        ]
+      },
       "Intention": {
         "type": "string",
         "enum": [
@@ -214,6 +324,65 @@
           "friends",
           "figuring_out"
         ]
+      },
+      "PendingActionSummary": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "like",
+              "somewhat",
+              "open_profile",
+              "open_chat",
+              "keep_talking",
+              "direct_spec",
+              "go_international"
+            ]
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "black_badge",
+              "premium",
+              "gold"
+            ]
+          },
+          "target_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "target_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "gate",
+          "target_user_id",
+          "target_ref",
+          "created_at",
+          "expires_at"
+        ],
+        "description": "The open action that opened this paywall. Once the plan is held it is delivered once: this read completes it and the app performs it (no server replay)."
       },
       "MemberTrial": {
         "type": [
@@ -256,6 +425,170 @@
         "enum": [
           "match",
           "maybe"
+        ]
+      },
+      "VenueCategory": {
+        "type": "string",
+        "enum": [
+          "cafe",
+          "restaurant",
+          "gallery",
+          "park",
+          "mall",
+          "culture",
+          "other_public"
+        ]
+      },
+      "VenuePoint": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ]
+      },
+      "GroupInvite": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "inviter_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invitee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GroupInviteStatus"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "responded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "group_id",
+          "group_name",
+          "inviter_id",
+          "invitee_id",
+          "status",
+          "created_at",
+          "responded_at",
+          "expires_at"
+        ]
+      },
+      "GroupInviteStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "expired",
+          "revoked"
+        ]
+      },
+      "GroupMembership": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/GroupMemberStatus"
+          },
+          "role": {
+            "$ref": "#/components/schemas/GroupRole"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "unread_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "joined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "role",
+          "muted",
+          "unread_count",
+          "last_read_at",
+          "joined_at",
+          "requested_at"
+        ]
+      },
+      "GroupMemberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "pending_approval",
+          "invited",
+          "left",
+          "removed",
+          "banned"
+        ]
+      },
+      "GroupRole": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "admin",
+          "member"
         ]
       },
       "MessageReaction": {
@@ -470,48 +803,6 @@
           "direct"
         ]
       },
-      "IntroStatus": {
-        "type": "string",
-        "enum": [
-          "waiting",
-          "live",
-          "ended",
-          "decided",
-          "expired"
-        ]
-      },
-      "FairUseNotice": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "enum": [
-              "chat.fair_use"
-            ]
-          }
-        },
-        "required": [
-          "key"
-        ]
-      },
-      "DmKind": {
-        "type": "string",
-        "enum": [
-          "direct_spec",
-          "group_member"
-        ]
-      },
-      "DmStatus": {
-        "type": "string",
-        "enum": [
-          "pending",
-          "accepted",
-          "declined",
-          "blocked",
-          "expired",
-          "filtered"
-        ]
-      },
       "SpecCard": {
         "type": "object",
         "properties": {
@@ -562,6 +853,233 @@
           "distance_band",
           "shared_specs",
           "active_now"
+        ]
+      },
+      "IntroStatus": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "waiting",
+          "live",
+          "ended",
+          "decided",
+          "expired",
+          null
+        ]
+      },
+      "FairUseNotice": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "chat.fair_use"
+            ]
+          }
+        },
+        "required": [
+          "key"
+        ]
+      },
+      "DmKind": {
+        "type": "string",
+        "enum": [
+          "direct_spec",
+          "group_member"
+        ]
+      },
+      "DmStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "accepted",
+          "declined",
+          "blocked",
+          "expired",
+          "filtered"
+        ]
+      },
+      "MemberBilling": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "free",
+              "premium",
+              "gold"
+            ]
+          },
+          "banner": {
+            "$ref": "#/components/schemas/BillingBanner"
+          },
+          "subscription": {
+            "$ref": "#/components/schemas/MemberSubscription"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/MemberPaymentMethod"
+          },
+          "trial": {
+            "$ref": "#/components/schemas/MemberTrial"
+          },
+          "store_manage_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
+        "required": [
+          "plan",
+          "banner",
+          "subscription",
+          "payment_method",
+          "trial",
+          "store_manage_url"
+        ]
+      },
+      "BillingBanner": {
+        "type": "string",
+        "enum": [
+          "on_hold",
+          "grace",
+          "trial",
+          "cancelled_ends_soon",
+          "switching_down",
+          "active",
+          "none"
+        ]
+      },
+      "MemberSubscription": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "plan": {
+            "type": "string",
+            "enum": [
+              "premium",
+              "gold"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "grace",
+              "on_hold",
+              "cancelled",
+              "paused"
+            ]
+          },
+          "billed_via": {
+            "$ref": "#/components/schemas/BilledVia"
+          },
+          "current_period_end": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cancel_at_period_end": {
+            "type": "boolean"
+          },
+          "grace_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trial_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "scheduled_plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "free",
+              "premium",
+              "gold",
+              null
+            ]
+          },
+          "scheduled_change_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "plan",
+          "status",
+          "billed_via",
+          "current_period_end",
+          "cancel_at_period_end",
+          "grace_ends_at",
+          "trial_end",
+          "scheduled_plan",
+          "scheduled_change_at"
+        ]
+      },
+      "BilledVia": {
+        "type": "string",
+        "enum": [
+          "app_store",
+          "google_play",
+          "flutterwave"
+        ]
+      },
+      "MemberPaymentMethod": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "brand": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last4": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^[0-9]{4}$"
+          },
+          "exp_month": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 12
+          },
+          "exp_year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "brand",
+          "last4",
+          "exp_month",
+          "exp_year"
         ]
       },
       "CallJoin": {

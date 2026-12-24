@@ -1,5 +1,5 @@
 import { assertObjectKey, trimTrailingSlashes } from './keys';
-import { objectPath, signRequest, type SigningCredentials } from './sigv4';
+import { objectPath, signRequest, uriEncode, type SigningCredentials } from './sigv4';
 
 /**
  * Server-side object calls signed in the `Authorization` header, for callers that hold the bytes
@@ -25,7 +25,7 @@ export const MAX_SINGLE_PUT_BYTES = 5 * 1024 ** 3 - 5 * 1024 ** 2;
 export class ObjectStoreError extends Error {
   override readonly name = 'ObjectStoreError';
   constructor(
-    readonly operation: 'head' | 'get' | 'put' | 'delete',
+    readonly operation: 'head' | 'get' | 'put' | 'delete' | 'list',
     readonly status: number,
   ) {
     super(`object store ${operation} answered ${status}`);
@@ -173,4 +173,94 @@ export const putObject = async (
   const text = await res.text();
   if (!res.ok || text.includes('<Error>')) throw new ObjectStoreError('put', res.status);
   return { etag: res.headers.get('etag') ?? '' };
+};
+
+/** One object of a listing: its key and when it was last written. */
+export interface ListedObject {
+  key: string;
+  lastModified: Date;
+}
+
+export interface ObjectPage {
+  objects: ListedObject[];
+  /** Pass back as `continuationToken` for the next page; null on the last one. */
+  nextToken: string | null;
+}
+
+/** The text of every `<tag>…</tag>` inside `xml`, in order. indexOf only: no regex (CodeQL ReDoS). */
+const tagTexts = (xml: string, tag: string): string[] => {
+  const open = `<${tag}>`;
+  const close = `</${tag}>`;
+  const found: string[] = [];
+  let from = 0;
+  for (;;) {
+    const start = xml.indexOf(open, from);
+    if (start < 0) return found;
+    const end = xml.indexOf(close, start + open.length);
+    if (end < 0) return found;
+    found.push(xml.slice(start + open.length, end));
+    from = end + close.length;
+  }
+};
+
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+/** XML character data to text: the five named entities and numeric references. */
+export const xmlText = (raw: string): string => {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const amp = raw.indexOf('&', from);
+    if (amp < 0) return out + raw.slice(from);
+    const semi = raw.indexOf(';', amp + 1);
+    if (semi < 0) return out + raw.slice(from);
+    const name = raw.slice(amp + 1, semi);
+    let decoded: string | undefined = ENTITIES[name];
+    if (decoded === undefined && name.startsWith('#')) {
+      const hex = name.startsWith('#x') || name.startsWith('#X');
+      const code = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10);
+      if (Number.isInteger(code) && code >= 0 && code <= 0x10ffff)
+        decoded = String.fromCodePoint(code);
+    }
+    out += raw.slice(from, amp) + (decoded ?? raw.slice(amp, semi + 1));
+    from = semi + 1;
+  }
+};
+
+/**
+ * One page of the bucket's objects under `prefix` (S3 ListObjectsV2, signed in the header). R2 grants
+ * it to an "Object Read" or "Object Read & Write" token on the bucket. Keys come back decoded.
+ */
+export const listObjects = async (
+  target: ObjectTarget,
+  input: { prefix: string; continuationToken?: string; maxKeys?: number },
+  options: { signal?: AbortSignal } = {},
+): Promise<ObjectPage> => {
+  const url = new URL(`/${uriEncode(target.bucket)}`, `${trimTrailingSlashes(target.endpoint)}/`);
+  url.searchParams.set('list-type', '2');
+  url.searchParams.set('prefix', input.prefix);
+  if (input.maxKeys !== undefined) url.searchParams.set('max-keys', String(input.maxKeys));
+  if (input.continuationToken) url.searchParams.set('continuation-token', input.continuationToken);
+  const headers = signRequest(target.credentials, {
+    method: 'GET',
+    url,
+    now: (target.now ?? (() => new Date()))(),
+  });
+  const res = await (target.fetch ?? fetch)(url, {
+    method: 'GET',
+    headers,
+    signal: options.signal,
+  });
+  const xml = await res.text();
+  if (!res.ok) throw new ObjectStoreError('list', res.status);
+  const objects = tagTexts(xml, 'Contents').flatMap((entry) => {
+    const [key] = tagTexts(entry, 'Key');
+    const [modified] = tagTexts(entry, 'LastModified');
+    if (key === undefined || modified === undefined) return [];
+    const lastModified = new Date(xmlText(modified));
+    return Number.isNaN(lastModified.getTime()) ? [] : [{ key: xmlText(key), lastModified }];
+  });
+  const truncated = tagTexts(xml, 'IsTruncated')[0] === 'true';
+  const [token] = tagTexts(xml, 'NextContinuationToken');
+  return { objects, nextToken: truncated && token ? xmlText(token) : null };
 };

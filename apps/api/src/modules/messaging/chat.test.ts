@@ -31,6 +31,7 @@ import {
 // fakes, and the routes, with every log line watched for a body or a search text.
 
 const ME = '0190a8a4-0000-7000-8000-000000000449';
+const MATCH = '0190a8a4-0000-7000-8000-00000000099a';
 const ADA = '0190a8a4-0000-7000-8000-000000000450';
 const CONV = '0190a8a4-0000-7000-8000-000000000451';
 const T = '2026-12-12T09:00:00.000000Z';
@@ -42,12 +43,22 @@ const resolver = (receipts: boolean): EntitlementResolver => ({
 });
 
 const signer: ChatSigner = {
-  sign: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  attachments: (_viewer, ids) =>
+    Promise.resolve(
+      new Map(
+        ids.map((id) => [
+          id,
+          { url: `https://media.test/${id}`, expiresAt: '2030-01-01T00:00:00.000Z' },
+        ]),
+      ),
+    ),
 };
 
 const chatRow = (i: number) => ({
   conversationId: `0190a8a4-0000-7000-8000-${String(1000 + i).padStart(12, '0')}`,
   kind: 'direct_spec',
+  matchId: null,
   state: 'open',
   otherUserId: ADA,
   otherNickname: i === 0 ? null : 'Ada',
@@ -85,6 +96,14 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
         },
       ]);
     },
+    other: () =>
+      Promise.resolve({
+        matchId: MATCH,
+        userId: ADA,
+        nickname: 'Ada',
+        mainPhotoMediaId: 'm-ada',
+        isVerified: true,
+      }),
     participant: () =>
       Promise.resolve({
         conversationId: CONV,
@@ -113,8 +132,22 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
           createdAt: T,
           cursorKey: K,
           deletedAt: T,
-          attachments: [{ id: 'a1', mediaId: 'm-1', ownerId: ADA, position: 0 }],
-          reactions: [{ messageId: 'x', userId: ME, emoji: '👍', createdAt: T }],
+          attachments: [
+            {
+              id: '0190a8a4-0000-7000-8000-000000000455',
+              mediaId: '0190a8a4-0000-7000-8000-000000000456',
+              ownerId: ADA,
+              position: 0,
+            },
+          ],
+          reactions: [
+            {
+              messageId: '0190a8a4-0000-7000-8000-000000000453',
+              userId: ME,
+              emoji: '👍',
+              createdAt: T,
+            },
+          ],
         },
       ]);
     },
@@ -122,10 +155,10 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
       Promise.resolve([
         {
           id: '0190a8a4-0000-7000-8000-000000000454',
-          mediaId: 'm-2',
+          mediaId: '0190a8a4-0000-7000-8000-000000000457',
           ownerId: ADA,
           position: 0,
-          messageId: 'x',
+          messageId: '0190a8a4-0000-7000-8000-000000000453',
           kind: 'image',
           createdAt: T,
           cursorKey: K,
@@ -216,7 +249,14 @@ describe('the chat service', () => {
     const plain = await service(reader, false).thread(ME, CONV, undefined);
     expect(plain.items[0]).toMatchObject({ body: null, deleted_at: T });
     expect(plain.items[0]!.attachments).toEqual([
-      { id: 'a1', media_id: 'm-1', position: 0, url: 'https://media.test/m-1' },
+      {
+        id: '0190a8a4-0000-7000-8000-000000000455',
+        media_id: '0190a8a4-0000-7000-8000-000000000456',
+        position: 0,
+        url: 'https://media.test/0190a8a4-0000-7000-8000-000000000456',
+        url_expires_at: '2030-01-01T00:00:00.000Z',
+        duration_ms: null,
+      },
     ]);
     expect(plain.read_watermark).toBeNull();
     expect(calls.some((c) => (c as unknown[])[0] === 'watermark')).toBe(false);
@@ -231,7 +271,37 @@ describe('the chat service', () => {
     );
   });
 
-  test('a request hides the watermark even from Gold; no participant row is 404 for thread and media', async () => {
+  test('P-0837 (GAP-MOD08-63): the thread names the other member for D9’s header, the photo signed; a hidden or blocked profile is the placeholder', async () => {
+    const shown = await service(fakeReader().reader).thread(ME, CONV, undefined);
+    // GAP-MOD08-64: the match id for D10's Unmatch; null for a Direct Spec chat.
+    expect(shown.match_id).toBe(MATCH);
+    expect(shown.other).toEqual({
+      user_id: ADA,
+      nickname: 'Ada',
+      photo_url: 'https://media.test/m-ada',
+      is_verified: true,
+    });
+    const veiled = fakeReader({
+      other: () =>
+        Promise.resolve({
+          matchId: null,
+          userId: ADA,
+          nickname: null,
+          mainPhotoMediaId: null,
+          isVerified: false,
+        }),
+    });
+    const direct = await service(veiled.reader).thread(ME, CONV, undefined);
+    expect(direct.match_id).toBeNull();
+    expect(direct.other).toEqual({
+      user_id: ADA,
+      nickname: null,
+      photo_url: null,
+      is_verified: false,
+    });
+  });
+
+  test('rule 12: a request hides the watermark even from Gold; no participant row is 404 for thread and media', async () => {
     const request = fakeReader({
       participant: () =>
         Promise.resolve({
@@ -257,7 +327,71 @@ describe('the chat service', () => {
   test('the media: signed, one page', async () => {
     const page = await service(fakeReader().reader).media(ME, CONV, undefined);
     expect(page).toMatchObject({ has_more: false, next_cursor: null });
-    expect(page.items[0]).toMatchObject({ url: 'https://media.test/m-2', kind: 'image' });
+    expect(page.items[0]).toMatchObject({
+      url: 'https://media.test/0190a8a4-0000-7000-8000-000000000457',
+      kind: 'image',
+    });
+  });
+
+  test('P-0809: a page’s attachments are signed in one call for the viewer, never one per message; an id the signer leaves out is null', async () => {
+    const asked: [string, readonly string[]][] = [];
+    const recording: ChatSigner = {
+      photo: () => Promise.resolve(null),
+      attachments: (viewer, ids) => {
+        asked.push([viewer, ids]);
+        return Promise.resolve(
+          new Map(
+            ids
+              .filter((id) => !id.endsWith('a'))
+              .map((id) => [id, { url: `https://media.test/${id}`, expiresAt: T }]),
+          ),
+        );
+      },
+    };
+    const base = fakeReader().reader;
+    const [first] = await base.thread(ME, CONV, undefined, 2);
+    const [row] = await base.media(ME, CONV, undefined, 2);
+    // Two messages on a page, each with its own attachment, and two media rows.
+    const reader = fakeReader({
+      thread: () =>
+        Promise.resolve([
+          first!,
+          {
+            ...first!,
+            id: '0190a8a4-0000-7000-8000-00000000045b',
+            attachments: [
+              {
+                ...first!.attachments[0]!,
+                id: '0190a8a4-0000-7000-8000-00000000045c',
+                mediaId: '0190a8a4-0000-7000-8000-00000000045a',
+              },
+            ],
+          },
+        ]),
+      media: () =>
+        Promise.resolve([
+          row!,
+          {
+            ...row!,
+            id: '0190a8a4-0000-7000-8000-00000000045d',
+            mediaId: '0190a8a4-0000-7000-8000-00000000045a',
+          },
+        ]),
+    }).reader;
+    const thread = await service(reader, false, recording).thread(ME, CONV, undefined);
+    expect(thread.items.map((m) => m.attachments[0]!.url)).toEqual([
+      'https://media.test/0190a8a4-0000-7000-8000-000000000456',
+      null,
+    ]);
+    const media = await service(reader, false, recording).media(ME, CONV, undefined);
+    expect(media.items.map((m) => m.url)).toEqual([
+      'https://media.test/0190a8a4-0000-7000-8000-000000000457',
+      null,
+    ]);
+    expect(asked).toEqual([
+      [ME, ['0190a8a4-0000-7000-8000-000000000456', '0190a8a4-0000-7000-8000-00000000045a']],
+      [ME, ['0190a8a4-0000-7000-8000-000000000457', '0190a8a4-0000-7000-8000-00000000045a']],
+    ]);
   });
 });
 

@@ -48,10 +48,50 @@ REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_a
 REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
+-- Abuse rule hits (migration 0214, TRX-460): the APIs and the worker add them and read them; only
+-- the worker updates one, and only erasure's detach (`user_id`) and `abuse.auto_restrict`'s stamp.
+-- A table REVOKE also takes back column grants of earlier runs.
+REVOKE UPDATE ON abuse_rule_hits FROM app_api, app_admin_api, app_worker;
+GRANT UPDATE (user_id, restriction_handled_at, restriction_id) ON abuse_rule_hits TO app_worker;
 -- Admin / worker only: the member API never sees these.
 REVOKE ALL ON admin_recovery_codes, vendor_settings, offer_codes, offer_claims, waitlist_entries FROM app_api;
+-- CMS and public website (migration 0155, TRX-341, GAP-MOD15-18): written by the admin API, read
+-- by it and the worker; the member and public API reads none of it (the website's content comes
+-- through the content export), so it gets nothing, the drafts queue view included, but SELECT on
+-- content_revisions, which row-level security limits to the publish snapshots of the public
+-- entity types (policy content_revisions_public_read, migration 0155; MOD-14's help reads).
+REVOKE ALL ON site_pages, site_page_sections, site_blocks, media_library, redirects,
+  content_revisions, cms_publish_runs, faqs, stories, story_consents, careers_jobs,
+  job_applications, investor_documents, investor_document_grants, press_items,
+  journal_articles, journal_categories, journal_authors, waitlist_entries,
+  web_redirects_daily, v_content_queue
+FROM app_api;
+GRANT SELECT ON content_revisions TO app_api;
+-- Its row-level policy names app_api, so on a fresh cluster (migrations before roles) it is made
+-- here; where it exists, the migrations own its clause (a later public route widens the entity
+-- types), so a roles run never replaces it. Migration 0155 makes it where the role already exists.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = current_schema() AND tablename = 'content_revisions'
+       AND policyname = 'content_revisions_public_read'
+  ) THEN
+    CREATE POLICY content_revisions_public_read ON content_revisions FOR SELECT TO app_api
+      USING (kind = 'publish' AND status = 'published' AND entity_type IN ('help_articles'));
+    COMMENT ON POLICY content_revisions_public_read ON content_revisions IS
+      'The member and public API reads publish snapshots of published items whose publication is public, by entity type: help_articles (MOD-14 member help, #530). Each later public route adds its type in its own migration. TRX-341, migration 0155.';
+  END IF;
+END $$;
 -- An admin's own test destinations (migration 0033, GAP-MOD11-02).
 REVOKE ALL ON admin_test_destinations FROM app_api;
+-- Member e-mail unsubscribe links (migration 0192, P-0560): token hashes are reached only through
+-- issue_email_unsubscribe_token, email_unsubscribe_target and suppress_marketing_email.
+REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
+-- The worker (BYPASSRLS, so it sees every row) reads it for its purge checks and deletes expired
+-- links in `retention.purge` (P-0612); it still issues links only through the definer. Removing a
+-- member needs no grant: the ON DELETE CASCADE runs as the table's owner.
+GRANT SELECT, DELETE ON email_unsubscribe_tokens TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -79,6 +119,8 @@ REVOKE INSERT, DELETE, TRUNCATE ON invoice_counter FROM app_api, app_admin_api, 
 -- raised only by its trigger on role_entitlements.
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_grants, role_history FROM app_api, app_admin_api, app_worker;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON entitlement_matrix_version FROM app_api, app_admin_api, app_worker;
+-- MOD-10-API-10c (P-0528, migration 0187): the A21 matrix executor claims its approval here.
+GRANT EXECUTE ON FUNCTION claim_matrix_approval(uuid) TO app_admin_api;
 -- The biometric template reference is read by the worker alone (TRX-199, P-0382): the two API
 -- roles may read every face_templates column but the sealed `vendor_template_ref_enc`. A column
 -- grant cannot narrow a table grant, so the table's SELECT is taken back and the other columns are
@@ -102,7 +144,7 @@ GRANT UPDATE (deleted_at) ON face_templates TO app_api;
 -- processing and decision columns are written by the worker and the console (BYPASSRLS roles,
 -- table grants unchanged). Commands no member store performs are taken back whole.
 REVOKE INSERT, UPDATE, DELETE ON media_assets FROM app_api;
-GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256) ON media_assets TO app_api;
+GRANT INSERT (id, user_id, kind, storage_key, mime_type, bytes, sha256, upgrade_plan) ON media_assets TO app_api;
 GRANT UPDATE (mime_type, bytes, status, face_match, deleted_at, purge_after) ON media_assets TO app_api;
 REVOKE UPDATE ON profile_media, profile_answers, profile_languages, profile_vibes FROM app_api;
 -- profile_media is written by the member only through the definer functions of migration 0086
@@ -173,11 +215,51 @@ END $$;
 -- calling member only; only the member API needs them (the other roles bypass row security).
 GRANT EXECUTE ON FUNCTION group_member_status(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION is_group_manager(uuid) TO app_api;
+-- Migration 0137 (TRX-321): one page of GET /v1/groups, for the calling member only.
+GRANT EXECUTE ON FUNCTION list_groups(uuid, text, text, text, text, uuid, int) TO app_api;
+-- Migration 0144 (TRX-330): the one write path of a new group, for the calling member only.
+GRANT EXECUTE ON FUNCTION create_group(uuid, text, text, text, text, group_join_rule_t,
+                                       group_post_rule_t, text[]) TO app_api;
+-- Migration 0146 (TRX-332): the membership write paths, for the calling member or manager only.
+GRANT EXECUTE ON FUNCTION join_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION leave_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decide_join_request(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_member(uuid, uuid, uuid) TO app_api;
+-- Migration 0149 (TRX-335): the invite paths and the member reads, for the calling member only.
+GRANT EXECUTE ON FUNCTION send_group_invites(uuid, uuid, uuid[]) TO app_api;
+GRANT EXECUTE ON FUNCTION accept_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION decline_group_invite(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION list_my_group_invites(uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_invite_candidates(uuid, text, text, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_members(uuid, uuid, group_member_status_t, int, timestamptz,
+                                             uuid, int) TO app_api;
 -- What a member may change on their own membership row (row policy group_members_own_update picks
 -- the row): mute and the read position. Everything else on the row goes through the MOD-12 definers.
 REVOKE UPDATE ON group_members FROM app_api;
 GRANT UPDATE (muted, last_read_at) ON group_members TO app_api;
--- A member changes only the emoji of their own reaction (group_message_reactions_own_change).
+-- Migration 0158 (TRX-345): the group message paths, for the calling member only.
+GRANT EXECUTE ON FUNCTION send_group_message(uuid, uuid, uuid, text, uuid, text[]) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_messages(uuid, uuid, timestamptz, uuid, int) TO app_api;
+GRANT EXECUTE ON FUNCTION delete_group_message(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_group_read(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_reaction(uuid, uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_group_reaction(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION group_message_audience(uuid, uuid, uuid) TO app_api;
+-- Migration 0240 (TRX-608, P-0834): each audience member's own group.message.reaction counts.
+GRANT EXECUTE ON FUNCTION group_reaction_frames(uuid, uuid, uuid) TO app_api;
+-- Migration 0171 (TRX-361): the group system card, for the calling member only (MOD-13's create).
+GRANT EXECUTE ON FUNCTION post_group_system_message(uuid, uuid, uuid, boolean) TO app_api;
+-- Migration 0175 (TRX-365): the owner and admin controls, for the calling member only.
+GRANT EXECUTE ON FUNCTION update_group(uuid, uuid, text, jsonb) TO app_api;
+GRANT EXECUTE ON FUNCTION delete_group(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_member_role(uuid, uuid, uuid, group_role_t) TO app_api;
+GRANT EXECUTE ON FUNCTION transfer_group(uuid, uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION set_group_message_pinned(uuid, uuid, uuid, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION list_group_pinned(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION group_update_audience(uuid, uuid) TO app_api;
+-- A member changes only the emoji of their own reaction (group_message_reactions_own_change). The
+-- member API writes reactions through set_group_reaction() and remove_group_reaction() (0158),
+-- which hold the emoji to groups.reaction_set (GAP-MOD12-36).
 REVOKE UPDATE ON group_message_reactions FROM app_api;
 GRANT UPDATE (emoji) ON group_message_reactions TO app_api;
 -- Rule 22 (MOD-12 plan §4.3; ADM A18, AD-11): no admin route returns a group message body. The
@@ -233,7 +315,10 @@ GRANT SELECT (id, email_verified_at, first_name, last_name, status, role, plan, 
 GRANT INSERT (id, email, email_verified_at, first_name, last_name, status, onboarding_step,
               signup_path, locale) ON users TO app_api;
 GRANT UPDATE (first_name, last_name, onboarding_draft, onboarding_step, locale, email_verified_at,
-              updated_at) ON users TO app_api;
+              updated_at, country) ON users TO app_api;
+--   users.country (P-0949, TRX-724, GAP-MOD03-116): the member's home country, written with their
+--   city by the location PUT (member-setup-store saveLocation), in the same transaction as
+--   profiles.country; read by GET /v1/me, discovery, GD2's home-country rules and the A35 scopes.
 --   profiles: no write to is_hidden or hidden_reason (moderation and trust and safety, on the admin
 --   and worker logins), birth_date once created, incognito, show_distance, profile_strength
 --   (set_profile_strength, 0076) or premium_sections_done. spotlight_opt_out is the member's own
@@ -275,6 +360,20 @@ END $$;
 -- M1 · Data export requests: the member files one; the worker builds and updates it.
 REVOKE INSERT, UPDATE, DELETE ON data_export_requests FROM app_api;
 GRANT INSERT (user_id, requested_on, privacy_request_id) ON data_export_requests TO app_api;
+-- Migration 0184 (P-0592, TRX-377, GAP-MOD16-29): privacy requests. A member opens only an
+-- `erase_sensitive` request from LG6 (the row policies of 0184 pick the row and its first state)
+-- and never changes or removes one; the admin API and the worker keep their table grants.
+REVOKE INSERT, UPDATE, DELETE ON privacy_requests FROM app_api;
+GRANT INSERT (user_id, kind, field, due_at, source) ON privacy_requests TO app_api;
+-- Migration 0222 (P-0759, TRX-536, GAP-MOD16-58): privacy request evidence. The member API never
+-- touches it (row security is on as well); no login deletes a row: a purge is a status change
+-- that keeps the id for the request's list and the audit rows.
+REVOKE ALL ON privacy_evidence FROM app_api;
+REVOKE DELETE ON privacy_evidence FROM app_admin_api, app_worker;
+-- Migration 0196 (P-0624, TRX-407): account deletions. A member reads their own rows (the row
+-- policy of 0196) and writes them only through request_account_deletion() and
+-- cancel_account_deletion(), which run as definer; the admin API and the worker keep their grants.
+REVOKE INSERT, UPDATE, DELETE ON account_deletions FROM app_api;
 -- M5 · Trusted contacts: added waiting for the contact's opt-in; the descriptive fields edited;
 -- removal sets removed_at.
 REVOKE INSERT, UPDATE, DELETE ON trusted_contacts FROM app_api;
@@ -319,10 +418,26 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
+-- erasure.run deletes a tombstoned member's grants and role history (P-0697, migration 0209).
+GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
+-- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
+GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
+-- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
+GRANT EXECUTE ON FUNCTION intro_purge_held(uuid, uuid) TO app_admin_api;
 -- The international tab's opening-soon count (0066, MOD-07 rule 17): a count, never the rows.
 GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
+-- MOD-15-API-08 (P-0620, TRX-427, migration 0200): the public waitlist joins and confirms only
+-- through these two functions; app_api still holds nothing on waitlist_entries.
+GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
+  app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
+GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
+-- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
+-- link's target and, for marketing, suppresses the member's address in member context.
+GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
+GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
@@ -364,6 +479,22 @@ GRANT EXECUTE ON FUNCTION mark_match_seen(uuid) TO app_api;
 -- Migration 0124 (P-0516, TRX-307): whether a member's own web plan can be acted on at
 -- Flutterwave, for the member API only, which reads no vendor reference (TRX-298).
 GRANT EXECUTE ON FUNCTION flutterwave_subscription_actionable(uuid) TO app_api;
+-- Migration 0139 (TRX-324, P-0539): a member changes only the answer of their own help vote (row
+-- policy help_article_votes_own_change picks the row); the article, the member and the visitor
+-- hash never move.
+REVOKE UPDATE ON help_article_votes FROM app_api;
+GRANT UPDATE (helpful, opened_chat) ON help_article_votes TO app_api;
+-- Migration 0140 (TRX-325, P-0540): every help vote goes through cast_help_vote(), which keeps one
+-- vote per member or visit and moves the article's counters (rule 3); only the member API casts.
+GRANT EXECUTE ON FUNCTION cast_help_vote(uuid, boolean, boolean, bytea) TO app_api;
+-- Migration 0143 (TRX-329, P-0544): a member's tickets, replies, read marks, message reads and
+-- feedback go through these definers only; their client ids are no API's to read.
+GRANT EXECUTE ON FUNCTION open_support_ticket(uuid, text, text, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION post_support_message(uuid, uuid, text, text) TO app_api;
+GRANT EXECUTE ON FUNCTION mark_support_read(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION support_ticket_messages(uuid, timestamptz, uuid, integer) TO app_api;
+GRANT EXECUTE ON FUNCTION send_feedback(uuid, smallint, text, text, platform_t, text) TO app_api;
+REVOKE ALL ON support_client_ids FROM app_api;
 GRANT EXECUTE ON FUNCTION spend_spec_view(uuid, date) TO app_api, app_worker;
 -- feed_impressions partitions are reached through the parent only (0075): the table-wide grant at
 -- the top of this file gave them back, so take them off again on every run.
@@ -395,6 +526,8 @@ GRANT EXECUTE ON FUNCTION revoke_entitlement(uuid, text, actor_kind_t, uuid) TO 
 -- Migration 0086 (TRX-259): the member's only writes to profile_media (definer, 0007 actor guard).
 GRANT EXECUTE ON FUNCTION reorder_profile_media(uuid, media_kind_t, uuid[], uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION append_profile_media(uuid, uuid) TO app_api;
+-- 0256 (P-0886, TRX-661): a slot taken above the current cap in an upgrade flow.
+GRANT EXECUTE ON FUNCTION hide_pending_upgrade(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION remove_profile_media(uuid, uuid) TO app_api;
 -- Migration 0088 (TRX-263, GAP-MOD06-28): the face check's and the phone step's writes (definers,
 -- 0007 actor guard). Only the member API records them; the worker and the console write these
@@ -429,6 +562,40 @@ GRANT EXECUTE ON FUNCTION finalize_block(uuid) TO app_worker;
 -- message's sender, for the member API only, for the caller's own report.
 GRANT EXECUTE ON FUNCTION freeze_report_messages(uuid, uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION report_message_sender(uuid, uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION freeze_report_group_messages(uuid, uuid) TO app_api;
+-- P-0809 (TRX-584, migration 0230; P-0862, 0247 adds the duration): the renditions of chat
+-- attachments and intro voice notes the caller may see, for the member API only (0007 actor
+-- guard; never across a block).
+GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
+-- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
+-- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
+GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
+-- P-0859 (TRX-633, migration 0260): a website job application, member API only (the route runs the
+-- public form pipeline first; careers_jobs and job_applications stay out of app_api's reach, 0155).
+GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
+-- P-0913 (TRX-688, migration 0261): a website story share and a story partner's W08 link, member
+-- API only (the routes run the public pipelines first; story_consents stays out of app_api's
+-- reach, 0155).
+GRANT EXECUTE ON FUNCTION submit_story(uuid, uuid, uuid, jsonb, bytea, bytea, sha256_hash,
+  sha256_hash, sha256_hash, sha256_hash, cidr, bytea) TO app_api;
+GRANT EXECUTE ON FUNCTION story_partner_token(sha256_hash, text) TO app_api;
+-- P-0856 (TRX-630, migration 0253): the website build's live content export and a signed preview
+-- link's draft, public keys only, member API only (the routes check the build token or the
+-- preview token first; the CMS tables themselves stay out of app_api's reach, 0155).
+GRANT EXECUTE ON FUNCTION content_live_export(text) TO app_api;
+GRANT EXECUTE ON FUNCTION content_preview(text, uuid, text) TO app_api;
+-- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
+-- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
+GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_account_deletion(uuid) TO app_api;
+-- P-0802 (TRX-577, migration 0233): a member opens their own privacy request (0007 actor guard);
+-- the member API holds no other write on privacy_requests than 0184's erase_sensitive insert.
+GRANT EXECUTE ON FUNCTION open_member_privacy_request(uuid, privacy_request_t, text) TO app_api;
+
+-- MOD-16-API-03 (P-0627, TRX-411, migration 0197): the member's own export download stamp, for
+-- the member API only (it holds no UPDATE on data_export_requests).
+GRANT EXECUTE ON FUNCTION record_export_download(uuid, uuid) TO app_api;
+
 -- MOD-10-API-05a (P-0510, migration 0118; GAP-MOD10-33): the member API reads its own billing rows
 -- (row-level security), writes none of them (no write grant, and no write policy behind it), and
 -- reads none of the vendor references, identity hashes, fees, devices, IP countries or webhook
@@ -481,6 +648,116 @@ GRANT EXECUTE ON FUNCTION trial_eligibility(uuid, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION start_trial(uuid, bytea) TO app_api;
 GRANT EXECUTE ON FUNCTION cancel_trial(uuid) TO app_api;
 GRANT EXECUTE ON FUNCTION record_store_trial(uuid, payment_provider_t, uuid, timestamptz, bytea) TO app_worker;
+-- Meet-up access (migration 0142, P-0543, TRX-328): meetup_visible() is called by the meet-up policies
+-- (with the caller's rights), so the member API needs it; LG5's token read and view count are the
+-- member API's only (the public share page, no member set). Staff and jobs bypass row security.
+GRANT EXECUTE ON FUNCTION meetup_visible(uuid) TO app_api;
+GRANT EXECUTE ON FUNCTION meetup_share_view(sha256_hash) TO app_api;
+GRANT EXECUTE ON FUNCTION meetup_share_viewed(sha256_hash) TO app_api;
+-- Meet-up writes (migration 0154, P-0555, TRX-340): the member's only write paths for meet-ups,
+-- answers, proposals and cancels, and rule 29's cancel for a pair (MOD-09's block, in the blocker's
+-- request). meetup_actor_guard() and meetup_visible_to() have no grant: only these definers call them.
+GRANT EXECUTE ON FUNCTION create_meetup(uuid, meetup_kind_t, text, text, uuid, timestamptz,
+                                        timestamptz, uuid, uuid, int, meetup_join_rule_t, boolean,
+                                        int) TO app_api;
+GRANT EXECUTE ON FUNCTION respond_meetup(uuid, uuid, rsvp_status_t, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION propose_meetup_time(uuid, uuid, timestamptz) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_meetup(uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION cancel_meetups_for_pair(uuid, uuid) TO app_api;
+-- Trusted contacts (migration 0165, P-0568, TRX-353): the member's add (one opt-in queued) and
+-- remove (live share links revoked); 0080's member policies stay the read path.
+GRANT EXECUTE ON FUNCTION add_trusted_contact(uuid, text, e164, otp_channel_t, text) TO app_api;
+GRANT EXECUTE ON FUNCTION remove_trusted_contact(uuid, uuid) TO app_api;
+-- A trusted contact's YES / STOP reply (migration 0180, P-0586, TRX-371): only the worker takes them.
+GRANT EXECUTE ON FUNCTION take_trusted_reply() TO app_worker;
+GRANT EXECUTE ON FUNCTION opt_out_trusted_number(e164) TO app_worker;
+-- Check-ins and help (migration 0161, P-0563, TRX-348): the member's answer and snooze; the
+-- escalation write for the member's own help and, as raiseEscalation(), for MOD-09 and MOD-14 on the
+-- admin and worker logins. checkin_response_window() and meetup_checkins_sync() have no grant.
+GRANT EXECUTE ON FUNCTION answer_checkin(uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION snooze_checkin(uuid, uuid) TO app_api;
+-- P-0768 (TRX-543, migration 0236): EV6 feedback and its trust signal (rule 22), member API only.
+GRANT EXECUTE ON FUNCTION record_meetup_feedback(uuid, uuid, text) TO app_api;
+GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, uuid, uuid)
+  TO app_api, app_admin_api, app_worker;
+-- Migration 0194 (TRX-404): discovery_candidates() is the deck's one way to rule 12's candidates
+-- (definer, 0007 actor guard, card-safe columns only). account_restriction_live() has no grant:
+-- only that definer calls it.
+-- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
+GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
+
+-- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
+-- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
+-- its own requests' columns the member is shown. REVOKE ALL also takes back any column grant, so
+-- the read columns are granted again after it; the admin API and the worker keep the blanket grant.
+REVOKE ALL ON age_verification_requests FROM app_api;
+GRANT SELECT (id, user_id, status, due_at, submitted_at, created_at, member_message_key)
+  ON age_verification_requests TO app_api;
+GRANT EXECUTE ON FUNCTION submit_age_check(uuid, uuid, text) TO app_api;
+-- Its row-level policy names app_api, so on a fresh cluster (migrations before roles) it is made
+-- here when missing; where it exists, migration 0178 owns it, so a roles run never replaces it.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_policies
+     WHERE schemaname = current_schema() AND tablename = 'age_verification_requests'
+       AND policyname = 'age_check_member_read'
+  ) THEN
+    CREATE POLICY age_check_member_read ON age_verification_requests
+      FOR SELECT TO app_api USING (user_id = app_current_user_id());
+  END IF;
+END $$;
+
+-- Migration 0203 (TRX-435): the worker refreshes the six analytics views through this definer
+-- (only the owner may REFRESH in PostgreSQL 16); no other login may.
+GRANT EXECUTE ON FUNCTION refresh_stats_view(text) TO app_worker;
+-- MOD-17-DB-01 (P-0594, TRX-379; MOD-17 plan §4.4): the member API reads live IP rules (the rule
+-- check of MOD-17-API-02) and upserts the per-prefix rollups (the flusher of MOD-17-API-01; an
+-- upsert reads the row it updates), and nothing else of A32: detections, incidents, edge events and
+-- the incident reference sequence are the admin API's and the worker's (A32, the four jobs).
+REVOKE ALL ON security_detections, security_incidents, edge_security_events FROM app_api;
+REVOKE ALL ON SEQUENCE security_incident_ref_seq FROM app_api;
+-- MOD-17-DB-followup-member-grants (P-0595, TRX-380; GAP-MOD17-13, coordinator ruling 16 Dec 2026):
+-- the member API's reach into these tables is column grants only. A table REVOKE also takes back the
+-- column grants of earlier runs. Partitions: every app_api table privilege on the three partitioned
+-- parents below is gone, so L2 at the end of this file (and ensure_monthly_partitions() for a new
+-- partition) leaves app_api nothing on any partition; it reaches the rows through the parent, where
+-- the column grants are checked. No DELETE anywhere: the purges are the worker's.
+-- ip_access_rules (no row security): the IP rule check (MOD-17-API-02) reads only whether a live
+-- rule of its scopes covers the address: the range, the list, the scope, the expiry and the removal.
+-- Never the reason, label, creator, approval, detection or sync columns, nor the id.
+REVOKE ALL ON ip_access_rules FROM app_api;
+GRANT SELECT (cidr, list, scope, expires_at, removed_at) ON ip_access_rules TO app_api;
+-- api_request_ip_rollups: the flusher's per-prefix upsert (MOD-17-API-01), shaped as MOD-00's below:
+-- INSERT of every column, ON CONFLICT on the primary key, the counts merged into the stored row. The
+-- upsert reads the key (conflict target) and the merged columns, so it SELECTs every column; it
+-- never rewrites a key column.
+REVOKE ALL ON api_request_ip_rollups FROM app_api;
+GRANT SELECT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT INSERT (bucket_start, ip_prefix, asn, country, route_key, user_agent_family, requests, errors,
+              rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, status_4xx, status_5xx, p50_ms, p95_ms, p99_ms, bytes_out)
+  ON api_request_ip_rollups TO app_api;
+-- MOD-00's api_request_rollups and api_request_samples (MOD-00 agreed through the coordinator):
+-- postgresMetricsSink() upserts the rollups the same way (all columns read for the merge, the key
+-- never rewritten) and only inserts samples, reading none back. The sample columns are the sink's
+-- plus asn and user_agent_family, which MOD-17-API-01 fills (plan §4); `id` comes from its sequence
+-- (the blanket USAGE above), `user_hash` is written by nobody yet.
+REVOKE ALL ON api_request_rollups, api_request_samples FROM app_api;
+GRANT SELECT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (bucket_start, route_key, method, status_class, platform, country, requests, errors,
+              rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT UPDATE (requests, errors, rate_limited, p50_ms, p95_ms, p99_ms, bytes_in, bytes_out)
+  ON api_request_rollups TO app_api;
+GRANT INSERT (at, request_id, route_key, method, status, latency_ms, ip_prefix, platform,
+              app_version, error_code, country, asn, user_agent_family)
+  ON api_request_samples TO app_api;
 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
@@ -589,6 +866,37 @@ BEGIN
   END IF;
 END $$;
 RESET ROLE;
+
+-- MOD-18 (P-0601, TRX-385, closes GAP-MOD18-22; api-coordinator 16 Dec 2026): the member API gets
+-- nothing on the analytics rollups, the store and website aggregates, the A34 saved reports and
+-- schedules, or the A35 research tables: the blanket grant above reaches them, none has row
+-- security, and only the admin API (app_admin_api) and the worker read or write them.
+-- `analytics_events` keeps the member API's INSERT (POST /v1/events, the billing-trials event) and
+-- SELECT on `id` alone, which the ingest's `INSERT ... RETURNING id` needs; nothing else of a row is
+-- readable, and it neither updates nor deletes (erasure deletes run as app_worker, MOD-16's
+-- `erasure.run`). Before the partition step below, which copies the parent's privileges.
+REVOKE ALL ON mv_admin_daily_kpis, mv_admin_daily_kpis_by_country, mv_active_users_daily,
+              mv_moderation_sla, mv_revenue_daily, mv_city_weekly_joins, store_installs_daily,
+              web_redirects_daily, analytics_saved_reports, scheduled_exports, research_studies,
+              research_tasks, research_participants, research_sessions, research_task_results,
+              research_findings, v_research_summary
+  FROM app_api;
+REVOKE SELECT, UPDATE, DELETE ON analytics_events FROM app_api;
+GRANT SELECT (id) ON analytics_events TO app_api;
+
+-- P-0959 (TRX-734, GAP-MOD18-23; migration 0267) · The member API's login holds no privilege on
+-- an object without row security unless it uses it: these 29 tables and views are read and written
+-- only by the admin API and the worker (or by no one), yet the blanket grant above gave app_api
+-- SELECT, INSERT, UPDATE and DELETE on them. `app-api-grants.test.ts` fails on the next such object:
+-- each one app_api can reach has row security on or sits on its allow-list with the reason.
+REVOKE ALL ON admin_audit_log, billing_credits, broadcast_campaigns, carrier_checks, disputes,
+              email_suppressions, entitlements, feature_waitlist, identity_links, invoice_counter,
+              job_run_requests, legal_holds, moderation_case_watchers, notification_push_tickets,
+              offer_campaigns, offer_code_pools, payouts, reconciliation_items, reconciliation_runs,
+              risk_ips, role_history, trusted_contact_messages, vendor_health_checks, worker_jobs,
+              v_admin_effective_permissions, v_admin_mfa_gaps, v_offer_pool_stock,
+              v_public_plan_prices, v_role_drift
+  FROM app_api;
 
 -- L2 (migration 0080, TRX-253) · Every partition carries exactly its parent's table privileges for
 -- the app roles: the blanket grant above reaches partitions too, so this runs last, on every run.

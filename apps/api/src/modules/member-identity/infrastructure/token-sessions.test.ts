@@ -265,7 +265,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         set: () => Promise.reject(new Error('redis down')),
         exists: (key: string) => redis.exists(key),
       } as unknown as RedisClient;
-      const logger = { error: (message: string) => logged.push(message) } as unknown as Logger;
+      const logger = {
+        error: (message: string) => logged.push(message),
+        warn: () => {},
+      } as unknown as Logger;
       const degraded = createSessionTokens({ database, redis: failing, access, logger });
       expect(await degraded.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
@@ -414,9 +417,26 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
 
       const silent = {
         exists: () => new Promise<boolean>(() => {}),
+        get: () => new Promise<string | null>(() => {}),
       } as unknown as RedisClient;
       const stuck = createSessionTokens({ database, redis: silent, access, reauthTimeoutMs: 20 });
       await expect(stuck.recentAuth.isRecent(principal)).rejects.toThrow(/timed out/);
+      await expect(stuck.reauthMethod(pair.sessionId)).rejects.toThrow(/timed out/);
+    });
+
+    test('the window holds the re-auth method; a legacy window reads as unknown, none as null', async () => {
+      const { pair } = await start();
+      expect(await service.reauthMethod(pair.sessionId)).toBeNull();
+      await service.openReauthWindow(pair.sessionId, 'email_code');
+      expect(await redis.get(reauthKey(pair.sessionId))).toBe('email_code');
+      expect(await service.reauthMethod(pair.sessionId)).toBe('email_code');
+      await service.openReauthWindow(pair.sessionId, 'password');
+      expect(await service.reauthMethod(pair.sessionId)).toBe('password');
+      // A window opened before the method was stored (value `1`), or without a method.
+      await service.openReauthWindow(pair.sessionId);
+      expect(await redis.get(reauthKey(pair.sessionId))).toBe('1');
+      expect(await service.reauthMethod(pair.sessionId)).toBe('unknown');
+      await redis.del(reauthKey(pair.sessionId));
     });
   },
 );

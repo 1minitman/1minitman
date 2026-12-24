@@ -1,8 +1,23 @@
+import type { PENDING_ACTION_KINDS } from '@1minitman/contracts';
+
 // MOD-10-API-07 (P-0514, TRX-301): what the member's lapse choices, GD2 and GD3 need from the
 // database. Every function runs inside one member transaction (`withMemberTx`).
 
 export type MemberRole = 'BASIC' | 'PENDING_REVIEW' | 'ACTIVE' | 'CLASSIC' | 'SUPER';
+/** A pending action's kind (`pending_actions.kind`). */
+export type PendingActionKind = (typeof PENDING_ACTION_KINDS)[number];
 export type GoldStep = 'international' | 'safety_briefing';
+
+/** An open `pending_actions` row of a paid gate (P-0877), as `PendingActionSummary`. */
+export interface PendingActionRow {
+  id: string;
+  kind: PendingActionKind;
+  gate: 'premium' | 'gold';
+  target_user_id: string | null;
+  target_ref: string | null;
+  created_at: string;
+  expires_at: string;
+}
 
 /** A subscription that will lapse: set to end at the period end, or in its grace period. */
 export interface LapsingSubscription {
@@ -53,6 +68,8 @@ export interface MemberPlanChoicesTx {
   mainPhoto(): Promise<string | null>;
   /** The member's own open conversations (holding a chat slot) among `ids`. */
   ownOpenConversations(ids: readonly string[]): Promise<string[]>;
+  /** P-0900: the saved choice for this subscription, or null. */
+  savedLapseChoice(subscriptionId: string): Promise<LapseChoiceRow | null>;
   replaceLapseChoice(row: {
     subscriptionId: string;
     fromPlan: 'premium' | 'gold';
@@ -69,8 +86,27 @@ export interface MemberPlanChoicesTx {
   /** Of `codes`, those that take international members (`countries.allows_international`). */
   internationalCountries(codes: readonly string[]): Promise<string[]>;
   replaceCountries(codes: readonly string[]): Promise<string[]>;
+  /** P-0938: the member's own country (`users.country`, as discovery reads it); null when unset. */
+  homeCountry(): Promise<string | null>;
+  /** The member's saved international countries, in order (P-0922). */
+  savedCountries(): Promise<string[]>;
   /** Records a Gold flow step in `upgrade_progress` (once). */
   completeGoldStep(step: GoldStep): Promise<void>;
+
+  /** The steps `upgrade_progress` holds for one flow (P-0877). */
+  upgradeSteps(flow: 'premium' | 'gold'): Promise<string[]>;
+  /** The gate's open, unexpired action, locked; null when none. */
+  openPendingAction(gate: 'premium' | 'gold'): Promise<PendingActionRow | null>;
+  completePendingAction(id: string): Promise<void>;
+  /** Replaces the gate's open action with this one (one open per member and gate). */
+  replacePendingAction(input: {
+    kind: PendingActionKind;
+    gate: 'premium' | 'gold';
+    targetUserId: string | null;
+    targetRef: string | null;
+  }): Promise<PendingActionRow>;
+  /** Another active member, not deleted, whom neither side has blocked. */
+  targetAvailable(targetUserId: string): Promise<boolean>;
 
   /** `gold.briefing_refresh_months`; `null` while not set. */
   briefingRefreshMonths(): Promise<number | null>;

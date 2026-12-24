@@ -92,8 +92,10 @@ export const ConsentRequestSchema = z
       .optional()
       .openapi({
         description:
-          'The document shown, for `terms`, `privacy` and `guidelines`. `age_18` and `location` ' +
-          'name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).',
+          'The document shown, for `terms`, `privacy` and `guidelines`: the version in effect, or ' +
+          'a published version in its re-accept window (`reaccept_from` passed, `effective_at` ' +
+          'not yet; MOD-16-API-01b); any other is 422 `version_not_current`. `age_18` and ' +
+          '`location` name none and take the current Terms and Privacy versions (GAP-MOD03-59, -61).',
       }),
     version: z.string().max(20).nullable().optional().openapi({
       description: 'The version shown; when it is no longer current, 422 `version_not_current`.',
@@ -138,6 +140,21 @@ export const LegalQuerySchema = z.object({
     description:
       'Defaults to `en`; a locale without the document falls back to `en` (GAP-MOD03-60).',
   }),
+  version: z
+    .string()
+    .max(20)
+    .regex(/^[0-9]+\.[0-9]+$/, 'Expected two numbers such as 1.0')
+    .optional()
+    .openapi({
+      param: { name: 'version', in: 'query' },
+      description:
+        'One named published version instead of the one in effect (GAP-MOD16-03, TRX-021; MOD-16-API-01). The same locale fallback applies.',
+    }),
+});
+
+/** `GET /public/v1/legal/{kind}/versions`: only the locale (GAP-MOD16-03, GAP-MOD16-19). */
+export const LegalVersionsQuerySchema = z.object({
+  locale: LegalQuerySchema.shape.locale,
 });
 
 export const LegalDocumentSchema = z
@@ -154,5 +171,61 @@ export const LegalDocumentSchema = z
     }),
     published_at: z.iso.datetime({ offset: true }).nullable(),
     effective_at: z.iso.datetime({ offset: true }).nullable(),
+    // MOD-16-API-01 (plan §4.1 member table): what LG1–LG3, W35 and the re-accept sheet show.
+    is_material_change: z.boolean(),
+    reaccept_from: z.iso.datetime({ offset: true }).nullable().openapi({
+      description: 'From this time a member is asked to accept this version (rule 8).',
+    }),
+    change_summary: z.string().nullable(),
   })
   .openapi('LegalDocument');
+
+/** One published version in `GET /public/v1/legal/{kind}/versions` (GAP-MOD16-03, -19). */
+export const LegalVersionItemSchema = z
+  .object({
+    id: z.uuid(),
+    version: z.string(),
+    title: z.string(),
+    published_at: z.iso.datetime({ offset: true }),
+    effective_at: z.iso.datetime({ offset: true }).nullable(),
+    is_material_change: z.boolean(),
+    change_summary: z.string().nullable(),
+  })
+  .openapi('LegalVersionItem');
+
+export const LegalVersionsSchema = z
+  .object({
+    kind: LegalKindSchema,
+    locale: Locale.openapi({ description: 'The locale actually served.' }),
+    versions: z.array(LegalVersionItemSchema).openapi({
+      description: 'Every published version, the newest publication first.',
+    }),
+  })
+  .openapi('LegalVersions');
+
+/**
+ * One legal version a member is asked to accept (MOD-16-API-01b; plan rule 8; GAP-MOD16-02,
+ * TRX-037): the newest published Terms, Privacy or Guidelines version whose `reaccept_from` has
+ * passed and that the member has not accepted (their current consent of the kind is not a grant
+ * of this version or a later one).
+ */
+export const LegalPendingSchema = z
+  .object({
+    kind: z.enum(['terms', 'privacy', 'guidelines']),
+    version: z.string(),
+    reaccept_from: z.iso.datetime({ offset: true }),
+    effective_at: z.iso.datetime({ offset: true }).nullable(),
+    blocking: z.boolean().openapi({
+      description:
+        'True once the version is in effect (`effective_at` passed, or none set): the client shows the blocking re-accept screen. Advisory: the API refuses nothing else because of it, and no account state changes.',
+    }),
+  })
+  .openapi('LegalPending');
+
+/**
+ * The read-only `legal` block of the account status (GAP-MOD16-02, TRX-037; MOD-16-API-01b).
+ * Accepting is `POST /v1/consents`.
+ */
+export const AccountStatusLegalSchema = z
+  .object({ pending: z.array(LegalPendingSchema) })
+  .openapi('AccountStatusLegal');

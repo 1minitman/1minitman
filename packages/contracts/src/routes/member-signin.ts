@@ -16,6 +16,11 @@ import {
   problemResponses,
   RATE_LIMIT_POLICY_EXTENSION,
 } from './operation';
+import {
+  memberGuardProblems,
+  REAUTH_MEMBER_STATUSES,
+  SIGNED_IN_MEMBER_STATUSES,
+} from './member-guard';
 
 // Member sign-in (MOD-03-API-04). L1 is public; L2 and L3 carry the pending sign-in token of L1
 // in the body, so they declare no bearer scheme (GAP-MOD03-41). Re-auth and PM6 need the member.
@@ -48,6 +53,7 @@ export const passwordLoginRoute = createRoute({
       'invalid_credentials',
       'locked',
       'integrity_failed',
+      'device_unavailable',
       'rate_limited',
       'dependency_unavailable',
     ),
@@ -120,13 +126,14 @@ export const reauthStartRoute = createRoute({
   path: '/auth/reauth/start',
   tags: ['Member auth'],
   summary: 'E-mail a re-authentication code',
-  description: 'For members who re-authenticate with a code instead of a password (GAP-MOD03-44).',
+  description:
+    'For members who re-authenticate with a code instead of a password (GAP-MOD03-44). A ' +
+    'suspended or banned member may too, for the data export (GAP-MOD03-113, TRX-005).',
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   responses: {
     ...problemResponses(
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(REAUTH_MEMBER_STATUSES),
       'cooldown',
       'locked',
       'rate_limited',
@@ -146,15 +153,16 @@ export const reauthRoute = createRoute({
   summary: 'Re-authenticate this session',
   description:
     'The password, or the code from `reauth/start`, opens a 5-minute window in which sensitive ' +
-    'endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause.',
+    'endpoints accept this session (rule 25). A wrong password counts toward the sign-in pause. ' +
+    'A suspended or banned member may re-authenticate, for the data export (GAP-MOD03-113, ' +
+    'TRX-005); their other routes still refuse them.',
   security: MEMBER_TOKEN_SECURITY,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
   request: { body: json(ReauthRequestSchema) },
   responses: {
     ...problemResponses(
       'validation',
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(REAUTH_MEMBER_STATUSES),
       'invalid_credentials',
       'code_wrong',
       'code_expired',
@@ -179,8 +187,7 @@ export const signInAnswerRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      'unauthenticated',
-      'session_expired',
+      ...memberGuardProblems(SIGNED_IN_MEMBER_STATUSES),
       'not_found',
       'already_answered',
       'dependency_unavailable',

@@ -78,10 +78,37 @@
               }
             }
           },
+          "403": {
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "suspended",
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`deletion_state`: Deletion state",
+            "x-problem-codes": [
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {
@@ -366,12 +393,16 @@
               },
               "sort": {
                 "type": "integer"
+              },
+              "human_within_1h": {
+                "type": "boolean"
               }
             },
             "required": [
               "key",
               "label_key",
-              "sort"
+              "sort",
+              "human_within_1h"
             ]
           },
           {

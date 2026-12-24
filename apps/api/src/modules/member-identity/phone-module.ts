@@ -6,6 +6,7 @@ import type { SimSwapSignal } from './application/sim-swap';
 import { createPhoneSignInStore } from './infrastructure/phone-sign-in-store';
 import { createSignInStore } from './infrastructure/sign-in-store';
 import type { CredentialCore, SignInModule } from './index';
+import { postgresDeviceBans } from './infrastructure/device-bans';
 
 export interface PhoneSignInModuleDeps {
   database: Database;
@@ -27,6 +28,7 @@ export const createPhoneSignInModule = (deps: PhoneSignInModuleDeps): PhoneSignI
     store: createPhoneSignInStore(deps.database),
     otp: deps.core.otp,
     integrity: deps.core.integrity,
+    deviceBans: postgresDeviceBans(deps.database),
     attempts: createSignInStore(deps.database),
     signInMember: deps.signIn.signInMember,
     appEnv: deps.appEnv,

@@ -17,7 +17,13 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
+import { adminReportGetRoute } from '@1minitman/contracts/routes';
+import { expectContract } from '../../surfaces/contract-response.test-support';
 import { postgresSafetyReports, type SafetyReports } from './index';
+import {
+  endPlacementForTest,
+  placeMemberForTest,
+} from '../member-identity/member-location.test-support';
 
 // MOD-09-API-07 on PostgreSQL (P-0491; rules 15–18; TRX-283): A14 reports triage, resolve and
 // duplicate, and the frozen evidence. Every member, report, case and evidence row is this run's
@@ -112,11 +118,13 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
   const member = async (country = 'NG') => {
     n += 1;
     const [row] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, country) VALUES (${`rep.${run}.${n}@example.test`}, ${country})
+      INSERT INTO users (email) VALUES (${`rep.${run}.${n}@example.test`})
       RETURNING id::text AS id`);
     await database.db.execute(sql`
       INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
       VALUES (${row!.id}::uuid, ${`Rep${n}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    // P-0952: the country is set by the location write, as a real member's is.
+    await placeMemberForTest(row!.id, country);
     members.push(row!.id);
     return row!.id;
   };
@@ -180,19 +188,17 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       getOr: (key: string, fallback: unknown) =>
         Promise.resolve(key === 'evidence.viewer_idle_minutes' ? 12 : fallback),
     } as never;
-    const signer = createVariantSigner({
-      storage: {
-        presignDownload: (
-          ref: { bucket: string; key: string },
-          options?: { expiresInSeconds?: number },
-        ) => ({
-          url: `https://signed.example.test/${ref.bucket}/${ref.key}?ttl=${options?.expiresInSeconds}`,
-          expiresAt: new Date(Date.now() + (options?.expiresInSeconds ?? 0) * 1000),
-        }),
-      } as never,
-      ttlSeconds: () => Promise.resolve(3600),
-    });
-    const reports = postgresSafetyReports({ database, config, signer });
+    const storage = {
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number },
+      ) => ({
+        url: `https://signed.example.test/${ref.bucket}/${ref.key}?ttl=${options?.expiresInSeconds}`,
+        expiresAt: new Date(Date.now() + (options?.expiresInSeconds ?? 0) * 1000),
+      }),
+    } as never;
+    const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(3600) });
+    const reports = postgresSafetyReports({ database, config, signer, storage });
     const surfaces = (service: SafetyReports) => ({
       ...base.surfaces,
       auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
@@ -244,6 +250,8 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     );
     await owner.end();
     await database.close();
+    // P-0952: last, once the file's members are gone.
+    await endPlacementForTest();
   });
 
   const call = (
@@ -322,6 +330,38 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     const evidence = await call(ghana, 'POST', `/reports/${ng.id}/evidence`, { reason });
     expect(evidence.status).toBe(404);
     expect((await auditOf(ng.id)).length).toBe(0);
+  });
+
+  test('one report by id (P-0653): the list’s item and its version; out of scope or unknown is 404; nothing audited', async () => {
+    const ng = await report({ country: 'NG' });
+    const theirs = await report({ claimedBy: other.adminId });
+    const route = adminReportGetRoute;
+    const got = await call(global, 'GET', `/reports/${ng.id}`);
+    const one = (await expectContract(route, got, 200)) as Json;
+    const listed = (
+      (await json(await call(global, 'GET', `/reports?public_ref=${await refOf(ng.id)}`)))
+        .items as Json[]
+    )[0]!;
+    expect(one).toEqual(listed);
+    // The ETag is the version a triage asks for.
+    const etag = got.headers.get('etag')!;
+    expect(
+      (
+        await call(
+          global,
+          'PATCH',
+          `/reports/${ng.id}`,
+          { severity: 2, reason },
+          { 'if-match': etag },
+        )
+      ).status,
+    ).toBe(200);
+    await expectContract(route, await call(ghana, 'GET', `/reports/${ng.id}`), 404);
+    await expectContract(route, await call(queue, 'GET', `/reports/${theirs.id}`), 404);
+    await expectContract(route, await call(global, 'GET', `/reports/${crypto.randomUUID()}`), 404);
+    await expectContract(route, await call(global, 'GET', '/reports/not-a-uuid'), 422);
+    expect((await auditOf(theirs.id)).length).toBe(0);
+    expect((await auditOf(ng.id)).map((row) => row.action)).toEqual(['report.triage']);
   });
 
   test('rule 15: a queue reviewer sees unclaimed reports and their own claims, not another’s', async () => {
@@ -590,16 +630,33 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     expect(await reportRow(c.id)).toMatchObject({ status: 'open', duplicate_of: null });
   });
 
+  test('rule 17: the watermark names the viewing admin and the time of this open, fresh on each open', async () => {
+    const r = await report();
+    const open = async () => {
+      const before = Date.now();
+      const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
+      expect(res.status).toBe(200);
+      const watermark = (await json(res)).watermark as { display_name: string; opened_at: string };
+      const at = Date.parse(watermark.opened_at);
+      expect(watermark.display_name).toBe('Rev global');
+      expect(at).toBeGreaterThanOrEqual(before - 1000);
+      expect(at).toBeLessThanOrEqual(Date.now() + 1000);
+      return watermark.opened_at;
+    };
+    const first = await open();
+    await Bun.sleep(5);
+    expect(await open()).not.toBe(first);
+  });
+
   test('rules 16–17: frozen evidence only, roles not names, signed media, no-store, one audit row per open with its reason', async () => {
     const r = await report();
-    const [media] = await database.db.execute<{ id: string }>(sql`
-      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes)
-      VALUES (${r.reporter}::uuid, 'evidence', ${`t/${run}/shot`}, 'image/jpeg', 1000)
-      RETURNING id::text AS id`);
+    // A screenshot as media.process leaves it (P-0760): active, the clean copy in `originals` at
+    // its `u/<member>/<media>` key, and no renditions.
+    const media = { id: crypto.randomUUID() };
     await database.db.execute(sql`
-      UPDATE media_assets SET variants = ${JSON.stringify({
-        review: { key: `u/${r.reporter}/${media!.id}/review.jpg`, mime: 'image/jpeg' },
-      })}::jsonb WHERE id = ${media!.id}::uuid`);
+      INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status)
+      VALUES (${media.id}::uuid, ${r.reporter}::uuid, 'evidence',
+              ${`u/${r.reporter}/${media.id}`}, 'image/jpeg', 1000, 'active')`);
     await owner`
       INSERT INTO report_evidence (report_id, kind, snapshot) VALUES
         (${r.id}::uuid, 'message_snapshot', ${owner.json([
@@ -626,7 +683,7 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
         })})`;
     await owner`
       INSERT INTO report_evidence (report_id, kind, media_id)
-      VALUES (${r.id}::uuid, 'screenshot', ${media!.id}::uuid)`;
+      VALUES (${r.id}::uuid, 'screenshot', ${media.id}::uuid)`;
     const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
@@ -666,15 +723,63 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       ended: true,
     });
     const signed = items[2]!.media as Json;
-    // The console link lives at most 5 minutes whatever the key says (P-0407).
-    expect(signed.url).toContain('?ttl=300');
-    expect(signed.url).toContain('/variants/');
+    // The processed screenshot's clean copy in `originals`, for at most 5 minutes (P-0760).
+    expect(signed).toMatchObject({ media_id: media.id });
+    expect(signed.url).toBe(
+      `https://signed.example.test/originals/u/${r.reporter}/${media.id}?ttl=300`,
+    );
+    expect(typeof signed.url_expires_at).toBe('string');
     await call(global, 'POST', `/reports/${r.id}/evidence`, { reason: 'second look at the shots' });
     const rows = await auditOf(r.id);
     expect(rows.map((row) => [row.action, row.reason, row.permission_key])).toEqual([
       ['report.evidence.view', reason, 'conversations.read_reported'],
       ['report.evidence.view', 'second look at the shots', 'conversations.read_reported'],
     ]);
+  });
+
+  test('P-0760: a screenshot is linked only once processed and not deleted; a reported photo is still signed from its renditions', async () => {
+    const r = await report();
+    const evidence = async (status: string, deleted = false) => {
+      const id = crypto.randomUUID();
+      await database.db.execute(sql`
+        INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status,
+                                  deleted_at)
+        VALUES (${id}::uuid, ${r.reporter}::uuid, 'evidence', ${`u/${r.reporter}/${id}`},
+                'image/jpeg', 1000, ${status}::media_status_t,
+                ${deleted ? sql`now()` : sql`NULL`})`);
+      return id;
+    };
+    const processing = await evidence('processing');
+    const deleted = await evidence('active', true);
+    const photo = crypto.randomUUID();
+    await database.db.execute(sql`
+      INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status,
+                                face_match, moderation_status, variants)
+      VALUES (${photo}::uuid, ${r.reported}::uuid, 'photo', ${`u/${r.reported}/${photo}`},
+              'image/jpeg', 1000, 'active', 'match', 'approved',
+              ${JSON.stringify({
+                review: { key: `u/${r.reported}/${photo}/review.jpg`, mime: 'image/jpeg' },
+              })}::jsonb)`);
+    await owner`
+      INSERT INTO report_evidence (report_id, kind, media_id, created_at) VALUES
+        (${r.id}::uuid, 'screenshot', ${processing}::uuid, now() - interval '3 seconds'),
+        (${r.id}::uuid, 'screenshot', ${deleted}::uuid, now() - interval '2 seconds'),
+        (${r.id}::uuid, 'media', ${photo}::uuid, now() - interval '1 second')`;
+    const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
+    expect(res.status).toBe(200);
+    const items = (await json(res)).items as Json[];
+    const byMedia = new Map(
+      items.map((item) => [(item.media as Json).media_id, item.media as Json]),
+    );
+    expect(byMedia.get(processing)).toEqual({
+      media_id: processing,
+      url: null,
+      url_expires_at: null,
+    });
+    expect(byMedia.get(deleted)).toEqual({ media_id: deleted, url: null, url_expires_at: null });
+    expect(byMedia.get(photo)!.url).toBe(
+      `https://signed.example.test/variants/u/${r.reported}/${photo}/review.jpg?ttl=300`,
+    );
   });
 
   test('the evidence order is stable when items share their frozen time: time, then kind, then id (P-0558)', async () => {

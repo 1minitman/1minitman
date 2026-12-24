@@ -19,7 +19,20 @@ export type ProfileUploadKind = (typeof PROFILE_UPLOAD_KINDS)[number];
  * check, an appeal's screenshot; P-0503, TRX-292). Evidence takes no slot and needs no biometric
  * consent; its limits are the optional `evidence` entries of the same keys (503 while not set).
  */
-export const MEDIA_UPLOAD_KINDS = [...PROFILE_UPLOAD_KINDS, 'evidence'] as const;
+/**
+ * The messaging kinds (P-0803, TRX-578; MOD-08 rules 3 and 4): an intro voice note and chat
+ * attachments. Like evidence they take no slot and need no biometric consent; their limits are
+ * their own optional entries of the same keys (503 while not set). An upload stays unprocessed,
+ * and so cannot be sent, until `media.process` handles these kinds (P-0804, GAP-MOD08-25, -58).
+ */
+export const MESSAGING_UPLOAD_KINDS = ['voice_intro', 'chat_voice', 'chat_image'] as const;
+export type MessagingUploadKind = (typeof MESSAGING_UPLOAD_KINDS)[number];
+
+export const MEDIA_UPLOAD_KINDS = [
+  ...PROFILE_UPLOAD_KINDS,
+  'evidence',
+  ...MESSAGING_UPLOAD_KINDS,
+] as const;
 export type MediaUploadKind = (typeof MEDIA_UPLOAD_KINDS)[number];
 
 /** `media_assets.bytes <= 104857600` [SQL]. */
@@ -34,6 +47,13 @@ export const MediaUploadRequestSchema = z
     bytes: z.number().int().min(1).max(MEDIA_MAX_BYTES_CEILING),
     /** SHA-256 of the file, 64 lower-case hex characters; checked again on complete. */
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    /**
+     * P4 and GD4 (P-0886, TRX-661; TRX-068): the plan the member is upgrading to. Honoured for a
+     * verified member below that plan, for a photo or clip: the cap is that plan's, and what lands
+     * above the current cap stays hidden (`pending_upgrade`) until the plan is held, or is deleted
+     * after `media.pending_upgrade_days`. Otherwise ignored, and the current cap applies.
+     */
+    upgrade_plan: z.enum(['premium', 'gold']).optional(),
   })
   .strict()
   .openapi('MediaUploadRequest');

@@ -12,5 +12,10 @@ export interface RetentionPart {
   name: string;
   /** The module that owns the data the part removes. */
   owner: string;
+  /**
+   * The retention registry rules (`RETENTION_REGISTRY` ids, 1MM-DB-06 §5) this part enforces, so the
+   * registry test can prove each `retention.purge` rule has a part (P-0736).
+   */
+  rules?: readonly string[];
   run(context: JobContext): Promise<RetentionCounts>;
 }
