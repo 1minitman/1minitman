@@ -146,8 +146,7 @@ export const createSignIn = (deps: SignInDeps) => {
     wrong: Refusal,
   ): Promise<Refusal> => {
     const counted = await deps.limiter.fail(email);
-    // The failed step is already recorded, so the rules count it (rule 22). They run off the
-    // answer's clock, for a known and an unknown e-mail alike (rule 8; P-0914).
+    // The failed step is already recorded, so the rules count it (rule 22).
     await deps.alerts?.afterFailure({ caller, adminId: admin?.id ?? null });
     if (counted.outcome === 'unavailable') return { ok: false, code: 'dependency_unavailable' };
     if (counted.outcome !== 'allowed') {

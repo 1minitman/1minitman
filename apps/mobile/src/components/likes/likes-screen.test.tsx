@@ -72,7 +72,7 @@ describe('D7 Likes', () => {
   it('shows who liked the member, with the kind; the new-likes line from the summary', async () => {
     await open();
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
-    expect(calls.page).toHaveBeenCalledWith('received');
+    expect(calls.page).toHaveBeenCalledWith('received', undefined, null);
     expect(screen.getByTestId('likes.item.1').props.accessibilityLabel).toBe('Bisi, 27, Somewhat');
     expect(await screen.findByTestId('likes.new')).toHaveTextContent('2 new');
     expect(screen.getByTestId('likes.tab.received').props.accessibilityState).toMatchObject({
@@ -86,7 +86,7 @@ describe('D7 Likes', () => {
     await fireEvent.press(screen.getByTestId('likes.tab.sent'));
     expect(await screen.findByText('Chidi, 28')).toBeOnTheScreen();
     expect(screen.getByText('Direct Spec')).toBeOnTheScreen();
-    expect(calls.page).toHaveBeenCalledWith('sent');
+    expect(calls.page).toHaveBeenCalledWith('sent', undefined, null);
   });
 
   it('a blurred like shows its kind and blurred image only, never who; the note has no button', async () => {
@@ -142,7 +142,7 @@ describe('D7 Likes', () => {
     expect(screen.getByText('Amaka, 26')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('likes.more'));
     expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
-    expect(calls.page).toHaveBeenLastCalledWith('received', 'c2');
+    expect(calls.page).toHaveBeenLastCalledWith('received', 'c2', null);
     await waitFor(() => expect(screen.queryByTestId('likes.more')).toBeNull());
   });
 
