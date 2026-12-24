@@ -2877,10 +2877,11 @@
             }
           },
           "409": {
-            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `media_not_ready`: Media not ready",
             "x-problem-codes": [
               "onboarding_incomplete",
-              "deletion_state"
+              "deletion_state",
+              "media_not_ready"
             ],
             "content": {
               "application/problem+json": {

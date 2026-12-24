@@ -4,5 +4,17 @@
   "q.kids_have": "Do you have children?",
   "q.kids_want": "Do you want children?",
   "q.languages": "Languages they speak",
-  "q.traits": "What matters most in them?"
+  "q.traits": "What matters most in them?",
+  "q.comms_style": "How do you like to keep in touch?",
+  "q.diet": "What’s your diet?",
+  "q.drink": "Do you drink?",
+  "q.education": "What’s your highest education?",
+  "q.exercise": "How often do you exercise?",
+  "q.faith": "What’s your faith?",
+  "q.faith_practice": "How do you practise your faith?",
+  "q.genotype": "What’s your genotype?",
+  "q.love_language": "What’s your love language?",
+  "q.sleep": "Early bird or night owl?",
+  "q.smoke": "Do you smoke?",
+  "q.work": "What do you do?"
 }

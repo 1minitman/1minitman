@@ -221,8 +221,10 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     await expect(row(page, 'minor').getByTestId('reasons.message')).toContainText(
       'only for people aged 18 and over',
     );
-    await expect(row(page, 'money_request').getByTestId('reasons.message_unknown')).toContainText(
-      'Not in the catalogue',
+    // `sanction.money_request` has words since P-0951 (placeholder copy, GAP-MOD09-94); the badge
+    // for a key the catalogue lacks is the label's on old_rudeness, and the editor's below.
+    await expect(row(page, 'money_request').getByTestId('reasons.message')).toContainText(
+      'asking members for money',
     );
     await expect(row(page, 'harassment').getByTestId('reasons.label')).toContainText('Harassment');
     await expect(row(page, 'harassment').getByTestId('reasons.message')).toHaveText('None');

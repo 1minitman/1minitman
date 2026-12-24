@@ -104,7 +104,7 @@ describe('the badge routes', () => {
   test('submit and fix need an Idempotency-Key and replay the first answer; status reads', async () => {
     const calls: string[] = [];
     const application: BadgeApplicationView = {
-      id: 'a',
+      id: '0190a5a0-0000-7000-8000-0000000000aa',
       status: 'submitted',
       steps_done: [],
       current_step: 'pay',

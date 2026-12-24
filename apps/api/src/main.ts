@@ -1419,6 +1419,7 @@ const app = createApp({
     research,
     // MOD-18-API-05 (P-0955): A34 saved reports and schedules on the admin pool.
     analyticsReports: postgresAnalyticsReports(adminDatabase),
+    analyticsScopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     badgeReview: {
       review: badgeReview,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),

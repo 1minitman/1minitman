@@ -1,3 +1,12 @@
 {
-  "sanction.minor": "Your account has been closed because 1minitman is only for people aged 18 and over."
+  "sanction.minor": "Your account has been closed because 1minitman is only for people aged 18 and over.",
+  "sanction.abuse_rule": "Your account is limited for breaking our community rules. You can appeal from your account.",
+  "sanction.ban_evasion": "Your account is closed because it was opened after a ban. You can appeal from your account.",
+  "sanction.chargeback": "Your account is limited after a payment was disputed. You can appeal from your account.",
+  "sanction.contact_details": "Your account is limited for sharing contact details. You can appeal from your account.",
+  "sanction.fake_identity": "Your account is limited because we couldn’t confirm it’s you. You can appeal from your account.",
+  "sanction.harassment": "Your account is limited for harassing other members. You can appeal from your account.",
+  "sanction.inappropriate_photos": "Your account is limited for inappropriate photos. You can appeal from your account.",
+  "sanction.money_request": "Your account is limited for asking members for money. You can appeal from your account.",
+  "sanction.offline_behaviour": "Your account is limited after a report about a meet-up. You can appeal from your account."
 }

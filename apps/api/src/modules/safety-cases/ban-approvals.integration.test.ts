@@ -502,7 +502,7 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
               reversesActionId: ban!.action_id,
               reason: 'P-0681 overturn',
               decisionNote: 'The evidence does not hold.',
-              memberMessageKey: 'safety.appeal.overturned',
+              memberMessageKey: 'test.appeal.overturned',
             },
             audit,
           );
@@ -539,7 +539,7 @@ describe.skipIf(!url)('bans and unbans from cases and appeals (P-0681)', () => {
     expect(await appealOf(won.appealId)).toEqual({
       status: 'overturned',
       decided_by: lead.adminId,
-      member_message_key: 'safety.appeal.overturned',
+      member_message_key: 'test.appeal.overturned',
     });
     expect(await caseOf(won.caseId)).toMatchObject({ pending: null });
 

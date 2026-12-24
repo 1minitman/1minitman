@@ -678,7 +678,8 @@ export const adminSanctionReasonPatchRoute = createRoute({
     headers: writeIfMatchHeaders,
     body: json(AdminSanctionReasonPatchSchema),
   },
-  responses: { ...problemResponses(...WRITE, ...IF_MATCH), ...accepted },
+  // Retiring a code active safety macros still use is refused (P-0968: declared, GAP-MOD19-11).
+  responses: { ...problemResponses(...WRITE, ...IF_MATCH, 'illegal_state'), ...accepted },
 });
 
 // ---- Abuse rules (A17) -----------------------------------------------------------------------
@@ -726,13 +727,15 @@ export const adminAbuseRulePatchRoute = createRoute({
 
 export const adminAbuseRuleTestRoute = createRoute({
   ...common(RULES, 'cases.read'),
+  // The API limits the dry run (`admin.abuse_rule_test`, seeded); P-0968 names it here.
+  [RATE_LIMIT_POLICY_EXTENSION]: 'admin.abuse_rule_test',
   method: 'post',
   path: '/abuse-rules/{id}/test',
   summary: 'Dry-run a rule',
   description: `Rule 31: the sample is never stored; the audit row \`abuse_rule.test\` holds counts only. ${PATTERN_REFUSAL}`,
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminAbuseRuleTestSchema) },
   responses: {
-    ...problemResponses(...READ, 'not_found'),
+    ...problemResponses(...READ, 'not_found', 'rate_limited'),
     200: { description: 'What the rule would do.', content: body(AdminAbuseRuleTestResultSchema) },
   },
 });

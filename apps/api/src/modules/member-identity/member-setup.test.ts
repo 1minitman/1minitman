@@ -59,7 +59,7 @@ const CITIES: City[] = [
 ];
 
 const doc = (over: Partial<LegalDocument>): LegalDocument => ({
-  id: 'd-terms-en',
+  id: '0190a5a0-0000-7000-8000-0000000d0015',
   kind: 'terms',
   locale: 'en',
   version: '1.0',
@@ -77,16 +77,21 @@ const doc = (over: Partial<LegalDocument>): LegalDocument => ({
 
 const DOCS: LegalDocument[] = [
   doc({}),
-  doc({ id: 'd-terms-old', version: '0.9' }),
-  doc({ id: 'd-privacy-en', kind: 'privacy', version: '2.1' }),
-  doc({ id: 'd-privacy-fr', kind: 'privacy', locale: 'fr', version: '2.0' }),
-  doc({ id: 'd-guidelines-en', kind: 'guidelines', version: '1.3' }),
+  doc({ id: '0190a5a0-0000-7000-8000-0000000d0016', version: '0.9' }),
+  doc({ id: '0190a5a0-0000-7000-8000-0000000d0011', kind: 'privacy', version: '2.1' }),
+  doc({
+    id: '0190a5a0-0000-7000-8000-0000000d0012',
+    kind: 'privacy',
+    locale: 'fr',
+    version: '2.0',
+  }),
+  doc({ id: '0190a5a0-0000-7000-8000-0000000d0007', kind: 'guidelines', version: '1.3' }),
 ];
 const CURRENT: Record<string, string> = {
-  'terms/en': 'd-terms-en',
-  'privacy/en': 'd-privacy-en',
-  'privacy/fr': 'd-privacy-fr',
-  'guidelines/en': 'd-guidelines-en',
+  'terms/en': '0190a5a0-0000-7000-8000-0000000d0015',
+  'privacy/en': '0190a5a0-0000-7000-8000-0000000d0011',
+  'privacy/fr': '0190a5a0-0000-7000-8000-0000000d0012',
+  'guidelines/en': '0190a5a0-0000-7000-8000-0000000d0007',
 };
 
 interface Options {
@@ -169,7 +174,9 @@ const harness = (options: Options = {}) => {
         },
         insertConsent: (record) => {
           state.consents.push(record);
-          return Promise.resolve(`c${state.consents.length}`);
+          return Promise.resolve(
+            `0190a5a0-0000-7000-8000-0000000c${String(state.consents.length).padStart(4, '0')}`,
+          );
         },
         signupConsentsGranted: () => {
           const latest = new Map<string, string>();
@@ -459,7 +466,7 @@ describe('consents', () => {
   const consent = (over: Record<string, unknown> = {}) => ({
     kind: 'terms',
     action: 'granted' as const,
-    documentId: 'd-terms-en' as string | null,
+    documentId: '0190a5a0-0000-7000-8000-0000000d0015' as string | null,
     version: null as string | null,
     screenCode: 'C5',
     textHash: null,
@@ -471,14 +478,14 @@ describe('consents', () => {
   test('a document consent takes the document version', async () => {
     const h = harness({ account: { step: 9 } });
     expect(await h.setup.recordConsent(CALLER, consent())).toEqual({
-      id: 'c1',
+      id: '0190a5a0-0000-7000-8000-0000000c0001',
       kind: 'terms',
       version: '1.0',
     });
     expect(h.state.consents[0]).toEqual(
       expect.objectContaining({
         kind: 'terms',
-        documentId: 'd-terms-en',
+        documentId: '0190a5a0-0000-7000-8000-0000000d0015',
         version: '1.0',
         ip: '203.0.113.9',
       }),
@@ -489,13 +496,23 @@ describe('consents', () => {
   test('an old document, a stale version or a mismatched one is refused', async () => {
     const h = harness();
     expect(
-      (await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-old' })))).code,
+      (
+        await problemOf(
+          h.setup.recordConsent(
+            CALLER,
+            consent({ documentId: '0190a5a0-0000-7000-8000-0000000d0016' }),
+          ),
+        )
+      ).code,
     ).toBe('version_not_current');
     expect((await problemOf(h.setup.recordConsent(CALLER, consent({ version: '0.9' })))).code).toBe(
       'version_not_current',
     );
     const wrongKind = await problemOf(
-      h.setup.recordConsent(CALLER, consent({ documentId: 'd-privacy-en' })),
+      h.setup.recordConsent(
+        CALLER,
+        consent({ documentId: '0190a5a0-0000-7000-8000-0000000d0011' }),
+      ),
     );
     expect(fieldOf(wrongKind)).toEqual(
       expect.objectContaining({ path: 'document_id', code: 'not_allowed' }),
@@ -555,16 +572,19 @@ describe('consents', () => {
     const h = harness({ account: { step: 9 } });
     await h.setup.recordConsent(CALLER, consent({ kind: 'age_18', documentId: null }));
     await h.setup.recordConsent(CALLER, consent());
-    await h.setup.recordConsent(CALLER, consent({ kind: 'privacy', documentId: 'd-privacy-en' }));
+    await h.setup.recordConsent(
+      CALLER,
+      consent({ kind: 'privacy', documentId: '0190a5a0-0000-7000-8000-0000000d0011' }),
+    );
     expect(h.state.steps).toEqual([]);
     await h.setup.recordConsent(
       CALLER,
-      consent({ kind: 'guidelines', documentId: 'd-guidelines-en' }),
+      consent({ kind: 'guidelines', documentId: '0190a5a0-0000-7000-8000-0000000d0007' }),
     );
     expect(h.state.steps).toEqual([10]);
     await h.setup.recordConsent(
       CALLER,
-      consent({ kind: 'guidelines', documentId: 'd-guidelines-en' }),
+      consent({ kind: 'guidelines', documentId: '0190a5a0-0000-7000-8000-0000000d0007' }),
     );
     expect(h.state.steps).toEqual([10]);
   });
@@ -592,19 +612,32 @@ describe('consents', () => {
 describe('legal read', () => {
   test('serves the locale asked, else English, else 404', async () => {
     const h = harness();
-    expect((await h.setup.readLegal('privacy', 'fr')).id).toBe('d-privacy-fr');
-    expect((await h.setup.readLegal('terms', 'pcm')).id).toBe('d-terms-en');
+    expect((await h.setup.readLegal('privacy', 'fr')).id).toBe(
+      '0190a5a0-0000-7000-8000-0000000d0012',
+    );
+    expect((await h.setup.readLegal('terms', 'pcm')).id).toBe(
+      '0190a5a0-0000-7000-8000-0000000d0015',
+    );
     expect((await problemOf(h.setup.readLegal('cookies', 'fr'))).code).toBe('not_found');
     expect((await problemOf(h.setup.readLegal('cookies', 'en'))).code).toBe('not_found');
   });
 
   test('a named published version, with the same fallback (GAP-MOD16-03, MOD-16-API-01)', async () => {
     const h = harness({
-      docs: [...DOCS, doc({ id: 'd-terms-draft', version: '2.0', status: 'draft' })],
+      docs: [
+        ...DOCS,
+        doc({ id: '0190a5a0-0000-7000-8000-0000000d0014', version: '2.0', status: 'draft' }),
+      ],
     });
-    expect((await h.setup.readLegal('terms', 'en', '0.9')).id).toBe('d-terms-old');
-    expect((await h.setup.readLegal('terms', 'fr', '0.9')).id).toBe('d-terms-old');
-    expect((await h.setup.readLegal('privacy', 'fr', '2.0')).id).toBe('d-privacy-fr');
+    expect((await h.setup.readLegal('terms', 'en', '0.9')).id).toBe(
+      '0190a5a0-0000-7000-8000-0000000d0016',
+    );
+    expect((await h.setup.readLegal('terms', 'fr', '0.9')).id).toBe(
+      '0190a5a0-0000-7000-8000-0000000d0016',
+    );
+    expect((await h.setup.readLegal('privacy', 'fr', '2.0')).id).toBe(
+      '0190a5a0-0000-7000-8000-0000000d0012',
+    );
     // A draft is never served by version; an unknown version is 404 in every locale.
     expect((await problemOf(h.setup.readLegal('terms', 'en', '2.0'))).code).toBe('not_found');
     expect((await problemOf(h.setup.readLegal('terms', 'pcm', '7.0'))).code).toBe('not_found');
@@ -614,10 +647,13 @@ describe('legal read', () => {
     const h = harness();
     const fr = await h.setup.listLegalVersions('privacy', 'fr');
     expect(fr.locale).toBe('fr');
-    expect(fr.versions.map((d) => d.id)).toEqual(['d-privacy-fr']);
+    expect(fr.versions.map((d) => d.id)).toEqual(['0190a5a0-0000-7000-8000-0000000d0012']);
     const pcm = await h.setup.listLegalVersions('terms', 'pcm');
     expect(pcm.locale).toBe('en');
-    expect(pcm.versions.map((d) => d.id)).toEqual(['d-terms-en', 'd-terms-old']);
+    expect(pcm.versions.map((d) => d.id)).toEqual([
+      '0190a5a0-0000-7000-8000-0000000d0015',
+      '0190a5a0-0000-7000-8000-0000000d0016',
+    ]);
     expect((await h.setup.listLegalVersions('terms', 'en')).locale).toBe('en');
     expect((await problemOf(h.setup.listLegalVersions('cookies', 'fr'))).code).toBe('not_found');
     expect((await problemOf(h.setup.listLegalVersions('cookies', 'en'))).code).toBe('not_found');
@@ -628,7 +664,7 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
   const at = (days: number) => new Date(NOW.getTime() + days * DAY);
   // Terms 2.0: published 20 days ago, asked from 3 days ago, in effect in 5 days.
   const windowed = doc({
-    id: 'd-terms-2',
+    id: '0190a5a0-0000-7000-8000-0000000d0013',
     version: '2.0',
     publishedAt: at(-20),
     reacceptFrom: at(-3),
@@ -639,7 +675,7 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
   const consent = (over: Record<string, unknown> = {}) => ({
     kind: 'terms',
     action: 'granted' as const,
-    documentId: 'd-terms-2' as string | null,
+    documentId: '0190a5a0-0000-7000-8000-0000000d0013' as string | null,
     version: null as string | null,
     screenCode: 'LG1',
     textHash: null,
@@ -679,7 +715,7 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
   test('POST /consents in the window: the pending version and the one in effect are both accepted, append-only', async () => {
     const h = harness({ account: { status: 'active' }, docs: [...DOCS, windowed] });
     expect(await h.setup.recordConsent(CALLER, consent())).toEqual({
-      id: 'c1',
+      id: '0190a5a0-0000-7000-8000-0000000c0001',
       kind: 'terms',
       version: '2.0',
     });
@@ -687,26 +723,49 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
       version: '2.0',
     });
     expect(
-      await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' })),
+      await h.setup.recordConsent(
+        CALLER,
+        consent({ documentId: '0190a5a0-0000-7000-8000-0000000d0015' }),
+      ),
     ).toMatchObject({ version: '1.0' });
     // Each acceptance is a new row; nothing is changed.
     expect(h.state.consents.map((c) => [c.documentId, c.version])).toEqual([
-      ['d-terms-2', '2.0'],
-      ['d-terms-2', '2.0'],
-      ['d-terms-en', '1.0'],
+      ['0190a5a0-0000-7000-8000-0000000d0013', '2.0'],
+      ['0190a5a0-0000-7000-8000-0000000d0013', '2.0'],
+      ['0190a5a0-0000-7000-8000-0000000d0015', '1.0'],
     ]);
   });
 
   test('POST /consents outside the window, or any other version: version_not_current', async () => {
-    const early = doc({ ...windowed, id: 'd-early', reacceptFrom: at(1), effectiveAt: at(5) });
-    const over = doc({ ...windowed, id: 'd-over', reacceptFrom: at(-10), effectiveAt: at(-1) });
-    const noEffective = doc({ ...windowed, id: 'd-noeff', effectiveAt: null });
-    const draft = doc({ ...windowed, id: 'd-draft', status: 'draft' });
+    const early = doc({
+      ...windowed,
+      id: '0190a5a0-0000-7000-8000-0000000d0002',
+      reacceptFrom: at(1),
+      effectiveAt: at(5),
+    });
+    const over = doc({
+      ...windowed,
+      id: '0190a5a0-0000-7000-8000-0000000d0009',
+      reacceptFrom: at(-10),
+      effectiveAt: at(-1),
+    });
+    const noEffective = doc({
+      ...windowed,
+      id: '0190a5a0-0000-7000-8000-0000000d0008',
+      effectiveAt: null,
+    });
+    const draft = doc({ ...windowed, id: '0190a5a0-0000-7000-8000-0000000d0001', status: 'draft' });
     const h = harness({
       account: { status: 'active' },
       docs: [...DOCS, windowed, early, over, noEffective, draft],
     });
-    for (const id of ['d-early', 'd-over', 'd-noeff', 'd-draft', 'd-terms-old']) {
+    for (const id of [
+      '0190a5a0-0000-7000-8000-0000000d0002',
+      '0190a5a0-0000-7000-8000-0000000d0009',
+      '0190a5a0-0000-7000-8000-0000000d0008',
+      '0190a5a0-0000-7000-8000-0000000d0001',
+      '0190a5a0-0000-7000-8000-0000000d0016',
+    ]) {
       expect(
         (await problemOf(h.setup.recordConsent(CALLER, consent({ documentId: id })))).code,
       ).toBe('version_not_current');
@@ -748,7 +807,10 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
     const h = harness({ account: { status: 'active' }, docs: [...DOCS, windowed] });
     // A grant of 1.0 (the version in effect) is accepted, but it does not accept 2.0.
     expect(
-      await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' })),
+      await h.setup.recordConsent(
+        CALLER,
+        consent({ documentId: '0190a5a0-0000-7000-8000-0000000d0015' }),
+      ),
     ).toMatchObject({ version: '1.0' });
     expect((await h.setup.legalPending(CALLER)).pending).toEqual([
       expect.objectContaining({ kind: 'terms', version: '2.0', blocking: false }),
@@ -756,14 +818,17 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
     // Accepting 2.0 clears it; a later grant of 1.0 makes 2.0 pending again (newest row wins).
     await h.setup.recordConsent(CALLER, consent());
     expect(await h.setup.legalPending(CALLER)).toEqual({ pending: [] });
-    await h.setup.recordConsent(CALLER, consent({ documentId: 'd-terms-en' }));
+    await h.setup.recordConsent(
+      CALLER,
+      consent({ documentId: '0190a5a0-0000-7000-8000-0000000d0015' }),
+    );
     expect((await h.setup.legalPending(CALLER)).pending.map((p) => p.version)).toEqual(['2.0']);
   });
 
   test('legal block: blocking after effective_at or with none; a later grant clears it; read-only for any status', async () => {
     const inEffect = doc({
       ...windowed,
-      id: 'd-priv-3',
+      id: '0190a5a0-0000-7000-8000-0000000d0010',
       kind: 'privacy',
       version: '3.0',
       reacceptFrom: at(-10),
@@ -771,7 +836,7 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
     });
     const noDate = doc({
       ...windowed,
-      id: 'd-guide-2',
+      id: '0190a5a0-0000-7000-8000-0000000d0006',
       kind: 'guidelines',
       version: '2.0',
       effectiveAt: null,
@@ -800,10 +865,14 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
   });
 
   test('legal block: own language, else English; the later publication wins, own language on a tie', async () => {
-    const enNew = doc({ ...windowed, id: 'd-en-new', publishedAt: at(-15) });
+    const enNew = doc({
+      ...windowed,
+      id: '0190a5a0-0000-7000-8000-0000000d0003',
+      publishedAt: at(-15),
+    });
     const frOld = doc({
       ...windowed,
-      id: 'd-fr-old',
+      id: '0190a5a0-0000-7000-8000-0000000d0004',
       locale: 'fr',
       version: '1.5',
       publishedAt: at(-30),
@@ -813,7 +882,12 @@ describe('re-acceptance (MOD-16-API-01b; rule 8; GAP-MOD16-02, GAP-MOD16-14)', (
       docs: [...DOCS, enNew, frOld],
     });
     expect((await fr.setup.legalPending(CALLER)).pending.map((p) => p.version)).toEqual(['2.0']);
-    const frSame = doc({ ...windowed, id: 'd-fr-same', locale: 'fr', reacceptFrom: at(-2) });
+    const frSame = doc({
+      ...windowed,
+      id: '0190a5a0-0000-7000-8000-0000000d0005',
+      locale: 'fr',
+      reacceptFrom: at(-2),
+    });
     const tie = harness({
       account: { locale: 'fr', status: 'active' },
       docs: [...DOCS, windowed, frSame],
@@ -943,7 +1017,11 @@ describe('routes', () => {
       { 'cf-connecting-ip': '198.51.100.4', 'user-agent': 'UA/1' },
     );
     expect(ok.status).toBe(201);
-    expect(await ok.json()).toEqual({ id: 'c1', kind: 'age_18', version: '1.0' });
+    expect(await ok.json()).toEqual({
+      id: '0190a5a0-0000-7000-8000-0000000c0001',
+      kind: 'age_18',
+      version: '1.0',
+    });
     expect(h.state.consents[0]).toEqual(
       expect.objectContaining({
         ip: '198.51.100.4',
@@ -969,7 +1047,7 @@ describe('routes', () => {
     const res = await app.request('/v1/legal/terms?locale=pcm');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
-      id: 'd-terms-en',
+      id: '0190a5a0-0000-7000-8000-0000000d0015',
       kind: 'terms',
       locale: 'en',
       version: '1.0',
@@ -995,7 +1073,7 @@ describe('routes', () => {
 
   test('GET /legal/{kind} carries the re-accept fields and reads a named version (MOD-16-API-01)', async () => {
     const material = doc({
-      id: 'd-terms-2',
+      id: '0190a5a0-0000-7000-8000-0000000d0013',
       version: '2.0',
       isMaterialChange: true,
       reacceptFrom: new Date('2026-12-01T00:00:00Z'),
@@ -1006,7 +1084,7 @@ describe('routes', () => {
     const res = await app.request('/v1/legal/terms?version=2.0');
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
-      id: 'd-terms-2',
+      id: '0190a5a0-0000-7000-8000-0000000d0013',
       version: '2.0',
       is_material_change: true,
       reaccept_from: '2026-12-01T00:00:00.000Z',
@@ -1029,7 +1107,7 @@ describe('routes', () => {
       locale: 'en',
       versions: [
         {
-          id: 'd-terms-en',
+          id: '0190a5a0-0000-7000-8000-0000000d0015',
           version: '1.0',
           title: 'Terms',
           published_at: '2026-11-01T00:00:00.000Z',
@@ -1038,7 +1116,7 @@ describe('routes', () => {
           change_summary: null,
         },
         {
-          id: 'd-terms-old',
+          id: '0190a5a0-0000-7000-8000-0000000d0016',
           version: '0.9',
           title: 'Terms',
           published_at: '2026-11-01T00:00:00.000Z',

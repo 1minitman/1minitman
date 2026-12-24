@@ -123,7 +123,13 @@ describe('the block service', () => {
       block: { id: BLOCK, undo_until: '2026-12-14T10:00:06.000Z' },
     });
     const repeat = recordingStore({
-      block: { ok: true, blockId: BLOCK, undoUntil: 'u', created: false, closed: [] },
+      block: {
+        ok: true,
+        blockId: BLOCK,
+        undoUntil: '2026-12-14T10:00:06.000Z',
+        created: false,
+        closed: [],
+      },
     });
     expect(
       (await service(repeat.store).block(A, { blocked_user_id: B, surface: 'report' })).created,
@@ -154,7 +160,13 @@ describe('the block service', () => {
     const closed = [{ id: CONV, userA: A, userB: B }];
     const announced: unknown[] = [];
     const { store } = recordingStore({
-      block: { ok: true, blockId: BLOCK, undoUntil: 'u', created: true, closed },
+      block: {
+        ok: true,
+        blockId: BLOCK,
+        undoUntil: '2026-12-14T10:00:06.000Z',
+        created: true,
+        closed,
+      },
       unblock: { ok: true, changed: true, via: 'blocked_list', closed },
     });
     const blocks = service(store, { announced });
@@ -294,7 +306,13 @@ describe('the block routes', () => {
     const repeat = app(
       service(
         recordingStore({
-          block: { ok: true, blockId: BLOCK, undoUntil: 'u', created: false, closed: [] },
+          block: {
+            ok: true,
+            blockId: BLOCK,
+            undoUntil: '2026-12-14T10:00:06.000Z',
+            created: false,
+            closed: [],
+          },
         }).store,
       ),
     );

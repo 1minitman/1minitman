@@ -22,6 +22,7 @@ import { Route as AccessSessionsRouteImport } from './routes/access.sessions'
 import { Route as AccessSignInLogRouteImport } from './routes/access.sign-in-log'
 import { Route as AccountPreferencesRouteImport } from './routes/account.preferences'
 import { Route as AccountSecurityRouteImport } from './routes/account.security'
+import { Route as EngagementSpotlightRouteImport } from './routes/engagement.spotlight'
 import { Route as EngagementTuningRouteImport } from './routes/engagement.tuning'
 import { Route as EnrolMfaRouteImport } from './routes/enrol.mfa'
 import { Route as EnrolPasswordRouteImport } from './routes/enrol.password'
@@ -165,6 +166,11 @@ const AccountPreferencesRoute = AccountPreferencesRouteImport.update({
 const AccountSecurityRoute = AccountSecurityRouteImport.update({
   id: '/account/security',
   path: '/account/security',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EngagementSpotlightRoute = EngagementSpotlightRouteImport.update({
+  id: '/engagement/spotlight',
+  path: '/engagement/spotlight',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EngagementTuningRoute = EngagementTuningRouteImport.update({
@@ -591,6 +597,7 @@ export interface FileRoutesByFullPath {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/spotlight': typeof EngagementSpotlightRoute
   '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
@@ -685,6 +692,7 @@ export interface FileRoutesByTo {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/spotlight': typeof EngagementSpotlightRoute
   '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
@@ -780,6 +788,7 @@ export interface FileRoutesById {
   '/access/sign-in-log': typeof AccessSignInLogRoute
   '/account/preferences': typeof AccountPreferencesRoute
   '/account/security': typeof AccountSecurityRoute
+  '/engagement/spotlight': typeof EngagementSpotlightRoute
   '/engagement/tuning': typeof EngagementTuningRoute
   '/enrol/mfa': typeof EnrolMfaRoute
   '/enrol/password': typeof EnrolPasswordRoute
@@ -876,6 +885,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/spotlight'
     | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
@@ -970,6 +980,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/spotlight'
     | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
@@ -1064,6 +1075,7 @@ export interface FileRouteTypes {
     | '/access/sign-in-log'
     | '/account/preferences'
     | '/account/security'
+    | '/engagement/spotlight'
     | '/engagement/tuning'
     | '/enrol/mfa'
     | '/enrol/password'
@@ -1159,6 +1171,7 @@ export interface RootRouteChildren {
   AccessSignInLogRoute: typeof AccessSignInLogRoute
   AccountPreferencesRoute: typeof AccountPreferencesRoute
   AccountSecurityRoute: typeof AccountSecurityRoute
+  EngagementSpotlightRoute: typeof EngagementSpotlightRoute
   EngagementTuningRoute: typeof EngagementTuningRoute
   EnrolMfaRoute: typeof EnrolMfaRoute
   EnrolPasswordRoute: typeof EnrolPasswordRoute
@@ -1331,6 +1344,13 @@ declare module '@tanstack/react-router' {
       path: '/account/security'
       fullPath: '/account/security'
       preLoaderRoute: typeof AccountSecurityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/engagement/spotlight': {
+      id: '/engagement/spotlight'
+      path: '/engagement/spotlight'
+      fullPath: '/engagement/spotlight'
+      preLoaderRoute: typeof EngagementSpotlightRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/engagement/tuning': {
@@ -1903,6 +1923,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessSignInLogRoute: AccessSignInLogRoute,
   AccountPreferencesRoute: AccountPreferencesRoute,
   AccountSecurityRoute: AccountSecurityRoute,
+  EngagementSpotlightRoute: EngagementSpotlightRoute,
   EngagementTuningRoute: EngagementTuningRoute,
   EnrolMfaRoute: EnrolMfaRoute,
   EnrolPasswordRoute: EnrolPasswordRoute,

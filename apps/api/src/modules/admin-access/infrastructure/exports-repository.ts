@@ -53,6 +53,8 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A23: 'revenue',
   // P-0963: the A35 research export, `research.export.download`.
   A35: 'research',
+  // P-0965: the A34 analytics export, `analytics.export.download`.
+  A34: 'analytics',
 };
 
 /** The export went between the permission read and the lock. */

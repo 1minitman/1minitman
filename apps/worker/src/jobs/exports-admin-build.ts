@@ -52,6 +52,14 @@ import {
   type DayRange,
 } from '../exports/billing-file';
 import {
+  ANALYTICS_KIND,
+  ANALYTICS_MODULE,
+  analyticsExportKey,
+  analyticsPlanOf,
+  writeAnalyticsFile,
+  type AnalyticsPlan,
+} from '../exports/analytics-file';
+import {
   RESEARCH_KIND,
   RESEARCH_MODULE,
   researchExportKey,
@@ -278,7 +286,8 @@ export type Plan =
   | { kind: 'waitlist'; filters: NonNullable<ReturnType<typeof waitlistFiltersOf>> }
   | { kind: 'billing'; table: BillingTable; range: DayRange }
   | { kind: 'revenue'; range: DayRange; includeSandbox: boolean }
-  | { kind: 'research'; studyId: string };
+  | { kind: 'research'; studyId: string }
+  | ({ kind: 'analytics' } & AnalyticsPlan);
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** P-0529: the stored range, checked again: two whole days, in order, at most 366 apart. */
@@ -338,6 +347,13 @@ export const planOf = (claim: Claim): Plan => {
     if (claim.format !== 'csv') throw new ExportRefused('format');
     if (typeof studyId !== 'string' || !UUID.test(studyId)) throw new ExportRefused('filters');
     return { kind: 'research', studyId };
+  }
+  // The A34 analytics export (P-0965): a tab, its filters and the requester's scopes.
+  if (claim.module === ANALYTICS_MODULE && claim.kind === ANALYTICS_KIND) {
+    if (claim.format !== 'csv') throw new ExportRefused('format');
+    const plan = analyticsPlanOf(claim.filters);
+    if (!plan) throw new ExportRefused('filters');
+    return { kind: 'analytics', ...plan };
   }
   throw new ExportRefused('kind');
 };
@@ -541,7 +557,9 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                   ? revenueExportKey(claim.id)
                   : plan.kind === 'research'
                     ? researchExportKey(claim.id)
-                    : matrixExportKey(claim.id);
+                    : plan.kind === 'analytics'
+                      ? analyticsExportKey(claim.id)
+                      : matrixExportKey(claim.id);
       const dir = await mkdtemp(join(tmpdir(), 'admin-export-'));
       try {
         const path = join(dir, `export.${format}`);
@@ -559,10 +577,12 @@ export const createExportsAdminBuild = (deps: ExportsBuildDeps) =>
                   ? await writeMatrixFile(database, path)
                   : plan.kind === 'research'
                     ? await writeResearchFile(database, path, plan.studyId)
-                    : await writeBillingFile(database, path, plan, {
-                        batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
-                        ...(signal ? { signal } : {}),
-                      });
+                    : plan.kind === 'analytics'
+                      ? await writeAnalyticsFile(database, path, plan)
+                      : await writeBillingFile(database, path, plan, {
+                          batchRows: deps.batchRows ?? EXPORT_BATCH_ROWS,
+                          ...(signal ? { signal } : {}),
+                        });
         await putObject(
           storage.target,
           key,

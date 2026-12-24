@@ -13,7 +13,7 @@ import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
-import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { postgresAnalyticsReports } from './index';
 
@@ -37,9 +37,15 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
   let owner: Who;
   let colleague: Who;
   let scheduler: Who;
+  let exporter: Who;
+  let countryExporter: Who;
   let sharedRole = '';
 
-  const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
+  const makeAdmin = async (
+    label: string,
+    permissions: string[],
+    scope: { kind: 'global' | 'country'; value?: string } = { kind: 'global' },
+  ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
         .insert(adminRoles)
@@ -64,9 +70,12 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
           passwordSetAt: new Date(),
         })
         .returning({ id: adminUsers.id });
-      await tx
-        .insert(adminUserRoles)
-        .values({ adminId: user!.id, roleId: role!.id, scopeKind: 'global' });
+      await tx.insert(adminUserRoles).values({
+        adminId: user!.id,
+        roleId: role!.id,
+        scopeKind: scope.kind,
+        ...(scope.value ? { scopeValue: scope.value } : {}),
+      });
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
@@ -98,6 +107,11 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
     owner = await makeAdmin('owner', ['analytics.read', 'analytics.reports.manage']);
     colleague = await makeAdmin('colleague', ['analytics.read', 'analytics.reports.manage']);
     scheduler = await makeAdmin('scheduler', ['analytics.read', 'analytics.schedules.manage']);
+    exporter = await makeAdmin('exporter', ['analytics.read', 'analytics.export']);
+    countryExporter = await makeAdmin('ngexporter', ['analytics.read', 'analytics.export'], {
+      kind: 'country',
+      value: 'NG',
+    });
     // The colleague's role is the one the owner shares with.
     sharedRole = roleIds[1]!;
     const base = testAppDeps();
@@ -108,6 +122,8 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe },
         analyticsReports: postgresAnalyticsReports(database),
+        analyticsScopesOf: (adminId: string, permission: string) =>
+          adminScopes(database, adminId, permission),
       },
     });
   });
@@ -422,5 +438,103 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
       run_time_local: earlier,
     });
     expect(await localRun(weeklyEarlier.id)).toBe(`${day(7)} ${earlier}`);
+  });
+
+  test('export: a tab and its filters queued as the A34 CSV with the admin’s analytics.export scopes (rule 13); a member id refused (rule 11); XLSX 422; audited analytics.export.request', async () => {
+    const queued = await call(exporter, 'POST', '/admin/v1/analytics/exports', {
+      tab: 'markets',
+      query: range,
+      format: 'csv',
+      reason,
+    });
+    expect(queued.status).toBe(202);
+    const row = await json(queued);
+    expect(row).toMatchObject({
+      module: 'A34',
+      kind: 'analytics',
+      format: 'csv',
+      status: 'queued',
+    });
+    const [stored] = await database.db.execute<{ filters: Json; permission_key: string }>(sql`
+      SELECT filters, permission_key FROM admin_exports WHERE id = ${row.id as string}::uuid`);
+    expect(stored).toEqual({
+      filters: { tab: 'markets', query: range, scopes: [{ kind: 'global', value: null }] },
+      permission_key: 'analytics.export',
+    });
+    expect(await auditOf(row.id as string)).toEqual(['analytics.export.request']);
+    const refused = await call(exporter, 'POST', '/admin/v1/analytics/exports', {
+      tab: 'safety',
+      query: { ...range, user_id: crypto.randomUUID() },
+      format: 'csv',
+      reason,
+    });
+    expect([refused.status, ((await json(refused)).errors as Json[]).map((e) => e.path)]).toEqual([
+      422,
+      ['query.user_id'],
+    ]);
+    expect(
+      (
+        await call(exporter, 'POST', '/admin/v1/analytics/exports', {
+          tab: 'markets',
+          query: range,
+          format: 'xlsx',
+          reason,
+        })
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await call(owner, 'POST', '/admin/v1/analytics/exports', {
+          tab: 'markets',
+          query: range,
+          format: 'csv',
+          reason,
+        })
+      ).status,
+    ).toBe(403);
+    await database.db.execute(sql`DELETE FROM admin_exports WHERE id = ${row.id as string}::uuid`);
+  });
+
+  test('a country-scoped admin exports a scoped tab but not Revenue, which is global only as A23 reads it (403 on the export; A23 GET /reports/revenue answers 404)', async () => {
+    const markets = await call(countryExporter, 'POST', '/admin/v1/analytics/exports', {
+      tab: 'markets',
+      query: range,
+      format: 'csv',
+      reason,
+    });
+    expect(markets.status).toBe(202);
+    const kept = await json(markets);
+    const [stored] = await database.db.execute<{ filters: Json }>(sql`
+      SELECT filters FROM admin_exports WHERE id = ${kept.id as string}::uuid`);
+    expect(stored!.filters.scopes).toEqual([{ kind: 'country', value: 'NG' }]);
+    const revenue = await call(countryExporter, 'POST', '/admin/v1/analytics/exports', {
+      tab: 'revenue',
+      query: { ...range, include_sandbox: 'false' },
+      format: 'csv',
+      reason,
+    });
+    expect([revenue.status, (await json(revenue)).reason]).toEqual([403, 'permission']);
+    // A23's own read refuses the same admin: the pipeline counts an unscoped permission in global
+    // scope only, and answers a scope mismatch 404 (rule 2).
+    const a23 = await call(
+      countryExporter,
+      'GET',
+      `/admin/v1/reports/revenue?from=${range.from}&to=${range.to}`,
+    );
+    expect(a23.status).toBe(404);
+    // A global exporter may.
+    expect(
+      (
+        await call(exporter, 'POST', '/admin/v1/analytics/exports', {
+          tab: 'revenue',
+          query: { ...range, include_sandbox: 'false' },
+          format: 'csv',
+          reason,
+        })
+      ).status,
+    ).toBe(202);
+    await database.db.execute(sql`
+      DELETE FROM admin_exports
+       WHERE requested_by IN (${countryExporter.adminId}::uuid, ${exporter.adminId}::uuid)`);
   });
 });
