@@ -411,4 +411,63 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       expect(unshown.every((row) => row.country === 'NG' && row.adminArea === 'Lagos')).toBe(true);
     });
   });
+
+  // P-0971 (TRX-746): MOD-19 section 2 ("Deferred, verified as off") and the section 3.1 rows
+  // the launch-state audit (`launch:audit`, MOD-19-QA-06) reads, as seeded. The last two are what
+  // the audit must catch in production: they are set there by an admin, never by a seed.
+  describe('MOD-19 sections 2 and 3.1: the launch state as seeded', () => {
+    test('the deferred switches are off: calls, offers, the carrier check, French', async () => {
+      const flags = await seededFlags();
+      const state = Object.fromEntries(flags.map((flag) => [flag.key, flag.enabled]));
+      for (const key of [
+        'calls.enabled',
+        'offers.enabled',
+        'verification.carrier_check',
+        'locale.fr',
+      ]) {
+        expect([key, state[key]]).toEqual([key, false]);
+      }
+    });
+
+    test('beta cities need an invite, and no refund waits for approval (threshold 0)', async () => {
+      const rows = await admin.db
+        .select({ key: remoteConfig.key, value: remoteConfig.value })
+        .from(remoteConfig)
+        .where(
+          inArray(remoteConfig.key, [
+            'markets.beta_requires_invite',
+            'billing.refund_approval_threshold_usd_cents',
+          ]),
+        );
+      expect(Object.fromEntries(rows.map((row) => [row.key, row.value]))).toEqual({
+        'markets.beta_requires_invite': true,
+        'billing.refund_approval_threshold_usd_cents': 0,
+      });
+    });
+
+    test("NG's 112 is seeded unverified: an admin verifies it before go-live", async () => {
+      const [ng] = await admin.db
+        .select({
+          number: countries.emergencyNumber,
+          by: countries.emergencyNumberVerifiedBy,
+          at: countries.emergencyNumberVerifiedAt,
+        })
+        .from(countries)
+        .where(eq(countries.iso2, 'NG'));
+      expect(ng).toEqual({ number: '112', by: null, at: null });
+    });
+
+    test('seeded prices carry TBD: product ids until the store ids are set [OD-08], [OD-12]', async () => {
+      const rows = (await admin.db.execute(sql`
+        SELECT pr.provider_product_id AS id, p.code, pr.provider::text AS provider
+          FROM prices pr JOIN products p ON p.id = pr.product_id
+         WHERE starts_with(pr.provider_product_id, 'TBD:')`)) as unknown as {
+        id: string;
+        code: string;
+        provider: string;
+      }[];
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row.id).toBe(`TBD:${row.code}:${row.provider}`);
+    });
+  });
 });

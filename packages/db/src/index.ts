@@ -50,6 +50,15 @@ export type { PushOutcome, PushTokenRecord, RegisterPushTokenInput } from './pus
 export { recordWebhookEvent } from './webhooks';
 export type { NewWebhookEvent, StoredWebhookEvent } from './webhooks';
 export { auditHashInput, auditLogConditions, auditLogWhere, likePrefix } from './audit-log';
+export {
+  AUDIT_CHAIN_BATCH_SIZE,
+  auditChainBounds,
+  walkAuditChain,
+  type AuditChainBounds,
+  type AuditChainBreak,
+  type AuditChainWalk,
+  type AuditChainWalkOptions,
+} from './audit-chain';
 export type { AuditLogFilters } from './audit-log';
 export {
   BREAK_GLASS_ACTIVATED,

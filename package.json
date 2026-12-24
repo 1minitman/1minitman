@@ -43,6 +43,7 @@
     "audit:deps": "pnpm audit --audit-level=high",
     "preflight": "node scripts/preflight.mjs",
     "smoke:staging": "pnpm --filter @1minitman/api smoke:staging",
+    "launch:audit": "pnpm --filter @1minitman/api launch:audit",
     "prepare": "husky || true"
   },
   "devDependencies": {
