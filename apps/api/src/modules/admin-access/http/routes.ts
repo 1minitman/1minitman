@@ -65,6 +65,7 @@ const unwired: AdminSignInWiring = {
   },
   securityAlerts: {
     signInAlerts: { afterFailure: down, afterSignIn: down },
+    drain: down,
     list: down,
     access: down,
     respond: down,
