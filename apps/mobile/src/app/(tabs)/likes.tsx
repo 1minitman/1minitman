@@ -18,7 +18,6 @@ import {
   type LikesDirection,
 } from '@/lib/likes';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { useFlag } from '@/stores/flags';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -43,8 +42,6 @@ export default function LikesScreen() {
   const [moreFailed, setMoreFailed] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const router = useRouter();
-  // ES2's way to MF6 (P-0910), only while Spotlight is on.
-  const spotlightOn = useFlag('spotlight.enabled');
   // D7F's filter (P-0909) applies to the received likes, for this session.
   const applied = useLikesFilterStore((state) => state.filter);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
@@ -111,14 +108,6 @@ export default function LikesScreen() {
         <View className="gap-2" testID="likes.empty">
           <Text variant="h3">{t(`likes.empty.${direction}`)}</Text>
           <Text muted>{t(`likes.empty.${direction}.body`)}</Text>
-          {spotlightOn && direction === 'received' ? (
-            <Button
-              label={t('spotlight.fromLikes')}
-              variant="secondary"
-              testID="likes.spotlight"
-              onPress={() => router.push('/spotlight')}
-            />
-          ) : null}
         </View>
       );
     }

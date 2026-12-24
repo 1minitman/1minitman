@@ -7,7 +7,6 @@ import { AppError } from '@/lib/errors';
 import { likesCalls, useLikesFilterStore } from '@/lib/likes';
 import { useNetworkStore } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { useFlagsStore } from '@/stores/flags';
 
 // MOD-07-MOB-06's D7F (P-0909): the entry on D7 and the sort and filter, against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -103,17 +102,6 @@ describe('D7 entry', () => {
       sort: 'near',
       kinds: ['like'],
     });
-  });
-
-  it('ES2 links to Spotlight only while it is on (P-0910)', async () => {
-    await show(<LikesScreen />);
-    expect(screen.queryByTestId('likes.spotlight')).toBeNull();
-    await screen.unmount();
-    useFlagsStore.getState().setFlags({ 'spotlight.enabled': true });
-    await show(<LikesScreen />);
-    await fireEvent.press(screen.getByTestId('likes.spotlight'));
-    expect(mockRouter.push).toHaveBeenCalledWith('/spotlight');
-    useFlagsStore.getState().reset();
   });
 
   it('without likes.sort_filter: the lock in words, no button (no D15 yet)', async () => {
