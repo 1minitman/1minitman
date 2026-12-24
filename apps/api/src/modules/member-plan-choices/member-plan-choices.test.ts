@@ -140,6 +140,7 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
       return Promise.resolve([...codes]);
     },
     savedCountries: () => Promise.resolve([]),
+    homeCountry: () => Promise.resolve('NG'),
     completeGoldStep: (step) => {
       writes.push(`step:${step}`);
       return Promise.resolve();
@@ -302,6 +303,38 @@ describe('saveInternational (GD2)', () => {
       'validation:countries:not_allowed',
       'dependency_unavailable',
       'ok',
+    ]);
+  });
+});
+
+// P-0938 (TRX-713, GAP-MOD10-116): the member's own country is not international.
+describe('saveInternational: the member’s own country (P-0938)', () => {
+  test('refused on its own entry, before anything is written', async () => {
+    const { service, writes } = fakeStore();
+    expect([
+      await problem(service.saveInternational(MEMBER, ['GH', 'NG'])),
+      await problem(service.saveInternational(MEMBER, ['NG'])),
+      writes,
+    ]).toEqual(['validation:countries.1:not_allowed', 'validation:countries.0:not_allowed', []]);
+  });
+
+  test('a member with no country set, or another country, saves as before', async () => {
+    const unset = fakeStore({ homeCountry: () => Promise.resolve(null) });
+    const abroad = fakeStore({ homeCountry: () => Promise.resolve('GB') });
+    expect([
+      await problem(unset.service.saveInternational(MEMBER, ['NG'])),
+      await problem(abroad.service.saveInternational(MEMBER, ['NG', 'GH'])),
+    ]).toEqual(['ok', 'ok']);
+  });
+
+  test('over HTTP: 422 validation with not_allowed on that entry', async () => {
+    const { service } = fakeStore();
+    const res = await send(app(service), 'PUT', '/me/international', { countries: ['GH', 'NG'] });
+    const body = (await res.json()) as { errors?: { path: string; code: string }[] };
+    expect([res.status, body.errors?.[0]?.path, body.errors?.[0]?.code]).toEqual([
+      422,
+      'countries.1',
+      'not_allowed',
     ]);
   });
 });

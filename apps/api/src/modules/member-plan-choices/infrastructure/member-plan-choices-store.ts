@@ -209,6 +209,14 @@ const billingTx = (
 
   savedCountries: () => savedCountriesOf(tx, memberId),
 
+  async homeCountry() {
+    const [row] = await rows<{ country: string | null }>(
+      tx,
+      sql`SELECT country::text AS country FROM users WHERE id = ${memberId}::uuid`,
+    );
+    return row?.country ?? null;
+  },
+
   async completeGoldStep(step) {
     await tx.execute(sql`
       INSERT INTO upgrade_progress (user_id, flow, step)
