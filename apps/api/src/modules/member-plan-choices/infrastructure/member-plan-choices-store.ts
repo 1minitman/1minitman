@@ -60,12 +60,18 @@ const CHOICE_COLUMNS = sql`subscription_id::text AS subscription_id, to_role::te
 const ACK_COLUMNS = sql`briefing_version::int AS briefing_version, cards_viewed::int[] AS cards_viewed,
   ${iso(sql`acknowledged_at`)} AS acknowledged_at, ${iso(sql`expires_at`)} AS expires_at`;
 
-/** The member's international countries in their saved order. */
+/**
+ * The member's international countries in their saved order, without their current home country
+ * (P-0940, TRX-715): one saved before a later change of `users.country` never shows (P-0938
+ * refuses it on save).
+ */
 const savedCountriesOf = async (tx: Tx, memberId: string): Promise<string[]> => {
   const saved = await rows<{ code: string }>(
     tx,
-    sql`SELECT country::text AS code FROM international_countries
-         WHERE user_id = ${memberId}::uuid ORDER BY position, country`,
+    sql`SELECT ic.country::text AS code FROM international_countries ic
+         WHERE ic.user_id = ${memberId}::uuid
+           AND ic.country IS DISTINCT FROM (SELECT u.country FROM users u WHERE u.id = ${memberId}::uuid)
+         ORDER BY ic.position, ic.country`,
   );
   return saved.map((row) => row.code);
 };

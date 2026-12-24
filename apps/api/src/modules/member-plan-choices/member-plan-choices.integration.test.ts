@@ -330,7 +330,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
     }
   });
 
-  test('P-0938: the member’s own country is refused on its entry and nothing is saved; a list saved before is read back unchanged', async () => {
+  test('P-0938: the member’s own country is refused on its entry and nothing is saved; one saved before is not read back (P-0940)', async () => {
     const home = await newMember(); // users.country NG, the one market open to international members
     await setMemberRoleForTest(home, { role: 'ACTIVE' });
     const problem = await billing.saveInternational(home, ['NG']).catch((e: unknown) => e);
@@ -347,7 +347,25 @@ describe.skipIf(!memberUrl || !ownerUrl)('member billing on PostgreSQL (MOD-10-A
       code: 'validation',
       errors: [{ path: 'countries.0', code: 'not_allowed', message: 'NG is your own country' }],
       nothingSaved: { countries: [] },
-      read: { countries: ['NG'] },
+      // P-0940: the home country is never read back, even one saved before the check.
+      read: { countries: [] },
+    });
+  });
+
+  test('P-0940: a country saved before the member moved there is no longer read back; the saved row stays', async () => {
+    const mover = await newMember('GB');
+    await setMemberRoleForTest(mover, { role: 'ACTIVE' });
+    await billing.saveInternational(mover, ['NG']);
+    const before = await billing.readInternational(mover);
+    await owner`UPDATE users SET country = 'NG' WHERE id = ${mover}`;
+    const after = await billing.readInternational(mover);
+    const [stored] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM international_countries WHERE user_id = ${mover}`;
+    expect({ before, after, stored: stored!.n }).toEqual({
+      before: { countries: ['NG'] },
+      after: { countries: [] },
+      // The admin member-360 view still shows what is saved (coordinator, 24 Dec 2026).
+      stored: 1,
     });
   });
 
