@@ -95,6 +95,16 @@ export const FlutterwaveSubscriptionCancelSchema = z
   .strictObject({ reasons: z.array(CancelReasonSchema).max(6) })
   .openapi('FlutterwaveSubscriptionCancel');
 
+// P-0935 (TRX-710, GAP-MOD10-115): the member undoes their own cancel or scheduled downgrade.
+export const SubscriptionResumeSchema = z
+  .object({
+    /** What was undone: a cancel at the period end, or a scheduled downgrade. */
+    undid: z.enum(['cancel', 'downgrade']),
+    /** The plan renews then, at its own price, once `billing.sync` has applied this. */
+    renews_at: z.iso.datetime({ offset: true }),
+  })
+  .openapi('SubscriptionResume');
+
 export const SubscriptionCancelSchema = z
   .object({
     /** The plan does not renew; access continues until `ends_at` (rule 7). */

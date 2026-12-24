@@ -41,6 +41,8 @@ export const HAND_OFF_PREFIXES = [
   'admin_pause:',
   'admin_unpause:',
   'admin_change:',
+  // P-0935: the member's own undo of a cancel or a scheduled downgrade.
+  'uncancel:',
 ] as const;
 
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */

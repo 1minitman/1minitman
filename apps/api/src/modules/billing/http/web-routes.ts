@@ -5,6 +5,7 @@ import {
   flutterwavePaymentStatusRoute,
   flutterwaveSubscriptionCancelRoute,
   flutterwaveSubscriptionChangeRoute,
+  flutterwaveSubscriptionResumeRoute,
   flutterwaveSubscriptionRoute,
   prorationPreviewRoute,
 } from '@1minitman/contracts/routes';
@@ -49,7 +50,7 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   const replay = idempotent(deps.idempotency);
   router.on('POST', '/billing/flutterwave/checkout', member, checkoutLimit, replay);
   router.on('POST', '/billing/flutterwave/subscription', member, checkoutLimit, replay);
-  for (const path of ['change', 'cancel', 'payment-method']) {
+  for (const path of ['change', 'cancel', 'resume', 'payment-method']) {
     router.on('POST', `/billing/flutterwave/subscription/${path}`, member, checkoutLimit, replay);
   }
   router.on(
@@ -97,6 +98,11 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
     const { reasons } = c.req.valid('json');
     const key = c.req.header('idempotency-key');
     return c.json(await vendor(() => need().cancel(caller, reasons, key)), 202);
+  });
+  router.openapi(flutterwaveSubscriptionResumeRoute, async (c) => {
+    const caller = currentMember(c);
+    const key = c.req.header('idempotency-key');
+    return c.json(await vendor(() => need().resume(caller, key)), 202);
   });
   router.openapi(flutterwavePaymentMethodRoute, async (c) => {
     const caller = currentMember(c);

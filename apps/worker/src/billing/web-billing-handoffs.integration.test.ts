@@ -405,6 +405,42 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     expect(after).toEqual({ plan: null, ending: false, undid: 'downgrade' });
   });
 
+  test('P-0935: the member’s own cancel, then their own undo (as the API stores it): re-activated, the cancel cleared, recorded as theirs', async () => {
+    const user = await member();
+    await subscribed(user);
+    const [sub] = await worker.sql<{ id: string }[]>`
+      SELECT id::text AS id FROM subscriptions WHERE user_id = ${user}::uuid`;
+    const own = async (kind: string, data: object) => {
+      const [row] = await worker.sql<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+        VALUES ('flutterwave', ${`${kind}:${sub!.id}:${crypto.randomUUID()}`},
+                ${`subscription.${kind}`}, true,
+                ${JSON.stringify({ source: kind, data: { subscription_id: sub!.id, member_id: user, ...data } })}::jsonb)
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    expect(await run([await own('cancel', { reasons: ['break'] })])).toMatchObject({
+      processed: 1,
+    });
+    expect(await run([await own('uncancel', { requested_by: `member:${user}` })])).toMatchObject({
+      processed: 1,
+    });
+    const [after] = await worker.sql<
+      { ending: boolean; reasons: string[]; undid: string; by: string }[]
+    >`
+      SELECT s.cancel_at_period_end AS ending, s.cancel_reasons::text[] AS reasons,
+             e.details ->> 'undid' AS undid, e.details ->> 'requested_by' AS by
+        FROM subscriptions s
+        JOIN subscription_events e ON e.subscription_id = s.id AND e.event = 'uncancelled'
+       WHERE s.user_id = ${user}::uuid`;
+    expect({ ...after }).toEqual({
+      ending: false,
+      reasons: [],
+      undid: 'cancel',
+      by: `member:${user}`,
+    });
+  });
+
   test('AD-25: a member with no web plan gets no hand-off (a store plan keeps billing)', async () => {
     const user = await member();
     expect([

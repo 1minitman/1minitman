@@ -10,6 +10,7 @@ import {
   ProrationPreviewQuerySchema,
   ProrationPreviewSchema,
   SubscriptionCancelSchema,
+  SubscriptionResumeSchema,
   SubscriptionChangeSchema,
 } from '../schemas/billing';
 import {
@@ -284,6 +285,34 @@ export const flutterwaveSubscriptionCancelRoute = createRoute({
   },
 });
 
+export const flutterwaveSubscriptionResumeRoute = createRoute({
+  ...member,
+  method: 'post',
+  path: '/billing/flutterwave/subscription/resume',
+  summary: 'Keep the web plan: undo its cancel or scheduled downgrade',
+  description:
+    'P-0935 (TRX-710; GAP-MOD10-115). Before the period ends, undoes the member’s cancel at the ' +
+    'period end or scheduled downgrade: the plan renews at its own price and the scheduled change ' +
+    'is dropped. Accepted (202) and applied within about a minute by `billing.sync`, as an ' +
+    'admin’s resume is (Flutterwave is told first). 409 `illegal_state` when there is nothing to ' +
+    'undo, the plan is paused, or the period has ended; 404 without a live plan; 409 ' +
+    '`store_billed` for a store plan (rule 8); 503 when Flutterwave named no subscription for the ' +
+    'plan (GAP-MOD10-56).',
+  request: { headers: idempotencyHeader },
+  responses: {
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'web_only',
+      ...LIVE_PLAN,
+      'illegal_state',
+      'rate_limited',
+      'dependency_unavailable',
+      ...IDEMPOTENT,
+    ),
+    202: { description: 'The undo, as it will apply.', content: json(SubscriptionResumeSchema) },
+  },
+});
+
 export const flutterwavePaymentMethodRoute = createRoute({
   ...member,
   method: 'post',
@@ -318,6 +347,7 @@ export const MEMBER_BILLING_ROUTES = [
   flutterwaveSubscriptionChangeRoute,
   prorationPreviewRoute,
   flutterwaveSubscriptionCancelRoute,
+  flutterwaveSubscriptionResumeRoute,
   flutterwavePaymentMethodRoute,
 ] as const;
 export const memberBillingRestoreRoute = createRoute({

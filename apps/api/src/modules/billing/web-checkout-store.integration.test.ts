@@ -271,6 +271,15 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
       plan: 'premium',
       requestKey: 'key-c',
     });
+    // P-0935: the member's undo, once per key, applied as an admin's resume is.
+    for (let i = 0; i < 2; i += 1) {
+      await store.handOffChange({
+        kind: 'uncancel',
+        subscriptionId,
+        memberId: user,
+        requestKey: 'key-d',
+      });
+    }
     const rows = await owner<{ event_id: string; event_type: string; payload: unknown }[]>`
       SELECT event_id, event_type, payload FROM webhook_events
        WHERE provider = 'flutterwave' AND event_id LIKE ${`%:${subscriptionId}:%`}
@@ -299,6 +308,18 @@ describe.skipIf(!ready)('the web checkout store on PostgreSQL', () => {
         payload: {
           source: 'downgrade',
           data: { subscription_id: subscriptionId, member_id: user, plan: 'premium' },
+        },
+      },
+      {
+        event_id: `uncancel:${subscriptionId}:key-d`,
+        event_type: 'subscription.uncancel',
+        payload: {
+          source: 'uncancel',
+          data: {
+            subscription_id: subscriptionId,
+            member_id: user,
+            requested_by: `member:${user}`,
+          },
         },
       },
     ]);
