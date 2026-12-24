@@ -354,19 +354,19 @@ describe.skipIf(!ready)(
       expect(seen.matchingQueue.matchRate).toEqual(rate(0, 0, null));
     });
 
-    // Safety, XC, days 0–6: active 0–14 = 15. Reports 13 (10 harassment, 2 fake, 1 money) →
-    // 866.6667 and 200 per 1,000. Harassment: 6 of 10 resolved in SLA; 7 of 10 actioned within the
-    // hour. Escalations: 5 at 60 s, 5 at 120 s → median 90; 2 open. Blocks 4 → 266.6667 per 1,000.
+    // Safety, XC, days 0–6: active = last active in the week (DEC-046; not the 15 with events):
+    // 0–11 and 15 = 13. Reports 13 (10 harassment, 2 fake, 1 money) → 1,000 and 230.7692 per 1,000. Harassment: 6 of 10 resolved in SLA; 7 of 10 actioned within the
+    // hour. Escalations: 5 at 60 s, 5 at 120 s → median 90; 2 open. Blocks 4 → 307.6923 per 1,000.
     // Restricted 2 members, appeals 2: suppressed.
     test('safety KPIs: counts and rates only', () => {
       expect(seen.safety).toEqual({
-        activeMembers: shown(15),
-        reportsPer1000Active: rate(13, 15, 866.6667),
-        fakeOrScamReportsPer1000Active: rate(3, 15, 200),
+        activeMembers: shown(13),
+        reportsPer1000Active: rate(13, 13, 1000),
+        fakeOrScamReportsPer1000Active: rate(3, 13, 230.7692),
         reportSlaCompliance: rate(6, 10, 0.6),
         underOneHourCompliance: rate(7, 10, 0.7),
         escalationAcknowledge: { medianSeconds: 90, acknowledged: 10, open: 2, suppressed: false },
-        blocksPer1000Active: rate(4, 15, 266.6667),
+        blocksPer1000Active: rate(4, 13, 307.6923),
         restrictionRate: RSUP,
         appealOverturnRate: RSUP,
       });
@@ -403,8 +403,8 @@ describe.skipIf(!ready)(
       ]);
     });
 
-    // Markets, days 0–6. XC: sign-ups 20, verified 0–11, 16 and 17 = 14, matches 7, active 15,
-    // reports 13 → 866.6667, paid 11. XD: sign-ups 4, verified 2, active 3 (all <10), matches 1,
+    // Markets, days 0–6. XC: sign-ups 20, verified 0–11, 16 and 17 = 14, matches 7, active 13
+    // (last active: 0–11 and 15), reports 13 → 1,000, paid 11. XD: sign-ups 4, verified 2, active 3 (all <10), matches 1,
     // reports per 1,000 suppressed (3 active), paid 0. Totals: withheld where XD is suppressed;
     // matches 8; paid 11.
     test('markets: per country, and totals withheld where a country’s cell is suppressed', () => {
@@ -414,8 +414,8 @@ describe.skipIf(!ready)(
           signups: shown(20),
           verified: shown(14),
           matches: 7,
-          active: shown(15),
-          reportsPer1000Active: rate(13, 15, 866.6667),
+          active: shown(13),
+          reportsPer1000Active: rate(13, 13, 1000),
           paid: shown(11),
         },
         {
@@ -440,8 +440,8 @@ describe.skipIf(!ready)(
         signups: shown(20),
         verified: shown(14),
         matches: 7,
-        active: shown(15),
-        reportsPer1000Active: rate(13, 15, 866.6667),
+        active: shown(13),
+        reportsPer1000Active: rate(13, 13, 1000),
         paid: shown(11),
       });
       expect(seen.marketsQueue).toEqual({

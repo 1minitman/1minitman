@@ -1075,7 +1075,14 @@
         "type": "object",
         "properties": {
           "active_members": {
-            "$ref": "#/components/schemas/AnalyticsMemberCell"
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsMemberCell"
+              },
+              {
+                "description": "Members in scope whose latest activity (`users.last_active_at`, operational data, not consent-gated analytics) falls in the range: the base of the per-1,000 rates (DEC-046). Latest activity; ranges ending in the past undercount members active since."
+              }
+            ]
           },
           "reports_per_1000_active": {
             "$ref": "#/components/schemas/AnalyticsRateCell"
@@ -1163,7 +1170,14 @@
                   "minimum": 0
                 },
                 "active": {
-                  "$ref": "#/components/schemas/AnalyticsMemberCell"
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/AnalyticsMemberCell"
+                    },
+                    {
+                      "description": "Members in scope whose latest activity (`users.last_active_at`, operational data, not consent-gated analytics) falls in the range: the base of the per-1,000 rates (DEC-046). Latest activity; ranges ending in the past undercount members active since."
+                    }
+                  ]
                 },
                 "reports_per_1000_active": {
                   "$ref": "#/components/schemas/AnalyticsRateCell"

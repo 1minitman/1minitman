@@ -655,7 +655,7 @@ export interface components {
             suppressed: boolean;
         };
         AdminAnalyticsSafety: {
-            active_members: components["schemas"]["AnalyticsMemberCell"];
+            active_members: components["schemas"]["AnalyticsMemberCell"] & unknown;
             reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
             fake_or_scam_reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
             report_sla_compliance: components["schemas"]["AnalyticsRateCell"];
@@ -676,7 +676,7 @@ export interface components {
                 signups: components["schemas"]["AnalyticsMemberCell"];
                 verified: components["schemas"]["AnalyticsMemberCell"];
                 matches: number;
-                active: components["schemas"]["AnalyticsMemberCell"];
+                active: components["schemas"]["AnalyticsMemberCell"] & unknown;
                 reports_per_1000_active: components["schemas"]["AnalyticsRateCell"];
                 paid: components["schemas"]["AnalyticsMemberCell"];
             }[];
