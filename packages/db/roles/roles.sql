@@ -315,7 +315,10 @@ GRANT SELECT (id, email_verified_at, first_name, last_name, status, role, plan, 
 GRANT INSERT (id, email, email_verified_at, first_name, last_name, status, onboarding_step,
               signup_path, locale) ON users TO app_api;
 GRANT UPDATE (first_name, last_name, onboarding_draft, onboarding_step, locale, email_verified_at,
-              updated_at) ON users TO app_api;
+              updated_at, country) ON users TO app_api;
+--   users.country (P-0949, TRX-724, GAP-MOD03-116): the member's home country, written with their
+--   city by the location PUT (member-setup-store saveLocation), in the same transaction as
+--   profiles.country; read by GET /v1/me, discovery, GD2's home-country rules and the A35 scopes.
 --   profiles: no write to is_hidden or hidden_reason (moderation and trust and safety, on the admin
 --   and worker logins), birth_date once created, incognito, show_distance, profile_strength
 --   (set_profile_strength, 0076) or premium_sections_done. spotlight_opt_out is the member's own

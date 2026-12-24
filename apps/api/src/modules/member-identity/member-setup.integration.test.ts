@@ -1,5 +1,9 @@
 import { betaInviteCodeHash, createDatabase } from '@1minitman/db';
-import { TEST_ADMIN_AREA_PREFIX, withSharedTablesLock } from '@1minitman/db/test-support';
+import {
+  setMemberRoleForTest,
+  TEST_ADMIN_AREA_PREFIX,
+  withSharedTablesLock,
+} from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -8,6 +12,7 @@ import postgres from 'postgres';
 import { sessionDenyKey } from '../../platform/auth';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
+import { createMemberPlanChoices, postgresMemberPlanChoicesStore } from '../member-plan-choices';
 import { createTestNotifications } from '../notifications';
 import { entitlementCacheKey } from './infrastructure/onboarding-store';
 import { postgresLegalDocuments } from './infrastructure/member-setup-store';
@@ -263,6 +268,31 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
     });
     expect(p.lat).toBeCloseTo(Math.round((LAT + 0.123456) * 100) / 100, 9);
     expect(p.lon).toBeCloseTo(Math.round((LON + 0.0789) * 100) / 100, 9);
+
+    // P-0949 (TRX-724, GAP-MOD03-116): the member's home country is written with their city, so
+    // what reads users.country (GET /v1/me, discovery, GD2, the A35 scopes) sees it; and P-0938's
+    // refusal of the member's own country now fires end to end.
+    const [user] = await admin!.db.execute<{ country: string | null }>(sql`
+      SELECT country::text AS country FROM users WHERE id = ${caller.memberId}::uuid`);
+    expect(user!.country).toBe('NG');
+    await setMemberRoleForTest(caller.memberId, { role: 'ACTIVE' });
+    const choices = createMemberPlanChoices({
+      store: postgresMemberPlanChoicesStore(database!, { environments: ['production', 'sandbox'] }),
+    });
+    const refused = await choices
+      .saveInternational(caller.memberId, ['NG'])
+      .catch((e: unknown) => e);
+    expect([
+      (refused as ProblemError).code,
+      (
+        (refused as ProblemError).details as {
+          errors?: { path: string; code: string; message: string }[];
+        }
+      ).errors?.[0],
+    ]).toEqual([
+      'validation',
+      { path: 'countries.0', code: 'not_allowed', message: 'NG is your own country' },
+    ]);
   });
 
   test('a beta city redeems the invite once, in the same transaction', async () => {
