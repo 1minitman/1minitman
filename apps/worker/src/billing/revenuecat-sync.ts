@@ -1,6 +1,6 @@
 import { isInternalEventId, type Database } from '@1minitman/db';
 import type postgres from 'postgres';
-import { errorLabel, type Logger } from '../platform/logger';
+import type { Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
 import { applyDisputeDecision, isDisputeEvent } from './dispute-decision';
 import { applyRefund, isRefundEvent, type RefundDeps } from './refund-sync';
@@ -10,7 +10,6 @@ import {
   FlutterwaveUnavailableError,
   eventOf,
   LIVE_STATUSES,
-  pausedOf,
   RevenueCatUnavailableError,
   statusOf,
   transactionKindOf,
@@ -64,11 +63,6 @@ export interface BillingSyncOutcome {
   failed: number;
   /** No secret key: the run stopped and the events wait as `received`. */
   waiting: boolean;
-  /**
-   * P-1039 (TRX-815): members whose entitlement signal still failed after its retry (each logged
-   * with its event's id). Absent when every signal went out.
-   */
-  notifyFailed?: number;
 }
 
 /** The webhook body's event, as RevenueCat sends it. */
@@ -208,8 +202,7 @@ const recordSubscription = async (
   trialIdentity: TrialIdentitySettings | null,
   /** P-1036 (TRX-812): false in production for a sandbox purchase: recorded, never granted. */
   grantsAllowed: (state: { sandbox: boolean }) => boolean = () => true,
-): Promise<'applied' | 'charge_not_recorded'> => {
-  let outcome: 'applied' | 'charge_not_recorded' = 'applied';
+): Promise<void> => {
   const productId =
     event.type === 'PRODUCT_CHANGE' && event.new_product_id
       ? event.new_product_id
@@ -229,9 +222,7 @@ const recordSubscription = async (
      FOR UPDATE OF s`;
   if (previous && previous.user_id !== member) throw new BillingSyncRefusal('member_mismatch');
 
-  // P-1039 (TRX-815): the re-read record says whether it is paused, not the event's type, so a
-  // pause event read after the resume never pauses the member.
-  const status = statusOf(state, now, pausedOf(state, now));
+  const status = statusOf(state, now, event.type === 'SUBSCRIPTION_PAUSED');
   const trial = state.periodType === 'trial';
   const graceEnds =
     status === 'grace'
@@ -300,16 +291,12 @@ const recordSubscription = async (
     { status, rank: price.rank },
     previous?.rank ?? null,
   );
-  // P-1039 (TRX-815): a refund retried for its charge runs this again; its event is written once.
   await tx`
     INSERT INTO subscription_events (subscription_id, event, from_plan, to_plan, occurred_at,
                                      webhook_event_id, details)
-    SELECT ${subscriptionId}::uuid, ${eventName}, ${previous?.plan_code ?? null},
-           ${price.plan_code}, now(), ${webhookId}::uuid,
-           ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}) })}::jsonb
-     WHERE NOT EXISTS (SELECT 1 FROM subscription_events
-                        WHERE subscription_id = ${subscriptionId}::uuid
-                          AND webhook_event_id = ${webhookId}::uuid)`;
+    VALUES (${subscriptionId}::uuid, ${eventName}, ${previous?.plan_code ?? null},
+            ${price.plan_code}, now(), ${webhookId}::uuid,
+            ${JSON.stringify({ store: provider, environment: environmentOf(state.sandbox), type: event.type, ...(trialFlag ? { trial_flag: trialFlag } : {}) })}::jsonb)`;
 
   const kind = transactionKindOf(eventName);
   if (kind && event.transaction_id) {
@@ -357,14 +344,6 @@ const recordSubscription = async (
           ON CONFLICT (provider_refund_id) DO NOTHING`;
       }
       await tx`UPDATE transactions SET status = 'refunded' WHERE id = ${paid.id}::uuid`;
-    } else {
-      // P-1039 (TRX-815): the refund came before its charge. It is never dropped: the subscription
-      // is written now (access follows the store), and the event is kept for `webhooks.retry`
-      // until the charge is recorded; at the attempt cap it is alerted.
-      const [known] = await tx<{ id: string }[]>`
-        SELECT id::text AS id FROM transactions
-         WHERE provider = ${provider} AND provider_transaction_id = ${event.transaction_id}`;
-      if (!known) outcome = 'charge_not_recorded';
     }
   }
 
@@ -401,7 +380,6 @@ const recordSubscription = async (
   } else {
     await revokeAll(tx, subscriptionId, `revenuecat:${event.type.toLowerCase()}`);
   }
-  return outcome;
 };
 
 /** RevenueCat's `store` on a subscriber record (REST v1), in our terms. */
@@ -464,8 +442,8 @@ export const restoreFromProvider = async (
       outcome.skipped.push('not_held');
       continue;
     }
-    await attempt(provider, async () => {
-      await recordSubscription(
+    await attempt(provider, () =>
+      recordSubscription(
         tx,
         member,
         provider,
@@ -475,8 +453,8 @@ export const restoreFromProvider = async (
         now,
         trialIdentity,
         grantsAllowed,
-      );
-    });
+      ),
+    );
   }
   for (const [productId, purchases] of Object.entries(subscriber.purchases)) {
     for (const purchase of purchases) {
@@ -515,21 +493,7 @@ interface Claimed {
   payload: { event?: RcEvent };
 }
 
-/** Marks an event failed (see `markFailed`) on a given connection or transaction. */
-const markFailedIn = async (
-  sql: postgres.Sql | Tx,
-  id: string,
-  code: string,
-  permanent: boolean,
-) => {
-  const entry = { at: new Date().toISOString(), error: code, ...(permanent ? { permanent } : {}) };
-  await sql`
-    UPDATE webhook_events
-       SET status = 'failed', attempts = attempts + 1,
-           attempt_log = attempt_log || ${JSON.stringify([entry])}::jsonb
-     WHERE id = ${id}::uuid`;
-};
-
+/** Marks a failed event for `webhooks.retry` and the admin, with a payload-free reason. */
 /**
  * Marks a failed event for `webhooks.retry` and the admin, with a payload-free reason. A refusal
  * (`BillingSyncRefusal`) can never succeed on a retry, so its entry says `permanent: true` and the
@@ -542,35 +506,12 @@ export const markFailed = async (
   code: string,
   permanent: boolean,
 ) => {
-  await markFailedIn(database.sql, id, code, permanent);
-};
-
-/** P-1039 (TRX-815): the attempt-log code of a refund kept until its charge is recorded. */
-export const REFUND_BEFORE_CHARGE = 'refund_before_charge';
-
-/**
- * P-1039 (TRX-815): the entitlement signal after a commit, retried once. One that still fails is
- * logged with the event's id (never the member's) and counted; the change itself stands.
- */
-const signalChanged = async (
-  deps: BillingSyncDeps,
-  member: string,
-  eventId: string | null,
-): Promise<boolean> => {
-  let last: unknown;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    try {
-      await deps.notify(member);
-      return true;
-    } catch (error) {
-      last = error;
-    }
-  }
-  deps.logger.error('billing.sync could not signal an entitlement change', {
-    event: eventId,
-    error: errorLabel(last),
-  });
-  return false;
+  const entry = { at: new Date().toISOString(), error: code, ...(permanent ? { permanent } : {}) };
+  await database.sql`
+    UPDATE webhook_events
+       SET status = 'failed', attempts = attempts + 1,
+           attempt_log = attempt_log || ${JSON.stringify([entry])}::jsonb
+     WHERE id = ${id}::uuid`;
 };
 
 /** One event in its own transaction; true when processed, false when failed. */
@@ -581,9 +522,7 @@ const processOne = async (
   scope: readonly string[] | null,
   now: () => Date,
   providers: readonly Provider[],
-  /** P-1039 (TRX-815): called when the entitlement signal still failed after its retry. */
-  onNotifyFailed: () => void,
-): Promise<'done' | 'empty' | 'failed' | 'deferred' | { waiting: Provider }> => {
+): Promise<'done' | 'empty' | 'failed' | { waiting: Provider }> => {
   let member: string | null = null;
   let claimedId: string | null = null;
   try {
@@ -696,11 +635,10 @@ const processOne = async (
       // Rule 3: the provider is re-queried before anything changes.
       const subscriber = await deps.revenueCat.subscriber(event.app_user_id!);
       if (!subscriber) throw new BillingSyncRefusal('not_in_provider_state');
-      let applied: 'applied' | 'charge_not_recorded' = 'applied';
       if (event.type === 'NON_RENEWING_PURCHASE') {
         await recordPurchase(tx, member, provider, event, subscriber);
       } else {
-        applied = await recordSubscription(
+        await recordSubscription(
           tx,
           member,
           provider,
@@ -717,23 +655,13 @@ const processOne = async (
                                        revenuecat_app_user_id)
         VALUES (${member}::uuid, ${provider}, ${event.app_user_id!}, ${event.app_user_id!})
         ON CONFLICT (user_id, provider) DO NOTHING`;
-      if (applied === 'charge_not_recorded') {
-        // P-1039 (TRX-815): committed, but kept for a retry (no permanent mark) until the charge.
-        await markFailedIn(tx, claimed.id, REFUND_BEFORE_CHARGE, false);
-        deps.logger.warn('billing.sync kept a refund until its charge is recorded', {
-          event: claimed.id,
-        });
-        return 'deferred' as const;
-      }
       await tx`
         UPDATE webhook_events SET status = 'processed', processed_at = now(),
                attempts = attempts + 1
          WHERE id = ${claimed.id}::uuid`;
       return 'done' as const;
     });
-    if ((result === 'done' || result === 'deferred') && member) {
-      if (!(await signalChanged(deps, member, claimedId))) onNotifyFailed();
-    }
+    if (result === 'done' && member) await deps.notify(member).catch(() => undefined);
     return result;
   } catch (error) {
     if (error instanceof RevenueCatUnavailableError) return { waiting: 'revenuecat' };
@@ -772,9 +700,7 @@ export const syncRevenueCatEvents = async (
   let providers: Provider[] = ['revenuecat', 'flutterwave'];
   for (let i = 0; i < BILLING_SYNC_BATCH; i += 1) {
     if (signal?.aborted || providers.length === 0) break;
-    const result = await processOne(deps, onlyEvents ?? null, now, providers, () => {
-      outcome.notifyFailed = (outcome.notifyFailed ?? 0) + 1;
-    });
+    const result = await processOne(deps, onlyEvents ?? null, now, providers);
     if (result === 'empty') break;
     if (typeof result === 'object') {
       outcome.waiting = true;
@@ -782,7 +708,6 @@ export const syncRevenueCatEvents = async (
       continue;
     }
     if (result === 'done') outcome.processed += 1;
-    // A refund kept for its charge (P-1039) is `failed` for `webhooks.retry`, so counted so here.
     else outcome.failed += 1;
   }
   return outcome;
