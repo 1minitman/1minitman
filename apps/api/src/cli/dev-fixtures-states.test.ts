@@ -86,6 +86,7 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
         live: number;
         actions: number;
         spotlight: number;
+        sessions: number;
       }[]
     >`
       SELECT u.id::text AS id, u.role::text AS role, u.plan::text AS plan, u.status::text AS status,
@@ -97,7 +98,9 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
              (SELECT count(*)::int FROM account_restrictions
                WHERE user_id = u.id AND lifted_at IS NULL) AS live,
              (SELECT count(*)::int FROM moderation_actions WHERE target_user_id = u.id) AS actions,
-             (SELECT count(*)::int FROM spotlight_rotations WHERE user_id = u.id) AS spotlight
+             (SELECT count(*)::int FROM spotlight_rotations WHERE user_id = u.id) AS spotlight,
+             (SELECT count(*)::int FROM sessions WHERE user_id = u.id AND revoked_at IS NULL)
+               AS sessions
         FROM users u JOIN profiles p ON p.user_id = u.id
        WHERE u.email = ${member}`;
     return row!;
@@ -168,6 +171,8 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
       live: 1,
       // Not the sanction path (coordinator ruling): no moderation action is ever written.
       actions: 0,
+      // Signed out everywhere, as a suspension does.
+      sessions: 0,
     });
     const intro = /intro ([0-9a-f-]{36}) match [0-9a-f-]{36} with ([0-9a-f-]{36})/.exec(
       seeded.text,
@@ -225,6 +230,8 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
   test('restricted: the status follows the live restriction, and --clean lifts it', async () => {
     expect((await seed(['--standing', 'restricted', '--billing', 'grace'])).code).toBe(0);
     expect(await state()).toMatchObject({
+      // A restriction keeps the member signed in (the run's own session link is live).
+      sessions: expect.any(Number),
       status: 'restricted',
       hidden: false,
       live: 1,
