@@ -1,0 +1,48 @@
+# P-0996 (TRX-771), password reset R1: from L1's "forgot", the account's e-mail, a code sent; the
+# runner reads it from the local mail sink for auth-reset-finish.yaml.
+appId: ${APP_ID}
+name: Reset · e-mail, up to the code
+tags:
+  - signed-out
+  - auth
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'welcome.cta.signIn'
+    timeout: 90000
+- tapOn:
+    id: 'welcome.cta.signIn'
+- extendedWaitUntil:
+    visible:
+      id: 'signIn.forgot'
+    timeout: 15000
+- tapOn:
+    id: 'signIn.forgot'
+- extendedWaitUntil:
+    visible:
+      id: 'reset.email'
+    timeout: 15000
+# R1 comes with L1's e-mail filled in: cleared, then typed, so the two never run together.
+- tapOn:
+    id: 'reset.email'
+- eraseText: 80
+- inputText: ${EMAIL}
+# Android's keyboard covers Send code: closed there (hideKeyboard is reliable on Android only).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: 'reset.sendCode'
+- extendedWaitUntil:
+    visible:
+      id: 'resetCode'
+    timeout: 20000

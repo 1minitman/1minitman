@@ -1,0 +1,166 @@
+# P-0996 (TRX-771): from Settings, P3 partner preferences (the age range moved and saved), GD3 the
+# safety briefing (each card, the tick, confirmed), PM8 a text prompt answer (voice needs media
+# storage: QA-02 hosted list) and H5 the blocked list.
+appId: ${APP_ID}
+name: P3, GD3, PM8, H5 · profile and settings
+tags:
+  - signed-in
+  - profile
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- extendedWaitUntil:
+    visible:
+      id: 'me.settings'
+    timeout: 15000
+- tapOn:
+    id: 'me.settings'
+# P3.
+- extendedWaitUntil:
+    visible:
+      id: 'settings.partnerPreferences'
+    timeout: 15000
+- tapOn:
+    id: 'settings.partnerPreferences'
+- extendedWaitUntil:
+    visible:
+      id: 'p3.ageMax.less'
+    timeout: 15000
+- tapOn:
+    id: 'p3.ageMax.less'
+- scrollUntilVisible:
+    element:
+      id: 'p3.save'
+    direction: DOWN
+- tapOn:
+    id: 'p3.save'
+- extendedWaitUntil:
+    visible:
+      id: 'p3.savedNote'
+    timeout: 15000
+- tapOn:
+    id: 'nav.back'
+# GD3: every card, then the tick, then confirmed.
+- extendedWaitUntil:
+    visible:
+      id: 'settings.safetyBriefing'
+    timeout: 15000
+- tapOn:
+    id: 'settings.safetyBriefing'
+# Confirm waits for all four cards to have been shown: Next through them.
+- extendedWaitUntil:
+    visible:
+      id: 'gd3.next'
+    timeout: 15000
+- repeat:
+    times: 5
+    while:
+      visible:
+        id: 'gd3.next'
+    commands:
+      - tapOn:
+          id: 'gd3.next'
+      - waitForAnimationToEnd:
+          timeout: 3000
+- scrollUntilVisible:
+    element:
+      id: 'gd3.tick'
+    direction: DOWN
+- tapOn:
+    id: 'gd3.tick'
+- scrollUntilVisible:
+    element:
+      id: 'gd3.confirm'
+    direction: DOWN
+- tapOn:
+    id: 'gd3.confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'gd3.done'
+    timeout: 15000
+- tapOn:
+    id: 'gd3.close'
+# H5.
+- extendedWaitUntil:
+    visible:
+      id: 'settings.blocked'
+    timeout: 15000
+- tapOn:
+    id: 'settings.blocked'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.H5'
+    timeout: 15000
+- tapOn:
+    id: 'nav.back'
+# PM8: a text answer to the first prompt offered.
+- tapOn:
+    id: 'nav.back'
+- extendedWaitUntil:
+    visible:
+      id: 'me.edit'
+    timeout: 15000
+- tapOn:
+    id: 'me.edit'
+- scrollUntilVisible:
+    element:
+      id: 'pm1.prompts'
+    direction: DOWN
+- tapOn:
+    id: 'pm1.prompts'
+- extendedWaitUntil:
+    visible:
+      id: 'pm8.add.*'
+    timeout: 15000
+- tapOn:
+    id: 'pm8.add.*'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: 'pm8.prompt.*'
+    timeout: 10000
+# Write first: choosing the mode clears the chosen prompt.
+- runFlow:
+    when:
+      visible:
+        id: 'pm8.mode.text'
+    commands:
+      - tapOn:
+          id: 'pm8.mode.text'
+- tapOn:
+    id: 'pm8.prompt.*'
+    index: 0
+- tapOn:
+    id: 'pm8.text'
+- inputText: ${PROMPT_TEXT}
+# Android's keyboard covers Save: closed there (hideKeyboard is reliable on Android only).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+# With the keyboard up, a first tap in the scroll view only closes it: tap Save until the editor
+# closes. Saved, the slot shows the answer (or "waiting for review").
+- repeat:
+    times: 3
+    while:
+      visible:
+        id: 'pm8.editor'
+    commands:
+      - tapOn:
+          id: 'pm8.save'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    notVisible:
+      id: 'pm8.editor'
+    timeout: 15000
+- assertVisible:
+    id: 'pm8.answer.*'
+- takeScreenshot: profile-more
