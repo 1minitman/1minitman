@@ -1,3 +1,4 @@
+import { isInternalSource } from '@1minitman/db';
 import {
   constantTimeEqual,
   type ParsedWebhook,
@@ -58,7 +59,11 @@ export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): 
     const body = JSON.parse(new TextDecoder().decode(rawBody)) as {
       event?: unknown;
       data?: { id?: unknown; tx_ref?: unknown };
+      source?: unknown;
     };
+    // P-1036 (TRX-812): an outside body never names one of our hand-offs (`billing.sync` acts on
+    // `source` for those), whatever its signature.
+    if (isInternalSource(body.source)) return null;
     const id = body.data?.id;
     if (typeof body.event !== 'string' || (typeof id !== 'number' && typeof id !== 'string')) {
       return null;
