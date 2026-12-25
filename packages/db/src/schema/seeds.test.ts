@@ -138,7 +138,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0285 (TRX-778, P-1002) adds dm_request.spam_weights, not public, set to P-0782's numbers.
     // 0287 (TRX-779, P-1003) adds 14 limit keys (realtime, network, platform, admin), none public.
     // 0289 (TRX-783, P-1007) adds 14 list and page sizes, none public, all set.
-    expect(row).toEqual({ all: 235, public: 64, notSet: 19 });
+    // 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and publish_timeout_ms
+    // (1000), neither public, both set.
+    expect(row).toEqual({ all: 237, public: 64, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

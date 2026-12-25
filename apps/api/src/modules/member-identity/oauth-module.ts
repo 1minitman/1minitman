@@ -1,6 +1,7 @@
 import type { Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import { dummyPasswordHash, verifyPassword } from '../../platform/passwords';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import type { CodeEmailSender } from './application/credential-ports';
@@ -56,6 +57,8 @@ export const oauthAudiencesFromEnv = (
 export interface OAuthModuleDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   rateLimits: RateLimits;
   flags: SignupFlags;
   core: CredentialCore;
@@ -78,9 +81,9 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
     signInMember: deps.signIn.signInMember,
     sessions: deps.sessions,
     verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
-    nonces: createRedisNonceLedger(deps.redis),
+    nonces: createRedisNonceLedger(deps.redis, undefined, deps.redisTimeoutMs),
     audiences: deps.audiences,
-    links: createRedisLinkTokens({ redis: deps.redis }),
+    links: createRedisLinkTokens({ redis: deps.redis, timeoutMs: deps.redisTimeoutMs }),
     otp: deps.core.otp,
     lockout: deps.core.lockout,
     passwords: { verify: verifyPassword, dummyHash: dummyPasswordHash },
@@ -95,7 +98,7 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
 
 export type SignInMethodsModuleDeps = Pick<
   OAuthModuleDeps,
-  'database' | 'redis' | 'core' | 'audiences' | 'fetch' | 'logger'
+  'database' | 'redis' | 'redisTimeoutMs' | 'core' | 'audiences' | 'fetch' | 'logger'
 > & {
   /** Tests only: the PostgreSQL store, wrapped. */
   store?: SignInMethodsStore;
@@ -108,7 +111,7 @@ export const createSignInMethodsModule = (deps: SignInMethodsModuleDeps): SignIn
     store: deps.store ?? createSignInMethodsStore(),
     linkIdentity: createOAuthStore(deps.database).linkIdentity,
     verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
-    nonces: createRedisNonceLedger(deps.redis),
+    nonces: createRedisNonceLedger(deps.redis, undefined, deps.redisTimeoutMs),
     audiences: deps.audiences,
     newPassword: deps.core.newPassword,
     logger: deps.logger,
