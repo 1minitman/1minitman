@@ -392,6 +392,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       kept.map((id) => ({ id, empty: false, scrubbed: false })),
     );
     await owner`DELETE FROM webhook_events WHERE id = ANY(${lit([...mine, ...kept])}::uuid[])`;
+    // Nothing of this test outlives it: the event and the subscription it hangs on go together
+    // (a dump taken by another suite must find no event without its subscription).
+    await owner`DELETE FROM subscription_events WHERE subscription_id = ${subscription!.id}::uuid`;
+    await owner`DELETE FROM subscriptions WHERE id = ${subscription!.id}::uuid`;
   });
 
   test('MOD-18 rule 10: the erased member’s analytics events are deleted; another member’s stay', async () => {
