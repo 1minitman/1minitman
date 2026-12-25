@@ -177,4 +177,56 @@ describe.skipIf(!ready)('media.expiry on PostgreSQL (P-0857)', () => {
     expect(await statusOf('stories', story)).toEqual({ status: 'archived', live: false });
     expect([...(await runsOf(story))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
   });
+
+  /** A live revision of `table`'s item `id` holding `data`; answers the revision's id. */
+  const revision = async (table: string, id: string, data: object) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO content_revisions (entity_type, entity_id, version, kind, status, data, created_by)
+      VALUES (${table}, ${id}, 1, 'publish', 'published', ${JSON.stringify(data)}::text::jsonb,
+              ${editor}::uuid)
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+
+  test('P-0930: a live block whose draft no longer names the expired file but whose live snapshot does is taken down', async () => {
+    const expired = await file(past());
+    const fresh = await file(future());
+    const id = await block(fresh, true);
+    // The editor swapped the file in the draft; the published snapshot still shows the old one.
+    const live = await revision('site_blocks', id, { content: { image: expired } });
+    await owner.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE site_blocks SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
+    });
+    await handle();
+    expect(await statusOf('site_blocks', id)).toEqual({ status: 'archived', live: false });
+    expect([...(await runsOf(id))]).toEqual([{ trigger: 'unpublish', status: 'queued' }]);
+  });
+
+  test("P-0930: a live page whose snapshot's inline section names the expired file is taken down; one whose snapshot does not is left", async () => {
+    const expired = await file(past());
+    const page = async (sections: object[]) => {
+      const id = await insert(
+        (tx) => tx<{ id: string }[]>`
+          INSERT INTO site_pages (slug, locale, template, title, status, updated_by, published_at)
+          VALUES (${`/p0930-${run}-${pages.length}`}, 'en', 'generic', 'Synthetic', 'published',
+                  ${editor}::uuid, now())
+          RETURNING id::text AS id`,
+      );
+      pages.push(id);
+      const live = await revision('site_pages', id, { title: 'Synthetic', sections });
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE site_pages SET live_revision_id = ${live}::uuid WHERE id = ${id}::uuid`;
+      });
+      return id;
+    };
+    const showing = await page([
+      { position: 1, inline_content: { kind: 'rich_text', content: { image: expired } } },
+    ]);
+    const clear = await page([{ position: 1, block_id: crypto.randomUUID() }]);
+    await handle();
+    expect(await statusOf('site_pages', showing)).toEqual({ status: 'archived', live: false });
+    expect((await statusOf('site_pages', clear)).status).toBe('published');
+  });
 });
