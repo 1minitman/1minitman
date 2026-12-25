@@ -1,5 +1,5 @@
 import postgres from 'postgres';
-import { ProbeRefusedError, probeDatabase, probeTarget } from '../grant-probe';
+import { ProbeRefusedError, probeEnvironment, probeTarget } from '../grant-probe';
 
 // `bun src/cli/grant-probe.ts --sequence <name> [--privilege USAGE] --cwd <package> -- <tests…>`
 // (P-0986, TRX-761). Proves that a grant the member API's group role holds is used: it takes the
@@ -22,7 +22,7 @@ const tests = split >= 0 ? args.slice(split + 1) : [];
 let target: ReturnType<typeof probeTarget>;
 let database: string;
 try {
-  database = probeDatabase(process.env.APP_ENV, process.env.DATABASE_MIGRATION_URL);
+  database = probeEnvironment(process.env);
   const sequence = flag('sequence');
   const table = flag('table');
   target = probeTarget({
