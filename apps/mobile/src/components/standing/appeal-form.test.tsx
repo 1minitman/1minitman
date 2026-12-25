@@ -35,3 +35,28 @@ describe('AppealForm refusals (P-1012)', () => {
     expect(screen.getByTestId('appeal.error')).not.toHaveTextContent(/\{seconds\}/);
   });
 });
+
+describe('AppealForm: the appeal is over (P-1028, TRX-804, M12)', () => {
+  it.each([
+    ['already_requested', 409, "You've already appealed this decision."],
+    ['window_closed', 410, 'The time to appeal this decision has passed.'],
+  ])('%s says so in appeal words and tells the screen', async (reason, status, words) => {
+    const onEnded = jest.fn();
+    await render(
+      <AppealForm
+        title="Tell us your side"
+        sendLabel="Send"
+        disabled={false}
+        send={jest.fn().mockRejectedValue(refused(reason, { status }))}
+        onSent={jest.fn()}
+        onEnded={onEnded}
+        testID="appeal"
+      />,
+    );
+    await fireEvent.changeText(screen.getByTestId('appeal.text'), 'My side');
+    await act(async () => fireEvent.press(screen.getByTestId('appeal.send')));
+    expect(onEnded).toHaveBeenCalledWith(reason);
+    expect(screen.getByTestId('appeal.error')).toHaveTextContent(words);
+    expect(screen.getByTestId('appeal.error')).not.toHaveTextContent(/undo/);
+  });
+});

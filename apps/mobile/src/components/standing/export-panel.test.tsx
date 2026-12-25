@@ -186,3 +186,40 @@ test('once a day: the shared rate-limit copy, no re-auth form', async () => {
   expect(screen.getByTestId('h6.export.error')).toBeOnTheScreen();
   expect(screen.queryByTestId('h6.reauth')).toBeNull();
 });
+
+test.each([
+  ['expired', 410],
+  ['illegal_state', 409],
+  ['not_found', 404],
+])(
+  'a download link refused %s (P-1028, TRX-804, M13): the latest export is read again, Request returns',
+  async (reason, status) => {
+    calls.latest.mockResolvedValueOnce(EXPORT({ status: 'ready' }));
+    calls.latest.mockResolvedValue(EXPORT({ status: 'expired' }));
+    // The link first asks for re-auth; once the password is confirmed it is refused, and the
+    // re-auth form goes with the ready export (reviewer, #1013).
+    calls.downloadLink.mockRejectedValueOnce(refusal('reauth_required', 403));
+    calls.downloadLink.mockRejectedValue(refusal(reason, status));
+    reauth.password.mockResolvedValue(undefined);
+    await show();
+    await enabled('h6.export.download');
+    await press('h6.export.download');
+    expect(screen.getByTestId('h6.reauth')).toBeOnTheScreen();
+    await type('h6.reauth.secret', 'synthetic-pass');
+    await press('h6.reauth.confirm');
+    expect(await screen.findByTestId('h6.export.request')).toBeOnTheScreen();
+    expect(screen.queryByTestId('h6.reauth')).toBeNull();
+    expect(screen.queryByTestId('h6.export.download')).toBeNull();
+    expect(calls.latest).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('h6.export.status')).toHaveTextContent(/request a new one/);
+    expect(screen.getByTestId('h6.export.error')).toBeOnTheScreen();
+  },
+);
+
+test("a failed read of the latest export shows the read's own refusal (P-1028, TRX-804)", async () => {
+  calls.latest.mockRejectedValue(refusal('rate_limited', 429));
+  await show();
+  const shown = await screen.findByTestId('h6.export.loadError');
+  expect(shown).toHaveTextContent(/a lot of tries/);
+  expect(shown).not.toHaveTextContent(/problem on our side/);
+});
