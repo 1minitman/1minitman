@@ -2,6 +2,10 @@
 
 /** Requests a page holds (H7). */
 export const REQUESTS_PAGE_SIZE = 20;
+/** P-1007 (TRX-783): the page size is admin-managed, 1..100; the constant is the fallback. */
+export const REQUESTS_PAGE_SETTINGS = {
+  'dm_request.page_size': { fallback: REQUESTS_PAGE_SIZE, min: 1, max: 100 },
+} as const;
 /** Gold only: the role's weekly Direct Specs (0 below Gold). */
 export const DIRECT_SPECS_ENTITLEMENT = 'direct_specs.per_week';
 export const DIRECT_SPECS_UPSELL = 'D15?plan=gold';

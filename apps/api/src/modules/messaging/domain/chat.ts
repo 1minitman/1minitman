@@ -4,6 +4,14 @@
 export const CHAT_PAGE_SIZE = 20;
 /** One page of a thread. */
 export const THREAD_PAGE_SIZE = 30;
+/**
+ * P-1007 (TRX-783): both page sizes are admin-managed, held to 1..100 (the pages have no client
+ * limit and no contract cap); the constants are the fallbacks.
+ */
+export const CHAT_PAGE_SETTINGS = {
+  'chat.page_size': { fallback: CHAT_PAGE_SIZE, min: 1, max: 100 },
+  'chat.thread_page_size': { fallback: THREAD_PAGE_SIZE, min: 1, max: 100 },
+} as const;
 /** A search hit's preview, as `conversations.last_message_preview` (≤ 120). */
 export const SEARCH_PREVIEW_MAX = 120;
 

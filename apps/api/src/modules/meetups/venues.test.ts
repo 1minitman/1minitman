@@ -95,6 +95,22 @@ describe('GET /v1/venues', () => {
     });
   });
 
+  test('with no limit the page is meetup.venues_page_size, read per request; a limit still wins (P-1007)', async () => {
+    const { reader, calls } = fake(50);
+    let size = 8;
+    const app = appWith(
+      createVenuesSearch({ reader, codecs: venuesCodecs(), pageSize: () => size }),
+    );
+    const first = (await json(await app.request('/v1/venues'))).body as { items: unknown[] };
+    size = 3;
+    const second = (await json(await app.request('/v1/venues'))).body as { items: unknown[] };
+    const asked = (await json(await app.request('/v1/venues?limit=5'))).body as {
+      items: unknown[];
+    };
+    expect([first.items.length, second.items.length, asked.items.length]).toEqual([8, 3, 5]);
+    expect(calls.map((call) => call.limit)).toEqual([9, 4, 6]);
+  });
+
   test('the last page has no cursor; limit sets the page size', async () => {
     const { reader, calls } = fake(7);
     const app = appWith(search(reader));

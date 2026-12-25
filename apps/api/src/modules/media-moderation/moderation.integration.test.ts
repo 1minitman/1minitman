@@ -52,6 +52,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   let ghana: Who;
   let faceQueue: Who;
   let n = 0;
+  // P-1007: the detail's history length, set by the test that reads it.
+  let historyMax = 50;
 
   const makeAdmin = async (
     label: string,
@@ -241,6 +243,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
           adminStream: hub,
           storage,
           logger: base.logger,
+          historyMax: () => historyMax,
           notify: (n) => {
             notices.push(n);
             return Promise.resolve();
@@ -409,6 +412,34 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(body.cases as Json[]).toHaveLength(1);
     expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
     expect((await call(global, 'GET', `/media/${crypto.randomUUID()}`)).status).toBe(404);
+  });
+
+  test('detail: the media’s newest media.history_max actions, read per request (P-1007)', async () => {
+    const { mediaId, userId } = await waiting();
+    const acted = async (action: string, seconds: number) =>
+      (
+        await database.db.execute<{ id: string }>(sql`
+          INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type,
+                                          target_id, action, reason_code, created_at)
+          VALUES ('admin', ${global.adminId}::uuid, ${userId}::uuid, 'media_asset',
+                  ${mediaId}::uuid, ${action}::moderation_action_t, 'nudity',
+                  now() - make_interval(secs => ${seconds}))
+          RETURNING id::text AS id`)
+      )[0]!.id;
+    const older = await acted('reject_media', 20);
+    const newer = await acted('approve_media', 10);
+    const actions = async () =>
+      ((await json(await call(global, 'GET', `/media/${mediaId}`))).actions as Json[]).map(
+        (a) => a.id,
+      );
+    try {
+      historyMax = 1;
+      expect(await actions()).toEqual([newer]);
+      historyMax = 2;
+      expect(await actions()).toEqual([newer, older]);
+    } finally {
+      historyMax = 50;
+    }
   });
 
   test('reject reasons: the active media_reject codes in sort order, for any scope (P-0891)', async () => {

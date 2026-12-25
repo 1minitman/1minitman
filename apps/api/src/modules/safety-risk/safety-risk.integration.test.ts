@@ -53,6 +53,8 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
   let elsewhere: Who;
   let minorOutlying: Who;
   let n = 0;
+  // P-1007: the Blocks view's list length, set by the test that reads it.
+  let topMembers = 100;
   const VIEWS = ['cases.read', 'cases.claim', 'network.read', 'users.read', 'users.ban'];
 
   const makeAdmin = async (
@@ -186,7 +188,7 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe, approvals: access.approvals },
         safetyRisk: {
-          risk: postgresSafetyRisk({ database, config }),
+          risk: postgresSafetyRisk({ database, config, topMembers: () => topMembers }),
           scopesOf: (adminId: string, permission: string) =>
             adminScopes(database, adminId, permission),
         },
@@ -589,6 +591,29 @@ describe.skipIf(!url || !ownerUrl)('A17 risk on PostgreSQL', () => {
     ]);
     const none = await json(await call(elsewhere, 'GET', '/risk/blocks?days=1'));
     expect(none).toEqual({ by_day: [], by_surface: [], blocked_by_many: [], unblock_rate: 0 });
+  });
+
+  test('blocked_by_many lists risk.top_members members, the most blocked first, read per request (P-1007)', async () => {
+    const most = await member('QR');
+    const next = await member('QR');
+    await database.db.execute(sql`
+      INSERT INTO trust_signals (user_id, signal, weight) VALUES
+        (${most}::uuid, 'blocked_by_many', 1), (${most}::uuid, 'blocked_by_many', 1),
+        (${most}::uuid, 'blocked_by_many', 1), (${next}::uuid, 'blocked_by_many', 1),
+        (${next}::uuid, 'blocked_by_many', 1)`);
+    const listed = async () =>
+      (
+        (await json(await call(global, 'GET', '/risk/blocks?days=1&country=QR')))
+          .blocked_by_many as { member: { user_id: string } }[]
+      ).map((row) => row.member.user_id);
+    try {
+      topMembers = 1;
+      expect(await listed()).toEqual([most]);
+      topMembers = 2;
+      expect(await listed()).toEqual([most, next]);
+    } finally {
+      topMembers = 100;
+    }
   });
 
   test('devices and IP addresses: global network.read only, pages by score with a working cursor', async () => {
