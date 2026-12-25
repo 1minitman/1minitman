@@ -264,6 +264,18 @@ describe('createSessionClient', () => {
     expect(order).toEqual(['forget:access-2', 'logout:access-2']);
   });
 
+  it('P-1046: a token about to run out (within 30 seconds) is renewed too', async () => {
+    const order: string[] = [];
+    const { client } = setUp({
+      now: () => Date.parse('2026-12-11T12:14:45.000Z'),
+      forgetPushToken: jest.fn(async (token: string) => void order.push(`forget:${token}`)),
+      logout: jest.fn(async (token: string) => void order.push(`logout:${token}`)),
+    });
+    await client.restore();
+    await client.signOut();
+    expect(order).toEqual(['forget:access-2', 'logout:access-2']);
+  });
+
   it('P-1046: best effort: a failed removal never skips the logout; a failed renewal or logout still clears the device', async () => {
     const { client, deps, ended } = setUp({
       forgetPushToken: jest.fn(async () => Promise.reject(refused('no_connection'))),
