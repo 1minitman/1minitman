@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CountdownRing } from '@/components/intro/countdown-ring';
 import { useConfig } from '@/lib/config';
-import { toAppError } from '@/lib/errors';
+import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
@@ -172,6 +172,17 @@ export default function IntroScreen() {
   const name = match.data.other.nickname;
   const { mine, theirs } = introMessages(data, match.data.other.user_id);
 
+  // A refused send that says the session moved on is read again: `already_sent`, and 409
+  // `conversation_not_live` (P-1028 (TRX-804) M16), whose new state takes the composer away (the
+  // match too, as a block or an ended match also answers it).
+  const reread = (error: AppError) => {
+    if (error.reason === 'already_sent') void refetch();
+    if (error.reason === 'conversation_not_live') {
+      void refetch();
+      void match.refetch();
+    }
+  };
+
   const send = async () => {
     const body = text.trim();
     if (!body || sending || wait.waiting || length(body) > textMax) return;
@@ -188,7 +199,7 @@ export default function IntroScreen() {
       const error = toAppError(thrown);
       wait.holdFor(error);
       setSendError(fieldErrorText(t, error, 'body', t('intro.message')) ?? errorText(t, error));
-      if (error.reason === 'already_sent') void refetch();
+      reread(error);
     } finally {
       setSending(false);
     }
@@ -215,7 +226,7 @@ export default function IntroScreen() {
           if (!mayBeProcessing(error)) {
             setVoiceLine(null);
             setSendError(errorText(t, error));
-            if (error.reason === 'already_sent') void refetch();
+            reread(error);
             return;
           }
           if (wait === undefined) {
