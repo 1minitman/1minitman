@@ -46,14 +46,16 @@ export default function LinkProvider() {
       router.replace('/locked');
       return;
     }
-    // P-1028 (TRX-804) M5: a spent or expired link token or code starts again at L1, whose Google
-    // and Apple buttons ask the provider for a new link; the code typed is cleared.
+    // P-1028 (TRX-804) M5: a spent or expired link token starts again at L1, whose Google and Apple
+    // buttons ask the provider for a new link; the code typed is cleared. An expired code stays
+    // here with the code cleared: the member asks for another (coordinator, 25 Dec 2026).
     if (signInTokenEnded(error)) {
       setCode('');
       store.signInEnded(errorText(t, error));
       router.replace('/sign-in');
       return;
     }
+    if (error.reason === 'code_expired') setCode('');
     setCountdown(wait.holdFor(error) && error.until !== null);
     setFailure(errorText(t, error));
   };

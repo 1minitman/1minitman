@@ -124,11 +124,12 @@ export const clock = (ms: number) => {
 
 /**
  * A sign-in that can no longer finish (P-1028 (TRX-804) M5): a spent or expired pending or link
- * token answers 401 `unauthenticated`, a spent or expired code 410 `code_expired`. It starts again
- * at L1 (or P1 for a phone sign-in), which also offers Google and Apple again.
+ * token answers 401 `unauthenticated`. It starts again at L1 (or P1 for a phone sign-in), which
+ * also offers Google and Apple again. An expired code (410 `code_expired`) is not one: the token
+ * still lives, so the member stays and asks for a new code under the resend cooldown
+ * (coordinator, 25 Dec 2026).
  */
-export const signInTokenEnded = (error: AppError) =>
-  error.reason === 'unauthenticated' || error.reason === 'code_expired';
+export const signInTokenEnded = (error: AppError) => error.reason === 'unauthenticated';
 
 /** A code is six digits (L3); spaces and dashes a person pastes are dropped. */
 export const cleanCode = (typed: string) => typed.replace(/[\s-]/g, '').slice(0, 6);

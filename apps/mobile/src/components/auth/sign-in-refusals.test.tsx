@@ -355,17 +355,19 @@ describe('a sign-in that can no longer finish (P-1028, TRX-804, M5)', () => {
     expect(useSignInStore.getState().signInNotice).toEqual(expect.any(String));
   });
 
-  it('L3: an expired code clears the OTP and the pending sign-in and starts again at L1', async () => {
+  it('L3: an expired code stays here: the OTP is cleared, the sign-in kept, Resend asks again (coordinator ruling)', async () => {
     deviceCodeSent();
     calls.verifyDevice.mockRejectedValueOnce(refusal('code_expired', { status: 410 }));
     await render(<VerifyCode />);
     await fireEvent.changeText(screen.getByTestId('verifyCode.input'), '123456');
     await act(async () => fireEvent.press(screen.getByTestId('verifyCode.submit')));
-    expect(mockRouter.replace).toHaveBeenCalledWith('/sign-in');
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(screen.getByTestId('verifyCode.error')).toBeOnTheScreen();
+    expect(screen.getByTestId('verifyCode.input').props.value).toBe('');
     const state = useSignInStore.getState();
-    expect(state.pending).toBeNull();
-    expect(state.sent).toBeNull();
-    expect(state.signInNotice).toEqual(expect.any(String));
+    expect(state.pending).not.toBeNull();
+    expect(state.signInNotice).toBeNull();
+    expect(screen.getByTestId('verifyCode.resend')).toBeOnTheScreen();
   });
 
   it('L3: a spent pending token on resend starts again at L1', async () => {
@@ -377,16 +379,14 @@ describe('a sign-in that can no longer finish (P-1028, TRX-804, M5)', () => {
     expect(useSignInStore.getState().pending).toBeNull();
   });
 
-  it("L3: a phone sign-in's expired code starts again at P1, which says why", async () => {
+  it('L3: a phone sign-in whose challenge is spent (401) starts again at P1, which says why', async () => {
     useSignInStore.getState().phoneCodeSent('+447700900123', {
       challenge_id: 'ch-1',
       destination_hint: '•••123',
       resend_at: '2026-12-25T11:00:00.000Z',
       expires_at: '2099-12-25T12:10:00.000Z',
     });
-    jest
-      .mocked(recoveryCalls)
-      .verifyPhone.mockRejectedValueOnce(refusal('code_expired', { status: 410 }));
+    jest.mocked(recoveryCalls).verifyPhone.mockRejectedValueOnce(refusal('unauthenticated'));
     await render(<VerifyCode />);
     await fireEvent.changeText(screen.getByTestId('verifyCode.input'), '123456');
     await act(async () => fireEvent.press(screen.getByTestId('verifyCode.submit')));
@@ -410,6 +410,30 @@ describe('a sign-in that can no longer finish (P-1028, TRX-804, M5)', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/sign-in');
     expect(useSignInStore.getState().providerLink).toBeNull();
     expect(useSignInStore.getState().signInNotice).toEqual(expect.any(String));
+  });
+
+  it('S2: an expired code stays here with the code cleared; the member asks for another', async () => {
+    useSignInStore.getState().linkProvider('google', {
+      kind: 'link_required',
+      linkToken: 'link-1',
+      expiresAt: '2026-12-25T12:15:00.000Z',
+      emailHint: 'a•••@example.test',
+      proofs: ['code'],
+    });
+    oauth.startLinkCode.mockResolvedValueOnce({
+      destination_hint: 'a•••@example.test',
+      resend_at: '2026-12-25T11:00:00.000Z',
+      expires_at: '2099-12-25T12:10:00.000Z',
+    } as never);
+    oauth.link.mockRejectedValueOnce(refusal('code_expired', { status: 410 }));
+    await render(<LinkProvider />);
+    await act(async () => fireEvent.press(screen.getByTestId('linkProvider.emailCode')));
+    await fireEvent.changeText(screen.getByTestId('linkProvider.code'), '482913');
+    await act(async () => fireEvent.press(screen.getByTestId('linkProvider.confirm')));
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(useSignInStore.getState().providerLink).not.toBeNull();
+    expect(screen.getByTestId('linkProvider.error')).toBeOnTheScreen();
+    expect(screen.getByTestId('linkProvider.code').props.value).toBe('');
   });
 
   it('the notice on L1 goes at the next try', async () => {

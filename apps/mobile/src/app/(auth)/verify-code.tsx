@@ -86,8 +86,9 @@ export default function VerifyCode() {
     return errorText(t, error);
   })();
 
-  // P-1028 (TRX-804) M5: a spent or expired pending token or code cannot be retried here: the OTP
-  // is cleared and the sign-in starts again at L1, or at P1 for a phone sign-in.
+  // P-1028 (TRX-804) M5: a spent or expired pending token cannot be retried here: the OTP is
+  // cleared and the sign-in starts again at L1, or at P1 for a phone sign-in. An expired code stays
+  // here: the error says so, the OTP is cleared and Resend asks for another.
   const restart = (failure: AppError) => {
     setCode('');
     store.signInEnded(errorText(t, failure));
