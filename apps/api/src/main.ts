@@ -1674,6 +1674,16 @@ const app = createApp({
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
       entitlements: memberEntitlements,
+      // P-1030 (TRX-806): Show active status off removes the live key at once; on restores it.
+      activeStatusSaved: async (memberId, shown) => {
+        try {
+          await presence.activeStatusSaved(memberId, shown);
+        } catch (error) {
+          logger.warn('live presence not updated after a settings change', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,

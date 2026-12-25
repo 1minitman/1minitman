@@ -27,7 +27,7 @@ const store = (overrides: Partial<ReactionStore> = {}): ReactionStore => ({
   undo: () => Promise.resolve({ ok: false, refusal: 'nothing_to_undo' }),
   undoUntil: () => Promise.resolve(null),
   introWindow: () => Promise.resolve({ expiresAt: new Date(), hoursLeft: 24 }),
-  firstName: () => Promise.resolve('Zara'),
+  nickname: () => Promise.resolve('Zara'),
   hasEntitlement: () => Promise.resolve(false),
   ...overrides,
 });

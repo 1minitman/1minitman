@@ -251,12 +251,14 @@ export { mountStatusRoutes, type StatusRoutesDeps } from './http/status-routes';
 // P-0437 (TRX-238): the live presence writer on the socket heartbeat.
 export {
   createPresenceWriter,
+  HIDDEN,
   isActiveNow,
   PRESENCE_PREF_TTL_SECONDS,
   PRESENCE_TTL_SECONDS,
   type LivePresenceStore,
   type PreferenceSource,
   type PresenceWriter,
+  type SavedPreference,
 } from './application/presence';
 export {
   postgresPreferenceSource,

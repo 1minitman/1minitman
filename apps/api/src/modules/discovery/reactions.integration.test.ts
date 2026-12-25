@@ -238,9 +238,13 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
 
   test('a mutual Like is a match: the answer, match.created to both, N03 to both', async () => {
     const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('SUPER')]);
+    // P-1030 (H5): a legal first name distinct from the nickname; N03 carries the nickname only.
     await worker.db.execute(sql`
       UPDATE users SET first_name = CASE WHEN id = ${a}::uuid THEN 'Ada' ELSE 'Bisi' END
        WHERE id IN (${a}::uuid, ${b}::uuid)`);
+    await worker.db.execute(sql`
+      UPDATE profiles SET nickname = CASE WHEN user_id = ${a}::uuid THEN 'Starfish' ELSE 'Moonbeam' END
+       WHERE user_id IN (${a}::uuid, ${b}::uuid)`);
     await serve(a, b);
     await serve(b, a);
     const reactions = service();
@@ -261,9 +265,14 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     }
     const n03 = outboxKeys.n03(answer.match!.id);
     expect(await outboxOf(a)).toEqual([`N03 ${n03}:in_app`, `N03 ${n03}:push`]);
-    // N03's copy arguments: the other member's first name and the intro window's hours.
-    expect(await n03Params(a)).toEqual([{ name: 'Bisi', hours: 24, match_id: answer.match!.id }]);
-    expect(await n03Params(b)).toEqual([{ name: 'Ada', hours: 24, match_id: answer.match!.id }]);
+    // N03's copy arguments: the other member's nickname and the intro window's hours.
+    expect(await n03Params(a)).toEqual([
+      { name: 'Moonbeam', hours: 24, match_id: answer.match!.id },
+    ]);
+    expect(await n03Params(b)).toEqual([
+      { name: 'Starfish', hours: 24, match_id: answer.match!.id },
+    ]);
+    expect(JSON.stringify([await n03Params(a), await n03Params(b)])).not.toMatch(/Ada|Bisi/);
     // b had a's N01 before the match.
     expect((await outboxOf(b)).filter((row) => row.startsWith('N03'))).toEqual([
       `N03 ${n03}:in_app`,

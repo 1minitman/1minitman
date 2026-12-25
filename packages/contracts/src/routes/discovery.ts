@@ -272,7 +272,7 @@ export const matchViewRoute = createRoute({
   path: '/matches/{id}',
   summary: 'A match or maybe match (D5, MF1)',
   description:
-    'The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant.',
+    'The match, the other member’s card, `intro_expires_at`, the intro session id, and (MOD-08-API-02, GAP-MOD07-16) the session’s `intro_status` and `decide_by`, null before a session exists. Reading it sets the reader’s `seen_by_*_at` (rule 21). 404 when the reader is not a participant, or (P-1030) the match is no longer `active`: intro expired, moved on, unmatched, blocked or closed all answer as an unknown id.',
   request: { params: MatchIdParamsSchema },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'validation', 'entitlement', 'not_found'),
