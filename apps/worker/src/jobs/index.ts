@@ -48,7 +48,7 @@ import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
-import { createI18nPublishCheck, snapshotSourceFromProcess } from './i18n-publish';
+import { createI18nPublishCheck, snapshotSourceForRun } from './i18n-publish';
 import { messagesPurge } from './messages-purge';
 import { createIntroAudioPurge } from './intro-audio-purge';
 import { mediaStorageFromProcess as introPurgeStorageFromProcess } from '../media/storage';
@@ -280,7 +280,7 @@ export const jobs: JobDefinition[] = [
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
   // whose bucket or directory is read when each run starts.
   createVendorHealth({ fetcher: fetch }),
-  createI18nPublishCheck({ source: snapshotSourceFromProcess }),
+  createI18nPublishCheck({ source: snapshotSourceForRun }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
   // Rule 21 at the vendor after a biometric consent withdrawal (MOD-06-API-06, TRX-225).

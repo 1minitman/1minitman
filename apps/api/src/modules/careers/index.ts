@@ -7,7 +7,6 @@ export {
 } from './http/applications-routes';
 export { postgresApplyStore, type ApplyStore } from './infrastructure/apply-store';
 export {
-  CV_URL_SECONDS,
   postgresApplicationsStore,
   type ApplicationsStore,
 } from './infrastructure/applications-store';

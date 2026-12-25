@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import {
+  clampDownloadSeconds,
   DEFAULT_UPLOAD_URL_SECONDS,
   verifyUpload,
   type ObjectStorage,
@@ -271,6 +272,10 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
     },
 
     async view(context, requestId, evidenceId) {
+      // P-0995: the link lives `storage.download_url_seconds` (migration 0281), else 5 minutes.
+      const seconds = clampDownloadSeconds(
+        (await deps.config.get('storage.download_url_seconds')) ?? ADMIN_URL_MAX_SECONDS,
+      );
       return withAuditedAdminTx(database, context, async (tx, audit) => {
         const row = await evidenceOf(tx, requestId, evidenceId);
         if (row.status === 'deleted' || row.status === 'rejected') {
@@ -288,7 +293,7 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
         }
         const link = storage().presignDownload(
           { bucket: 'originals', key: row.storage_key as string },
-          { expiresInSeconds: ADMIN_URL_MAX_SECONDS },
+          { expiresInSeconds: seconds },
         );
         await audit({
           action: EVIDENCE_VIEW_ACTION,

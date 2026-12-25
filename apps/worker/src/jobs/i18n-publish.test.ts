@@ -12,6 +12,8 @@ import {
   snapshotDirectory,
   snapshotSourceFromEnv,
   snapshotSourceFromProcess,
+  storageTimeoutMs,
+  snapshotSourceForRun,
 } from './i18n-publish';
 
 describe('snapshotDirectory', () => {
@@ -104,6 +106,27 @@ describe('snapshotSourceFromEnv (P-0348)', () => {
     }
   });
 
+  test('snapshotSourceForRun reads this process environment, with the given timeout', () => {
+    const set: Record<string, string> = {
+      WORKER_DATABASE_URL: 'postgres://u:p@localhost:5432/db',
+      QUEUE_DATABASE_URL: 'postgres://u:p@localhost:5432/db',
+      I18N_SNAPSHOT_DIR: '/srv/snapshots',
+    };
+    const saved = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+    const bucket = process.env.R2_BUCKET_I18N_SNAPSHOTS;
+    try {
+      Object.assign(process.env, set);
+      delete process.env.R2_BUCKET_I18N_SNAPSHOTS;
+      expect(snapshotSourceForRun(1200)).toMatchObject({ where: 'directory' });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+      if (bucket !== undefined) process.env.R2_BUCKET_I18N_SNAPSHOTS = bucket;
+    }
+  });
+
   test('snapshotSourceFromProcess reads the environment when called', () => {
     const base = {
       WORKER_DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -176,5 +199,22 @@ describe('the readers (review of #345)', () => {
     );
     const error = await read('i18n/en/v1-0123456789abcdef.json').catch((caught: unknown) => caught);
     expect((error as Error).name).toBe('TimeoutError');
+  });
+});
+
+describe('vendors.r2.timeout_ms (P-0995)', () => {
+  /** A query that answers the key's row, or no row. */
+  const answering = (value: unknown) =>
+    (() => Promise.resolve(value === undefined ? [] : [{ value }])) as never;
+
+  test("a whole number within its bounds is the run's timeout", async () => {
+    expect(await storageTimeoutMs(answering(1200))).toBe(1200);
+    expect(await storageTimeoutMs(answering(30000))).toBe(30000);
+  });
+
+  test('missing, unset, out of bounds or not a whole number: the 5000 ms default', async () => {
+    for (const value of [undefined, null, 999, 30001, 1500.5, '2000']) {
+      expect(await storageTimeoutMs(answering(value))).toBe(5000);
+    }
   });
 });

@@ -7,7 +7,11 @@ import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { wordArray } from '../../review-queue/infrastructure/case-claims';
 import { queueReportReviewedNotice } from '../../safety-cases';
 import { signEvidenceOriginal, type VariantSigner } from '../../member-profile';
-import type { ObjectStorage } from '../../../platform/storage/port';
+import {
+  clampDownloadSeconds,
+  DEFAULT_DOWNLOAD_URL_SECONDS,
+  type ObjectStorage,
+} from '../../../platform/storage/port';
 import type { RemoteConfigReader } from '../../platform-config';
 import type {
   ReportActor,
@@ -446,6 +450,10 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
 
   async openEvidence(actor, reportId) {
     const idle = idleMinutes(await deps.config.getOr('evidence.viewer_idle_minutes', 10));
+    // P-0995: a screenshot's link lives `storage.download_url_seconds` (migration 0281).
+    const seconds = clampDownloadSeconds(
+      await deps.config.getOr('storage.download_url_seconds', DEFAULT_DOWNLOAD_URL_SECONDS),
+    );
     return withAuditedAdminTx(deps.database, actor.context, async (tx, audit) => {
       const row = await reportInScope(tx, actor, reportId);
       const items = await tx.execute<{
@@ -493,13 +501,17 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
           const signed =
             item.media_kind === 'evidence'
               ? deps.storage && item.media_user_id && item.media_status && item.storage_key
-                ? signEvidenceOriginal(deps.storage, {
-                    mediaId: item.media_id,
-                    userId: item.media_user_id,
-                    kind: item.media_kind,
-                    status: item.media_status,
-                    storageKey: item.storage_key,
-                  })
+                ? signEvidenceOriginal(
+                    deps.storage,
+                    {
+                      mediaId: item.media_id,
+                      userId: item.media_user_id,
+                      kind: item.media_kind,
+                      status: item.media_status,
+                      storageKey: item.storage_key,
+                    },
+                    seconds,
+                  )
                 : null
               : deps.signer && item.media_user_id
                 ? await deps.signer.sign({

@@ -424,7 +424,10 @@ const planOrRefuse = (row: MediaRow, input: MediaDecisionInput): MediaPlan => {
   return 'code' in plan ? refuse(plan) : plan;
 };
 
-/** The console's preview link lives at most 5 minutes [ADM A01]. */
+/**
+ * A preview link's life when `storage.download_url_seconds` is not read: the console's 5 minutes
+ * [ADM A01]; the key is bounded to at most 300 (migration 0281, P-0995).
+ */
 const PREVIEW_SECONDS = 300;
 
 /**
@@ -435,12 +438,13 @@ const PREVIEW_SECONDS = 300;
 const previewOf = (
   variants: Record<string, { key?: unknown; mime?: unknown }> | null,
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+  seconds: number = PREVIEW_SECONDS,
 ) => {
   const rendition = variants?.review ?? variants?.original;
   if (!storage || !rendition || typeof rendition.key !== 'string') return null;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: PREVIEW_SECONDS },
+    { expiresInSeconds: seconds },
   );
   return {
     url: link.url,
@@ -462,6 +466,7 @@ const NOT_A_THUMBNAIL = new Set(['blurred']);
 const thumbnailOf = (
   variants: Variants,
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+  seconds: number = PREVIEW_SECONDS,
 ) => {
   if (!storage || !variants) return { preview_url: null, preview_expires_at: null };
   const kept = Object.entries(variants).filter(
@@ -477,16 +482,21 @@ const thumbnailOf = (
   if (!smallest) return { preview_url: null, preview_expires_at: null };
   const link = storage.presignDownload(
     { bucket: 'variants', key: smallest.key as string },
-    { expiresInSeconds: PREVIEW_SECONDS },
+    { expiresInSeconds: seconds },
   );
   return { preview_url: link.url, preview_expires_at: link.expiresAt.toISOString() };
 };
 
 export const postgresModerationStore = (
   database: Database,
-  deps: { storage?: Pick<ObjectStorage, 'presignDownload'> } = {},
+  deps: {
+    storage?: Pick<ObjectStorage, 'presignDownload'>;
+    /** Reads `storage.download_url_seconds` for a preview link (P-0995); 300 s without it. */
+    linkSeconds?: () => Promise<number>;
+  } = {},
 ): ModerationStore => ({
   async queue(actor, query) {
+    const seconds = deps.linkSeconds ? await deps.linkSeconds() : PREVIEW_SECONDS;
     if (query.tab === 'group_avatars') {
       // MOD-12 ships groups; until `groups.enabled` and its avatars, the tab is empty.
       return { items: [], next_cursor: null, prev_cursor: null, has_more: false };
@@ -591,7 +601,7 @@ export const postgresModerationStore = (
       claimed_at: row.claimed_at,
       escalated_at: row.escalated_at,
       ...mediaFields({ ...row, id: row.media_id, is_main: false }),
-      ...thumbnailOf(row.variants, deps.storage),
+      ...thumbnailOf(row.variants, deps.storage, seconds),
     }));
   },
 
@@ -610,6 +620,7 @@ export const postgresModerationStore = (
   },
 
   async detail(actor, mediaId) {
+    const seconds = deps.linkSeconds ? await deps.linkSeconds() : PREVIEW_SECONDS;
     return database.db.transaction(async (tx) => {
       const row = await mediaRow(tx as unknown as Tx, mediaId, false);
       if (!row) throw new ProblemError('not_found');
@@ -640,7 +651,7 @@ export const postgresModerationStore = (
         SELECT variants FROM media_assets WHERE id = ${mediaId}::uuid`);
       return {
         ...mediaFields(row),
-        preview: previewOf(stored?.variants ?? null, deps.storage),
+        preview: previewOf(stored?.variants ?? null, deps.storage, seconds),
         cases: all.map(caseView),
         actions: [...actions],
       };

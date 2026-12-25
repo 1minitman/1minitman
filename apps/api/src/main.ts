@@ -320,6 +320,7 @@ import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
 import {
+  clampDownloadSeconds,
   createR2Storage,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
@@ -618,8 +619,13 @@ if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
 const storageSettings = {
   timeoutMs: () =>
     platformConfig.remoteConfig.getOr('vendors.r2.timeout_ms', DEFAULT_STORAGE_TIMEOUT_MS),
-  linkSeconds: () =>
-    platformConfig.remoteConfig.getOr('storage.download_url_seconds', DEFAULT_DOWNLOAD_URL_SECONDS),
+  linkSeconds: async () =>
+    clampDownloadSeconds(
+      await platformConfig.remoteConfig.getOr(
+        'storage.download_url_seconds',
+        DEFAULT_DOWNLOAD_URL_SECONDS,
+      ),
+    ),
 };
 // Receipt PDFs (MOD-10-API-05a, GAP-MOD10-36): links are signed in their own bucket when it is set.
 const invoiceStorage = invoiceStorageFromEnv(env, storageSettings);
@@ -766,7 +772,7 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
 // R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
 // that directory does not outlive a deploy, so there it is not durable and a publish is refused
 // with 503 (GAP-MOD02-17).
-const snapshots = snapshotStoreFromEnv(env);
+const snapshots = snapshotStoreFromEnv(env, { timeoutMs: storageSettings.timeoutMs });
 const translations = createTranslationsModule({
   adminDatabase,
   memberDatabase: database,
@@ -1302,7 +1308,11 @@ const app = createApp({
     // MOD-15-API-09 part a (P-0859, TRX-633): job applications; CVs open from the uploads' storage.
     careers: {
       apply: postgresApplyStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
-      applications: postgresApplicationsStore(adminDatabase, exportsStorage),
+      applications: postgresApplicationsStore(
+        adminDatabase,
+        exportsStorage,
+        storageSettings.linkSeconds,
+      ),
     },
     // MOD-15-API-09 part b (P-0913, TRX-688): story shares; W08 carries the partner's link.
     stories: postgresStoryStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),

@@ -1,5 +1,9 @@
 import type { Database } from '@1minitman/db';
-import type { ObjectStorage } from '../../platform/storage/port';
+import {
+  clampDownloadSeconds,
+  DEFAULT_DOWNLOAD_URL_SECONDS,
+  type ObjectStorage,
+} from '../../platform/storage/port';
 import type { RemoteConfigReader } from '../platform-config';
 import type { QueueRegistry } from '../review-queue';
 import { createSafetyAppeals, type SafetyAppeals } from './application/appeals';
@@ -39,7 +43,17 @@ export const createSafetyAppealsModule = ({
 }): SafetyAppeals => {
   registerAppealQueue(registry);
   return createSafetyAppeals({
-    store: postgresAppealStore({ database, lift, credits, ...(storage ? { storage } : {}) }),
+    store: postgresAppealStore({
+      database,
+      lift,
+      credits,
+      ...(storage ? { storage } : {}),
+      // P-0995: an evidence link lives `storage.download_url_seconds` (migration 0281).
+      linkSeconds: async () =>
+        clampDownloadSeconds(
+          await config.getOr('storage.download_url_seconds', DEFAULT_DOWNLOAD_URL_SECONDS),
+        ),
+    }),
     config: {
       slaHours: () => config.getOr('appeals.sla_hours', 48),
       claimTimeoutMinutes: () => config.getOr('cases.claim_timeout_minutes', 30),

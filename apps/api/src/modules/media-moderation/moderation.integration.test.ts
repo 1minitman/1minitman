@@ -45,6 +45,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   const roleIds: string[] = [];
   const members: string[] = [];
   const published: { type: string; data: unknown }[] = [];
+  /** The life of each preview link signed (P-0995: `storage.download_url_seconds`, set to 150). */
+  const linkSeconds: (number | undefined)[] = [];
   let global: Who;
   let other: Who;
   let ghana: Who;
@@ -201,7 +203,13 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const base = testAppDeps();
     const config = {
       getOr: (key: string, fallback: unknown) =>
-        Promise.resolve(key === 'media.bulk_decide_max' ? 3 : fallback),
+        Promise.resolve(
+          key === 'media.bulk_decide_max'
+            ? 3
+            : key === 'storage.download_url_seconds'
+              ? 150
+              : fallback,
+        ),
     } as never;
     const hub = {
       publishToAll: (event: { type: string; data: unknown }) => {
@@ -210,10 +218,16 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       },
     } as never;
     const storage = {
-      presignDownload: (ref: { bucket: string; key: string }) => ({
-        url: `https://signed.example.test/${ref.bucket}/${ref.key}`,
-        expiresAt: new Date(Date.now() + 300_000),
-      }),
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number },
+      ) => {
+        linkSeconds.push(options?.expiresInSeconds);
+        return {
+          url: `https://signed.example.test/${ref.bucket}/${ref.key}`,
+          expiresAt: new Date(Date.now() + 300_000),
+        };
+      },
     };
     const surfaces = (appEnv: string) => ({
       ...base.surfaces,
@@ -351,7 +365,11 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     });
     const unsized = await waiting();
     const processing = await waiting({ variants: {} });
+    linkSeconds.length = 0;
     const page = await json(await call(global, 'GET', '/media/queue?tab=media&limit=100'));
+    // Each thumbnail lives `storage.download_url_seconds` (P-0995).
+    expect(linkSeconds.length).toBeGreaterThan(0);
+    expect(new Set(linkSeconds)).toEqual(new Set([150]));
     const card = (mediaId: string) =>
       (page.items as Json[]).find((item) => item.media_id === mediaId)!;
     expect(card(sized.mediaId).preview_url).toBe(

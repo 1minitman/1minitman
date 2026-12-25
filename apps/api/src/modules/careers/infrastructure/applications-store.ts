@@ -2,7 +2,7 @@ import type { Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { ProblemError } from '../../../platform/errors';
-import type { ObjectStorage } from '../../../platform/storage/port';
+import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 
 // The admin's job applications (MOD-15-API-09 part a, P-0859; TRX-633; [ADM A29]; MOD-15 rule 20)
 // on the admin API's login. `job_applications` has no version column: an application's `ETag` is a
@@ -43,9 +43,6 @@ export interface ApplicationsStore {
   openCv(context: AuditContext, id: string): Promise<{ url: string; expiresAt: Date }>;
 }
 
-/** How long a CV download URL lasts. */
-export const CV_URL_SECONDS = 120;
-
 const ROW = sql`a.id::text AS id, a.job_id::text AS job_id, a.reference, a.full_name,
   left(a.email::text, 1) || '***' || substr(a.email::text, strpos(a.email::text, '@')) AS email_masked,
   a.current_location, a.right_to_work, a.status, to_char(a.consent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS consent_at,
@@ -67,6 +64,11 @@ const EXTENSIONS: Record<string, string> = {
 export const postgresApplicationsStore = (
   database: Database,
   storage: ObjectStorage | null,
+  /**
+   * Reads `storage.download_url_seconds`, the life of a CV download link (P-0995; it was a fixed
+   * 120 s with no source, coordinator, 25 Dec 2026); the port's 300 s without it.
+   */
+  linkSeconds?: () => Promise<number>,
 ): ApplicationsStore => {
   const readOne = async (tx: Database['db'], id: string, lock = false) => {
     const [row] = (await tx.execute(sql`
@@ -126,6 +128,7 @@ export const postgresApplicationsStore = (
 
     async openCv(context, id) {
       if (!storage) throw new ProblemError('dependency_unavailable');
+      const seconds = linkSeconds ? await linkSeconds() : DEFAULT_DOWNLOAD_URL_SECONDS;
       return withAuditedAdminTx(database, context, async (tx, audit) => {
         const [row] = (await tx.execute(sql`
           SELECT a.reference, u.storage_key, u.mime_type, u.scan_status
@@ -155,7 +158,7 @@ export const postgresApplicationsStore = (
         const download = storage.presignDownload(
           { bucket: 'quarantine', key: row.storage_key },
           {
-            expiresInSeconds: CV_URL_SECONDS,
+            expiresInSeconds: seconds,
             responseContentType: row.mime_type ?? 'application/octet-stream',
             responseContentDisposition: `attachment; filename="${row.reference}.${extension}"`,
           },
