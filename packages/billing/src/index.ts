@@ -27,6 +27,7 @@ export {
 } from './flutterwave/client';
 export {
   createFlutterwaveSubscriptionControl,
+  FlutterwaveUncheckedError,
   type FlutterwaveSubscriptionControl,
 } from './flutterwave/subscription-control';
 export { prorate, type Proration, type ProrationInput } from './proration';

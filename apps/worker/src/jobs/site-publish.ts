@@ -145,15 +145,35 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     else logger.warn('site deployer not configured: queued runs wait', { queued });
   };
 
-  const claim = async (database: Database) => {
+  /** `interrupted` receives the ids of runs found cut off mid-build, for their alerts. */
+  const claim = async (database: Database, interrupted: string[]) => {
     const maxPaths = await readWholeSetting(database, MAX_PATHS_SETTING);
     return withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
+      // P-1026 (TRX-802): one claim at a time. Without it, two runs that check for a running
+      // build at the same moment both find none and both deploy.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('site.publish', 0))`);
       // A run cut off mid-build is closed; nothing of it is rolled back (its outcome is unknown).
-      await tx.execute(sql`
+      // P-1026: its work is queued again (a cache purge or an unpublish must not be lost) and it
+      // raises the job.failed alert after this transaction.
+      const stale = (await tx.execute(sql`
         UPDATE cms_publish_runs SET status = 'failed', finished_at = now(),
                error = 'The build was interrupted before it finished.'
          WHERE status = 'running' AND started_at < now() - make_interval(mins => ${STALE_RUN_MINUTES})
-           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))`);
+           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
+        RETURNING id::text AS id, entity_type, entity_id, version, trigger`)) as unknown as {
+        id: string;
+        entity_type: string;
+        entity_id: string;
+        version: number;
+        trigger: string;
+      }[];
+      for (const run of stale) {
+        interrupted.push(run.id);
+        await tx.execute(sql`
+          INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, trigger)
+          VALUES (${run.entity_type}, ${run.entity_id}, ${run.version}, 'queued', ${run.trigger})
+          ON CONFLICT (entity_id) WHERE status = 'queued' AND entity_type = 'site' DO NOTHING`);
+      }
       const running = (await tx.execute(sql`
         SELECT 1 FROM cms_publish_runs WHERE status = 'running'
            AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[])) LIMIT 1`)) as unknown as unknown[];
@@ -329,7 +349,16 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
         return;
       }
       reportState(logger, true, 0);
-      const claimed = await claim(database);
+      const interrupted: string[] = [];
+      const claimed = await claim(database, interrupted);
+      for (const id of interrupted) {
+        logger.warn('site publish run interrupted: queued again', { run_id: id });
+        await notifierOf(database).jobFailed({
+          job: SITE_PUBLISH_JOB,
+          jobId: id,
+          reason: 'run_failed',
+        });
+      }
       if (claimed === null) return;
       if (claimed === 'busy') {
         logger.info('site publish waits: a build is running');
