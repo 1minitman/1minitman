@@ -157,6 +157,18 @@ describe('PM3 Bio, nickname and intention', () => {
     );
   });
 
+  it('a 409 cooldown on the nickname says its next change date on the field, not a code message (P-1012)', async () => {
+    calls.setNickname.mockRejectedValueOnce(
+      new AppError({ ...refusal('cooldown', 409), until: '2027-01-08T00:00:00.000Z' }),
+    );
+    await withQueries();
+    await screen.findByDisplayValue('Ada');
+    await fireEvent.changeText(screen.getByTestId('pm3.nickname'), 'Adaeze');
+    await save();
+    expect(screen.getByTestId('pm3.nickname.error')).toHaveTextContent(/change it again on/);
+    expect(screen.queryByTestId('pm3.error')).toBeNull();
+  });
+
   it('during the cooldown the nickname is read-only and shows its next change date', async () => {
     me.mockResolvedValue(meWith({ nickname_next_change_at: '2099-01-09T10:00:00.000Z' }));
     await withQueries();

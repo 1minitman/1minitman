@@ -7,9 +7,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { timeLeft } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls, type IntroDecision } from '@/lib/intros';
 import { realtime } from '@/lib/realtime/realtime';
 import { useIntroSession } from '@/lib/use-intro-session';
@@ -137,7 +137,7 @@ export default function DecideScreen() {
             ? t('intro.decided')
             : reason === 'entitlement'
               ? t('intro.badge')
-              : messageOr(t, messageKeyFor(toAppError(failure)), 'error.internal')}
+              : errorText(t, toAppError(failure))}
         </ErrorText>
         {toChats}
       </>,
@@ -164,7 +164,7 @@ export default function DecideScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'entitlement') setOutcome('saved');
-      else setFailed(messageOr(t, messageKeyFor(error), 'error.internal'));
+      else setFailed(errorText(t, error));
     } finally {
       setBusy(false);
     }

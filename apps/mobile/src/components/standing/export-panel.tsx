@@ -9,10 +9,12 @@ import {
   downloadUrlOf,
   type DataExport,
 } from '@/lib/data-export';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { uuidv7 } from '@/lib/id';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
+import { WaitBox } from '@/components/wait-box';
 import { needsReauth, reauthCalls } from '@/lib/reauth';
 import { endDateOf } from '@/lib/standing';
 
@@ -47,9 +49,19 @@ export const ExportPanel = ({
   const [codeHint, setCodeHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // P-1012 (X3): a wrong password or code is said on the field; a pause, a cooldown or a 429
+  // holds Confirm and Send code, with the countdown drawn for a pause or a cooldown.
+  const [secretError, setSecretError] = useState<string | null>(null);
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
 
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown, onSecret = false) => {
+    const failure = toAppError(thrown);
+    setCountdown(wait.holdFor(failure) && failure.until !== null);
+    if (onSecret && (failure.reason === 'invalid_credentials' || failure.reason === 'code_wrong')) {
+      setSecretError(errorText(t, failure));
+    } else setError(errorText(t, failure));
+  };
 
   const perform = async (action: Action) => {
     if (action === 'request') {
@@ -86,11 +98,12 @@ export const ExportPanel = ({
     setSecret('');
     setBusy(true);
     setError(null);
+    setSecretError(null);
     try {
       await (mode === 'password' ? reauthCalls.password(value) : reauthCalls.code(value));
     } catch (thrown) {
       setBusy(false);
-      say(thrown);
+      say(thrown, true);
       return;
     }
     setBusy(false);
@@ -163,7 +176,11 @@ export const ExportPanel = ({
           <TextField
             label={t(mode === 'password' ? 'h6.reauth.passwordLabel' : 'h6.reauth.codeLabel')}
             value={secret}
-            onChangeText={setSecret}
+            onChangeText={(next) => {
+              setSecret(next);
+              setSecretError(null);
+            }}
+            error={secretError}
             secure={mode === 'password'}
             autoComplete={mode === 'password' ? 'current-password' : 'one-time-code'}
             textContentType={mode === 'password' ? 'password' : 'oneTimeCode'}
@@ -174,13 +191,13 @@ export const ExportPanel = ({
           <Button
             label={t('h6.reauth.confirm')}
             onPress={() => void reauthenticate()}
-            disabled={busy || !online || secret.trim() === ''}
+            disabled={busy || wait.waiting || !online || secret.trim() === ''}
             testID="h6.reauth.confirm"
           />
           <Pressable
             accessibilityRole="button"
             onPress={() => void sendCode()}
-            disabled={busy || !online}
+            disabled={busy || wait.waiting || !online}
             className="min-h-11 justify-center"
             testID="h6.reauth.sendCode"
           >
@@ -217,7 +234,11 @@ export const ExportPanel = ({
         />
       ) : null}
 
-      {error ? <ErrorText testID="h6.export.error">{error}</ErrorText> : null}
+      {error && countdown && wait.waiting ? (
+        <WaitBox message={error} secondsLeft={wait.secondsLeft} testID="h6.export.wait" />
+      ) : error ? (
+        <ErrorText testID="h6.export.error">{error}</ErrorText>
+      ) : null}
     </View>
   );
 };

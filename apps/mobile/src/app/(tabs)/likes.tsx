@@ -5,9 +5,9 @@ import { Image, Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import {
   LIKES_FILTER_ENTITLEMENT,
   LIKES_SUMMARY_KEY,
@@ -76,7 +76,7 @@ export default function LikesScreen() {
         cursor: next.next_cursor,
       });
     } catch (thrown) {
-      setMoreFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setMoreFailed(errorText(t, toAppError(thrown)));
     } finally {
       setLoadingMore(false);
     }
@@ -94,9 +94,7 @@ export default function LikesScreen() {
     if (page.error) {
       return (
         <View className="gap-3">
-          <ErrorText testID="likes.error">
-            {messageOr(t, messageKeyFor(toAppError(page.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="likes.error">{errorText(t, toAppError(page.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

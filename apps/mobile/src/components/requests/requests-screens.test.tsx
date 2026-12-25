@@ -191,6 +191,19 @@ describe('D11 Direct Spec', () => {
     expect(screen.getByTestId('d11.sent')).toBeOnTheScreen();
   });
 
+  it('a 422 on the note says what is wrong with it, not the generic wording (P-1012)', async () => {
+    calls.send.mockRejectedValueOnce(
+      new AppError({
+        ...problem('validation', 422),
+        fields: [{ path: 'note', code: 'contact_details', message: 'x' }] as AppError['fields'],
+      }),
+    );
+    await open(<DirectSpecScreen />);
+    await write('call me on 555');
+    await send();
+    expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(/contact details/i);
+  });
+
   it('an edited note is a new Direct Spec with a new key', async () => {
     calls.send
       .mockRejectedValueOnce(problem('safety_filter', 422))

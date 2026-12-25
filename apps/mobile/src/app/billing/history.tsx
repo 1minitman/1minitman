@@ -14,8 +14,8 @@ import {
   money,
   type BillingHistoryItem,
 } from '@/lib/billing';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 
@@ -49,9 +49,7 @@ export default function BillingHistory() {
     } catch (thrown) {
       const error = toAppError(thrown);
       setFailure(
-        error.reason === 'not_rendered'
-          ? t('billing.history.notReady')
-          : messageOr(t, messageKeyFor(error), 'error.internal'),
+        error.reason === 'not_rendered' ? t('billing.history.notReady') : errorText(t, error),
       );
     } finally {
       setOpening(null);
@@ -74,9 +72,7 @@ export default function BillingHistory() {
         </View>
       ) : history.error && items.length === 0 ? (
         <View className="gap-2 p-4">
-          <ErrorText testID="bl2.error">
-            {messageOr(t, messageKeyFor(toAppError(history.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="bl2.error">{errorText(t, toAppError(history.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

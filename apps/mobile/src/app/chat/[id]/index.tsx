@@ -26,9 +26,9 @@ import {
 import { CONVERSATIONS_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { EFFECTS_ENTITLEMENT, EFFECTS_KEY, effectsCalls, sendableEffects } from '@/lib/effects';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { outbox, useOutboxStore } from '@/lib/outbox';
@@ -278,7 +278,7 @@ export default function ChatScreen() {
     }
 
     function refused(error: ReturnType<typeof toAppError>) {
-      const why = messageOr(t, messageKeyFor(error), 'error.internal');
+      const why = errorText(t, error);
       if (item.effectKey && effectRefused(error)) {
         // The effect is not (or no longer) the member's: the message goes back without it.
         drop();
@@ -365,7 +365,7 @@ export default function ChatScreen() {
     try {
       await work();
     } catch (thrown) {
-      setActionFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setActionFailed(errorText(t, toAppError(thrown)));
     }
   };
   const react = (message: Message, emoji: string) => {
@@ -499,9 +499,7 @@ export default function ChatScreen() {
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="chat.error">
-          {reason === 'not_found'
-            ? t('chat.unavailable')
-            : messageOr(t, messageKeyFor(toAppError(thread.error)), 'error.internal')}
+          {reason === 'not_found' ? t('chat.unavailable') : errorText(t, toAppError(thread.error))}
         </ErrorText>
         {reason === 'not_found' ? null : (
           <Button
@@ -534,7 +532,7 @@ export default function ChatScreen() {
       pending: {
         ...item.text,
         status: 'failed' as const,
-        error: item.error ? messageOr(t, messageKeyFor(item.error), 'error.internal') : null,
+        error: item.error ? errorText(t, item.error) : null,
         failure: item.error ? sendFailureOf(item.error) : ('other' as const),
         retryAt: null,
       },
