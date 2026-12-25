@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { GOOD_CODE } from './support/console-api';
 import { WIDTHS, violations } from './support/axe';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
@@ -183,6 +184,27 @@ test.describe('sign-in log', () => {
     const table = page.getByTestId('sign-in-log.table');
     await expect(table.getByRole('row').nth(1)).toContainText('102.89.0.0/16');
     await expect(table.getByRole('row').nth(3)).toContainText('2001:db8::/32');
+  });
+
+  test('P-1015: a prefix read refused with reauth_required says so; once confirmed, the network follows it', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      '/access/sign-in-log',
+      { permissions: [...READER, 'config.remote'] },
+      { prefix: { v4: 16, v6: 32 }, prefixNeedsStepUp: true },
+    );
+    const table = page.getByTestId('sign-in-log.table');
+    // The list loads; only the prefix is refused, and the page says so above the filters.
+    await expect(table.getByRole('row').nth(1)).toContainText('102.89.34.0/24');
+    const gate = page.getByTestId('step_up.gate');
+    await expect(gate).toHaveCount(1);
+    await gate.getByTestId('step_up.gate_confirm').click();
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(gate).toHaveCount(0);
+    await expect(table.getByRole('row').nth(1)).toContainText('102.89.0.0/16');
   });
 
   test('without config.remote, uses the seeded prefix and asks remote config nothing', async ({

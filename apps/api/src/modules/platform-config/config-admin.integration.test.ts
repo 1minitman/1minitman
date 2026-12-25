@@ -1073,6 +1073,52 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       expect(named).toEqual({ approval: created?.id ?? null, audit: created?.id ?? null });
     });
 
+    test('P-1015: the banner read answers the windows in force, four fields each, to any signed-in admin whose step-up has lapsed; the list still needs the permission', async () => {
+      const approval = await approve(
+        await call(editor, 'POST', '/config/maintenance', window({ platforms: ['web'] })),
+      );
+      const list = await json(await call(editor, 'GET', '/config/maintenance?limit=100'));
+      const made = (list.items as { approval_id: string; id: string; ends_at: string }[]).find(
+        (item) => item.approval_id === approval,
+      );
+      const id = made?.id ?? '';
+      windowIds.push(id);
+      // An admin with no config permission, whose last fresh check was an hour ago.
+      const plain = await makeAdmin('plain', await role('plain', ['users.read']));
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(Date.now() - 3_600_000) })
+          .where(eq(adminSessions.id, plain.sessionId)),
+      );
+      const live = await call(plain, 'GET', '/config/maintenance/live');
+      expect(live.status).toBe(200);
+      const items = (await json(live)).items as Record<string, unknown>[];
+      expect(items.find((item) => item.id === id)).toEqual({
+        id,
+        platforms: ['web'],
+        ends_at: made?.ends_at,
+        read_only: true,
+      });
+      // Only those four fields, on every window: no reason, creator or approval.
+      for (const item of items) {
+        expect(Object.keys(item).sort()).toEqual(['ends_at', 'id', 'platforms', 'read_only']);
+      }
+      expect((await call(plain, 'GET', '/config/maintenance')).status).toBe(403);
+      // No session: 401.
+      expect((await call({ ...plain, cookie: '' }, 'GET', '/config/maintenance/live')).status).toBe(
+        401,
+      );
+      // An ended window is not in force.
+      expect(
+        (await call(editor, 'POST', `/config/maintenance/${id}/cancel`, { reason })).status,
+      ).toBe(200);
+      const after = (await json(await call(plain, 'GET', '/config/maintenance/live'))).items as {
+        id: string;
+      }[];
+      expect(after.map((item) => item.id)).not.toContain(id);
+    });
+
     test('a window already over, or ending before it starts, is 422', async () => {
       const past = new Date(Date.now() - 1000).toISOString();
       expect(
