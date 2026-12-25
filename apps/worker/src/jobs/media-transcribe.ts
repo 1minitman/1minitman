@@ -48,6 +48,7 @@ interface VoiceRow {
   mime_type: string;
   duration_ms: number | null;
   locale: string;
+  has_transcript: boolean;
   answer_id: string | null;
   answer_status: PromptModeration | null;
 }
@@ -60,8 +61,12 @@ interface VoiceRow {
  * `abuse_rule_hits` row per rule (never the text); a clean transcript approves a `pending` answer;
  * no transcript (GAP-MOD04-14's placeholder outside local and test) leaves it `pending` for a
  * person and marks the asset `moderation_labels.transcription = "unavailable"`, so it is not sent
- * again; clearing the mark (once a provider is bound) queues it anew. Idempotent: nothing is written when the stored transcript is already this one, so a retry
- * records no second hit. An asset that is gone, deleted, not a voice prompt or not active is
+ * again; clearing the mark (once a provider is bound) queues it anew. Idempotent (P-1025, TRX-801):
+ * an asset that already has a transcript is skipped before the vendor is called, and only the first
+ * transcript is stored (`WHERE transcript IS NULL`), so a duplicate or retried job never pays the
+ * vendor again, re-decides the answer or records a second hit. Two jobs racing on one asset meet on
+ * the row lock of that UPDATE: the second finds the transcript set and writes nothing, so the hits
+ * need no unique key of their own. An asset that is gone, deleted, not a voice prompt or not active is
  * skipped. Without storage settings it is skipped in `local` and fails elsewhere.
  */
 export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
@@ -73,15 +78,24 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
         SELECT m.id::text AS id, m.user_id::text AS user_id, m.kind::text AS kind,
                m.status::text AS status, m.deleted_at IS NOT NULL AS deleted, m.storage_key,
                m.mime_type, m.duration_ms, u.locale::text AS locale,
+               m.transcript IS NOT NULL AS has_transcript,
                pa.id::text AS answer_id, pa.moderation_status::text AS answer_status
           FROM media_assets m
           JOIN users u ON u.id = m.user_id
           LEFT JOIN prompt_answers pa ON pa.media_id = m.id AND pa.removed_at IS NULL
          WHERE m.id = ${mediaId}::uuid`)) as unknown as VoiceRow[];
       const transcribed = (TRANSCRIBED_KINDS as readonly string[]).includes(row?.kind ?? '');
-      if (!row || row.deleted || !transcribed || row.status !== 'active') {
+      if (!row || row.deleted || !transcribed || row.status !== 'active' || row.has_transcript) {
         logger.info('media.transcribe skipped', {
-          reason: !row ? 'missing' : row.deleted ? 'deleted' : !transcribed ? 'kind' : 'status',
+          reason: !row
+            ? 'missing'
+            : row.deleted
+              ? 'deleted'
+              : !transcribed
+                ? 'kind'
+                : row.status !== 'active'
+                  ? 'status'
+                  : 'transcribed',
         });
         return;
       }
@@ -114,7 +128,7 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
       await withWorkerTx(database, async (tx) => {
         const changed = (await tx.execute(sql`
           UPDATE media_assets SET transcript = ${result.text}
-           WHERE id = ${row.id}::uuid AND transcript IS DISTINCT FROM ${result.text}
+           WHERE id = ${row.id}::uuid AND transcript IS NULL
            RETURNING id`)) as unknown as unknown[];
         if (changed.length === 0 || !row.answer_id) return;
         const rules = (await tx.execute(sql`

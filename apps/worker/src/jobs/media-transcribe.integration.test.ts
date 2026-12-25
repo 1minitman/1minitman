@@ -163,9 +163,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
     const sent: { name: string; data: unknown; key: unknown }[] = [];
     const queue = {
-      send: (name: string, data: object, options?: { singletonKey?: string }) => {
+      upsert: (name: string, data: object, options?: { singletonKey?: string }) => {
         sent.push({ name, data, key: options?.singletonKey });
-        return Promise.resolve('job-id');
+        return Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 });
       },
     } as never;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
@@ -216,9 +216,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     const image = await voice({ kind: 'chat_image' });
     const ids: string[] = [];
     const queue = {
-      send: (_name: string, data: { media_id: string }) => {
+      upsert: (_name: string, data: { media_id: string }) => {
         ids.push(data.media_id);
-        return Promise.resolve('job-id');
+        return Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 });
       },
     } as never;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
