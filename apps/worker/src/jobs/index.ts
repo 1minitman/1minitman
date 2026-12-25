@@ -1,4 +1,4 @@
-import { backupSettingsFromProcess } from '../backups/settings';
+import { backupSettingsForRun } from '../backups/settings';
 import { fieldCipherFromProcess } from '../waitlist/cipher';
 import type { JobDefinition } from '../platform/job';
 import { adminBreakGlassExpire } from './admin-break-glass-expire';
@@ -198,7 +198,7 @@ export const jobs: JobDefinition[] = [
   ipRollupsPurge,
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
-    settings: backupSettingsFromProcess,
+    settings: backupSettingsForRun,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   auditVerifyChain,

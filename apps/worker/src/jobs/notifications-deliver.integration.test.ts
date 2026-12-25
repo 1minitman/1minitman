@@ -953,6 +953,39 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     );
   });
 
+  test('P-1005: the run reads vendors.default.timeout_ms and builds its senders with it', async () => {
+    const [seed] = await owner<{ value: unknown }[]>`
+      SELECT value FROM remote_config WHERE key = 'vendors.default.timeout_ms'`;
+    const given: (number | undefined)[] = [];
+    const recording = createRecordingSenders();
+    try {
+      await owner`UPDATE remote_config SET value = '4321'::jsonb
+                   WHERE key = 'vendors.default.timeout_ms'`;
+      let clock = 0;
+      const job = createNotificationsDeliver({
+        settings: (sendTimeoutMs) => {
+          given.push(sendTimeoutMs);
+          return {
+            sender: recording.email,
+            smsSenders: { termii: recording.sms },
+            smsVendor: () => Promise.resolve('termii'),
+            cipher,
+            consoleOrigin: CONSOLE,
+            siteUrl: SITE,
+          };
+        },
+        runMs: 50,
+        pollMs: 1,
+        now: () => (clock += 10),
+      });
+      await job.handle({}, { database: worker, logger: recordingLogger() });
+      expect(given).toEqual([4321]);
+    } finally {
+      await owner`UPDATE remote_config SET value = ${JSON.stringify(seed!.value)}::text::jsonb
+                   WHERE key = 'vendors.default.timeout_ms'`;
+    }
+  });
+
   test('rule 23 (P-0774): the job logs no message body, no code and no token, whether a row is sent or left waiting', async () => {
     const token = `tok-${crypto.randomUUID()}`;
     const name = `Name${run}`;

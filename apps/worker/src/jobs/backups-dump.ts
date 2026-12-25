@@ -1,6 +1,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readVendorTimeoutSql } from '@1minitman/db';
 import { headObject, putObject } from '@1minitman/storage';
 import { dumpEncrypted } from '../backups/dump';
 import { assertSameMajor, childEnv, serverMajor, toolMajor } from '../backups/postgres-tools';
@@ -18,12 +19,12 @@ export const dailyKey = (now: Date) => `daily/${now.toISOString().slice(0, 10)}.
 export const monthlyKey = (now: Date) => `monthly/${now.toISOString().slice(0, 7)}.pgdump.enc`;
 
 const CONTENT_TYPE = 'application/octet-stream';
-/** The storage-call timeout of GAP-MOD00-38, for the HEAD of the monthly copy. */
-const HEAD_TIMEOUT_MS = 5000;
-
 export interface BackupsDumpDeps {
-  /** Read at run time, so a worker without backup settings still starts. */
-  settings: () => BackupSettings;
+  /**
+   * Read at run time, so a worker without backup settings still starts; given
+   * `vendors.aws.timeout_ms` as read when the run starts (P-1005, TRX-781).
+   */
+  settings: (timeouts: { kmsTimeoutMs: number }) => BackupSettings;
   appEnv: string;
   now?: () => Date;
 }
@@ -39,7 +40,11 @@ export const createBackupsDump = (deps: BackupsDumpDeps) =>
   defineJob({
     name: 'backups.dump',
     async handle(_payload, { database, logger, signal }) {
-      const settings = deps.settings();
+      // P-1005 (TRX-781): the KMS and storage timeouts, read once when the run starts. The HEAD of
+      // the monthly copy is bounded by `vendors.r2.timeout_ms` (GAP-MOD00-38's 5 s by default).
+      const kmsTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.aws.timeout_ms');
+      const headTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.r2.timeout_ms');
+      const settings = deps.settings({ kmsTimeoutMs });
       // Settings that were given but are not acceptable fail in every environment.
       if (!settings.ok && 'refused' in settings) {
         throw new Error(`backups.dump is refused: ${settings.refused}`);
@@ -69,8 +74,8 @@ export const createBackupsDump = (deps: BackupsDumpDeps) =>
 
         const monthly = monthlyKey(now);
         const headSignal = signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(HEAD_TIMEOUT_MS)])
-          : AbortSignal.timeout(HEAD_TIMEOUT_MS);
+          ? AbortSignal.any([signal, AbortSignal.timeout(headTimeoutMs)])
+          : AbortSignal.timeout(headTimeoutMs);
         const kept = await headObject(runtime.target, monthly, { signal: headSignal });
         if (!kept) await putObject(runtime.target, monthly, body, { signal });
         logger.info('database dump stored', {

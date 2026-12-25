@@ -104,3 +104,43 @@ describe('activateSubscription', () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe('the call timeout (P-1005)', () => {
+  test('vendors.flutterwave.timeout_ms is read on every call', async () => {
+    // Answers 404 after 60 ms unless the call's signal aborts first.
+    const aborted: boolean[] = [];
+    const slow = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          aborted.push(false);
+          resolve(new Response('{}', { status: 404 }));
+        }, 60);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          aborted.push(true);
+          reject(new Error('aborted'));
+        });
+      })) as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const timeoutMs = () => {
+      reads += 1;
+      return Promise.resolve(current);
+    };
+    const control = createFlutterwaveSubscriptionControl({
+      secretKey: TEST_KEY,
+      fetch: slow,
+      timeoutMs,
+    });
+    // The active list is read first (P-1026). Its 404 after 60 ms leaves the subscription
+    // unchecked; the point is whether that first call was aborted by the timeout read for it.
+    await expect(control.activateSubscription('77', 'member@example.test')).rejects.toBeInstanceOf(
+      FlutterwaveUncheckedError,
+    );
+    current = 20;
+    await expect(control.activateSubscription('77', 'member@example.test')).rejects.toBeInstanceOf(
+      FlutterwaveUncheckedError,
+    );
+    expect([reads, aborted]).toEqual([2, [false, true]]);
+  });
+});

@@ -56,3 +56,5 @@ export {
   trialIdentityKey,
   type TrialIdentitySettings,
 } from './trial-identity';
+// P-1005 (TRX-781): a client timeout may be a reader of its remote_config key.
+export { timeoutFor, type TimeoutOption } from './timeout';
