@@ -119,7 +119,7 @@ function Drift() {
           onClose={() => setPending(null)}
           onConfirm={(reason) => {
             void run({ kind: 'resync', userId: pending.user_id }, reason).then((outcome) => {
-              if (outcome !== 'cancelled') setPending(null);
+              if (outcome === 'done' || outcome === 'refused') setPending(null);
             });
           }}
         />
