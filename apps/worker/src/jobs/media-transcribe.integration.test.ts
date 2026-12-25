@@ -158,6 +158,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     expect(await hits(answer!)).toBe(1);
   });
 
+  test('two jobs that overlap on one asset: the first transcript is kept and its hit written once; the later job writes nothing (P-1025)', async () => {
+    const { media, answer } = await voice();
+    // The vendor answers this job only after another job for the same asset has finished: that
+    // one stores its transcript (and its hit) while this one waits for the vendor.
+    const overlapping: Transcriber = {
+      name: 'overlapping',
+      transcribe: async () => {
+        await job(fixed(`first ${WORD}`).transcriber).handle({ media_id: media }, context());
+        return { text: `second ${WORD}`, language: 'en' };
+      },
+    };
+    await job(overlapping).handle({ media_id: media }, context());
+    expect((await mediaOf(media)).transcript).toBe(`first ${WORD}`);
+    expect((await answerOf(answer!)).transcript).toBe(`first ${WORD}`);
+    expect(await hits(answer!)).toBe(1);
+  });
+
   test('no transcript leaves the answer pending, marks the asset unavailable, and the poller stops sending it (GAP-MOD04-14)', async () => {
     const { media, answer } = await voice();
     await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
