@@ -1,3 +1,4 @@
+import { isInternalSource } from '@1minitman/db';
 import {
   constantTimeEqual,
   type ParsedWebhook,
@@ -47,7 +48,12 @@ export const createRevenueCatWebhookVendor = ({ secret }: { secret: string }): W
     return secret.length > 0 && given !== null && constantTimeEqual(given, secret);
   },
   parse: ({ rawBody }: WebhookRequest): ParsedWebhook | null => {
-    const body = JSON.parse(new TextDecoder().decode(rawBody)) as { event?: unknown };
+    const body = JSON.parse(new TextDecoder().decode(rawBody)) as {
+      event?: unknown;
+      source?: unknown;
+    };
+    // P-1036 (TRX-812): an outside body never names one of our hand-offs (refund, dispute, trial).
+    if (isInternalSource(body.source)) return null;
     const event = body.event as { id?: unknown; type?: unknown } | undefined;
     if (!event || typeof event.id !== 'string' || typeof event.type !== 'string') return null;
     // `restore:` ids are the member API's own restore rows (P-0511): an outside body never takes one,
