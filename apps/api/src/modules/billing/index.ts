@@ -53,15 +53,21 @@ export const registerBillingWebhooks = ({
 export const createWebCheckoutModule = ({
   database,
   env,
+  flutterwaveTimeoutMs,
 }: {
   database: Database;
   env: BillingEnv;
+  /** Reads `vendors.flutterwave.timeout_ms` on every call (P-1005); the coded 10 s when absent. */
+  flutterwaveTimeoutMs?: () => Promise<number>;
 }): WebCheckout =>
   createWebCheckout({
     store: postgresWebCheckoutStore(database),
     flutterwave: () =>
       env.FLUTTERWAVE_SECRET_KEY
-        ? createFlutterwaveClient({ secretKey: env.FLUTTERWAVE_SECRET_KEY })
+        ? createFlutterwaveClient({
+            secretKey: env.FLUTTERWAVE_SECRET_KEY,
+            ...(flutterwaveTimeoutMs ? { timeoutMs: flutterwaveTimeoutMs } : {}),
+          })
         : null,
     webUrl: env.BILLING_WEB_URL || null,
   });

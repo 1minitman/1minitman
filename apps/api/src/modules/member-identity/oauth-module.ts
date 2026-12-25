@@ -17,7 +17,8 @@ import { createRedisNonceLedger } from './infrastructure/provider-nonces';
 import {
   createJwksCache,
   createProviderTokenVerifier,
-  timedFetch,
+  JWKS_FETCH_TIMEOUT_MS,
+  timedFetchWith,
   type Fetch,
   type OAuthProvider,
 } from './infrastructure/provider-tokens';
@@ -64,10 +65,16 @@ export interface OAuthModuleDeps {
   audiences: Record<OAuthProvider, readonly string[]>;
   /** The JWKS fetch; tests serve their own keys. */
   fetch?: Fetch;
+  /** Reads `vendors.oauth_jwks.timeout_ms` on every JWKS fetch (P-1005); the coded 2 s when absent. */
+  jwksTimeoutMs?: () => Promise<number>;
   /** Unwired until MOD-11's code template (GAP-MOD03-31). */
   sender?: CodeEmailSender;
   logger: Logger;
 }
+
+/** The JWKS fetch: the test's own, else the providers' at `vendors.oauth_jwks.timeout_ms`. */
+const jwksFetch = (deps: Pick<OAuthModuleDeps, 'fetch' | 'jwksTimeoutMs'>): Fetch =>
+  deps.fetch ?? timedFetchWith(deps.jwksTimeoutMs ?? JWKS_FETCH_TIMEOUT_MS);
 
 /** Composes Google and Apple sign-in (MOD-03-API-06a) on API-01's core and API-04's step. */
 export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
@@ -77,7 +84,7 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
     attempts: createSignInStore(deps.database),
     signInMember: deps.signIn.signInMember,
     sessions: deps.sessions,
-    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
+    verifier: createProviderTokenVerifier(createJwksCache(jwksFetch(deps))),
     nonces: createRedisNonceLedger(deps.redis),
     audiences: deps.audiences,
     links: createRedisLinkTokens({ redis: deps.redis }),
@@ -95,7 +102,7 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
 
 export type SignInMethodsModuleDeps = Pick<
   OAuthModuleDeps,
-  'database' | 'redis' | 'core' | 'audiences' | 'fetch' | 'logger'
+  'database' | 'redis' | 'core' | 'audiences' | 'fetch' | 'jwksTimeoutMs' | 'logger'
 > & {
   /** Tests only: the PostgreSQL store, wrapped. */
   store?: SignInMethodsStore;
@@ -107,7 +114,7 @@ export const createSignInMethodsModule = (deps: SignInMethodsModuleDeps): SignIn
     database: deps.database,
     store: deps.store ?? createSignInMethodsStore(),
     linkIdentity: createOAuthStore(deps.database).linkIdentity,
-    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
+    verifier: createProviderTokenVerifier(createJwksCache(jwksFetch(deps))),
     nonces: createRedisNonceLedger(deps.redis),
     audiences: deps.audiences,
     newPassword: deps.core.newPassword,

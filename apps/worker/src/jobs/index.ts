@@ -198,7 +198,7 @@ export const jobs: JobDefinition[] = [
   ipRollupsPurge,
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
-    settings: backupSettingsFromProcess,
+    settings: (timeouts) => backupSettingsFromProcess(process.env, timeouts),
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   auditVerifyChain,

@@ -45,8 +45,11 @@ export interface R2StorageConfig {
    * admin's change applies without a restart (P-0993); `DEFAULT_STORAGE_TIMEOUT_MS` when absent.
    */
   timeoutMs?: number | (() => Promise<number>);
-  /** The timeout of `digest`; `DEFAULT_DIGEST_TIMEOUT_MS` when absent. */
-  digestTimeoutMs?: number;
+  /**
+   * The timeout of `digest`, or a reader of `vendors.r2.digest_timeout_ms` asked on every digest
+   * (P-1005, TRX-781); `DEFAULT_DIGEST_TIMEOUT_MS` when absent.
+   */
+  digestTimeoutMs?: number | (() => Promise<number>);
   /** Injected for tests. */
   now?: () => Date;
   fetch?: typeof fetch;
@@ -70,6 +73,10 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
     typeof config.timeoutMs === 'function'
       ? config.timeoutMs()
       : (config.timeoutMs ?? DEFAULT_STORAGE_TIMEOUT_MS);
+  const digestTimeoutOf = async (): Promise<number> =>
+    typeof config.digestTimeoutMs === 'function'
+      ? config.digestTimeoutMs()
+      : (config.digestTimeoutMs ?? DEFAULT_DIGEST_TIMEOUT_MS);
   const bucketName = (bucket: Bucket) => config.buckets[bucket];
 
   const call = (
@@ -169,7 +176,7 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
       const url = new URL(objectPath(bucketName(ref.bucket), ref.key), `${endpoint}/`);
       const timeout = {
         provider: PROVIDER,
-        timeoutMs: config.digestTimeoutMs ?? DEFAULT_DIGEST_TIMEOUT_MS,
+        timeoutMs: await digestTimeoutOf(),
       };
       return withOutboundTimeout(timeout, async (signal): Promise<ObjectDigest> => {
         const signed = signRequest(credentials, { method: 'GET', url, now: now() });

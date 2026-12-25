@@ -422,3 +422,12 @@ export {
   type RevenuePoint,
 } from './analytics-overview';
 export { otpDelivery, type OtpDelivery } from './analytics-otp';
+// P-1005 (TRX-781): vendor call timeouts from remote_config, with the coded fallbacks.
+export {
+  readVendorTimeout,
+  readVendorTimeoutSql,
+  VENDOR_TIMEOUTS,
+  vendorTimeoutFrom,
+  type VendorTimeoutKey,
+  type VendorTimeoutRule,
+} from './vendor-timeouts';

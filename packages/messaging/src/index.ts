@@ -1,4 +1,4 @@
-export { DEFAULT_SEND_TIMEOUT_MS } from './http';
+export { DEFAULT_SEND_TIMEOUT_MS, sendTimeoutOf, type SendTimeout } from './http';
 export { SenderError } from './ports';
 export type {
   EmailMessage,

@@ -74,7 +74,11 @@ export const backupKeyMode = (
  * local machine only (P-0532).
  * The AWS settings are asked for in `kms` mode only; `keypair` mode needs `BACKUP_PUBLIC_KEY`.
  */
-export const backupSettingsFromEnv = (env: BackupEnv): BackupSettings => {
+export const backupSettingsFromEnv = (
+  env: BackupEnv,
+  /** `vendors.aws.timeout_ms`, read by the job when the run starts (P-1005, TRX-781). */
+  options: { kmsTimeoutMs?: number } = {},
+): BackupSettings => {
   const keyMode = backupKeyMode(env.APP_ENV, env.BACKUP_ENCRYPTION);
   if (!keyMode.ok) return keyMode;
   const { mode } = keyMode;
@@ -108,6 +112,7 @@ export const backupSettingsFromEnv = (env: BackupEnv): BackupSettings => {
             accessKeyId: env.AWS_ACCESS_KEY_ID!,
             secretAccessKey: env.AWS_SECRET_ACCESS_KEY!,
             keyId: env.AWS_KMS_KEY_ID!,
+            ...(options.kmsTimeoutMs === undefined ? {} : { timeoutMs: options.kmsTimeoutMs }),
           })
         : createKeyPairDataKeys({ publicKey: env.BACKUP_PUBLIC_KEY! });
   } catch (error) {
@@ -136,4 +141,5 @@ export const backupSettingsFromEnv = (env: BackupEnv): BackupSettings => {
 /** The same from the process environment, validated as `main.ts` validates it at start. */
 export const backupSettingsFromProcess = (
   source: Record<string, string | undefined> = process.env,
-): BackupSettings => backupSettingsFromEnv(loadEnv(source));
+  options: { kmsTimeoutMs?: number } = {},
+): BackupSettings => backupSettingsFromEnv(loadEnv(source), options);

@@ -1,4 +1,4 @@
-import { otpSmsVendor, withWorkerTx } from '@1minitman/db';
+import { otpSmsVendor, readVendorTimeoutSql, withWorkerTx } from '@1minitman/db';
 import { fanOutBroadcasts } from '../notifications/broadcasts';
 import {
   deliverOne,
@@ -34,7 +34,8 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 export interface DeliverJobDeps {
-  settings: () => DeliverySettings;
+  /** Built when each run starts, with `vendors.default.timeout_ms` as read then (P-1005). */
+  settings: (sendTimeoutMs?: number) => DeliverySettings;
   runMs?: number;
   pollMs?: number;
   now?: () => number;
@@ -78,9 +79,13 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       // P-0612: member marketing and optional e-mail sent without List-Unsubscribe, for want of
       // PUBLIC_API_URL; warned once at the end of the run.
       let withoutUnsubscribe = 0;
+      // P-1005 (TRX-781): the vendor timeouts, read once when the run starts.
+      const sendTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.default.timeout_ms');
+      const twilioTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.twilio.timeout_ms');
       const settings: DeliveryDeps = {
         smsVendor: () => otpSmsVendor(database.sql),
-        ...deps.settings(),
+        sendTimeoutMs,
+        ...deps.settings(sendTimeoutMs),
         unsubscribeBaseMissing: () => {
           withoutUnsubscribe += 1;
         },
@@ -123,6 +128,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
             smsSenders: settings.smsSenders,
             render: deps.trusted?.render ?? unseeded,
             linkBase: settings.siteUrl ? settings.siteUrl.replace(/\/+$/, '') : null,
+            twilioTimeoutMs,
             ...(deps.trusted?.templates ? { templates: deps.trusted.templates } : {}),
             ...(settings.clock ? { now: settings.clock } : {}),
           },

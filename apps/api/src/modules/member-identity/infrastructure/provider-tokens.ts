@@ -62,15 +62,25 @@ export const JWKS_FETCH_TIMEOUT_MS = 2000;
 /**
  * The providers' key endpoints through the outbound timeout helper; the body is read inside it,
  * so reading is bounded too. A timeout is a `ProviderUnavailable` like any other failure.
+ * `timeoutMs` is a number or a reader of `vendors.oauth_jwks.timeout_ms` asked on every fetch
+ * (P-1005, TRX-781).
  */
-export const timedFetch: Fetch = (url) =>
-  withOutboundTimeout(
-    { provider: url.includes('apple') ? 'apple' : 'google', timeoutMs: JWKS_FETCH_TIMEOUT_MS },
-    async (signal) => {
-      const res = await fetch(url, { signal });
-      return new Response(await res.text(), { status: res.status, headers: res.headers });
-    },
-  );
+export const timedFetchWith =
+  (timeoutMs: number | (() => Promise<number>)): Fetch =>
+  async (url) =>
+    withOutboundTimeout(
+      {
+        provider: url.includes('apple') ? 'apple' : 'google',
+        timeoutMs: typeof timeoutMs === 'function' ? await timeoutMs() : timeoutMs,
+      },
+      async (signal) => {
+        const res = await fetch(url, { signal });
+        return new Response(await res.text(), { status: res.status, headers: res.headers });
+      },
+    );
+
+/** `timedFetchWith` at the coded timeout, for callers that read no key. */
+export const timedFetch: Fetch = timedFetchWith(JWKS_FETCH_TIMEOUT_MS);
 
 /** The JWK fields read here; the rest go to `createPublicKey` as they came. */
 interface PublishedKey {

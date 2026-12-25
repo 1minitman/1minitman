@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson, trimTrailingSlashes } from './http';
+import { isRecord, sendTimeoutOf, type SendTimeout, postJson, trimTrailingSlashes } from './http';
 import { SenderError, type EmailSender } from './ports';
 
 export const RESEND_PROVIDER = 'resend';
@@ -9,7 +9,8 @@ export interface ResendConfig {
   apiKey: string;
   /** `EMAIL_FROM`: `Name <address@domain>` on a domain verified at Resend. */
   from: string;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.default.timeout_ms` (P-1005). */
+  timeoutMs?: SendTimeout;
   /** The local stand-in's address in tests. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -45,7 +46,7 @@ export const createResendEmailSender = (config: ResendConfig): EmailSender => {
           ...(message.html === undefined ? {} : { html: message.html }),
           ...(message.headers === undefined ? {} : { headers: message.headers }),
         },
-        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,
       });

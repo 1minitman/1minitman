@@ -1,3 +1,5 @@
+import { timeoutFor, type TimeoutOption } from '../timeout';
+
 // Flutterwave, the web payment vendor (MOD-10-API-04a, P-0512; plan §4.1, rules 2, 5, 6, 19, 20;
 // TRX-302). Members pay only on Flutterwave's hosted checkout (GAP-MOD10-06, closed): we create a
 // payment link and redirect, and our API never receives a card number. A payment is believed only
@@ -5,7 +7,10 @@
 
 const BASE = 'https://api.flutterwave.com/v3';
 
-/** Every call has a timeout (1MM-STD-16 §6). */
+/**
+ * Every call has a timeout (1MM-STD-16 §6): this one when no `timeoutMs` is given;
+ * `vendors.flutterwave.timeout_ms` is seeded at the same value (P-1005, TRX-781; migration 0293).
+ */
 export const FLUTTERWAVE_TIMEOUT_MS = 10_000;
 
 /** Which Flutterwave environment a secret key belongs to: test keys carry `_TEST`. */
@@ -163,14 +168,16 @@ export const parseVerified = (body: unknown): VerifiedPayment | null => {
 interface ClientOptions {
   secretKey: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.flutterwave.timeout_ms` (P-1005). */
+  timeoutMs?: TimeoutOption;
 }
 
 /** One authorised request to Flutterwave, with the timeout; no key, no request. */
 const caller =
-  ({ secretKey, fetch: fetcher = fetch, timeoutMs = FLUTTERWAVE_TIMEOUT_MS }: ClientOptions) =>
+  ({ secretKey, fetch: fetcher = fetch, timeoutMs }: ClientOptions) =>
   async (path: string, init: RequestInit = {}): Promise<Response> => {
     if (!secretKey) throw new FlutterwaveUnavailableError('FLUTTERWAVE_SECRET_KEY is not set');
+    const ms = await timeoutFor(timeoutMs, FLUTTERWAVE_TIMEOUT_MS);
     try {
       return await fetcher(`${BASE}${path}`, {
         ...init,
@@ -179,7 +186,7 @@ const caller =
           Accept: 'application/json',
           ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(ms),
       });
     } catch {
       throw new FlutterwaveQueryError(0);
