@@ -102,6 +102,7 @@ describe.skipIf(!ready)('migration 0300: a block clears what waits about the oth
         aboutB: await notify(tx, A, B),
         aboutA: await notify(tx, B, A),
         batched: await notify(tx, A, B, 'batched'),
+        throttled: await notify(tx, B, A, 'throttled'),
         sent: await notify(tx, A, B, 'sent'),
         otherPair: await notify(tx, A, C),
         noActor: await notify(tx, A, null),
@@ -116,7 +117,7 @@ describe.skipIf(!ready)('migration 0300: a block clears what waits about the oth
           (
             await tx<{ id: string; status: string; error: string | null }[]>`
               SELECT id::text AS id, status::text AS status, error FROM notifications
-               WHERE id IN ${tx([ids.aboutB, ids.aboutA, ids.batched, ids.sent, ids.otherPair, ids.noActor])}`
+               WHERE id IN ${tx([ids.aboutB, ids.aboutA, ids.batched, ids.throttled, ids.sent, ids.otherPair, ids.noActor])}`
           ).map((r) => [r.id, `${r.status}${r.error ? `:${r.error}` : ''}`]),
         );
       const inboxLeft = async () =>
@@ -141,6 +142,7 @@ describe.skipIf(!ready)('migration 0300: a block clears what waits about the oth
       [ids.aboutB]: 'suppressed:blocked',
       [ids.aboutA]: 'suppressed:blocked',
       [ids.batched]: 'suppressed:blocked',
+      [ids.throttled]: 'suppressed:blocked',
       [ids.sent]: 'sent',
       [ids.otherPair]: 'queued',
       [ids.noActor]: 'queued',
