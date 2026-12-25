@@ -344,6 +344,26 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     );
   });
 
+  test('a member outside the pair cannot send an intro message: not_found, nothing written; a participant can (P-1020)', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const stranger = await user();
+    frames.length = 0;
+    expect(
+      await refusal(service().message(stranger, i.id, { kind: 'text', body: 'Hi' }, 'en')),
+    ).toBe('not_found');
+    const [none] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+    expect(none!.n).toBe(0);
+    expect(frames).toEqual([]);
+    // Control: a participant of the same live intro sends.
+    const sent = await service().message(i.b, i.id, { kind: 'text', body: 'Hello' }, 'en');
+    expect(sent).toMatchObject({ intro_session_id: i.id, sender_id: i.b, body: 'Hello' });
+    const [one] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${i.id}::uuid`);
+    expect(one!.n).toBe(1);
+  });
+
   test('text over intro.text_max_chars, a blocked text and a warned one', async () => {
     double = presenceDouble();
     const i = await live();
