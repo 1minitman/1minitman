@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { DM_SPAM_WEIGHTS_DEFAULT } from '@1minitman/contracts';
 import type { DmAnswerResult, SendDirectSpecInput, SendDirectSpecResult } from '@1minitman/db';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { createMiddleware } from 'hono/factory';
@@ -117,15 +118,17 @@ const harness = (
     openedToday: () => Promise.resolve(over.openedToday ?? 1),
     config: (key) => Promise.resolve(over.config?.[key]),
     // A settled sender: a year-old account, nothing sent lately, nothing answered.
-    spamSignals: () =>
-      Promise.resolve({
+    spamSignals: (_m, recentDays) => {
+      calls.push({ kind: 'spamSignals', value: recentDays });
+      return Promise.resolve({
         accountAgeHours: 24 * 365,
         sentLastHour: 0,
         sentLastDay: 0,
         answeredRecent: 0,
         declinedRecent: 0,
         ...over.signals,
-      }),
+      });
+    },
   };
   const entitlements = {
     resolve: () =>
@@ -262,6 +265,41 @@ describe('sending a Direct Spec', () => {
     for (const run of [spammy, raised, velocity]) {
       expect(run.lines.join('')).not.toContain(NOTE);
     }
+  });
+
+  // P-1002 (TRX-778): the numbers come from `dm_request.spam_weights`; one that does not fit scores
+  // with P-0782's defaults and is logged.
+  test('dm_request.spam_weights sets the numbers; a value that does not fit scores with the defaults', async () => {
+    const spammy = {
+      signals: { accountAgeHours: 0 },
+      matches: [{ ruleId: 'r1', key: 'contact.phone', action: 'warn_receiver' as const }],
+    };
+    const quiet = harness({
+      ...spammy,
+      config: {
+        'dm_request.spam_weights': {
+          ...DM_SPAM_WEIGHTS_DEFAULT,
+          recent_answer_days: 14,
+          weights: { ...DM_SPAM_WEIGHTS_DEFAULT.weights, note_flagged: 0 },
+        },
+      },
+    });
+    await quiet.service.send(ME, { target_id: ADA, note: NOTE }, 'en');
+    expect(quiet.calls.find((c) => c.kind === 'send')?.value).toMatchObject({
+      spamScore: 0.2,
+      filtered: false,
+    });
+    expect(quiet.calls.find((c) => c.kind === 'spamSignals')?.value).toBe(14);
+    expect(quiet.lines.join('')).not.toContain('does not fit');
+
+    const broken = harness({ ...spammy, config: { 'dm_request.spam_weights': { weights: 1 } } });
+    await broken.service.send(ME, { target_id: ADA, note: NOTE }, 'en');
+    expect(broken.calls.find((c) => c.kind === 'send')?.value).toMatchObject({
+      spamScore: 0.7,
+      filtered: true,
+    });
+    expect(broken.calls.find((c) => c.kind === 'spamSignals')?.value).toBe(30);
+    expect(broken.lines.join('')).toContain('dm_request.spam_weights does not fit');
   });
 
   test('below Gold, a note too long, or a note the filter blocks: refused before anything is written', async () => {

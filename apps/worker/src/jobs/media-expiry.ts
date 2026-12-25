@@ -22,6 +22,11 @@ import { defineJob } from '../platform/job';
  *
  * Each notice is `cms.media_expired` (ids only), once per file, item and action. An item the guard
  * refuses to archive is counted and logged, and the others go on.
+ *
+ * P-0930 (TRX-705): a use is looked for in the item's working row and in its live snapshot (the
+ * `content_revisions` row its `live_revision_id` names), as the website build reads the snapshot
+ * (0253) and not the row. An item being edited whose published version still shows the file is
+ * caught though its draft no longer names it; the same fields are read, by the same keys, in each.
  */
 
 export const MEDIA_EXPIRY_JOB = 'media.expiry';
@@ -65,6 +70,39 @@ const USES = sql`
   SELECT 'journal_articles', x.id::text, e.t, 'cover', x.updated_by::text, x.version
     FROM journal_articles x JOIN e ON x.hero_image_id = e.id OR x.seo ->> 'og_image' = e.t
    WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+  -- P-0930: the same uses in the live snapshot (0253 builds the site from it, not from the row).
+  UNION
+  SELECT 'site_blocks', x.id::text, e.t, 'body', x.updated_by::text, x.version
+    FROM site_blocks x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON (r.data -> 'content')::text LIKE '%' || e.t || '%'
+  UNION
+  SELECT 'site_pages', x.id::text, e.t, 'body', x.updated_by::text, x.version
+    FROM site_pages x JOIN content_revisions r ON r.id = x.live_revision_id
+    CROSS JOIN LATERAL jsonb_array_elements(
+      CASE WHEN jsonb_typeof(r.data -> 'sections') = 'array' THEN r.data -> 'sections'
+           ELSE '[]'::jsonb END) AS s(section)
+    JOIN e ON (s.section -> 'inline_content')::text LIKE '%' || e.t || '%'
+  UNION
+  SELECT 'journal_articles', x.id::text, e.t, 'body', x.updated_by::text, x.version
+    FROM journal_articles x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON (r.data -> 'body')::text LIKE '%' || e.t || '%'
+  UNION
+  SELECT 'stories', x.id::text, e.t, 'body', x.updated_by::text, x.version
+    FROM stories x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON r.data ->> 'image_id' = e.t OR coalesce(r.data -> 'photo_ids', '[]'::jsonb) ? e.t
+  UNION
+  SELECT 'press_items', x.id::text, e.t, 'body', x.updated_by::text, x.version
+    FROM press_items x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON r.data ->> 'logo_id' = e.t OR r.data ->> 'file_id' = e.t
+           OR coalesce(r.data -> 'attachment_ids', '[]'::jsonb) ? e.t
+  UNION
+  SELECT 'site_pages', x.id::text, e.t, 'cover', x.updated_by::text, x.version
+    FROM site_pages x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON r.data ->> 'og_image_id' = e.t
+  UNION
+  SELECT 'journal_articles', x.id::text, e.t, 'cover', x.updated_by::text, x.version
+    FROM journal_articles x JOIN content_revisions r ON r.id = x.live_revision_id
+    JOIN e ON r.data ->> 'hero_image_id' = e.t OR r.data -> 'seo' ->> 'og_image' = e.t
   ORDER BY 1, 2, 3, 4`;
 
 /** The tables `USES` names; the only ones archived here. */

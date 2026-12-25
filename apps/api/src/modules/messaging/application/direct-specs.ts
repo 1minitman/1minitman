@@ -1,4 +1,4 @@
-import type { FieldCode } from '@1minitman/contracts';
+import { DM_SPAM_WEIGHTS_KEY, readDmSpamWeights, type FieldCode } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type { CursorCodec } from '../../../platform/pagination';
@@ -97,10 +97,20 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
       if (check.blocked) throw new ProblemError('safety_filter');
       // Rule 18 (P-0782, GAP-MOD08-32): likely spam lands in Filtered. A warn or flag match on the
       // note is one signal; nothing here refuses the request, and the score is never returned.
-      const score = spamScore({
-        ...(await deps.store.spamSignals(memberId)),
-        noteFlagged: check.matches.some((m) => m.action === 'warn_receiver' || m.action === 'flag'),
-      });
+      // The numbers are `dm_request.spam_weights` (P-1002, TRX-778); one that does not fit scores
+      // with P-0782's defaults and is logged.
+      const spam = readDmSpamWeights(await deps.store.config(DM_SPAM_WEIGHTS_KEY));
+      if (!spam.fitted)
+        deps.logger.warn('dm_request.spam_weights does not fit; using the defaults');
+      const score = spamScore(
+        {
+          ...(await deps.store.spamSignals(memberId, spam.weights.recent_answer_days)),
+          noteFlagged: check.matches.some(
+            (m) => m.action === 'warn_receiver' || m.action === 'flag',
+          ),
+        },
+        spam.weights,
+      );
       const filtered = isFiltered(
         score,
         filterMinScore(await deps.store.config(FILTER_MIN_SCORE_KEY)),

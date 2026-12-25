@@ -132,6 +132,18 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
           new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
         await request('edge', { 'analytics.read': global }, `from=${day(60)}&to=${day(0)}`);
         await request('tooLong', { 'analytics.read': global }, `from=2026-01-01&to=2026-12-01`);
+        // P-1001 (review of #987): rule 12's threshold is `analytics.min_cell_size`. At 20, XB's
+        // DAU 11 and MAU 12 are suppressed too; the rollback below puts the key back.
+        await tx.execute(sql`RESET ROLE`);
+        await tx.execute(
+          sql`UPDATE remote_config SET value = '20'::jsonb WHERE key = 'analytics.min_cell_size'`,
+        );
+        await tx.execute(sql`SET LOCAL ROLE app_admin_api`);
+        await request(
+          'xbAt20',
+          { 'analytics.read': [{ kind: 'country', value: OTHER_COUNTRY }] },
+          range,
+        );
         throw new Rollback();
       });
     } catch (error) {
@@ -179,6 +191,13 @@ describe.skipIf(!ownerUrl)('the A33 overview on PostgreSQL, as app_admin_api (P-
     const dau = tileOf(body, 'dau')!;
     expect(dau.series).toContainEqual({ start: fixture.dayA, value: 11, suppressed: false });
     expect(tileOf(body, 'mau')).toMatchObject({ value: 12, suppressed: false });
+  });
+
+  test('analytics.min_cell_size 20: the 10–19 figures XB shows at 10 are suppressed (P-1001)', () => {
+    const { body } = seen.xbAt20!;
+    const dau = tileOf(body, 'dau')!;
+    expect(dau.series).toContainEqual({ start: fixture.dayA, value: null, suppressed: true });
+    expect(tileOf(body, 'mau')).toMatchObject({ value: null, suppressed: true });
   });
 
   test('a country outside the admin’s scope is 404; a range over 90 days is 422 (rule 15)', () => {

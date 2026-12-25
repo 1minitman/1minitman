@@ -1,7 +1,16 @@
+import { sql } from 'drizzle-orm';
+import type { Tx } from './transactions';
+
 // MOD-18 small cells and ranges (plan §4.3 rules 12 and 15; [ADM A34], [ADM §4], [ADM A33]).
 
-/** Rule 12: a cell counting fewer than this many members is shown as "<10", never its value. */
+/**
+ * Rule 12: a cell counting fewer than this many members is shown as "<10", never its value. The
+ * default of `analytics.min_cell_size` (P-1001, TRX-777; GAP-MOD18-05), used when the key is unset
+ * or unusable.
+ */
 export const SMALL_CELL = 10;
+/** The key's floor (GAP-MOD18-05 "min 5"): a smaller threshold would name people. */
+export const MIN_CELL_FLOOR = 5;
 
 /** Rule 15: no analytics read spans more than this many days (both ends counted). */
 export const MAX_RANGE_DAYS = 90;
@@ -12,10 +21,14 @@ export const MAX_RANGE_DAYS = 90;
  */
 export type MemberCell = { value: number; suppressed: false } | { value: null; suppressed: true };
 
-export const memberCell = (count: number): MemberCell =>
-  count > 0 && count < SMALL_CELL
+/** A member count at a threshold (`cellRules` gives the key's). */
+export const memberCellAt = (count: number, minCell: number): MemberCell =>
+  count > 0 && count < minCell
     ? { value: null, suppressed: true }
     : { value: count, suppressed: false };
+
+/** A member count at the coded threshold; one argument, so `counts.map(memberCell)` is safe. */
+export const memberCell = (count: number): MemberCell => memberCellAt(count, SMALL_CELL);
 
 export interface DayRange {
   from: string;
@@ -68,14 +81,15 @@ export interface RateParts {
   per?: number;
 }
 
-const small = (count: number | undefined): boolean =>
-  count !== undefined && count > 0 && count < SMALL_CELL;
+const small = (count: number | undefined, minCell: number): boolean =>
+  count !== undefined && count > 0 && count < minCell;
 
 /** Four decimals, so a rate reads the same in every response and test. */
 export const round4 = (value: number): number => Math.round(value * 10_000) / 10_000;
 
-export const rateCell = (parts: RateParts): RateCell => {
-  if (small(parts.denominatorMembers) || small(parts.numeratorMembers)) {
+/** A rate at a threshold (`cellRules` gives the key's). */
+export const rateCellAt = (parts: RateParts, minCell: number): RateCell => {
+  if (small(parts.denominatorMembers, minCell) || small(parts.numeratorMembers, minCell)) {
     return { numerator: null, denominator: null, rate: null, suppressed: true };
   }
   return {
@@ -89,6 +103,9 @@ export const rateCell = (parts: RateParts): RateCell => {
   };
 };
 
+/** A rate at the coded threshold; one argument, so `parts.map(rateCell)` is safe. */
+export const rateCell = (parts: RateParts): RateCell => rateCellAt(parts, SMALL_CELL);
+
 /**
  * Rule 12's second half: a total is not shown where it would reveal a suppressed cell. `total`
  * when no cell of its breakdown is suppressed, else null (withheld).
@@ -97,3 +114,65 @@ export const totalUnlessRevealing = <T>(
   cells: readonly { suppressed: boolean }[],
   total: T,
 ): T | null => (cells.some((cell) => cell.suppressed) ? null : total);
+
+/** The small-cell rules at one threshold: what a read uses for every cell it returns. */
+export interface CellRules {
+  minCell: number;
+  memberCell: (count: number) => MemberCell;
+  rateCell: (parts: RateParts) => RateCell;
+  /** A count of members that would be suppressed (1 to minCell − 1). */
+  isSmall: (count: number) => boolean;
+}
+
+export const cellRulesAt = (minCell: number): CellRules => ({
+  minCell,
+  memberCell: (count) => memberCellAt(count, minCell),
+  rateCell: (parts) => rateCellAt(parts, minCell),
+  isSmall: (count) => small(count, minCell),
+});
+
+/**
+ * `analytics.min_cell_size` read in the read's own transaction (P-0999's pattern for db reads), so
+ * an admin's change applies to the next read. Unset, not a whole number, or below the floor of 5:
+ * the coded 10 (a threshold under 5 is never used, whatever the row says).
+ */
+export const cellRules = async (tx: Tx): Promise<CellRules> => {
+  const [row] = (await tx.execute(sql`
+    SELECT value #>> '{}' AS value FROM remote_config
+     WHERE key = 'analytics.min_cell_size'`)) as unknown as { value: string | null }[];
+  const value = Number(row?.value);
+  return cellRulesAt(Number.isInteger(value) && value >= MIN_CELL_FLOOR ? value : SMALL_CELL);
+};
+
+/** MOD-18 "MAU window (30 days)": the default of `analytics.mau_window_days` (P-1001, TRX-777). */
+export const MAU_WINDOW_DAYS = 30;
+
+/**
+ * `analytics.mau_window_days` read in the read's transaction: a whole number of days, 1 to
+ * MAX_RANGE_DAYS (the key's bounds); otherwise the coded 30.
+ */
+export const mauWindowDays = async (tx: Tx): Promise<number> => {
+  const [row] = (await tx.execute(sql`
+    SELECT value #>> '{}' AS value FROM remote_config
+     WHERE key = 'analytics.mau_window_days'`)) as unknown as { value: string | null }[];
+  const value = Number(row?.value);
+  return Number.isInteger(value) && value >= 1 && value <= MAX_RANGE_DAYS ? value : MAU_WINDOW_DAYS;
+};
+
+/** [ADM A34] funnel windows: the default of `analytics.funnel_windows_days` (P-1001, TRX-777). */
+export const FUNNEL_WINDOWS_DAYS = [7, 30, 90] as const;
+export type FunnelWindow = (typeof FUNNEL_WINDOWS_DAYS)[number];
+
+/**
+ * `analytics.funnel_windows_days` read in the read's transaction: the windows a funnel may use. The
+ * key narrows the contract's 7, 30 and 90 and never widens them (coordinator, 25 Dec 2026): any
+ * other number in it is ignored. Unset, not an array, or nothing left: all three.
+ */
+export const funnelWindowsDays = async (tx: Tx): Promise<FunnelWindow[]> => {
+  const [row] = (await tx.execute(sql`
+    SELECT value FROM remote_config
+     WHERE key = 'analytics.funnel_windows_days'`)) as unknown as { value: unknown }[];
+  const listed = Array.isArray(row?.value) ? (row.value as unknown[]) : [];
+  const kept = FUNNEL_WINDOWS_DAYS.filter((days) => listed.includes(days));
+  return kept.length > 0 ? kept : [...FUNNEL_WINDOWS_DAYS];
+};
