@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { SignedClient } from './auth/security';
 import { useNetworkStore } from './network';
+import { recordDropped } from './dropped-writes';
 import { outbox as appOutbox, type Outbox } from './outbox';
 
 /**
@@ -61,6 +62,9 @@ export const saveStatus = async (
 /** The outbox sender for a status saved offline, registered by the app's providers. */
 export const registerStatusSender = (box: Outbox = appOutbox, calls: StatusCalls = statusCalls) =>
   box.registerSender(STATUS_KIND, {
+    // P-1013 (TRX-789) X5: a refused status (the note filter, Invisible without Gold) is told,
+    // and the chip shows the saved one again (`DroppedNotice`).
+    onDropped: recordDropped('status'),
     send: async (item) => {
       await calls.save(
         item.payload.presence as Presence,

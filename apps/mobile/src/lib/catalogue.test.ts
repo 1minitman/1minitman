@@ -4,7 +4,9 @@ import {
   usableStrings,
   useCatalogueStore,
 } from './catalogue';
+import { createApiFetch } from './api';
 import { createCatalogueSync } from './catalogue-sync';
+import { errorFromResponse } from './errors';
 import { kv } from './storage/kv';
 
 jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
@@ -79,13 +81,28 @@ describe('syncing (P-0714)', () => {
     await sync('en', 4);
     expect(GET).toHaveBeenCalledTimes(1);
 
-    // A newer one: asked with the ETag; 304 keeps the overlay.
-    GET.mockResolvedValueOnce(answer(304));
+    // A newer one: asked with the ETag; 304 keeps the overlay. P-1013 (TRX-789): the API client
+    // throws on a 304 (not 2xx), with an empty body, as createApiFetch does.
+    GET.mockRejectedValueOnce(errorFromResponse(304, undefined, null));
     await sync('en', 5);
     expect(GET).toHaveBeenLastCalledWith('/v1/i18n/{locale}', {
       params: { path: { locale: 'en' }, header: { 'if-none-match': '"v4"' } },
     });
     expect(useCatalogueStore.getState().overlays.en).toEqual(kept);
+  });
+
+  // P-1013 (TRX-789): why the 304 is handled where errors land: the API's fetch throws on it.
+  test('the API client throws on a 304, with that status', async () => {
+    const apiFetch = createApiFetch({
+      fetch: async () => new Response(null, { status: 304 }),
+      timeoutMs: 1000,
+      platform: 'ios',
+      version: '1.0.0',
+      accessToken: () => null,
+    });
+    await expect(
+      apiFetch(new Request('https://api.example.test/v1/i18n/en')),
+    ).rejects.toMatchObject({ status: 304 });
   });
 
   test('nothing published, a failure, a refusal or a wrong answer: the device keeps what it has', async () => {

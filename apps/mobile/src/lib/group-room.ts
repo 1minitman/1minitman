@@ -242,12 +242,16 @@ export const newestGroupFromOthers = (items: readonly GroupMessage[], me: string
 /** Whether the viewer is an active member. */
 export const isActiveMember = (detail: GroupDetail | undefined) => detail?.my?.status === 'active';
 
-export type PostBlock = 'not_member' | 'paused' | 'admins_only' | 'needs_premium' | null;
+export type PostBlock =
+  'not_member' | 'paused' | 'admins_only' | 'needs_premium' | 'entitlements_unknown' | null;
 
 /**
  * Why the viewer cannot post here, or null when they can (rule 10, as the API checks it): an active
  * member of an active group; in an `admins` group the owner or an admin; otherwise `groups.post`
  * (from `/me/entitlements`, GAP-MOD12-49). The API still decides; a refusal is shown as it comes.
+ * P-1013 (TRX-789) M8: entitlements not read yet (loading, or the read failed) are
+ * `entitlements_unknown`, never `needs_premium`: the screen shows loading or an error with Retry,
+ * not the upsell.
  */
 export const postBlock = (
   detail: GroupDetail | undefined,
@@ -256,5 +260,14 @@ export const postBlock = (
   if (!detail || !isActiveMember(detail)) return 'not_member';
   if (detail.status === 'paused') return 'paused';
   if (detail.post_rule === 'admins') return detail.my?.role === 'member' ? 'admins_only' : null;
-  return entitlements?.[GROUP_POST_ENTITLEMENT] === true ? null : 'needs_premium';
+  if (entitlements === undefined) return 'entitlements_unknown';
+  return entitlements[GROUP_POST_ENTITLEMENT] === true ? null : 'needs_premium';
 };
+
+/**
+ * P-1013 (TRX-789) M6: a group read refused as `not_found` (gone, or hidden) or `feature_disabled`
+ * (groups are off, 404): reading again cannot help, so the screen says the group isn't available
+ * and offers no Retry.
+ */
+export const groupUnavailable = (reason: string) =>
+  reason === 'not_found' || reason === 'feature_disabled';

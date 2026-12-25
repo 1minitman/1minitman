@@ -11,6 +11,7 @@ import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import { AppError } from './errors';
 import { uuidv7 } from './id';
+import { recordDropped } from './dropped-writes';
 import { outbox as appOutbox, type Outbox } from './outbox';
 
 /**
@@ -155,6 +156,8 @@ export const registerReactionSender = (
 ): (() => void) =>
   box.registerSender(REACTION_OUTBOX_KIND, {
     visible: true,
+    // P-1013 (TRX-789) X5: a refused reaction (the cap, a block, an entitlement) is told.
+    onDropped: recordDropped('reaction'),
     send: async (item) => {
       await calls.react({
         target_id: String(item.payload.target_id),

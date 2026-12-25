@@ -99,6 +99,10 @@ export default function Filters() {
   };
 
   const countLine = (answer: DiscoveryCount | null) => {
+    // P-1013 (TRX-789) M9: no number and none coming (the first count failed, was limited, or
+    // cannot run offline or for an invalid draft) says so, never "Counting…" for ever. The words
+    // are P3's pool meter's (the same count), so no new copy.
+    if (!answer && live.state === 'stale') return t('p3.meter.error');
     if (!answer) return t('filters.count.pending');
     const wording = countWording(answer);
     return 'count' in wording

@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PendingRow, type PendingMessage } from '@/components/chat/message-row';
 import { ErrorText } from '@/components/feedback';
 import { GroupMessageRow, groupMessageText } from '@/components/groups/group-message-row';
+import { sendFailureOf } from '@/lib/chat-outbox';
 import { rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -19,6 +20,7 @@ import {
   groupKey,
   groupMessagesKey,
   groupRoomCalls,
+  groupUnavailable,
   newestGroupFromOthers,
   postBlock,
   withGroupDeleted,
@@ -163,10 +165,25 @@ export default function GroupRoomScreen() {
           void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });
         }
       } else {
+        // P-1013 (TRX-789) M7: why, by `send_failure_t`, as D9 does (ES6): a 429 is `rate_limited`
+        // with Try again off until `retryAt`. A 404 (the group gone, or groups off) reads the group
+        // again, which then shows it as not available, with no Try again.
+        const failure = sendFailureOf(error);
+        if (groupUnavailable(error.reason)) void detail.refetch();
         setPending((all) =>
           all.map((other) =>
             other.clientMsgId === draft.clientMsgId
-              ? { ...other, status: 'failed', error: why }
+              ? {
+                  ...other,
+                  status: 'failed',
+                  error: why,
+                  failure,
+                  retryAt:
+                    failure === 'rate_limited'
+                      ? // TODO(P-1012): use the shared Retry-After helper
+                        Date.now() + (error.retryAfterSeconds ?? 0) * 1000
+                      : null,
+                }
               : other,
           ),
         );
@@ -289,16 +306,19 @@ export default function GroupRoomScreen() {
       </View>,
     );
   }
-  if (!group) {
-    const reason = detail.error ? toAppError(detail.error).reason : 'not_found';
+  // P-1013 (TRX-789) M6: `feature_disabled` (groups off, 404) reads like `not_found`, with no Retry
+  // that cannot succeed; a group that goes while open (a later read refused) shows the same.
+  const gone = detail.error !== null && groupUnavailable(toAppError(detail.error).reason);
+  if (!group || gone) {
+    const unavailable = gone || !detail.error;
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="group.error">
-          {reason === 'not_found'
+          {unavailable
             ? t('groups.room.unavailable')
             : messageOr(t, messageKeyFor(toAppError(detail.error)), 'error.internal')}
         </ErrorText>
-        {reason === 'not_found' ? null : (
+        {unavailable ? null : (
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -391,6 +411,27 @@ export default function GroupRoomScreen() {
   const strip = (pinned.data ?? []).filter((item) => !item.deleted_at);
 
   const composer = () => {
+    if (block === 'entitlements_unknown') {
+      // P-1013 (TRX-789) M8: what the member may do is not known yet: loading, then the error with
+      // Retry; never the Premium upsell.
+      return entitlements.isPending ? (
+        <View className="p-4" testID="group.entitlementsLoading">
+          <Skeleton className="h-10 w-full rounded" />
+        </View>
+      ) : (
+        <View className="gap-2 p-4">
+          <ErrorText testID="group.entitlementsError">
+            {messageOr(t, messageKeyFor(toAppError(entitlements.error)), 'error.internal')}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="group.entitlementsRetry"
+            onPress={() => void entitlements.refetch()}
+          />
+        </View>
+      );
+    }
     if (block !== null && block !== 'not_member') {
       return (
         <Text muted className="p-4 text-center" testID="group.cannotPost">
