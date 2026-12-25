@@ -89,6 +89,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.pii_reveal_seconds': 300,
       // The Member 360 overview length of migration 0057 (MOD-05-API-03a, GAP-MOD05-11).
       'admin.member360_overview_items': 10,
+      // The pending sign-in's life of migration 0287 (P-1003, GAP-MOD01-15 (g)): shorten only.
+      'admin.pending_signin_seconds': 300,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);
@@ -96,6 +98,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(Number(byKey['admin.session_idle_minutes']?.max)).toBe(30);
     expect(Number(byKey['admin.session_idle_warning_minutes']?.max)).toBe(5);
     expect(Number(byKey['admin.reauth_window_minutes']?.max)).toBe(5);
+    expect(Number(byKey['admin.pending_signin_seconds']?.max)).toBe(300);
     // Every admin key is in the `admin` group (TRX-052 backfill), and the bounds keep the
     // "tighten only" direction: longer passwords, shorter-lived invites, longer alert locks.
     expect(rows.every((r) => r.group === 'admin')).toBe(true);

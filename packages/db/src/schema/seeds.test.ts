@@ -136,7 +136,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // analytics.mau_window_days, analytics.funnel_windows_days and stats.refresh_minutes, set;
     // help.min_votes_for_rate and waitlist.invite_valid_days, not set.
     // 0285 (TRX-778, P-1002) adds dm_request.spam_weights, not public, set to P-0782's numbers.
-    expect(row).toEqual({ all: 207, public: 64, notSet: 19 });
+    // 0287 (TRX-779, P-1003) adds 14 limit keys (realtime, network, platform, admin), none public.
+    expect(row).toEqual({ all: 221, public: 64, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

@@ -70,6 +70,32 @@ describe('bodyLimits', () => {
     expect(await over.json()).toMatchObject({ reason: 'payload_too_large', limit: 40 });
   });
 
+  test('a live limit is read on each request and can only lower the coded one (P-1003)', async () => {
+    let member = 40;
+    const app = createRouter();
+    app.onError(errorHandler);
+    app.use('*', requestContext(createLogger('error')));
+    app.use(
+      '*',
+      bodyLimits({
+        ...SMALL,
+        member: () => member,
+        // A setting above today's limit is held to it (a larger body is a security change).
+        public: () => BODY_LIMITS.public * 4,
+      }),
+    );
+    app.post('*', async (c) => c.json({ bytes: (await c.req.arrayBuffer()).byteLength }));
+    const status = async (path: string, bytes: number) =>
+      (await app.request(path, post('a'.repeat(bytes)))).status;
+    expect(await status('/v1/x', 40)).toBe(200);
+    member = 20;
+    expect(await status('/v1/x', 21)).toBe(413);
+    const over = await app.request('/v1/x', post('a'.repeat(21)));
+    expect(await over.json()).toMatchObject({ limit: 20 });
+    expect(await status('/public/v1/forms', BODY_LIMITS.public)).toBe(200);
+    expect(await status('/public/v1/forms', BODY_LIMITS.public + 1)).toBe(413);
+  });
+
   test('each surface has its own limit', async () => {
     const app = appWith();
     const status = async (path: string, bytes: number) =>

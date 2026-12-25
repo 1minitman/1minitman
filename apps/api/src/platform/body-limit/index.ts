@@ -1,1 +1,10 @@
-export { BODY_LIMITS, bodyLimitFor, bodyLimits, MAX_BODY_BYTES } from './body-limit';
+export {
+  BODY_LIMIT_SETTINGS,
+  BODY_LIMITS,
+  bodyLimitFor,
+  bodyLimitNameFor,
+  bodyLimits,
+  MAX_BODY_BYTES,
+  type BodyLimitName,
+  type BodyLimitValue,
+} from './body-limit';
