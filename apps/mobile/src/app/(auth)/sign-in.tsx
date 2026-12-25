@@ -10,8 +10,9 @@ import { linkFor, phoneSignInLink } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { signInCalls } from '@/lib/auth/sign-in';
 import { useConfigSection } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError, type AppError } from '@/lib/errors';
+import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -31,6 +32,9 @@ export default function SignIn() {
   const [revealed, setRevealed] = useState(false);
   const [wrong, setWrong] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  // P-1012: the refusal itself, for its field errors (422) and its wait (429).
+  const [refused, setRefused] = useState<AppError | null>(null);
+  const wait = useRetryWait();
   const [busy, setBusy] = useState(false);
 
   const forgot = linkFor('forgot');
@@ -43,9 +47,10 @@ export default function SignIn() {
   const provider = useProviderSignIn();
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setBusy(true);
     setFailure(null);
+    setRefused(null);
     store.setEmail(email.trim());
     try {
       const result = await signInCalls.login(email, password);
@@ -74,7 +79,9 @@ export default function SignIn() {
         setPassword('');
         setWrong(true);
       } else {
-        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        setRefused(error);
+        wait.holdFor(error);
+        setFailure(errorText(t, error));
       }
     } finally {
       setBusy(false);
@@ -104,7 +111,11 @@ export default function SignIn() {
           <TextField
             label={t('auth.signIn.email')}
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(value) => {
+              setEmail(value);
+              setRefused(null);
+            }}
+            error={fieldErrorText(t, refused, 'email', t('auth.signIn.email'))}
             autoComplete="email"
             textContentType="emailAddress"
             keyboardType="email-address"
@@ -118,6 +129,7 @@ export default function SignIn() {
               onChangeText={(value) => {
                 setPassword(value);
                 setWrong(false);
+                setRefused(null);
               }}
               secure
               toggle={toggle}
@@ -125,7 +137,11 @@ export default function SignIn() {
               onRevealedChange={setRevealed}
               autoComplete="current-password"
               textContentType="password"
-              error={wrong ? t('auth.signIn.wrongPassword') : null}
+              error={
+                wrong
+                  ? t('auth.signIn.wrongPassword')
+                  : fieldErrorText(t, refused, 'password', t('auth.signIn.password'))
+              }
               testID="signIn.password"
             />
             {forgot && !wrong ? (
@@ -148,7 +164,7 @@ export default function SignIn() {
           <Button
             label={t('auth.signIn.submit')}
             testID="signIn.submit"
-            disabled={busy || !email.trim() || !password}
+            disabled={busy || wait.waiting || !email.trim() || !password}
             onPress={() => void submit()}
           />
           {wrong && forgot ? (
@@ -183,6 +199,7 @@ export default function SignIn() {
                       label={t('auth.provider.google')}
                       variant="secondary"
                       testID="signIn.google"
+                      disabled={provider.waiting}
                       onPress={() => void provider.start('google')}
                     />
                   </View>
@@ -193,6 +210,7 @@ export default function SignIn() {
                       label={t('auth.provider.apple')}
                       variant="secondary"
                       testID="signIn.apple"
+                      disabled={provider.waiting}
                       onPress={() => void provider.start('apple')}
                     />
                   </View>

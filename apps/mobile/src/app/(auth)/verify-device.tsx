@@ -5,10 +5,12 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { WaitBox } from '@/components/wait-box';
 import { linkFor } from '@/lib/auth/sign-in-links';
 import { channelsInOrder, signInCalls, type CodeChannel } from '@/lib/auth/sign-in';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 const LABEL = {
@@ -29,21 +31,34 @@ export default function VerifyDevice() {
   const router = useRouter();
   const pending = useSignInStore((state) => state.pending);
   const codeSent = useSignInStore((state) => state.codeSent);
+  const locked = useSignInStore((state) => state.locked);
   const channels = channelsInOrder(pending?.channels ?? []);
   const [channel, setChannel] = useState<CodeChannel | null>(channels[0] ?? null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // P-1012 (X3): a cooldown's countdown, or a 429's wait, holds Send code until it ends.
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
   const help = linkFor('help');
 
   const send = async () => {
-    if (!pending || !channel || busy) return;
+    if (!pending || !channel || busy || wait.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
       codeSent(channel, await signInCalls.startDevice(pending.token, channel));
       router.push('/verify-code');
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      const error = toAppError(thrown);
+      // A pause opens X1, as on L1 (P-1012, X3).
+      if (error.reason === 'locked' && error.until) {
+        locked(error.until);
+        router.replace('/locked');
+        return;
+      }
+      const held = wait.holdFor(error);
+      setCountdown(held && error.until !== null);
+      setFailure(errorText(t, error));
     } finally {
       setBusy(false);
     }
@@ -98,7 +113,15 @@ export default function VerifyDevice() {
 
         {failure ? (
           <View className="mt-4">
-            <ErrorText testID="verifyDevice.error">{failure}</ErrorText>
+            {countdown && wait.waiting ? (
+              <WaitBox
+                message={failure}
+                secondsLeft={wait.secondsLeft}
+                testID="verifyDevice.wait"
+              />
+            ) : (
+              <ErrorText testID="verifyDevice.error">{failure}</ErrorText>
+            )}
           </View>
         ) : null}
 
@@ -107,7 +130,7 @@ export default function VerifyDevice() {
           <Button
             label={t('auth.confirmDevice.send')}
             testID="verifyDevice.sendCode"
-            disabled={busy || !channel}
+            disabled={busy || wait.waiting || !channel}
             onPress={() => void send()}
           />
           {help ? (

@@ -5,9 +5,9 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, chatsCalls } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { useFlag } from '@/stores/flags';
 
@@ -52,9 +52,7 @@ export default function CallScreen() {
       // with Gold" for a plan that is not known.
       return (
         <View className="gap-3">
-          <ErrorText testID="mf4.error">
-            {messageOr(t, messageKeyFor(toAppError(entitlements.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="mf4.error">{errorText(t, toAppError(entitlements.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
