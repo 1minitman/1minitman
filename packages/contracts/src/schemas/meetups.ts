@@ -304,8 +304,13 @@ export const MeetupRsvpSchema = z
   .object({
     user_id: z.uuid(),
     status: RsvpStatusSchema,
-    added_to_calendar: z.boolean(),
-    responded_at: at.nullable(),
+    added_to_calendar: z.boolean().openapi({
+      description:
+        "Whether this member added the date to their calendar. Always false for the other person's RSVP (P-1033).",
+    }),
+    responded_at: at.nullable().openapi({
+      description: "When this member answered. Always null for the other person's RSVP (P-1033).",
+    }),
   })
   .openapi('MeetupRsvp');
 
@@ -346,7 +351,10 @@ export const MeetupSchema = z
     capacity: z.number().int().min(MEETUP_CAPACITY_MIN).max(MEETUP_CAPACITY_MAX).nullable(),
     join_rule: MeetupJoinRuleSchema,
     status: MeetupStatusSchema,
-    share_with_trusted: z.boolean(),
+    share_with_trusted: z.boolean().openapi({
+      description:
+        "The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033).",
+    }),
     invite_expires_at: at.nullable(),
     cancelled_at: at.nullable(),
     cancel_reason_code: MeetupCancelReasonSchema.nullable(),

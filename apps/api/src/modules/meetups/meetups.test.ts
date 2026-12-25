@@ -300,6 +300,34 @@ describe('the meet-up routes', () => {
     expect([statuses, reads]).toEqual([[403, 410, 422, 409], 0]);
   });
 
+  test('P-1033: share_with_trusted is the creator’s; the other person’s calendar and answer time are theirs', async () => {
+    const theirs = { ...rsvp(OTHER, 'going'), addedToCalendar: true };
+    const mine = { ...rsvp(ME, 'going'), addedToCalendar: true };
+    const read = async (createdBy: string) =>
+      json(
+        await appWith(
+          service(
+            fake({
+              detail: () =>
+                Promise.resolve(
+                  detail({ createdBy, shareWithTrusted: true, rsvps: [theirs, mine] }),
+                ),
+            }).store,
+          ),
+        ).request(`/v1/meetups/${ID}`),
+      );
+    const asGuest = await read(OTHER);
+    expect(asGuest.body).toMatchObject({
+      share_with_trusted: false,
+      rsvps: [
+        { user_id: OTHER, added_to_calendar: false, responded_at: null },
+        { user_id: ME, added_to_calendar: true, responded_at: at },
+      ],
+      my_rsvp: { user_id: ME, added_to_calendar: true, responded_at: at },
+    });
+    expect((await read(ME)).body).toMatchObject({ share_with_trusted: true });
+  });
+
   test('the read: a date lists both RSVPs; a group event only the counts and the caller’s own; 404 when not readable', async () => {
     const date = await json(await appWith(service(fake().store)).request(`/v1/meetups/${ID}`));
     const group = await json(

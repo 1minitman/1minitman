@@ -113,12 +113,20 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
   }
 };
 
-const rsvpView = (r: RsvpRow) => ({
-  user_id: r.userId,
-  status: r.status,
-  added_to_calendar: r.addedToCalendar,
-  responded_at: r.respondedAt,
-});
+/**
+ * P-1033 (TRX-809): whether someone added a date to their calendar, and when they answered, are
+ * their own record (MOD-13 rule 7): another viewer gets `false` and `null` (the contract keeps the
+ * fields non-null booleans, so `false` is what "not yours to see" reads as).
+ */
+const rsvpView = (r: RsvpRow, viewer: string) => {
+  const own = r.userId === viewer;
+  return {
+    user_id: r.userId,
+    status: r.status,
+    added_to_calendar: own ? r.addedToCalendar : false,
+    responded_at: own ? r.respondedAt : null,
+  };
+};
 
 const proposalView = (p: ProposalRow) => ({
   id: p.id,
@@ -137,7 +145,11 @@ const checkinView = (c: CheckinRow) => ({
   response: c.response,
 });
 
-export const meetupView = (m: MeetupRow) => ({
+/**
+ * P-1033 (TRX-809): `share_with_trusted` is the creator's own safety choice (DB-06 rule 1); anyone
+ * else gets `false`.
+ */
+export const meetupView = (m: MeetupRow, viewer: string) => ({
   id: m.id,
   kind: m.kind,
   title: m.title,
@@ -158,7 +170,7 @@ export const meetupView = (m: MeetupRow) => ({
   capacity: m.capacity,
   join_rule: m.joinRule,
   status: m.status,
-  share_with_trusted: m.shareWithTrusted,
+  share_with_trusted: m.createdBy === viewer ? m.shareWithTrusted : false,
   invite_expires_at: m.inviteExpiresAt,
   cancelled_at: m.cancelledAt,
   cancel_reason_code: m.cancelReasonCode,
@@ -171,11 +183,11 @@ export const meetupView = (m: MeetupRow) => ({
 export const detailView = (d: MeetupDetailRow, memberId: string) => {
   const mine = d.rsvps.find((r) => r.userId === memberId) ?? null;
   return {
-    ...meetupView(d),
-    rsvps: d.kind === 'date' ? d.rsvps.map(rsvpView) : [],
+    ...meetupView(d, memberId),
+    rsvps: d.kind === 'date' ? d.rsvps.map((r) => rsvpView(r, memberId)) : [],
     going_count: d.goingCount,
     maybe_count: d.maybeCount,
-    my_rsvp: mine ? rsvpView(mine) : null,
+    my_rsvp: mine ? rsvpView(mine, memberId) : null,
     proposals: d.proposals.map(proposalView),
     my_checkin: d.myCheckin ? checkinView(d.myCheckin) : null,
   };
@@ -213,7 +225,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
       slotLimit,
     });
     if (!written.ok) throw problemFor(written.refusal);
-    return meetupView(await read(memberId, written.value));
+    return meetupView(await read(memberId, written.value), memberId);
   };
 
   /** GET /v1/meetups/{id}. */
@@ -238,7 +250,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
     if (!written.ok) throw problemFor(written.refusal);
     const rsvp = await deps.store.rsvp(memberId, meetupId);
     if (!rsvp) throw new ProblemError('not_found');
-    return { rsvp: rsvpView(rsvp), meetup_status: written.value.meetupStatus };
+    return { rsvp: rsvpView(rsvp, memberId), meetup_status: written.value.meetupStatus };
   };
 
   /** POST /v1/meetups/{id}/proposals (rule 6). */
@@ -259,7 +271,7 @@ export const createMeetups = (deps: MeetupsDeps) => {
   ) => {
     const written = await deps.store.cancel(memberId, meetupId, body.reason ?? null);
     if (!written.ok) throw problemFor(written.refusal);
-    return meetupView(await read(memberId, meetupId));
+    return meetupView(await read(memberId, meetupId), memberId);
   };
 
   /**
