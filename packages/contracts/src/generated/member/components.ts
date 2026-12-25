@@ -1626,6 +1626,10 @@ export interface components {
             send_read_receipts: boolean;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
+            /** @description Others see your distance. Your own choice; not a paid feature (P-1034). */
+            show_distance: boolean;
+            /** @description Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034). */
+            incognito: boolean;
             /** Format: date-time */
             coach_tips_done_at: string | null;
         };
@@ -1642,6 +1646,10 @@ export interface components {
             send_read_receipts?: boolean;
             /** @enum {string} */
             locale?: "en" | "pcm" | "fr";
+            /** @description Others see your distance. Your own choice; not a paid feature (P-1034). */
+            show_distance?: boolean;
+            /** @description Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034). */
+            incognito?: boolean;
             /** @enum {boolean} */
             coach_tips_done?: true;
         };
