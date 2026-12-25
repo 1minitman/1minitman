@@ -84,7 +84,7 @@ export function KeyPanel({
       data-testid="remote.editor"
     >
       {holds(query.data.row.permission_key) ? (
-        <ValueEditor key={query.data.etag} read={query.data} cancelTo={cancelTo} />
+        <ValueEditor key={query.data.row.key} read={query.data} cancelTo={cancelTo} />
       ) : (
         // The key is changed under its own permission (rule 6), which this admin lacks.
         <>
@@ -110,7 +110,13 @@ const FIELD_ID: Record<ValueField, string> = { value: 'remote-value', reason: 'r
 
 /** "Remote config"'s right side: the value box, "Compare versions", the reason and send. */
 function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo }) {
-  const { row, etag } = read;
+  // P-1016 (A9): the value is edited against the read it started from and sent with its `ETag`.
+  // When the key changes meanwhile (a 412, or a newer read), what was typed is kept, Send is
+  // blocked, and "Load the latest" starts again from the newer value, the reason kept.
+  const [base, setBase] = useState(read);
+  const [refused, setRefused] = useState(false);
+  const stale = refused || read.etag !== base.etag;
+  const { row, etag } = base;
   const write = useRemoteWrite();
   const toast = useToast();
   const navigate = useNavigate();
@@ -128,8 +134,15 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
     return tried && found ? t(found.message) : undefined;
   };
 
+  const loadLatest = () => {
+    setBase(read);
+    setText(valueText(read.row.value));
+    setRefused(false);
+  };
+
   const submit = () => {
     setTried(true);
+    if (stale) return;
     if (errors.length > 0 || !parsed.ok) return;
     write.mutate(
       { key: row.key, etag, value: parsed.value, reason },
@@ -142,13 +155,11 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
         onError: (failure) => {
           if (isStepUpCancelled(failure)) return;
           const problem = problemOf(failure);
-          toast.show({
-            tone: 'error',
-            message:
-              problem.reason === 'precondition_failed'
-                ? t('admin.remote.refused_changed')
-                : problemMessage(problem),
-          });
+          if (problem.reason === 'precondition_failed') {
+            setRefused(true);
+            return;
+          }
+          toast.show({ tone: 'error', message: problemMessage(problem) });
         },
       },
     );
@@ -169,6 +180,21 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
         <p className="text-fg-2">{row.description}</p>
       </div>
       <SentNotices sent={sent} />
+      {stale ? (
+        <div data-testid="remote.stale">
+          <Notice
+            tone="error"
+            title={t('admin.remote.changed_title')}
+            action={
+              <Button variant="secondary" onClick={loadLatest} data-testid="remote.reload">
+                {t('admin.catalogues.load_latest')}
+              </Button>
+            }
+          >
+            {t('admin.remote.changed_body')}
+          </Notice>
+        </div>
+      ) : null}
       <FlagPendingNotices requests={pendingFor(row.key)} names={names} onlyMine={onlyMine} />
       <ErrorSummary
         errors={
@@ -232,7 +258,7 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
           >
             {t('admin.common.cancel')}
           </Button>
-          <Button onClick={submit} disabled={write.isPending} data-testid="remote.send">
+          <Button onClick={submit} disabled={write.isPending || stale} data-testid="remote.send">
             {t('admin.remote.send')}
           </Button>
         </span>

@@ -145,7 +145,7 @@ const GATE_RULES: Record<number, Row> = {
   14: {
     proof: [
       `${FORMS} › rule 14: maintenance answers 503 with Retry-After, except an exempt form`,
-      `${MAINTENANCE_APP} › a website form pauses; the exempt safety report does not`,
+      `${MAINTENANCE_APP} › MOD-15 rule 22: a website form pauses; the exempt safety report does not`,
       `${CONTACT} › open in maintenance while the contact form answers 503`,
     ],
   },

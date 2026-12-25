@@ -15,7 +15,13 @@ import {
   roleTag,
   type InviteResult,
 } from '@/lib/group-about';
-import { groupKey, groupRoomCalls, isActiveMember, type GroupDetail } from '@/lib/group-room';
+import {
+  groupKey,
+  groupRoomCalls,
+  groupUnavailable,
+  isActiveMember,
+  type GroupDetail,
+} from '@/lib/group-room';
 import { GROUPS_KEY } from '@/lib/groups';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
@@ -128,15 +134,16 @@ export default function GroupAboutScreen() {
     );
   }
   if (!group) {
+    // P-1013 (TRX-789) M6: `feature_disabled` (groups off, 404) reads like `not_found`: no Retry.
     const reason = detail.error ? toAppError(detail.error).reason : 'not_found';
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="about.error">
-          {reason === 'not_found'
+          {groupUnavailable(reason)
             ? t('groups.room.unavailable')
             : messageOr(t, messageKeyFor(toAppError(detail.error)), 'error.internal')}
         </ErrorText>
-        {reason === 'not_found' ? null : (
+        {groupUnavailable(reason) ? null : (
           <Button
             label={t('common.retry')}
             variant="secondary"

@@ -10,7 +10,7 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import type { Env } from './config/env';
 import { createSystemRouter, type CheckReadiness } from './modules/system';
-import { bodyLimits } from './platform/body-limit';
+import { bodyLimits, type BodyLimitName, type BodyLimitValue } from './platform/body-limit';
 import { edgeCity, requestContext } from './platform/http/middleware';
 import { errorHandler, notFoundHandler } from './platform/http/problem';
 import { createRouter } from './platform/http/router';
@@ -46,6 +46,11 @@ export interface AppDeps {
    * other modules), no IP rule is checked.
    */
   ipRules?: IpRuleCheck;
+  /**
+   * P-1003: the body-size limit per surface, read from the live settings on each request; left
+   * out (tests), the coded limits.
+   */
+  bodyLimits?: Readonly<Record<BodyLimitName, BodyLimitValue>>;
 }
 
 const SERVICE = '1minitman-api';
@@ -112,7 +117,7 @@ export const createApp = (deps: AppDeps) => {
     }),
   );
   // Body-size limits per surface [TR §13.1]; a body over its limit is never read whole.
-  app.use('*', bodyLimits());
+  app.use('*', bodyLimits(deps.bodyLimits));
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
 

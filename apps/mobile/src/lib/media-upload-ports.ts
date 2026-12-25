@@ -30,10 +30,19 @@ export type PutRequest = (
   onProgress: (sent: number) => void,
 ) => Promise<void>;
 
+/**
+ * P-1013 (TRX-789) M21: the longest a presigned `PUT` may take before it fails as `timeout` (which
+ * may be tried again), so a stalled upload does not stay "uploading" for ever. No shared constant
+ * exists; this is the presigned URL's default life (`media.upload.url_ttl_seconds`, 600 s,
+ * migration 0052), long enough for the largest clip on a slow connection.
+ */
+export const PUT_TIMEOUT_MS = 600_000;
+
 export const xhrPut: PutRequest = (url, headers, body, onProgress) =>
   new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('PUT', url);
+    request.timeout = PUT_TIMEOUT_MS;
     for (const [name, value] of Object.entries(headers)) {
       // The platform sets the length from the body; the signed value is the same.
       if (name.toLowerCase() !== 'content-length') request.setRequestHeader(name, value);

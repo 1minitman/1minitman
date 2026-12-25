@@ -71,6 +71,7 @@ export const createSafetyCasesModule = ({
   restrictions = unavailableRestrictions,
   onDecided,
   logger,
+  historyItems,
 }: {
   database: Database;
   config: Pick<RemoteConfigReader, 'getOr'>;
@@ -82,6 +83,8 @@ export const createSafetyCasesModule = ({
   restrictions?: RestrictionPort;
   onDecided?: CaseDecidedHook;
   logger: Logger;
+  /** `cases.history_items` (P-1007). */
+  historyItems?: () => number;
 }): SafetyCases => {
   registerSafetyQueues(registry);
   return createSafetyCases({
@@ -90,6 +93,7 @@ export const createSafetyCasesModule = ({
       restrictions,
       scopesOf,
       ...(onDecided ? { onDecided } : {}),
+      ...(historyItems ? { historyItems } : {}),
     }),
     claimTimeoutMinutes: () => config.getOr('cases.claim_timeout_minutes', 30),
     ...(adminStream ? { events: safetyCaseEvents(adminStream) } : {}),
@@ -124,6 +128,7 @@ export {
 export { CASES_ASSIGN, CASES_CLAIM, CASES_READ, type CaseRoutesDeps } from './http/case-routes';
 export { mountSafetyCaseRoutes, type SafetyCaseRoutesDeps } from './http/routes';
 export {
+  CASE_HISTORY_SETTINGS,
   caseInScope,
   caseQueueCounts,
   caseRow,

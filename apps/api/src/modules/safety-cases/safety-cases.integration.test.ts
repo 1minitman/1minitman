@@ -64,6 +64,8 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     restrictionSource?: string;
   }[] = [];
   let global: Who;
+  // P-1007: the detail's history length, set by the test that reads it.
+  let historyItems = 50;
   let other: Who;
   let heardIsland: Who;
   let heardIsland2: Who;
@@ -236,6 +238,7 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
             cases: createSafetyCasesModule({
               database,
               config: config as never,
+              historyItems: () => historyItems,
               scopesOf,
               registry: createQueueRegistry(),
               adminStream: hub as never,
@@ -724,6 +727,34 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
        WHERE action = 'member.view' AND target_id = ${harass.reported}
          AND admin_id = ${global.adminId}::uuid`);
     expect(views[0]!.n).toBe(1);
+  });
+
+  test('the detail shows cases.history_items of the subject’s newest actions, read per request (P-1007)', async () => {
+    const harass = await reportCase({ reason: 'harass', country: 'GH' });
+    const acted = async (seconds: number) =>
+      (
+        await database.db.execute<{ id: string }>(sql`
+          INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type,
+                                          target_id, action, reason_code, created_at)
+          VALUES ('admin', ${global.adminId}::uuid, ${harass.reported}::uuid, 'users',
+                  ${harass.reported}::uuid, 'warn', 'harassment',
+                  now() - make_interval(secs => ${seconds}))
+          RETURNING id::text AS id`)
+      )[0]!.id;
+    const older = await acted(20);
+    const newer = await acted(10);
+    const history = async () =>
+      ((await json(await call(global, 'GET', `/cases/${harass.caseId}`))).history as Json[]).map(
+        (h) => h.id,
+      );
+    try {
+      historyItems = 1;
+      expect(await history()).toEqual([newer]);
+      historyItems = 2;
+      expect(await history()).toEqual([newer, older]);
+    } finally {
+      historyItems = 50;
+    }
   });
 
   test('release: own claim back to the queue; someone else’s is 409', async () => {

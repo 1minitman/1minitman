@@ -15,8 +15,8 @@ import { normalisePassword } from './hash';
 export const PWNED_RANGE_URL = 'https://api.pwnedpasswords.com/range/';
 
 /**
- * **Recommendation** (GAP-MOD01-15): the timeout of one range call, until a
- * `vendors.pwned.timeout_ms` config key exists (GAP-STD16-02).
+ * **Recommendation** (GAP-MOD01-15): the timeout of one range call when no reader of
+ * `vendors.pwned.timeout_ms` is passed (P-1005, TRX-781; seeded at the same value by 0293).
  */
 export const BREACH_CHECK_TIMEOUT_MS = 3000;
 
@@ -27,7 +27,8 @@ export interface BreachCheck {
 
 export interface RangeBreachCheckOptions {
   baseUrl?: string;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.pwned.timeout_ms` asked on every call. */
+  timeoutMs?: number | (() => Promise<number>);
   fetch?: typeof fetch;
 }
 
@@ -38,7 +39,10 @@ export interface RangeBreachCheckOptions {
 export const createRangeBreachCheck = (options: RangeBreachCheckOptions = {}): BreachCheck => {
   const baseUrl = options.baseUrl ?? PWNED_RANGE_URL;
   const doFetch = options.fetch ?? fetch;
-  const timeoutMs = options.timeoutMs ?? BREACH_CHECK_TIMEOUT_MS;
+  const timeoutOf = async (): Promise<number> =>
+    typeof options.timeoutMs === 'function'
+      ? options.timeoutMs()
+      : (options.timeoutMs ?? BREACH_CHECK_TIMEOUT_MS);
   return {
     async isBreached(password) {
       const digest = createHash('sha1')
@@ -47,6 +51,7 @@ export const createRangeBreachCheck = (options: RangeBreachCheckOptions = {}): B
         .toUpperCase();
       const prefix = digest.slice(0, 5);
       const suffix = digest.slice(5);
+      const timeoutMs = await timeoutOf();
       const body = await withOutboundTimeout({ provider: 'pwned', timeoutMs }, async (signal) => {
         const res = await doFetch(`${baseUrl}${prefix}`, {
           headers: { 'add-padding': 'true' },

@@ -177,7 +177,8 @@ export const specUnhideRoute = createRoute({
   method: 'delete',
   path: '/me/hidden/{userId}',
   summary: 'Show a hidden member again (H5)',
-  description: 'Naturally idempotent.',
+  description:
+    'Naturally idempotent. 404 `not_found` for an unknown member and for a blocked pair either way, alike, as hide answers (P-1020).',
   request: { params: UserIdParamsSchema },
   responses: {
     ...problemResponses(...memberGuardProblems(), 'not_found'),

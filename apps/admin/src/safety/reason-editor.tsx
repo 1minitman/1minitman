@@ -268,7 +268,10 @@ export function ReasonForm({
       ) : null}
       {server && !server.errors.some((error) => error.path in FIELD_LABELS) ? (
         <p role="alert" className="text-body-sm text-error" data-testid="reason.refused">
-          {problemMessage(server)}
+          {/* P-1021 (C1): a change refused as `illegal_state` is a code an active macro still uses. */}
+          {!isNew && server.reason === 'illegal_state'
+            ? t('admin.sanctions.reason_in_use')
+            : problemMessage(server)}
         </p>
       ) : null}
       {confirming ? (

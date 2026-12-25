@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
 import { STORE_SUB, WEB_SUB } from './support/billing';
 import { ADMIN_PAUSED, SUSPENDED, answerSubscriptionActions } from './support/billing-actions';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
@@ -72,6 +72,33 @@ test.describe('the A19 subscription actions (P-0912)', () => {
     ]);
   });
 
+  test('P-1014: a cancel that gets no answer stays open with its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, WEB_SUB);
+    const operation = `POST ${base}/${WEB_SUB}/cancel`;
+    console.dropNext(operation);
+    await page.getByTestId('billing.sub_cancel').click();
+    await confirmWith(page, 'Member asked support to stop renewals');
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    const dialog = page.getByTestId('billing.sub_dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('billing.sub_reason')).toHaveValue(
+      'Member asked support to stop renewals',
+    );
+    await dialog.getByTestId('billing.sub_confirm').click();
+    await expect(page.getByText('Sent. It applies once billing syncs.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test('downgrade: only the lower plans by rank, sent with the plan; then it is scheduled', async ({
     page,
   }) => {
@@ -139,6 +166,34 @@ test.describe('the A19 subscription actions (P-0912)', () => {
     await expect(page.getByTestId('billing.sub_dialog')).toHaveCount(0);
     await expect(actions(page)).toHaveText(['Resume', 'Pause']);
     expect(console.sent(`POST ${base}/${WEB_SUB}/cancel`)).toHaveLength(1);
+  });
+
+  test('P-1021: X8 (e) a 422 keeps the downgrade dialog open with the reason and plan, each said', async ({
+    page,
+  }) => {
+    const { console } = await open(page, WEB_SUB);
+    console.answer(`POST ${base}/${WEB_SUB}/change`, () =>
+      problem(422, 'validation', {
+        errors: [
+          { path: 'plan', code: 'not_allowed', message: 'English' },
+          { path: 'reason', code: 'contact_details', message: 'English' },
+        ],
+      }),
+    );
+    await page.getByTestId('billing.sub_change').click();
+    await confirmWith(page, 'Member wants Premium from next month');
+    const dialog = page.getByTestId('billing.sub_dialog');
+    await expect(dialog.getByTestId('billing.sub_plan')).toHaveAccessibleDescription(
+      /That choice for New plan isn.t available\. Pick another\./,
+    );
+    await expect(dialog.getByTestId('billing.sub_reason')).toHaveAccessibleDescription(
+      /Remove contact details from Reason\./,
+    );
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('billing.sub_reason')).toHaveValue(
+      'Member wants Premium from next month',
+    );
+    await expect(dialog.getByTestId('billing.sub_plan')).toHaveValue('premium');
   });
 
   test('no actions for a store-billed plan', async ({ page }) => {

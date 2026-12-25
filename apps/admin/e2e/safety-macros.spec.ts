@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
@@ -143,6 +143,46 @@ test.describe('safety macros (P-0790)', () => {
     expect(console.keys(operation)[0]).toMatch(/.+/);
     // The fake answers 412 unless If-Match is "<updated_at>" exactly.
     expect(macros.find((macro) => macro.id === FIRST_MACRO)?.duration_hours).toBeNull();
+  });
+
+  test('P-1021: X8 (f) a create refused by the API says so under the field, the form kept', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/safety/macros?edit=new');
+    console.answer('POST /admin/v1/macros', () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'name', code: 'contact_details', message: 'English' }],
+      }),
+    );
+    await page.getByTestId('safety_macros.name').fill('Call 0803 555 0100');
+    await page.getByTestId('safety_macros.decision').selectOption('dismiss');
+    await page.getByTestId('safety_macros.reason_code').selectOption('harassment');
+    await page.getByTestId('safety_macros.reason').fill('A macro for the queue');
+    await page.getByTestId('safety_macros.save').click();
+    await expect(page.getByTestId('safety_macros.name')).toHaveAccessibleDescription(
+      /Remove contact details from Name\./,
+    );
+    await expect(page.getByTestId('safety_macros.name')).toHaveValue('Call 0803 555 0100');
+    await expect(page.getByTestId('safety_macros.reason')).toHaveValue('A macro for the queue');
+  });
+
+  test('P-1021: X8 (f) a change refused by the API says so under the field, the form kept', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/safety/macros?edit=${FIRST_MACRO}`);
+    console.answer(`PATCH /admin/v1/macros/${FIRST_MACRO}`, () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'duration_hours', code: 'invalid_format', message: 'English' }],
+      }),
+    );
+    await page.getByTestId('safety_macros.duration').fill('48');
+    await page.getByTestId('safety_macros.reason').fill('Shorter suspension');
+    await page.getByTestId('safety_macros.save').click();
+    await expect(page.getByTestId('safety_macros.duration')).toHaveAccessibleDescription(
+      /Check Length in hours: it isn.t in the right format\./,
+    );
+    await expect(page.getByTestId('safety_macros.duration')).toHaveValue('48');
+    await expect(page.getByTestId('safety_macros.reason')).toHaveValue('Shorter suspension');
   });
 
   test('changed elsewhere meanwhile: 412, then "Load the latest" shows it', async ({ page }) => {

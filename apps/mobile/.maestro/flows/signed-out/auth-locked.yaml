@@ -1,0 +1,53 @@
+# P-0996 (TRX-771): X1. Five wrong passwords (login.max_wrong_passwords) for the sign-up flow's
+# account lock it: the locked screen with its timer and the way to reset. Run after the sign-in
+# flow: the account stays locked for its pause.
+appId: ${APP_ID}
+name: X1 · locked after wrong passwords
+tags:
+  - signed-out
+  - auth
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'welcome.cta.signIn'
+    timeout: 90000
+- tapOn:
+    id: 'welcome.cta.signIn'
+- extendedWaitUntil:
+    visible:
+      id: 'signIn.email'
+    timeout: 15000
+- tapOn:
+    id: 'signIn.email'
+- inputText: ${EMAIL}
+- repeat:
+    times: 6
+    while:
+      notVisible:
+        id: 'locked'
+    commands:
+      - tapOn:
+          id: 'signIn.password'
+      - eraseText: 40
+      - inputText: Wrong-password-9
+      - tapOn:
+          id: 'signIn.submit'
+      - waitForAnimationToEnd:
+          timeout: 5000
+      - runFlow: ../onboarding/dismiss-save-password.yaml
+- runFlow: ../onboarding/dismiss-save-password.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'locked'
+    timeout: 15000
+- assertVisible:
+    id: 'locked.timer'
+- assertVisible:
+    id: 'locked.reset'

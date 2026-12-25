@@ -312,7 +312,16 @@ export const registerRuleExecutors = (registry: ApprovalRegistry): void => {
   registry.register(ruleDisableExecutor);
 };
 
-export const postgresRuleStore = (database: Database): RuleStore => ({
+/** P-1007 (TRX-783): A17's rule-hits "top members"; the contract holds the list to 20 (`.max(20)`). */
+export const RULE_HITS_SETTINGS = {
+  'abuse_rules.hits_top_members': { fallback: 20, min: 1, max: 20 },
+} as const;
+
+export const postgresRuleStore = (
+  database: Database,
+  /** `abuse_rules.hits_top_members`, read per detail (P-1007); else 20. */
+  topMembers: () => number = () => RULE_HITS_SETTINGS['abuse_rules.hits_top_members'].fallback,
+): RuleStore => ({
   async recordTest(context, ruleId, counts) {
     await withAuditedAdminTx(database, context, (_tx, audit) =>
       audit({
@@ -412,7 +421,7 @@ export const postgresRuleStore = (database: Database): RuleStore => ({
         LEFT JOIN users u ON u.id = h.user_id
         LEFT JOIN profiles p ON p.user_id = h.user_id
        WHERE h.rule_id = ${id}::uuid AND h.created_at > ${since} AND h.user_id IS NOT NULL
-       GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC, 1 LIMIT 20`);
+       GROUP BY 1, 2, 3, 4 ORDER BY 5 DESC, 1 LIMIT ${topMembers()}`);
     const member = (row: {
       user_id: string | null;
       nickname: string | null;

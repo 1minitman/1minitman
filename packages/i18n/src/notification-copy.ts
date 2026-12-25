@@ -7,7 +7,8 @@
 // `nNN.email.subject` and `nNN.email.body` where NT3 has e-mail copy of its own, unused until
 // MOD-11-WRK-followup-email-copy (GAP-MOD11-67). Source: board NT4 (N01 to N22), or provisional
 // copy written from the trigger and the deep link (GAP-MOD11-05, GAP-MOD11-68; N39's from
-// GAP-MOD02-15).
+// GAP-MOD02-15), or a placeholder: copy written only so the pipeline runs before the owner's text,
+// which production must not send (W09, GAP-MOD15-15).
 
 export type TemplateCode = `${'N' | 'W'}${string}`;
 
@@ -15,7 +16,7 @@ export interface TemplateCopy {
   arguments: readonly NotificationArgument[];
   /** Has `nNN.email.subject` and `nNN.email.body` (NT3). */
   email: boolean;
-  source: 'nt4' | 'provisional';
+  source: 'nt4' | 'provisional' | 'placeholder';
 }
 
 /**
@@ -63,7 +64,7 @@ export const NOTIFICATION_ARGUMENTS = {
 
 export type NotificationArgument = keyof typeof NOTIFICATION_ARGUMENTS;
 
-/** The 47 templates of `notification_templates` (N01 to N39, W01 to W08), in code order. */
+/** The 48 templates of `notification_templates` (N01 to N39, W01 to W09), in code order. */
 export const TEMPLATE_COPY: Record<TemplateCode, TemplateCopy> = {
   N01: { arguments: [], email: false, source: 'nt4' },
   N02: { arguments: [], email: false, source: 'nt4' },
@@ -112,6 +113,8 @@ export const TEMPLATE_COPY: Record<TemplateCode, TemplateCopy> = {
   W06: { arguments: ['role'], email: false, source: 'provisional' },
   W07: { arguments: ['role', 'name', 'link'], email: false, source: 'provisional' },
   W08: { arguments: ['link'], email: false, source: 'provisional' },
+  // P-0871 (migration 0291): the investor document link; a placeholder until GAP-MOD15-15.
+  W09: { arguments: ['link'], email: false, source: 'placeholder' },
 };
 
 /** The catalogue keys of a template, for example `['n14.title', 'n14.body', 'n14.email.subject', 'n14.email.body']`. */

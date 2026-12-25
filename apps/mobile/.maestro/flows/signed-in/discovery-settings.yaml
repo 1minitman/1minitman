@@ -1,0 +1,88 @@
+# P-0996 (TRX-771): D1F filters (the age range moved and saved, with the live count), D2 status
+# (a presence, saved; invisible is locked without Gold), and D7F likes filter (a kind
+# and a sort applied, then reset; dev-fixtures --incoming-like gives D7 a list to filter).
+appId: ${APP_ID}
+name: D1F, D2, D7F · discovery settings
+tags:
+  - signed-in
+  - discovery
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+# D1F.
+- tapOn:
+    id: 'specs.filters'
+- extendedWaitUntil:
+    visible:
+      id: 'filters.ageMax.less'
+    timeout: 15000
+- tapOn:
+    id: 'filters.ageMax.less'
+- tapOn:
+    id: 'filters.ageMin.more'
+- extendedWaitUntil:
+    visible:
+      id: 'filters.count'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'filters.save'
+    direction: DOWN
+- tapOn:
+    id: 'filters.save'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 15000
+# D2.
+- tapOn:
+    id: 'status.chip'
+- extendedWaitUntil:
+    visible:
+      id: 'status.presence.away'
+    timeout: 15000
+- assertVisible:
+    id: 'status.invisible.locked'
+- tapOn:
+    id: 'status.presence.away'
+- tapOn:
+    id: 'status.save'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 15000
+# D7F.
+- tapOn:
+    id: 'tabs.likes'
+- extendedWaitUntil:
+    visible:
+      id: 'likes.filter'
+    timeout: 15000
+- tapOn:
+    id: 'likes.filter'
+- extendedWaitUntil:
+    visible:
+      id: 'd7f.sort.near'
+    timeout: 10000
+- tapOn:
+    id: 'd7f.sort.near'
+- tapOn:
+    id: 'd7f.kind.like'
+- tapOn:
+    id: 'd7f.apply'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D7'
+    timeout: 15000
+- tapOn:
+    id: 'likes.filter'
+- extendedWaitUntil:
+    visible:
+      id: 'd7f.reset'
+    timeout: 10000
+- tapOn:
+    id: 'd7f.reset'
+- takeScreenshot: discovery-settings

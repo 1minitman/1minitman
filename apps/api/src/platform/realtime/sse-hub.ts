@@ -8,6 +8,7 @@ import { problemResponse } from '../http/problem';
 import type { Logger } from '../logger';
 import { ADMIN_ALL_CHANNEL, adminChannel } from './channels';
 import type { Relay, RelayListener } from './relay';
+import { liveValue, type LiveNumber } from '../settings/live-settings';
 
 /*
  * The admin Server-Sent Events hub (MOD-00 plan section 4.2, [ADM §1.6]): one stream per console
@@ -22,6 +23,10 @@ import type { Relay, RelayListener } from './relay';
 export const ADMIN_STREAM_HEARTBEAT_MS = 25_000;
 /** **Recommendation** (GAP-MOD00-25): events waiting for one slow tab before its stream closes. */
 export const ADMIN_STREAM_MAX_QUEUED = 100;
+/** Its `remote_config` key (P-1003, migration 0287), read through the live settings. */
+export const ADMIN_STREAM_SETTINGS = {
+  'realtime.admin_stream_max_queued': { fallback: ADMIN_STREAM_MAX_QUEUED, min: 10, max: 1000 },
+} as const;
 
 /** What travels on the admin channels: the event plus what the filter decides on. */
 const AdminChannelMessageSchema = z.strictObject({
@@ -72,7 +77,8 @@ export interface AdminStreamHubDeps {
   filter: AdminStreamFilter;
   logger: Logger;
   heartbeatMs?: number;
-  maxQueued?: number;
+  /** A number or a getter (P-1003: `realtime.admin_stream_max_queued`), read on each event. */
+  maxQueued?: LiveNumber;
   now?: () => Date;
 }
 
@@ -154,7 +160,7 @@ export const createAdminStreamHub = ({
       const listenerFor =
         (schema: z.ZodType<AdminChannelMessage>): RelayListener =>
         (text) => {
-          if (queued >= maxQueued) {
+          if (queued >= liveValue(maxQueued)) {
             logger.warn('admin stream slow consumer, closing', { admin_id: principal.adminId });
             end?.();
             return;

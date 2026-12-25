@@ -170,6 +170,35 @@ describe('BL6 what to keep', () => {
   });
 });
 
+describe('BL6 chats: every page, and a failed read (P-1011, M19)', () => {
+  it('chats past the first page are offered too', async () => {
+    jest
+      .mocked(chatsCalls.conversations)
+      .mockResolvedValueOnce({
+        items: [chat(1), chat(2)],
+        next_cursor: 'c2',
+        has_more: true,
+      } as never)
+      .mockResolvedValueOnce({ items: [chat(3)], next_cursor: null, has_more: false } as never);
+    await show();
+    expect(chatsCalls.conversations).toHaveBeenNthCalledWith(1, undefined);
+    expect(chatsCalls.conversations).toHaveBeenNthCalledWith(2, 'c2');
+    // The third chat (page two) is there to keep.
+    expect(screen.getByTestId(`bl6.conversation.${chat(3).conversation_id}`)).toBeOnTheScreen();
+  });
+
+  it('a failed chats read says why with Retry, and offers no Save', async () => {
+    jest.mocked(chatsCalls.conversations).mockRejectedValueOnce(problem('rate_limited', 429));
+    await show();
+    expect(screen.getByTestId('bl6.chats.error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('bl6.save')).toBeNull();
+    await fireEvent.press(screen.getByTestId('bl6.chats.retry'));
+    await flush();
+    expect(screen.queryByTestId('bl6.chats.error')).toBeNull();
+    expect(screen.getByTestId('bl6.count.conversations')).toBeOnTheScreen();
+  });
+});
+
 describe('BL6 Renew instead (P-0934)', () => {
   const WEB = 'https://billing.example.test';
   const webPlan = () =>

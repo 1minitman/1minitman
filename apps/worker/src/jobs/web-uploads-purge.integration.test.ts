@@ -81,15 +81,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     expect(deletes.sort()).toEqual([orphan.key, never.key].sort());
     expect(objects.has(orphan.key)).toBe(false);
     expect(objects.has(fresh.key)).toBe(true);
+    // P-1024: one audit row per deleted upload, its id and why it went.
     const audit = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
-    expect(audit).toHaveLength(1);
-    expect(audit[0]).toMatchObject({ actor_kind: 'system', target_id: null });
-    expect(audit[0]!.after).toMatchObject({
-      deleted: 2,
-      orphans: 2,
-      infected: 0,
-      rejected_type: 0,
-    });
+    expect(audit.map((row) => row.target_id).sort()).toEqual([orphan.id, never.id].sort());
+    for (const row of audit) {
+      expect(row).toMatchObject({ actor_kind: 'system' });
+      expect(row.after).toEqual({ reason: 'orphan', orphan_hours: 24 });
+    }
   });
 
   test('a clean upload attached to a submission is kept however old it is', async () => {
@@ -141,10 +139,17 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
       bytes: bytes(),
       status: 'rejected_type',
     });
+    const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
     const outcome = await purgeWebUploads(worker, store, {
       onlyIds: [infected.id, kept.id, wrongType.id],
     });
     expect(outcome).toMatchObject({ orphans: 0, infected: 1, rejectedType: 1 });
+    // P-1024: each audit row says why its upload went.
+    const audit = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
+    expect(Object.fromEntries(audit.map((row) => [row.target_id, row.after.reason]))).toEqual({
+      [infected.id]: 'infected',
+      [wrongType.id]: 'rejected_type',
+    });
     expect([await exists(infected.id), await exists(wrongType.id), await exists(kept.id)]).toEqual([
       false,
       false,
@@ -196,6 +201,26 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
     const text = JSON.stringify([...first.lines, ...second.lines]);
     expect(text).not.toContain(orphan.id);
     expect(text).not.toContain(orphan.key);
+  });
+
+  test('a run that dies mid-way leaves every deletion it committed audited, and nothing for what it did not delete (P-1024)', async () => {
+    const seed = memoryWebUploadStore();
+    const first = await insertUpload(worker, made, seed.objects, { bytes: bytes(), hoursAgo: 50 });
+    const second = await insertUpload(worker, made, seed.objects, { bytes: bytes(), hoursAgo: 40 });
+    // The store fails on the second upload: the run stops there, as a crash would.
+    const failing = memoryWebUploadStore({ failOn: second.key });
+    for (const [key, body] of seed.objects) failing.objects.set(key, body);
+    const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
+    await expect(
+      purgeWebUploads(worker, failing.store, { onlyIds: [first.id, second.id] }),
+    ).rejects.toThrow('503');
+    expect([await exists(first.id), await exists(second.id)]).toEqual([false, true]);
+    const audit = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
+    expect(audit.map((row) => row.target_id)).toEqual([first.id]);
+    // The next run deletes the second and audits it.
+    expect((await purgeWebUploads(worker, seed.store, { onlyIds: [second.id] })).orphans).toBe(1);
+    const after = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
+    expect(after.map((row) => row.target_id)).toEqual([first.id, second.id]);
   });
 
   test('a failed object delete rolls the claim back: the row stays for the next run', async () => {

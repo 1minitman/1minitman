@@ -34,4 +34,9 @@ export {
   deviceUnbanExecutor,
   registerRiskExecutors,
 } from './infrastructure/device-executors';
-export { linkView, postgresSafetyRisk, type RiskStoreDeps } from './infrastructure/risk-store';
+export {
+  BLOCKED_BY_MANY_SETTINGS,
+  linkView,
+  postgresSafetyRisk,
+  type RiskStoreDeps,
+} from './infrastructure/risk-store';

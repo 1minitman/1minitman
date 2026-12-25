@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { api, parseResponse } from './api';
 import { appInfo } from './app-info';
 import { useNetworkStore } from './network';
+import { recordDropped } from './dropped-writes';
 import { outbox as appOutbox, type Outbox } from './outbox';
 import { defineKey, kv } from './storage/kv';
 
@@ -150,6 +151,8 @@ export const registerHelpSenders = (box: Outbox = appOutbox, calls: HelpCalls = 
   });
   const stopFeedback = box.registerSender(FEEDBACK_KIND, {
     visible: true,
+    // P-1013 (TRX-789) X5: "Sent" showed when it was queued; a refusal is told.
+    onDropped: recordDropped('feedback'),
     send: async (item) => {
       const text = String(item.payload.text ?? '');
       await calls.feedback({

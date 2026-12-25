@@ -10,6 +10,7 @@
   "admin.saved_views.name": "Name",
   "admin.saved_views.name_empty": "Give the view a name.",
   "admin.saved_views.name_long": "Use at most {max} characters.",
+  "admin.saved_views.name_taken": "You already have a view with this name. Choose another.",
   "admin.saved_views.saved": "Saved “{name}”.",
   "admin.saved_views.update": "Update to these filters",
   "admin.saved_views.updated": "Updated “{name}”.",
@@ -24,5 +25,6 @@
   "admin.saved_views.shared_with_role": "Shared with a role",
   "admin.saved_views.share_paused": "Not shared while you don't hold its role",
   "admin.saved_views.stop_sharing": "Stop sharing",
-  "admin.saved_views.sharing_stopped": "“{name}” is now only yours."
+  "admin.saved_views.sharing_stopped": "“{name}” is now only yours.",
+  "admin.saved_views.changed": "This view changed or was removed meanwhile. The list has been read again: check it, then try again."
 }

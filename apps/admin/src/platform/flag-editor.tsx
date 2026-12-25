@@ -32,6 +32,7 @@ import {
   type FlagOverride,
 } from '../lib/flags';
 import { t } from '../lib/i18n';
+import { problemOf } from '../lib/problem';
 import { dataTableLabels } from '../lib/labels';
 import { shortId } from '../lib/rbac';
 import {
@@ -85,7 +86,14 @@ const FIELD_ID: Record<FlagField, string> = {
 
 export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => void }) {
   const mode = read ? 'edit' : 'create';
-  const flag = read?.flag;
+  // P-1016 (A9): the draft is made from the read it started from, and sent with that read's
+  // `ETag`. When the flag changes meanwhile (a 412, or a newer read), the draft is kept, Send is
+  // blocked, and "Load the latest" starts again from the newer read, the reason kept, as the
+  // catalogue editor does. A newer `ETag` is never sent under an older draft.
+  const [base, setBase] = useState(read);
+  const [refused, setRefused] = useState(false);
+  const stale = refused || (read !== undefined && base !== undefined && read.etag !== base.etag);
+  const flag = base?.flag;
   const write = useFlagWrite();
   const toast = useToast();
   const navigate = useNavigate();
@@ -111,12 +119,21 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
     if (kind === 'countries') change({ countries: '' });
   };
 
+  const loadLatest = () => {
+    if (!read) return;
+    const next = { ...flagDraft(read.flag), reason: draft.reason };
+    setBase(read);
+    setDraft(next);
+    setRules(shownRules(next));
+    setRefused(false);
+  };
+
   const submit = () => {
     setTried(true);
-    if (errors.length > 0 || unchanged) return;
+    if (errors.length > 0 || unchanged || stale) return;
     const request =
-      flag && read && body
-        ? ({ op: 'change', flag, etag: read.etag, body } as const)
+      flag && base && body
+        ? ({ op: 'change', flag, etag: base.etag, body } as const)
         : ({ op: 'create', body: createBody(draft) } as const);
     write.mutate(request, {
       onSuccess: (outcome) => {
@@ -130,6 +147,10 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
       },
       onError: (failure) => {
         if (isStepUpCancelled(failure)) return;
+        if (problemOf(failure).reason === 'precondition_failed') {
+          setRefused(true);
+          return;
+        }
         toast.show({ tone: 'error', message: flagRefusal(failure) });
       },
     });
@@ -143,6 +164,21 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
   return (
     <div className="flex flex-col gap-6" data-testid="flag.editor">
       <SentNotices sent={sent} />
+      {stale ? (
+        <div data-testid="flag.stale">
+          <Notice
+            tone="error"
+            title={t('admin.flags.changed_title')}
+            action={
+              <Button variant="secondary" onClick={loadLatest} data-testid="flag.reload">
+                {t('admin.catalogues.load_latest')}
+              </Button>
+            }
+          >
+            {t('admin.flags.changed_body')}
+          </Notice>
+        </div>
+      ) : null}
       <FlagPendingNotices requests={waiting} names={names} onlyMine={onlyMine} />
       <ErrorSummary errors={shownErrors} />
 
@@ -380,7 +416,7 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
           <Button variant="secondary" onClick={onDone} data-testid="flag.cancel">
             {t('admin.common.cancel')}
           </Button>
-          <Button onClick={submit} disabled={write.isPending} data-testid="flag.send">
+          <Button onClick={submit} disabled={write.isPending || stale} data-testid="flag.send">
             {t('admin.flags.send')}
           </Button>
         </span>

@@ -206,6 +206,18 @@ describe('P6 Premium is active', () => {
     expect(screen.getByTestId('upgrade.active.error')).toBeOnTheScreen();
     expect(view).toHaveBeenCalledTimes(1);
   });
+
+  // P-1013 (TRX-789) M20: P6 offers Retry after a refused read (which delivered nothing).
+  it('a refused read offers Retry, which reads once more', async () => {
+    view.mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    view.mockResolvedValueOnce(held('premium', null));
+    await show(<PlanActive />);
+    await fireEvent.press(screen.getByTestId('upgrade.active.retry'));
+    await flush();
+    expect(view).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('upgrade.active.error')).toBeNull();
+    expect(screen.getByTestId('upgrade.active.continue')).toBeOnTheScreen();
+  });
 });
 
 describe('GD6 Gold is active', () => {

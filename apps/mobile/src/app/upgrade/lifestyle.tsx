@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { FlowError } from '@/components/upgrade/flow-error';
 import { ProfileQuestion } from '@/components/upgrade/profile-question';
 import {
   ANSWERS_KEY,
@@ -206,6 +207,7 @@ export default function Lifestyle() {
           />
         ))}
 
+        <FlowError failed={flow.failed} retry={flow.retry} />
         <Button
           label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
           testID="p1.save"

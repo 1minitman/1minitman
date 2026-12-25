@@ -1195,6 +1195,44 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     trackPending(body.pending_token as string);
   });
 
+  test("PM6: another member's real challenge answers 404, as an unknown id, and stays pending; its own member answers it (P-1020)", async () => {
+    // Its own test address, so these three sign-ins leave `login.ip`'s budget to the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const from = { 'cf-connecting-ip': ip };
+    const owner = await newMember();
+    const ownerFirst = await signInNewDevice(owner.email, `device-${run}-p1020a`, from);
+    await signInNewDevice(owner.email, `device-${run}-p1020b`, from);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT c.id::text AS id FROM new_device_challenges c JOIN devices d ON d.id = c.device_id
+       WHERE c.user_id = ${owner.id}::uuid
+         AND d.fingerprint_hash = ${Buffer.from(sha(`device-${run}-p1020b`), 'hex')}`);
+    const other = await newMember();
+    const otherSession = await signInNewDevice(other.email, `device-${run}-p1020c`, from);
+    const asOther = { authorization: `Bearer ${otherSession.access_token}` };
+    const theirs = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'not_me' },
+      asOther,
+    );
+    const unknown = await post(
+      `/me/security/sign-ins/${crypto.randomUUID()}/answer`,
+      { answer: 'not_me' },
+      asOther,
+    );
+    expect([theirs.status, unknown.status]).toEqual([404, 404]);
+    const [still] = await admin.db.execute<{ answer: string }>(sql`
+      SELECT answer::text AS answer FROM new_device_challenges WHERE id = ${challenge!.id}::uuid`);
+    expect(still!.answer).toBe('pending');
+    // The positive control: the challenge's own member answers it.
+    const own = await post(
+      `/me/security/sign-ins/${challenge!.id}/answer`,
+      { answer: 'was_me' },
+      { authorization: `Bearer ${ownerFirst.access_token}` },
+    );
+    expect(own.status).toBe(204);
+  });
+
   test('PM6 not_me ends every session, retires the password and is answered once', async () => {
     const { id, email } = await newMember();
     const first = await signInNewDevice(email, `device-${run}-h`);

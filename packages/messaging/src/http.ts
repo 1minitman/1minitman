@@ -1,7 +1,17 @@
 import { SenderError } from './ports';
 
-/** Coded default for a vendor call, used until the vendor's `remote_config` key is seeded (GAP-STD16-02). */
+/**
+ * Coded default for a vendor call when a sender is given no `timeoutMs`;
+ * `vendors.default.timeout_ms` is seeded at the same value (P-1005, TRX-781; migration 0293).
+ */
 export const DEFAULT_SEND_TIMEOUT_MS = 10_000;
+
+/** A sender's call timeout in milliseconds, or a reader of its key asked on every call (P-1005). */
+export type SendTimeout = number | (() => Promise<number>);
+
+/** The timeout of one call: the option's value, else `DEFAULT_SEND_TIMEOUT_MS`. */
+export const sendTimeoutOf = async (option: SendTimeout | undefined): Promise<number> =>
+  typeof option === 'function' ? option() : (option ?? DEFAULT_SEND_TIMEOUT_MS);
 
 export interface VendorCall {
   provider: string;

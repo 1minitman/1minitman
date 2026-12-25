@@ -51,6 +51,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   const linkSeconds: (number | undefined)[] = [];
   const credited: { days: number; restrictionId: string }[] = [];
   let owed = 0;
+  // P-1007: the detail's history length, set by the test that reads it.
+  let historyItems = 50;
   let creditFails = false;
   let original: Who;
   let decider: Who;
@@ -226,6 +228,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
               config: config as never,
               registry: createQueueRegistry(),
               storage,
+              historyItems: () => historyItems,
               ...ports,
             }),
             scopesOf,
@@ -377,6 +380,28 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
       decided_by: null,
     });
     expect((detail.history as Json[]).map((h) => h.id)).toContain(ng.actionId);
+  });
+
+  test('the detail shows cases.history_items of the member’s newest actions, read per request (P-1007)', async () => {
+    const appeal = await appealed('warning');
+    const [later] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type, target_id,
+                                      action, reason_code, created_at)
+      VALUES ('admin', ${original.adminId}::uuid, ${appeal.userId}::uuid, 'users',
+              ${appeal.userId}::uuid, 'warn', 'harassment', now() + interval '1 second')
+      RETURNING id::text AS id`);
+    const history = async () =>
+      (
+        (await json(await call(decider, 'GET', `/appeals/${appeal.appealId}`))).history as Json[]
+      ).map((h) => h.id);
+    try {
+      historyItems = 1;
+      expect(await history()).toEqual([later!.id]);
+      historyItems = 2;
+      expect(await history()).toEqual([later!.id, appeal.actionId]);
+    } finally {
+      historyItems = 50;
+    }
   });
 
   test('claim: never the original decider; it makes and claims the appeal case', async () => {

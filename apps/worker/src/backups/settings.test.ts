@@ -1,7 +1,12 @@
 import { expect, test } from 'bun:test';
 import { loadEnv } from '../config/env';
 import { generateKeyPairText } from './data-keys';
-import { backupKeyMode, backupSettingsFromEnv, backupSettingsFromProcess } from './settings';
+import {
+  backupKeyMode,
+  backupSettingsForRun,
+  backupSettingsFromEnv,
+  backupSettingsFromProcess,
+} from './settings';
 
 const full = {
   BACKUP_ENCRYPTION: 'kms' as const,
@@ -74,6 +79,21 @@ test('reads the validated process environment (here an explicit one)', () => {
     AWS_KMS_KEY_ID: '  ',
   });
   expect(settings).toEqual({ ok: false, missing: ['AWS_KMS_KEY_ID'] });
+});
+
+test("the job's reader is this process's settings with the run's KMS timeout (P-1005)", () => {
+  const timeouts = { kmsTimeoutMs: 1234 };
+  // The same outcome either way: the settings, or the same refusal of an invalid environment.
+  const outcome = (read: () => unknown) => {
+    try {
+      return { value: read() };
+    } catch (error) {
+      return { error: String(error) };
+    }
+  };
+  expect(outcome(() => backupSettingsForRun(timeouts))).toEqual(
+    outcome(() => backupSettingsFromProcess(process.env, timeouts)),
+  );
 });
 
 const keyPair = generateKeyPairText();

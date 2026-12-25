@@ -190,15 +190,30 @@ describe('E2 · Confirm your email', () => {
     await typeCode('123456');
     await confirm();
 
-    const box = await screen.findByTestId('signUpEmailCode.exists');
-    expect(box).toHaveTextContent(
+    await screen.findByTestId('signUpEmailCode.exists');
+    const message = screen.getByTestId('signUpEmailCode.exists.message');
+    expect(message).toHaveTextContent(
       'We can’t create a new account with this email. If it’s yours, sign in or reset your password.',
     );
-    const message = screen.getByTestId('signUpEmailCode.exists.message');
     expect(message.props.accessibilityRole).toBe('alert');
     expect(message.props.accessibilityLiveRegion).toBe('assertive');
     expect(begin).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Confirm email' })).toBeDisabled();
+  });
+
+  // P-1013 (TRX-789) M4: the box's Sign in (L1) and Reset password (R1) links are shown and open
+  // their screens.
+  it('already registered: shows Sign in and Reset password, which open L1 and R1', async () => {
+    verify.mockResolvedValueOnce({ outcome: 'account_exists' });
+    await render(<EmailCodeScreen />);
+    await typeCode('123456');
+    await confirm();
+
+    await screen.findByTestId('signUpEmailCode.exists');
+    await fireEvent.press(screen.getByTestId('signUpEmailCode.signIn'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/sign-in');
+    await fireEvent.press(screen.getByTestId('signUpEmailCode.resetPassword'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/reset');
   });
 
   it('shows any other refusal in the error module’s words', async () => {

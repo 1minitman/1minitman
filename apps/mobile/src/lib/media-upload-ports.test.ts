@@ -1,6 +1,6 @@
 import { digest } from 'expo-crypto';
 import type { AppError } from './errors';
-import { createUploadPorts, xhrPut, type UploadClient } from './media-upload-ports';
+import { PUT_TIMEOUT_MS, createUploadPorts, xhrPut, type UploadClient } from './media-upload-ports';
 import { useNetworkStore } from './network';
 
 // MOD-04-MOB-02b (P-0669): the device ports, with the API, the PUT, fetch and the hash stood in.
@@ -46,6 +46,7 @@ class FakeXhr {
   url = '';
   headers: Record<string, string> = {};
   status = 0;
+  timeout = 0;
   body: unknown;
   upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
   onload: (() => void) | null = null;
@@ -111,6 +112,15 @@ describe('xhrPut', () => {
     ]);
     expect(await ends((r) => r.onerror!())).toEqual(['no_connection', 'backoff', null]);
     expect(await ends((r) => r.ontimeout!())).toEqual(['timeout', 'backoff', null]);
+  });
+
+  // P-1013 (TRX-789) M21: without a timeout a stalled PUT never ends, so `ontimeout` never fires.
+  test('a stalled PUT has a timeout, so it ends as a timeout that may be tried again', async () => {
+    const done = xhrPut(UPLOAD.url, {}, body, () => {});
+    expect(FakeXhr.last.timeout).toBe(PUT_TIMEOUT_MS);
+    expect(PUT_TIMEOUT_MS).toBeGreaterThan(0);
+    FakeXhr.last.ontimeout!();
+    await expect(done).rejects.toMatchObject({ reason: 'timeout' });
   });
 });
 

@@ -8,10 +8,13 @@ import {
   internalLink,
   looksLikeIdentifier,
   moveActive,
+  searchStateAfter,
   searchTerm,
+  type SearchState,
   searchTypeLabel,
 } from '../lib/console-shell';
 import { t } from '../lib/i18n';
+import { problemOf } from '../lib/problem';
 import { searchQuery } from './console-queries';
 
 // The global search (admin spec A04, board A-A04b): a field in the top bar, "/" to reach it, and
@@ -41,6 +44,8 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
     ...searchQuery(term.state === 'ready' ? term.q : ''),
     enabled: open && term.state === 'ready',
   });
+  // A server refusal of the term's length shows as the box's own short or long state (P-1027).
+  const state = searchStateAfter(term, results.error);
   const groups = useMemo(() => results.data?.groups ?? [], [results.data]);
   const options = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
@@ -175,9 +180,9 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
             </p>
           ) : null}
           <SearchState
-            state={term.state}
+            state={state}
             pending={term.state === 'ready' && (results.isPending || settled !== raw)}
-            failed={results.isError}
+            failed={results.isError && state === 'ready' ? searchFailure(results.error) : undefined}
             empty={term.state === 'ready' && results.isSuccess && options.length === 0}
             query={term.state === 'ready' ? term.q : ''}
           />
@@ -194,6 +199,17 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
   );
 });
 
+/**
+ * Why the search failed. P-1021 (C7): too many searches (429) says how long to wait, as the API
+ * gives it, rather than that search is unavailable.
+ */
+const searchFailure = (error: unknown) => {
+  const problem = problemOf(error);
+  return problem.status === 429
+    ? t('admin.search.limited', { seconds: problem.retryAfterSeconds ?? 1 })
+    : t('admin.search.error');
+};
+
 const SearchState = ({
   state,
   pending,
@@ -201,9 +217,10 @@ const SearchState = ({
   empty,
   query,
 }: {
-  state: 'short' | 'long' | 'ready';
+  state: SearchState;
   pending: boolean;
-  failed: boolean;
+  /** The sentence for a failed search; none while it has not failed. */
+  failed: string | undefined;
   empty: boolean;
   query: string;
 }) => {
@@ -212,6 +229,11 @@ const SearchState = ({
     return <p className={cn(line, 'text-fg-2')}>{t('admin.search.too_short')}</p>;
   if (state === 'long')
     return <p className={cn(line, 'text-fg-2')}>{t('admin.search.too_long')}</p>;
+  // The server's own bounds (P-1027): no number, as the key's value is not known here.
+  if (state === 'refused_short')
+    return <p className={cn(line, 'text-fg-2')}>{t('admin.search.refused_short')}</p>;
+  if (state === 'refused_long')
+    return <p className={cn(line, 'text-fg-2')}>{t('admin.search.refused_long')}</p>;
   if (pending)
     return (
       <p className={cn(line, 'flex items-center gap-2 text-fg-2')} role="status">
@@ -222,7 +244,7 @@ const SearchState = ({
   if (failed)
     return (
       <p className={line} role="alert">
-        {t('admin.search.error')}
+        {failed}
       </p>
     );
   if (empty)

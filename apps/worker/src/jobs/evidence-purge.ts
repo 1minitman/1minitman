@@ -1,4 +1,4 @@
-import { withWorkerTx, type Database } from '@1minitman/db';
+import { readVendorTimeoutSql, withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { mediaStorageFromProcess, type MediaStorage } from '../media/settings';
@@ -12,7 +12,8 @@ export const EVIDENCE_PURGE_DAYS_MAX = 3650;
 /**
  * The bound on one storage delete (1MM-STD-16 §6: every outbound call has a timeout). The rows are
  * locked while the objects go, so a hung call must not hold them: it fails the batch, which rolls
- * back. 5 s, as the worker's other object-store calls (backups.dump, i18n.publish).
+ * back. 5 s, as the worker's other object-store calls (backups.dump, i18n.publish): the fallback
+ * of `vendors.r2.timeout_ms`, which each run reads when it starts (P-1005, TRX-781).
  */
 export const EVIDENCE_DELETE_TIMEOUT_MS = 5_000;
 
@@ -99,7 +100,7 @@ export interface EvidencePurgeOptions {
   signal?: AbortSignal;
   /** Tests only: assets per transaction. */
   batchSize?: number;
-  /** Tests only: the bound on one storage delete. */
+  /** Tests only: the bound on one storage delete; otherwise `vendors.r2.timeout_ms` (P-1005). */
   deleteTimeoutMs?: number;
   /** Tests only: consider these assets and no others (the suites share a database). */
   onlyIds?: readonly string[];
@@ -136,7 +137,8 @@ export const purgeUnattachedEvidence = async (
   const batch = options.batchSize ?? EVIDENCE_PURGE_BATCH;
   const only = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
   const signal = options.signal;
-  const timeoutMs = options.deleteTimeoutMs ?? EVIDENCE_DELETE_TIMEOUT_MS;
+  const timeoutMs =
+    options.deleteTimeoutMs ?? (await readVendorTimeoutSql(database.sql, 'vendors.r2.timeout_ms'));
   for (let i = 0; i < EVIDENCE_PURGE_MAX_BATCHES; i += 1) {
     if (signal?.aborted) break;
     const claimed = await withWorkerTx(database, async (tx) => {

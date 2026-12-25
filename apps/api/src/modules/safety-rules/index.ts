@@ -10,12 +10,15 @@ import { postgresRuleStore } from './infrastructure/rule-store';
 export const createSafetyRulesModule = ({
   database,
   logger,
+  topMembers,
 }: {
   database: Database;
   logger: Logger;
+  /** `abuse_rules.hits_top_members` (P-1007). */
+  topMembers?: () => number;
 }): SafetyRules =>
   createSafetyRules({
-    store: postgresRuleStore(database),
+    store: postgresRuleStore(database, topMembers),
     source: postgresAbuseRuleSource(database),
     logger,
   });
@@ -39,6 +42,7 @@ export {
 export { ABUSE_RULE_TEST_POLICY, mountRuleRoutes, type RuleRoutesDeps } from './http/rule-routes';
 export {
   postgresRuleStore,
+  RULE_HITS_SETTINGS,
   registerRuleExecutors,
   ruleCreateExecutor,
   ruleDisableExecutor,

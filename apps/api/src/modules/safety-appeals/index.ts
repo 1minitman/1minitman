@@ -31,6 +31,7 @@ export const createSafetyAppealsModule = ({
   storage,
   lift = unavailableLift,
   credits = pendingCredits,
+  historyItems,
 }: {
   database: Database;
   config: Pick<RemoteConfigReader, 'getOr'>;
@@ -40,6 +41,8 @@ export const createSafetyAppealsModule = ({
   lift?: LiftPort;
   /** MOD-10's credit command once built; until then owed days answer 503 (GAP-MOD09-57). */
   credits?: CreditPort;
+  /** `cases.history_items` (P-1007), as the A14 case detail. */
+  historyItems?: () => number;
 }): SafetyAppeals => {
   registerAppealQueue(registry);
   return createSafetyAppeals({
@@ -48,6 +51,7 @@ export const createSafetyAppealsModule = ({
       lift,
       credits,
       ...(storage ? { storage } : {}),
+      ...(historyItems ? { historyItems } : {}),
       // P-0995: an evidence link lives `storage.download_url_seconds` (migration 0281).
       linkSeconds: async () =>
         clampDownloadSeconds(

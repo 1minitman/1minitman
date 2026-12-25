@@ -96,6 +96,9 @@ export const answerRemote = (
 ) => {
   const all = remoteKeys();
   const find = (path: string) => all.find((item) => path.endsWith(`/${item.key}`));
+  // Versions moved on by a change behind the page ("another admin").
+  const moved = new Map<string, string>();
+  const versionOf = (name: string) => moved.get(name) ?? remoteEtag(name);
   console.answer('GET /admin/v1/config/remote', (_body, state, _path, query) => {
     const refused = permitted(state, 'config.remote');
     if (refused) return refused;
@@ -108,7 +111,7 @@ export const answerRemote = (
     if (refused) return refused;
     const found = find(path);
     return found
-      ? { status: 200, json: found, headers: { etag: remoteEtag(found.key) } }
+      ? { status: 200, json: found, headers: { etag: versionOf(found.key) } }
       : problem(404, 'not_found');
   });
   console.answer('PUT /admin/v1/config/remote/{key}', (_body, state, path) => {
@@ -116,7 +119,7 @@ export const answerRemote = (
     if (!found) return problem(404, 'not_found');
     const refused = permitted(state, found.permission_key);
     if (refused) return refused;
-    if (state.calls.at(-1)?.ifMatch !== remoteEtag(found.key)) {
+    if (state.calls.at(-1)?.ifMatch !== versionOf(found.key)) {
       return problem(412, 'precondition_failed');
     }
     return {
@@ -138,6 +141,16 @@ export const answerRemote = (
       query.get('target_id') === 'checkin.response_minutes' ? (options.history ?? []) : [],
     ),
   }));
+  return {
+    /** Another admin's change to a key: a new value and version, and a newer `ETag`. */
+    changeBehind: (name: string, value: unknown) => {
+      const found = all.find((item) => item.key === name)!;
+      Object.assign(found, { value, version: found.version + 1 });
+      const etag = `"${name.length}-${found.version}"`;
+      moved.set(name, etag);
+      return etag;
+    },
+  };
 };
 
 /** One remote-config change in the audit log, for the history. */
@@ -360,6 +373,26 @@ export const answerMaintenance = (
   console.answer('GET /admin/v1/config/maintenance', (_body, state) => {
     const refused = permitted(state, 'config.maintenance');
     return refused ?? { status: 200, json: page(options.windows ?? maintenanceWindows()) };
+  });
+  // P-1015: the banner's read needs the session only, and answers four fields per window in force.
+  console.answer('GET /admin/v1/config/maintenance/live', (_body, state) => {
+    if (state.session !== 'signed_in') return problem(401, 'unauthenticated');
+    const windows = (options.windows ?? maintenanceWindows()) as {
+      id: string;
+      platforms: string[];
+      ends_at: string | null;
+      read_only: boolean;
+      is_active: boolean;
+      cancelled_at: string | null;
+    }[];
+    return {
+      status: 200,
+      json: {
+        items: windows
+          .filter((window) => window.is_active && !window.cancelled_at)
+          .map(({ id, platforms, ends_at, read_only }) => ({ id, platforms, ends_at, read_only })),
+      },
+    };
   });
   console.answer('POST /admin/v1/config/maintenance', (_body, state) => {
     const refused = permitted(state, 'config.maintenance');

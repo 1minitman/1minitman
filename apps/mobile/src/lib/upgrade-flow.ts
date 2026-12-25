@@ -5,6 +5,7 @@ import { Linking } from 'react-native';
 import { z } from 'zod';
 import { BILLING_WEB_APP_KEY, httpsOnly } from './billing';
 import { useConfig } from './config';
+import { toAppError } from './errors';
 import { ENTITLEMENTS_KEY, profileCalls } from './profile';
 import { upgradeCalls, upgradeKey, type UpgradeView } from './upgrade';
 
@@ -77,10 +78,21 @@ export const useUpgradeFlow = (current: FlowStep) => {
   });
   const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
   const inFlow = below && !toPm1 && view.data !== undefined;
+  // P-1013 (TRX-789) M20: the flow's read refused (403, 409, 503): the screen shows why with Retry,
+  // and Continue stays put instead of silently going back.
+  const entitlementsFailed = entitlements.data === undefined ? entitlements.error : null;
+  const viewFailed = below && view.data === undefined ? view.error : null;
+  const failedRead = flow !== null && !toPm1 ? (entitlementsFailed ?? viewFailed) : null;
+  const failed = failedRead ? toAppError(failedRead) : null;
+  const retry = () => {
+    if (entitlementsFailed) void entitlements.refetch();
+    else void view.refetch();
+  };
   const next = inFlow ? followingStep(view.data, current) : null;
   const pay = inFlow && next === 'pay' ? webApp : null;
 
   const goOn = async () => {
+    if (failed) return;
     if (toPm1 || !flow || !inFlow) {
       router.back();
       return;
@@ -103,5 +115,7 @@ export const useUpgradeFlow = (current: FlowStep) => {
     next,
     pay,
     goOn,
+    failed,
+    retry,
   };
 };

@@ -41,7 +41,6 @@
   "admin.remote.send": "Send for approval",
   "admin.remote.send_why": "A second super admin approves it before it goes live.",
   "admin.remote.send_fix": "Fix the errors above, then send.",
-  "admin.remote.refused_changed": "Someone changed this key since you opened it. Reload it and try again.",
   "admin.remote.history_title": "History",
   "admin.remote.history_failed": "The history did not load.",
   "admin.remote.history_empty": "No changes yet: the seed value is live.",
@@ -74,5 +73,7 @@
   "admin.remote.tuning_impact_basic": "Free members without the Black Badge see {count} specs a day. Premium and Gold have no daily limit.",
   "admin.remote.tuning_impact_verified_free": "Free members with the Black Badge see {count} specs a day. Premium and Gold have no daily limit.",
   "admin.remote.tuning_auth_limits": "One-time code sends per hour and the sign-in lockout are rate-limit policies, not settings here.",
-  "admin.remote.tuning_auth_limits_link": "Open Rate limits"
+  "admin.remote.tuning_auth_limits_link": "Open Rate limits",
+  "admin.remote.changed_title": "Someone else changed this key",
+  "admin.remote.changed_body": "What you typed is still here, but it was made against an older value. Load the latest to start again from it; your reason is kept."
 }

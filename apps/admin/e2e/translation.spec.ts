@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 import {
@@ -120,6 +120,26 @@ test.describe('one translation (A25e)', () => {
     await expect(review(page)).toBeDisabled();
   });
 
+  test('P-1015: a save refused with reauth_required asks "Confirm it\'s you", then saves with the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/comms/translations/n21.body?locale=pcm');
+    await expect(review(page)).toBeEnabled();
+    console.state.recentlyVerified = false;
+    await value(page).fill('{count, plural, one {# new spec} other {# new specs}} don show');
+    await reason(page).fill(REASON);
+    await save(page).click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to change a translation.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(
+      page.getByText('Saved as a draft in Naija Pidgin.', { exact: false }),
+    ).toBeVisible();
+    const puts = calls(console, 'PUT', '/n21.body/pcm');
+    expect(puts).toHaveLength(2);
+    expect(puts[1]?.idempotencyKey).toBe(puts[0]?.idempotencyKey);
+  });
+
   test('a first translation keeps English’s description, limit and ICU flag', async ({ page }) => {
     const { console } = await open(page, '/comms/translations/n21.body?locale=fr');
     await locales(page)
@@ -159,6 +179,23 @@ test.describe('one translation (A25e)', () => {
     await expect(page.getByTestId('translation.review-why')).toHaveText(
       'Already reviewed. It goes live at the next publish.',
     );
+  });
+
+  test('P-1015: a review refused with reauth_required asks "Confirm it\'s you", then marks it reviewed', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/comms/translations/n21.body?locale=pcm');
+    await expect(review(page)).toBeEnabled();
+    console.state.recentlyVerified = false;
+    await reason(page).fill(REASON);
+    await review(page).click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to review a translation.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(
+      page.getByText('Marked reviewed in Naija Pidgin.', { exact: false }),
+    ).toBeVisible();
+    expect(calls(console, 'POST', '/n21.body/pcm/review')).toHaveLength(2);
   });
 
   test('says why a save was refused: live text before a first publish, or a brand word', async ({

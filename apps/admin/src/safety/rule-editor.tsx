@@ -55,6 +55,7 @@ export function RuleForm({
   onDraft,
   onSent,
   onReload,
+  tried,
 }: {
   /** The stored rule for a change; none for a new rule. */
   rule?: AbuseRule;
@@ -62,6 +63,8 @@ export function RuleForm({
   onDraft: (next: RuleDraft) => void;
   onSent: (request: SentRequest) => void;
   onReload?: () => void;
+  /** P-1021 (X8 (k)): the dry run's refusal of this draft, said under the field it names. */
+  tried?: ApiProblem;
 }) {
   const actions = useRuleActions();
   const isNew = rule === undefined;
@@ -75,9 +78,13 @@ export function RuleForm({
     if (field === 'key' && duplicate) return t('admin.rules.key_taken');
     const local = problems.find((problem) => problem.field === field);
     if (shown && local) return ruleProblemText(local);
-    // The server's own refusal of a field, as its code says (never its English).
-    const remote = server?.errors.find((error) => error.path === field);
-    return remote ? serverFieldText(remote.code, t(FIELD_LABELS[field])) : undefined;
+    // The server's own refusal of a field, as its code says (never its English); the save's, or
+    // else the dry run's (P-1021, X8 (k)), with the character the API names when it gives one.
+    const remote =
+      server?.errors.find((error) => error.path === field) ??
+      tried?.errors.find((error) => error.path === field);
+    if (!remote) return undefined;
+    return serverFieldText(remote.code, t(FIELD_LABELS[field]));
   };
   const set = (next: Partial<RuleDraft>) => {
     setServer(undefined);
@@ -348,7 +355,19 @@ export function RulePending({ approvalId }: { approvalId: string }) {
   );
 }
 
-export function RuleDryRun({ rule, draft }: { rule: AbuseRule; draft: RuleDraft }) {
+export function RuleDryRun({
+  rule,
+  draft,
+  onRefused,
+}: {
+  rule: AbuseRule;
+  draft: RuleDraft;
+  /**
+   * P-1021 (X8 (k)): hands a 422 on the draft's fields to the form above; true when the form
+   * shows it, so this panel only points there.
+   */
+  onRefused?: (problem: ApiProblem) => boolean;
+}) {
   const actions = useRuleActions();
   const [sample, setSample] = useState('');
   const [surface, setSurface] = useState<RuleSurface>(rule.applies_to[0] ?? 'message');
@@ -366,7 +385,9 @@ export function RuleDryRun({ rule, draft }: { rule: AbuseRule; draft: RuleDraft 
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));
-    else setError(problemMessage(outcome.problem));
+    else if (outcome.kind === 'invalid' && onRefused?.(outcome.problem)) {
+      setError(t('admin.rules.test_pattern_refused'));
+    } else if (outcome.kind !== 'cancelled') setError(problemMessage(outcome.problem));
   };
 
   return (

@@ -1193,6 +1193,15 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'cms.application.cv_open',
     'careers/careers.integration.test.ts',
   ),
+  // MOD-15-API-06 grants (P-0871, TRX-646): an investor document grant and its revocation.
+  'POST /admin/v1/cms/investors/{id}/grants': mod15(
+    'cms.investor_document.grant',
+    'investor-grants/investor-grants.integration.test.ts',
+  ),
+  'POST /admin/v1/cms/investors/{id}/grants/{grantId}/revoke': mod15(
+    'cms.investor_document.grant_revoke',
+    'investor-grants/investor-grants.integration.test.ts',
+  ),
   // MOD-15-API-06b (P-0855, TRX-629): stories, careers and investors take the content workflow (a
   // job and an investor document have no locale, so no native review); a story's withdrawal and an
   // investor document's finance sign-off are one audited transaction each.
@@ -1726,7 +1735,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // and delete.
     // Plus A34's export request (P-0965).
     // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
-    expect(writes.length).toBe(369);
+    // Plus MOD-15-API-06's investor document grant and its revocation (P-0871).
+    expect(writes.length).toBe(371);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

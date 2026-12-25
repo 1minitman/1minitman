@@ -198,6 +198,7 @@ import ns_w05 from './w05.json';
 import ns_w06 from './w06.json';
 import ns_w07 from './w07.json';
 import ns_w08 from './w08.json';
+import ns_w09 from './w09.json';
 import ns_web from './web.json';
 import ns_welcome from './welcome.json';
 
@@ -400,6 +401,7 @@ const en = {
   ...ns_w06,
   ...ns_w07,
   ...ns_w08,
+  ...ns_w09,
   ...ns_web,
   ...ns_welcome,
 };

@@ -117,7 +117,7 @@ export const auditMark = async (database: Database, action: string) => {
 /** The audit rows of an action written after `mark`, as a plain array. */
 export const auditSince = async (database: Database, action: string, mark: string) => {
   const rows = await database.sql<
-    { after: Record<string, number>; actor_kind: string; target_id: string | null }[]
+    { after: Record<string, unknown>; actor_kind: string; target_id: string | null }[]
   >`
     SELECT after, actor_kind::text AS actor_kind, target_id FROM admin_audit_log
      WHERE action = ${action} AND id > ${mark}::bigint ORDER BY id`;

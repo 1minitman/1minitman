@@ -5,8 +5,10 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { z } from 'zod';
 import { ErrorText } from '@/components/feedback';
 import { refusalText } from '@/components/profile/upload-status';
+import { useConfig } from '@/lib/config';
 import { isAppError, messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
@@ -38,7 +40,8 @@ const lengthOf = (text: string) => Array.from(text).length;
  * "attach the last messages" only from a conversation; "also block"), then sent with the
  * reference. Online only: a report is never queued, so offline Send is off and says why. One
  * `Idempotency-Key` per report, kept across retries. The reported person is never told (rule 1).
- * Screenshots (P-0749): up to `REPORT_SCREENSHOTS_MAX`, each an `evidence` upload through the
+ * Screenshots (P-0749): up to the public `reports.screenshots_max` (P-1027, TRX-803; at most the
+ * contract's `REPORT_SCREENSHOTS_MAX`, none at 0), each an `evidence` upload through the
  * same pipeline as a profile photo (re-encoded to JPEG, no metadata); while one is still being
  * checked the API answers 409 `media_not_ready`, and Send tries again after `SCREENSHOT_WAITS_MS`
  * with the same key. "Visit Safety centre" waits for that screen (not shown). The opener passes
@@ -86,11 +89,14 @@ export default function Report() {
   const [key] = useState(() => uuidv7());
   const sending = useRef(false);
   const [shots, setShots] = useState<string[]>([]);
+  // P-1027 (TRX-803): the admin-managed cap from `GET /v1/config`; the contract's 5 is the ceiling.
+  const shotsMax = Math.min(
+    useConfig('reports.screenshots_max', z.number().int().min(0), REPORT_SCREENSHOTS_MAX),
+    REPORT_SCREENSHOTS_MAX,
+  );
   const shot = useMediaUpload((asset) =>
     setShots((list) =>
-      list.includes(asset.media_id) || list.length >= REPORT_SCREENSHOTS_MAX
-        ? list
-        : [...list, asset.media_id],
+      list.includes(asset.media_id) || list.length >= shotsMax ? list : [...list, asset.media_id],
     ),
   );
 
@@ -306,11 +312,11 @@ export default function Report() {
                       : messageOr(t, messageKeyFor(shot.state.error), 'error.internal')}
                   </ErrorText>
                 ) : null}
-                {shots.length < REPORT_SCREENSHOTS_MAX ? (
+                {shots.length < shotsMax ? (
                   <Button
                     label={fillMessage(t('h3.shots.add'), {
                       count: shots.length,
-                      max: REPORT_SCREENSHOTS_MAX,
+                      max: shotsMax,
                     })}
                     variant="secondary"
                     onPress={() => void shot.start('evidence')}

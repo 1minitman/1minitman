@@ -61,7 +61,8 @@ interface WaitingRow {
  *   is still marked and still waiting, so a second worker or a retry changes nothing. A template
  *   enrolled again between the read and the UPDATE is left alone.
  * - While BAN_HOLD_KEEPS_TEMPLATE holds, `retained_for_ban` rows are not touched (a ban holds the
- *   template as evidence) and each run counts them.
+ *   template as evidence) and each run counts them. The hold is read again right before each
+ *   vendor call (P-1026), so a ban placed while the run works through its page still keeps it.
  * - No field key: the run stops before calling the vendor and the rows wait. A reference that will
  *   not open is logged by member id and skipped; the vendor throwing is logged and retried.
  */
@@ -121,6 +122,18 @@ export const deleteWithdrawnTemplates = async (
         outcome.unreadable += 1;
         logger.error('face template reference unreadable', { user_id: row.user_id });
         continue;
+      }
+      // P-1026 (TRX-802): the page was read before this row's turn; a ban that has since put a
+      // hold on the template keeps it, so the hold is read again right before the vendor call.
+      if (BAN_HOLD_KEEPS_TEMPLATE) {
+        const [still] = await database.sql<{ held: boolean }[]>`
+          SELECT retained_for_ban AS held FROM face_templates
+           WHERE user_id = ${row.user_id}::uuid AND deleted_at = ${row.deleted_at}::timestamptz
+             AND vendor_deleted_at IS NULL`;
+        if (!still || still.held) {
+          if (still) outcome.heldForBan += 1;
+          continue;
+        }
       }
       try {
         await deps.vendor.deleteTemplate({

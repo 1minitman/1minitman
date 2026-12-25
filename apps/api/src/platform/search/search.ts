@@ -1,5 +1,7 @@
 import {
   ADMIN_SEARCH_PER_TYPE,
+  ADMIN_SEARCH_QUERY_MAX,
+  ADMIN_SEARCH_QUERY_MIN,
   ADMIN_SEARCH_TYPE_PATTERN,
   type AdminSearchItem,
   type AdminSearchResult,
@@ -77,7 +79,18 @@ export interface AdminSearchDeps {
   /** The pipeline's checks, as the admin stream filter uses them (MOD-01-API-05c). */
   ports: Pick<AdminAuthPorts, 'permission' | 'scope'>;
   logger: Logger;
+  /**
+   * `admin.search_query_min_chars` and `_max_chars`, read per search (P-1008, GAP-MOD00-82); the
+   * contract's 2..100 is the outer bound. Absent: the contract's bounds alone.
+   */
+  queryLength?: () => Promise<{ min: number; max: number }>;
 }
+
+/** P-1008 (TRX-784): the two keys' bounds; each can only narrow the contract's 2..100. */
+export const SEARCH_QUERY_SETTINGS = {
+  min: { fallback: ADMIN_SEARCH_QUERY_MIN, min: ADMIN_SEARCH_QUERY_MIN, max: 20 },
+  max: { fallback: ADMIN_SEARCH_QUERY_MAX, min: 20, max: ADMIN_SEARCH_QUERY_MAX },
+} as const;
 
 /** Splits `types=a,b` into keys; blanks are dropped and repeats kept once. */
 export const parseSearchTypes = (types: string | undefined): string[] | undefined => {
@@ -110,7 +123,12 @@ export const emptyAdminSearch: AdminSearch = {
     types ? Promise.reject(unknownTypes(types)) : Promise.resolve({ groups: [] }),
 };
 
-export const createAdminSearch = ({ registry, ports, logger }: AdminSearchDeps): AdminSearch => {
+export const createAdminSearch = ({
+  registry,
+  ports,
+  logger,
+  queryLength,
+}: AdminSearchDeps): AdminSearch => {
   /**
    * Whether the admin may read a type now: the permission held, in global scope. Scope
    * dimensions on search types are not matched, so a scoped holder sees none of that type: fail
@@ -131,6 +149,21 @@ export const createAdminSearch = ({ registry, ports, logger }: AdminSearchDeps):
 
   return {
     async search(admin, q, types) {
+      if (queryLength) {
+        const { min, max } = await queryLength();
+        const length = [...q].length;
+        if (length < min || length > max) {
+          throw new ProblemError('validation', {
+            errors: [
+              {
+                path: 'q',
+                code: length < min ? 'too_short' : 'too_long',
+                message: `Search with ${min} to ${max} characters`,
+              },
+            ],
+          });
+        }
+      }
       const all = registry.providers();
       if (types) {
         const unknown = types.filter((type) => !all.some((p) => p.type === type));

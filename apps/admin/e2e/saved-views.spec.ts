@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
-import { BREAK_GLASS_ROLE, fakeConsoleApi, roleIdOf } from './support/console-api';
+import { BREAK_GLASS_ROLE, fakeConsoleApi, problem, roleIdOf } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { ADA_EMAIL, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
@@ -10,7 +10,8 @@ import { mockSystem } from './support/shell';
 
 // A09's saved views (P-0693, TRX-470) on `/members`.
 
-const open = async (
+/** The page, the fake API and its store of views (a test may change a view behind the page). */
+const openWithViews = async (
   page: Page,
   path = '/members',
   views: Parameters<typeof answerSavedViews>[1] = [],
@@ -21,12 +22,21 @@ const open = async (
   answerRbac(console);
   answerApprovals(console);
   answerMembers(console);
-  answerSavedViews(console, views);
+  const store = answerSavedViews(console, views);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
-  return console;
+  return { console, store };
 };
+const open = async (...args: Parameters<typeof openWithViews>) =>
+  (await openWithViews(...args)).console;
+
+const CHANGED =
+  'This view changed or was removed meanwhile. The list has been read again: check it, then try again.';
+const listReads = (console: Awaited<ReturnType<typeof open>>) =>
+  console.state.calls.filter(
+    (call) => call.method === 'GET' && call.path === '/admin/v1/saved-views',
+  ).length;
 
 const saveAs = async (page: Page, name: string) => {
   await page.getByTestId('saved_views.save').click();
@@ -184,6 +194,72 @@ test.describe('saved views (A09)', () => {
       ['00', { query: 'order=asc&status=active' }, '"1000001"'],
       ['01', { shared_role_id: null }, '"1000002"'],
     ]);
+  });
+
+  test('P-1016: A6 an update refused as stale (412) says so, reads the list again, then goes with the new version', async ({
+    page,
+  }) => {
+    const { console, store } = await openWithViews(page, '/members', [
+      { name: 'Mine', query: 'status=active' },
+    ]);
+    await page.getByTestId('saved_views.select').selectOption({ label: 'Mine' });
+    await expect.poll(() => decodeURIComponent(page.url())).toContain('status=["active"]');
+    await page.getByTestId('members.order').selectOption('asc');
+    // Another tab renamed the view: its version moved on behind this page.
+    store[0]!.version = '2000000';
+    await console.settled();
+    const before = listReads(console);
+    await page.getByTestId('saved_views.update').click();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect.poll(() => listReads(console)).toBeGreaterThan(before);
+    // The list read again carries the new version, so the next press is not refused the same way.
+    await page.getByTestId('saved_views.update').click();
+    await expect(page.getByText('Updated “Mine”.')).toBeVisible();
+    expect(
+      console.state.calls.filter((call) => call.method === 'PATCH').map((call) => call.ifMatch),
+    ).toEqual(['"1000001"', '"2000000"']);
+  });
+
+  test('P-1016: A6 deleting a view removed meanwhile (404) says so and reads the list again', async ({
+    page,
+  }) => {
+    const { console, store } = await openWithViews(page, '/members', [
+      { name: 'Mine', query: 'status=active' },
+    ]);
+    await page.getByTestId('saved_views.select').selectOption({ label: 'Mine' });
+    await expect.poll(() => decodeURIComponent(page.url())).toContain('status=["active"]');
+    // Removed in another tab.
+    store.splice(0, 1);
+    await console.settled();
+    const before = listReads(console);
+    await page.getByTestId('saved_views.delete').click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete view' }).click();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    // The dialog about a view that is gone closes.
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect.poll(() => listReads(console)).toBeGreaterThan(before);
+    await expect(page.getByTestId('saved_views.select').locator('option')).toHaveCount(1);
+  });
+
+  test('P-1021: X8 (j) a name already used (409 duplicate) is said on the name; the dialog stays', async ({
+    page,
+  }) => {
+    const console = await open(page, '/members?status=active');
+    console.answer('POST /admin/v1/saved-views', () => problem(409, 'duplicate'));
+    await page.getByTestId('saved_views.save').click();
+    await page.getByTestId('saved_views.name').fill('Active members');
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: 'Save view' }).click();
+    await expect(page.getByTestId('saved_views.name')).toHaveAccessibleDescription(
+      /You already have a view with this name\. Choose another\./,
+    );
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('saved_views.name')).toHaveValue('Active members');
+    // Typing a new name puts the sentence away.
+    await page.getByTestId('saved_views.name').fill('Active members 2');
+    await expect(page.getByTestId('saved_views.name')).not.toHaveAccessibleDescription(
+      /already have a view/,
+    );
   });
 
   test('no axe violations with the save dialog open, at every width', async ({ page }) => {

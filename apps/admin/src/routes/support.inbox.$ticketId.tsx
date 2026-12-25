@@ -17,9 +17,16 @@ import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import {
+  anyFieldError,
+  call,
+  fieldErrorsOf,
+  problemMessage,
+  problemOf,
+  type ApiProblem,
+} from '../lib/problem';
 import { adminName } from '../lib/rbac';
 import {
   isClosed,
@@ -96,6 +103,19 @@ function TicketPage() {
 
 type Dialog = { kind: 'escalate' } | { kind: 'merge'; targetId: string } | undefined;
 
+// P-1021 (X8): the PATCH body's fields are the controls' own, each with its name.
+type TicketField = keyof TicketDraft;
+const TICKET_LABEL: Record<TicketField, MessageKey> = {
+  status: 'admin.support.column_status',
+  priority: 'admin.support.column_priority',
+  assigned_admin_id: 'admin.support.column_assignee',
+};
+const TICKET_FIELDS: Readonly<Record<string, TicketField>> = {
+  status: 'status',
+  priority: 'priority',
+  assigned_admin_id: 'assigned_admin_id',
+};
+
 function Ticket({
   ticket,
   etag,
@@ -139,11 +159,18 @@ function Ticket({
     });
   };
   const [busy, setBusy] = useState<string | undefined>();
-  const [draft, setDraft] = useState<TicketDraft>({
+  const [draft, setDraftState] = useState<TicketDraft>({
     status: ticket.status,
     priority: ticket.priority,
     assigned_admin_id: ticket.assigned_admin_id,
   });
+  // P-1021 (X8): the controls the API refused (422 `validation`, such as an assignee it does not
+  // allow), under each until it changes.
+  const [refused, setRefused] = useState<Partial<Record<TicketField, string>>>({});
+  const setDraft = (next: TicketDraft) => {
+    setRefused({});
+    setDraftState(next);
+  };
   const [mergeText, setMergeText] = useState('');
   const [dialog, setDialog] = useState<Dialog>();
   const [caseRef, setCaseRef] = useState<string | undefined>();
@@ -159,7 +186,13 @@ function Ticket({
       queryClient.invalidateQueries({ queryKey: ['support', 'queue'] }),
     ]);
 
-  const run = async (name: string, label: string, work: () => Promise<unknown>) => {
+  const run = async (
+    name: string,
+    label: string,
+    work: () => Promise<unknown>,
+    /** Says a refusal on the screen itself; true when it did, so no toast is shown. */
+    placed?: (problem: ApiProblem) => boolean,
+  ) => {
     setBusy(name);
     try {
       await stepUp.run(work, label);
@@ -168,6 +201,7 @@ function Ticket({
     } catch (error) {
       if (!isStepUpCancelled(error)) {
         const problem = problemOf(error);
+        if (placed?.(problem)) return false;
         toast.show({
           tone: 'error',
           message:
@@ -209,16 +243,26 @@ function Ticket({
 
   const save = async () => {
     if (!patch) return;
+    setRefused({});
     // The key goes with this change of this version (P-0994): a retry is answered once.
-    const ok = await run('save', t('admin.support.save'), () =>
-      saveKey.run({ etag, patch }, (header) =>
-        call(
-          api.PATCH('/admin/v1/support/tickets/{id}', {
-            params: { path: { id: ticket.id }, header: { ...header, 'if-match': etag } },
-            body: patch,
-          } as never),
+    const ok = await run(
+      'save',
+      t('admin.support.save'),
+      () =>
+        saveKey.run({ etag, patch }, (header) =>
+          call(
+            api.PATCH('/admin/v1/support/tickets/{id}', {
+              params: { path: { id: ticket.id }, header: { ...header, 'if-match': etag } },
+              body: patch,
+            } as never),
+          ),
         ),
-      ),
+      (problem) => {
+        const fields = fieldErrorsOf(problem, TICKET_FIELDS, (field) => t(TICKET_LABEL[field]));
+        if (!anyFieldError(fields)) return false;
+        setRefused(fields);
+        return true;
+      },
     );
     if (ok) toast.show({ tone: 'success', message: t('admin.support.saved') });
   };
@@ -410,7 +454,7 @@ function Ticket({
         </div>
 
         <aside className="flex flex-col gap-4" data-testid="support.controls">
-          <Field label={t('admin.support.column_status')}>
+          <Field label={t('admin.support.column_status')} error={refused.status}>
             {(control) => (
               <Select
                 {...control}
@@ -429,7 +473,7 @@ function Ticket({
               </Select>
             )}
           </Field>
-          <Field label={t('admin.support.column_priority')}>
+          <Field label={t('admin.support.column_priority')} error={refused.priority}>
             {(control) => (
               <Select
                 {...control}
@@ -446,7 +490,7 @@ function Ticket({
               </Select>
             )}
           </Field>
-          <Field label={t('admin.support.column_assignee')}>
+          <Field label={t('admin.support.column_assignee')} error={refused.assigned_admin_id}>
             {(control) => (
               <Select
                 {...control}
