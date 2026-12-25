@@ -124,6 +124,7 @@ import { createQueueRegistry, moderationCaseReassigner } from './modules/review-
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
+import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
 import { postgresStoryStore } from './modules/stories';
 import { createEntitlementResolver, createEntitlementSignal } from '@1minitman/entitlements';
 import {
@@ -1318,6 +1319,15 @@ const app = createApp({
         exportsStorage,
         storageSettings.linkSeconds,
       ),
+    },
+    // MOD-15-API-06 grants (P-0871, TRX-646): grants on the admin login, opens on the member one.
+    investorGrants: {
+      grants: postgresGrantsStore({
+        database: adminDatabase,
+        cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+        appEnv: env.APP_ENV,
+      }),
+      open: postgresOpenStore(database, exportsStorage),
     },
     // MOD-15-API-09 part b (P-0913, TRX-688): story shares; W08 carries the partner's link.
     stories: postgresStoryStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),

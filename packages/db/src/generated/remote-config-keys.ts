@@ -1079,6 +1079,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'intro',
   },
+  'investors.grant_link_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 30,
+    group: 'cms',
+  },
   'lapse.hide_extras_days': {
     valueType: 'int',
     isPublic: true,

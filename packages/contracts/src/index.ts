@@ -37,6 +37,7 @@ export * from './schemas/admin-cms-collections';
 export * from './schemas/admin-cms-settings';
 export * from './schemas/admin-cms-media';
 export * from './schemas/careers';
+export * from './schemas/investor-grants';
 export * from './schemas/website-stories';
 export * from './schemas/cms-publishing';
 export * from './banned-terms';
