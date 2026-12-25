@@ -22,6 +22,13 @@ type Action = 'request' | 'download';
 type Mode = 'password' | 'code';
 
 /**
+ * Download-link refusals that mean the copy shown as ready is not (P-1028 (TRX-804) M13): 410
+ * `expired`, 409 `illegal_state` (no longer ready) and 404 (none). The latest export is read
+ * again, so the panel stops offering Download and a new copy can be requested.
+ */
+const LINK_ENDED: ReadonlySet<string> = new Set(['expired', 'illegal_state', 'not_found']);
+
+/**
  * H6's "Download my data" (P-0728, TRX-506; closes GAP-MOD05-23): the latest export's state, a
  * request, and the download once ready, inside H6 because a suspended or banned member cannot reach
  * LG6 (coordinator, 21 Dec 2026). Both calls need a recent re-authentication: when the API asks,
@@ -86,7 +93,13 @@ export const ExportPanel = ({
       setPending(null);
     } catch (thrown) {
       if (needsReauth(thrown)) setPending(action);
-      else say(thrown);
+      else {
+        if (action === 'download' && LINK_ENDED.has(toAppError(thrown).reason)) {
+          setPending(null);
+          void queryClient.invalidateQueries({ queryKey: DATA_EXPORT_KEY });
+        }
+        say(thrown);
+      }
     } finally {
       setBusy(false);
     }
@@ -161,7 +174,8 @@ export const ExportPanel = ({
         </Text>
       ) : null}
       {latest.error ? (
-        <ErrorText testID="h6.export.loadError">{t('error.internal')}</ErrorText>
+        // P-1028 (TRX-804): the read's own refusal, not always `error.internal`.
+        <ErrorText testID="h6.export.loadError">{errorText(t, toAppError(latest.error))}</ErrorText>
       ) : null}
 
       {pending ? (

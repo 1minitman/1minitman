@@ -7,7 +7,12 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { WaitBox } from '@/components/wait-box';
 import { linkFor } from '@/lib/auth/sign-in-links';
-import { channelsInOrder, signInCalls, type CodeChannel } from '@/lib/auth/sign-in';
+import {
+  channelsInOrder,
+  signInCalls,
+  signInTokenEnded,
+  type CodeChannel,
+} from '@/lib/auth/sign-in';
 import { toAppError } from '@/lib/errors';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useRetryWait } from '@/lib/use-wait';
@@ -32,6 +37,7 @@ export default function VerifyDevice() {
   const pending = useSignInStore((state) => state.pending);
   const codeSent = useSignInStore((state) => state.codeSent);
   const locked = useSignInStore((state) => state.locked);
+  const signInEnded = useSignInStore((state) => state.signInEnded);
   const channels = channelsInOrder(pending?.channels ?? []);
   const [channel, setChannel] = useState<CodeChannel | null>(channels[0] ?? null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -54,6 +60,12 @@ export default function VerifyDevice() {
       if (error.reason === 'locked' && error.until) {
         locked(error.until);
         router.replace('/locked');
+        return;
+      }
+      // P-1028 (TRX-804) M5: a spent or expired pending token starts the sign-in again at L1.
+      if (signInTokenEnded(error)) {
+        signInEnded(errorText(t, error));
+        router.replace('/sign-in');
         return;
       }
       const held = wait.holdFor(error);
