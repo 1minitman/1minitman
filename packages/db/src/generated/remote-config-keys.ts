@@ -841,6 +841,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 1,
     group: 'chat',
   },
+  'dm_request.spam_weights': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'chat',
+  },
   'email.footer.address': {
     valueType: 'string',
     isPublic: false,
