@@ -5,6 +5,7 @@ import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
+import { postgresMatchReader } from '../discovery';
 import type { AbuseRuleEvaluator } from '../member-identity';
 import { chatMediaSigning, createIntroService, type IntroPresence } from './index';
 
@@ -179,10 +180,85 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
     const i = await intro();
     await service().decide(i.a, i.id, 'keep');
     expect(await service().decide(i.b, i.id, 'move_on')).toEqual({ outcome: 'moved_on' });
-    expect(frames.map((f) => f.data.outcome)).toEqual(['moved_on', 'moved_on']);
+    // P-1032: only the mover (b) is told moved_on; a, who kept, is sent what an expiry sends.
+    expect(frames.map((f) => [f.userId, f.data.outcome])).toEqual([
+      [i.a, 'expired'],
+      [i.b, 'moved_on'],
+    ]);
     const [cool] = await admin.db.execute<{ n: number }>(sql`
       SELECT count(*)::int AS n FROM pair_cooldowns WHERE user_id IN (${i.a}::uuid, ${i.b}::uuid)`);
     expect(cool!.n).toBe(2);
+  });
+
+  test('P-1032: the first to move on settles it; the member who had not chosen is sent and reads what an expiry leaves, the mover moved_on', async () => {
+    frames.length = 0;
+    const i = await intro();
+    for (const [k, id] of [i.a, i.b].entries()) {
+      await admin.db.execute(sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+        VALUES (${id}::uuid, ${`Dec${k}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    }
+    expect(await service().decide(i.a, i.id, 'move_on')).toEqual({ outcome: 'moved_on' });
+    // The frame: moved_on to the mover, expired (intro.expire's outcome) to the other.
+    expect(frames.map((f) => [f.userId, f.type, f.data])).toEqual([
+      [i.a, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'moved_on' }],
+      [i.b, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'expired' }],
+    ]);
+    // GET /v1/matches/{id}: intro_expired and the intro expired for the other; moved_on for the mover.
+    const reader = postgresMatchReader(database);
+    expect(await reader.match(i.b, i.matchId)).toMatchObject({
+      status: 'intro_expired',
+      introStatus: 'expired',
+    });
+    expect(await reader.match(i.a, i.matchId)).toMatchObject({
+      status: 'moved_on',
+      introStatus: 'decided',
+    });
+    // The intro reads: the other is answered as for an expired intro; the stored rows are unchanged.
+    expect(await refusal(service().open(i.b, i.id))).toBe('expired');
+    expect(await refusal(service().decide(i.b, i.id, 'keep'))).toBe('not_found');
+    expect(await refusal(service().skip(i.b, i.id))).toBe('not_found');
+    expect(await refusal(service().open(i.a, i.id))).toBe('already_decided');
+    const [stored] = await admin.db.execute<{ status: string; outcome: string; match: string }>(sql`
+      SELECT s.status::text AS status, s.outcome, m.status::text AS match
+        FROM intro_sessions s JOIN matches m ON m.id = s.match_id WHERE s.id = ${i.id}::uuid`);
+    expect({ ...stored }).toEqual({ status: 'decided', outcome: 'moved_on', match: 'moved_on' });
+    // A repeat by the mover tells each the same again.
+    frames.length = 0;
+    expect(await service().decide(i.a, i.id, 'move_on')).toEqual({ outcome: 'moved_on' });
+    expect(frames.map((f) => f.data.outcome)).toEqual(['moved_on', 'expired']);
+  });
+
+  test('P-1032: one keeps, the other then moves on: the keeper is sent and reads what an expiry leaves, the mover moved_on', async () => {
+    frames.length = 0;
+    const i = await intro();
+    for (const [k, id] of [i.a, i.b].entries()) {
+      await admin.db.execute(sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+        VALUES (${id}::uuid, ${`Kep${k}`}, DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    }
+    expect(await service().decide(i.a, i.id, 'keep')).toEqual({ outcome: 'waiting' });
+    expect(await service().decide(i.b, i.id, 'move_on')).toEqual({ outcome: 'moved_on' });
+    expect(frames.map((f) => [f.userId, f.type, f.data])).toEqual([
+      [i.a, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'expired' }],
+      [i.b, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'moved_on' }],
+    ]);
+    const reader = postgresMatchReader(database);
+    expect(await reader.match(i.a, i.matchId)).toMatchObject({
+      status: 'intro_expired',
+      introStatus: 'expired',
+    });
+    expect(await reader.match(i.b, i.matchId)).toMatchObject({
+      status: 'moved_on',
+      introStatus: 'decided',
+    });
+    // The keeper's open, decide and skip answer as after an expiry; nothing more is sent.
+    frames.length = 0;
+    expect(await refusal(service().open(i.a, i.id))).toBe('expired');
+    expect(await refusal(service().decide(i.a, i.id, 'keep'))).toBe('not_found');
+    expect(await refusal(service().skip(i.a, i.id))).toBe('not_found');
+    expect(frames).toEqual([]);
+    expect(await refusal(service().open(i.b, i.id))).toBe('already_decided');
   });
 
   test('rule 7: a Free member’s keep is saved; after both keep they are offered Premium (403 entitlement)', async () => {

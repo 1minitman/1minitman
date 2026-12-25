@@ -50,7 +50,6 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     effect_key: string | null;
     meetup_id: string | null;
     safety_verdict: string;
-    safety_flags: string[];
     created_at: string;
     cursor_key: string;
     deleted_at: string | null;
@@ -61,7 +60,7 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     sql`
     SELECT m.id::text AS id, m.sender_id::text AS sender_id, m.kind::text AS kind, m.body,
            m.reply_to_id::text AS reply_to_id, m.effect_key, m.meetup_id::text AS meetup_id,
-           m.safety_verdict::text AS safety_verdict, m.safety_flags,
+           m.safety_verdict::text AS safety_verdict,
            ${iso(sql`m.created_at`)} AS created_at, ${micros(sql`m.created_at`)} AS cursor_key,
            ${iso(sql`m.deleted_at`)} AS deleted_at,
            coalesce((SELECT json_agg(json_build_object(
@@ -92,7 +91,6 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     effectKey: r.effect_key,
     meetupId: r.meetup_id,
     safetyVerdict: r.safety_verdict,
-    safetyFlags: r.safety_flags,
     createdAt: r.created_at,
     cursorKey: r.cursor_key,
     deletedAt: r.deleted_at,
