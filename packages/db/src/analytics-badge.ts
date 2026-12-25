@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { assertRange, type DayRange, type RateCell, rateCell, SMALL_CELL } from './analytics-cells';
+import { assertRange, type DayRange, type RateCell, cellRules } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, memberScopeSql } from './analytics-scope';
 import type { Tx } from './transactions';
 
@@ -33,6 +33,7 @@ export const badgeMeasures = async (tx: Tx, query: BadgeQuery): Promise<BadgeMea
   assertRange(query.range);
   const from = dayStart(query.range.from);
   const to = dayAfter(query.range.to);
+  const { rateCell, isSmall } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id, u.created_at FROM users u LEFT JOIN profiles p ON p.user_id = u.id
@@ -61,7 +62,7 @@ export const badgeMeasures = async (tx: Tx, query: BadgeQuery): Promise<BadgeMea
   >[];
   const n = (key: string): number => Number(row?.[key] ?? 0);
   const decidedMembers = n('decided_members');
-  const suppressed = decidedMembers > 0 && decidedMembers < SMALL_CELL;
+  const suppressed = isSmall(decidedMembers);
   const seconds = (key: string): number | null =>
     suppressed || row?.[key] == null ? null : Number(row[key]);
   return {
