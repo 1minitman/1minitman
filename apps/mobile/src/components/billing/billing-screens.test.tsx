@@ -511,3 +511,57 @@ describe('BL7 the Premium trial', () => {
     expect(screen.getByTestId('bl7.none')).toBeOnTheScreen();
   });
 });
+
+describe('a failed read is never a reassuring state (P-1011, M18)', () => {
+  const cases = [
+    { name: 'BL5', ui: () => <Grace />, id: 'bl5', calm: 'bl5.none', read: () => calls.billing },
+    {
+      name: 'BL4',
+      ui: () => <PlanChanged />,
+      id: 'bl4',
+      calm: 'bl4.none',
+      read: () => calls.billing,
+    },
+    { name: 'BL7', ui: () => <Trial />, id: 'bl7', calm: 'bl7.none', read: () => calls.trial },
+  ] as const;
+
+  it.each(cases)(
+    '$name: the reason and Retry, not its "all is well"; Retry reads again',
+    async ({ ui, id, calm, read }) => {
+      read().mockRejectedValueOnce(problem('dependency_unavailable', 503));
+      await show(ui());
+      expect(screen.getByTestId(`${id}.error`)).toBeOnTheScreen();
+      expect(screen.queryByTestId(calm)).toBeNull();
+      await fireEvent.press(screen.getByTestId(`${id}.error.retry`));
+      await flush();
+      expect(screen.queryByTestId(`${id}.error`)).toBeNull();
+    },
+  );
+
+  it('BL3: where to cancel needs the plan; a failed read says so instead of dropping the link', async () => {
+    calls.billing.mockRejectedValueOnce(problem('rate_limited', 429));
+    await show(<CancelPlan />);
+    expect(screen.getByTestId('bl3.error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('bl3.cancel')).toBeNull();
+    await fireEvent.press(screen.getByTestId('bl3.error.retry'));
+    await flush();
+    expect(screen.queryByTestId('bl3.error')).toBeNull();
+    expect(screen.getByTestId('bl3.cancel')).toBeOnTheScreen();
+  });
+});
+
+describe('BL1 on hold opens the store only over https (P-1011)', () => {
+  it('a store link that is not https offers no action', async () => {
+    calls.billing.mockResolvedValue(
+      billing({
+        banner: 'on_hold',
+        subscription: subscription({ status: 'on_hold' }),
+        store_manage_url: 'http://apps.example.test/account',
+      }),
+    );
+    await show(<BillingHub />);
+    expect(screen.getByTestId('bl1.notice.on_hold')).toBeOnTheScreen();
+    expect(screen.queryByTestId('bl1.notice.action')).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+});

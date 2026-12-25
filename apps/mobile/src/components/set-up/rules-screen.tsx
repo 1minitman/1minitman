@@ -1,7 +1,7 @@
 import { Button, Text, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { ErrorText, errorMessage, SignUpFrame } from '@/components/sign-up/parts';
@@ -99,6 +99,7 @@ export const RulesScreen = () => {
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const queryClient = useQueryClient();
   // The documents' current versions, which the consents name (read once per language).
   const read = useQuery({
     queryKey: ['legal', 'C5', locale],
@@ -124,7 +125,15 @@ export const RulesScreen = () => {
       const next = await recordRuleConsents(documents);
       router.push(routeForStep(next));
     } catch (thrown) {
-      setFormError(errorMessage(t, toAppError(thrown)));
+      const failure = toAppError(thrown);
+      // 422 `version_not_current` (P-1011, M3): a document changed since it was read. The current
+      // versions are read again and the ticks cleared, so the member agrees to what is in force
+      // and the next send names those versions, never the stale ones again.
+      if (failure.reason === 'version_not_current') {
+        setTicked({ adult: false, terms: false, guidelines: false });
+        void queryClient.invalidateQueries({ queryKey: ['legal', 'C5', locale] });
+      }
+      setFormError(errorMessage(t, failure));
     } finally {
       setSaving(false);
     }

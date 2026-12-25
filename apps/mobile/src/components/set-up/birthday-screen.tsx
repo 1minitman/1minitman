@@ -13,7 +13,7 @@ import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { clearLocalData } from '@/lib/sign-out';
 import { birthLabel, digitsOnly, parseBirth } from '@/lib/sign-up/birthday';
-import { routeForStep } from '@/lib/sign-up/calls';
+import { realSetUpRoute, routeForStep } from '@/lib/sign-up/calls';
 import { isAgeGateBlocked, saveSetUpStep } from '@/lib/sign-up/setup-calls';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSetUpStore } from '@/stores/set-up';
@@ -69,6 +69,16 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
         useSetUpStore.getState().clear();
         router.replace(AGE_BLOCKED_ROUTE);
         return;
+      }
+      // 409 `illegal_state`: the app's idea of the step is stale; go to where set-up really
+      // stands (P-1011, M2). If even that read fails, the error stays on this screen.
+      if (failure.reason === 'illegal_state') {
+        try {
+          router.replace(await realSetUpRoute());
+          return;
+        } catch {
+          // Shown below.
+        }
       }
       setFormError(errorMessage(t, failure));
     } finally {

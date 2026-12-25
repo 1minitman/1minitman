@@ -152,6 +152,23 @@ describe('C6 · Location', () => {
     expect(save).toHaveBeenLastCalledWith({ source: 'city', city_id: 1, invite_code: 'ABC123' });
   });
 
+  it('a completion that fails after the place is saved is retried alone, never the redeemed code again (P-1011, M1)', async () => {
+    save.mockRejectedValueOnce(refused('invite_required', { status: 403 }));
+    complete.mockRejectedValueOnce(refused('dependency_unavailable', { status: 503 }));
+    await render(<Screen />);
+    await pickLagos();
+    await fireEvent.changeText(await screen.findByTestId('location.inviteCode'), 'ABC123');
+    await fireEvent.press(screen.getByTestId('location.invite.send'));
+    await waitFor(() => expect(complete).toHaveBeenCalledTimes(1));
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    // The place and its code were saved once; trying again only completes.
+    await fireEvent.press(screen.getByTestId('location.invite.send'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/specs'));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenLastCalledWith({ source: 'city', city_id: 1, invite_code: 'ABC123' });
+    expect(complete).toHaveBeenCalledTimes(2);
+  });
+
   it('a wrong, used or expired code shows on the field and stays', async () => {
     save.mockRejectedValueOnce(refused('invite_required', { status: 403 })).mockRejectedValueOnce(
       refused('validation', {
