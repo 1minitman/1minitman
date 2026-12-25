@@ -1,7 +1,6 @@
 import type { Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
-import type { LiveNumber } from '../../platform/settings';
 import { dummyPasswordHash, verifyPassword } from '../../platform/passwords';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import type { CodeEmailSender } from './application/credential-ports';
@@ -18,7 +17,8 @@ import { createRedisNonceLedger } from './infrastructure/provider-nonces';
 import {
   createJwksCache,
   createProviderTokenVerifier,
-  timedFetch,
+  JWKS_FETCH_TIMEOUT_MS,
+  timedFetchWith,
   type Fetch,
   type OAuthProvider,
 } from './infrastructure/provider-tokens';
@@ -57,8 +57,6 @@ export const oauthAudiencesFromEnv = (
 export interface OAuthModuleDeps {
   database: Database;
   redis: RedisClient;
-  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
-  redisTimeoutMs?: LiveNumber;
   rateLimits: RateLimits;
   flags: SignupFlags;
   core: CredentialCore;
@@ -67,10 +65,16 @@ export interface OAuthModuleDeps {
   audiences: Record<OAuthProvider, readonly string[]>;
   /** The JWKS fetch; tests serve their own keys. */
   fetch?: Fetch;
+  /** Reads `vendors.oauth_jwks.timeout_ms` on every JWKS fetch (P-1005); the coded 2 s when absent. */
+  jwksTimeoutMs?: () => Promise<number>;
   /** Unwired until MOD-11's code template (GAP-MOD03-31). */
   sender?: CodeEmailSender;
   logger: Logger;
 }
+
+/** The JWKS fetch: the test's own, else the providers' at `vendors.oauth_jwks.timeout_ms`. */
+const jwksFetch = (deps: Pick<OAuthModuleDeps, 'fetch' | 'jwksTimeoutMs'>): Fetch =>
+  deps.fetch ?? timedFetchWith(deps.jwksTimeoutMs ?? JWKS_FETCH_TIMEOUT_MS);
 
 /** Composes Google and Apple sign-in (MOD-03-API-06a) on API-01's core and API-04's step. */
 export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
@@ -80,10 +84,10 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
     attempts: createSignInStore(deps.database),
     signInMember: deps.signIn.signInMember,
     sessions: deps.sessions,
-    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
-    nonces: createRedisNonceLedger(deps.redis, undefined, deps.redisTimeoutMs),
+    verifier: createProviderTokenVerifier(createJwksCache(jwksFetch(deps))),
+    nonces: createRedisNonceLedger(deps.redis),
     audiences: deps.audiences,
-    links: createRedisLinkTokens({ redis: deps.redis, timeoutMs: deps.redisTimeoutMs }),
+    links: createRedisLinkTokens({ redis: deps.redis }),
     otp: deps.core.otp,
     lockout: deps.core.lockout,
     passwords: { verify: verifyPassword, dummyHash: dummyPasswordHash },
@@ -98,7 +102,7 @@ export const createOAuthModule = (deps: OAuthModuleDeps): OAuthSignIn =>
 
 export type SignInMethodsModuleDeps = Pick<
   OAuthModuleDeps,
-  'database' | 'redis' | 'redisTimeoutMs' | 'core' | 'audiences' | 'fetch' | 'logger'
+  'database' | 'redis' | 'core' | 'audiences' | 'fetch' | 'jwksTimeoutMs' | 'logger'
 > & {
   /** Tests only: the PostgreSQL store, wrapped. */
   store?: SignInMethodsStore;
@@ -110,8 +114,8 @@ export const createSignInMethodsModule = (deps: SignInMethodsModuleDeps): SignIn
     database: deps.database,
     store: deps.store ?? createSignInMethodsStore(),
     linkIdentity: createOAuthStore(deps.database).linkIdentity,
-    verifier: createProviderTokenVerifier(createJwksCache(deps.fetch ?? timedFetch)),
-    nonces: createRedisNonceLedger(deps.redis, undefined, deps.redisTimeoutMs),
+    verifier: createProviderTokenVerifier(createJwksCache(jwksFetch(deps))),
+    nonces: createRedisNonceLedger(deps.redis),
     audiences: deps.audiences,
     newPassword: deps.core.newPassword,
     logger: deps.logger,
