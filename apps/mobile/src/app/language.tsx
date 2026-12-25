@@ -1,5 +1,5 @@
 import { Button, Text } from '@1minitman/ui-native';
-import { Stack, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -26,7 +26,6 @@ export default function Language() {
 
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-bg px-4 pt-4" testID="screen.OB2">
-      <Stack.Screen options={{ presentation: 'formSheet', headerShown: false }} />
       <Text variant="h3" accessibilityRole="header">
         {t('ob2.title')}
       </Text>

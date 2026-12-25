@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import BlockSheet from '@/app/block/[userId]';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { blockCalls } from '@/lib/safety';
+import { blockCalls, noteUnblocked, wasBlockedHere } from '@/lib/safety';
 
 // H4 (P-0747) with mocked calls and router. Synthetic ids and names.
 const USER = '0190f0f0-0000-7000-8000-0000000000b1';
@@ -40,6 +40,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   useNetworkStore.setState({ online: true });
   mockParams = { userId: USER, surface: 'spec_profile', name: 'Tunde' };
+  noteUnblocked(USER);
 });
 
 test('confirm names the person; Block sends once with the surface and the warning haptic', async () => {
@@ -53,8 +54,11 @@ test('confirm names the person; Block sends once with the surface and the warnin
   expect(calls.block).toHaveBeenCalledTimes(1);
   expect(calls.block).toHaveBeenCalledWith(USER, 'spec_profile');
   expect(mockHaptic).toHaveBeenCalledWith('warning');
+  expect(wasBlockedHere(USER)).toBe(false);
   await act(async () => finish({ id: 'b1', undo_until: later() }));
   expect(screen.getByTestId('h4.blocked')).toBeOnTheScreen();
+  // D4 beneath reads this once the sheet closes, and goes back to the deck (P-0981).
+  expect(wasBlockedHere(USER)).toBe(true);
   expect(screen.getByTestId('h4.toast.message')).toHaveTextContent('Tunde is blocked');
   // H5 (P-0751).
   await press('h4.blockedList');
@@ -87,8 +91,11 @@ test('Undo deletes the block, with the selection haptic, and closes the sheet', 
   calls.unblock.mockResolvedValue(undefined);
   await show();
   await press('h4.block');
+  expect(wasBlockedHere(USER)).toBe(true);
   await press('h4.toast.undo');
   expect(calls.unblock).toHaveBeenCalledWith('b1');
+  // Undone: D4 stays on the profile (P-0981).
+  expect(wasBlockedHere(USER)).toBe(false);
   expect(mockHaptic).toHaveBeenCalledWith('selection');
   expect(mockRouter.back).toHaveBeenCalled();
 });
@@ -127,6 +134,7 @@ test('a refusal shows on the sheet, which stays on confirm', async () => {
   await press('h4.block');
   expect(screen.getByTestId('h4.error')).toBeOnTheScreen();
   expect(screen.getByTestId('h4.confirm')).toBeOnTheScreen();
+  expect(wasBlockedHere(USER)).toBe(false);
 });
 
 test('an unknown surface or no person: nothing to block', async () => {

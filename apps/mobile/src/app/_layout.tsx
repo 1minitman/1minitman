@@ -29,6 +29,9 @@ void SplashScreen.preventAutoHideAsync();
 
 // Root layout: the ES5 network banner and OB1's read-only banner above every screen, and OB1
 // over every screen when the configuration turns a required update or maintenance on (P-0719).
+/** A sheet over the screen it opened from (H4 Block, D1F Filters, D2 Status, OB2 Language). */
+const SHEET = { presentation: 'formSheet', headerShown: false } as const;
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
   const ready = fontsLoaded || Boolean(fontError);
@@ -58,6 +61,15 @@ function RootLayout() {
             name="(tabs)"
             options={{ animation: 'fade', animationDuration: duration.base }}
           />
+          {/*
+            The sheets are declared here, where the stack presents them (P-0981). Set from inside
+            the screen, iOS first showed them full-screen under the status bar, and H4 lost its
+            blocked state when the screens beneath it read again.
+          */}
+          <Stack.Screen name="block/[userId]" options={SHEET} />
+          <Stack.Screen name="filters" options={SHEET} />
+          <Stack.Screen name="status" options={SHEET} />
+          <Stack.Screen name="language" options={SHEET} />
         </Stack>
         <VersionGate />
       </SafeAreaProvider>

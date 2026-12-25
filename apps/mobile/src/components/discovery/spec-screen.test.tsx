@@ -5,15 +5,18 @@ import SpecProfileScreen from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { profileCalls } from '@/lib/profile';
+import { noteBlocked, noteUnblocked } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
 
 // MOD-07-MOB-05 (P-0678): D4 against a stand-in API and router.
 const ID = '0190f0f0-0000-7000-8000-0000000000d1';
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 let mockParams: Record<string, string> = { id: ID, tab: 'international' };
+// A focus is a mount here: the screen is focused once, as it opens (P-0981 reads it on focus).
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
@@ -113,8 +116,27 @@ beforeEach(() => {
   mockParams = { id: ID, tab: 'international' };
   entitlements.mockResolvedValue(plan(0));
   useDeckStore.setState({ gone: new Set() });
+  noteUnblocked(ID);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.spec.mockResolvedValue(PROFILE);
+});
+
+describe('D4 after H4 blocked its member (P-0981)', () => {
+  it('back in focus, it goes back to the deck without the card, never the "not available" state', async () => {
+    noteBlocked(ID);
+    await open();
+    await waitFor(() => expect(mockRouter.back).toHaveBeenCalledTimes(1));
+    expect(useDeckStore.getState().gone.has(ID)).toBe(true);
+  });
+
+  it('a profile that was not blocked here (or was undone) stays open', async () => {
+    noteBlocked(ID);
+    noteUnblocked(ID);
+    await open();
+    expect(await screen.findByText('Amaka, 27')).toBeOnTheScreen();
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    expect(useDeckStore.getState().gone.has(ID)).toBe(false);
+  });
 });
 
 describe('D4 a spec profile', () => {

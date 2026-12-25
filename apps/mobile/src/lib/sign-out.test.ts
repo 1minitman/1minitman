@@ -5,6 +5,7 @@ import { useSessionStore } from '@/stores/session';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { useLikesFilterStore } from './likes';
+import { noteBlocked, wasBlockedHere } from './safety';
 import { useChatOutboxStore } from './chat-outbox';
 import { useSupportOutboxStore } from './support';
 import { OVERLAY_KEYS } from './catalogue';
@@ -69,6 +70,12 @@ describe('clearLocalData', () => {
     useDeckStore.getState().done('0190f0f0-0000-7000-8000-0000000000d1');
     await clearLocalData(new QueryClient());
     expect(useDeckStore.getState().gone.size).toBe(0);
+  });
+
+  it('forgets who this member blocked here: no D4 closes for the next member (P-0981)', async () => {
+    noteBlocked('0190f0f0-0000-7000-8000-0000000000d2');
+    await clearLocalData(new QueryClient());
+    expect(wasBlockedHere('0190f0f0-0000-7000-8000-0000000000d2')).toBe(false);
   });
 
   it("forgets D7F's filter: the next member starts unfiltered (P-0909)", async () => {

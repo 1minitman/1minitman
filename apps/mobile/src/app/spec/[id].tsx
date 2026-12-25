@@ -1,7 +1,7 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
@@ -21,6 +21,7 @@ import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
+import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
 
 /**
@@ -52,6 +53,15 @@ export default function SpecProfileScreen() {
     queryKey: ['discovery', 'spec', params.id],
     queryFn: () => discoveryCalls.spec(params.id),
   });
+  // Blocked from H4 (P-0981): once the sheet closes, back to the deck without the card, never the
+  // "not available" state the profile's read now answers.
+  useFocusEffect(
+    useCallback(() => {
+      if (!wasBlockedHere(params.id)) return;
+      done(params.id);
+      router.back();
+    }, [params.id, done, router]),
+  );
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const canDirectSpec = perWeek(entitlements.data?.entitlements) !== null;
   const [photo, setPhoto] = useState(0);

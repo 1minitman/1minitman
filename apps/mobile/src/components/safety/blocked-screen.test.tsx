@@ -5,7 +5,7 @@ import BlockedAndHidden from '@/app/settings/blocked';
 import { discoveryCalls } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { blockCalls, listCalls } from '@/lib/safety';
+import { blockCalls, listCalls, noteBlocked, wasBlockedHere } from '@/lib/safety';
 import type * as ReactNative from 'react-native';
 import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
@@ -125,13 +125,17 @@ test('Unblock goes at once; Undo blocks again from the list (blocked_list), with
   lists.blocked
     .mockResolvedValueOnce(page([blockedOne(1, 'Tunde'), blockedOne(2, null)]))
     .mockResolvedValue(page([blockedOne(2, null)]));
+  // Blocked from H4 earlier this session: D4 closed for Tunde until now (P-0981).
+  noteBlocked(id(1));
   await show();
   await press((await screen.findByTestId(`h5.unblock.${id(1)}`)).props.testID);
   expect(blocks.unblock).toHaveBeenCalledWith(id(6));
+  expect(wasBlockedHere(id(1))).toBe(false);
   expect(screen.queryByText('Tunde')).toBeNull();
   expect(screen.getByTestId('h5.toast.message')).toHaveTextContent('Tunde is unblocked');
   await press('h5.toast.undo');
   expect(blocks.block).toHaveBeenCalledWith(id(1), 'blocked_list');
+  expect(wasBlockedHere(id(1))).toBe(true);
   expect(mockHaptic).toHaveBeenCalledWith('selection');
   expect(screen.queryByTestId('h5.toast')).toBeNull();
 });
