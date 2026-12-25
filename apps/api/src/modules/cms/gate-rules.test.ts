@@ -27,6 +27,7 @@ const SCI = 'apps/api/src/modules/cms/stories-careers-investors.integration.test
 const COL = 'apps/api/src/modules/cms/collections.integration.test.ts';
 const SET = 'apps/api/src/modules/cms/cms-settings.integration.test.ts';
 const EXP = 'apps/worker/src/jobs/media-expiry.integration.test.ts';
+const GRA = 'apps/api/src/modules/investor-grants/investor-grants.integration.test.ts';
 const RET = 'apps/worker/src/jobs/cms-retention.integration.test.ts';
 const WLI = 'apps/api/src/modules/waitlist/waitlist.integration.test.ts';
 const WLA = 'apps/api/src/modules/waitlist/waitlist-admin.integration.test.ts';
@@ -72,8 +73,10 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${VAL} › rule 6: media exists, is current, has alt text, and a person photo has consent`,
       `${MED} › rule 6: alt text unless decorative, a licence reference, consent, a release`,
+      // P-0930 (TRX-705, #988, merged): media.expiry reads the live snapshot too.
+      `${EXP} › P-0930: a live block whose draft no longer names the expired file but whose live snapshot does is taken down`,
+      `${EXP} › P-0930: a live page whose snapshot's inline section names the expired file is taken down; one whose snapshot does not is left`,
     ],
-    pending: 'P-0930: media.expiry also reads the live snapshot (TRX-705)',
     note: `An expired file takes live content down: ${EXP} › Q3: body use of an expired file takes the item down with an unpublish run; a cover image only tells the editor; a second run adds nothing.`,
   },
   7: {
@@ -140,8 +143,10 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${SCI} › rule 17 (Q5): figures publish only after a finance sign-off, which any edit clears`,
       `${VAL} › rule 17 (Q6): a gated document uses internal-only media; a public one may not`,
+      // P-0871 (TRX-646, #985, merged): the time-limited signed link from an approved grant.
+      `${GRA} › a grant: the address only hashed, W09 queued with the link token sealed, audited; the link opens the file, each open counted`,
+      `${GRA} › a revocation: audited with its reason; the link then answers expired; a second is illegal_state`,
     ],
-    pending: 'P-0871: the time-limited signed link from an approved grant, logged (TRX-646)',
   },
   18: {
     proof: [`${WLI} › a live city answers city_live and stores nothing (rule 18)`],
@@ -176,7 +181,7 @@ const GATE_RULES: Record<number, Row> = {
 };
 
 /** What waits, and on which task: the rules' half of the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = { 6: 'P-0930', 17: 'P-0871' };
+const PENDING: Record<number, string> = {};
 
 const ROOT = new URL('../../../../../', import.meta.url);
 
