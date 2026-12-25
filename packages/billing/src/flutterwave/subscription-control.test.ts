@@ -132,10 +132,15 @@ describe('the call timeout (P-1005)', () => {
       fetch: slow,
       timeoutMs,
     });
-    // A 404 without an e-mail is refused at once: the point is that it was not aborted.
-    await expect(control.activateSubscription('77')).rejects.toMatchObject({ status: 404 });
+    // The active list is read first (P-1026). Its 404 after 60 ms leaves the subscription
+    // unchecked; the point is whether that first call was aborted by the timeout read for it.
+    await expect(control.activateSubscription('77', 'member@example.test')).rejects.toBeInstanceOf(
+      FlutterwaveUncheckedError,
+    );
     current = 20;
-    await expect(control.activateSubscription('77')).rejects.toBeInstanceOf(FlutterwaveQueryError);
+    await expect(control.activateSubscription('77', 'member@example.test')).rejects.toBeInstanceOf(
+      FlutterwaveUncheckedError,
+    );
     expect([reads, aborted]).toEqual([2, [false, true]]);
   });
 });
