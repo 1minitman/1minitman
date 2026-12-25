@@ -5,7 +5,15 @@
 #   bash apps/mobile/.maestro/run-journeys.sh <env file> [journey …]
 #
 # Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
-# d7-match pm-edit. `signup` is A1 to D1 through the e-mail code (P-0977 wired its sender);
+# d7-match pm-edit restart offline-banner offline-banner-retry offline-relaunch offline-start
+# offline-start-settings. P-0974: the airplane-mode flows run on an Android emulator only, and are
+# reported SKIP on iOS, whose simulator network Maestro cannot cut. The last three start the app
+# offline, which a development build cannot do (it loads its JS from Metro), so they need a local
+# release build: ANDROID_RELEASE_APK=<path> (made with APP_ENV=local and EXPO_PUBLIC_API_URL
+# http://10.0.2.2:<API_PORT>, which airplane mode cuts, unlike `adb reverse`; signed with the
+# local debug key, never committed). The runner installs it before them, so the device has the
+# release build afterwards; without it they are reported SKIP. They are a clean install, signed
+# out, so they come last. `signup` is A1 to D1 through the e-mail code (P-0977 wired its sender);
 # `onboarding` is E3 to D1 for a member seeded at the name step (member:dev-seed --status
 # onboarding). Needs, already running: Metro for a development build made with APP_ENV=local, and a
 # booted iOS simulator (DEVICE=<udid>, else the one booted simulator) or an Android emulator
@@ -34,7 +42,8 @@ DEVICE=${DEVICE:-booted}
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}
 JOURNEYS=("$@")
 if [ ${#JOURNEYS[@]} -eq 0 ]; then
-  JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit)
+  JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit restart
+    offline-banner offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
 grep -q '^APP_ENV=local$' "$ENV_FILE" || { echo "refused: $ENV_FILE is not APP_ENV=local" >&2; exit 1; }
@@ -103,6 +112,8 @@ maestro_run() { # <flow path> [-e KEY=VALUE …]
 
 status=0
 pass() { echo "PASS $1"; }
+skip() { echo "SKIP $1 ($2)"; }
+android() { case "$DEVICE" in emulator-*) return 0 ;; *) return 1 ;; esac; }
 fail() { echo "FAIL $1${2:+ ($2)}"; status=1; }
 
 open_link() { # <session link>: signs the device in (a development build with APP_ENV=local)
@@ -184,7 +195,32 @@ for journey in "${JOURNEYS[@]}"; do
         fail onboarding
       fi
       ;;
-    smoke | tab-shell)
+    offline-relaunch | offline-start | offline-start-settings)
+      if ! android; then
+        skip "$journey" "Android only: Maestro cannot cut an iOS simulator's network"
+        continue
+      fi
+      if [ -z "${ANDROID_RELEASE_APK:-}" ] || [ ! -f "$ANDROID_RELEASE_APK" ]; then
+        skip "$journey" "needs ANDROID_RELEASE_APK, a local release build: a debug build cannot start offline"
+        continue
+      fi
+      if [ "${release_installed:-0}" != 1 ]; then
+        adb -s "$DEVICE" install -r "$ANDROID_RELEASE_APK" >/dev/null || { fail "$journey" "release build not installed"; continue; }
+        release_installed=1
+      fi
+      # A clean install (clearState), signed out: the device is signed out afterwards.
+      signed_in=0
+      if maestro_run "signed-out/$journey"; then pass "$journey"; else fail "$journey"; fi
+      ;;
+    offline-banner | offline-banner-retry)
+      if ! android; then
+        skip "$journey" "Android only: Maestro cannot cut an iOS simulator's network"
+        continue
+      fi
+      [ $signed_in = 1 ] || sign_in
+      if maestro_run "signed-in/$journey"; then pass "$journey"; else fail "$journey"; fi
+      ;;
+    smoke | tab-shell | restart)
       [ $signed_in = 1 ] || sign_in
       if maestro_run "signed-in/$journey"; then pass "$journey"; else fail "$journey"; fi
       ;;

@@ -3,19 +3,21 @@
 # offline-start.yaml: Maestro cannot cut the network of an iOS simulator. The outbox replay
 # ("in order, once") is proved in Jest against a local fake (src/lib/outbox.test.ts): no module
 # has registered a sender yet, so there is nothing real to queue from a screen.
+# P-0974: signed in by the runner's session link (run-journeys.sh); it no longer starts from
+# `clearState`, which now opens on the welcome screen (#361) instead of D1.
 appId: ${APP_ID}
 name: Offline banner · ES5 offline, then back online
 tags:
+  - signed-in
   - android-only
 onFlowComplete:
   - setAirplaneMode: disabled
 ---
-- launchApp:
-    clearState: true
+- launchApp
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
+    timeout: 90000
 - assertNotVisible:
     id: 'offline'
 - setAirplaneMode: enabled

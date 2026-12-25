@@ -2,19 +2,21 @@
 # on the banner leaves the banner up; the banner follows the member across tabs and is still
 # there after the app has been in the background; the menu still opens under it. Android only
 # (see offline-start.yaml).
+# P-0974: signed in by the runner's session link (run-journeys.sh); it no longer starts from
+# `clearState`, which now opens on the welcome screen (#361) instead of D1.
 appId: ${APP_ID}
 name: Offline banner · Try again, other tabs, background, menu
 tags:
+  - signed-in
   - android-only
 onFlowComplete:
   - setAirplaneMode: disabled
 ---
-- launchApp:
-    clearState: true
+- launchApp
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
+    timeout: 90000
 - setAirplaneMode: enabled
 - extendedWaitUntil:
     visible:

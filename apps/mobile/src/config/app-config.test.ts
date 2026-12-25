@@ -1,0 +1,70 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+// P-0974 (TRX-749; `api-coordinator`, 25 Dec 2026): plain HTTP to the local API is a local
+// build's only. The real app.config.ts is loaded once per environment: only `local`'s config
+// carries the cleartext plugin's Android manifest change; every hosted environment's has no mods.
+
+type ConfigModule = {
+  default: (context: ConfigContext) => ExpoConfig;
+  withLocalCleartext: unknown;
+};
+
+const load = (appEnv: string): { config: ExpoConfig; module: ConfigModule } => {
+  let loaded: ConfigModule | undefined;
+  const before = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      APP_ENV: appEnv,
+      // Hosted builds need their own identifiers: made-up ones for the test.
+      APP_IOS_BUNDLE_ID: 'com.example.test',
+      APP_ANDROID_PACKAGE: 'com.example.test',
+    });
+    delete process.env.EAS_BUILD;
+    jest.isolateModules(() => {
+      loaded = jest.requireActual<ConfigModule>('../../app.config');
+    });
+    // The store ids are read when the config is made, so the environment stays set until then.
+    const config = loaded!.default({ config: {} } as ConfigContext);
+    return { config, module: loaded! };
+  } finally {
+    process.env = before;
+  }
+};
+
+describe('app.config: plain HTTP for a local build only (P-0974)', () => {
+  const manifestMod = (config: ExpoConfig) =>
+    (config as ExpoConfig & { mods?: { android?: { manifest?: unknown } } }).mods?.android
+      ?.manifest;
+
+  test('a local build gets the cleartext manifest change', () => {
+    expect(manifestMod(load('local').config)).toEqual(expect.any(Function));
+  });
+
+  test.each(['dev', 'demo', 'staging', 'production'])('%s gets none of it', (appEnv) => {
+    const { config } = load(appEnv);
+    expect(manifestMod(config)).toBeUndefined();
+    expect((config as { mods?: unknown }).mods).toBeUndefined();
+  });
+
+  test('the plugin sets usesCleartextTraffic on the application, and nothing else', async () => {
+    const { module } = load('local');
+    const plugin = module.withLocalCleartext as (config: ExpoConfig) => ExpoConfig;
+    const configured = plugin({ name: 't', slug: 't' }) as ExpoConfig & {
+      mods: { android: { manifest: (input: unknown) => Promise<{ modResults: unknown }> } };
+    };
+    const manifest = {
+      manifest: { $: { 'xmlns:android': 'x' }, application: [{ $: { 'android:name': '.App' } }] },
+    };
+    const result = await configured.mods.android.manifest({
+      ...configured,
+      modResults: manifest,
+      modRequest: { platform: 'android', modName: 'manifest', introspect: true },
+    });
+    expect(result.modResults).toEqual({
+      manifest: {
+        $: { 'xmlns:android': 'x' },
+        application: [{ $: { 'android:name': '.App', 'android:usesCleartextTraffic': 'true' } }],
+      },
+    });
+  });
+});
