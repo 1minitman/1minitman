@@ -35,15 +35,15 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-08 1-Minute Intro, chat, Direct Specs and calls](execution/1MM-EXE-MOD-08-INTRO-CHAT-AND-DIRECT-SPECS.md)           | API gate passed | 21 Dec 2026 | P-0982     | 4         |
 | [MOD-09 Trust and safety](execution/1MM-EXE-MOD-09-TRUST-AND-SAFETY.md)                                                  | API gate passed | 21 Dec 2026 | P-0982     | 10        |
 | [MOD-10 Billing, plans and entitlements](execution/1MM-EXE-MOD-10-BILLING-PLANS-AND-ENTITLEMENTS.md)                     | API gate passed | 23 Dec 2026 | P-0982     | 17        |
-| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-0831     | 10        |
-| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-0896     | 5         |
-| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-0851     | 10        |
-| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-0895     | 18        |
-| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-0929     | 16        |
-| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-0832     | 9         |
-| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-0944     | 4         |
-| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0980     | 9         |
-| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-0971     | 6         |
+| [MOD-11 Notifications and communications](execution/1MM-EXE-MOD-11-NOTIFICATIONS-AND-COMMUNICATIONS.md)                  | API in progress | 6 Dec 2026  | P-0984     | 10        |
+| [MOD-12 Groups](execution/1MM-EXE-MOD-12-GROUPS.md)                                                                      | API gate passed | 22 Dec 2026 | P-0984     | 5         |
+| [MOD-13 Meet-ups and personal safety](execution/1MM-EXE-MOD-13-MEETUPS-AND-PERSONAL-SAFETY.md)                           | API in progress | 16 Dec 2026 | P-0984     | 10        |
+| [MOD-14 Support and help](execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md)                                                  | API gate passed | 18 Dec 2026 | P-0984     | 18        |
+| [MOD-15 CMS and public website](execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md)                                      | API in progress | 16 Dec 2026 | P-0984     | 16        |
+| [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-0984     | 9         |
+| [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-0984     | 4         |
+| [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-0984     | 9         |
+| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-0984     | 6         |
 
 <!-- board:end -->
 
