@@ -271,6 +271,34 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     ]);
   });
 
+  // MOD-07 API gate "concurrency tests (mutual reactions)", through the service as the member
+  // login (P-0991): the pair lock of `discovery.test.ts` holds under the service's transactions.
+  test('API gate (P-0991): mutual Likes sent at once make one match, match.created and N03 once to each', async () => {
+    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+    await serve(a, b);
+    await serve(b, a);
+    const reactions = service();
+    const answers = await Promise.all([
+      react(reactions, a, b, 'like'),
+      react(reactions, b, a, 'like'),
+    ]);
+    const made = answers.filter((answer) => answer.match !== undefined);
+    expect(made.map((answer) => answer.match!.kind)).toEqual(['match']);
+    const matchId = made[0]!.match!.id;
+    const pairs = await worker.db.execute<{ id: string }>(sql`
+      SELECT id FROM matches
+       WHERE (user_a, user_b) IN ((${a}::uuid, ${b}::uuid), (${b}::uuid, ${a}::uuid))`);
+    expect(pairs.map((row) => row.id)).toEqual([matchId]);
+    const n03 = outboxKeys.n03(matchId);
+    for (const to of [a, b]) {
+      expect(framesTo(to).filter((frame) => frame.type === 'match.created')).toHaveLength(1);
+      expect((await outboxOf(to)).filter((row) => row.startsWith('N03'))).toEqual([
+        `N03 ${n03}:in_app`,
+        `N03 ${n03}:push`,
+      ]);
+    }
+  });
+
   // A reaction on a pair that already has its match makes nothing new (review of #424): no second
   // N03 and no event, for either member.
   test('a reaction on a pair already matched: no N03 again, no event', async () => {
