@@ -75,6 +75,16 @@ describe('the face-match and upload filters (P-0985, GAP-MOD04-55)', () => {
     ).toEqual({});
   });
 
+  it('drops an impossible month or day without throwing (a hand-edited URL)', () => {
+    for (const day of ['2026-13-45', '2026-00-10', '2026-12-32', '0000-00-00']) {
+      expect(mediaSearch({ uploaded_from: day })).toEqual({});
+      expect(mediaSearch({ uploaded_to: day })).toEqual({});
+    }
+    expect(mediaSearch({ uploaded_from: '2026-13-45', uploaded_to: '2026-12-01' })).toEqual({
+      uploaded_to: '2026-12-01',
+    });
+  });
+
   it('sends them, never a face-match state on the prompts tab', () => {
     expect(
       queueQuery({

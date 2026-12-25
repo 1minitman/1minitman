@@ -44,10 +44,12 @@ const LABEL = /^[a-z0-9_.-]{1,60}$/;
 const COUNTRY = /^[A-Z]{2}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** A calendar day that exists, as the API's `CalendarDate` takes it. */
-const isDay = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  DAY.test(value) &&
-  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+const isDay = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !DAY.test(value)) return false;
+  // An impossible month or day is an Invalid Date, whose toISOString() throws: never reached.
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+};
 
 /** The URL keeps only what the API accepts; the default tab is left out. */
 export const mediaSearch = (raw: Record<string, unknown>): MediaSearch => {
