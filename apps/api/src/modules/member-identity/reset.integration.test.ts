@@ -91,6 +91,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     overrides: Partial<PasswordResetDeps> = {},
     wired = true,
     web?: WebSessionOptions,
+    // P-1049: the start's caps, as the member surface mounts them.
+    limited = false,
   ) => {
     const core = coreOf();
     const config = createCredentialConfig(database);
@@ -109,7 +111,11 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountResetRoutes(v1, { ...(wired ? { reset } : {}), ...(web ? { web } : {}) });
+    mountResetRoutes(v1, {
+      ...(wired ? { reset } : {}),
+      ...(web ? { web } : {}),
+      ...(limited ? { rateLimits } : {}),
+    });
     app.route('/', v1);
     return app;
   };
@@ -321,6 +327,24 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     const typical = median(all);
     expect(Math.abs(median(differences))).toBeLessThan(Math.max(50, typical / 6));
   }, 60_000);
+
+  test('P-1049: the start is capped per address (reset.start.ip, 10 an hour); another address goes on', async () => {
+    const capped = appWith({}, true, undefined, true);
+    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
+    const from = { 'cf-connecting-ip': ip };
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      statuses.push(
+        (await post('start', { email: `nobody.${i}.${ip}@example.test` }, capped, from)).status,
+      );
+    }
+    expect(statuses.slice(0, 10).every((status) => status === 202)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    const other = { 'cf-connecting-ip': `203.0.113.${Math.floor(Math.random() * 200) + 20}` };
+    expect(
+      (await post('start', { email: `nobody.other.${ip}@example.test` }, capped, other)).status,
+    ).toBe(202);
+  });
 
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();

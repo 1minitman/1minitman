@@ -2,7 +2,16 @@ import type { Logger } from '../logger';
 import type { RateLimitAlgorithm } from './rate-limiter';
 
 /** `rate_limit_policies.scope` [SQL]: who a policy counts. */
-export type RateLimitScope = 'ip' | 'device' | 'account' | 'phone' | 'email' | 'account_ip';
+export type RateLimitScope =
+  | 'ip'
+  | 'device'
+  | 'account'
+  | 'phone'
+  | 'email'
+  | 'account_ip'
+  // P-1049 (TRX-825; 0307): a destination's country (ISO alpha-2), and one counter for everything.
+  | 'country'
+  | 'global';
 
 /** One row of `rate_limit_policies`, as the API uses it [TR §13.3]. */
 export interface RateLimitPolicy {

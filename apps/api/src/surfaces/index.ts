@@ -896,7 +896,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
-    mountResetRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, { ...deps.memberIdentity, rateLimits: deps.rateLimits });
     mountAccountRoutes(router, {
       ...deps.memberIdentity,
       guards: deps.auth.member,
@@ -1058,6 +1058,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
     });
     mountBadgeRoutes(router, {

@@ -1901,6 +1901,11 @@ const app = createApp({
       lookup: placeholderNumberLookup(env.APP_ENV),
       pending: redisPendingPhones(redis),
       tracking: { ensureDraft, markStepDone, readApplicationView },
+      limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+      allowedCountries: async () => {
+        const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
+        return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+      },
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
