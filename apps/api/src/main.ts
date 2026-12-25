@@ -65,13 +65,8 @@ import {
   redisUnreadBadge,
   variantCardPhotoSigner,
 } from './modules/discovery';
-import {
-  assertAppEnv,
-  createDatabase,
-  type VendorTimeoutKey,
-  vendorTimeoutFrom,
-  withMemberTx,
-} from '@1minitman/db';
+import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
+import { vendorTimeoutReader } from './platform/vendor-timeout';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -504,8 +499,7 @@ if (!sessionTokens) {
 // uses the coded value when the key is unset or out of its bounds, or cannot be read (a config
 // read that fails must not fail the vendor call it times). The readers run only once requests
 // arrive, after `platformConfig` below exists.
-const vendorTimeout = (key: VendorTimeoutKey) => async (): Promise<number> =>
-  vendorTimeoutFrom(key, await platformConfig.remoteConfig.get(key).catch(() => null));
+const vendorTimeout = vendorTimeoutReader((key) => platformConfig.remoteConfig.get(key));
 const breachTimeoutMs = vendorTimeout('vendors.pwned.timeout_ms');
 // The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
 // change (MOD-03-API-08).
