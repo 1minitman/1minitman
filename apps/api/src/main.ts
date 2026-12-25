@@ -321,7 +321,7 @@ import {
   ESCALATIONS_PAGE_SETTINGS,
   VENUES_PAGE_SETTINGS,
   createMeetups,
-  createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -691,22 +691,9 @@ registerBillingWebhooks({ env, webhooks, logger });
 
 // A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
 // only with Twilio's auth token and the API's public URL (the signature covers the full URL);
-// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
-if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
-  webhooks.register(
-    createTwilioSmsWebhookVendor({
-      authToken: env.TWILIO_AUTH_TOKEN,
-      publicApiUrl: env.PUBLIC_API_URL,
-    }),
-  );
-} else if (env.APP_ENV !== 'local') {
-  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
-    missing: [
-      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
-      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
-    ],
-  });
-}
+// otherwise 503 like every unconfigured vendor (P-1038), so nothing unsigned is ever taken. The
+// worker applies the stored replies.
+registerTwilioSmsWebhook({ env, webhooks, logger });
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
