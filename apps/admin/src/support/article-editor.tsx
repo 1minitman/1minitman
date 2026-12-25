@@ -84,6 +84,7 @@ export function ArticleEditor({
   const toast = useToast();
   const stepUp = useStepUp();
   const createKey = useActionKey();
+  const editKey = useActionKey();
   const [form, setForm] = useState<ArticleForm>(() =>
     article ? articleForm(article) : emptyArticleForm(start),
   );
@@ -116,12 +117,16 @@ export function ArticleEditor({
       let saved: HelpArticle | undefined;
       await stepUp.run(async () => {
         if (article) {
-          saved = await call(
-            api.PATCH('/admin/v1/help/articles/{id}', {
-              params: { path: { id: article.id }, header: { 'if-match': etag ?? '' } },
-              body: patch,
-            } as never),
-          );
+          // The key goes with this edit of this version (P-0994): a retry is answered once.
+          const ifMatch = etag ?? '';
+          saved = (await editKey.run({ ifMatch, patch }, (header) =>
+            call(
+              api.PATCH('/admin/v1/help/articles/{id}', {
+                params: { path: { id: article.id }, header: { ...header, 'if-match': ifMatch } },
+                body: patch,
+              } as never),
+            ),
+          )) as HelpArticle;
         } else {
           const body = articleCreate(form);
           saved = (await createKey.run(body, (header) =>

@@ -458,6 +458,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -482,8 +491,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -541,10 +551,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -1099,6 +1111,15 @@
             "required": true,
             "name": "taskId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -1123,8 +1144,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1182,10 +1204,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -1585,6 +1609,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -1609,8 +1642,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1668,10 +1702,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -2205,6 +2241,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -2229,8 +2274,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -2288,10 +2334,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -2379,6 +2427,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -2403,8 +2460,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -2462,10 +2520,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -2865,6 +2925,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -2889,8 +2958,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -2948,10 +3018,12 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state",
+            "description": "`duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
               "duplicate",
-              "illegal_state"
+              "illegal_state",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {

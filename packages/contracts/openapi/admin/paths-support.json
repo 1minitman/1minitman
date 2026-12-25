@@ -345,7 +345,7 @@
         "x-admin-permission": "support.tickets",
         "x-rate-limit-policy": null,
         "summary": "Change a ticket",
-        "description": "Status, priority, assignee (an active admin who could open the ticket: `cases.read` in a scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).",
+        "description": "Status, priority, assignee (an active admin who could open the ticket: `cases.read` in a scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`. An `Idempotency-Key` too (P-0994): a retry with the same key returns the first answer, even though its `If-Match` is stale by then. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).",
         "parameters": [
           {
             "schema": {
@@ -355,6 +355,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           },
           {
             "schema": {
@@ -387,8 +396,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -436,6 +446,20 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -1728,6 +1752,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "required": false,
@@ -1766,8 +1799,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1825,8 +1859,10 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
             "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
               "duplicate"
             ],
             "content": {

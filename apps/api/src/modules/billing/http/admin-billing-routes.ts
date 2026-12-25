@@ -99,8 +99,8 @@ export const mountAdminBillingReadRoutes = (
   );
   router.on('GET', '/reports/revenue', deps.guards.requireAdmin('analytics.read'));
   router.on('GET', '/offers', deps.guards.requireAdmin('offers.read'));
-  router.on('POST', '/offers/:id/publish', deps.guards.requireAdmin('offers.publish'));
   const once = deps.idempotency ? [idempotent(deps.idempotency)] : [];
+  router.on('POST', '/offers/:id/publish', deps.guards.requireAdmin('offers.publish'), ...once);
   const replay = deps.guards.requireAdmin('billing.webhooks_replay');
   router.on(
     'POST',

@@ -76,27 +76,11 @@ const CHECKED_FIRST = [
 ];
 
 /**
- * Writes with no Idempotency-Key guard today: real defects, fixed by P-0994 (TRX-769;
- * coordinator, 25 Dec 2026). The list only shrinks: a route that starts refusing and declaring
- * must leave it, or this test fails.
+ * Writes with no Idempotency-Key guard today. Empty since P-0994 (TRX-769) guarded the fifteen
+ * it held. The list only shrinks: a route that starts refusing and declaring must leave it, or
+ * this test fails.
  */
-const PENDING = [
-  'POST /admin/v1/offers/{id}/publish',
-  'PATCH /admin/v1/support/tickets/{id}',
-  'PATCH /admin/v1/help/categories/{id}',
-  'PATCH /admin/v1/help/articles/{id}',
-  'PATCH /admin/v1/support/macros/{id}',
-  'PATCH /admin/v1/research/studies/{id}',
-  'PATCH /admin/v1/research/studies/{id}/tasks/{taskId}',
-  'PATCH /admin/v1/research/participants/{id}',
-  'PATCH /admin/v1/research/sessions/{id}',
-  'PUT /admin/v1/research/sessions/{id}/task-results',
-  'PATCH /admin/v1/research/findings/{id}',
-  'PATCH /admin/v1/analytics/reports/{id}',
-  'DELETE /admin/v1/analytics/reports/{id}',
-  'PATCH /admin/v1/analytics/schedules/{id}',
-  'DELETE /admin/v1/analytics/schedules/{id}',
-];
+const PENDING: string[] = [];
 
 /** A write with no key: whether it was refused, and whether its contract declares the refusal. */
 const callWithoutKey = async (

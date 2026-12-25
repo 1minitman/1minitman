@@ -56,10 +56,10 @@ export const mountResearchRoutes = (router: Router, deps: ResearchRoutesDeps): R
     read,
   );
   router.on('POST', '/research/studies', manage, once);
-  router.on('PATCH', '/research/studies/:id', manage);
+  router.on('PATCH', '/research/studies/:id', manage, once);
   router.on('GET', '/research/studies/:id/tasks', manage);
   router.on('POST', '/research/studies/:id/tasks', manage, once);
-  router.on('PATCH', '/research/studies/:id/tasks/:taskId', manage);
+  router.on('PATCH', '/research/studies/:id/tasks/:taskId', manage, once);
   router.on(
     'GET',
     [
@@ -80,8 +80,9 @@ export const mountResearchRoutes = (router: Router, deps: ResearchRoutesDeps): R
     'PATCH',
     ['/research/participants/:id', '/research/sessions/:id', '/research/findings/:id'],
     manage,
+    once,
   );
-  router.on('PUT', '/research/sessions/:id/task-results', manage);
+  router.on('PUT', '/research/sessions/:id/task-results', manage, once);
   router.on('POST', '/research/studies/:id/export', manage, once);
 
   const service = (): Research => {

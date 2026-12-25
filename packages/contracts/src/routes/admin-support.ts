@@ -131,11 +131,13 @@ export const adminSupportPatchRoute = createRoute({
     'scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a ' +
     'scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and ' +
     'topic, with ' +
-    '`If-Match` (412 when another change came first). Solving sets `solved_at`.' +
+    '`If-Match` (412 when another change came first). Solving sets `solved_at`. An ' +
+    '`Idempotency-Key` too (P-0994): a retry with the same key returns the first answer, even ' +
+    'though its `If-Match` is stale by then.' +
     ACCESS,
   request: {
     params: ID,
-    headers: z.object({ 'if-match': z.string().optional() }),
+    headers: IdempotencyHeadersSchema.extend({ 'if-match': z.string().optional() }),
     body: { content: body(AdminSupportPatchSchema), required: true },
   },
   responses: {
@@ -145,6 +147,7 @@ export const adminSupportPatchRoute = createRoute({
       'not_found',
       'precondition_required',
       'precondition_failed',
+      ...IDEMPOTENCY,
     ),
     200: { description: 'The ticket.', content: body(AdminSupportTicketSchema) },
   },

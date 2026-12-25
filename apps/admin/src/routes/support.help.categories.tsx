@@ -190,6 +190,7 @@ function CategoryEditor({
   const toast = useToast();
   const stepUp = useStepUp();
   const createKey = useActionKey();
+  const editKey = useActionKey();
   const [form, setForm] = useState<CategoryForm>(() =>
     category ? categoryForm(category) : emptyCategoryForm(),
   );
@@ -217,12 +218,16 @@ function CategoryEditor({
       let saved: HelpCategory | undefined;
       await stepUp.run(async () => {
         if (category) {
-          saved = await call(
-            api.PATCH('/admin/v1/help/categories/{id}', {
-              params: { path: { id: category.id }, header: { 'if-match': categoryEtag(category) } },
-              body: patch,
-            } as never),
-          );
+          // The key goes with this edit of this version (P-0994): a retry is answered once.
+          const ifMatch = categoryEtag(category);
+          saved = (await editKey.run({ ifMatch, patch }, (header) =>
+            call(
+              api.PATCH('/admin/v1/help/categories/{id}', {
+                params: { path: { id: category.id }, header: { ...header, 'if-match': ifMatch } },
+                body: patch,
+              } as never),
+            ),
+          )) as HelpCategory;
         } else {
           const body = categoryCreate(form);
           saved = (await createKey.run(body, (header) =>

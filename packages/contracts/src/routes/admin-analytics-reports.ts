@@ -45,6 +45,13 @@ const POST_PROBLEMS = [
   'idempotency_key_reused',
   'idempotency_in_progress',
 ] as const satisfies readonly ProblemCode[];
+/** A delete takes an Idempotency-Key too (P-0994): a retry is answered as the first was. */
+const DELETE_PROBLEMS = [
+  ...READ_PROBLEMS,
+  'idempotency_key_required',
+  'idempotency_key_reused',
+  'idempotency_in_progress',
+] as const satisfies readonly ProblemCode[];
 const base = (permission: string, tag: string) => ({
   tags: [tag],
   security: ADMIN_SESSION_SECURITY,
@@ -105,9 +112,13 @@ export const adminAnalyticsReportPatchRoute = createRoute({
   path: '/analytics/reports/{id}',
   summary: 'Edit a saved report (A34)',
   description: 'The admin’s own reports only (another’s is 404). Audit `analytics.report.update`.',
-  request: { params: AnalyticsReportIdParamsSchema, body: json(AnalyticsReportPatchSchema) },
+  request: {
+    params: AnalyticsReportIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AnalyticsReportPatchSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The report.', AnalyticsReportSchema),
   },
 });
@@ -119,8 +130,8 @@ export const adminAnalyticsReportDeleteRoute = createRoute({
   summary: 'Delete a saved report (A34)',
   description:
     'The admin’s own reports only. Its schedules go with it (rule 20): audited `analytics.report.delete` and one `analytics.schedule.delete` each.',
-  request: { params: AnalyticsReportIdParamsSchema },
-  responses: { ...problemResponses(...READ_PROBLEMS), ...deleted },
+  request: { params: AnalyticsReportIdParamsSchema, headers: IdempotencyHeadersSchema },
+  responses: { ...problemResponses(...DELETE_PROBLEMS), ...deleted },
 });
 
 // ---- schedules
@@ -158,9 +169,13 @@ export const adminAnalyticsSchedulePatchRoute = createRoute({
   path: '/analytics/schedules/{id}',
   summary: 'Edit or pause a schedule (A34)',
   description: '`next_run_at` is computed again. Audit `analytics.schedule.update`.',
-  request: { params: AnalyticsReportIdParamsSchema, body: json(AnalyticsSchedulePatchSchema) },
+  request: {
+    params: AnalyticsReportIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AnalyticsSchedulePatchSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The schedule.', AnalyticsScheduleSchema),
   },
 });
@@ -171,8 +186,12 @@ export const adminAnalyticsScheduleDeleteRoute = createRoute({
   path: '/analytics/schedules/{id}',
   summary: 'Delete a schedule (A34)',
   description: 'Audit `analytics.schedule.delete`.',
-  request: { params: AnalyticsReportIdParamsSchema, body: json(AnalyticsScheduleDeleteSchema) },
-  responses: { ...problemResponses(...READ_PROBLEMS), ...deleted },
+  request: {
+    params: AnalyticsReportIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(AnalyticsScheduleDeleteSchema),
+  },
+  responses: { ...problemResponses(...DELETE_PROBLEMS), ...deleted },
 });
 
 // ---- the export (MOD-18-API-05b, P-0965)

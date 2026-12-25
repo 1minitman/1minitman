@@ -116,6 +116,7 @@ function Ticket({
   const noteKey = useActionKey();
   const mergeKey = useActionKey();
   const escalateKey = useActionKey();
+  const saveKey = useActionKey();
   // Two composers, two drafts (P-0756): the reply box can only reply and the box in the notes panel
   // can only add a note, so a staff note can never go to the member by a mis-click.
   const [replyText, setReplyText] = useState('');
@@ -208,12 +209,15 @@ function Ticket({
 
   const save = async () => {
     if (!patch) return;
+    // The key goes with this change of this version (P-0994): a retry is answered once.
     const ok = await run('save', t('admin.support.save'), () =>
-      call(
-        api.PATCH('/admin/v1/support/tickets/{id}', {
-          params: { path: { id: ticket.id }, header: { 'if-match': etag } },
-          body: patch,
-        } as never),
+      saveKey.run({ etag, patch }, (header) =>
+        call(
+          api.PATCH('/admin/v1/support/tickets/{id}', {
+            params: { path: { id: ticket.id }, header: { ...header, 'if-match': etag } },
+            body: patch,
+          } as never),
+        ),
       ),
     );
     if (ok) toast.show({ tone: 'success', message: t('admin.support.saved') });
