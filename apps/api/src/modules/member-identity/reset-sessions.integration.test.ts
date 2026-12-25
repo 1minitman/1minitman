@@ -119,11 +119,24 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
     await admin.db.execute(sql`
       INSERT INTO password_credentials (user_id, password_hash, must_change)
       VALUES (${id}::uuid, ${await hashPassword(OLD_PASSWORD)}, false)`);
+    // The first device holds a push token, so a reset must take it with the device's session.
+    const [device] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO devices (user_id, fingerprint_hash, platform)
+      VALUES (${id}::uuid, sha256(${`${run}.device.${n}`}::bytea), 'ios')
+      RETURNING id::text AS id`);
+    await admin.db.execute(sql`
+      INSERT INTO push_tokens (user_id, device_id, token, platform)
+      VALUES (${id}::uuid, ${device!.id}::uuid, ${`ExponentPushToken[${run}x${n}]`}, 'ios')`);
     const devices = [];
     for (let i = 0; i < 2; i += 1) {
       devices.push(
         await withMemberTx(database, id, (tx) =>
-          tokens.startSession(tx, { memberId: id, authMethod: 'password', clientKind: 'app' }),
+          tokens.startSession(tx, {
+            memberId: id,
+            authMethod: 'password',
+            clientKind: 'app',
+            ...(i === 0 ? { deviceId: device!.id } : {}),
+          }),
         ),
       );
     }
@@ -140,6 +153,11 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
     admin.db.execute<{ id: string; auth_method: string; revoke_reason: string | null }>(sql`
       SELECT id::text AS id, auth_method::text AS auth_method, revoke_reason::text AS revoke_reason
         FROM sessions WHERE user_id = ${id}::uuid ORDER BY created_at, id`);
+  const pushTokensOf = async (id: string) => {
+    const [row] = await admin.db.execute<{ n: number }>(sql`
+      SELECT count(*)::int AS n FROM push_tokens WHERE user_id = ${id}::uuid`);
+    return row!.n;
+  };
   const hashOf = async (id: string) => {
     // The member pool reads the hash, as `reset.integration.test.ts` does; the admin login cannot.
     const [row] = await database.db.execute<{ hash: string }>(sql`
@@ -193,9 +211,13 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
 
   test('R1 → R2 → R3: old sessions end, the new password is set, the old one fails, this device is signed in', async () => {
     const { email, id, devices } = await member();
+    expect(await pushTokensOf(id)).toBe(1);
     const token = await tokenFor(email);
     const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
     expect(res.status).toBe(200);
+    // The ended device's push token went with it (GAP-MOD03-87): an old, perhaps stolen, device
+    // gets no more pushes; the reset's own session has no device and no token.
+    expect(await pushTokensOf(id)).toBe(0);
     const body = await json(res);
     expect(body).toMatchObject({ token_type: 'Bearer' });
     expect(typeof body.access_token).toBe('string');
@@ -219,6 +241,9 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
     // This device: one new live session opened by the reset; its refresh works.
     const opened = rows.filter((row) => !old.includes(row.id));
     expect(opened).toEqual([{ id: expect.any(String), auth_method: 'reset', revoke_reason: null }]);
+    const [openedDevice] = await admin.db.execute<{ device_id: string | null }>(sql`
+      SELECT device_id::text AS device_id FROM sessions WHERE id = ${opened[0]!.id}::uuid`);
+    expect(openedDevice!.device_id).toBeNull();
     expect(await tokens.refresh(body.refresh_token as string)).toHaveProperty('accessToken');
 
     // The new password matches; the old one does not.
@@ -240,6 +265,7 @@ describe.skipIf(!ready)('password reset with the token service (P-0998)', () => 
     expect(refused.status).toBe(503);
     expect(await hashOf(id)).toBe(before);
     expect((await sessionsOf(id)).map((row) => row.revoke_reason)).toEqual([null, null]);
+    expect(await pushTokensOf(id)).toBe(1);
     expect(await tokens.refresh(devices[0]!.refreshToken)).toHaveProperty('accessToken');
 
     const res = await post('complete', { reset_token: token, new_password: NEW_PASSWORD });
