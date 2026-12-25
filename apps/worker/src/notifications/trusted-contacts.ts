@@ -32,6 +32,42 @@ export const TRUSTED_SEND_ATTEMPTS = 5;
 /** The first retry waits a minute; each next one twice as long, at most an hour. */
 export const TRUSTED_BACKOFF_BASE_MS = 60_000;
 export const TRUSTED_BACKOFF_MAX_MS = 60 * 60_000;
+/**
+ * P-1008 (TRX-784): the three as keys, seeded at the values above, read when each run starts
+ * (migration 0290). The waits are whole seconds in the keys.
+ */
+export const TRUSTED_RETRY_SETTINGS = {
+  maxAttempts: {
+    key: 'trusted_contacts.send_max_attempts',
+    fallback: TRUSTED_SEND_ATTEMPTS,
+    min: 1,
+    max: 10,
+  },
+  backoffBaseSeconds: {
+    key: 'trusted_contacts.retry_backoff_base_seconds',
+    fallback: TRUSTED_BACKOFF_BASE_MS / 1000,
+    min: 10,
+    max: 600,
+  },
+  backoffMaxSeconds: {
+    key: 'trusted_contacts.retry_backoff_max_seconds',
+    fallback: TRUSTED_BACKOFF_MAX_MS / 1000,
+    min: 60,
+    max: 86_400,
+  },
+} as const;
+
+/** How often a message is tried and how long it waits between tries. */
+export interface TrustedRetry {
+  maxAttempts: number;
+  backoffBaseMs: number;
+  backoffMaxMs: number;
+}
+export const TRUSTED_RETRY: TrustedRetry = {
+  maxAttempts: TRUSTED_SEND_ATTEMPTS,
+  backoffBaseMs: TRUSTED_BACKOFF_BASE_MS,
+  backoffMaxMs: TRUSTED_BACKOFF_MAX_MS,
+};
 /** A claim holds the row this long; past it, the row is taken again. */
 export const TRUSTED_LEASE_MS = 5 * 60_000;
 /**
@@ -79,6 +115,8 @@ export interface TrustedDeps {
   /** The site's origin for LG5 links (`https://…`, no trailing slash); null: share texts wait. */
   linkBase: string | null;
   now?: () => Date;
+  /** The `trusted_contacts.*` retry keys, read when the run starts (P-1008); else the constants. */
+  retry?: TrustedRetry;
   /** Tests only: take only these messages (the database is shared). */
   onlyIds?: readonly string[];
 }
@@ -116,9 +154,9 @@ interface Row {
 
 type RunTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 
-/** The wait for the next try after `attempts` sends: a minute, doubling, at most an hour. */
-export const backoffMs = (attempts: number) =>
-  Math.min(TRUSTED_BACKOFF_BASE_MS * 2 ** Math.max(0, attempts - 1), TRUSTED_BACKOFF_MAX_MS);
+/** The wait for the next try after `attempts` sends: the base, doubling, at most the max. */
+export const backoffMs = (attempts: number, retry: TrustedRetry = TRUSTED_RETRY) =>
+  Math.min(retry.backoffBaseMs * 2 ** Math.max(0, attempts - 1), retry.backoffMaxMs);
 
 const last4 = (phone: string) => phone.slice(-4);
 
@@ -245,7 +283,7 @@ export const deliverTrustedOne = async (
     optedOut = error instanceof SenderError && error.details.vendorCode === TWILIO_OPTED_OUT_CODE;
     const reason = optedOut ? 'vendor_opted_out' : errorClass(error);
     outcome =
-      optedOut || send.attempts >= TRUSTED_SEND_ATTEMPTS
+      optedOut || send.attempts >= (deps.retry ?? TRUSTED_RETRY).maxAttempts
         ? { kind: 'failed', error: reason }
         : { kind: 'retry', error: reason };
   }
@@ -262,7 +300,7 @@ export const deliverTrustedOne = async (
       await tx.execute(sql`
         UPDATE trusted_contact_messages
            SET lease_until = NULL, last_error = ${error},
-               next_attempt_at = ${at}::timestamptz + ${`${backoffMs(send.attempts)} milliseconds`}::interval
+               next_attempt_at = ${at}::timestamptz + ${`${backoffMs(send.attempts, deps.retry)} milliseconds`}::interval
          WHERE id = ${step.id}::uuid AND status = 'queued'`);
       return;
     }

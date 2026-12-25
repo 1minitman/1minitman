@@ -78,12 +78,26 @@ export const broadcastProblem = (
   return null;
 };
 
-/** GAP-MOD11-33 (PLACEHOLDER constant): an estimate is fresh for 15 minutes. */
-export const estimateIsFresh = (computedAt: string | null | undefined, now: Date): boolean => {
+/**
+ * GAP-MOD11-33: an estimate is fresh for `notifications.broadcast_estimate_max_age_minutes`
+ * (P-1008, migration 0290; seeded at the contract's 15).
+ */
+export const estimateIsFresh = (
+  computedAt: string | null | undefined,
+  now: Date,
+  maxAgeMinutes: number = BROADCAST_ESTIMATE_MAX_AGE_MINUTES,
+): boolean => {
   if (!computedAt) return false;
   const age = now.getTime() - new Date(computedAt).getTime();
-  return age >= 0 && age < BROADCAST_ESTIMATE_MAX_AGE_MINUTES * 60_000;
+  return age >= 0 && age < maxAgeMinutes * 60_000;
 };
+
+/** P-1008 (TRX-784): the key's bounds; the contract's 15 is the fallback. */
+export const ESTIMATE_MAX_AGE_SETTING = {
+  fallback: BROADCAST_ESTIMATE_MAX_AGE_MINUTES,
+  min: 1,
+  max: 60,
+} as const;
 
 /** GAP-MOD11-34: `sent` and `cancelled` are final. */
 export const isCancellable = (status: string): boolean =>

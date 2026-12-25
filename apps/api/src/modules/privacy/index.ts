@@ -71,6 +71,7 @@ export type { AdminPrivacyRequestStore } from './application/ports';
 export { createAdminPrivacyRequestStore } from './infrastructure/admin-privacy-request-store';
 export {
   mountAdminPrivacyRequestRoutes,
+  PRIVACY_EVIDENCE_SETTING,
   type AdminPrivacyRequestRoutesDeps,
 } from './http/admin-privacy-request-routes';
 // MOD-16-API-05c (TRX-482): A36 Retention (the registry, runs and checks) and Biometrics (counts).

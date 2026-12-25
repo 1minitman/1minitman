@@ -298,6 +298,30 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect(backoffMs(20)).toBe(60 * 60_000);
   });
 
+  test('the tries and waits are the trusted_contacts.* keys the run read (P-1008)', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000503');
+    const m = await meetup(member);
+    const id = await message(c, 'missed_checkin', m);
+    const { sender } = sms(true);
+    const retry = { maxAttempts: 2, backoffBaseMs: 10_000, backoffMaxMs: 15_000 };
+    await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], retry }), []);
+    const afterOne = await state(id);
+    expect(afterOne.attempts).toBe(1);
+    const wait = afterOne.next!.getTime() - Date.now();
+    expect(wait).toBeGreaterThan(5_000);
+    expect(wait).toBeLessThanOrEqual(10_000);
+    await db.db
+      .execute(sql`UPDATE trusted_contact_messages SET next_attempt_at = now() - interval '1 second'
+                             WHERE id = ${id}::uuid`);
+    await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], retry }), []);
+    const final = await state(id);
+    expect([final.status, final.attempts]).toEqual(['failed', 2]);
+    expect([backoffMs(1, retry), backoffMs(2, retry), backoffMs(5, retry)]).toEqual([
+      10_000, 15_000, 15_000,
+    ]);
+  });
+
   test('an expired lease is taken again with a new token: the earlier hash is gone', async () => {
     const member = await user('Ada');
     const c = await contact(member, '+2348030000503');

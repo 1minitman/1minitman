@@ -221,6 +221,24 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(await exists(abandoned.id)).toBe(false);
   });
 
+  test('the abandon margin is media.upload.abandon_margin_hours, read when the run starts (P-1008)', async () => {
+    const set = (value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb
+             WHERE key = 'media.upload.abandon_margin_hours'`;
+    const ttl = await uploadTtlSeconds(worker);
+    // Six hours past the URL's life: kept under the coded 24-hour margin, abandoned under 2 hours.
+    const old = await asset({ status: 'quarantine', createdHoursAgo: ttl / 3600 + 6 });
+    await purge();
+    expect((await state(old.id))?.status).toBe('quarantine');
+    try {
+      await set('2');
+      await purge();
+      expect((await state(old.id))?.status).toBe('deleted');
+    } finally {
+      await set('24');
+    }
+  });
+
   test('an abandoned upload is soft-deleted for media.soft_delete_days, as the API does (P-1000)', async () => {
     const [before] = await owner<{ value: unknown }[]>`
       SELECT value FROM remote_config WHERE key = 'media.soft_delete_days'`;

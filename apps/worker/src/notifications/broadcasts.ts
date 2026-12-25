@@ -28,6 +28,13 @@ import { sql, type SQL } from 'drizzle-orm';
 
 /** Members looked at per transaction. PLACEHOLDER (GAP-MOD11-51): a code constant for now. */
 export const FAN_OUT_BATCH = 1000;
+/** P-1008 (TRX-784, GAP-MOD11-51): the batch as a key, read when each run starts (migration 0290). */
+export const FAN_OUT_BATCH_SETTING = {
+  key: 'notifications.broadcast_fan_out_batch',
+  fallback: FAN_OUT_BATCH,
+  min: 100,
+  max: 5000,
+} as const;
 /** The error of a row whose broadcast was cancelled before it was sent (GAP-MOD11-50). */
 export const BROADCAST_CANCELLED = 'broadcast_cancelled';
 

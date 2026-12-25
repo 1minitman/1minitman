@@ -132,7 +132,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0279 (TRX-755, P-0980) adds analytics.installs_import_max_rows, not public, set to 5000.
     // 0281 (TRX-768, P-0993) adds storage.download_url_seconds (300) and vendors.r2.timeout_ms
     // (5000), neither public, both set.
-    expect(row).toEqual({ all: 200, public: 64, notSet: 17 });
+    // 0290 (TRX-784, P-1008) adds 16 worker and placeholder keys, all set; reports.screenshots_max
+    // is public.
+    expect(row).toEqual({ all: 216, public: 65, notSet: 17 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

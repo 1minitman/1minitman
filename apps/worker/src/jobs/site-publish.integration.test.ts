@@ -338,6 +338,27 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     for (const id of ids) expect((await run(id)).status).toBe('succeeded');
   });
 
+  test('past cms.publish_max_paths paths the run purges the whole site, as the run read it (P-1008)', async () => {
+    const set = (value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = 'cms.publish_max_paths'`;
+    const ids = [
+      await queued('site_pages', await page(`/cap-a-${letters}`, 'published')),
+      await queued('site_pages', await page(`/cap-b-${letters}`, 'published')),
+    ];
+    const fake = fakeDeployer();
+    try {
+      // Three paths (the home page and two pages) against a cap of two.
+      await set('2');
+      await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+    } finally {
+      await set('50');
+    }
+    expect(fake.calls.find((c) => c.startsWith('purge'))).toBe('purge /');
+  });
+
   test('a failure before the deploy hook (the live deployment unreadable) fails the runs with job.failed and nothing to roll back', async () => {
     const id = await queued();
     const fake = fakeDeployer({ liveThrows: true });
@@ -413,6 +434,9 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect(changedPaths([null, '/a', '/a', '/pcm/b'])).toEqual(['/', '/a', '/pcm/b']);
     const many = Array.from({ length: MAX_PATHS + 1 }, (_, i) => `/p${i}`);
     expect(changedPaths(many)).toEqual(['/']);
+    // P-1008: the cap is cms.publish_max_paths, as the run read it.
+    expect(changedPaths(['/a', '/b'], 2)).toEqual(['/']);
+    expect(changedPaths(['/a'], 2)).toEqual(['/', '/a']);
   });
 
   test('content.schedule publishes a due scheduled page and queues one site-wide run; a rerun queues none', async () => {

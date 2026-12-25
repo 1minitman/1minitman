@@ -8,7 +8,10 @@ import { boundedText } from './text';
  * cannot be probed. The item shape and the per-type limit are recorded in GAP-MOD00-83.
  */
 
-/** Query length bounds (GAP-MOD00-82, PLACEHOLDER: constants until config keys exist). */
+/**
+ * Query length bounds (GAP-MOD00-82): the ceiling. The server enforces `admin.search_query_min_chars`
+ * and `admin.search_query_max_chars` (P-1008, TRX-784), seeded at these values.
+ */
 export const ADMIN_SEARCH_QUERY_MIN = 2;
 export const ADMIN_SEARCH_QUERY_MAX = 100;
 

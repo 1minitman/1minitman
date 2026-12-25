@@ -85,6 +85,32 @@ describe('the admin search registry', () => {
 });
 
 describe('the admin search', () => {
+  test('the query length is admin.search_query_min_chars to _max_chars, read per search (P-1008)', async () => {
+    const calls: string[] = [];
+    const registry = createAdminSearchRegistry();
+    registry.register(provider('admins', 'admins.read', 1, calls));
+    let bounds = { min: 4, max: 6 };
+    const search = createAdminSearch({
+      registry,
+      ports: ports(['admins.read'], []),
+      logger,
+      queryLength: () => Promise.resolve(bounds),
+    });
+    const refused = async (q: string) => {
+      try {
+        await search.search(admin, q);
+        return null;
+      } catch (error) {
+        return (error as ProblemError).details?.errors?.[0]?.code ?? null;
+      }
+    };
+    expect([await refused('ada'), await refused('adaline')]).toEqual(['too_short', 'too_long']);
+    expect((await search.search(admin, 'adal')).groups).toHaveLength(1);
+    bounds = { min: 2, max: 100 };
+    expect((await search.search(admin, 'ada')).groups).toHaveLength(1);
+    expect(calls).toEqual(['admins:adal:5', 'admins:ada:5']);
+  });
+
   test('answers only the types the admin may read, in registry order', async () => {
     const calls: string[] = [];
     const search = searchWith(
