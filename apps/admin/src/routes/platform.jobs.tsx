@@ -34,11 +34,11 @@ import {
   type JobFilter,
   type JobRunRequest,
 } from '../lib/jobs';
-import { problemMessage, problemOf } from '../lib/problem';
+import { problemOf } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 import { isStepUpCancelled } from '../platform/config-queries';
 import { platformCrumbs } from '../platform/flag-ui';
-import { jobsQuery, useJobAction, type JobAction } from '../platform/ops-queries';
+import { jobRefusal, jobsQuery, useJobAction, type JobAction } from '../platform/ops-queries';
 import { PageHeader } from '../shell/page-header';
 import { useMediaQuery } from '../shell/use-media-query';
 
@@ -294,14 +294,8 @@ function ActionDialog({
         onSuccess: onDone,
         onError: (failure) => {
           if (isStepUpCancelled(failure)) return;
-          const problem = problemOf(failure);
-          toast.show({
-            tone: 'error',
-            message:
-              problem.reason === 'duplicate'
-                ? t('admin.jobs.refused_duplicate')
-                : problemMessage(problem),
-          });
+          // P-1021 (C3): parameters, a job off or not run on demand, each said as such.
+          toast.show({ tone: 'error', message: jobRefusal(problemOf(failure), action.kind) });
         },
       },
     );

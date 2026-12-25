@@ -36,7 +36,7 @@ import {
 } from '../lib/app-versions';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
-import { problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 import {
   appVersionsQuery,
   isStepUpCancelled,
@@ -336,6 +336,18 @@ const TEXT_FIELDS: {
   },
 ];
 
+// P-1021 (X8): the API's body fields are the form's own, each with its name.
+const FIELD_LABEL: Record<VersionField, MessageKey> = {
+  ...(Object.fromEntries(TEXT_FIELDS.map((item) => [item.field, item.label])) as Record<
+    Exclude<VersionField, 'reason'>,
+    MessageKey
+  >),
+  reason: 'admin.sessions.reason',
+};
+const SERVER_FIELDS = Object.fromEntries(
+  Object.keys(FIELD_LABEL).map((field) => [field, field as VersionField]),
+);
+
 /** "New version rule": a new row, filled from the platform's rule in force. */
 function NewRule({
   platform,
@@ -356,14 +368,20 @@ function NewRule({
     ...versionPreviewQuery(asked ?? { platform, min_supported: '0.0.0', latest: '0.0.0' }),
     enabled: asked !== undefined,
   });
-  const change = (next: Partial<VersionDraft>) => setDraft((was) => ({ ...was, ...next }));
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
+  const [server, setServer] = useState<Partial<Record<VersionField, string>>>({});
+  const change = (next: Partial<VersionDraft>) => {
+    setServer({});
+    setDraft((was) => ({ ...was, ...next }));
+  };
   const errorOf = (field: VersionField) => {
     const found = errors.find((error) => error.field === field);
-    return tried && found ? t(found.message) : undefined;
+    return tried && found ? t(found.message) : server[field];
   };
 
   const save = () => {
     setTried(true);
+    setServer({});
     if (errors.length > 0) return;
     create.mutate(versionBody(draft), {
       onSuccess: ({ version }) => {
@@ -379,7 +397,14 @@ function NewRule({
       },
       onError: (failure) => {
         if (isStepUpCancelled(failure)) return;
-        toast.show({ tone: 'error', message: problemMessage(problemOf(failure)) });
+        const problem = problemOf(failure);
+        // P-1021 (X8): a refused field is said under it; the dialog stays open with what was typed.
+        const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
+        if (anyFieldError(fields)) {
+          setServer(fields);
+          return;
+        }
+        toast.show({ tone: 'error', message: problemMessage(problem) });
       },
     });
   };
@@ -414,9 +439,11 @@ function NewRule({
       <div className="flex flex-col gap-4">
         <ErrorSummary
           errors={
-            tried
+            tried && errors.length > 0
               ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
-              : []
+              : (Object.entries(server) as [VersionField, string | undefined][]).flatMap(
+                  ([field, message]) => (message ? [{ id: FIELD_ID[field], message }] : []),
+                )
           }
         />
         <SegmentedControl

@@ -10,6 +10,7 @@
   "admin.saved_views.name": "Name",
   "admin.saved_views.name_empty": "Give the view a name.",
   "admin.saved_views.name_long": "Use at most {max} characters.",
+  "admin.saved_views.name_taken": "You already have a view with this name. Choose another.",
   "admin.saved_views.saved": "Saved “{name}”.",
   "admin.saved_views.update": "Update to these filters",
   "admin.saved_views.updated": "Updated “{name}”.",
