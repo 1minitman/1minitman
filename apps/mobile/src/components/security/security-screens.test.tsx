@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import NewSignIn from '@/app/security/new-sign-in';
@@ -240,6 +240,22 @@ describe('PM7 change password', () => {
     expect(
       invalidate.mock.calls.filter(([filter]) => filter?.queryKey?.[1] === 'sessions'),
     ).toHaveLength(times);
+  });
+
+  it('a pause after wrong tries is counted down, and Save stays off until it ends (P-1012)', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-25T12:00:00.000Z') });
+    calls.changePassword.mockRejectedValueOnce(
+      refusal('locked', { status: 423, until: '2026-12-25T12:00:30.000Z' }),
+    );
+    await withQueries(<ChangePassword />);
+    await fill('Jollof&Rice24', 'Suya&Sunsets2026');
+    expect(screen.getByTestId('changePassword.wait.timer')).toHaveTextContent('0:30');
+    expect(screen.getByTestId('changePassword.save')).toBeDisabled();
+    await act(async () => {
+      jest.advanceTimersByTime(30_000);
+    });
+    expect(screen.getByTestId('changePassword.save')).toBeEnabled();
+    jest.useRealTimers();
   });
 
   it('asks for both passwords before calling', async () => {

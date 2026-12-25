@@ -10,10 +10,10 @@ import { ErrorText } from '@/components/feedback';
 import { UndoToast } from '@/components/undo-toast';
 import { useConfig } from '@/lib/config';
 import { discoveryCalls } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   BLOCKED_KEY,
@@ -73,8 +73,7 @@ export default function BlockedAndHidden() {
   const sending = useRef(false);
 
   const nameOf = (nickname: string | null) => nickname ?? t('h5.unknown');
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown) => setError(errorText(t, toAppError(thrown)));
 
   const act = async (work: () => Promise<void>) => {
     if (sending.current) return;
@@ -199,7 +198,7 @@ export default function BlockedAndHidden() {
       ) : props.query.error ? (
         <View className="gap-2">
           <ErrorText testID={`${props.testID}.error`}>
-            {messageOr(t, messageKeyFor(toAppError(props.query.error)), 'error.internal')}
+            {errorText(t, toAppError(props.query.error))}
           </ErrorText>
           <Button
             label={t('common.retry')}

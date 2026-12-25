@@ -2,8 +2,8 @@ import { Button, Text } from '@1minitman/ui-native';
 import { useState } from 'react';
 import { Modal, Pressable, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { faceStatus, profileCalls, slotBadge, type FaceStatus } from '@/lib/profile';
 import type { Me } from '@/lib/settings';
 
@@ -55,7 +55,7 @@ export const MediaSheet = ({
     try {
       await run();
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }

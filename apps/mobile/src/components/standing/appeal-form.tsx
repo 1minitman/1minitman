@@ -2,9 +2,9 @@ import { Button, Text } from '@1minitman/ui-native';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
 import { APPEAL_MAX, appealSendable, codePoints, type Appeal } from '@/lib/standing';
 
 /**
@@ -41,7 +41,9 @@ export const AppealForm = ({
     try {
       onSent(await send(text.trim()));
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      // A 422 on the text says what is wrong with it (P-1012, X2); anything else, the refusal's.
+      const error = toAppError(thrown);
+      setFailure(fieldErrorText(t, error, 'text', title) ?? errorText(t, error));
     } finally {
       setSending(false);
     }

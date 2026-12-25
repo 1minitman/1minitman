@@ -10,10 +10,10 @@ import { ErrorText, useAnnounce } from '@/components/feedback';
 import { chatsCalls } from '@/lib/chats';
 import { useConfigSection } from '@/lib/config';
 import { react } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { internationalOpen, replayOf, upgradeCalls, upgradeKey } from '@/lib/upgrade';
@@ -84,7 +84,7 @@ export default function PlanActive() {
       return (
         <View className="gap-3">
           <ErrorText testID="upgrade.active.error">
-            {messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
+            {errorText(t, toAppError(view.error))}
           </ErrorText>
           <Button
             label={t('common.retry')}

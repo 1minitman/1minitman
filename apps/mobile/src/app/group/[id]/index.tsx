@@ -11,7 +11,7 @@ import { GroupMessageRow, groupMessageText } from '@/components/groups/group-mes
 import { sendFailureOf } from '@/lib/chat-outbox';
 import { rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError, waitEndsAt } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import {
   GROUP_MESSAGE_MAX_DEFAULT,
@@ -31,7 +31,7 @@ import {
   type GroupMessage,
   type GroupMessagesData,
 } from '@/lib/group-room';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
@@ -147,7 +147,7 @@ export default function GroupRoomScreen() {
       drop();
     } catch (thrown) {
       const error = toAppError(thrown);
-      const why = messageOr(t, messageKeyFor(error), 'error.internal');
+      const why = errorText(t, error);
       if (
         error.reason === 'safety_filter' ||
         error.reason === 'entitlement' ||
@@ -180,8 +180,8 @@ export default function GroupRoomScreen() {
                   failure,
                   retryAt:
                     failure === 'rate_limited'
-                      ? // TODO(P-1012): use the shared Retry-After helper
-                        Date.now() + (error.retryAfterSeconds ?? 0) * 1000
+                      ? // The answer's Retry-After (P-1012).
+                        (waitEndsAt(error, Date.now()) ?? Date.now())
                       : null,
                 }
               : other,
@@ -206,7 +206,7 @@ export default function GroupRoomScreen() {
     try {
       await work();
     } catch (thrown) {
-      setActionFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setActionFailed(errorText(t, toAppError(thrown)));
     }
   };
   const react = (target: GroupMessage, emoji: string) => {
@@ -249,9 +249,7 @@ export default function GroupRoomScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       setJoinError(
-        error.reason === 'entitlement'
-          ? t('groups.room.joinUpsell')
-          : messageOr(t, messageKeyFor(error), 'error.internal'),
+        error.reason === 'entitlement' ? t('groups.room.joinUpsell') : errorText(t, error),
       );
     } finally {
       setJoining(false);
@@ -314,9 +312,7 @@ export default function GroupRoomScreen() {
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="group.error">
-          {unavailable
-            ? t('groups.room.unavailable')
-            : messageOr(t, messageKeyFor(toAppError(detail.error)), 'error.internal')}
+          {unavailable ? t('groups.room.unavailable') : errorText(t, toAppError(detail.error))}
         </ErrorText>
         {unavailable ? null : (
           <Button
@@ -379,9 +375,7 @@ export default function GroupRoomScreen() {
   if (messages.error && items.length === 0) {
     return frame(
       <View className="gap-3 p-4">
-        <ErrorText testID="group.error">
-          {messageOr(t, messageKeyFor(toAppError(messages.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="group.error">{errorText(t, toAppError(messages.error))}</ErrorText>
         <Button
           label={t('common.retry')}
           variant="secondary"
@@ -421,7 +415,7 @@ export default function GroupRoomScreen() {
       ) : (
         <View className="gap-2 p-4">
           <ErrorText testID="group.entitlementsError">
-            {messageOr(t, messageKeyFor(toAppError(entitlements.error)), 'error.internal')}
+            {errorText(t, toAppError(entitlements.error))}
           </ErrorText>
           <Button
             label={t('common.retry')}

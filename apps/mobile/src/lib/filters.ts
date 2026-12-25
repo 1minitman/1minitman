@@ -11,7 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
-import { toAppError } from './errors';
+import { toAppError, waitEndsAt } from './errors';
 
 /**
  * D1·F, the discovery filters (MOD-07-MOB-03, P-0732, TRX-510): the member's partner preferences
@@ -246,9 +246,11 @@ export const useLiveCount = (
           if (!current) return;
           setLive({ state: 'stale', last: lastAnswer.current });
           const error = toAppError(thrown);
-          // TODO(P-1012): use the shared Retry-After helper
-          const wait = error.reason === 'rate_limited' ? error.retryAfterSeconds : null;
-          if (wait !== null) again = setTimeout(() => setAttempt((n) => n + 1), wait * 1000);
+          // A 429 counts again once its Retry-After has passed (P-1012).
+          const until = waitEndsAt(error, Date.now());
+          if (error.reason === 'rate_limited' && until !== null) {
+            again = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, until - Date.now()));
+          }
         },
       );
     }, COUNT_DEBOUNCE_MS);

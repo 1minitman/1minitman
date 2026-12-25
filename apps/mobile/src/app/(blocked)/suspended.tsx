@@ -10,9 +10,9 @@ import { AppealForm } from '@/components/standing/appeal-form';
 import { ExportPanel } from '@/components/standing/export-panel';
 import { session } from '@/lib/auth/session';
 import { useConfigSection } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   canAppealNow,
@@ -81,9 +81,7 @@ export default function Suspended() {
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.H6">
         {standing.error ? (
           <View className="mt-6 gap-3">
-            <ErrorText testID="h6.error">
-              {messageOr(t, messageKeyFor(toAppError(standing.error)), 'error.internal')}
-            </ErrorText>
+            <ErrorText testID="h6.error">{errorText(t, toAppError(standing.error))}</ErrorText>
             <Button
               label={t('common.retry')}
               variant="secondary"

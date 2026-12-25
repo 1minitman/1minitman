@@ -5,13 +5,15 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { WaitBox } from '@/components/wait-box';
 import { oauthCalls } from '@/lib/auth/oauth';
 import { session } from '@/lib/auth/session';
 import { isCompleteCode } from '@/lib/auth/sign-in';
 import { linkFor } from '@/lib/auth/sign-in-links';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -32,7 +34,21 @@ export default function LinkProvider() {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // P-1012 (X3): a cooldown or a 429 holds both actions, the cooldown counted down; a pause
+  // opens X1, as on L1.
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
   const forgot = linkFor('forgot');
+
+  const refuse = (error: ReturnType<typeof toAppError>) => {
+    if (error.reason === 'locked' && error.until) {
+      store.locked(error.until);
+      router.replace('/locked');
+      return;
+    }
+    setCountdown(wait.holdFor(error) && error.until !== null);
+    setFailure(errorText(t, error));
+  };
 
   if (!pending) return null;
   const { provider, link } = pending;
@@ -41,21 +57,21 @@ export default function LinkProvider() {
   const canCode = link.proofs.includes('code');
 
   const sendCode = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setBusy(true);
     setFailure(null);
     try {
       await oauthCalls.startLinkCode(link.linkToken);
       setByCode(true);
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      refuse(toAppError(thrown));
     } finally {
       setBusy(false);
     }
   };
 
   const confirm = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setFailure(null);
     setFieldError(null);
     if (withPassword && password === '') {
@@ -86,7 +102,7 @@ export default function LinkProvider() {
         setPassword('');
         setFieldError(t('auth.signIn.wrongPassword'));
       } else {
-        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        refuse(error);
       }
     } finally {
       setBusy(false);
@@ -162,6 +178,8 @@ export default function LinkProvider() {
             accessibilityRole="button"
             className="mt-2 min-h-11 justify-center self-start"
             testID="linkProvider.emailCode"
+            disabled={wait.waiting}
+            accessibilityState={{ disabled: wait.waiting }}
             onPress={() => void sendCode()}
           >
             <Text variant="body-sm" className="font-title underline">
@@ -177,7 +195,15 @@ export default function LinkProvider() {
         </View>
         {failure ? (
           <View className="mt-4">
-            <ErrorText testID="linkProvider.error">{failure}</ErrorText>
+            {countdown && wait.waiting ? (
+              <WaitBox
+                message={failure}
+                secondsLeft={wait.secondsLeft}
+                testID="linkProvider.wait"
+              />
+            ) : (
+              <ErrorText testID="linkProvider.error">{failure}</ErrorText>
+            )}
           </View>
         ) : null}
 
@@ -186,7 +212,7 @@ export default function LinkProvider() {
           <Button
             label={t('auth.link.submit')}
             testID="linkProvider.confirm"
-            disabled={busy || (byCode && !isCompleteCode(code))}
+            disabled={busy || wait.waiting || (byCode && !isCompleteCode(code))}
             onPress={() => void confirm()}
           />
           <Button

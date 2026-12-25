@@ -8,9 +8,9 @@ import { ErrorText, useAnnounce } from '@/components/feedback';
 import { isSignInId, linkHint, securityCalls, type SignInAnswer } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
 import { linkFor } from '@/lib/auth/sign-in-links';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 
 type Outcome = 'asking' | 'was_me' | 'not_me';
 
@@ -62,7 +62,7 @@ export default function NewSignIn() {
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'already_answered') setAnswered(true);
-      setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      setFailure(errorText(t, error));
     } finally {
       setBusy(false);
     }

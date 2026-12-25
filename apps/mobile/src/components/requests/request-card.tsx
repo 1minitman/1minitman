@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { Alert, Image, Pressable, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
 
@@ -43,10 +43,7 @@ export const useAnswerRequest = () => {
       if (error.reason === 'not_pending' || error.status === 404) refresh();
       setFailed({
         id: request.id,
-        text:
-          error.reason === 'not_pending'
-            ? t('requests.answered')
-            : messageOr(t, messageKeyFor(error), 'error.internal'),
+        text: error.reason === 'not_pending' ? t('requests.answered') : errorText(t, error),
       });
     } finally {
       setBusy(null);

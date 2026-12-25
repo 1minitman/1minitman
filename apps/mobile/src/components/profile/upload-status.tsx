@@ -1,9 +1,8 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import type { Refusal, UploadState } from '@/lib/media-upload';
 
 const MB = 1_000_000;
@@ -43,9 +42,7 @@ export const UploadStatus = ({
   const t = useTranslate();
   if (state.phase === 'refused' || state.phase === 'failed') {
     const text =
-      state.phase === 'refused'
-        ? refusalText(t, state.refusal)
-        : messageOr(t, messageKeyFor(state.error), 'error.internal');
+      state.phase === 'refused' ? refusalText(t, state.refusal) : errorText(t, state.error);
     return (
       <View className="mt-3 gap-2" testID="pm1.upload.error">
         <ErrorText testID="pm1.upload.refusal">{text}</ErrorText>
