@@ -2,5 +2,11 @@
   "common.getTheApp": "Get the app",
   "common.retry": "Try again",
   "common.pageCrashed": "This page hit a problem on our side. Reload the page to carry on.",
-  "common.skipToContent": "Skip to content"
+  "common.skipToContent": "Skip to content",
+  "common.ago.minute.one": "1 minute ago",
+  "common.ago.minute.other": "{count} minutes ago",
+  "common.ago.hour.one": "1 hour ago",
+  "common.ago.hour.other": "{count} hours ago",
+  "common.ago.day.one": "yesterday",
+  "common.ago.day.other": "{count} days ago"
 }

@@ -2,6 +2,8 @@ import { MeSchema, MemberSessionListSchema, type MemberSessionSchema } from '@1m
 import type { z } from 'zod';
 import { api, parseResponse } from '../api';
 import { isAppError } from '../errors';
+import type { MessageKey } from '@1minitman/i18n';
+import { timeAgo } from '../relative-time';
 
 /**
  * Password and security on the phone (MOD-03-MOB-08; boards PM5, PM6, PM7): the signed-in calls
@@ -129,15 +131,22 @@ export const ACTIVE_NOW_MS = 5 * 60_000;
 
 /**
  * When a session was last used, as PM5 shows it: "active now" (returned as null) within
- * `ACTIVE_NOW_MS`, else a relative time in the app's language ("2 hours ago").
+ * `ACTIVE_NOW_MS`, else a relative time in the app's language ("2 hours ago"), through
+ * `timeAgo` (P-1004: the engine's `Intl.RelativeTimeFormat` when it has one, else our own words).
  */
-export const lastUsed = (iso: string, now: number, locale: string): string | null => {
+export const lastUsed = (
+  iso: string,
+  now: number,
+  locale: string,
+  t: (key: MessageKey) => string,
+): string | null => {
   const ms = now - new Date(iso).getTime();
   if (ms < ACTIVE_NOW_MS) return null;
-  const format = new Intl.RelativeTimeFormat(locale === 'pcm' ? 'en' : locale, { numeric: 'auto' });
+  // Naija Pidgin has no Intl data: English.
+  const lang = locale === 'pcm' ? 'en' : locale;
   const minutes = Math.round(ms / 60_000);
-  if (minutes < 60) return format.format(-minutes, 'minute');
+  if (minutes < 60) return timeAgo(minutes, 'minute', lang, t);
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return format.format(-hours, 'hour');
-  return format.format(-Math.round(hours / 24), 'day');
+  if (hours < 24) return timeAgo(hours, 'hour', lang, t);
+  return timeAgo(Math.round(hours / 24), 'day', lang, t);
 };
