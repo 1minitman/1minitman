@@ -377,6 +377,138 @@ const tablePrivileges = (needs: string) =>
         .map((letter) => LETTER[letter.trim()]!)
         .sort();
 
+/**
+ * P-0976 (TRX-751, GAP-MOD00-99; migration 0280): every sequence in `public`, with exactly what the
+ * member API's login holds on it and why. It keeps USAGE only where its own direct inserts evaluate
+ * a serial default, and SELECT nowhere (no member code reads currval or lastval). A new sequence
+ * fails the test until it is listed here: with the reason app_api uses it, or with nothing and
+ * revoked from app_api (a migration and roles.sql), as P-0959 asks of tables.
+ */
+const SEQUENCES: Record<string, { needs: '' | 'USAGE'; why: string }> = {
+  abuse_rule_failures_id_seq: {
+    needs: '',
+    why: 'identity of abuse_rule_failures.id: an insert needs no sequence privilege',
+  },
+  abuse_rule_hits_id_seq: {
+    needs: '',
+    why: 'identity of abuse_rule_hits.id: an insert needs no sequence privilege',
+  },
+  admin_audit_chain_seq: {
+    needs: '',
+    why: 'used only by admin_audit_chain(), on a table app_api does not insert into',
+  },
+  admin_audit_log_id_seq: {
+    needs: '',
+    why: 'default of admin_audit_log, which app_api does not insert into',
+  },
+  admin_login_attempts_id_seq: {
+    needs: '',
+    why: 'identity of admin_login_attempts.id: an insert needs no sequence privilege',
+  },
+  analytics_events_id_seq: {
+    needs: 'USAGE',
+    why: 'the id default of analytics_events (POST /v1/events, the trial event insert)',
+  },
+  api_request_samples_id_seq: {
+    needs: 'USAGE',
+    why: 'the id default of api_request_samples (the request metrics sink)',
+  },
+  appeal_ref_seq: {
+    needs: 'USAGE',
+    why: "appeals.public_ref's default (standing-store's appeal insert)",
+  },
+  cities_id_seq: { needs: '', why: 'identity of cities.id: an insert needs no sequence privilege' },
+  contact_public_ref_seq: {
+    needs: 'USAGE',
+    why: "contact_submissions.reference's default and the invoker trigger contact_submission_defaults() (the public contact form)",
+  },
+  edge_security_events_id_seq: {
+    needs: '',
+    why: 'identity of edge_security_events.id: an insert needs no sequence privilege',
+  },
+  help_categories_id_seq: {
+    needs: '',
+    why: 'identity of help_categories.id: an insert needs no sequence privilege',
+  },
+  industries_id_seq: {
+    needs: '',
+    why: 'identity of industries.id: an insert needs no sequence privilege',
+  },
+  job_application_ref_seq: {
+    needs: '',
+    why: 'default of job_applications, which app_api does not insert into',
+  },
+  journal_categories_id_seq: {
+    needs: '',
+    why: 'identity of journal_categories.id: an insert needs no sequence privilege',
+  },
+  legal_hold_ref_seq: {
+    needs: '',
+    why: 'default of legal_holds, which app_api does not insert into',
+  },
+  login_attempts_id_seq: {
+    needs: '',
+    why: 'identity of login_attempts.id: an insert needs no sequence privilege',
+  },
+  options_id_seq: {
+    needs: '',
+    why: 'identity of options.id: an insert needs no sequence privilege',
+  },
+  privacy_request_ref_seq: {
+    needs: 'USAGE',
+    why: "privacy_requests.public_ref's default (member-consent-store's request insert)",
+  },
+  products_id_seq: {
+    needs: '',
+    why: 'identity of products.id: an insert needs no sequence privilege',
+  },
+  prompts_id_seq: {
+    needs: '',
+    why: 'identity of prompts.id: an insert needs no sequence privilege',
+  },
+  reaction_history_id_seq: {
+    needs: '',
+    why: 'identity of reaction_history.id: an insert needs no sequence privilege',
+  },
+  refund_ref_seq: { needs: '', why: 'default of refunds, which app_api does not insert into' },
+  report_public_ref_seq: {
+    needs: 'USAGE',
+    why: "reports.public_ref's default (report-store's report insert)",
+  },
+  role_history_id_seq: {
+    needs: '',
+    why: 'identity of role_history.id: an insert needs no sequence privilege',
+  },
+  safety_escalation_ref_seq: {
+    needs: '',
+    why: 'drawn only by the SECURITY DEFINER raise_escalation() (0161), which runs as the owner',
+  },
+  security_incident_ref_seq: {
+    needs: '',
+    why: 'default of security_incidents, which app_api does not insert into',
+  },
+  subscription_events_id_seq: {
+    needs: '',
+    why: 'identity of subscription_events.id: an insert needs no sequence privilege',
+  },
+  support_ticket_ref_seq: {
+    needs: '',
+    why: 'drawn only by the SECURITY DEFINER open_support_ticket() (0143), which runs as the owner',
+  },
+  trust_signals_id_seq: {
+    needs: '',
+    why: 'identity of trust_signals.id: an insert needs no sequence privilege',
+  },
+  vendor_health_checks_id_seq: {
+    needs: '',
+    why: 'identity of vendor_health_checks.id: an insert needs no sequence privilege',
+  },
+  vibe_tags_id_seq: {
+    needs: '',
+    why: 'identity of vibe_tags.id: an insert needs no sequence privilege',
+  },
+};
+
 const url = process.env.DATABASE_MIGRATION_URL;
 const ready = databaseReady({ DATABASE_MIGRATION_URL: url });
 
@@ -494,5 +626,34 @@ describe.skipIf(!ready)('app_api reaches only row-secured or allow-listed object
       publicRun: false,
       api: true,
     });
+  });
+  test('every sequence in public is listed; app_api holds exactly what it uses on each (P-0976)', async () => {
+    const rows = await migrator<{ name: string; privs: string[] }[]>`
+      SELECT s.relname AS name,
+             coalesce((SELECT array_agg(DISTINCT a.privilege_type::text ORDER BY a.privilege_type::text)
+                         FROM aclexplode(s.relacl) a WHERE a.grantee = 'app_api'::regrole), '{}') AS privs
+        FROM pg_class s JOIN pg_namespace n ON n.oid = s.relnamespace
+       WHERE n.nspname = 'public' AND s.relkind = 'S'
+       ORDER BY 1`;
+    const problems: string[] = [];
+    for (const { name, privs } of rows) {
+      const entry = SEQUENCES[name];
+      const held = privs.join(', ');
+      if (!entry) {
+        problems.push(
+          `${name}: a sequence the list does not name (app_api holds ${held || 'nothing'}). List it in SEQUENCES with the reason app_api uses it, or with nothing and revoke it from app_api in a migration and in roles.sql`,
+        );
+      } else if (held !== entry.needs) {
+        problems.push(
+          `${name}: app_api holds ${held || 'nothing'}, the list says ${entry.needs || 'nothing'}. Revoke the rest in a migration and in roles.sql, or correct the entry with its reason`,
+        );
+      }
+    }
+    for (const name of Object.keys(SEQUENCES)) {
+      if (!rows.some((row) => row.name === name)) {
+        problems.push(`${name}: listed but no longer exists. Remove the entry`);
+      }
+    }
+    expect(problems).toEqual([]);
   });
 });

@@ -900,6 +900,10 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     'export: a tab and its filters queued as the A34 CSV with the admin’s analytics.export scopes (rule 13); a member id refused (rule 11); XLSX 422; audited analytics.export.request',
     ['analytics.export.request'],
   ),
+  'POST /admin/v1/analytics/installs/import': mod18a34(
+    'all rows or none: inserted, then replaced and unchanged on a second file; audited with counts; analytics.schedules.manage is required',
+    ['analytics.installs.import'],
+  ),
   'POST /admin/v1/analytics/schedules': mod18a34(
     'schedules: active admin recipients only (rule 18); weekly needs a weekday and monthly a day (rule 19); next_run_at in the schedule’s time zone; edited, paused and deleted, audited',
     ['analytics.schedule.create'],
@@ -1722,7 +1726,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // and delete.
     // Plus A34's export request (P-0965).
     // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
-    expect(writes.length).toBe(368);
+    expect(writes.length).toBe(369);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

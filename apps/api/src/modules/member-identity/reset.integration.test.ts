@@ -21,6 +21,8 @@ import { createCredentialCore } from './index';
 import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credential-adapters';
 import { createCredentialConfig } from './infrastructure/credential-store';
 import { createRedisResetTokens, createResetStore } from './infrastructure/reset-store';
+import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
+import { CODE_PARAM_COLUMN, outboxCodeEmailSender } from './infrastructure/code-email-sender';
 
 // MOD-03-API-05 on PostgreSQL and Redis (GAP-MOD03-23, TRX-143): the reset routes over the real
 // credential core, store and token keys; the code email and the session ports are recorders.
@@ -207,6 +209,55 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(sent.findLast((s) => s.to === email)).toMatchObject({ locale: 'fr' });
     expect(codeFor(email)).toMatch(/^\d{6}$/);
     expect(await resetsFor(email)).toEqual([{ user_id: id, completed: false, others: true }]);
+  });
+
+  test('P-0977: the outbox sender queues one N39 e-mail to the member, the code sealed; it verifies', async () => {
+    const cipher = createFieldCipher(
+      localMasterKeySource(crypto.getRandomValues(new Uint8Array(32))),
+    );
+    const wired = appWith({ sender: outboxCodeEmailSender({ database, cipher }) });
+    const { email, id } = await member();
+    expect((await post('start', { email }, wired)).status).toBe(202);
+    const rows = await admin.db.execute<{
+      template: string;
+      channel: string;
+      kind: string;
+      ref: string | null;
+      locale: string;
+      params: Record<string, unknown>;
+      row: string;
+    }>(sql`
+      SELECT template_code AS template, channel::text AS channel, recipient_kind AS kind,
+             recipient_ref_id::text AS ref, locale::text AS locale, params,
+             to_jsonb(n)::text AS row
+        FROM notifications n WHERE user_id = ${id}::uuid AND template_code = 'N39'`);
+    expect(rows).toHaveLength(1);
+    const row = rows[0]!;
+    // The member's own address (none in the row), in their language, bound to the challenge.
+    expect([row.channel, row.kind, row.locale, Object.keys(row.params).sort()]).toEqual([
+      'email',
+      'member',
+      'fr',
+      ['code_enc', 'minutes'],
+    ]);
+    const [challenge] = await admin.db.execute<{ id: string }>(sql`
+      SELECT id::text AS id FROM otp_challenges
+       WHERE destination_hash = decode(${destinationHash('email', email)}, 'hex')
+       ORDER BY created_at DESC LIMIT 1`);
+    expect(row.ref).toBe(challenge!.id);
+    const code = new TextDecoder().decode(
+      await cipher.decrypt(
+        CODE_PARAM_COLUMN,
+        row.ref!,
+        Buffer.from(row.params.code_enc as string, 'base64'),
+      ),
+    );
+    expect(code).toMatch(/^\d{6}$/);
+    expect(row.row).not.toContain(code);
+    expect(row.row).not.toContain(email);
+    const res = await post('verify', { email, code }, wired);
+    expect(res.status).toBe(200);
+    expect(typeof (await json(res)).reset_token).toBe('string');
   });
 
   test('start: unknown, suspended, banned and deleted addresses get the same answer and no email', async () => {

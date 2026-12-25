@@ -238,6 +238,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'analytics',
   },
+  'analytics.installs_import_max_rows': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rows',
+    min: 1,
+    max: 50000,
+    group: 'analytics',
+  },
   'app.recommended_update_snooze_days': {
     valueType: 'int',
     isPublic: true,

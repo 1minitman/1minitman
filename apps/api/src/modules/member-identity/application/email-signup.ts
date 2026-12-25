@@ -182,6 +182,8 @@ export const createEmailSignup = (deps: EmailSignupDeps) => {
       purpose: 'signup_email',
       locale: input.locale,
       expiresAt: issued.expiresAt,
+      challengeId: issued.challengeId,
+      memberId: null,
     });
     return { resendAt: issued.resendAt, expiresAt: issued.expiresAt };
   };

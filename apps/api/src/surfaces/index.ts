@@ -238,8 +238,10 @@ import { mountRuleRoutes, type SafetyRules } from '../modules/safety-rules';
 import { mountRiskRoutes, type SafetyRisk } from '../modules/safety-risk';
 import {
   mountAdminAnalyticsRoutes,
+  mountInstallsRoutes,
   mountOverviewRoutes,
   type AdminAnalytics,
+  type InstallsImport,
   type OverviewPorts,
 } from '../modules/analytics-admin';
 import { mountLadderRoutes } from '../modules/safety-ladder';
@@ -763,6 +765,8 @@ export interface SurfaceDeps {
   adminBillingWrites?: AdminBillingWrites;
   /** P-0876 (TRX-651): A23 payouts, the CSV import and the list. Absent, each answers 503. */
   payouts?: Payouts;
+  /** P-0980 (TRX-755): the A34 installs CSV import. Absent, it answers 503. */
+  installsImport?: InstallsImport;
   /** The receipt PDFs' storage; absent, `GET /v1/me/invoices/{id}/pdf` answers 503. */
   invoiceStorage?: { storage: ObjectStorage; bucket: Bucket };
   /** MOD-07-API-07: D2 status. */
@@ -1502,6 +1506,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountOverviewRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.adminOverview ? { overview: deps.adminOverview } : {}),
+    });
+    // MOD-18-API-07 (P-0980): the A34 installs CSV import.
+    mountInstallsRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.installsImport ? { installs: deps.installsImport } : {}),
+      idempotency: deps.idempotency,
     });
     // MOD-09-API-07 (P-0491): A14 reports, its own registrar beside the case routes.
     mountReportRoutes(router, {
