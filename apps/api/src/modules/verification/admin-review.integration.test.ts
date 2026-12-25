@@ -535,6 +535,22 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     });
   });
 
+  test('API gate (P-0991): two reviewers claim one application at once: one holds it, the other gets 409', async () => {
+    const { appId, caseId } = await application();
+    const answers = await Promise.all([
+      call(global, 'POST', `/badges/${appId}/claim`),
+      call(other, 'POST', `/badges/${appId}/claim`),
+    ]);
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 409]);
+    const winner = answers[0]!.status === 200 ? global : other;
+    const refused = await json(answers.find((res) => res.status === 409)!);
+    expect(refused).toMatchObject({ reason: 'already_claimed' });
+    const [kase] = await database.db.execute<{ status: string; claimed_by: string }>(sql`
+      SELECT status::text AS status, claimed_by FROM moderation_cases WHERE id = ${caseId}::uuid`);
+    expect(kase).toEqual({ status: 'claimed', claimed_by: winner.adminId });
+    expect(await auditOf(appId)).toEqual(['badge.claim']);
+  });
+
   test('claim next takes the oldest unclaimed application in scope', async () => {
     // Older than every other row of the database's queue, so it is the oldest in any scope.
     const oldest = await application({ country: 'GH', slaHours: -10_000 });
