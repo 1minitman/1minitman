@@ -109,6 +109,18 @@ describe('createSessionClient', () => {
     expect(state.member).toEqual(suspended);
   });
 
+  it('keeps the member when the read answers for someone else (a session changed meanwhile; P-1012)', async () => {
+    const { client, deps, state } = setUp();
+    await client.restore();
+    (deps.fetchMe as jest.Mock).mockResolvedValue({
+      ...MEMBER,
+      id: '0190a000-0000-7000-8000-000000000217',
+      status: 'suspended',
+    });
+    await client.rereadMember();
+    expect(state.member).toEqual(MEMBER);
+  });
+
   it('re-reads nothing without a session, and keeps the member when the read fails (P-1012)', async () => {
     const signedOut = setUp();
     await signedOut.client.rereadMember();
