@@ -26,6 +26,9 @@ export const RATE_LIMIT_SCOPES = [
   'phone',
   'email',
   'account_ip',
+  // P-1049 (TRX-825; 0307).
+  'country',
+  'global',
 ] as const;
 export const RATE_LIMIT_ALGORITHMS = ['sliding_window', 'token_bucket', 'fixed_window'] as const;
 

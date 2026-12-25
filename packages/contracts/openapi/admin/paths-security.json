@@ -557,7 +557,9 @@
               "account",
               "phone",
               "email",
-              "account_ip"
+              "account_ip",
+              "country",
+              "global"
             ]
           },
           "max_requests": {
