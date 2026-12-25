@@ -4,7 +4,7 @@
     "plan": "execution/1MM-EXE-MOD-00-FOUNDATIONS.md",
     "state": "Mobile",
     "since": "11 Dec 2026",
-    "openGaps": 60
+    "openGaps": 4
   },
   "MOD-01": {
     "title": "Admin access and governance",
@@ -18,21 +18,21 @@
     "plan": "execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md",
     "state": "Web",
     "since": "13 Dec 2026",
-    "openGaps": 7
+    "openGaps": 3
   },
   "MOD-03": {
     "title": "Member identity and authentication",
     "plan": "execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md",
     "state": "Mobile",
     "since": "11 Dec 2026",
-    "openGaps": 12
+    "openGaps": 1
   },
   "MOD-04": {
     "title": "Profile, media and prompts",
     "plan": "execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md",
     "state": "API gate passed",
     "since": "17 Dec 2026",
-    "openGaps": 7,
+    "openGaps": 6,
     "lastEntryBefore": "P-0005"
   },
   "MOD-05": {
@@ -40,7 +40,7 @@
     "plan": "execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md",
     "state": "API gate passed",
     "since": "18 Dec 2026",
-    "openGaps": 3,
+    "openGaps": 2,
     "lastEntryBefore": "P-0005"
   },
   "MOD-06": {
@@ -56,7 +56,7 @@
     "plan": "execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md",
     "state": "API gate passed",
     "since": "18 Dec 2026",
-    "openGaps": 7,
+    "openGaps": 4,
     "lastEntryBefore": "P-0005"
   },
   "MOD-08": {
@@ -111,7 +111,7 @@
     "plan": "execution/1MM-EXE-MOD-14-SUPPORT-AND-HELP.md",
     "state": "API gate passed",
     "since": "18 Dec 2026",
-    "openGaps": 18,
+    "openGaps": 8,
     "lastEntryBefore": "P-0005"
   },
   "MOD-15": {
@@ -119,7 +119,7 @@
     "plan": "execution/1MM-EXE-MOD-15-CMS-AND-PUBLIC-WEBSITE.md",
     "state": "API in progress",
     "since": "16 Dec 2026",
-    "openGaps": 16,
+    "openGaps": 7,
     "lastEntryBefore": "P-0005"
   },
   "MOD-16": {
@@ -151,7 +151,7 @@
     "plan": "execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md",
     "state": "Not started",
     "since": "24 Nov 2026",
-    "openGaps": 6,
+    "openGaps": 5,
     "lastEntryBefore": "P-0005"
   }
 }
