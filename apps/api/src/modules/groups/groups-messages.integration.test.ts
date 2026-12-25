@@ -245,6 +245,51 @@ describe.skipIf(!memberUrl || !ownerUrl)('group messages through the member logi
     );
   });
 
+  test('P-1018 (0295): an outsider of a paused or pending-review group finds no room, as the read; of a visible group, no role; a former member keeps the role answer', async () => {
+    const host = await person();
+    const [outsider, former] = [await person(), await person()];
+    const pub = await group(host);
+    const paused = await group(host, { status: 'paused' });
+    const review = await group(host, { status: 'pending_review' });
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+      VALUES (${paused}, ${former}, 'member', 'left', now())`;
+    const listed = async (who: string, groupId: string) =>
+      result(await s().list(who, groupId, undefined, 21));
+    expect({
+      // The positive control: a group the read shows the outsider.
+      visible: await listed(outsider, pub),
+      paused: await listed(outsider, paused),
+      review: await listed(outsider, review),
+      postPaused: result(await post(outsider, paused)),
+      formerPaused: await listed(former, paused),
+      unknown: await listed(outsider, crypto.randomUUID()),
+    }).toEqual({
+      visible: 'group role required',
+      paused: 'not found',
+      review: 'not found',
+      postPaused: 'not found',
+      formerPaused: 'group role required',
+      unknown: 'not found',
+    });
+  });
+
+  test('P-1018 (0295): deleting a blocked sender’s message answers as a missing one; an unblocked sender’s is refused by role', async () => {
+    const host = await person();
+    const [a, x, y] = [await person(), await person(), await person()];
+    const g = await group(host);
+    for (const who of [a, x, y]) await join(g, who);
+    const fromX = idOf(await post(x, g, 'from x'));
+    const fromY = idOf(await post(y, g, 'from y'));
+    await block(a, x);
+    expect({
+      blocked: result(await s().remove(a, g, fromX)),
+      missing: result(await s().remove(a, g, crypto.randomUUID())),
+      // The positive control: the same plain member and a sender not blocked.
+      unblocked: result(await s().remove(a, g, fromY)),
+    }).toEqual({ blocked: 'not found', missing: 'not found', unblocked: 'group role required' });
+  });
+
   test('delete as chat (0087): the sender, the owner or an admin; final; the body kept; one fewer unread for those who had not read it', async () => {
     const host = await person();
     const [a, b, reader, admin, x] = [
