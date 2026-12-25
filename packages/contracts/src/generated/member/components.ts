@@ -911,6 +911,7 @@ export interface components {
             meetup_id: string | null;
             /** @enum {string} */
             safety_verdict: "clean" | "warned";
+            /** @description Always empty, for the sender and the receiver alike (P-1032, TRX-808): the filter’s rule keys are its internals. The receiver’s warning is `safety_verdict` `warned`. */
             safety_flags: string[];
             attachments: components["schemas"]["MessageAttachment"][];
             reactions: components["schemas"]["MessageReaction"][];
