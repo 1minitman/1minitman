@@ -9,7 +9,7 @@ import {
   WEB_SUB,
   answerBilling,
 } from './support/billing';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
@@ -116,6 +116,22 @@ test.describe('the A19 ledger (P-0888)', () => {
     const opened = page.context().waitForEvent('request', (request) => request.url() === PDF_URL);
     await page.getByTestId('billing.pdf').click();
     expect((await opened).url()).toBe(PDF_URL);
+    expect(console.state.calls.filter((c) => c.path.endsWith(`${INVOICE}/pdf`))).toHaveLength(1);
+  });
+
+  test('P-1014: the tab opens inside the click, before the link is asked for; a refusal closes it', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/revenue/transactions/${UPGRADE_TX}`);
+    console.answer(`GET /admin/v1/billing/invoices/${INVOICE}/pdf`, () =>
+      problem(409, 'not_rendered'),
+    );
+    const popup = page.waitForEvent('popup');
+    await page.getByTestId('billing.pdf').click();
+    const tab = await popup;
+    // The refusal closes the tab it had opened.
+    // (It may close before this line runs, so its state is polled, not its event awaited.)
+    await expect.poll(() => tab.isClosed()).toBe(true);
     expect(console.state.calls.filter((c) => c.path.endsWith(`${INVOICE}/pdf`))).toHaveLength(1);
   });
 

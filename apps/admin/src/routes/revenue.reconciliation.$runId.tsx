@@ -159,7 +159,7 @@ function RunPage() {
           onClose={() => setPending(null)}
           onConfirm={(reason, note) => {
             void run({ kind: 'explain', itemId: pending.id, note }, reason).then((outcome) => {
-              if (outcome !== 'cancelled') setPending(null);
+              if (outcome === 'done' || outcome === 'refused') setPending(null);
             });
           }}
         />

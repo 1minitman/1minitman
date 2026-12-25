@@ -139,6 +139,7 @@ export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => (
 });
 
 export interface Answer {
+  /** 0: no answer at all; the connection drops after the request is sent. */
   status: number;
   json?: unknown;
   /** Extra response headers, such as a row's `ETag`. */
@@ -761,6 +762,11 @@ export const fakeConsoleApi = async (
     const answer = handler
       ? await handler(body, state, path, url.searchParams)
       : problem(404, 'not_found', { detail: `No fake for ${operation}` });
+    // Status 0: the request is sent and recorded, but no answer comes back (a dropped connection).
+    if (answer.status === 0) {
+      await route.abort('connectionreset');
+      return;
+    }
     await route.fulfill({
       status: answer.status,
       // The API's clock: this process's, moved on with the page's by `forwardClock`.

@@ -66,6 +66,47 @@ test.describe('the A19 operations (P-0911)', () => {
     expect(console.keys(`POST /admin/v1/billing/drift/${DRIFTED}/resync`)[0]).toBeTruthy();
   });
 
+  test('P-1014: a re-sync that gets no answer keeps the dialog and its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/revenue/drift');
+    const operation = `POST /admin/v1/billing/drift/${DRIFTED}/resync`;
+    let tries = 0;
+    console.answer(operation, () =>
+      tries++ === 0
+        ? { status: 0 }
+        : {
+            status: 200,
+            json: {
+              user_id: DRIFTED,
+              role_before: 'basic',
+              role_after: 'premium',
+              store_resync: 'requested',
+            },
+          },
+    );
+    await page.getByTestId('billing.drift_table').getByTestId('billing.resync').click();
+    await confirmWith(page, 'Store says premium since Monday');
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    // The action is still open: the dialog stays, with what was typed.
+    await expect(page.getByTestId('billing.ops_dialog')).toBeVisible();
+    await expect(page.getByTestId('billing.ops_reason')).toHaveValue(
+      'Store says premium since Monday',
+    );
+    await page.getByTestId('billing.ops_confirm').click();
+    await expect(page.getByText('The member is re-synced.')).toBeVisible();
+    await expect(page.getByTestId('billing.ops_dialog')).toHaveCount(0);
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    // The same action sent again: the API runs it once.
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test('drift without billing.webhooks_replay: the list, no re-sync', async ({ page }) => {
     await open(page, '/revenue/drift', { permissions: READ });
     await expect(page.getByTestId('billing.drift_table')).toBeVisible();

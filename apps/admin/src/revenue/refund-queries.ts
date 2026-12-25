@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { t, type MessageKey } from '../lib/i18n';
-import { createActionKey } from '../lib/idempotency';
+import { useActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import type { DisputeSearch, RefundReason, RefundSearch } from '../lib/refunds';
 
@@ -55,7 +55,7 @@ export interface RefundRequest {
 export const useRequestRefund = () => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
-  const [key] = useState(() => createActionKey());
+  const key = useActionKey();
   const [busy, setBusy] = useState(false);
   const run = async (body: RefundRequest) => {
     setBusy(true);
@@ -97,8 +97,8 @@ export const useDisputeAction = (id: string) => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const key = useActionKey();
   const run = async (action: DisputeAction) => {
-    const key = createActionKey();
     setBusy(true);
     try {
       await stepUp.run(
@@ -138,6 +138,12 @@ export const useDisputeAction = (id: string) => {
       return 'done' as const;
     } catch (error) {
       if (isStepUpCancelled(error)) return 'cancelled' as const;
+      // P-1014: no answer came back, so the action may have run. It stays open: the dialog keeps
+      // what was typed, and the next press sends the same body with the same key (one run).
+      if (problemOf(error).status === 0) {
+        toast.show({ tone: 'error', message: t('admin.billing.no_answer') });
+        return 'unanswered' as const;
+      }
       toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
       return 'refused' as const;
     } finally {

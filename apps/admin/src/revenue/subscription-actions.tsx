@@ -12,7 +12,7 @@ import {
   type SubscriptionAction,
 } from '../lib/billing-actions';
 import { t, type MessageKey } from '../lib/i18n';
-import { createActionKey } from '../lib/idempotency';
+import { useActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 
@@ -56,9 +56,9 @@ const useSubscriptionAction = (subscriptionId: string) => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const key = useActionKey();
 
   const run = async (action: SubscriptionAction, reason: string, plan?: string) => {
-    const key = createActionKey();
     setBusy(true);
     try {
       await stepUp.run(
@@ -109,6 +109,12 @@ const useSubscriptionAction = (subscriptionId: string) => {
       return 'done' as const;
     } catch (error) {
       if (isStepUpCancelled(error)) return 'cancelled' as const;
+      // P-1014: no answer came back, so the action may have run. It stays open: the dialog keeps
+      // what was typed, and the next press sends the same body with the same key (one run).
+      if (problemOf(error).status === 0) {
+        toast.show({ tone: 'error', message: t('admin.billing.no_answer') });
+        return 'unanswered' as const;
+      }
       toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
       return 'refused' as const;
     } finally {
@@ -247,7 +253,7 @@ export function SubscriptionActions({ subscription }: { subscription: AdminSubsc
           onClose={() => setOpen(null)}
           onConfirm={(reason, plan) => {
             void run(open, reason, plan).then((outcome) => {
-              if (outcome !== 'cancelled') setOpen(null);
+              if (outcome === 'done' || outcome === 'refused') setOpen(null);
             });
           }}
         />

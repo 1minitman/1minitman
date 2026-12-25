@@ -98,6 +98,15 @@ test.describe('A20 refunds (P-0890)', () => {
     ]);
     expect(console.keys('POST /admin/v1/billing/refunds')[0]).toBeTruthy();
     expect(await violations(page)).toEqual([]);
+
+    // P-1014: the form starts empty after the 202, so a second press asks for a new refund's
+    // details and sends nothing.
+    await expect(page.getByTestId('refund.amount')).toHaveValue('');
+    await expect(page.getByTestId('refund.reason')).toHaveValue('');
+    await expect(page.getByTestId('refund.access_revoke_now')).not.toBeChecked();
+    await expect(page.getByTestId('refund.note')).toHaveValue('');
+    await page.getByTestId('refund.send').click();
+    expect(console.sent('POST /admin/v1/billing/refunds')).toHaveLength(1);
   });
 
   test('Apple refunds App Store purchases: no form', async ({ page }) => {

@@ -5,7 +5,7 @@ import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { webhookQuery, type WebhookSearch } from '../lib/billing-ops';
 import { t, type MessageKey } from '../lib/i18n';
-import { createActionKey } from '../lib/idempotency';
+import { useActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
 
 // A19's operations reads and writes (MOD-10-ADM-01, P-0911): drift (billing.read) and its re-sync
@@ -82,9 +82,9 @@ export const useOpsActions = () => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const key = useActionKey();
 
   const run = async (action: OpsAction, reason: string) => {
-    const key = createActionKey();
     setBusy(true);
     try {
       await stepUp.run(
@@ -120,6 +120,12 @@ export const useOpsActions = () => {
       return 'done' as const;
     } catch (error) {
       if (isStepUpCancelled(error)) return 'cancelled' as const;
+      // P-1014: no answer came back, so the action may have run. It stays open: the dialog keeps
+      // what was typed, and the next press sends the same body with the same key (one run).
+      if (problemOf(error).status === 0) {
+        toast.show({ tone: 'error', message: t('admin.billing.no_answer') });
+        return 'unanswered' as const;
+      }
       const problem = problemOf(error);
       toast.show({ tone: 'error', message: problemMessage(problem) });
       await queryClient.invalidateQueries({ queryKey: ['revenue'] });
