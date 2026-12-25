@@ -141,7 +141,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0290 (TRX-784, P-1008) adds 16 worker and placeholder keys, all set; reports.screenshots_max
     // is public.
     // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
-    expect(row).toEqual({ all: 252, public: 65, notSet: 19 });
+    // 0293 (TRX-781, P-1005) adds eight vendor timeout keys (vendors.*.timeout_ms), none public,
+    // all set.
+    expect(row).toEqual({ all: 260, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
