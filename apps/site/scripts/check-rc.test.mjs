@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  candidatePassed,
   packageCounts,
   recordName,
   renderRecord,
@@ -93,4 +94,33 @@ test('the record says what ran and how it went', () => {
     }),
     /Not read/,
   );
+});
+
+test('the candidate passes only when every step, the server and the freeze do', () => {
+  const good = {
+    steps: [
+      { name: 'lint', exit: 0 },
+      { name: 'test', exit: 0 },
+    ],
+    server: { facts: {}, problems: [] },
+    uncovered: 0,
+  };
+  assert.equal(candidatePassed(good), true);
+  assert.equal(
+    candidatePassed({
+      ...good,
+      steps: [
+        { name: 'lint', exit: 0 },
+        { name: 'test', exit: 1 },
+      ],
+    }),
+    false,
+  );
+  assert.equal(candidatePassed({ ...good, server: null }), false);
+  assert.equal(
+    candidatePassed({ ...good, server: { facts: {}, problems: ['role app_api can log in'] } }),
+    false,
+  );
+  assert.equal(candidatePassed({ ...good, uncovered: 1 }), false);
+  assert.equal(candidatePassed({ ...good, uncovered: null }), false);
 });

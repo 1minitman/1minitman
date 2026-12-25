@@ -53,6 +53,16 @@ export const uncoveredCount = (text) => {
   return (list[1].match(/'[^']*'|"[^"]*"/g) ?? []).length;
 };
 
+/**
+ * The candidate's verdict: every step passed, the server was read and is as the schema needs, and
+ * the contract freeze lists no untested operation (an unreadable list is not a pass).
+ */
+export const candidatePassed = ({ steps, server, uncovered }) =>
+  steps.every((step) => step.exit === 0) &&
+  server !== null &&
+  server.problems.length === 0 &&
+  uncovered === 0;
+
 /** The record's file name: the tag (or the commit's first 12), safe as one path segment. */
 export const recordName = (tag, commit) =>
   `${(tag ?? commit.slice(0, 12)).replace(/[^A-Za-z0-9._-]/g, '-').replace(/^\.+/, '')}.md`;
@@ -157,11 +167,7 @@ const main = () => {
     server,
     uncovered,
   };
-  run.passed =
-    steps.every((step) => step.exit === 0) &&
-    server !== null &&
-    server.problems.length === 0 &&
-    uncovered === 0;
+  run.passed = candidatePassed(run);
   const record = renderRecord(run);
   console.log(record);
   if (write) {
