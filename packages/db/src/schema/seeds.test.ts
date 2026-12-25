@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 201 keys, 64 public, 17 not set', async () => {
+  test('remote_config: 198 keys, 64 public, 17 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -132,8 +132,15 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0279 (TRX-755, P-0980) adds analytics.installs_import_max_rows, not public, set to 5000.
     // 0281 (TRX-768, P-0993) adds storage.download_url_seconds (300) and vendors.r2.timeout_ms
     // (5000), neither public, both set.
-    // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
-    expect(row).toEqual({ all: 201, public: 64, notSet: 17 });
+    // 0283 (TRX-777, P-1001) adds six, none public: analytics.min_cell_size,
+    // analytics.mau_window_days, analytics.funnel_windows_days and stats.refresh_minutes, set;
+    // help.min_votes_for_rate and waitlist.invite_valid_days, not set.
+    // 0285 (TRX-778, P-1002) adds dm_request.spam_weights, not public, set to P-0782's numbers.
+    // 0287 (TRX-779, P-1003) adds 14 limit keys (realtime, network, platform, admin), none public.
+    // 0289 (TRX-783, P-1007) adds 14 list and page sizes, none public, all set.
+    // 0290 (TRX-784, P-1008) adds 16 worker and placeholder keys, all set; reports.screenshots_max
+    // is public.
+    expect(row).toEqual({ all: 251, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
