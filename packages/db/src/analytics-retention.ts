@@ -1,5 +1,5 @@
 import { type SQL, sql } from 'drizzle-orm';
-import { assertRange, type DayRange, type MemberCell, memberCell, round4 } from './analytics-cells';
+import { assertRange, type DayRange, type MemberCell, round4, cellRules } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, scopedMembersSql } from './analytics-scope';
 import type { Tx } from './transactions';
 
@@ -56,6 +56,7 @@ export const retention = async (tx: Tx, query: RetentionQuery): Promise<Retentio
   const lo: SQL = sql`(${cohortOf(dayStart(query.range.from))}) AT TIME ZONE 'UTC'`;
   const hi: SQL = sql`(${cohortOf(dayStart(query.range.to))} + ${step} * ${query.periods}) AT TIME ZONE 'UTC'`;
 
+  const { memberCell } = await cellRules(tx);
   const rows = (await tx.execute(sql`
     WITH m AS (${scopedMembersSql(
       query.scopes,

@@ -3,9 +3,9 @@ import {
   assertRange,
   type DayRange,
   type MemberCell,
-  memberCell,
   round4,
   totalUnlessRevealing,
+  cellRules,
 } from './analytics-cells';
 import {
   type AnalyticsScope,
@@ -101,6 +101,7 @@ export const funnel = async (tx: Tx, query: FunnelQuery): Promise<FunnelResult> 
   const within = sql`make_interval(days => ${query.withinDays})`;
   const by = query.breakdown ? SEGMENT[query.breakdown] : sql`NULL::text`;
   const reachedBy = (at: SQL) => sql`coalesce(${at} <= m.created_at + ${within}, false)`;
+  const { memberCell } = await cellRules(tx);
   const rows = (await tx.execute(sql`
     WITH m AS (${scopedMembersSql(
       query.scopes,

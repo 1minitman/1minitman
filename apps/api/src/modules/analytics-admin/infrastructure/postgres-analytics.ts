@@ -1,12 +1,14 @@
 import {
   type Database,
   funnel,
+  funnelWindowsDays,
   markets,
   matchingHealth,
   safetyKpis,
   retention,
   type Tx,
 } from '@1minitman/db';
+import { ProblemError } from '../../../platform/errors';
 import type { AdminAnalytics } from '../application/ports';
 
 // MOD-18-API-04b (P-0607): the A34 reads on the admin pool (`app_admin_api`), each in one
@@ -28,8 +30,20 @@ export const postgresAdminAnalytics = (database: Database): AdminAnalytics =>
 /** The A34 reads over any reader (the route tests pass one bound to their fixture's transaction). */
 export const adminAnalyticsOver = (reader: AnalyticsReader): AdminAnalytics => ({
   funnel: (scopes, q) =>
-    reader((tx) =>
-      funnel(tx, {
+    reader(async (tx) => {
+      // `analytics.funnel_windows_days` narrows the contract's 7, 30 and 90 (P-1001, TRX-777).
+      if (!(await funnelWindowsDays(tx)).includes(q.within_days)) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'within_days',
+              code: 'not_allowed',
+              message: 'This funnel window is turned off (analytics.funnel_windows_days).',
+            },
+          ],
+        });
+      }
+      return funnel(tx, {
         range: { from: q.from, to: q.to },
         withinDays: q.within_days,
         scopes,
@@ -40,8 +54,8 @@ export const adminAnalyticsOver = (reader: AnalyticsReader): AdminAnalytics => (
           ...(q.locale ? { locale: q.locale } : {}),
         },
         ...(q.breakdown ? { breakdown: q.breakdown } : {}),
-      }),
-    ),
+      });
+    }),
 
   retention: async (scopes, q) => ({
     rows: await reader((tx) =>
