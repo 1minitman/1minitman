@@ -1,3 +1,4 @@
+import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import DetailsScreen from '@/app/chat/[id]/details';
@@ -236,6 +237,8 @@ describe('D10 details', () => {
       has_more: false,
     });
     await open();
+    // P-1013 (TRX-789): the field takes no more than the contract's `q` (CONVERSATION_SEARCH_MAX).
+    expect(screen.getByTestId('d10-search').props.maxLength).toBe(CONVERSATION_SEARCH_MAX);
     await fireEvent.changeText(screen.getByTestId('d10-search'), 'park');
     await act(() => new Promise((r) => setTimeout(r, 350)));
     await flush();

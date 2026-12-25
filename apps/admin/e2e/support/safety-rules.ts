@@ -100,7 +100,8 @@ export const answerSafetyRules = (console: FakeConsole) => {
       updated_at: at(-900),
     }),
   ];
-  const state = { testLimited: false, refusePattern: false, lastQuery: '' };
+  /** `testReauth`: the dry run answers its declared 403 `reauth_required` until a step-up (P-1015). */
+  const state = { testLimited: false, refusePattern: false, lastQuery: '', testReauth: false };
   const find = (path: string) => rules.find((item) => path.includes(item.id));
   const accepted = (id: string) => ({
     status: 202,
@@ -170,6 +171,9 @@ export const answerSafetyRules = (console: FakeConsole) => {
     console.answer(`POST /admin/v1/abuse-rules/${id}/test`, (body, _fake, path) => {
       const item = find(path);
       if (!item) return problem(404, 'not_found');
+      if (state.testReauth && !_fake.recentlyVerified) {
+        return problem(403, 'reauth_required', { permission: 'abuse_rules.read' });
+      }
       if (state.testLimited) return problem(429, 'rate_limited');
       const sent = body as { sample: string; draft?: { pattern?: string; action: string } };
       const pattern = sent.draft ? sent.draft.pattern : item.pattern;

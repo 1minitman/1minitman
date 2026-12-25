@@ -13,7 +13,7 @@ import {
 } from '@1minitman/messaging';
 import { createFieldCipher, fieldKeySourceFromEnv } from '@1minitman/storage';
 import { RedisClient } from 'bun';
-import { PUSH_SEND_TIMEOUT_MS, SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
+import { SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
 import { createInboxSignal, type InboxRedis } from './inbox-signal';
 
 // What `notifications.deliver` needs from the process, read when each run starts (as the export
@@ -46,7 +46,11 @@ const missing = (named: Record<string, string | undefined>) =>
     .map(([name]) => name);
 
 /** Twilio when its settings make a usable sender (GAP-MOD11-18); otherwise null. */
-const twilioSender = (env: ProcessEnv, production: boolean): SmsSender | null => {
+const twilioSender = (
+  env: ProcessEnv,
+  production: boolean,
+  timeoutMs: number,
+): SmsSender | null => {
   const accountSid = setting(env, 'TWILIO_ACCOUNT_SID');
   const authToken = setting(env, 'TWILIO_AUTH_TOKEN');
   const service = setting(env, 'TWILIO_MESSAGING_SERVICE_SID');
@@ -57,7 +61,7 @@ const twilioSender = (env: ProcessEnv, production: boolean): SmsSender | null =>
       accountSid,
       authToken,
       sender: service ? { messagingServiceSid: service } : { fromNumber: number ?? '' },
-      timeoutMs: SMS_SEND_TIMEOUT_MS,
+      timeoutMs,
     });
   } catch {
     // A malformed SID or number: the sender's own check. Nothing of the value is kept.
@@ -69,13 +73,15 @@ export const deliverySettingsFromEnv = (
   env: ProcessEnv,
   out: (line: string) => void = (line) => process.stdout.write(`${line}\n`),
   connect: (url: string) => InboxRedis = (url) => new RedisClient(url),
+  // `vendors.default.timeout_ms`, read by the job when each run starts (P-1005, TRX-781).
+  sendTimeoutMs: number = SMS_SEND_TIMEOUT_MS,
 ): DeliverySettings => {
   const appEnv = setting(env, 'APP_ENV') ?? 'local';
   const apiKey = setting(env, 'RESEND_API_KEY');
   const from = setting(env, 'EMAIL_FROM');
   const sender =
     apiKey && from
-      ? createResendEmailSender({ apiKey, from })
+      ? createResendEmailSender({ apiKey, from, timeoutMs: sendTimeoutMs })
       : appEnv === 'local'
         ? createConsoleEmailSender(out)
         : unconfiguredEmailSender(
@@ -101,10 +107,11 @@ export const deliverySettingsFromEnv = (
       apiKey: termii.TERMII_API_KEY ?? '',
       senderId: termii.TERMII_SENDER_ID ?? '',
       baseUrl: termii.TERMII_BASE_URL ?? '',
-      timeoutMs: SMS_SEND_TIMEOUT_MS,
+      timeoutMs: sendTimeoutMs,
     });
   }
-  const twilio = appEnv === 'local' ? null : twilioSender(env, appEnv === 'production');
+  const twilio =
+    appEnv === 'local' ? null : twilioSender(env, appEnv === 'production', sendTimeoutMs);
   if (twilio) smsSenders[TWILIO_PROVIDER] = twilio;
   if (appEnv === 'local') {
     for (const vendor of [TERMII_PROVIDER, TWILIO_PROVIDER]) {
@@ -113,7 +120,7 @@ export const deliverySettingsFromEnv = (
   }
   const accessToken = setting(env, 'EXPO_PUSH_ACCESS_TOKEN');
   const push = createExpoPushSender({
-    timeoutMs: PUSH_SEND_TIMEOUT_MS,
+    timeoutMs: sendTimeoutMs,
     ...(accessToken ? { accessToken } : {}),
   });
   const redisUrl = setting(env, 'REDIS_URL');
@@ -124,6 +131,7 @@ export const deliverySettingsFromEnv = (
     sender,
     smsSenders,
     push,
+    sendTimeoutMs,
     inbox: redisUrl ? createInboxSignal(connect(redisUrl)) : null,
     cipher: source ? createFieldCipher(source) : null,
     ...(consoleOrigin ? { consoleOrigin } : {}),
@@ -132,4 +140,5 @@ export const deliverySettingsFromEnv = (
   };
 };
 
-export const deliverySettingsFromProcess = () => deliverySettingsFromEnv(process.env);
+export const deliverySettingsFromProcess = (sendTimeoutMs?: number) =>
+  deliverySettingsFromEnv(process.env, undefined, undefined, sendTimeoutMs);

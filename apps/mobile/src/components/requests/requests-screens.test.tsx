@@ -313,6 +313,19 @@ describe('H7 Message requests', () => {
     expect(calls.list.mock.calls.length).toBeGreaterThan(before);
   });
 
+  // P-1013 (TRX-789) M15: a request that is gone (404) reads the lists again, as not_pending does.
+  it('Accept on a request that is gone (404) says so and reads the lists again', async () => {
+    await open(<RequestsScreen />);
+    calls.accept.mockRejectedValueOnce(problem('not_found', 404));
+    const before = calls.list.mock.calls.length;
+    await fireEvent.press(screen.getByTestId(`requests.accept.${inbox(1).id}`));
+    await flush();
+    expect(screen.getByTestId(`requests.failed.${inbox(1).id}`)).toHaveTextContent(
+      "We couldn't find that. It may have been removed.",
+    );
+    expect(calls.list.mock.calls.length).toBeGreaterThan(before);
+  });
+
   it('Decline asks first, then declines', async () => {
     calls.decline.mockResolvedValue();
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});

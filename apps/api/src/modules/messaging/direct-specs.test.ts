@@ -81,6 +81,7 @@ const harness = (
     context?: boolean;
     signals?: Partial<Omit<SpamSignals, 'noteFlagged'>>;
     matches?: AbuseVerdict['matches'];
+    pageSize?: () => number;
   } = {},
 ) => {
   const calls: { kind: string; value: unknown }[] = [];
@@ -159,6 +160,7 @@ const harness = (
       return over.publishFails ? Promise.reject(new Error('gateway down')) : Promise.resolve();
     },
     logger,
+    ...(over.pageSize ? { pageSize: over.pageSize } : {}),
   });
   return { service, calls, lines };
 };
@@ -363,6 +365,20 @@ describe('sending a Direct Spec', () => {
 });
 
 describe('the requests list', () => {
+  test('the page size is dm_request.page_size, read on each call (P-1007)', async () => {
+    let size = 3;
+    const rows = Array.from({ length: 10 }, (_, i) => inboxRow(i));
+    const { service, calls } = harness({ inbox: rows, pageSize: () => size });
+    const first = await service.list(ME, { list: 'pending' });
+    size = 6;
+    const second = await service.list(ME, { list: 'pending' });
+    expect([first.items.length, first.has_more, second.items.length]).toEqual([3, true, 6]);
+    const limits = calls
+      .filter((call) => call.kind === 'inbox')
+      .map((call) => (call.value as { limit: number }).limit);
+    expect(limits).toEqual([4, 7]);
+  });
+
   test('newest first, a page with its cursor, the sender’s card with a signed photo', async () => {
     const rows = Array.from({ length: REQUESTS_PAGE_SIZE + 1 }, (_, i) => inboxRow(i));
     const { service, calls } = harness({ inbox: rows });

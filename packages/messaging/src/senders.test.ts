@@ -135,6 +135,27 @@ describe('Resend EmailSender', () => {
     expect(error.failure).toBe('unavailable');
   });
 
+  test('vendors.default.timeout_ms is read on every send (P-1005)', async () => {
+    let current = 2000;
+    let reads = 0;
+    const tuned = createResendEmailSender({
+      apiKey: API_KEY,
+      from: 'Test <no-reply@example.test>',
+      baseUrl: vendors.url,
+      timeoutMs: () => {
+        reads += 1;
+        return Promise.resolve(current);
+      },
+    });
+    // A vendor that answers after 100 ms: 2000 ms lets it through, 20 ms does not.
+    vendors.failNext({ kind: 'slow', delayMs: 100 });
+    expect((await tuned.send(message)).providerMessageId).toMatch(/^re_/);
+    current = 20;
+    vendors.failNext({ kind: 'slow', delayMs: 100 });
+    expect((await failure(tuned.send(message))).failure).toBe('unavailable');
+    expect(reads).toBe(2);
+  });
+
   test('rule 23: an error names no recipient, body, key or vendor text', async () => {
     vendors.failNext({ kind: 'status', status: 400 });
     const error = await failure(email.send(message));

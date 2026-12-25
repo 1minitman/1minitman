@@ -107,9 +107,31 @@ export default function BlockedAndHidden() {
 
   const deadline = () => undoDeadline(undoSeconds);
 
+  /**
+   * P-1013 (TRX-789) M10: a 404 means the row is already gone (undone elsewhere, or expired): it is
+   * dropped and the list read again, with no error and no Undo (nothing was changed here). Any
+   * other failure goes on to `act`, which says why and keeps the row.
+   */
+  const unlessGone = async <P extends { items: { user_id: string }[] }>(
+    key: readonly string[],
+    userId: string,
+    work: () => Promise<void>,
+  ) => {
+    try {
+      await work();
+      return true;
+    } catch (thrown) {
+      if (toAppError(thrown).status !== 404) throw thrown;
+      drop<P>(key, userId);
+      void queryClient.invalidateQueries({ queryKey: key });
+      return false;
+    }
+  };
+
   const unblock = (blockId: string, userId: string, name: string) =>
     act(async () => {
-      await blockCalls.unblock(blockId);
+      if (!(await unlessGone<BlockedPage>(BLOCKED_KEY, userId, () => blockCalls.unblock(blockId))))
+        return;
       // D4 shows this member again (P-0981).
       noteUnblocked(userId);
       drop<BlockedPage>(BLOCKED_KEY, userId);
@@ -119,7 +141,8 @@ export default function BlockedAndHidden() {
 
   const unhide = (userId: string, name: string) =>
     act(async () => {
-      await listCalls.unhide(userId);
+      if (!(await unlessGone<HiddenPage>(HIDDEN_KEY, userId, () => listCalls.unhide(userId))))
+        return;
       drop<HiddenPage>(HIDDEN_KEY, userId);
       setUndo({ kind: 'unhidden', userId, name, until: deadline() });
       void queryClient.invalidateQueries();

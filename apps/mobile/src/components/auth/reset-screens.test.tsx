@@ -153,6 +153,8 @@ describe('R2 check your email', () => {
     expect(screen.getByTestId('resetCode.submit').props.accessibilityState).toMatchObject({
       disabled: true,
     });
+    // Focused on arrival (P-0996): the keyboard is up without a tap on the boxes.
+    expect(screen.getByTestId('resetCode.input').props.autoFocus).toBe(true);
     await fireEvent.changeText(screen.getByTestId('resetCode.input'), '730514');
     await fireEvent.press(screen.getByTestId('resetCode.submit'));
     expect(calls.verifyReset).toHaveBeenCalledWith('ada@example.test', '730514');

@@ -5,6 +5,32 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
+  // GAP-MOD02-10: 25 (P-1016, the console's own wording for API refusals; English only)
+  'admin.common.problem_already_decided': 'GAP-MOD02-10',
+  'admin.common.problem_already_paid': 'GAP-MOD02-10',
+  'admin.common.problem_already_requested': 'GAP-MOD02-10',
+  'admin.common.problem_blocked': 'GAP-MOD02-10',
+  'admin.common.problem_consent_missing': 'GAP-MOD02-10',
+  'admin.common.problem_deletion_state': 'GAP-MOD02-10',
+  'admin.common.problem_dependency_unavailable': 'GAP-MOD02-10',
+  'admin.common.problem_entitlement': 'GAP-MOD02-10',
+  'admin.common.problem_main_photo_required': 'GAP-MOD02-10',
+  'admin.common.problem_nickname_unavailable': 'GAP-MOD02-10',
+  'admin.common.problem_not_in_grace': 'GAP-MOD02-10',
+  'admin.common.problem_not_rendered': 'GAP-MOD02-10',
+  'admin.common.problem_onboarding_incomplete': 'GAP-MOD02-10',
+  'admin.common.problem_payment_declined': 'GAP-MOD02-10',
+  'admin.common.problem_permission': 'GAP-MOD02-10',
+  'admin.common.problem_privacy_request_open': 'GAP-MOD02-10',
+  'admin.common.problem_quota_exhausted': 'GAP-MOD02-10',
+  'admin.common.problem_restricted': 'GAP-MOD02-10',
+  'admin.common.problem_store_billed': 'GAP-MOD02-10',
+  'admin.common.problem_subscription_ending': 'GAP-MOD02-10',
+  'admin.common.problem_subscription_exists': 'GAP-MOD02-10',
+  'admin.common.problem_suspended': 'GAP-MOD02-10',
+  'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
+  'admin.common.problem_verification_required': 'GAP-MOD02-10',
+  'admin.common.problem_window_closed': 'GAP-MOD02-10',
   // GAP-MOD10-15: 25
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.chat_full': 'GAP-MOD10-15',
@@ -80,4 +106,10 @@ export const PLACEHOLDER_COPY = {
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
-export type PlaceholderGap = 'GAP-MOD10-15' | 'GAP-MOD09-94' | 'GAP-MOD09-47' | 'GAP-MOD02-15';
+export type PlaceholderGap =
+  | 'GAP-MOD10-15'
+  | 'GAP-MOD09-94'
+  | 'GAP-MOD09-47'
+  | 'GAP-MOD02-15'
+  // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
+  | 'GAP-MOD02-10';

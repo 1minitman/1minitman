@@ -218,9 +218,20 @@ type IpRow = {
   sort_key: string;
 };
 
+/**
+ * P-1007 (TRX-783): the A17 Blocks view's `blocked_by_many` members. TRX-289 (5) names the list
+ * with no number; the contract holds it to 100 (`.max(100)`), the ceiling. The two "top 100"
+ * cross-border lists are TRX-289's own number and stay constants.
+ */
+export const BLOCKED_BY_MANY_SETTINGS = {
+  'risk.top_members': { fallback: 100, min: 1, max: 100 },
+} as const;
+
 export interface RiskStoreDeps {
   database: Database;
   config: Pick<RemoteConfigReader, 'getOr'>;
+  /** `risk.top_members`, read per view (P-1007); else 100. */
+  topMembers?: () => number;
 }
 
 /** The link if the admin may see one of its two members, else 404; `lock` takes the row. */
@@ -403,7 +414,7 @@ export const postgresSafetyRisk = (deps: RiskStoreDeps): SafetyRisk => {
            AND ${inCountries(filter, sql`u.country`)}
          GROUP BY u.id, p.nickname, u.country, u.status, u.deleted_at
          ORDER BY count(*) DESC, u.id
-         LIMIT 100`);
+         LIMIT ${deps.topMembers?.() ?? BLOCKED_BY_MANY_SETTINGS['risk.top_members'].fallback}`);
       return {
         by_day: [...byDay],
         by_surface: bySurface.map((row) => ({

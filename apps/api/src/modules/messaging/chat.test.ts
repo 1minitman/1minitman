@@ -324,6 +324,58 @@ describe('the chat service', () => {
     expect((await problemOf(() => outside.media(ME, CONV, undefined)))?.code).toBe('not_found');
   });
 
+  test('the page sizes are chat.page_size and chat.thread_page_size, read on each call (P-1007)', async () => {
+    const asked: [string, number][] = [];
+    const { reader } = fakeReader();
+    const recording: ChatReader = {
+      ...reader,
+      list: (id, after, limit) => {
+        asked.push(['list', limit]);
+        return reader.list(id, after, limit);
+      },
+      search: (id, query) => {
+        asked.push(['search', query.limit]);
+        return reader.search(id, query);
+      },
+      thread: (id, conv, at, limit) => {
+        asked.push(['thread', limit]);
+        return reader.thread(id, conv, at, limit);
+      },
+      media: (id, conv, after, limit) => {
+        asked.push(['media', limit]);
+        return reader.media(id, conv, after, limit);
+      },
+    };
+    let chat = 7;
+    let thread = 12;
+    const reads = createChatReads({
+      reader: recording,
+      signer,
+      entitlements: resolver(false),
+      codecs: chatCodecs(),
+      pageSizes: { chat: () => chat, thread: () => thread },
+    });
+    const page = await reads.list(ME, undefined);
+    // One more than the page is asked, to know whether there is a next page.
+    expect(page.items).toHaveLength(7);
+    expect(page.has_more).toBe(true);
+    await reads.search(ME, { q: 'ab' });
+    await reads.thread(ME, CONV, undefined);
+    await reads.media(ME, CONV, undefined);
+    chat = 3;
+    thread = 4;
+    await reads.list(ME, undefined);
+    await reads.thread(ME, CONV, undefined);
+    expect(asked).toEqual([
+      ['list', 8],
+      ['search', 8],
+      ['thread', 13],
+      ['media', 8],
+      ['list', 4],
+      ['thread', 5],
+    ]);
+  });
+
   test('the media: signed, one page', async () => {
     const page = await service(fakeReader().reader).media(ME, CONV, undefined);
     expect(page).toMatchObject({ has_more: false, next_cursor: null });

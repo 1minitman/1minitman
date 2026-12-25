@@ -188,6 +188,27 @@ describe('admin SSE hub', () => {
     await res.body?.cancel();
   });
 
+  test('the queue cap is realtime.admin_stream_max_queued, read on each event (P-1003)', async () => {
+    let release: () => void = () => {};
+    const stuck: AdminStreamFilter = {
+      canReceive: () => new Promise((resolve) => (release = () => resolve(true))),
+    };
+    let cap = 100;
+    const { hub, relay, app } = setup({ filter: stuck, maxQueued: () => cap });
+    const res = await app.request('/stream/adm-1');
+    // Lowered after the hub was built: the next events see 2.
+    cap = 2;
+    for (let i = 0; i < 4; i += 1) {
+      await hub.publishToAll({ type: 'queue.counts', data: { i }, permission: 'reports.read' });
+    }
+    await Bun.sleep(5);
+    release();
+    await Bun.sleep(5);
+    expect(relay.channels()).toEqual([]);
+    expect(hub.streamCount()).toBe(0);
+    await res.body?.cancel();
+  });
+
   test('close() ends every open stream, so a shutdown is not held open', async () => {
     const { hub, relay, app } = setup();
     const first = reader(await app.request('/stream/adm-1'));

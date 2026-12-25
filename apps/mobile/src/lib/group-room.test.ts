@@ -1,6 +1,7 @@
 import {
   createGroupRoomCalls,
   groupMessages,
+  groupUnavailable,
   newestGroupFromOthers,
   postBlock,
   withGroupDeleted,
@@ -170,7 +171,8 @@ describe('who may post (rule 10)', () => {
   it('an active member with groups.post in a premium_plus group; else the reason', () => {
     expect(postBlock(detail(), post)).toBeNull();
     expect(postBlock(detail(), {})).toBe('needs_premium');
-    expect(postBlock(detail(), undefined)).toBe('needs_premium');
+    // P-1013 (TRX-789) M8: entitlements not read yet are unknown, not "needs Premium".
+    expect(postBlock(detail(), undefined)).toBe('entitlements_unknown');
     expect(postBlock(undefined, post)).toBe('not_member');
     expect(postBlock(detail({ my: null }), post)).toBe('not_member');
     expect(postBlock(detail({ my: membership({ status: 'pending_approval' }) }), post)).toBe(
@@ -185,5 +187,14 @@ describe('who may post (rule 10)', () => {
     expect(postBlock(admins('owner'), {})).toBeNull();
     expect(postBlock(admins('admin'), {})).toBeNull();
     expect(postBlock(admins('member'), post)).toBe('admins_only');
+  });
+});
+
+describe('a group that is not available (P-1013 M6)', () => {
+  it('not_found and feature_disabled cannot be retried; anything else can', () => {
+    expect(groupUnavailable('not_found')).toBe(true);
+    expect(groupUnavailable('feature_disabled')).toBe(true);
+    expect(groupUnavailable('dependency_unavailable')).toBe(false);
+    expect(groupUnavailable('internal')).toBe(false);
   });
 });

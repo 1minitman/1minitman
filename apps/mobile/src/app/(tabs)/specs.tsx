@@ -148,7 +148,14 @@ export default function SpecsScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'quota_exhausted') setCappedOn(base);
-      else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      else {
+        // P-1013 (TRX-789) M14: a person who is gone (404) or blocked (403 `blocked`) can never be
+        // reacted to; their card leaves the deck so it is not stuck on it.
+        if (error.status === 404 || error.reason === 'blocked') {
+          setRemoved((now) => new Set(now).add(card.user_id));
+        }
+        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      }
     } finally {
       setBusy(false);
     }

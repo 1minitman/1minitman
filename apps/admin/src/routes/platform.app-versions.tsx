@@ -12,6 +12,7 @@ import {
   type DataTableColumn,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
+import { StepUpGate } from '../auth/step-up-gate';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
@@ -64,6 +65,7 @@ function AppVersions() {
   const rows = query.data ?? [];
   const current = currentRows(rows);
   const mayAdd = wide && holds('config.app_versions');
+  const snooze = useSnoozeDays();
 
   return (
     <>
@@ -89,6 +91,11 @@ function AppVersions() {
         <Loading />
       ) : (
         <>
+          {snooze.gated ? (
+            <div className="mb-4">
+              <StepUpGate action={t('admin.step_up.action_see_page')} onConfirmed={snooze.retry} />
+            </div>
+          ) : null}
           <div className="mb-6 grid gap-4 md:grid-cols-2">
             {PLATFORMS.map((platform) => (
               <PlatformCard key={platform} platform={platform} row={current[platform]} />
@@ -107,7 +114,7 @@ function AppVersions() {
 
 /** One platform's rule in force, and what members on each version see under it. */
 function PlatformCard({ platform, row }: { platform: Platform; row: AppVersion | undefined }) {
-  const snoozeDays = useSnoozeDays();
+  const snoozeDays = useSnoozeDays().days;
   const name = platformName(platform);
   return (
     <section

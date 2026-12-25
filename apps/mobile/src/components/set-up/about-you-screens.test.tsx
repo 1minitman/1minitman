@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { realSetUpRoute } from '@/lib/sign-up/calls';
 import { saveSetUpStep } from '@/lib/sign-up/setup-calls';
 import { useSetUpStore } from '@/stores/set-up';
 import { refused } from '@/components/sign-up/test-errors';
@@ -17,6 +18,11 @@ jest.mock('@/lib/sign-up/setup-calls', () => ({
   saveSetUpStep: jest.fn(),
 }));
 const save = jest.mocked(saveSetUpStep);
+jest.mock('@/lib/sign-up/calls', () => ({
+  ...jest.requireActual<object>('@/lib/sign-up/calls'),
+  realSetUpRoute: jest.fn(),
+}));
+const real = jest.mocked(realSetUpRoute);
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -59,7 +65,7 @@ describe('C2 · I am', () => {
   });
 
   it('a refusal shows the error module’s message and stays', async () => {
-    save.mockRejectedValue(refused('illegal_state', { status: 409 }));
+    save.mockRejectedValue(refused('dependency_unavailable', { status: 503 }));
     await render(<GenderScreen />);
     await fireEvent.press(screen.getByTestId('gender.man'));
     await fireEvent.press(screen.getByTestId('gender.continue'));
@@ -68,6 +74,26 @@ describe('C2 · I am', () => {
     // Choosing again clears it.
     await fireEvent.press(screen.getByTestId('gender.woman'));
     expect(screen.queryByTestId('gender.error')).toBeNull();
+  });
+
+  it('409 illegal_state: set-up is read again and the real step opens (P-1011, M2)', async () => {
+    save.mockRejectedValue(refused('illegal_state', { status: 409 }));
+    real.mockResolvedValue('/rules');
+    await render(<GenderScreen />);
+    await fireEvent.press(screen.getByTestId('gender.man'));
+    await fireEvent.press(screen.getByTestId('gender.continue'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/rules'));
+    expect(screen.queryByTestId('gender.error')).toBeNull();
+  });
+
+  it('409 illegal_state and the read fails: the error stays on the screen', async () => {
+    save.mockRejectedValue(refused('illegal_state', { status: 409 }));
+    real.mockRejectedValue(refused('dependency_unavailable', { status: 503 }));
+    await render(<GenderScreen />);
+    await fireEvent.press(screen.getByTestId('gender.man'));
+    await fireEvent.press(screen.getByTestId('gender.continue'));
+    expect(await screen.findByTestId('gender.error')).toBeOnTheScreen();
+    expect(mockRouter.replace).not.toHaveBeenCalled();
   });
 });
 

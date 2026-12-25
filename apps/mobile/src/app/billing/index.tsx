@@ -14,6 +14,7 @@ import {
   TRIAL_KEY,
   billingCalls,
   canCancel,
+  httpsOnly,
   knownBanner,
   longDate,
   manageUrl,
@@ -56,12 +57,15 @@ export default function PlanAndBilling() {
     const subscription = data.subscription;
     const store = subscription ? t(storeNameKey(subscription.billed_via)) : '';
     switch (knownBanner(data.banner)) {
-      case 'on_hold':
+      case 'on_hold': {
+        // The store's page opens only over https, as every other billing link (P-1011).
+        const storeUrl = httpsOnly(data.store_manage_url);
         return {
           text: fillMessage(t('billing.notice.onHold'), { store }),
-          action: data.store_manage_url ? fillMessage(t('billing.grace.inStore'), { store }) : null,
-          onPress: data.store_manage_url ? open(data.store_manage_url) : null,
+          action: storeUrl ? fillMessage(t('billing.grace.inStore'), { store }) : null,
+          onPress: storeUrl ? open(storeUrl) : null,
         };
+      }
       case 'grace':
         return {
           text: t('billing.grace.row'),

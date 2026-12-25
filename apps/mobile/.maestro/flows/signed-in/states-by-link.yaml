@@ -1,0 +1,52 @@
+# P-0996 (TRX-771): screens a member reaches only in a state a local stack has or by a link, each
+# opened and checked: MF4 a call (calls are off at launch, so "coming soon", by design), MF1
+# nobody "somewhat" yet, MF6 Spotlight (off until the owner sets its window), OB2 the language list (English only
+# while locale.fr is off), and BL4 a cancelled plan (the runner writes it: --billing cancelled).
+appId: ${APP_ID}
+name: MF4, MF1, MF6, OB2, BL4 · states by link
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://call/${CONVERSATION_ID}
+- extendedWaitUntil:
+    visible:
+      id: 'mf4.soon'
+    timeout: 15000
+- openLink: oneminitman://maybe
+- extendedWaitUntil:
+    visible:
+      id: 'screen.MF1.oneSided'
+    timeout: 15000
+- openLink: oneminitman://spotlight
+- extendedWaitUntil:
+    visible:
+      id: 'screen.MF6'
+    timeout: 15000
+# Off by design until the owner sets `spotlight.peak_window` and `spotlight.turn_minutes`
+# (seeded unset): the API answers its declared `feature_disabled`, and the screen says so. Its
+# live states are P-0997's, whose fixtures set both locally.
+- openLink: oneminitman://language
+- extendedWaitUntil:
+    visible:
+      id: 'ob2.locale.en'
+    timeout: 15000
+- tapOn:
+    id: 'ob2.done'
+- openLink: oneminitman://billing
+- extendedWaitUntil:
+    visible:
+      id: 'bl1.notice.action'
+    timeout: 15000
+- tapOn:
+    id: 'bl1.notice.action'
+- extendedWaitUntil:
+    visible:
+      id: 'bl4.cancelled'
+    timeout: 15000
+- takeScreenshot: states-by-link

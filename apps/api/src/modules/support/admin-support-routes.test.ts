@@ -117,7 +117,7 @@ const recording = () => {
 
 /** The permissions whose scopes the routes read, in order. */
 const scoped: string[] = [];
-const appWith = (store?: AdminSupportStore, withScopes = true) => {
+const appWith = (store?: AdminSupportStore, withScopes = true, pageSize?: () => number) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
@@ -125,6 +125,7 @@ const appWith = (store?: AdminSupportStore, withScopes = true) => {
   mountAdminSupportRoutes(admin, {
     guards,
     idempotency: createMemoryIdempotencyStore(),
+    ...(pageSize ? { pageSize } : {}),
     ...(withScopes
       ? {
           scopesOf: (_adminId: string, permission: string) => {
@@ -160,6 +161,26 @@ const send = (
   });
 
 describe('admin support routes', () => {
+  test('the queue page is support.admin_page_size, read per request (P-1007)', async () => {
+    const { store, calls } = recording();
+    let size = 4;
+    const app = appWith(store, true, () => size);
+    const first = (await (await app.request('/admin/v1/support/tickets')).json()) as {
+      items: unknown[];
+      next_cursor: string | null;
+    };
+    size = 9;
+    const second = (await (await app.request('/admin/v1/support/tickets')).json()) as {
+      items: unknown[];
+    };
+    expect([first.items.length, first.next_cursor !== null, second.items.length]).toEqual([
+      4,
+      true,
+      9,
+    ]);
+    expect(calls.filter((call) => call[0] === 'queue').map((call) => call.at(-1))).toEqual([4, 9]);
+  });
+
   test('queue and detail: scopes passed, a page with its cursor, the ETag', async () => {
     const { store, calls } = recording();
     const app = appWith(store);

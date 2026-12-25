@@ -3,7 +3,7 @@ import { AppState, type AppStateStatus } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
 import { useSessionStore } from '@/stores/session';
 import { useNetworkStore } from './network';
-import { clientError } from './errors';
+import { clientError, errorFromResponse } from './errors';
 import { createOutbox, type FlushResult, type Outbox } from './outbox';
 import { REQUEST_POLICY } from './policy';
 import { reportError } from './sentry';
@@ -19,6 +19,7 @@ const result = (visibleSent: number): FlushResult => ({
   visibleSent,
   dropped: 0,
   left: 0,
+  retryAt: null,
 });
 
 /**
@@ -50,7 +51,13 @@ const settle = async () => {
 /** What the watcher registered with the phone for "the app came to the front". */
 let appStateChanged: (status: AppStateStatus) => void = () => {};
 const removeAppState = jest.fn();
-const leftBehind = (left: number): FlushResult => ({ sent: 0, visibleSent: 0, dropped: 0, left });
+const leftBehind = (left: number): FlushResult => ({
+  sent: 0,
+  visibleSent: 0,
+  dropped: 0,
+  left,
+  retryAt: null,
+});
 
 let stop: () => void = () => {};
 beforeEach(() => {
@@ -234,6 +241,47 @@ describe('watchReconnect', () => {
     expect(send).toHaveBeenCalledWith(queued);
     expect(outbox.pending()).toEqual([]);
     expect(reportError).not.toHaveBeenCalled();
+  });
+
+  // P-1013 (TRX-789): a rate-limited item is sent again at its Retry-After, even after a send a
+  // screen started (which plans no retry of its own), and nothing else waits behind it.
+  it('sends a rate-limited item again at its Retry-After, whoever started the run', async () => {
+    const storage = createKv(createMMKV({ id: `reconnect-test-${Math.random()}` }));
+    const outbox = createOutbox({ storage });
+    outbox.setMember('usr_test');
+    const limited = errorFromResponse(
+      429,
+      {
+        type: 'tag:1minitman.com,2026:problem:rate_limited',
+        title: 'Title',
+        status: 429,
+        instance: '/v1/support/tickets',
+        request_id: 'req_12345678',
+        reason: 'rate_limited',
+        retry_after_seconds: 40,
+      },
+      null,
+    );
+    const send = jest.fn<Promise<void>, []>().mockRejectedValueOnce(limited).mockResolvedValue();
+    outbox.registerSender('test.support', { send });
+    const other = jest.fn(async () => {});
+    outbox.registerSender('test.reaction', { send: other });
+    stop = watchReconnect(outbox);
+    goOnline(true);
+    await jest.advanceTimersByTimeAsync(0);
+
+    outbox.enqueue('test.support', { body: 'hello' });
+    outbox.enqueue('test.reaction', { target: 'a' });
+    // The screen's own send: the support message is rate-limited, the reaction still goes.
+    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, left: 1 });
+    expect(other).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await jest.advanceTimersByTimeAsync(39_000);
+    expect(send).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(outbox.pending()).toEqual([]);
   });
 
   // GAP-MOD00-80, with the real outbox: the banner shows the outbox's own count.

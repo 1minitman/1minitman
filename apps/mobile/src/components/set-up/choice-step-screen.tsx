@@ -5,7 +5,7 @@ import { ErrorText, errorMessage, SignUpFrame } from '@/components/sign-up/parts
 import { toAppError } from '@/lib/errors';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
-import { routeForStep } from '@/lib/sign-up/calls';
+import { realSetUpRoute, routeForStep } from '@/lib/sign-up/calls';
 import { saveSetUpStep, type SetUpStep } from '@/lib/sign-up/setup-calls';
 import { ChoiceCards, type Choice } from './choice-cards';
 
@@ -55,7 +55,18 @@ export const ChoiceStepScreen = <T extends string>({
       const next = await saveSetUpStep(request(value));
       router.push(routeForStep(next));
     } catch (thrown) {
-      setFormError(errorMessage(t, toAppError(thrown)));
+      const failure = toAppError(thrown);
+      // 409 `illegal_state`: the app's idea of the step is stale; go to where set-up really
+      // stands (P-1011, M2). If even that read fails, the error stays on this screen.
+      if (failure.reason === 'illegal_state') {
+        try {
+          router.replace(await realSetUpRoute());
+          return;
+        } catch {
+          // Shown below.
+        }
+      }
+      setFormError(errorMessage(t, failure));
     } finally {
       setSaving(false);
     }

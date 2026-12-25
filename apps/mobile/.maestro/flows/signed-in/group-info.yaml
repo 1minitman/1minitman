@@ -1,0 +1,68 @@
+# P-0996 (TRX-771): D13A, the seeded group's info from its room (D13): name and rules, the members
+# (owner and partner), mute on and off, the owner's Leave answered "owners cannot leave", and the
+# invite sheet, where the only person to invite is already in.
+appId: ${APP_ID}
+name: D13A · group info
+tags:
+  - signed-in
+  - groups
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.groups'
+- extendedWaitUntil:
+    visible:
+      id: 'groups.row.${GROUP_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'groups.row.${GROUP_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'group.about'
+    timeout: 15000
+- tapOn:
+    id: 'group.about'
+- extendedWaitUntil:
+    visible:
+      id: 'about.name'
+    timeout: 15000
+- assertVisible:
+    id: 'about.members'
+- tapOn:
+    id: 'about.mute'
+- tapOn:
+    id: 'about.mute'
+- scrollUntilVisible:
+    element:
+      id: 'about.leave'
+    direction: DOWN
+- tapOn:
+    id: 'about.leave'
+# Leave is confirmed in the system's alert, whose buttons carry no test id: its English label.
+- extendedWaitUntil:
+    visible:
+      text: 'Leave group'
+    timeout: 10000
+# The alert's button comes first among the matches; the screen's own button is behind it.
+- tapOn:
+    text: 'Leave group'
+    index: 0
+- scrollUntilVisible:
+    element:
+      id: 'about.actionError'
+    direction: UP
+- scrollUntilVisible:
+    element:
+      id: 'invite.open'
+    direction: UP
+- tapOn:
+    id: 'invite.open'
+- extendedWaitUntil:
+    visible:
+      id: 'invite.q'
+    timeout: 10000
+- takeScreenshot: group-info

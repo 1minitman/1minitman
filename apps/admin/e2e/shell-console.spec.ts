@@ -182,6 +182,28 @@ test.describe('global search', () => {
     await expect(box).toBeHidden();
   });
 
+  test('a server refusal of the length says keep typing or too long, with no number and no error (P-1027)', async ({
+    page,
+  }) => {
+    // The server enforces admin.search_query_min_chars / _max_chars, here stricter than the
+    // contract's 2..100 the box checks itself.
+    const fake = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
+    fake.answer('GET /admin/v1/search', (_body, _state, _path, query) =>
+      problem(422, 'validation', {
+        errors: [{ path: 'q', code: (query.get('q') ?? '').length < 4 ? 'too_short' : 'too_long' }],
+      }),
+    );
+    await openShell(page, '/overview', { session: false });
+    const field = page.getByTestId('shell.search');
+    const results = page.getByTestId('shell.search.results');
+    await field.fill('ada');
+    await expect(results).toHaveText('Keep typing.');
+    await expect(results.getByRole('alert')).toHaveCount(0);
+    await field.fill('x'.repeat(40));
+    await expect(results).toHaveText("That's too long.");
+    await expect(results.getByRole('alert')).toHaveCount(0);
+  });
+
   test('no match says so; Esc closes the results', async ({ page }) => {
     await openShell(page, '/overview', { console: { searchGroups: GROUPS } });
     const field = page.getByTestId('shell.search');

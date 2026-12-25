@@ -141,6 +141,7 @@ export function CatalogueEditor({
   const [labelTouched, setLabelTouched] = useState(false);
   const [tried, setTried] = useState(false);
   const [stale, setStale] = useState(false);
+  const appLocale = read?.item.kind === 'languages' && read.item.row.is_app_locale;
   const [refusal, setRefusal] = useState<string>();
   const errors = formErrors(kind, form, mode, original);
   const errorOf = (field: FormField) => {
@@ -239,6 +240,23 @@ export function CatalogueEditor({
   return (
     <div className="flex max-w-3xl flex-col gap-6" data-testid="catalogues.editor">
       <SentNotices sent={sent} />
+      {appLocale ? (
+        // P-1016 (A8): the API refuses every catalogue change to an app language (409, TRX-027):
+        // it is a market, changed under Markets. The row is shown, and nothing offers to save it.
+        <div data-testid="catalogues.app_locale">
+          <Notice
+            tone="info"
+            title={t('admin.catalogues.app_locale_title')}
+            action={
+              <Button asChild variant="secondary">
+                <Link to="/platform/markets">{t('admin.catalogues.app_locale_markets')}</Link>
+              </Button>
+            }
+          >
+            {t('admin.catalogues.app_locale_body')}
+          </Notice>
+        </div>
+      ) : null}
       {read && isReason ? (
         <FlagPendingNotices
           requests={waiting.pendingFor(rowKey(read.item))}
@@ -411,11 +429,13 @@ export function CatalogueEditor({
         <Button variant="secondary" onClick={onDone} data-testid="catalogues.cancel">
           {t('admin.common.cancel')}
         </Button>
-        <Button onClick={submit} disabled={pending} data-testid="catalogues.save">
-          {approval
-            ? t('admin.catalogues.send_for_approval')
-            : t(read ? 'admin.catalogues.save' : 'admin.catalogues.create', { item })}
-        </Button>
+        {appLocale ? null : (
+          <Button onClick={submit} disabled={pending} data-testid="catalogues.save">
+            {approval
+              ? t('admin.catalogues.send_for_approval')
+              : t(read ? 'admin.catalogues.save' : 'admin.catalogues.create', { item })}
+          </Button>
+        )}
       </span>
       {sent.length > 0 ? <p className="text-fg-2">{t('admin.catalogues.sent_waiting')}</p> : null}
     </div>

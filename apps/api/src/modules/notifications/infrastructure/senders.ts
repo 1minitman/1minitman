@@ -45,18 +45,21 @@ const missing = (settings: Record<string, string>) =>
 export const sendersFromEnv = (
   env: SenderEnv,
   consoleOut: ConsoleSinkWriter,
+  /** Reads `vendors.default.timeout_ms` on every send (P-1005); the senders' 10 s when absent. */
+  timeoutMs?: () => Promise<number>,
 ): { email: EmailSender; sms: SmsSender } => {
+  const timeout = timeoutMs ? { timeoutMs } : {};
   const local = env.APP_ENV === 'local';
 
   const emailMissing = missing({ RESEND_API_KEY: env.RESEND_API_KEY, EMAIL_FROM: env.EMAIL_FROM });
   const email =
     emailMissing.length === 0
-      ? createResendEmailSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM })
+      ? createResendEmailSender({ apiKey: env.RESEND_API_KEY, from: env.EMAIL_FROM, ...timeout })
       : local
         ? createConsoleEmailSender(consoleOut)
         : unconfiguredEmailSender(RESEND_PROVIDER, emailMissing);
 
-  return { email, sms: smsSenderFromEnv(env, consoleOut) };
+  return { email, sms: smsSenderFromEnv(env, consoleOut, timeout) };
 };
 
 /**
@@ -83,7 +86,11 @@ export class SmsSenderConfigError extends Error {
  * One-time codes are sent by the worker's `notifications.deliver`, which chooses between the two per
  * send (`otpSmsVendor`, GAP-MOD02-33) and sends each at most once (TRX-158).
  */
-const smsSenderFromEnv = (env: SenderEnv, consoleOut: ConsoleSinkWriter): SmsSender => {
+const smsSenderFromEnv = (
+  env: SenderEnv,
+  consoleOut: ConsoleSinkWriter,
+  timeout: { timeoutMs?: () => Promise<number> },
+): SmsSender => {
   const local = env.APP_ENV === 'local';
   const termiiMissing = missing({
     TERMII_API_KEY: env.TERMII_API_KEY,
@@ -95,6 +102,7 @@ const smsSenderFromEnv = (env: SenderEnv, consoleOut: ConsoleSinkWriter): SmsSen
       apiKey: env.TERMII_API_KEY,
       senderId: env.TERMII_SENDER_ID,
       baseUrl: env.TERMII_BASE_URL,
+      ...timeout,
     });
   }
   // Never on `local`: a developer's file can hold Twilio credentials that are not this
@@ -122,6 +130,7 @@ const smsSenderFromEnv = (env: SenderEnv, consoleOut: ConsoleSinkWriter): SmsSen
         accountSid: env.TWILIO_ACCOUNT_SID,
         authToken: env.TWILIO_AUTH_TOKEN,
         sender: service.length > 0 ? { messagingServiceSid: service } : { fromNumber: number },
+        ...timeout,
       });
     }
     return unconfiguredSmsSender(TWILIO_PROVIDER, twilioMissing);

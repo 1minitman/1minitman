@@ -390,6 +390,26 @@ describe.skipIf(!databaseTestsReady)('billing.disputes_sync and dispute decision
     expect({ ...link }).toEqual({ link: `/revenue/disputes/${s!.id}`, priority: 1 });
   });
 
+  test('the lookback and the alert window are billing.disputes_lookback_days and dispute_due_alert_hours, read per run (P-1008)', async () => {
+    const set = (key: string, value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = ${key}`;
+    const near = chargeback((await paid()).flw, 'initiated', { dueDate: inHours(40) });
+    only(near.id);
+    try {
+      await set('billing.disputes_lookback_days', '30');
+      await set('billing.dispute_due_alert_hours', '48');
+      listed.length = 0;
+      await sync();
+      const from = new Date(NOW.getTime() - 30 * 86_400_000).toISOString().slice(0, 10);
+      expect(listed[0]).toBe(`1:${from}`);
+      // Due in 40 hours: inside a 48-hour window, outside the coded 24.
+      expect(await alerts(DISPUTE_DUE_TYPE, (await dispute(near.id))!.id)).toBe(1);
+    } finally {
+      await set('billing.disputes_lookback_days', '180');
+      await set('billing.dispute_due_alert_hours', '24');
+    }
+  });
+
   test('the job: lists with the key; without it says so, still alerting', async () => {
     const cb = chargeback((await paid()).flw, 'initiated');
     only(cb.id);

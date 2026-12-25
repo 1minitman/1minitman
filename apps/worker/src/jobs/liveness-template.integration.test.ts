@@ -259,9 +259,10 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
           FROM media_assets a WHERE id = ${id}::uuid`);
       return row!;
     };
+    // P-1024: a match is recorded too, so a retry does not match it again.
     expect(await state(main)).toMatchObject({
       status: 'active',
-      face_match: 'not_required',
+      face_match: 'match',
       slotted: true,
     });
     expect(await state(second)).toMatchObject({
@@ -277,6 +278,49 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       hidden_reason: 'moderation',
       cases: ['face_mismatch_review'],
     });
+  });
+
+  test('a matcher that fails mid-pass after the template is stored: the retry finishes the pass without matching again what was done (P-1024)', async () => {
+    const member = await newMember();
+    const first = await activeMedia(member, 'photo', 1, true);
+    const second = await activeMedia(member, 'photo', 2);
+    const session = await passed(member);
+    let calls = 0;
+    // The first attempt: the template is stored, the first photo matches, the matcher then fails.
+    await expect(
+      runJob(session, {
+        face: () => {
+          calls += 1;
+          if (calls === 2) throw new Error('matcher unavailable');
+          return 'match';
+        },
+      }),
+    ).rejects.toThrow('matcher unavailable');
+    expect(await template(member)).toBeDefined();
+    const faceOf = async (id: string) => {
+      const [row] = await worker.db.execute<{ face_match: string; status: string }>(sql`
+        SELECT face_match::text AS face_match, status::text AS status FROM media_assets WHERE id = ${id}::uuid`);
+      return row!;
+    };
+    expect([(await faceOf(first)).face_match, (await faceOf(second)).face_match]).toEqual([
+      'match',
+      'not_required',
+    ]);
+    // The retry: no longer "due" for a template, yet it finishes the pass, on the second only.
+    let retried = 0;
+    await runJob(session, {
+      face: () => {
+        retried += 1;
+        return 'no_match';
+      },
+    });
+    expect(retried).toBe(1);
+    expect(await faceOf(first)).toEqual({ face_match: 'match', status: 'active' });
+    expect(await faceOf(second)).toEqual({ face_match: 'no_match', status: 'processing' });
+    // Done: a further run finds nothing to do.
+    let again = 0;
+    await runJob(session, { face: () => ((again += 1), 'no_match') });
+    expect(again).toBe(0);
   });
 
   test('without a field-encryption key, or with the placeholder in production, nothing is stored', async () => {
@@ -297,6 +341,27 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     expect(local.dedupeFingerprint).toBeNull();
   });
 
+  test('a pass whose template was withdrawn is not resumed: a photo still unmatched is not compared (P-1024)', async () => {
+    const member = await newMember();
+    const session = await passed(member, 30);
+    await runJob(session);
+    expect(await template(member)).toBeDefined();
+    // Consent withdrawn: the template deleted and a withdrawn consent row; then a photo is added.
+    await worker.db.execute(
+      sql`UPDATE face_templates SET deleted_at = now() WHERE user_id = ${member}::uuid`,
+    );
+    await worker.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
+    const photo = await activeMedia(member, 'photo', 1);
+    let compared = 0;
+    await runJob(session, { face: () => ((compared += 1), 'no_match') });
+    expect(compared).toBe(0);
+    const [row] = await worker.db.execute<{ face_match: string }>(sql`
+      SELECT face_match::text AS face_match FROM media_assets WHERE id = ${photo}::uuid`);
+    expect(row!.face_match).toBe('not_required');
+  });
+
   test('after a withdrawal an older pass stores nothing; a pass after a new grant does', async () => {
     const member = await newMember();
     const before = await passed(member, 30);
@@ -311,9 +376,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
     const sent: string[] = [];
     const queue = {
-      send: (_name: string, data: { session_id: string }) => (
+      upsert: (_name: string, data: { session_id: string }) => (
         sent.push(data.session_id),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
@@ -356,9 +421,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       RETURNING id::text AS id`);
     const sent: string[] = [];
     const queue = {
-      send: (_name: string, data: { session_id: string }) => (
+      upsert: (_name: string, data: { session_id: string }) => (
         sent.push(data.session_id),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
@@ -372,9 +437,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     const due = await passed(member);
     const sent: { name: string; data: unknown; key: unknown }[] = [];
     const queue = {
-      send: (name: string, data: object, options?: { singletonKey?: string }) => (
+      upsert: (name: string, data: object, options?: { singletonKey?: string }) => (
         sent.push({ name, data, key: options?.singletonKey }),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });

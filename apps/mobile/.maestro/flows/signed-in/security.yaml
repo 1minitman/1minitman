@@ -1,0 +1,40 @@
+# P-0996 (TRX-771): PM5 Settings › Security, the sessions list: this device's session is listed;
+# the password and e-mail rows are there. (PM7 changing a password needs one: P-0997.)
+appId: ${APP_ID}
+name: PM5 · security and sessions
+tags:
+  - signed-in
+  - account
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- tapOn:
+    id: 'me.settings'
+- extendedWaitUntil:
+    visible:
+      id: 'settings.security'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'settings.security'
+    direction: DOWN
+- tapOn:
+    id: 'settings.security'
+- extendedWaitUntil:
+    visible:
+      id: 'security.devicesTitle'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'security.session.*'
+    direction: DOWN
+- assertVisible:
+    id: 'security.password'
+- assertVisible:
+    id: 'security.email'
+- takeScreenshot: security

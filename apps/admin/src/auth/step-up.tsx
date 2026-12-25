@@ -55,6 +55,13 @@ export const useStepUp = (): StepUp => {
 };
 
 /**
+ * `confirm` where a provider is above, else null (a part also drawn before sign-in, such as a
+ * failed read during setup, offers no step-up there).
+ */
+export const useStepUpConfirm = (): StepUp['confirm'] | null =>
+  useContext(StepUpContext)?.confirm ?? null;
+
+/**
  * `run` for a part that is also used during setup (admin spec A02), where there is no session
  * to confirm and the API asks for no fresh check: there the work is just done.
  */

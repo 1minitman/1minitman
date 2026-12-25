@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type {
-  FlutterwaveClient,
-  FlutterwaveSubscriptionControl,
-  VerifiedPayment,
+import {
+  createFlutterwaveSubscriptionControl,
+  type FlutterwaveClient,
+  type FlutterwaveSubscriptionControl,
+  type VerifiedPayment,
 } from '@1minitman/billing';
 import { createDatabase, requestWebBillingHandoff, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
@@ -80,13 +81,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     await setMemberRoleForTest(id, { role: 'ACTIVE', grant: { source: 'badge' } }, migrationUrl);
     return id;
   };
-  const run = (ids: string[], withControl = true) =>
+  const run = (ids: string[], withControl: boolean | FlutterwaveSubscriptionControl = true) =>
     syncRevenueCatEvents(
       {
         database: worker,
         revenueCat,
         flutterwave,
-        subscriptionControl: withControl ? control : null,
+        subscriptionControl: withControl === true ? control : withControl || null,
         deployment: 'sandbox',
         logger,
         notify: () => Promise.resolve(),
@@ -264,6 +265,36 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     expect({ event: row!.status, sub: (await subOf(user))[0]!.status }).toEqual({
       event: 'failed',
       sub: 'paused',
+    });
+  });
+
+  test('P-1026: when the active list cannot be read, the lift is never sent blind: it fails for a retry and the plan stays paused', async () => {
+    const user = await member();
+    await subscribed(user);
+    expect(await run([(await handOff(user, 'pause'))!])).toMatchObject({ processed: 1 });
+    const sent: string[] = [];
+    const unchecked = createFlutterwaveSubscriptionControl({
+      secretKey: 'FLWSECK_TEST-not-a-real-key-X',
+      fetch: ((url: string, init?: RequestInit) => {
+        sent.push(`${init?.method ?? 'GET'} ${url.split('?')[0]}`);
+        return Promise.resolve(new Response('', { status: 503 }));
+      }) as typeof fetch,
+    });
+    const resume = (await handOff(user, 'resume'))!;
+    expect(await run([resume], unchecked)).toMatchObject({ processed: 0 });
+    // Not permanent: webhooks.retry sends it back, and raises job.failed at its attempt cap.
+    const [row] = await worker.sql<{ status: string; last: Record<string, unknown> }[]>`
+      SELECT status, attempt_log -> -1 AS last FROM webhook_events WHERE id = ${resume}::uuid`;
+    expect({
+      event: row!.status,
+      last: row!.last,
+      sub: (await subOf(user))[0]!.status,
+      sent,
+    }).toEqual({
+      event: 'failed',
+      last: { at: expect.any(String), error: 'FlutterwaveUncheckedError' },
+      sub: 'paused',
+      sent: ['GET https://api.flutterwave.com/v3/subscriptions'],
     });
   });
 

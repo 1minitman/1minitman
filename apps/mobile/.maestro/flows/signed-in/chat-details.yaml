@@ -1,0 +1,83 @@
+# P-0996 (TRX-771): D10 chat details, from the seeded conversation's thread (D9): the member card,
+# mute, read receipts, an in-chat search with no hit, and the report, block and unmatch entries
+# (unmatch is only asked and kept here; chat-unmatch.yaml ends the match, last in the run).
+appId: ${APP_ID}
+name: D10 · chat details
+tags:
+  - signed-in
+  - chat
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.row.${CONVERSATION_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'chats.row.${CONVERSATION_ID}'
+- extendedWaitUntil:
+    visible:
+      id: 'chat.details'
+    timeout: 15000
+- tapOn:
+    id: 'chat.details'
+- extendedWaitUntil:
+    visible:
+      id: 'details.member'
+    timeout: 15000
+- assertVisible:
+    id: 'details.report'
+- assertVisible:
+    id: 'details.block'
+# Mute on, then off again: the switch follows each change.
+- tapOn:
+    id: 'details.mute'
+- assertNotVisible:
+    id: 'details.changeFailed'
+- tapOn:
+    id: 'details.mute'
+- assertNotVisible:
+    id: 'details.changeFailed'
+# A search for a word the thread does not hold.
+- tapOn:
+    id: 'd10-search'
+- inputText: zzqxnohit
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: 'details.search.none'
+    timeout: 15000
+# Unmatch is asked, and kept.
+- scrollUntilVisible:
+    element:
+      id: 'details.unmatch'
+    direction: DOWN
+# A tap that lands while the list is still settling after the scroll can be lost: tap until
+# the question shows (it opens in place, below the fold).
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'details.unmatch.keep'
+    commands:
+      - tapOn:
+          id: 'details.unmatch'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 3000
+      - scrollUntilVisible:
+          element:
+            id: 'details.unmatch.keep'
+          direction: DOWN
+          timeout: 5000
+          optional: true
+- tapOn:
+    id: 'details.unmatch.keep'
+- assertVisible:
+    id: 'details.unmatch'
+- takeScreenshot: chat-details

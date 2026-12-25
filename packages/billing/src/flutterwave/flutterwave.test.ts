@@ -278,6 +278,34 @@ describe('the Flutterwave client', () => {
     await expect(slow.verifyByReference('r')).rejects.toBeInstanceOf(FlutterwaveQueryError);
   });
 
+  test('vendors.flutterwave.timeout_ms is read on every call (P-1005)', async () => {
+    // Answers 404 after 60 ms unless the call's signal aborts first.
+    const aborted: boolean[] = [];
+    const slow = ((_url: string, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          aborted.push(false);
+          resolve(new Response('{}', { status: 404 }));
+        }, 60);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          aborted.push(true);
+          reject(new Error('aborted'));
+        });
+      })) as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const timeoutMs = () => {
+      reads += 1;
+      return Promise.resolve(current);
+    };
+    const client = createFlutterwaveClient({ secretKey: TEST_KEY, fetch: slow, timeoutMs });
+    expect(await client.verifyByReference('r')).toBeNull();
+    current = 20;
+    await expect(client.verifyByReference('r')).rejects.toBeInstanceOf(FlutterwaveQueryError);
+    expect([reads, aborted]).toEqual([2, [false, true]]);
+  });
+
   test('test keys are the sandbox; amounts in major units become cents without drift', () => {
     expect([environmentOfKey(TEST_KEY), environmentOfKey(LIVE_KEY)]).toEqual([
       'sandbox',

@@ -387,6 +387,124 @@ describe.skipIf(!ready)('MOD-09-API-04: reports on PostgreSQL', () => {
     expect(row).toEqual({ kind: 'screenshot', media_id: media });
   });
 
+  /** Reports filed by `who` (to prove a refused report wrote nothing). */
+  const filedBy = async (who: string) =>
+    (await one<{ n: number }>(
+      sql`SELECT count(*)::int AS n FROM reports WHERE reporter_id = ${who}::uuid`,
+    ))!.n;
+
+  test('a message: a member outside the conversation gets the same not_found as an unknown id; a participant files (P-1020)', async () => {
+    const [me, them, outsider] = [await person(), await person(), await person()];
+    const c = await chat(me, them, ['send money']);
+    const file = (who: string, id: string) =>
+      reports.file(who, {
+        ...base,
+        subject_type: 'message',
+        subject_id: id,
+        reason_key: 'money',
+      });
+    expect(await refusal(() => file(outsider, c.messageIds[0]!))).toBe('not_found');
+    expect(await refusal(() => file(outsider, crypto.randomUUID()))).toBe('not_found');
+    expect(await filedBy(outsider)).toBe(0);
+    // Control: the participant's report of the same message is filed, about its sender.
+    expect((await file(me, c.messageIds[0]!)).status).toBe('open');
+    const row = await one<{ reported: string }>(sql`
+      SELECT reported_user_id::text AS reported FROM reports WHERE reporter_id = ${me}::uuid`);
+    expect(row!.reported).toBe(them);
+  });
+
+  test('a dm_request: a member who is neither sender nor recipient gets the same not_found as an unknown id; the recipient files (P-1020)', async () => {
+    const [sender, recipient, outsider] = [await person(), await person(), await person()];
+    const c = await chat(recipient, sender, []);
+    const [request] = await worker.db.execute<{ id: string }>(sql`
+      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, expires_at)
+      VALUES (${c.id}::uuid, ${sender}::uuid, ${recipient}::uuid, 'direct_spec', 'hello there',
+              now() + interval '7 days')
+      RETURNING id::text AS id`);
+    const file = (who: string, id: string) =>
+      reports.file(who, {
+        ...base,
+        context: 'dm_thread',
+        subject_type: 'dm_request',
+        subject_id: id,
+        reason_key: 'harass',
+        include_messages: false,
+      });
+    expect(await refusal(() => file(outsider, request!.id))).toBe('not_found');
+    expect(await refusal(() => file(outsider, crypto.randomUUID()))).toBe('not_found');
+    expect(await filedBy(outsider)).toBe(0);
+    // Control: the recipient's report of the same request is filed, about the sender.
+    expect((await file(recipient, request!.id)).status).toBe('open');
+    const row = await one<{ reported: string }>(sql`
+      SELECT reported_user_id::text AS reported FROM reports WHERE reporter_id = ${recipient}::uuid`);
+    expect(row!.reported).toBe(sender);
+  });
+
+  test('a call: a member who is neither caller nor callee gets the same not_found as an unknown id; the callee files (P-1020)', async () => {
+    const [me, them, outsider] = [await person(), await person(), await person()];
+    const c = await chat(me, them, []);
+    const callId = crypto.randomUUID();
+    await worker.db.execute(sql`
+      INSERT INTO calls (id, conversation_id, caller_id, callee_id, kind, daily_room_name, status, duration_s)
+      VALUES (${callId}::uuid, ${c.id}::uuid, ${them}::uuid, ${me}::uuid, 'audio', ${`room-${callId}`}, 'ended', 42)`);
+    const file = (who: string, id: string) =>
+      reports.file(who, {
+        ...base,
+        context: 'call',
+        subject_type: 'call',
+        subject_id: id,
+        reason_key: 'harass',
+        include_messages: false,
+      });
+    expect(await refusal(() => file(outsider, callId))).toBe('not_found');
+    expect(await refusal(() => file(outsider, crypto.randomUUID()))).toBe('not_found');
+    expect(await filedBy(outsider)).toBe(0);
+    // Control: the callee's report of the same call is filed, about the caller.
+    expect((await file(me, callId)).status).toBe('open');
+    const row = await one<{ reported: string }>(sql`
+      SELECT reported_user_id::text AS reported FROM reports WHERE reporter_id = ${me}::uuid`);
+    expect(row!.reported).toBe(them);
+  });
+
+  test('media: a member the owner has blocked gets the same not_found as an unknown id for the owner’s active photo; an unrelated member files (P-1020)', async () => {
+    const [owner, blocked, unrelated] = [await person(), await person(), await person()];
+    const photo = crypto.randomUUID();
+    await worker.db.execute(sql`
+      INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                moderation_status)
+      VALUES (${photo}::uuid, ${owner}::uuid, 'photo', ${`test/${photo}`}, 'image/jpeg', 10, 'active',
+              'match', 'approved')`);
+    // A shown profile with the photo on it, so other members can see (and report) it under RLS.
+    await worker.db.execute(sql`
+      UPDATE users SET status = 'active', onboarding_step = 10 WHERE id = ${owner}::uuid`);
+    await worker.db.execute(sql`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${owner}::uuid, 'Synthetic', DATE '1995-01-01', 'woman', 'men', 'long_term')`);
+    await worker.db.execute(sql`
+      INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+      VALUES (${owner}::uuid, ${photo}::uuid, 'photo', 1, true)`);
+    await worker.db.execute(sql`
+      INSERT INTO blocks (blocker_id, blocked_id, surface)
+      VALUES (${owner}::uuid, ${blocked}::uuid, 'spec_profile')`);
+    const file = (who: string, id: string) =>
+      reports.file(who, {
+        ...base,
+        context: 'spec_profile',
+        subject_type: 'media',
+        subject_id: id,
+        reason_key: 'photos',
+        include_messages: false,
+      });
+    expect(await refusal(() => file(blocked, photo))).toBe('not_found');
+    expect(await refusal(() => file(blocked, crypto.randomUUID()))).toBe('not_found');
+    expect(await filedBy(blocked)).toBe(0);
+    // Control: an unrelated member's report of the same photo is filed, about its owner.
+    expect((await file(unrelated, photo)).status).toBe('open');
+    const row = await one<{ reported: string }>(sql`
+      SELECT reported_user_id::text AS reported FROM reports WHERE reporter_id = ${unrelated}::uuid`);
+    expect(row!.reported).toBe(owner);
+  });
+
   test('the own-reports list: newest first, the caller’s only, never the reported member', async () => {
     const [me, other, them] = [await person(), await person(), await person()];
     await reports.file(me, {

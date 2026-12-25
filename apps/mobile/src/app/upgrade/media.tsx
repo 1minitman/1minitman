@@ -5,6 +5,7 @@ import { Linking, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { FlowError } from '@/components/upgrade/flow-error';
 import { SlotGrid } from '@/components/profile/slot-grid';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { messageKeyFor, toAppError } from '@/lib/errors';
@@ -98,6 +99,7 @@ export default function UpgradeMedia() {
                 onAdd={() => void adding.start('clip', plan)}
               />
             </View>
+            <FlowError failed={flow.failed} retry={flow.retry} />
             {flow.pay ? (
               <Button
                 label={t('upgrade.media.pay')}

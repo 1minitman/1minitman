@@ -190,9 +190,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       await pollPrivacyEvidence({
         database: worker,
         queue: {
-          send: async (name: string, data: object, options?: { singletonKey?: string }) => (
+          upsert: async (name: string, data: object, options?: { singletonKey?: string }) => (
             sent.push({ name, data, key: options?.singletonKey }),
-            'job'
+            { jobs: ['job'], updated: 0, inserted: 1 }
           ),
         } as never,
         batchSize: 1000,

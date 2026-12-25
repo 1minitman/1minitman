@@ -7,6 +7,7 @@ import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platf
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { signEvidenceOriginal } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
+import { CASE_HISTORY_SETTINGS } from '../../safety-cases/infrastructure/case-store';
 import type {
   AppealActor,
   AppealDecided,
@@ -215,6 +216,7 @@ const detailOf = async (
   tx: Tx | Database['db'],
   row: Row,
   adminId: string,
+  historyItems: number,
 ): Promise<AppealDetailView> => {
   const history = await tx.execute<{
     id: string;
@@ -231,7 +233,7 @@ const detailOf = async (
            ${iso(sql`m.created_at`)} AS created_at
       FROM moderation_actions m LEFT JOIN admin_users ad ON ad.id = m.admin_id
      WHERE m.target_user_id = ${row.user_id}::uuid
-     ORDER BY m.created_at DESC, m.id DESC LIMIT 50`);
+     ORDER BY m.created_at DESC, m.id DESC LIMIT ${historyItems}`);
   return {
     ...toItem(row, adminId),
     text: row.text,
@@ -313,10 +315,15 @@ export interface AppealStoreDeps {
   storage?: Pick<ObjectStorage, 'presignDownload'>;
   /** Reads `storage.download_url_seconds` for an evidence link (P-0995); 300 s without it. */
   linkSeconds?: () => Promise<number>;
+  /** `cases.history_items`, read per detail (P-1007); else 50. */
+  historyItems?: () => number;
 }
 
 export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
   const { database } = deps;
+  // P-1007: the A14 case detail's key, so both details show one history length.
+  const history = () =>
+    deps.historyItems?.() ?? CASE_HISTORY_SETTINGS['cases.history_items'].fallback;
 
   /** The appeal's case, made when the appeal has none (kind `appeal`, due at the appeal's SLA). */
   const caseOf = async (tx: Tx, row: Row, slaHours: number): Promise<string> => {
@@ -368,6 +375,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
         database.db,
         await inScope(database.db, actor, appealId, slaHours),
         actor.adminId,
+        history(),
       );
     },
 
@@ -393,7 +401,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           after: { status: 'in_review', case_id: caseId },
           plain: ['status', 'case_id'],
         });
-        return detailOf(tx, (await rowOf(tx, row.id, slaHours, false))!, actor.adminId);
+        return detailOf(tx, (await rowOf(tx, row.id, slaHours, false))!, actor.adminId, history());
       });
     },
 
@@ -446,7 +454,12 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           });
           return {
             kind: 'decided' as const,
-            appeal: await detailOf(tx, (await rowOf(tx, row.id, slaHours, false))!, actor.adminId),
+            appeal: await detailOf(
+              tx,
+              (await rowOf(tx, row.id, slaHours, false))!,
+              actor.adminId,
+              history(),
+            ),
           };
         };
 

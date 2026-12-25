@@ -17,6 +17,8 @@ export type VenuesCodecs = Record<VenueListMode, CursorCodec>;
 export interface VenuesSearchDeps {
   reader: VenuesReader;
   codecs: VenuesCodecs;
+  /** `meetup.venues_page_size`, read per request (P-1007); else VENUES_PAGE_SIZE. */
+  pageSize?: () => number;
 }
 
 export const venueView = (row: VenueRow) => ({
@@ -34,8 +36,8 @@ export const createVenuesSearch = (deps: VenuesSearchDeps) => {
     const mode = venueModeOf(query);
     const codec = deps.codecs[mode];
     const at = codec.decode(query.cursor);
-    // The contract bounds `limit` (1 to 100); 20 when it is not given.
-    const size = query.limit ?? VENUES_PAGE_SIZE;
+    // The contract bounds `limit` (1 to 100); `meetup.venues_page_size` when it is not given.
+    const size = query.limit ?? deps.pageSize?.() ?? VENUES_PAGE_SIZE;
     const rows = await deps.reader.list(
       memberId,
       { mode, q: query.q, category: query.category },

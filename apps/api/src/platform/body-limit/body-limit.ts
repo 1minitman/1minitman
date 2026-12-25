@@ -38,16 +38,59 @@ const PREFIXES: ReadonlyArray<readonly [string, keyof typeof BODY_LIMITS]> = [
   [WEBHOOKS_BASE_PATH, 'webhooks'],
 ];
 
-/** Which limit a path falls under. `/v1` is tested after `/public/v1` and `/admin/v1`. */
+export type BodyLimitName = keyof typeof BODY_LIMITS;
+
+/** Which surface's limit a path falls under. `/v1` is tested after `/public/v1` and `/admin/v1`. */
+export const bodyLimitNameFor = (path: string): BodyLimitName => {
+  for (const [prefix, name] of PREFIXES) {
+    if (path === prefix || path.startsWith(`${prefix}/`)) return name;
+  }
+  return 'other';
+};
+
+/** Which limit a path falls under. */
 export const bodyLimitFor = (
   path: string,
-  limits: Readonly<Record<keyof typeof BODY_LIMITS, number>> = BODY_LIMITS,
-): number => {
-  for (const [prefix, name] of PREFIXES) {
-    if (path === prefix || path.startsWith(`${prefix}/`)) return limits[name];
-  }
-  return limits.other;
-};
+  limits: Readonly<Record<BodyLimitName, number>> = BODY_LIMITS,
+): number => limits[bodyLimitNameFor(path)];
+
+/**
+ * The `remote_config` keys of the limits (P-1003, TRX-779, migration 0287), read through the live
+ * settings: `platform.body_limit_bytes.<surface>`. Each key can only lower its limit: its bounds
+ * stop at today's value (a larger body is a security change), and the middleware holds every
+ * value to {@link BODY_LIMITS} as well. The floors keep a typo from breaking real traffic
+ * (coordinator, 25 Dec 2026).
+ */
+export const BODY_LIMIT_SETTINGS = {
+  'platform.body_limit_bytes.member': {
+    fallback: BODY_LIMITS.member,
+    min: 64 * KIB,
+    max: BODY_LIMITS.member,
+  },
+  'platform.body_limit_bytes.admin': {
+    fallback: BODY_LIMITS.admin,
+    min: 64 * KIB,
+    max: BODY_LIMITS.admin,
+  },
+  'platform.body_limit_bytes.public': {
+    fallback: BODY_LIMITS.public,
+    min: 16 * KIB,
+    max: BODY_LIMITS.public,
+  },
+  'platform.body_limit_bytes.webhooks': {
+    fallback: BODY_LIMITS.webhooks,
+    min: 256 * KIB,
+    max: BODY_LIMITS.webhooks,
+  },
+  'platform.body_limit_bytes.other': {
+    fallback: BODY_LIMITS.other,
+    min: 16 * KIB,
+    max: BODY_LIMITS.other,
+  },
+} as const;
+
+/** A limit: fixed, or read when each request arrives. */
+export type BodyLimitValue = number | (() => number);
 
 /**
  * Refuses a body over its surface's limit with 413 `payload_too_large`, carrying the limit in
@@ -56,21 +99,28 @@ export const bodyLimitFor = (
  * limit, so an oversized body is never read whole.
  */
 export const bodyLimits = (
-  limits: Readonly<Record<keyof typeof BODY_LIMITS, number>> = BODY_LIMITS,
+  limits: Readonly<Record<BodyLimitName, BodyLimitValue>> = BODY_LIMITS,
 ): MiddlewareHandler<AppEnv> => {
+  // One Hono handler per size, made on first use: a size an admin sets is built once.
   const handlers = new Map<number, MiddlewareHandler<AppEnv>>();
-  for (const maxSize of new Set(Object.values(limits))) {
-    handlers.set(
-      maxSize,
-      bodyLimit({
+  const handlerFor = (maxSize: number) => {
+    let handler = handlers.get(maxSize);
+    if (!handler) {
+      handler = bodyLimit({
         maxSize,
         // Hono types this context loosely; the middleware runs inside the app's AppEnv.
         onError: (c) =>
           problemResponse(c as Context<AppEnv>, 'payload_too_large', { limit: maxSize }),
-      }),
-    );
-  }
-  return createMiddleware<AppEnv>((c, next) =>
-    handlers.get(bodyLimitFor(c.req.path, limits))!(c, next),
-  );
+      });
+      handlers.set(maxSize, handler);
+    }
+    return handler;
+  };
+  return createMiddleware<AppEnv>((c, next) => {
+    const name = bodyLimitNameFor(c.req.path);
+    const value = limits[name];
+    // Never above today's limit, whatever the setting says: a setting can only lower it.
+    const maxSize = Math.min(typeof value === 'function' ? value() : value, BODY_LIMITS[name]);
+    return handlerFor(maxSize)(c, next);
+  });
 };

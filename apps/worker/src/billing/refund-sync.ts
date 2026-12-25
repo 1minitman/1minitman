@@ -48,7 +48,17 @@ export const isRefundEvent = (payload: unknown): payload is StoredRefundEvent =>
 const nextCheck = (attempts: number) => (attempts <= 1 ? '1 hour' : '6 hours');
 
 /** Flutterwave pays back in 3–15 working days; a refund still unanswered after this has failed. */
-const GIVE_UP_DAYS = 45;
+export const GIVE_UP_DAYS = 45;
+/**
+ * P-1008 (TRX-784, GAP-MOD10-62): `billing.refund_give_up_days` (7..180, migration 0290), read in
+ * the same query; a value missing, not whole or out of bounds reads as GIVE_UP_DAYS.
+ */
+export const REFUND_GIVE_UP_SETTING = {
+  key: 'billing.refund_give_up_days',
+  fallback: GIVE_UP_DAYS,
+  min: 7,
+  max: 180,
+} as const;
 
 interface HeldRefund {
   id: string;
@@ -77,7 +87,14 @@ const held = async (tx: Tx, refundId: unknown, lock = true): Promise<HeldRefund 
   const [row] = await tx<HeldRefund[]>`
     SELECT r.id::text AS id, r.public_ref, r.status, r.amount_usd_cents::int AS amount,
            r.access_action, r.provider_refund_id, r.attempts::int AS attempts,
-           r.created_at < now() - make_interval(days => ${GIVE_UP_DAYS}) AS old,
+           r.created_at < now() - make_interval(days => coalesce(
+             (SELECT (c.value #>> '{}')::int FROM remote_config c
+               WHERE c.key = ${REFUND_GIVE_UP_SETTING.key}
+                 AND jsonb_typeof(c.value) = 'number'
+                 AND (c.value #>> '{}') ~ '^[0-9]{1,6}$'
+                 AND (c.value #>> '{}')::int
+                     BETWEEN ${REFUND_GIVE_UP_SETTING.min} AND ${REFUND_GIVE_UP_SETTING.max}),
+             ${GIVE_UP_DAYS})) AS old,
            t.id::text AS transaction_id, t.provider::text AS provider, t.provider_transaction_id,
            t.idempotency_key, t.amount_usd_cents::int AS paid, t.user_id::text AS user_id,
            t.subscription_id::text AS subscription_id

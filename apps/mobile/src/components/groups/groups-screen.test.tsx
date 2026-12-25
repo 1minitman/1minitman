@@ -200,6 +200,26 @@ describe('D12 Groups', () => {
     expect(screen.getByTestId(`groups.row.${group(3).id}`)).toBeOnTheScreen();
   });
 
+  // P-1013 (TRX-789) M6: groups off (404 feature_disabled) has no Retry that cannot succeed.
+  it('groups turned off says so, with no retry', async () => {
+    list.mockImplementation(async (query) => {
+      if (query.mine) return pageOf([]);
+      throw new AppError({
+        reason: 'feature_disabled',
+        status: 404,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      });
+    });
+    await open();
+    expect(screen.getByTestId('groups.error')).toHaveTextContent("This isn't available right now.");
+    expect(screen.queryByTestId('groups.retry')).toBeNull();
+  });
+
   it('offline keeps the last list with its age, and more is off', async () => {
     list.mockImplementation(async (query) =>
       query.mine ? pageOf([]) : pageOf([group(2)], { next_cursor: 'c2', has_more: true }),

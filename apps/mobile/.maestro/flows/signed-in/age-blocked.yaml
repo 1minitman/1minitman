@@ -1,0 +1,42 @@
+# P-0996 (TRX-771): C1·X. A member at the birthday step (member:dev-seed --status onboarding
+# --step 5, a throwaway address the runner makes) gives a date under 18: confirmed, the API's age
+# gate answers, and the app shows the age-blocked screen (the account is closed, as the rules say).
+appId: ${APP_ID}
+name: C1·X · under 18 is refused
+tags:
+  - signed-in
+  - onboarding
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'birthday.day'
+    timeout: 90000
+- tapOn:
+    id: 'birthday.day'
+- inputText: '15'
+- tapOn:
+    id: 'birthday.month'
+- inputText: '06'
+- tapOn:
+    id: 'birthday.year'
+- inputText: '2015'
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'birthday.confirm'
+    commands:
+      - tapOn:
+          id: 'birthday.continue'
+      - waitForAnimationToEnd:
+          timeout: 5000
+- tapOn:
+    id: 'birthday.confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'ageBlocked'
+    timeout: 20000
+- assertVisible:
+    id: 'ageBlocked.close'
+- takeScreenshot: age-blocked

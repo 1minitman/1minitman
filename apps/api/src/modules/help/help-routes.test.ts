@@ -94,6 +94,29 @@ const vote = (
   });
 
 describe('help routes', () => {
+  test('the page size is help.page_size, read per request (P-1007)', async () => {
+    const { store, calls } = recording(10);
+    let size = 4;
+    const app = createRouter().basePath('/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    mountHelpRoutes(app, { guards, store, pageSize: () => size });
+    const first = (await (await app.request('/v1/help/articles?locale=en')).json()) as {
+      items: unknown[];
+      next_cursor: string | null;
+    };
+    size = 9;
+    const second = (await (await app.request('/v1/help/articles?locale=en')).json()) as {
+      items: unknown[];
+    };
+    expect([first.items.length, first.next_cursor !== null, second.items.length]).toEqual([
+      4,
+      true,
+      9,
+    ]);
+    expect(calls.map((call) => call[2])).toEqual([4, 9]);
+  });
+
   test('reads: categories, a page with its cursor, an article or 404', async () => {
     const { store, calls } = recording(HELP_PAGE_SIZE + 1);
     const app = appWith(store);
