@@ -33,6 +33,7 @@
     "test": "turbo run test",
     "test:isolated": "node scripts/test-isolated.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm check:repo && pnpm typecheck && pnpm test",
+    "check:rc": "node scripts/check-rc.mjs",
     "check:banned-terms": "node scripts/check-banned-terms.mjs",
     "check:repo": "node scripts/check-repo-rules.mjs",
     "records:board": "node scripts/records.mjs board",
