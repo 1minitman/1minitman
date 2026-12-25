@@ -196,11 +196,19 @@ test.each([
   async (reason, status) => {
     calls.latest.mockResolvedValueOnce(EXPORT({ status: 'ready' }));
     calls.latest.mockResolvedValue(EXPORT({ status: 'expired' }));
+    // The link first asks for re-auth; once the password is confirmed it is refused, and the
+    // re-auth form goes with the ready export (reviewer, #1013).
+    calls.downloadLink.mockRejectedValueOnce(refusal('reauth_required', 403));
     calls.downloadLink.mockRejectedValue(refusal(reason, status));
+    reauth.password.mockResolvedValue(undefined);
     await show();
     await enabled('h6.export.download');
     await press('h6.export.download');
+    expect(screen.getByTestId('h6.reauth')).toBeOnTheScreen();
+    await type('h6.reauth.secret', 'synthetic-pass');
+    await press('h6.reauth.confirm');
     expect(await screen.findByTestId('h6.export.request')).toBeOnTheScreen();
+    expect(screen.queryByTestId('h6.reauth')).toBeNull();
     expect(screen.queryByTestId('h6.export.download')).toBeNull();
     expect(calls.latest).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('h6.export.status')).toHaveTextContent(/request a new one/);
