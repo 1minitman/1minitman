@@ -363,6 +363,18 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       await hook('resend', { type: 'email.complained', data: { to: email } }),
       await hook('twilio', { from: phone, reply: 'yes' }),
     ];
+    // An event that changed the member's subscription, whatever its body names (here nothing of theirs).
+    const [subscription] = await owner<{ id: string }[]>`
+      INSERT INTO subscriptions (user_id, plan_code, price_id, provider, provider_subscription_id,
+                                 status, current_period_start, current_period_end)
+      VALUES (${me}::uuid, 'premium', ${price!.id}::uuid, 'flutterwave', ${`s.${txRef}`},
+              'lapsed', now() - interval '40 days', now() - interval '10 days')
+      RETURNING id::text AS id`;
+    const linked = await hook('flutterwave', { event: 'charge.completed', data: { id: 7 } });
+    await owner`
+      INSERT INTO subscription_events (subscription_id, event, occurred_at, webhook_event_id)
+      VALUES (${subscription!.id}::uuid, 'created', now(), ${linked}::uuid)`;
+    mine.push(linked);
     const kept = [
       await hook('revenuecat', { event: { app_user_id: other } }),
       // A hand-off not yet applied (as erasure's own cancel would be) waits for the worker.
