@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { postgresDirectSpecStore } from './index';
+import { RECENT_ANSWER_DAYS } from './domain/spam-score';
 
 // MOD-08-API-08 (P-0452) on PostgreSQL: the Direct Spec store as the member, under 0071's
 // `dm_requests_member_read` and `profiles_read`. The functions' own rules are packages/db's
@@ -184,7 +185,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(
         sql`UPDATE users SET created_at = now() - interval '10 hours' WHERE id = ${me}::uuid`,
       );
-      const fresh = await store().spamSignals(me);
+      const fresh = await store().spamSignals(me, RECENT_ANSWER_DAYS);
       expect(fresh).toMatchObject({
         sentLastHour: 0,
         sentLastDay: 0,
@@ -213,8 +214,20 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await set(sent[5]!.id, '29 days', 'expired');
       // Older than the 30 days looked at: not counted at all.
       await set(sent[6]!.id, '31 days', 'declined');
-      expect(await store().spamSignals(me)).toMatchObject({
+      expect(await store().spamSignals(me, RECENT_ANSWER_DAYS)).toMatchObject({
         sentLastHour: 1,
+        sentLastDay: 3,
+        answeredRecent: 4,
+        declinedRecent: 3,
+      });
+      // P-1002: the look-back is `dm_request.spam_weights.recent_answer_days`, in the SQL itself. A
+      // request declined 20 days ago counts over 30 days and not over 14.
+      await set(sent[5]!.id, '20 days', 'declined');
+      expect(await store().spamSignals(me, 30)).toMatchObject({
+        answeredRecent: 5,
+        declinedRecent: 4,
+      });
+      expect(await store().spamSignals(me, 14)).toMatchObject({
         sentLastDay: 3,
         answeredRecent: 4,
         declinedRecent: 3,
