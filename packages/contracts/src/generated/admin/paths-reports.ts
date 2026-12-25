@@ -248,7 +248,7 @@ export interface paths {
         };
         /**
          * Reports
-         * @description Report-centric list; `public_ref` finds one report. Frozen evidence is not here: it opens only through the evidence route.
+         * @description Report-centric list; `public_ref` finds one report. A row carries no `reporter` and no `details` (P-1042, MOD-09 rule 1): the detail answers them. Frozen evidence is not here: it opens only through the evidence route.
          */
         get: {
             parameters: {
@@ -362,7 +362,7 @@ export interface paths {
         };
         /**
          * One report
-         * @description The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.
+         * @description The report by id, for a link to one report (P-0653), with the reporter and their `details`, which the list leaves out. Each open writes one `member.view` audit row per member shown (the reporter and the reported member; P-1042). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.
          */
         get: {
             parameters: {

@@ -28,6 +28,10 @@ export interface AdminRequest {
   headers: Headers;
   /** Caller address, as the rate limiter and origin lock see it. */
   ip: string;
+  /** P-1042: the matched route as `METHOD /admin/v1/path`, OpenAPI `{param}` names. */
+  route?: string;
+  /** P-1042: the JSON body, read on demand (the reason check); undefined when it is not JSON. */
+  readJson?: () => Promise<unknown>;
 }
 
 /** A refusal: a registry code (1MM-STD-13 sections 4.1 and 4.6) and its extension members. */
@@ -73,10 +77,15 @@ export interface AdminAuthPorts {
   ip: AdminCheck;
   /** For `requires_reauth` permissions, MFA verified within the window; else `reauth_required`. */
   reauth: AdminCheck;
+  /**
+   * P-1042 (TRX-818): for a write of a `requires_reason` permission, a non-empty body `reason`
+   * unless the route is on `REASON_EXEMPT_ROUTES`; else 422 `validation` on `reason`.
+   */
+  reason: AdminCheck;
 }
 
 /** The checks after the session, in pipeline order ([ADM §1.1]). */
-export const ADMIN_PIPELINE = ['status', 'permission', 'scope', 'ip', 'reauth'] as const;
+export const ADMIN_PIPELINE = ['status', 'permission', 'scope', 'ip', 'reauth', 'reason'] as const;
 
 const refuse = (code: ProblemCode, details?: ProblemDetails): AdminRefusal => ({
   allow: false,
@@ -92,6 +101,7 @@ export const denyAllAdminAuthPorts = (): AdminAuthPorts => ({
   scope: () => Promise.resolve(refuse('not_found')),
   ip: () => Promise.resolve(refuse('ip_not_allowed')),
   reauth: () => Promise.resolve(refuse('reauth_required')),
+  reason: () => Promise.resolve(refuse('validation')),
 });
 
 const adminRequest = (c: Context<AppEnv>): AdminRequest => ({
@@ -99,6 +109,17 @@ const adminRequest = (c: Context<AppEnv>): AdminRequest => ({
   path: c.req.path,
   headers: c.req.raw.headers,
   ip: clientIp(c),
+  route: `${c.req.method} ${c.req.routePath.replace(/:(\w+)/g, '{$1}')}`,
+  // Read as text, which the route's own validator then reuses from Hono's body cache; a body that
+  // is not JSON (a multipart upload) is never touched, so its own read is not spoiled.
+  readJson: async () => {
+    if (!(c.req.header('content-type') ?? '').includes('application/json')) return undefined;
+    try {
+      return JSON.parse(await c.req.text()) as unknown;
+    } catch {
+      return undefined;
+    }
+  },
 });
 
 export interface AdminGuards {
