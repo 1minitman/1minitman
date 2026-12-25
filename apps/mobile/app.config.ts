@@ -1,4 +1,5 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
+import { type ConfigPlugin, withAndroidManifest } from 'expo/config-plugins';
 
 // Brand colours (tokens.json): Ink and Paper.
 const INK = '#0A0A0A';
@@ -30,6 +31,26 @@ export const resolveAppEnv = (source: Record<string, string | undefined>): AppEn
 };
 
 const APP_ENV = resolveAppEnv(process.env);
+
+/*
+ * P-0974 (TRX-749): a build made on a developer's machine (APP_ENV=local) may speak plain HTTP to
+ * the local API, as an Android emulator reaches it (`http://10.0.2.2:<port>`). A debug build
+ * already may; a local release build, which the offline cold-start Maestro flows need (its JS
+ * bundled in), may not without this. No hosted environment (dev, demo, staging, production) gets
+ * it: their network rules stay as the platform sets them (`api-coordinator`, 25 Dec 2026), which
+ * `src/config/app-config.test.ts` holds by loading this file for each environment.
+ */
+export const withLocalCleartext: ConfigPlugin = (config) =>
+  withAndroidManifest(config, (mod) => {
+    for (const application of mod.modResults.manifest.application ?? []) {
+      application.$['android:usesCleartextTraffic'] = 'true';
+    }
+    return mod;
+  });
+
+/** What only a local build gets: the config as is for every hosted environment. */
+export const localOnly = (appEnv: AppEnv, config: ExpoConfig): ExpoConfig =>
+  appEnv === 'local' ? withLocalCleartext(config) : config;
 
 /**
  * The store ids come from build settings and are never guessed here (GAP-MOD00-53). A native
@@ -85,7 +106,7 @@ export const PHOTOS_PURPOSE =
 export const MICROPHONE_PURPOSE =
   '1minitman uses your microphone only while you record a voice answer to a prompt. You can listen before you save it.';
 
-export default ({ config }: ConfigContext): ExpoConfig => ({
+const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: '1minitman',
   slug: '1minitman',
@@ -188,3 +209,5 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     eas: { projectId: '3763209b-9d3a-4e26-88a4-a219feeaf1e3' },
   },
 });
+
+export default (context: ConfigContext): ExpoConfig => localOnly(APP_ENV, appConfig(context));

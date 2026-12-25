@@ -1,8 +1,6 @@
 # P-0973 (TRX-748): report and block from D4. The first card on D1 (a run's own candidate from
 # dev-fixtures --candidates) opens D4; its actions report the member (H3, reason "fake", sent),
 # then the next card's member is blocked (H4). The runner checks the report and the block rows.
-# Fails on iOS until P-0981: the block is written, but H4 returns to its confirm view instead of
-# showing the blocked state and Undo (kept in the default run: a known red beats a hidden one).
 appId: ${APP_ID}
 name: D4 · report one member, block another
 tags:

@@ -2,9 +2,13 @@
 # first screen. Android only: Maestro can switch airplane mode on an emulator but cannot cut the
 # network of an iOS simulator. On iOS the same path is covered by the Jest test of the entry
 # route (src/components/entry/entry.test.tsx), which runs the same JavaScript.
+# P-0974: run on a release build (its JS bundled in; a debug build cannot cold-start offline). A
+# clean install offline is signed out, so once the connection is back the first screen
+# is the welcome screen (A1, `welcome.1`), not D1 as before the welcome flow (#361).
 appId: ${APP_ID}
 name: Offline start · A0 with no network, A0·E, Try again, A0
 tags:
+  - signed-out
   - android-only
 onFlowComplete:
   # Whatever happened, the emulator is left with its network on.
@@ -34,7 +38,7 @@ onFlowComplete:
 - repeat:
     while:
       notVisible:
-        id: 'screen.D1'
+        id: 'welcome.1'
     times: 15
     commands:
       - tapOn:
@@ -42,8 +46,8 @@ onFlowComplete:
           optional: true
       - extendedWaitUntil:
           visible:
-            id: 'screen.D1'
+            id: 'welcome.1'
           timeout: 4000
           optional: true
 - assertVisible:
-    id: 'screen.D1'
+    id: 'welcome.1'

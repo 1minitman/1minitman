@@ -3,9 +3,13 @@
 # on A0·E (not on a blank screen, and not on the tabs with stale state), and "Try again" must
 # reach the first screen once the connection is back, with no banner left over. Android only
 # (see offline-start.yaml).
+# P-0974: run signed out on a release build (its JS bundled in: a debug build cannot cold-start
+# offline, and a release build has no dev sign-in), so the first screen is the welcome screen
+# (A1, `welcome.1`), which a clean install opens on since #361; the check is the same.
 appId: ${APP_ID}
 name: Offline relaunch · lose the connection, close, reopen offline, recover
 tags:
+  - signed-out
   - android-only
 onFlowComplete:
   - setAirplaneMode: disabled
@@ -14,7 +18,7 @@ onFlowComplete:
     clearState: true
 - extendedWaitUntil:
     visible:
-      id: 'screen.D1'
+      id: 'welcome.1'
     timeout: 30000
 - setAirplaneMode: enabled
 - extendedWaitUntil:
@@ -29,13 +33,13 @@ onFlowComplete:
       id: 'splash.offline'
     timeout: 30000
 - assertNotVisible:
-    id: 'screen.D1'
+    id: 'welcome.1'
 - takeScreenshot: offline-relaunch-a0e
 - setAirplaneMode: disabled
 - repeat:
     while:
       notVisible:
-        id: 'screen.D1'
+        id: 'welcome.1'
     times: 15
     commands:
       - tapOn:
@@ -43,11 +47,11 @@ onFlowComplete:
           optional: true
       - extendedWaitUntil:
           visible:
-            id: 'screen.D1'
+            id: 'welcome.1'
           timeout: 4000
           optional: true
 - assertVisible:
-    id: 'screen.D1'
+    id: 'welcome.1'
 # Online again: the banner does not stay behind.
 - extendedWaitUntil:
     notVisible:
