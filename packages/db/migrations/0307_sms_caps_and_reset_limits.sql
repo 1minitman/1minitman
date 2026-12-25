@@ -29,14 +29,14 @@ INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, locko
    'Black Badge phone codes a member may ask for a day (TRX-825)'),
   ('verify_phone.ip', 'ip', 10, 3600, NULL, 'POST /v1/verification/phone/start',
    'Black Badge phone codes asked for from one address an hour (IPv6 counted per /64 once TRX-826 lands)'),
-  ('sms.country', 'country', 200, 86400, NULL, 'every SMS, WhatsApp or voice code',
-   'Codes sent to numbers of one country a day (TRX-825)'),
-  ('sms.global', 'global', 1000, 86400, NULL, 'every SMS, WhatsApp or voice code',
-   'Codes sent by SMS, WhatsApp or voice a day, in total (TRX-825)'),
+  ('sms.country', 'country', 200, 86400, NULL, 'POST /v1/verification/phone/start',
+   'Black Badge phone codes sent to numbers of one country a day (TRX-825; phone sign-in and trusted-contact messages join it in P-1051)'),
+  ('sms.global', 'global', 1000, 86400, NULL, 'POST /v1/verification/phone/start',
+   'Black Badge phone codes sent by SMS, WhatsApp or voice a day, in total (TRX-825; phone sign-in and trusted-contact messages join it in P-1051). A shared ceiling: reaching it stops these sends for everyone until the window passes'),
   ('reset.start.ip', 'ip', 10, 3600, NULL, 'POST /v1/auth/password/reset/start',
    'Password reset starts from one address an hour (TRX-825)'),
   ('reset.start.global', 'global', 500, 3600, NULL, 'POST /v1/auth/password/reset/start',
-   'Password reset starts an hour, in total (TRX-825)')
+   'Password reset starts an hour, in total (TRX-825). A shared ceiling: reaching it stops resets for everyone until the window passes')
 ON CONFLICT (key) DO NOTHING;
 
 INSERT INTO remote_config (key, value, value_type, description, is_public, source_ref, group_key)

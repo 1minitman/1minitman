@@ -65,6 +65,8 @@ interface Options {
   /** P-1049: `sms.allowed_countries` (default NG) and the caps' answers (default allowed). */
   allowed?: readonly string[];
   capped?: 'sms.country' | 'sms.global';
+  /** The limiter cannot answer: `refuse` as a fail-closed policy would. */
+  limiterDown?: boolean;
   wrongDestination?: boolean;
   challengeUser?: string;
 }
@@ -124,6 +126,8 @@ const harness = (options: Options = {}) => {
     store,
     limit: (policy, subject) => {
       calls.push(`limit ${policy} ${subject}`);
+      if (options.limiterDown)
+        return Promise.resolve({ outcome: 'unavailable' as const, refuse: true });
       return Promise.resolve(
         options.capped === policy
           ? { outcome: 'limited' as const, retryAfterSeconds: 3600 }
@@ -220,6 +224,7 @@ describe('start (B1)', () => {
       [{ allowed: [] }, 'validation'],
       [{ capped: 'sms.country' }, 'rate_limited'],
       [{ capped: 'sms.global' }, 'rate_limited'],
+      [{ limiterDown: true }, 'dependency_unavailable'],
     ] as const) {
       const { step, calls } = harness(options);
       const problem = await problemOf(step.start(MEMBER, { e164: E164, channel: 'sms' }));
