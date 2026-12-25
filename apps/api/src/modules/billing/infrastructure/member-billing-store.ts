@@ -33,9 +33,15 @@ export interface MemberBillingStore {
   ): Promise<{ billing: MemberBilling; recorded: boolean } | 'restricted'>;
 }
 
-/** One restore per member per hour: the stored event id (`webhook_events` is unique on it). */
+/**
+ * The stored event id of a member's restore in this clock hour (`webhook_events` is unique on it).
+ * The hour is a dedupe window, not a limit: the `billing.restore` policy caps taps (P-1000).
+ */
 export const restoreEventId = (memberId: string, at: Date) =>
   `restore:${memberId}:${Math.floor(at.getTime() / 3_600_000)}`;
+
+/** The statuses of a restore event still waiting for its re-read. */
+const PENDING_STATUSES = ['received', 'processing'] as const;
 
 /** The statuses that make a subscription live; `uq_subs_one_live` allows one such row per member. */
 const LIVE = ['trialing', 'active', 'grace', 'on_hold', 'cancelled', 'paused'] as const;
@@ -257,7 +263,20 @@ export const createMemberBillingStore = (
       if (billing === 'restricted') return 'restricted';
       // The server names the member; the row's only power is a re-read of that member's record
       // (P-0511). The webhook intake stores an outside RESTORE as ignored, so only these rows act.
-      const eventId = restoreEventId(memberId, (options.now ?? (() => new Date()))());
+      // P-1000: dedupe only while this hour's restore is still waiting, since its re-read covers
+      // a second tap. Once it has run, a new tap records a fresh event with a suffixed id, so the
+      // ledger stays append-only and the member's store state is read again.
+      const base = restoreEventId(memberId, (options.now ?? (() => new Date()))());
+      const earlier = (await database.db.execute(sql`
+        SELECT status FROM webhook_events
+         WHERE provider = 'revenuecat'
+           AND (event_id = ${base} OR event_id LIKE ${`${base}:%`})`)) as unknown as {
+        status: string;
+      }[];
+      if (earlier.some((row) => (PENDING_STATUSES as readonly string[]).includes(row.status))) {
+        return { billing, recorded: false };
+      }
+      const eventId = earlier.length === 0 ? base : `${base}:${earlier.length + 1}`;
       const stored = await recordWebhookEvent(database, {
         provider: 'revenuecat',
         eventId,

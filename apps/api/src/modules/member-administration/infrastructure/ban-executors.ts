@@ -567,13 +567,17 @@ export const memberDuplicateExecutor = (
         afterCommit: after,
       };
     }
-    // Rule 16, innocent: the account is scheduled for deletion with the 14-day grace (the CHECK
-    // ties `scheduled_for` to `requested_at`); nothing moves to the account kept.
+    // Rule 16, innocent: the account is scheduled for deletion with the grace of
+    // `deletion.grace_days` (P-1000; pinned to 14 by its bounds, as the CHECK ties `scheduled_for`
+    // to `requested_at`); nothing moves to the account kept.
     const [deletion] = await tx.execute<{ id: string }>(sql`
       INSERT INTO account_deletions (user_id, reasons, source, requested_by_admin, approval_id,
                                      requested_at, scheduled_for, keep_face_fingerprint)
       VALUES (${memberId}::uuid, '{duplicate}', 'admin_duplicate', ${requestedBy}::uuid,
-              ${approvalId}::uuid, now(), now() + interval '14 days', false)
+              ${approvalId}::uuid, now(), now() + make_interval(days => COALESCE((
+                   SELECT (rc.value)::int FROM remote_config rc
+                    WHERE rc.key = 'deletion.grace_days' AND jsonb_typeof(rc.value) = 'number'
+                      AND (rc.value)::numeric = trunc((rc.value)::numeric)), 14)), false)
       RETURNING id::text AS id`);
     // `users` ties `deletion_pending` to `deletion_scheduled_for` (CHECK): the same date.
     await tx.execute(sql`

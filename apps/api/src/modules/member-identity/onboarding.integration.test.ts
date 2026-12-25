@@ -307,6 +307,33 @@ describe.skipIf(!ready)('onboarding on PostgreSQL and Redis (MOD-03-API-03b)', (
     expect(await redis!.get(sessionDenyKey(caller.sessionId))).toBe('1');
   });
 
+  test('the block lasts auth.age_gate_block_days, read when the device is blocked (P-1000)', async () => {
+    const { caller, deviceHash } = await openAccount();
+    const onboarding = module();
+    await onboarding.save(caller, UP_TO_C3[0]!);
+    await onboarding.save(caller, UP_TO_C3[1]!);
+    const [before] = await admin!.db.execute<{ value: unknown }>(sql`
+      SELECT value FROM remote_config WHERE key = 'auth.age_gate_block_days'`);
+    await admin!.db.execute(sql`
+      UPDATE remote_config SET value = '45'::jsonb WHERE key = 'auth.age_gate_block_days'`);
+    try {
+      expect(
+        await withSharedTablesLock(
+          () => failure(onboarding.save(caller, { step: 'birth_date', birthDate: '2012-03-03' })),
+          adminUrl,
+        ),
+      ).toBe('age_gate_blocked');
+    } finally {
+      await admin!.db.execute(sql`
+        UPDATE remote_config SET value = ${JSON.stringify(before!.value)}::jsonb
+         WHERE key = 'auth.age_gate_block_days'`);
+    }
+    const [left] = await admin!.db.execute<{ days: number }>(sql`
+      SELECT round(extract(epoch FROM blocked_until - now()) / 86400)::int AS days
+        FROM age_gate_blocks WHERE device_hash = ${Buffer.from(deviceHash, 'hex')}`);
+    expect(left!.days).toBe(45);
+  });
+
   test('a reserved first name is refused and its hit recorded', async () => {
     const { caller } = await openAccount();
     const error = await module()

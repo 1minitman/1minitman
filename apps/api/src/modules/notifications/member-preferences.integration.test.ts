@@ -122,6 +122,33 @@ describe.skipIf(!ready)('NT1 preferences on PostgreSQL (app_api)', () => {
     expect(answer.push_permission).toBe('not_registered');
   });
 
+  test('with no settings row, quiet hours are notifications.quiet_start and quiet_end (P-1000)', async () => {
+    const before = await owner!<{ key: string; value: unknown }[]>`
+      SELECT key, value FROM remote_config
+       WHERE key IN ('notifications.quiet_start', 'notifications.quiet_end')`;
+    const set = (key: string, value: string) =>
+      // `::text` first: postgres.js would JSON-encode a string bound straight to `jsonb`.
+      owner!`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = ${key}`;
+    try {
+      await set('notifications.quiet_start', '"22:30"');
+      await set('notifications.quiet_end', '"06:15"');
+      expect((await preferences!.read(await member())).quiet_hours).toEqual({
+        enabled: true,
+        start: '22:30',
+        end: '06:15',
+      });
+      // A value that is not a clock time: the column default for that end.
+      await set('notifications.quiet_start', '"25:00"');
+      expect((await preferences!.read(await member())).quiet_hours).toEqual({
+        enabled: true,
+        start: '23:00',
+        end: '06:15',
+      });
+    } finally {
+      for (const row of before) await set(row.key, JSON.stringify(row.value));
+    }
+  });
+
   test('switches, quiet hours and discreet mode are saved and read back', async () => {
     const userId = await member();
     const answer = await preferences!.update(userId, {

@@ -31,8 +31,16 @@ export const postgresDeckReader = (
     async filters(memberId) {
       const [row] = await read(memberId, (tx) =>
         tx.execute<{ max_distance_km: number; age_min: number; age_max: number }>(sql`
-          SELECT COALESCE(pp.max_distance_km, 25) AS max_distance_km, COALESCE(pp.age_min, 18) AS age_min,
-                 COALESCE(pp.age_max, 45) AS age_max
+          SELECT COALESCE(pp.max_distance_km, (
+                   -- No preferences row: discovery.default_distance_km, held to the column's
+                   -- 1 to 500 km CHECK, else 25 (P-1000; the key was never read before).
+                   SELECT CASE WHEN jsonb_typeof(rc.value) = 'number'
+                                AND (rc.value)::numeric = trunc((rc.value)::numeric)
+                                AND (rc.value)::numeric BETWEEN 1 AND 500
+                               THEN (rc.value)::int END
+                     FROM remote_config rc WHERE rc.key = 'discovery.default_distance_km'), 25)
+                   AS max_distance_km,
+                 COALESCE(pp.age_min, 18) AS age_min, COALESCE(pp.age_max, 45) AS age_max
             FROM (SELECT 1) one LEFT JOIN partner_preferences pp ON pp.user_id = ${memberId}::uuid`),
       );
       return {
