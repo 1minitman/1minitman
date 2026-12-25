@@ -511,7 +511,12 @@ export const postgresGroupsInvitesStore = (database: Database): GroupsInvitesSto
           out.push({
             userId: row.user_id,
             invite: row.invite_id ? await inviteById(tx, row.invite_id) : null,
-            reason: row.reason as InviteSkipReason | null,
+            // P-1020 (TRX-796): `not_connected` told an inviter that an id is a real account they
+            // have no tie with, where an unknown or unreachable id answers `unavailable`; both are
+            // `unavailable` now.
+            reason: (row.reason === 'not_connected'
+              ? 'unavailable'
+              : row.reason) as InviteSkipReason | null,
           });
         }
         return { ok: true as const, value: out };

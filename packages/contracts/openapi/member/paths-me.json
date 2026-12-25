@@ -5661,7 +5661,7 @@
         ],
         "x-rate-limit-policy": null,
         "summary": "Show a hidden member again (H5)",
-        "description": "Naturally idempotent.",
+        "description": "Naturally idempotent. 404 `not_found` for an unknown member and for a blocked pair either way, alike, as hide answers (P-1020).",
         "parameters": [
           {
             "schema": {

@@ -210,6 +210,30 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
       expect(await likes().savedFilter(me)).toEqual({ sort: 'specs', kinds: ['somewhat'] });
     });
 
+    test('the match read: a blocked pair, either way, reads as no match, as a stranger does (P-1020)', async () => {
+      const reader = postgresMatchReader(database);
+      const pairOf = async () => {
+        const me = await member();
+        const other = await member(10);
+        const [a, b] = me < other ? [me, other] : [other, me];
+        const [m] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
+        VALUES (${a}::uuid, ${b}::uuid, 'match', now() + interval '1 day')
+        RETURNING id::text AS id`);
+        return { me, other, id: m!.id };
+      };
+      for (const blockerIsMe of [true, false]) {
+        const { me, other, id } = await pairOf();
+        // The positive control: before the block, both read it.
+        expect((await reader.match(me, id))?.id).toBe(id);
+        const [blocker, blocked] = blockerIsMe ? [me, other] : [other, me];
+        await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface)
+        VALUES (${blocker}::uuid, ${blocked}::uuid, 'chat_actions')`);
+        expect([await reader.match(me, id), await reader.match(other, id)]).toEqual([null, null]);
+      }
+    });
+
     test('the match read: only for its two people; the other’s card; seen marked on my side only', async () => {
       const me = await member();
       const other = await member(10);

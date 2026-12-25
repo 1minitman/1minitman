@@ -185,14 +185,18 @@ export const postgresHiddenProfiles = (database: Database): HiddenProfiles => ({
     }),
   unhide: (viewerId, targetId) =>
     withMemberTx(database, viewerId, async (tx) => {
+      // P-1020 (TRX-796): a blocked pair answers as an unknown member, as hide does, so unhide
+      // never tells a blocked id from an unknown one; nothing is changed for either.
+      const [known] = await rows<{ known: boolean }>(
+        tx,
+        sql`SELECT EXISTS (SELECT 1 FROM users WHERE id = ${targetId}::uuid)
+                   AND NOT is_blocked_pair(${viewerId}::uuid, ${targetId}::uuid) AS known`,
+      );
+      if (!known?.known) return 'missing';
       await tx.execute(sql`
         DELETE FROM hidden_profiles
          WHERE user_id = ${viewerId}::uuid AND hidden_user_id = ${targetId}::uuid`);
-      const [known] = await rows<{ known: boolean }>(
-        tx,
-        sql`SELECT EXISTS (SELECT 1 FROM users WHERE id = ${targetId}::uuid) AS known`,
-      );
-      return known?.known ? 'shown' : 'missing';
+      return 'shown';
     }),
   // As the viewer: `profiles_read`, `profile_media_shown_read` and `media_assets_shown_read` give
   // the nickname and main photo only of someone still shown to them, so a member blocked either

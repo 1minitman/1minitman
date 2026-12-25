@@ -85,8 +85,9 @@ export const GROUP_SETTABLE_ROLES = ['admin', 'member'] as const;
 
 /**
  * Why an invitee was skipped (GAP-MOD12-18, ruled by api-coordinator 15 Dec 2026). `unavailable`
- * covers a block in either direction and a paused or deleted account, so the inviter never learns
- * of a block. `declined_recently` (GAP-MOD12-35): this invitee declined this inviter's invite to
+ * covers a block in either direction, a paused or deleted account, and (P-1020, TRX-796) a member
+ * the inviter has no tie with, so the inviter never learns of a block or that an id is a real
+ * account; `not_connected` is no longer sent. `declined_recently` (GAP-MOD12-35): this invitee declined this inviter's invite to
  * this group within `groups.invite_decline_cooldown_days`.
  */
 export const GROUP_INVITE_SKIP_REASONS = [
