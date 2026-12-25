@@ -237,6 +237,30 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     expect(audit).toEqual({ action: 'cms.application.update', reason: 'moving it on' });
   });
 
+  test('rule 20: no status change ever queues an e-mail to the applicant, a rejection included (only W06 and W07, at apply)', async () => {
+    const jobId = await job();
+    await applyStore().apply(input(jobId, await cv(), `moves.${run}@example.test`), quiet);
+    const store = postgresApplicationsStore(admin, storage);
+    let item = (await store.list(jobId, { limit: 25 }))!.items[0]!;
+    // Every status, the rejection (`not_progressed`) and the applicant's own withdrawal included.
+    for (const status of [
+      'reviewing',
+      'interview',
+      'offer',
+      'not_progressed',
+      'withdrawn',
+      'hired',
+      'received',
+    ]) {
+      item = await store.patch(context(`now ${status}`), item.id, item.version, { status });
+      expect(item.status).toBe(status);
+    }
+    const sent = await owner<{ code: string }[]>`
+      SELECT template_code AS code FROM notifications WHERE recipient_ref_id = ${item.id}::uuid
+       ORDER BY template_code`;
+    expect(sent.map((row) => row.code)).toEqual(['W06', 'W07']);
+  });
+
   test('rule 20: a clean CV opens as a signed attachment after a reason, audited as a reveal; one not clean stays closed', async () => {
     const jobId = await job();
     const cleanCv = await cv();
