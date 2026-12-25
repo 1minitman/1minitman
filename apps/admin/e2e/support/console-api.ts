@@ -139,7 +139,6 @@ export const fakeSession = (change: Partial<FakeSession> = {}): FakeSession => (
 });
 
 export interface Answer {
-  /** 0: no answer at all; the connection drops after the request is sent. */
   status: number;
   json?: unknown;
   /** Extra response headers, such as a row's `ETag`. */
@@ -653,6 +652,8 @@ export interface FakeConsole {
   state: FakeState;
   /** Replaces the answer of one operation, for example `'POST /admin/v1/auth/password'`. */
   answer: (operation: string, handler: Handler) => void;
+  /** The next request to one operation gets no answer: it is recorded, then the connection drops. */
+  dropNext: (operation: string) => void;
   /** The bodies sent to one operation. */
   sent: (operation: string) => unknown[];
   /** The `Idempotency-Key` of each request to one operation. */
@@ -711,6 +712,7 @@ export const fakeConsoleApi = async (
   };
   states.set(page, state);
   const overrides: Record<string, Handler> = {};
+  const drops: Record<string, number> = {};
   const operationOf = (method: string, path: string) => {
     const template = PATTERNS.find(([pattern]) => pattern.test(path))?.[1] ?? path;
     return `${method} ${template}`;
@@ -758,15 +760,16 @@ export const fakeConsoleApi = async (
       idempotencyKey: (await request.headerValue('idempotency-key')) ?? null,
       ifMatch: (await request.headerValue('if-match')) ?? null,
     });
+    // `dropNext`: the request is recorded, then the connection drops with no answer.
+    if ((drops[operation] ?? 0) > 0) {
+      drops[operation] = (drops[operation] ?? 0) - 1;
+      await route.abort('connectionreset');
+      return;
+    }
     const handler = overrides[operation] ?? DEFAULTS[operation];
     const answer = handler
       ? await handler(body, state, path, url.searchParams)
       : problem(404, 'not_found', { detail: `No fake for ${operation}` });
-    // Status 0: the request is sent and recorded, but no answer comes back (a dropped connection).
-    if (answer.status === 0) {
-      await route.abort('connectionreset');
-      return;
-    }
     await route.fulfill({
       status: answer.status,
       // The API's clock: this process's, moved on with the page's by `forwardClock`.
@@ -787,6 +790,9 @@ export const fakeConsoleApi = async (
     state,
     answer: (operation, handler) => {
       overrides[operation] = handler;
+    },
+    dropNext: (operation) => {
+      drops[operation] = (drops[operation] ?? 0) + 1;
     },
     keys: (operation) =>
       state.calls

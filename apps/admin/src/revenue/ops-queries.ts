@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { webhookQuery, type WebhookSearch } from '../lib/billing-ops';
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { ApiError, call, problemMessage, problemOf } from '../lib/problem';
 
 // A19's operations reads and writes (MOD-10-ADM-01, P-0911): drift (billing.read) and its re-sync
 // and a webhook's replay (billing.webhooks_replay), reconciliation runs (billing.read) and "Mark
@@ -121,8 +121,9 @@ export const useOpsActions = () => {
     } catch (error) {
       if (isStepUpCancelled(error)) return 'cancelled' as const;
       // P-1014: no answer came back, so the action may have run. It stays open: the dialog keeps
-      // what was typed, and the next press sends the same body with the same key (one run).
-      if (problemOf(error).status === 0) {
+      // what was typed, and the next press sends the same body with the same key (one run). Only
+      // an `ApiError` keeps its key (`lib/idempotency.ts`), so only it is said to run once.
+      if (error instanceof ApiError && error.problem.status === 0) {
         toast.show({ tone: 'error', message: t('admin.billing.no_answer') });
         return 'unanswered' as const;
       }

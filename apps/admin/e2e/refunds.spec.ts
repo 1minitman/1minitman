@@ -216,6 +216,32 @@ test.describe('A20 disputes (P-0890)', () => {
     expect(await violations(page)).toEqual([]);
   });
 
+  test('P-1014: an accept that gets no answer stays open with its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/revenue/disputes/${OPEN_DISPUTE}`);
+    const operation = `POST /admin/v1/billing/disputes/${OPEN_DISPUTE}/accept`;
+    console.dropNext(operation);
+    await page.getByTestId('dispute.accept').click();
+    await page.getByTestId('dispute.dialog_reason').fill('Member was double charged');
+    await page.getByTestId('dispute.confirm').click();
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(page.getByTestId('dispute.dialog')).toBeVisible();
+    await expect(page.getByTestId('dispute.dialog_reason')).toHaveValue(
+      'Member was double charged',
+    );
+    await page.getByTestId('dispute.confirm').click();
+    await expect(page.getByTestId('dispute.decision')).toContainText('Accepted by admin');
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test('overdue says so', async ({ page }) => {
     await open(page, `/revenue/disputes/${OPEN_DISPUTE}`, {}, { dueInHours: -2 });
     await expect(page.getByTestId('dispute.overdue')).toContainText(

@@ -72,6 +72,33 @@ test.describe('the A19 subscription actions (P-0912)', () => {
     ]);
   });
 
+  test('P-1014: a cancel that gets no answer stays open with its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, WEB_SUB);
+    const operation = `POST ${base}/${WEB_SUB}/cancel`;
+    console.dropNext(operation);
+    await page.getByTestId('billing.sub_cancel').click();
+    await confirmWith(page, 'Member asked support to stop renewals');
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    const dialog = page.getByTestId('billing.sub_dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('billing.sub_reason')).toHaveValue(
+      'Member asked support to stop renewals',
+    );
+    await dialog.getByTestId('billing.sub_confirm').click();
+    await expect(page.getByText('Sent. It applies once billing syncs.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test('downgrade: only the lower plans by rank, sent with the plan; then it is scheduled', async ({
     page,
   }) => {
