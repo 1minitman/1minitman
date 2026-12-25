@@ -145,6 +145,21 @@ test('the defaults are synthetic, and the two members must differ', async () => 
   const bad = capture();
   expect(await runDevFixtures(['--billing', 'expired'], LOCAL_SOURCE, bad.io)).toBe(2);
   expect(bad.err.join('\n')).toContain('--billing takes active or cancelled');
+  // P-0973's options: bounded counts, a tag for the candidates, photos or pending media.
+  for (const [argv, message] of [
+    [['--photos', '7'], '--photos takes 2..6'],
+    [['--photos', '3', '--pending-media'], 'not with --pending-media'],
+    [['--candidates', '3'], 'need --tag'],
+    [['--incoming-like'], 'need --tag'],
+    [['--candidates', '3', '--tag', 'Bad-Tag'], 'need --tag'],
+    [['--candidates', '11', '--tag', 'ok'], '--candidates takes 1..10'],
+    [['--candidates', '0', '--tag', 'ok'], '--candidates takes 1..10'],
+  ] as const) {
+    const refused = capture();
+    expect([argv, await runDevFixtures([...argv], LOCAL_SOURCE, refused.io)]).toEqual([argv, 2]);
+    expect(refused.err.join('\n')).toContain(message);
+    expect(refused.out).toEqual([]);
+  }
   const empty = capture();
   expect(await runDevSend([], LOCAL_SOURCE, empty.io)).toBe(2);
   expect(empty.err.join('\n')).toContain('--body is empty');
@@ -159,6 +174,9 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
   const member = `fix.member.${run}@example.test`;
   const partner = `fix.partner.${run}@example.test`;
   const source = { ...process.env, APP_ENV: 'local' };
+  // P-0973's runs use a member of their own, so --photos is not met by --pending-media's slots.
+  const journeyMember = `fix.journey.${run}@example.test`;
+  const journeyPartner = `fix.jpartner.${run}@example.test`;
 
   const fixtures = async () => {
     const { io, out, err } = capture();
@@ -179,15 +197,16 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
     try {
       await withSharedTablesLock(async () => {
         const ids = (
-          await owner<
-            { id: string }[]
-          >`SELECT id::text AS id FROM users WHERE email IN (${member}, ${partner})`
+          await owner<{ id: string }[]>`SELECT id::text AS id FROM users
+             WHERE email IN (${member}, ${partner}, ${journeyMember}, ${journeyPartner})
+                OR email LIKE ${`%.${run}@example.test`}`
         ).map((row) => row.id);
         if (ids.length === 0) return;
         await owner`DELETE FROM profile_media WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM media_assets WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM transactions WHERE user_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM subscriptions WHERE user_id = ANY(${ids}::uuid[])`;
+        await owner`DELETE FROM reactions WHERE actor_id = ANY(${ids}::uuid[]) OR target_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM groups WHERE owner_id = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM conversations WHERE user_a = ANY(${ids}::uuid[]) OR user_b = ANY(${ids}::uuid[])`;
         await owner`DELETE FROM matches WHERE user_a = ANY(${ids}::uuid[]) OR user_b = ANY(${ids}::uuid[])`;
@@ -344,6 +363,67 @@ describe.skipIf(!ready)('dev-fixtures and dev-send on PostgreSQL (P-0928)', () =
         { position: 2, main: false, hidden: 'pending_upgrade' },
       ]);
     }
+  });
+
+  test('--candidates writes members the deck shows; --incoming-like one who liked the member; --photos the slots (P-0973)', async () => {
+    const { io, err } = capture();
+    expect(
+      await runDevFixtures(
+        [
+          '--member',
+          journeyMember,
+          '--partner',
+          journeyPartner,
+          '--tag',
+          run,
+          '--candidates',
+          '3',
+          '--incoming-like',
+          '--photos',
+          '3',
+        ],
+        source,
+        io,
+      ),
+    ).toBe(0);
+    const text = err.join('\n');
+    const candidates = /candidates ([0-9a-f,-]+)/.exec(text)?.[1]?.split(',') ?? [];
+    const liker = /liker ([0-9a-f-]{36})/.exec(text)?.[1];
+    expect(candidates).toHaveLength(3);
+    expect(text).toContain('media: 3 photo slots');
+    const [me] = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM users WHERE email = ${journeyMember}`;
+
+    // The member's own deck (the function D1 reads), in the member's context.
+    const deck = await owner.begin(async (tx) => {
+      await tx`SELECT set_config('app.user_id', ${me!.id}, true)`;
+      return tx<{ user_id: string }[]>`
+        SELECT user_id::text AS user_id FROM discovery_candidates(${me!.id}::uuid, 'for_you', 50, false)`;
+    });
+    const shown = new Set(deck.map((row) => row.user_id));
+    expect(candidates.filter((id) => !shown.has(id))).toEqual([]);
+
+    // Each candidate has an approved main photo, as D1's card reads it.
+    const photos = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM profile_media pm JOIN media_assets a ON a.id = pm.media_id
+       WHERE pm.user_id = ANY(${[...candidates, liker!]}::uuid[]) AND pm.is_main
+         AND a.status = 'active' AND a.moderation_status = 'approved'`;
+    expect(photos[0]!.n).toBe(4);
+
+    // The liker's live like of the member: what D7's received tab lists.
+    const likes = await owner<{ kind: string }[]>`
+      SELECT kind::text AS kind FROM reactions
+       WHERE actor_id = ${liker!}::uuid AND target_id = ${me!.id}::uuid AND undone_at IS NULL`;
+    expect([...likes]).toEqual([{ kind: 'like' }]);
+
+    const slots = await owner<{ position: number; main: boolean; hidden: string | null }[]>`
+      SELECT position, is_main AS main, hidden_reason AS hidden FROM profile_media
+       WHERE user_id = ${me!.id}::uuid ORDER BY position`;
+    expect([...slots]).toEqual([
+      { position: 1, main: true, hidden: null },
+      { position: 2, main: false, hidden: null },
+      { position: 3, main: false, hidden: null },
+    ]);
   });
 
   test('dev-send refuses members with no conversation between them', async () => {

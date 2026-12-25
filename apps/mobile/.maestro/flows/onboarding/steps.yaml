@@ -1,0 +1,157 @@
+# P-0973 (TRX-748): the onboarding steps after the account exists, shared by
+# signup-email-finish.yaml and signed-in/onboarding-from-name.yaml (a subflow, not run on its own):
+# name (E3), password (E5), birthday (C1) and its confirmation, gender (C2), interest (C3),
+# intention, the rules, and the city (C5) picked by search (no location permission), to D1 with
+# the first-run tips skipped if they show.
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: 'signUpName.first'
+    timeout: 30000
+- tapOn:
+    id: 'signUpName.first'
+- inputText: Maestro
+- tapOn:
+    id: 'signUpName.last'
+- inputText: Journey
+# Return submits the name and closes the keyboard (hideKeyboard is unreliable on iOS).
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: 'signUpPassword.input'
+    timeout: 15000
+- tapOn:
+    id: 'signUpPassword.input'
+- inputText: ${PASSWORD}
+# On Android the keyboard and the strength rules push the confirmation below the fold: close the
+# keyboard (reliable there, unlike iOS) and scroll to it.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: 'signUpPassword.confirm'
+    direction: DOWN
+- tapOn:
+    id: 'signUpPassword.confirm'
+- inputText: ${PASSWORD}
+# Return in the confirmation submits the password.
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: 'birthday.day'
+    timeout: 15000
+- tapOn:
+    id: 'birthday.day'
+- inputText: '15'
+- tapOn:
+    id: 'birthday.month'
+- inputText: '06'
+- tapOn:
+    id: 'birthday.year'
+- inputText: '1995'
+# The number pad has no Return; a tap on Continue while it is still closing can be lost (seen on
+# iOS), so tap until the confirmation shows (a repeat cannot confirm twice: the sheet is open).
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'birthday.confirm'
+    commands:
+      - tapOn:
+          id: 'birthday.continue'
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: 'birthday.confirm'
+    timeout: 10000
+- tapOn:
+    id: 'birthday.confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'gender.man'
+    timeout: 15000
+- tapOn:
+    id: 'gender.man'
+- tapOn:
+    id: 'gender.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'interestedIn.women'
+    timeout: 15000
+- tapOn:
+    id: 'interestedIn.women'
+- tapOn:
+    id: 'interestedIn.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'intention.long_term'
+    timeout: 15000
+- tapOn:
+    id: 'intention.long_term'
+- tapOn:
+    id: 'intention.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'rules.adult'
+    timeout: 15000
+- tapOn:
+    id: 'rules.adult'
+- tapOn:
+    id: 'rules.terms'
+- tapOn:
+    id: 'rules.guidelines'
+- scrollUntilVisible:
+    element:
+      id: 'rules.continue'
+    direction: DOWN
+- tapOn:
+    id: 'rules.continue'
+- extendedWaitUntil:
+    visible:
+      id: 'location.useCity'
+    timeout: 15000
+- tapOn:
+    id: 'location.useCity'
+- extendedWaitUntil:
+    visible:
+      id: 'location.citySearch'
+    timeout: 10000
+- tapOn:
+    id: 'location.citySearch'
+- inputText: Lagos
+- extendedWaitUntil:
+    visible:
+      id: 'location.city.${CITY_ID}'
+    timeout: 15000
+- tapOn:
+    id: 'location.city.${CITY_ID}'
+- scrollUntilVisible:
+    element:
+      id: 'location.confirmCity'
+    direction: DOWN
+- tapOn:
+    id: 'location.confirmCity'
+# D1 opens under the first-run tips (C8), a modal that hides D1 from the hierarchy on iOS: wait
+# for either, skip the tips if they show, then D1 must be there.
+- extendedWaitUntil:
+    visible:
+      id: 'coach.skip'
+    timeout: 30000
+    optional: true
+- runFlow:
+    when:
+      visible:
+        id: 'coach.skip'
+    commands:
+      - tapOn:
+          id: 'coach.skip'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 15000
+- takeScreenshot: signup-email-d1

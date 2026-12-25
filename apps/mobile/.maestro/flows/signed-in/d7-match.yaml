@@ -1,0 +1,51 @@
+# P-0973 (TRX-748): D7 to a match to the chats. A member who liked the member
+# (dev-fixtures --incoming-like) shows on D7's received tab; liking back from D4 makes a match (D5),
+# and the new match shows on D8 among the fresh matches.
+appId: ${APP_ID}
+name: D7 · like back, match, then the chats
+tags:
+  - signed-in
+  - discovery
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.likes'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D7'
+    timeout: 15000
+- tapOn:
+    id: 'likes.tab.received'
+- extendedWaitUntil:
+    visible:
+      id: 'likes.item.0'
+    timeout: 15000
+- tapOn:
+    id: 'likes.item.0'
+- extendedWaitUntil:
+    visible:
+      id: 'spec.react.like'
+    timeout: 15000
+- tapOn:
+    id: 'spec.react.like'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D5'
+    timeout: 15000
+- takeScreenshot: d7-match
+- tapOn:
+    id: 'match.keepBrowsing'
+- extendedWaitUntil:
+    visible:
+      id: 'tabs.chats'
+    timeout: 15000
+- tapOn:
+    id: 'tabs.chats'
+- extendedWaitUntil:
+    visible:
+      id: 'chats.fresh'
+    timeout: 15000

@@ -1,0 +1,29 @@
+# P-0973 (TRX-748), second half of email sign-up: on the code screen (E2) the runner's code is
+# entered, then every onboarding step to D1 (onboarding/steps.yaml).
+appId: ${APP_ID}
+name: Sign-up · email, from the code to D1
+tags:
+  - signed-out
+---
+# E2's code field is a hidden input behind six boxes (never "visible" to Maestro); it has the
+# focus when E2 opens, so the code is typed straight in.
+- extendedWaitUntil:
+    visible:
+      id: 'signUpEmailCode'
+    timeout: 15000
+- inputText: ${OTP}
+# Six digits may submit on their own; Confirm (above the number pad, which has no Return and no
+# reliable hide on iOS) is tapped until E3 shows. A tap that lands while E2's "can't find it" hint
+# slides in can be lost; once E3 shows, nothing more is tapped.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'signUpName.first'
+    commands:
+      - tapOn:
+          id: 'signUpEmailCode.continue'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+- runFlow: ../onboarding/steps.yaml

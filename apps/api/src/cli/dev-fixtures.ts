@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { mediaTx } from '../modules/member-profile';
-import { handoffLink, seedMember } from './dev-member-seed';
+import { handoffLink, seedMember, type SeedIdentity } from './dev-member-seed';
 import { isExampleTestAddress } from './local-only';
 import {
   consoleIo,
@@ -29,6 +29,11 @@ import {
 //
 // Support chat (H1B) needs nothing: its ticket is opened by the first message.
 //
+// P-0973 (TRX-748), for the D1, D7, D4 and PM1 flows, each run under its own `--tag`:
+// `--candidates <n>` writes n members the member's D1 deck can show (active women interested in
+// men, in Lagos, each with an approved main photo); `--incoming-like` writes one more who has
+// liked the member (D7); `--photos <n>` gives the member n approved photo slots (PM1).
+//
 //   bun --env-file=<local env> src/cli/dev-fixtures.ts [--member a@example.test] [--partner b@example.test]
 //
 // It refuses unless APP_ENV=local, every database and Redis URL it uses names this machine, the
@@ -44,7 +49,25 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled] [--pending-media]';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled] [--pending-media | --photos 2..6] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like]]';
+
+/** A run's tag names its candidates' addresses, so each run's deck holds members never seen. */
+export const TAG_PATTERN = /^[a-z0-9]{1,12}$/;
+export const MAX_CANDIDATES = 10;
+export const PHOTO_RANGE = { min: 2, max: 6 } as const;
+
+/** The candidates' addresses, from the run's tag. */
+export const candidateAddress = (tag: string, n: number) => `cand${n}.${tag}@example.test`;
+export const likerAddress = (tag: string) => `liker.${tag}@example.test`;
+
+/** What a candidate says about herself: visibly made up, and someone the member's deck shows. */
+const candidateIdentity = (nickname: string): SeedIdentity => ({
+  firstName: 'Dev',
+  lastName: 'Candidate',
+  nickname,
+  gender: 'woman',
+  interestedIn: 'men',
+});
 
 /**
  * P-0948: two photo slots for the member, rows only (no file: a local stack has no media storage,
@@ -89,6 +112,85 @@ export const seedPendingMedia = async (local: LocalConnections, memberId: string
               now() + interval '30 days')`;
   });
   return true;
+};
+
+/**
+ * P-0973: `count` approved, visible photo slots for a member who has none, the first main; rows
+ * only, as `seedPendingMedia` writes them. A member who already has slots is left as they are.
+ */
+export const seedPhotos = async (local: LocalConnections, memberId: string, count: number) => {
+  const [existing] = await local.owner<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM profile_media WHERE user_id = ${memberId}`;
+  if ((existing?.n ?? 0) > 0) return false;
+  const ids = await withMemberTx(local.member, memberId, async (tx) => {
+    const media = mediaTx(tx, memberId);
+    const made: string[] = [];
+    for (let n = 0; n < count; n += 1) {
+      const asset = await media.insertUpload({
+        kind: 'photo',
+        mimeType: 'image/jpeg',
+        bytes: 1,
+        sha256: randomBytes(32).toString('hex'),
+        upgradePlan: null,
+      });
+      made.push(asset.id);
+    }
+    return made;
+  });
+  await local.owner.begin(async (tx) => {
+    await tx`
+      UPDATE media_assets SET status = 'active', face_match = 'match', moderation_status = 'approved'
+       WHERE id = ANY(${ids}::uuid[])`;
+    for (const [index, id] of ids.entries()) {
+      await tx`
+        INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
+        VALUES (${memberId}, ${id}, 'photo', ${index + 1}, ${index === 0})`;
+    }
+  });
+  return true;
+};
+
+/** P-0973: the run's D1 candidates, each active with a main photo; their ids. */
+export const seedCandidates = async (
+  local: LocalConnections,
+  input: { tag: string; count: number; now: Date },
+): Promise<string[]> => {
+  const ids: string[] = [];
+  for (let n = 1; n <= input.count; n += 1) {
+    const candidate = await seedMember(local.member, {
+      email: candidateAddress(input.tag, n),
+      status: 'active',
+      step: 10,
+      now: input.now,
+      identity: candidateIdentity(`DevCandidate${n}`),
+    });
+    await seedPhotos(local, candidate.memberId, 1);
+    ids.push(candidate.memberId);
+  }
+  return ids;
+};
+
+/** P-0973: one more candidate, who has liked the member (D7), through `record_reaction()`. */
+export const seedIncomingLike = async (
+  local: LocalConnections,
+  input: { tag: string; memberId: string; now: Date },
+): Promise<string> => {
+  const liker = await seedMember(local.member, {
+    email: likerAddress(input.tag),
+    status: 'active',
+    step: 10,
+    now: input.now,
+    identity: candidateIdentity('DevLiker'),
+  });
+  await seedPhotos(local, liker.memberId, 1);
+  // Only a verified member may like ("verification required to like").
+  await makePremium(local, liker.memberId);
+  await withMemberTx(local.member, liker.memberId, (tx) =>
+    tx.execute(sql`
+      SELECT * FROM record_reaction(${liker.memberId}::uuid, ${input.memberId}::uuid,
+                                    'like'::reaction_t, ${randomUUID()}::uuid)`),
+  );
+  return liker.memberId;
 };
 
 /**
@@ -280,7 +382,16 @@ export const runDevFixtures = async (
   now: () => Date = () => new Date(),
   reportedEnv: (database: Database) => Promise<string> = assertAppEnv,
 ): Promise<number> => {
-  let values: { member?: string; partner?: string; billing?: string; 'pending-media'?: boolean };
+  let values: {
+    member?: string;
+    partner?: string;
+    billing?: string;
+    'pending-media'?: boolean;
+    photos?: string;
+    tag?: string;
+    candidates?: string;
+    'incoming-like'?: boolean;
+  };
   try {
     ({ values } = parseArgs({
       args: argv,
@@ -289,6 +400,10 @@ export const runDevFixtures = async (
         partner: { type: 'string', default: DEFAULT_PARTNER },
         billing: { type: 'string' },
         'pending-media': { type: 'boolean' },
+        photos: { type: 'string' },
+        tag: { type: 'string' },
+        candidates: { type: 'string' },
+        'incoming-like': { type: 'boolean' },
       },
       strict: true,
     }));
@@ -313,6 +428,30 @@ export const runDevFixtures = async (
     io.err(`refused: --member and --partner must differ\n${USAGE}`);
     return 2;
   }
+  const whole = (text: string | undefined, min: number, max: number) =>
+    text !== undefined && /^\d{1,2}$/.test(text) && Number(text) >= min && Number(text) <= max
+      ? Number(text)
+      : null;
+  const photos =
+    values.photos === undefined ? 0 : whole(values.photos, PHOTO_RANGE.min, PHOTO_RANGE.max);
+  if (photos === null || (photos > 0 && values['pending-media'])) {
+    io.err(
+      `refused: --photos takes ${PHOTO_RANGE.min}..${PHOTO_RANGE.max}, and not with --pending-media\n${USAGE}`,
+    );
+    return 2;
+  }
+  const candidates =
+    values.candidates === undefined ? 0 : whole(values.candidates, 1, MAX_CANDIDATES);
+  if (candidates === null) {
+    io.err(`refused: --candidates takes 1..${MAX_CANDIDATES}\n${USAGE}`);
+    return 2;
+  }
+  const tag = values.tag;
+  const needsTag = candidates > 0 || Boolean(values['incoming-like']);
+  if ((needsTag && tag === undefined) || (tag !== undefined && !TAG_PATTERN.test(tag))) {
+    io.err(`refused: --candidates and --incoming-like need --tag (a-z, 0-9, 1 to 12)\n${USAGE}`);
+    return 2;
+  }
 
   const local = await openLocal(source, 'dev-fixtures', reportedEnv);
   if ('refusal' in local) {
@@ -330,6 +469,18 @@ export const runDevFixtures = async (
     if (values['pending-media']) {
       const added = await seedPendingMedia(local, fixtures.memberId);
       io.err(added ? 'media: two photo slots, the second waiting for the plan' : 'media: kept');
+    }
+    if (photos > 0) {
+      const added = await seedPhotos(local, fixtures.memberId, photos);
+      io.err(added ? `media: ${photos} photo slots` : 'media: kept');
+    }
+    if (tag !== undefined && candidates > 0) {
+      const ids = await seedCandidates(local, { tag, count: candidates, now: now() });
+      io.err(`candidates ${ids.join(',')}`);
+    }
+    if (tag !== undefined && values['incoming-like']) {
+      const liker = await seedIncomingLike(local, { tag, memberId: fixtures.memberId, now: now() });
+      io.err(`liker ${liker}`);
     }
     if (billing) {
       const subscription = await seedBilling(local, fixtures.memberId, billing as BillingState);

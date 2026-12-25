@@ -1,0 +1,37 @@
+# P-0973 (TRX-748): D1 discovery. On the run's own candidates (dev-fixtures --candidates), the
+# member gives a Like, a Somewhat and a Pass, each from the card's buttons; a Pass shows its undo
+# notice. The runner checks one live reaction of each kind was written.
+appId: ${APP_ID}
+name: D1 · like, somewhat and pass
+tags:
+  - signed-in
+  - discovery
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: 'deck.react.like'
+    timeout: 30000
+- tapOn:
+    id: 'deck.react.like'
+- extendedWaitUntil:
+    visible:
+      id: 'deck.react.somewhat'
+    timeout: 15000
+- tapOn:
+    id: 'deck.react.somewhat'
+- extendedWaitUntil:
+    visible:
+      id: 'deck.react.pass'
+    timeout: 15000
+- tapOn:
+    id: 'deck.react.pass'
+- extendedWaitUntil:
+    visible:
+      id: 'deck.notice.undo'
+    timeout: 10000
+- takeScreenshot: d1-reacted

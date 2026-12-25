@@ -63,6 +63,23 @@ export const birthDateYearsBefore = (now: Date, years: number) => {
   return day.toISOString().slice(0, 10);
 };
 
+/** Who a seeded member is; the defaults are P-0667's member. Candidates (P-0973) differ. */
+export interface SeedIdentity {
+  firstName: string;
+  lastName: string;
+  nickname: string;
+  gender: 'man' | 'woman';
+  interestedIn: 'men' | 'women' | 'both';
+}
+
+export const DEFAULT_IDENTITY: SeedIdentity = {
+  firstName: FIRST_NAME,
+  lastName: LAST_NAME,
+  nickname: NICKNAME,
+  gender: 'man',
+  interestedIn: 'women',
+};
+
 export interface SeededMember {
   memberId: string;
   status: SeedStatus;
@@ -84,8 +101,9 @@ export interface SeededMember {
  */
 export const seedMember = async (
   database: Database,
-  input: { email: string; status: SeedStatus; step: number; now: Date },
+  input: { email: string; status: SeedStatus; step: number; now: Date; identity?: SeedIdentity },
 ): Promise<SeededMember> => {
+  const who = input.identity ?? DEFAULT_IDENTITY;
   const [existing] = await database.db.execute<{
     id: string;
     status: string;
@@ -114,15 +132,15 @@ export const seedMember = async (
                 'email', 'en')`);
       if (step > ONBOARDING_STEPS.name) {
         await tx.execute(sql`
-          UPDATE users SET first_name = ${FIRST_NAME}, last_name = ${LAST_NAME}
+          UPDATE users SET first_name = ${who.firstName}, last_name = ${who.lastName}
            WHERE id = ${memberId}::uuid`);
       }
       if (step > ONBOARDING_STEPS.intention) {
         await tx.execute(sql`
           INSERT INTO profiles (user_id, nickname, nickname_is_default, birth_date, gender,
                                 interested_in, intention)
-          VALUES (${memberId}::uuid, ${NICKNAME}, false, ${birthDate}::date, 'man', 'women',
-                  'long_term')`);
+          VALUES (${memberId}::uuid, ${who.nickname}, false, ${birthDate}::date, ${who.gender},
+                  ${who.interestedIn}, 'long_term')`);
         // The location step (C5) is an update of the profile C4 created, saved by the same store
         // as `PUT /v1/me/location`: the nearest city, profiles.country and users.country (P-0949),
         // so GET /v1/me and GD2 read the member's country as they would in the app (P-0948).
@@ -137,8 +155,8 @@ export const seedMember = async (
           draft.birth_date = birthDate;
           draft.birth_date_locked_at = input.now.toISOString();
         }
-        if (step > ONBOARDING_STEPS.gender) draft.gender = 'man';
-        if (step > ONBOARDING_STEPS.interested_in) draft.interested_in = 'women';
+        if (step > ONBOARDING_STEPS.gender) draft.gender = who.gender;
+        if (step > ONBOARDING_STEPS.interested_in) draft.interested_in = who.interestedIn;
         if (Object.keys(draft).length > 0) {
           await tx.execute(sql`
             UPDATE users SET onboarding_draft = ${JSON.stringify(draft)}::jsonb

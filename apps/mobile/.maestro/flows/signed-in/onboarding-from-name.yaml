@@ -1,0 +1,16 @@
+# P-0973 (TRX-748): onboarding from E3 to D1. The runner signs in a member who is at the name
+# step (member:dev-seed --status onboarding --step 3, its session link), so the app opens on E3;
+# every step after the account is then taken (onboarding/steps.yaml). E1 and E2 (the e-mail code)
+# are the sign-up flows'.
+appId: ${APP_ID}
+name: Onboarding · from the name to D1
+tags:
+  - signed-in
+  - onboarding
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'signUpName.first'
+    timeout: 90000
+- runFlow: ../onboarding/steps.yaml
