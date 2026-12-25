@@ -12,6 +12,7 @@ import {
   isCompleteCode,
   minutesUntil,
   signInCalls,
+  signInTokenEnded,
   type CodeChannel,
 } from '@/lib/auth/sign-in';
 import { toAppError, waitEndsAt, type AppError } from '@/lib/errors';
@@ -85,6 +86,14 @@ export default function VerifyCode() {
     return errorText(t, error);
   })();
 
+  // P-1028 (TRX-804) M5: a spent or expired pending token or code cannot be retried here: the OTP
+  // is cleared and the sign-in starts again at L1, or at P1 for a phone sign-in.
+  const restart = (failure: AppError) => {
+    setCode('');
+    store.signInEnded(errorText(t, failure));
+    router.replace(phone ? '/sign-in-phone' : '/sign-in');
+  };
+
   const send = async (by: CodeChannel) => {
     setError(null);
     setCode('');
@@ -94,6 +103,10 @@ export default function VerifyCode() {
       setResendAfter(null);
     } catch (thrown) {
       const failure = toAppError(thrown);
+      if (signInTokenEnded(failure)) {
+        restart(failure);
+        return;
+      }
       const until = waitEndsAt(failure, Date.now());
       if (until !== null && failure.reason !== 'locked') setResendAfter(until);
       else setError(failure);
@@ -121,6 +134,10 @@ export default function VerifyCode() {
       if (failure.reason === 'locked' && failure.until) {
         store.locked(failure.until);
         router.replace('/locked');
+        return;
+      }
+      if (signInTokenEnded(failure)) {
+        restart(failure);
         return;
       }
       setError(failure);

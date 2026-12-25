@@ -51,6 +51,7 @@ export default function SignIn() {
     setBusy(true);
     setFailure(null);
     setRefused(null);
+    store.clearSignInNotice();
     store.setEmail(email.trim());
     try {
       const result = await signInCalls.login(email, password);
@@ -154,9 +155,12 @@ export default function SignIn() {
           </View>
         </View>
 
-        {failure || provider.failure ? (
+        {failure || provider.failure || store.signInNotice ? (
           <View className="mt-4">
-            <ErrorText testID="signIn.error">{failure ?? provider.failure ?? ''}</ErrorText>
+            {/* P-1028 (TRX-804) M5: why a sign-in started again here, until the next try. */}
+            <ErrorText testID="signIn.error">
+              {failure ?? provider.failure ?? store.signInNotice ?? ''}
+            </ErrorText>
           </View>
         ) : null}
 

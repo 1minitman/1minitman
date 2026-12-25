@@ -8,7 +8,7 @@ import { ErrorText } from '@/components/feedback';
 import { WaitBox } from '@/components/wait-box';
 import { oauthCalls } from '@/lib/auth/oauth';
 import { session } from '@/lib/auth/session';
-import { isCompleteCode } from '@/lib/auth/sign-in';
+import { isCompleteCode, signInTokenEnded } from '@/lib/auth/sign-in';
 import { linkFor } from '@/lib/auth/sign-in-links';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -44,6 +44,14 @@ export default function LinkProvider() {
     if (error.reason === 'locked' && error.until) {
       store.locked(error.until);
       router.replace('/locked');
+      return;
+    }
+    // P-1028 (TRX-804) M5: a spent or expired link token or code starts again at L1, whose Google
+    // and Apple buttons ask the provider for a new link; the code typed is cleared.
+    if (signInTokenEnded(error)) {
+      setCode('');
+      store.signInEnded(errorText(t, error));
+      router.replace('/sign-in');
       return;
     }
     setCountdown(wait.holdFor(error) && error.until !== null);

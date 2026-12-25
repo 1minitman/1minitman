@@ -6,7 +6,7 @@ import {
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 import { parseResponse } from '../api';
-import { clientError } from '../errors';
+import { clientError, type AppError } from '../errors';
 import { signInDevice } from './device';
 import { unsignedApi } from './session';
 
@@ -121,6 +121,14 @@ export const clock = (ms: number) => {
   const seconds = Math.max(0, Math.ceil(ms / 1000));
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
+
+/**
+ * A sign-in that can no longer finish (P-1028 (TRX-804) M5): a spent or expired pending or link
+ * token answers 401 `unauthenticated`, a spent or expired code 410 `code_expired`. It starts again
+ * at L1 (or P1 for a phone sign-in), which also offers Google and Apple again.
+ */
+export const signInTokenEnded = (error: AppError) =>
+  error.reason === 'unauthenticated' || error.reason === 'code_expired';
 
 /** A code is six digits (L3); spaces and dashes a person pastes are dropped. */
 export const cleanCode = (typed: string) => typed.replace(/[\s-]/g, '').slice(0, 6);

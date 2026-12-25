@@ -37,6 +37,7 @@ export default function SignInPhone() {
   const send = async () => {
     if (busy || wait.waiting) return;
     setFailure(null);
+    store.clearSignInNotice();
     const e164 = toE164(number);
     if (!e164) {
       setFieldError(fillMessage(t('error.field.invalid_format'), { label }));
@@ -87,9 +88,10 @@ export default function SignInPhone() {
             testID="signInPhone.number"
           />
         </View>
-        {failure ? (
+        {failure || store.signInNotice ? (
           <View className="mt-4">
-            <ErrorText testID="signInPhone.error">{failure}</ErrorText>
+            {/* P-1028 (TRX-804) M5: why a phone sign-in started again here, until the next try. */}
+            <ErrorText testID="signInPhone.error">{failure ?? store.signInNotice ?? ''}</ErrorText>
           </View>
         ) : null}
 
