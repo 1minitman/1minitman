@@ -1,12 +1,16 @@
 import { describe, expect, test } from 'bun:test';
+import { createRedisSeenEvents } from '../modules/analytics';
 import { redisDeckCache } from '../modules/discovery';
 import { CONFIG_CACHE_TIMEOUT_MS, createRedisConfigCache } from '../modules/platform-config';
+import { redisPendingPhones } from '../modules/verification';
+import { createLogger } from './logger';
 import {
   createRedisSessionDenyList,
   SESSION_DENY_LIST_TIMEOUT_MS,
 } from './auth/redis-session-deny-list';
 import { createRedisRateLimiter, RATE_LIMITER_TIMEOUT_MS } from './rate-limit/redis-rate-limiter';
-import { REALTIME_REDIS_TIMEOUT_MS } from './realtime/timeout';
+import { createRedisConnectionRegistry, createRedisRelay } from './realtime';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from './realtime/timeout';
 import { flooredTimeout, REDIS_SETTINGS } from './redis-timeouts';
 import { boundedWhole, createLiveSettings } from './settings/live-settings';
 
@@ -79,6 +83,48 @@ describe('a getter given as timeoutMs is read at each command', () => {
     const started = performance.now();
     expect(await failure(cache.get('m', 'new'))).toBe('deck cache timed out');
     expect(performance.now() - started).toBeGreaterThanOrEqual(300 - 5); // DECK_REDIS_TIMEOUT_MS
+  });
+
+  // Review of #996: the other two floors, and the realtime layer's shared helper with a getter.
+  test('seen events keep their own 250 ms as a floor under a smaller live value', async () => {
+    const seen = createRedisSeenEvents(hungRedis, () => 20);
+    const started = performance.now();
+    expect(await failure(seen.claim('m', ['e1']))).not.toBe('');
+    expect(performance.now() - started).toBeGreaterThanOrEqual(250 - 5); // SEEN_TIMEOUT_MS
+  });
+
+  test('pending phones keep their own 500 ms as a floor under a smaller live value', async () => {
+    const phones = redisPendingPhones(hungRedis as never, () => 20);
+    const started = performance.now();
+    expect(await failure(phones.get('c'))).toBe('pending phone store timed out');
+    expect(performance.now() - started).toBeGreaterThanOrEqual(500 - 5); // PENDING_PHONE_TIMEOUT_MS
+  });
+
+  test("the realtime layer's withTimeout reads a getter at each call", async () => {
+    let ms = 5;
+    const read = () => failure(withTimeout(hung(), () => ms, 'work'));
+    expect(await read()).toBe('work timed out after 5 ms');
+    ms = 9;
+    expect(await read()).toBe('work timed out after 9 ms');
+  });
+
+  test('the relay (subscribe and publish, which the gateway sends through) and the connection registry', async () => {
+    let ms = 6;
+    const relay = createRedisRelay({
+      subscriber: { subscribe: hung, unsubscribe: hung, onconnect: null } as never,
+      publisher: { publish: hung },
+      logger: createLogger('error'),
+      timeoutMs: () => ms,
+    });
+    expect(await failure(relay.publish('ch', 'm'))).toBe('realtime publish timed out after 6 ms');
+    ms = 8;
+    expect(await failure(relay.publish('ch', 'm'))).toBe('realtime publish timed out after 8 ms');
+    const registry = createRedisConnectionRegistry(hungRedis, () => ms);
+    expect(await failure(registry.add('u', 'c'))).toBe('connection registry timed out after 8 ms');
+    ms = 7;
+    expect(await failure(registry.refresh('u', 'c'))).toBe(
+      'connection registry timed out after 7 ms',
+    );
   });
 });
 
