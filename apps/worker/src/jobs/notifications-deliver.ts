@@ -11,10 +11,9 @@ import {
 import { processResendEvents } from '../notifications/resend-events';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
 import {
-  TRUSTED_RETRY_SETTINGS,
+  trustedRetryOf,
   type TrustedKind,
   type TrustedRenderer,
-  type TrustedRetry,
 } from '../notifications/trusted-contacts';
 import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
@@ -107,13 +106,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const run = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(database, fn);
       // P-1008 (TRX-784): the fan-out batch and the trusted-contact retries, read once per run.
       const fanOutBatch = await readWholeSetting(database, FAN_OUT_BATCH_SETTING);
-      const retry: TrustedRetry = {
-        maxAttempts: await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.maxAttempts),
-        backoffBaseMs:
-          (await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.backoffBaseSeconds)) * 1000,
-        backoffMaxMs:
-          (await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.backoffMaxSeconds)) * 1000,
-      };
+      const retry = await trustedRetryOf(database);
       const fanned = { batches: 0, written: 0, cancelled: 0, sent: 0 };
       const budget = deps.receiptsBudgetMs ?? RECEIPTS_BUDGET_MS;
       let receipts: ReceiptCounts | null | undefined;

@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform/test-database';
 import {
   backoffMs,
+  trustedRetryOf,
   deliverTrustedContacts,
   deliverTrustedOne,
   TRUSTED_LEASE_MS,
@@ -320,6 +321,35 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
     expect([backoffMs(1, retry), backoffMs(2, retry), backoffMs(5, retry)]).toEqual([
       10_000, 15_000, 15_000,
     ]);
+  });
+
+  test('the job reads trusted_contacts.send_max_attempts and the waits: a key below the default gives up sooner (P-1008)', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000504');
+    const m = await meetup(member);
+    const id = await message(c, 'missed_checkin', m);
+    const { sender } = sms(true);
+    await withRemoteConfigForTest(
+      {
+        'trusted_contacts.send_max_attempts': 2,
+        'trusted_contacts.retry_backoff_base_seconds': 30,
+        'trusted_contacts.retry_backoff_max_seconds': 90,
+      },
+      async () => {
+        const retry = await trustedRetryOf(db);
+        expect(retry).toEqual({ maxAttempts: 2, backoffBaseMs: 30_000, backoffMaxMs: 90_000 });
+        await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], retry }), []);
+        expect((await state(id)).status).toBe('queued');
+        await db.db
+          .execute(sql`UPDATE trusted_contact_messages SET next_attempt_at = now() - interval '1 second'
+                                 WHERE id = ${id}::uuid`);
+        await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], retry }), []);
+        // Two tries, the key's value, not the coded five.
+        const final = await state(id);
+        expect([final.status, final.attempts]).toEqual(['failed', 2]);
+      },
+      migrationUrl,
+    );
   });
 
   test('an expired lease is taken again with a new token: the earlier hash is gone', async () => {

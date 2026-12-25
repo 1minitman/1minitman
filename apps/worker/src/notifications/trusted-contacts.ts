@@ -1,6 +1,7 @@
-import { mintShareToken, type Tx } from '@1minitman/db';
+import { mintShareToken, type Database, type Tx } from '@1minitman/db';
 import { SenderError, type SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 
 // MOD-13-WRK-03 (P-0582; MOD-13 plan §8.2 row, rules 14–16, 28; TRX-367; TRX-058): the trusted-
 // contact sender, a second pass of `notifications.deliver`, which drains `trusted_contact_messages`.
@@ -68,6 +69,14 @@ export const TRUSTED_RETRY: TrustedRetry = {
   backoffBaseMs: TRUSTED_BACKOFF_BASE_MS,
   backoffMaxMs: TRUSTED_BACKOFF_MAX_MS,
 };
+
+/** The three `trusted_contacts.*` keys as the deliver job reads them when a run starts. */
+export const trustedRetryOf = async (database: Pick<Database, 'db'>): Promise<TrustedRetry> => ({
+  maxAttempts: await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.maxAttempts),
+  backoffBaseMs:
+    (await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.backoffBaseSeconds)) * 1000,
+  backoffMaxMs: (await readWholeSetting(database, TRUSTED_RETRY_SETTINGS.backoffMaxSeconds)) * 1000,
+});
 /** A claim holds the row this long; past it, the row is taken again. */
 export const TRUSTED_LEASE_MS = 5 * 60_000;
 /**
