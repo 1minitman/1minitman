@@ -16,6 +16,7 @@ import { LIVE_WATCH_SETTINGS, NETWORK_STREAM_SETTINGS } from '../../modules/netw
 import { CASE_HISTORY_SETTINGS } from '../../modules/safety-cases';
 import { BLOCKED_BY_MANY_SETTINGS } from '../../modules/safety-risk';
 import { RULE_HITS_SETTINGS } from '../../modules/safety-rules';
+import { ADMIN_SUPPORT_PAGE_SETTINGS } from '../../modules/support';
 import { BODY_LIMIT_SETTINGS } from '../body-limit';
 import { IDEMPOTENCY_SETTINGS } from '../idempotency';
 import { ADMIN_STREAM_SETTINGS, WS_SETTINGS } from '../realtime';
@@ -49,6 +50,7 @@ const SPECS = {
   ...ADMIN_EVENTS_PAGE_SETTINGS,
   ...ESCALATIONS_PAGE_SETTINGS,
   ...ADMIN_GROUPS_PAGE_SETTINGS,
+  ...ADMIN_SUPPORT_PAGE_SETTINGS,
   ...CASE_HISTORY_SETTINGS,
   ...MEDIA_HISTORY_SETTINGS,
   ...RULE_HITS_SETTINGS,

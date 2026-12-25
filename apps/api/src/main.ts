@@ -84,6 +84,7 @@ import {
   postgresSupportMacroStore,
 } from './modules/help-admin';
 import {
+  ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
   postgresSupportStore,
@@ -482,6 +483,7 @@ const listSetting = liveSettings.register({
   ...ADMIN_EVENTS_PAGE_SETTINGS,
   ...ESCALATIONS_PAGE_SETTINGS,
   ...ADMIN_GROUPS_PAGE_SETTINGS,
+  ...ADMIN_SUPPORT_PAGE_SETTINGS,
   ...CASE_HISTORY_SETTINGS,
   ...MEDIA_HISTORY_SETTINGS,
   ...RULE_HITS_SETTINGS,
@@ -1849,6 +1851,7 @@ const app = createApp({
         escalation: supportTicketCases,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      pageSize: listSetting['support.admin_page_size'],
     },
     // MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff.
     adminHelp: {

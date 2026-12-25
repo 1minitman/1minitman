@@ -792,7 +792,8 @@ export interface SurfaceDeps {
   /** MOD-14-API-02 (P-0544): member tickets, messages and feedback. */
   memberSupport?: SupportStore;
   /** MOD-14-API-03 (P-0546): the support inbox; its scopes come from `adminScopes`. */
-  adminSupport?: Required<Pick<AdminSupportRoutesDeps, 'store' | 'scopesOf'>>;
+  adminSupport?: Required<Pick<AdminSupportRoutesDeps, 'store' | 'scopesOf'>> &
+    Pick<AdminSupportRoutesDeps, 'pageSize'>;
   /** MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff. */
   adminHelp?: Required<Pick<HelpAdminRoutesDeps, 'help' | 'macros' | 'feedback' | 'scopesOf'>> &
     Pick<HelpAdminRoutesDeps, 'pageSize'>;
@@ -1364,7 +1365,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.adminSupport
-        ? { store: deps.adminSupport.store, scopesOf: deps.adminSupport.scopesOf }
+        ? {
+            store: deps.adminSupport.store,
+            scopesOf: deps.adminSupport.scopesOf,
+            ...(deps.adminSupport.pageSize ? { pageSize: deps.adminSupport.pageSize } : {}),
+          }
         : {}),
     });
     // MOD-14-API-04 (P-0572): help centre, support macros and feedback.

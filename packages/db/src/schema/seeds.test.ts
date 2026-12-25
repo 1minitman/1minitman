@@ -133,8 +133,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0281 (TRX-768, P-0993) adds storage.download_url_seconds (300) and vendors.r2.timeout_ms
     // (5000), neither public, both set.
     // 0287 (TRX-779, P-1003) adds 14 limit keys (realtime, network, platform, admin), none public.
-    // 0289 (TRX-783, P-1007) adds 13 list and page sizes, none public, all set.
-    expect(row).toEqual({ all: 227, public: 64, notSet: 17 });
+    // 0289 (TRX-783, P-1007) adds 14 list and page sizes, none public, all set.
+    expect(row).toEqual({ all: 228, public: 64, notSet: 17 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

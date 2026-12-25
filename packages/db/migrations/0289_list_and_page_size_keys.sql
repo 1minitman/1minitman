@@ -11,16 +11,16 @@
 --   client sends no `limit`).
 --   Console pages: help.admin_page_size 50 (articles, feedback), meetup.admin_page_size 20 (events,
 --   venues; the default when no `limit`), meetup.escalations_page_size 50 (likewise),
---   groups.admin_page_size 20 (A18).
+--   groups.admin_page_size 20 (A18), support.admin_page_size 50 (A27; D1: STD-06 over MOD-00 §3.4,
+--   coordinator, 25 Dec 2026).
 --   Console lists: cases.history_items 50 (1..50, the A14 case and A16 appeal details' history; the
 --   contract's `.max(50)`), media.history_max 50 (A13), abuse_rules.hits_top_members 20 (1..20,
 --   the contract's `.max(20)`), risk.top_members 100 (the A17 Blocks view's blocked_by_many list;
 --   the contract's `.max(100)`).
 --
--- Left as constants, with the reason: ADMIN_SUPPORT_PAGE (MOD-00 §3.4, a contract constant); the
--- global search's member over-fetch of 25 (results are cut to [ADM A04]'s 5 per type, so a key
--- would change nothing); A18's members page (TRX-671 "pages of 50"); A17's two cross-border
--- "top 100" lists (TRX-289's number).
+-- Left as constants, with the reason: the global search's member over-fetch of 25 (results are
+-- cut to [ADM A04]'s 5 per type, so a key would change nothing); A18's members page (TRX-671
+-- "pages of 50"); A17's two cross-border "top 100" lists (TRX-289's number).
 --
 -- Run notes
 --   * Data only; safe on a live database and to run a second time (a value an editor set is kept).
@@ -57,6 +57,9 @@ INSERT INTO remote_config (key, value, value_type, description, is_public, sourc
   ('groups.admin_page_size', '20', 'int',
    'Groups on one page of the console''s groups list',
    false, 'TRX-783', 1, 100, 'rows', 'groups'),
+  ('support.admin_page_size', '50', 'int',
+   'Tickets on one page of the console''s support queue',
+   false, 'TRX-783', 1, 100, 'rows', 'support'),
   ('cases.history_items', '50', 'int',
    'Moderation actions shown in a member''s history on a case or appeal detail',
    false, 'TRX-783', 1, 50, 'actions', 'safety'),

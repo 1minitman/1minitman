@@ -1907,6 +1907,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 30,
     group: 'forms',
   },
+  'support.admin_page_size': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'rows',
+    min: 1,
+    max: 100,
+    group: 'support',
+  },
   'support.first_response_hours': {
     valueType: 'int',
     isPublic: true,
