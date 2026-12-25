@@ -6,11 +6,13 @@ import {
   isUrgent,
   moveActive,
   relativeTime,
+  searchStateAfter,
   searchTerm,
   looksLikeIdentifier,
   searchTypeLabel,
   unreadBadge,
 } from './console-shell';
+import { ApiError } from './problem';
 
 const NOW = Date.parse('2026-12-10T12:00:00.000Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -58,6 +60,20 @@ describe('searchTerm (GAP-MOD00-82)', () => {
     expect(searchTerm('  ada ')).toEqual({ state: 'ready', q: 'ada' });
     expect(searchTerm('x'.repeat(100))).toEqual({ state: 'ready', q: 'x'.repeat(100) });
     expect(searchTerm('x'.repeat(101))).toEqual({ state: 'long' });
+  });
+  it('shows a server refusal of the length as its own short or long state (P-1027)', () => {
+    const ready = searchTerm('ada');
+    const refused = (code: string, path = 'q', status = 422) =>
+      new ApiError({ status, reason: 'validation', errors: [{ path, code: code as never }] });
+    expect(searchStateAfter(ready, refused('too_short'))).toBe('refused_short');
+    expect(searchStateAfter(ready, refused('too_long'))).toBe('refused_long');
+    // Anything else stays a failure of a ready term.
+    expect(searchStateAfter(ready, refused('invalid_format'))).toBe('ready');
+    expect(searchStateAfter(ready, refused('too_short', 'types'))).toBe('ready');
+    expect(searchStateAfter(ready, refused('too_short', 'q', 400))).toBe('ready');
+    expect(searchStateAfter(ready, new Error('offline'))).toBe('ready');
+    expect(searchStateAfter(ready, null)).toBe('ready');
+    expect(searchStateAfter(searchTerm('a'), refused('too_long'))).toBe('short');
   });
   it("names a group by the catalogue's label, or by the type itself", () => {
     expect(searchTypeLabel('scan.unknown_type')).toBe('scan.unknown_type');

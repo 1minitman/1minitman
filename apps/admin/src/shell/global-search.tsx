@@ -8,7 +8,9 @@ import {
   internalLink,
   looksLikeIdentifier,
   moveActive,
+  searchStateAfter,
   searchTerm,
+  type SearchState,
   searchTypeLabel,
 } from '../lib/console-shell';
 import { t } from '../lib/i18n';
@@ -41,6 +43,8 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
     ...searchQuery(term.state === 'ready' ? term.q : ''),
     enabled: open && term.state === 'ready',
   });
+  // A server refusal of the term's length shows as the box's own short or long state (P-1027).
+  const state = searchStateAfter(term, results.error);
   const groups = useMemo(() => results.data?.groups ?? [], [results.data]);
   const options = useMemo(() => groups.flatMap((group) => group.items), [groups]);
 
@@ -175,9 +179,9 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
             </p>
           ) : null}
           <SearchState
-            state={term.state}
+            state={state}
             pending={term.state === 'ready' && (results.isPending || settled !== raw)}
-            failed={results.isError}
+            failed={results.isError && state === 'ready'}
             empty={term.state === 'ready' && results.isSuccess && options.length === 0}
             query={term.state === 'ready' ? term.q : ''}
           />
@@ -201,7 +205,7 @@ const SearchState = ({
   empty,
   query,
 }: {
-  state: 'short' | 'long' | 'ready';
+  state: SearchState;
   pending: boolean;
   failed: boolean;
   empty: boolean;
@@ -212,6 +216,11 @@ const SearchState = ({
     return <p className={cn(line, 'text-fg-2')}>{t('admin.search.too_short')}</p>;
   if (state === 'long')
     return <p className={cn(line, 'text-fg-2')}>{t('admin.search.too_long')}</p>;
+  // The server's own bounds (P-1027): no number, as the key's value is not known here.
+  if (state === 'refused_short')
+    return <p className={cn(line, 'text-fg-2')}>{t('admin.search.refused_short')}</p>;
+  if (state === 'refused_long')
+    return <p className={cn(line, 'text-fg-2')}>{t('admin.search.refused_long')}</p>;
   if (pending)
     return (
       <p className={cn(line, 'flex items-center gap-2 text-fg-2')} role="status">
