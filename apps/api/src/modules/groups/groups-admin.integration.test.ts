@@ -174,6 +174,26 @@ describe.skipIf(!adminUrl || !ownerUrl || !memberUrl)(
       });
     });
 
+    test('the list page is groups.admin_page_size, read per list (P-1007)', async () => {
+      const ng = await person('NG');
+      await group(ng);
+      await group(ng);
+      let size = 1;
+      const store = postgresGroupsAdminStore(database, () => size);
+      const list = () =>
+        store.list(global, {
+          status: 'pending_review',
+          has_reports: undefined,
+        } as never) as Promise<{
+          items: unknown[];
+          has_more: boolean;
+        }>;
+      const one = await list();
+      size = 2;
+      const two = await list();
+      expect([one.items.length, one.has_more, two.items.length]).toEqual([1, true, 2]);
+    });
+
     test('P-0887: a row names its city (city_name), null without one', async () => {
       const ng = await person('NG');
       const inCity = await group(ng, { city: ngCity });

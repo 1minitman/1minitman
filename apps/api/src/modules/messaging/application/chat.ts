@@ -37,6 +37,8 @@ export interface ChatReadsDeps {
   signer: ChatSigner;
   entitlements: EntitlementResolver;
   codecs: ChatCodecs;
+  /** `chat.page_size` and `chat.thread_page_size`, read per call (P-1007); else the constants. */
+  pageSizes?: { chat?: () => number; thread?: () => number };
 }
 
 const position = (codec: CursorCodec, cursor: string | undefined): Position | undefined => {
@@ -119,14 +121,15 @@ export const createChatReads = (deps: ChatReadsDeps) => {
   const photo = (userId: string, mediaId: string | null) =>
     mediaId ? deps.signer.photo({ userId, mediaId }) : Promise.resolve(null);
 
+  const chatPage = () => deps.pageSizes?.chat?.() ?? CHAT_PAGE_SIZE;
+  const threadPage = () => deps.pageSizes?.thread?.() ?? THREAD_PAGE_SIZE;
+
   return {
     /** D8: closed, hidden and archived conversations are left out (the view). */
     async list(memberId: string, cursor: string | undefined) {
       const after = position(deps.codecs.list, cursor);
-      const { rows, more } = pageOf(
-        await deps.reader.list(memberId, after, CHAT_PAGE_SIZE + 1),
-        CHAT_PAGE_SIZE,
-      );
+      const size = chatPage();
+      const { rows, more } = pageOf(await deps.reader.list(memberId, after, size + 1), size);
       const last = rows.at(-1);
       return {
         items: await Promise.all(
@@ -168,17 +171,18 @@ export const createChatReads = (deps: ChatReadsDeps) => {
       input: { q: string; conversation_id?: string | undefined; cursor?: string | undefined },
     ) {
       const after = position(deps.codecs.search, input.cursor);
+      const size = chatPage();
       // Rule 24: the pattern is a query parameter; a failure must not log it.
       const found = await scrubbed('chat search', () =>
         deps.reader.search(memberId, {
           pattern: containsPattern(input.q),
           ...(input.conversation_id ? { conversationId: input.conversation_id } : {}),
           ...(after ? { after } : {}),
-          limit: CHAT_PAGE_SIZE + 1,
+          limit: size + 1,
         }),
       );
       if (found === null) throw new ProblemError('not_found');
-      const { rows, more } = pageOf(found, CHAT_PAGE_SIZE);
+      const { rows, more } = pageOf(found, size);
       const last = rows.at(-1);
       return {
         items: await Promise.all(
@@ -210,9 +214,10 @@ export const createChatReads = (deps: ChatReadsDeps) => {
       const participant = await deps.reader.participant(memberId, conversationId);
       if (!participant) throw new ProblemError('not_found');
       const at = position(deps.codecs.thread, before);
+      const size = threadPage();
       const { rows, more } = pageOf(
-        await deps.reader.thread(memberId, conversationId, at, THREAD_PAGE_SIZE + 1),
-        THREAD_PAGE_SIZE,
+        await deps.reader.thread(memberId, conversationId, at, size + 1),
+        size,
       );
       const viewerReceipts =
         (await deps.entitlements.resolve(memberId))?.entitlements[READ_RECEIPTS_ENTITLEMENT] ===
@@ -256,9 +261,10 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         throw new ProblemError('not_found');
       }
       const after = position(deps.codecs.media, cursor);
+      const size = chatPage();
       const { rows, more } = pageOf(
-        await deps.reader.media(memberId, conversationId, after, CHAT_PAGE_SIZE + 1),
-        CHAT_PAGE_SIZE,
+        await deps.reader.media(memberId, conversationId, after, size + 1),
+        size,
       );
       const last = rows.at(-1);
       const urls = await deps.signer.attachments(

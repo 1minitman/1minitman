@@ -836,6 +836,40 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       }
     });
 
+    test('P-1002 (TRX-778): dm_request.spam_weights must have its exact shape', async () => {
+      const path = '/config/remote/dm_request.spam_weights';
+      const ask = async (value: unknown) =>
+        call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      const good = {
+        new_account_hours: 72,
+        hour_burst: 5,
+        day_burst: 12,
+        recent_answer_days: 30,
+        min_answered: 5,
+        weights: {
+          new_account: 0.2,
+          hour_burst: 0.25,
+          day_burst: 0.15,
+          decline_share: 0.35,
+          note_flagged: 0.5,
+        },
+      };
+      for (const value of [
+        { ...good, weights: { ...good.weights, note_flagged: 1.5 } },
+        { ...good, extra: 1 },
+        { ...good, hour_burst: 0 },
+        null,
+      ]) {
+        const res = await ask(value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain('recent_answer_days');
+      }
+      const res = await ask(good);
+      expect(res.status).toBe(202);
+      const id = (await json(res)).approval_id as string;
+      expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+    });
+
     test('P-0902 (TRX-677): a *_url key takes an https URL or null; "" only where the seed is ""', async () => {
       const ask = async (key: string, value: unknown) => {
         const path = `/config/remote/${key}`;

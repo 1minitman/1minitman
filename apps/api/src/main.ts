@@ -4,7 +4,12 @@ import {
   registerIpRuleExecutors,
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
-import { createLiveSamplePublisher, createNetworkStream } from './modules/network-live';
+import {
+  createLiveSamplePublisher,
+  createNetworkStream,
+  LIVE_WATCH_SETTINGS,
+  NETWORK_STREAM_SETTINGS,
+} from './modules/network-live';
 import { NETWORK_SAMPLES_CHANNEL } from './platform/realtime/channels';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
@@ -16,6 +21,7 @@ import {
   redisLivePresence,
 } from './modules/discovery';
 import {
+  ADMIN_GROUPS_PAGE_SETTINGS,
   createGroupsAdmin,
   createGroupsCreate,
   createGroupsInvites,
@@ -70,13 +76,15 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { postgresHelpStore } from './modules/help';
+import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
 import {
+  ADMIN_HELP_PAGE_SETTINGS,
   postgresAdminHelpStore,
   postgresFeedbackStore,
   postgresSupportMacroStore,
 } from './modules/help-admin';
 import {
+  ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
   postgresSupportStore,
@@ -93,10 +101,12 @@ import {
   AUDIT_APPENDED_PERMISSION,
   adminScopes,
   onAuditCommitted,
+  SIGNIN_SETTINGS,
 } from './modules/admin-access';
-import { createModerationModule } from './modules/media-moderation';
+import { createModerationModule, MEDIA_HISTORY_SETTINGS } from './modules/media-moderation';
 import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import {
+  CASE_HISTORY_SETTINGS,
   caseApprovalLink,
   createCaseExtras,
   createSafetyCasesModule,
@@ -104,7 +114,11 @@ import {
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
-import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
+import {
+  BLOCKED_BY_MANY_SETTINGS,
+  postgresSafetyRisk,
+  registerRiskExecutors,
+} from './modules/safety-risk';
 import {
   createInstallsImport,
   postgresAdminAnalytics,
@@ -158,6 +172,7 @@ import {
   SPOTLIGHT_PERMISSION,
 } from './modules/spotlight';
 import {
+  ESTIMATE_MAX_AGE_SETTING,
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
@@ -191,6 +206,7 @@ import {
   registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
+  PRIVACY_EVIDENCE_SETTING,
 } from './modules/privacy';
 import {
   createAdminExportStore,
@@ -199,6 +215,7 @@ import {
   postgresMemberExportStore,
 } from './modules/privacy';
 import {
+  wholeWithin,
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -249,12 +266,17 @@ import {
   redisEntitlementCache,
 } from './modules/member-identity';
 import {
+  REPORT_SCREENSHOTS_SETTING,
   createReports,
   postgresAbuseRuleEvaluator,
   postgresReportStore,
   postgresRulePackSource,
 } from './modules/safety';
-import { createSafetyRulesModule, registerRuleExecutors } from './modules/safety-rules';
+import {
+  createSafetyRulesModule,
+  registerRuleExecutors,
+  RULE_HITS_SETTINGS,
+} from './modules/safety-rules';
 import {
   createMediaService,
   createPreferencesService,
@@ -270,6 +292,8 @@ import {
   postgresMemberPlanChoicesStore,
 } from './modules/member-plan-choices';
 import {
+  CHAT_PAGE_SETTINGS,
+  REQUESTS_PAGE_SETTINGS,
   chatCodecs,
   createChatReads,
   createConversationActions,
@@ -292,6 +316,9 @@ import {
 } from './modules/messaging';
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
+  ADMIN_EVENTS_PAGE_SETTINGS,
+  ESCALATIONS_PAGE_SETTINGS,
+  VENUES_PAGE_SETTINGS,
   createMeetups,
   createTwilioSmsWebhookVendor,
   createTrustedContacts,
@@ -310,14 +337,15 @@ import {
   escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
-import { MAX_BODY_BYTES } from './platform/body-limit';
+import { BODY_LIMIT_SETTINGS, MAX_BODY_BYTES } from './platform/body-limit';
+import { createLiveSettings, remoteConfigRead } from './platform/settings';
 import {
   createAdminGuards,
   createMemberGuards,
   createRedisSessionDenyList,
   denyAllMemberAuthPorts,
 } from './platform/auth';
-import { createRedisIdempotencyStore } from './platform/idempotency';
+import { createRedisIdempotencyStore, IDEMPOTENCY_SETTINGS } from './platform/idempotency';
 import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
@@ -344,6 +372,8 @@ import {
   createWebSocketGateway,
   REALTIME_REDIS_TIMEOUT_MS,
   withTimeout,
+  ADMIN_STREAM_SETTINGS,
+  WS_SETTINGS,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -353,7 +383,11 @@ import {
   subscribeToPolicyChanges,
   checkRateLimit,
 } from './platform/rate-limit';
-import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import {
+  createAdminSearch,
+  createAdminSearchRegistry,
+  SEARCH_QUERY_SETTINGS,
+} from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
@@ -433,6 +467,45 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
+// P-1003 (TRX-779): the live settings, one snapshot of the `remote_config` values read in hot
+// paths, refreshed every 60 s (MOD-02 rule 3). Modules register their keys; started below.
+const liveSettings = createLiveSettings({
+  read: remoteConfigRead(database),
+  onError: (error) =>
+    logger.warn('live settings refresh failed; keeping the last values', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
+const bodyLimitSetting = liveSettings.register(BODY_LIMIT_SETTINGS);
+const wsSetting = liveSettings.register(WS_SETTINGS);
+const adminStreamSetting = liveSettings.register(ADMIN_STREAM_SETTINGS);
+const networkStreamSetting = liveSettings.register(NETWORK_STREAM_SETTINGS);
+const liveWatchSetting = liveSettings.register(LIVE_WATCH_SETTINGS);
+const idempotencySetting = liveSettings.register(IDEMPOTENCY_SETTINGS);
+const signInSetting = liveSettings.register(SIGNIN_SETTINGS);
+// P-1007 (TRX-783): list and page sizes, read per request.
+const listSetting = liveSettings.register({
+  ...CHAT_PAGE_SETTINGS,
+  ...REQUESTS_PAGE_SETTINGS,
+  ...HELP_PAGE_SETTINGS,
+  ...VENUES_PAGE_SETTINGS,
+  ...ADMIN_HELP_PAGE_SETTINGS,
+  ...ADMIN_EVENTS_PAGE_SETTINGS,
+  ...ESCALATIONS_PAGE_SETTINGS,
+  ...ADMIN_GROUPS_PAGE_SETTINGS,
+  ...ADMIN_SUPPORT_PAGE_SETTINGS,
+  ...CASE_HISTORY_SETTINGS,
+  ...MEDIA_HISTORY_SETTINGS,
+  ...RULE_HITS_SETTINGS,
+  ...BLOCKED_BY_MANY_SETTINGS,
+});
+const liveBodyLimits = {
+  member: bodyLimitSetting['platform.body_limit_bytes.member'],
+  admin: bodyLimitSetting['platform.body_limit_bytes.admin'],
+  public: bodyLimitSetting['platform.body_limit_bytes.public'],
+  webhooks: bodyLimitSetting['platform.body_limit_bytes.webhooks'],
+  other: bodyLimitSetting['platform.body_limit_bytes.other'],
+};
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -579,6 +652,11 @@ const gateway = createWebSocketGateway({
   rateLimits,
   // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
   frameCap: () => platformConfig.remoteConfig.get('realtime.socket_frames_per_minute'),
+  // P-1003: the realtime.ws_* keys through the live settings.
+  authTimeoutMs: wsSetting['realtime.ws_auth_timeout_ms'],
+  maxFrameBytes: wsSetting['realtime.ws_max_frame_bytes'],
+  slowConsumerBytes: wsSetting['realtime.ws_slow_consumer_bytes'],
+  maxPendingFrames: wsSetting['realtime.ws_max_pending_frames'],
   logger,
 });
 
@@ -672,7 +750,11 @@ const adminAccess = createAdminAccess({
   // Approval events and bell rows after each committed request and decision (TRX-116).
   approvalEvents: (adminId, event) => adminStream.publishToAdmin(adminId, event),
   signIn: {
-    state: createRedisSignInState(redis),
+    // P-1003: admin.pending_signin_seconds (lower-only) for the pending sign-in and the cookie.
+    pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+    state: createRedisSignInState(redis, undefined, {
+      pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+    }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
@@ -744,12 +826,30 @@ const adminSearch = createAdminSearch({
   registry: adminSearchRegistry,
   ports: adminAccess.ports,
   logger,
+  // P-1008 (TRX-784, GAP-MOD00-82): the console's search length, within the contract's 2..100.
+  queryLength: async () => ({
+    min: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_min_chars',
+        SEARCH_QUERY_SETTINGS.min.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.min,
+    ),
+    max: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_max_chars',
+        SEARCH_QUERY_SETTINGS.max.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.max,
+    ),
+  }),
 });
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
   relay,
   filter: adminAccess.streamFilter,
   logger,
+  maxQueued: adminStreamSetting['realtime.admin_stream_max_queued'],
 });
 // Each committed audit row to the holders of audit.read (GAP-MOD01-05 (e), TRX-121).
 onAuditCommitted((rows) => {
@@ -798,8 +898,18 @@ const networkSamplesWatchers = async () => {
   const answer = (await redis.send('PUBSUB', ['NUMSUB', NETWORK_SAMPLES_CHANNEL])) as unknown[];
   return Number(answer[1] ?? 0);
 };
-const liveSamples = createLiveSamplePublisher({ relay, watchers: networkSamplesWatchers, logger });
-const networkLive = createNetworkStream({ relay, access: adminAccess.streamFilter, logger });
+const liveSamples = createLiveSamplePublisher({
+  relay,
+  watchers: networkSamplesWatchers,
+  logger,
+  checkMs: liveWatchSetting['network.live_watch_check_ms'],
+});
+const networkLive = createNetworkStream({
+  relay,
+  access: adminAccess.streamFilter,
+  logger,
+  maxQueued: networkStreamSetting['network.stream_max_queued'],
+});
 const metrics = createRequestMetrics({ onSample: liveSamples.offer });
 const metricsFlusher = startMetricsFlusher({
   metrics,
@@ -951,6 +1061,7 @@ const mediaModeration = createModerationModule({
   adminStream,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
   logger,
+  historyMax: listSetting['media.history_max'],
   registry: reviewQueues,
 });
 // MOD-09-API-06: A14 cases on the same registry. P-0650 (TRX-431): a case's warning, restriction
@@ -963,6 +1074,7 @@ const mediaModeration = createModerationModule({
 // appeal's transaction (P-0739, GAP-MOD09-57; P-0522's `billingCreditPort`, database writes only).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
+  historyItems: listSetting['cases.history_items'],
   credits: billingCreditPort(),
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
@@ -990,6 +1102,7 @@ const caseRestrictions = sessionTokens
   : undefined;
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
+  historyItems: listSetting['cases.history_items'],
   config: platformConfig.remoteConfig,
   scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
   registry: reviewQueues,
@@ -1020,7 +1133,7 @@ const safetyReports = postgresSafetyReports({
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
 const safetyDesk = createEscalations({
-  store: postgresEscalationsStore(adminDatabase),
+  store: postgresEscalationsStore(adminDatabase, listSetting['meetup.escalations_page_size']),
   events: escalationEvents(adminStream),
   logger,
 });
@@ -1271,6 +1384,7 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  bodyLimits: liveBodyLimits,
   // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
   ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
@@ -1285,7 +1399,11 @@ const app = createApp({
       member: createMemberGuards(memberAuthPorts),
       admin: createAdminGuards(adminAccess.ports),
     },
-    idempotency: createRedisIdempotencyStore(redis),
+    // P-1003: the lease of a running request, platform.idempotency_lease_seconds.
+    idempotency: {
+      ...createRedisIdempotencyStore(redis),
+      leaseMs: () => idempotencySetting['platform.idempotency_lease_seconds']() * 1000,
+    },
     realtime: { gateway, adminStream },
     adminSearch,
     webhooks,
@@ -1423,7 +1541,11 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
-    safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
+    safetyRules: createSafetyRulesModule({
+      database: adminDatabase,
+      logger,
+      topMembers: listSetting['abuse_rules.hits_top_members'],
+    }),
     safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyLadder: { database: adminDatabase },
     queueCounts: {
@@ -1442,7 +1564,11 @@ const app = createApp({
     },
     // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
     safetyRisk: {
-      risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
+      risk: postgresSafetyRisk({
+        database: adminDatabase,
+        config: platformConfig.remoteConfig,
+        topMembers: listSetting['risk.top_members'],
+      }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     // MOD-18-API-04b (P-0607): the A34 analytics tabs; aggregates and cells only.
@@ -1474,7 +1600,7 @@ const app = createApp({
     // MOD-12-API-09 (TRX-369): A18 Groups for staff, written by the admin API itself.
     adminGroups: {
       groups: createGroupsAdmin({
-        store: postgresGroupsAdminStore(adminDatabase),
+        store: postgresGroupsAdminStore(adminDatabase, listSetting['groups.admin_page_size']),
         publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
         logger,
         // Rule 1 is member-facing (P-0833): the frames wait while groups.enabled is off.
@@ -1487,7 +1613,7 @@ const app = createApp({
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     adminEvents: {
-      events: postgresAdminEventsStore(adminDatabase),
+      events: postgresAdminEventsStore(adminDatabase, listSetting['meetup.admin_page_size']),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     research,
@@ -1643,6 +1769,10 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       codecs: chatCodecs(),
+      pageSizes: {
+        chat: listSetting['chat.page_size'],
+        thread: listSetting['chat.thread_page_size'],
+      },
     }),
     memberConversationActions,
     memberSend,
@@ -1650,6 +1780,7 @@ const app = createApp({
     memberVenues: createVenuesSearch({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
+      pageSize: listSetting['meetup.venues_page_size'],
     }),
     // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
     publicSharePage: createSharePage({ store: postgresShareStore(database) }),
@@ -1675,6 +1806,7 @@ const app = createApp({
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       signer: chatSigner,
       codec: requestsCodec(),
+      pageSize: listSetting['dm_request.page_size'],
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),
@@ -1689,6 +1821,15 @@ const app = createApp({
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       announce: conversationCloser.announceClosed,
       logger,
+      // P-1008 (TRX-784): at most the contract's 5.
+      screenshotsMax: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'reports.screenshots_max',
+            REPORT_SCREENSHOTS_SETTING.fallback,
+          ),
+          REPORT_SCREENSHOTS_SETTING,
+        ),
     }),
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
@@ -1741,6 +1882,7 @@ const app = createApp({
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberHelp: postgresHelpStore(database),
+    memberHelpPageSize: listSetting['help.page_size'],
     memberSupport: postgresSupportStore(database),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
@@ -1758,6 +1900,7 @@ const app = createApp({
         escalation: supportTicketCases,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      pageSize: listSetting['support.admin_page_size'],
     },
     // MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff.
     adminHelp: {
@@ -1765,6 +1908,7 @@ const app = createApp({
       macros: postgresSupportMacroStore(adminDatabase),
       feedback: postgresFeedbackStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
+      pageSize: listSetting['help.admin_page_size'],
     },
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
@@ -1884,6 +2028,15 @@ const app = createApp({
           }
         : { deny: tokenServiceDown, revoke: tokenServiceDown },
     }),
+    // P-1008 (TRX-784): at most the contract's 10.
+    privacyEvidenceMax: async () =>
+      wholeWithin(
+        await platformConfig.remoteConfig.getOr(
+          'privacy.evidence_max',
+          PRIVACY_EVIDENCE_SETTING.fallback,
+        ),
+        PRIVACY_EVIDENCE_SETTING,
+      ),
     // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
     privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
@@ -1904,7 +2057,18 @@ const app = createApp({
         },
       }),
     },
-    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationBroadcasts: {
+      repository: createBroadcastRepository(adminDatabase),
+      // P-1008 (TRX-784, GAP-MOD11-33).
+      estimateMaxAgeMinutes: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'notifications.broadcast_estimate_max_age_minutes',
+            ESTIMATE_MAX_AGE_SETTING.fallback,
+          ),
+          ESTIMATE_MAX_AGE_SETTING,
+        ),
+    },
     waitlistAdmin: createWaitlistAdminStore(adminDatabase),
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
@@ -1974,6 +2138,8 @@ const app = createApp({
 await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
+// The live settings' first read, then every 60 s; until it lands every key reads its default.
+liveSettings.start();
 const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).

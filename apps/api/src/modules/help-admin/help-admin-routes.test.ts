@@ -336,6 +336,29 @@ describe('help admin routes', () => {
     expect(guarded.filter((p) => p === 'help.manage').length).toBeGreaterThan(0);
   });
 
+  test('the articles and feedback pages are help.admin_page_size, read per request (P-1007)', async () => {
+    const r = recording();
+    let size = 5;
+    const app = appWith({
+      help: r.help,
+      macros: r.macros,
+      feedback: r.feedback,
+      scopesOf: () => Promise.resolve([{ kind: 'country' as const, value: 'NG' }]),
+      pageSize: () => size,
+    });
+    const articles = await json(await send(app, 'GET', '/help/articles'));
+    size = 7;
+    const feedback = await json(await send(app, 'GET', '/feedback'));
+    expect([(articles.items as unknown[]).length, (feedback.items as unknown[]).length]).toEqual([
+      5, 7,
+    ]);
+    const asked = r.calls.filter((call) => call[0] === 'articles' || call[0] === 'feedback');
+    expect(asked.map((call) => [call[0], call.at(-1)])).toEqual([
+      ['articles', 5],
+      ['feedback', 7],
+    ]);
+  });
+
   test('articles: a keyset page with filters, a read with its ETag, create and PATCH', async () => {
     const { app, calls } = wired();
     const page = await send(app, 'GET', '/help/articles?status=draft&category=account&locale=pcm');

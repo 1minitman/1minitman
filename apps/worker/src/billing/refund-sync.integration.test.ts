@@ -572,4 +572,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for refunds'
     later = 'succeeded';
     answer = 'succeeded';
   });
+
+  test('the give-up age is billing.refund_give_up_days, read in the same query (P-1008)', async () => {
+    answer = 'pending';
+    const set = (value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb
+             WHERE key = 'billing.refund_give_up_days'`;
+    const paid = await subscribed();
+    const { refundId, eventId } = await requested(paid.transactionId, 250);
+    try {
+      expect(await run([eventId])).toMatchObject({ processed: 1 });
+      // Ten days old: under the coded 45, past a 7-day setting.
+      await owner`UPDATE refunds SET created_at = now() - interval '10 days' WHERE id = ${refundId}::uuid`;
+      await set('7');
+      const [check] = await worker.sql<{ id: string }[]>`
+        SELECT id::text AS id FROM webhook_events WHERE event_id = ${`refund-check:${refundId}:1`}`;
+      events.push(check!.id);
+      await owner`UPDATE webhook_events SET received_at = now() - interval '1 second' WHERE id = ${check!.id}::uuid`;
+      later = 'pending';
+      expect(await run([check!.id])).toMatchObject({ processed: 1 });
+      expect(await marked(refundId)).toMatchObject({ attention: 'provider_no_answer' });
+    } finally {
+      await set('45');
+      later = 'succeeded';
+      answer = 'succeeded';
+    }
+  });
 });

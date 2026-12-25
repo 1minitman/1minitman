@@ -161,6 +161,12 @@ function RefundForm({
       })
       .then((accepted) => {
         add([accepted]);
+        // P-1014: the request is sent for approval (202). The form starts empty, so a second press
+        // cannot send the same refund again; another refund is typed afresh.
+        setAmount('');
+        setRefundReason('');
+        setAccess('');
+        setNote('');
         setShown(false);
       })
       .catch((error: unknown) => {

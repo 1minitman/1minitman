@@ -7,7 +7,7 @@ import { errorLabel, type Logger } from '../platform/logger';
 // migration 0203). Each analytics view is refreshed at its own cadence (MOD-18 plan §4.2): a view
 // is due when the run's minute falls on its boundary, so a run needs no state; a missed tick only
 // makes a view wait for its next boundary. mv_revenue_daily has no stated cadence and takes the
-// plan's recommended 15 minutes; a per-view config key is GAP-MOD18-05. A run asked for from the
+// plan's recommended 15 minutes. `stats.refresh_minutes` sets a view's cadence (P-1001, GAP-MOD18-05). A run asked for from the
 // jobs page carries the same empty payload as a scheduled one, so it refreshes the views due then.
 //
 // Each view is refreshed through `refresh_stats_view()` (0203: only the owner may REFRESH in
@@ -30,6 +30,41 @@ export const STATS_VIEWS: readonly { view: string; everyMinutes: number }[] = [
 
 /** The cron's own step: a view is due when the run's minute of the hour is on its boundary. */
 const TICK_MINUTES = 5;
+
+/** Cadences a view may take: on the 5-minute tick and dividing the hour, so boundaries stay put. */
+export const STATS_CADENCES = [5, 10, 15, 20, 30, 60] as const;
+
+/**
+ * The views with their cadences from `stats.refresh_minutes` (P-1001, TRX-777; GAP-MOD18-05), read
+ * when each run starts: `{ "<view>": minutes }`. A view the key leaves out, or gives a cadence not
+ * in STATS_CADENCES, keeps its coded cadence; a view the key names that is not in STATS_VIEWS is
+ * ignored (the views are a schema matter).
+ */
+export const statsViewsFromKey = (value: unknown): { view: string; everyMinutes: number }[] => {
+  const given =
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  return STATS_VIEWS.map(({ view, everyMinutes }) => {
+    const minutes = given[view];
+    return {
+      view,
+      everyMinutes: (STATS_CADENCES as readonly unknown[]).includes(minutes)
+        ? (minutes as number)
+        : everyMinutes,
+    };
+  });
+};
+
+/** The views with their cadences as `stats.refresh_minutes` sets them now. */
+export const readStatsViews = async (database: Database) => {
+  const [row] = await withWorkerTx(database, (tx) =>
+    tx.execute<{ value: unknown }>(
+      sql`SELECT value FROM remote_config WHERE key = 'stats.refresh_minutes'`,
+    ),
+  );
+  return statsViewsFromKey(row?.value);
+};
 
 export const dueViews = (at: Date, views = STATS_VIEWS): string[] =>
   views
@@ -80,7 +115,9 @@ export const createStatsRefresh = (
   defineJob({
     name: STATS_REFRESH_JOB,
     async handle(_payload, { database, logger }) {
-      const views = deps.views?.() ?? dueViews((deps.now ?? (() => new Date()))());
+      const views =
+        deps.views?.() ??
+        dueViews((deps.now ?? (() => new Date()))(), await readStatsViews(database));
       const outcome = await refreshStats(database, { logger, views });
       logger.info('stats.refresh run', {
         refreshed: outcome.refreshed.length,

@@ -1,5 +1,6 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
@@ -32,6 +33,13 @@ export const BUILD_TIMEOUT_MS = 10 * 60_000;
 export const STALE_RUN_MINUTES = 30;
 /** At most this many paths are purged and smoke-tested; more changed: the home page stands in. */
 export const MAX_PATHS = 50;
+/** P-1008 (TRX-784): the cap as a key, read when each run claims (migration 0290). */
+export const MAX_PATHS_SETTING = {
+  key: 'cms.publish_max_paths',
+  fallback: MAX_PATHS,
+  min: 1,
+  max: 500,
+} as const;
 
 export type StepName = 'deploy' | 'build' | 'purge' | 'sitemap' | 'smoke_test' | 'rollback';
 
@@ -112,9 +120,12 @@ const LIVE = sql`CASE r.entity_type
   END`;
 
 /** The paths to purge and smoke-test: the home page and each changed item's, capped. */
-export const changedPaths = (paths: readonly (string | null)[]): string[] => {
+export const changedPaths = (
+  paths: readonly (string | null)[],
+  maxPaths: number = MAX_PATHS,
+): string[] => {
   const unique = [...new Set(['/', ...paths.filter((p): p is string => Boolean(p))])];
-  return unique.length > MAX_PATHS ? ['/'] : unique;
+  return unique.length > maxPaths ? ['/'] : unique;
 };
 
 /** A short error for the run: never a token, a URL or a stack. */
@@ -134,8 +145,9 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     else logger.warn('site deployer not configured: queued runs wait', { queued });
   };
 
-  const claim = (database: Database) =>
-    withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
+  const claim = async (database: Database) => {
+    const maxPaths = await readWholeSetting(database, MAX_PATHS_SETTING);
+    return withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
       // A run cut off mid-build is closed; nothing of it is rolled back (its outcome is unknown).
       await tx.execute(sql`
         UPDATE cms_publish_runs SET status = 'failed', finished_at = now(),
@@ -164,11 +176,18 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
       if (rows.length === 0) return null;
       return {
         ids: rows.map((r) => r.id),
-        paths: changedPaths(rows.flatMap((r) => [r.path, r.listing])),
+        paths: changedPaths(
+          rows.flatMap((r) => [r.path, r.listing]),
+          maxPaths,
+        ),
         // A listing page stays up when one of its items goes: it is smoke-tested either way.
-        live: changedPaths(rows.flatMap((r) => [r.live ? r.path : null, r.listing])),
+        live: changedPaths(
+          rows.flatMap((r) => [r.live ? r.path : null, r.listing]),
+          maxPaths,
+        ),
       };
     });
+  };
 
   const queuedCount = async (database: Database) => {
     const [row] = (await withWorkerTx(

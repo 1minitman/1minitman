@@ -3,6 +3,7 @@ export {
   createAdminSearchRegistry,
   emptyAdminSearch,
   parseSearchTypes,
+  SEARCH_QUERY_SETTINGS,
   type AdminSearch,
   type AdminSearchDeps,
   type AdminSearchProvider,

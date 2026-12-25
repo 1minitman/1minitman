@@ -104,6 +104,7 @@ export * from './schemas/admin-network';
 export * from './schemas/admin-network-rules';
 export * from './schemas/admin-network-detections';
 export * from './schemas/security-detect';
+export * from './schemas/dm-spam-weights';
 export * from './schemas/admin-network-reads';
 export * from './schemas/admin-network-stream';
 export * from './schemas/admin-analytics';

@@ -46,6 +46,8 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
   let lagosOnly: Who;
   let ghana: Who;
   let n = 0;
+  // P-1007: the lists' default page size, set by the test that reads it.
+  let eventsPage = 20;
 
   const makeAdmin = async (label: string, scope: { kind: string; value?: string }) => {
     const adminId = await withAdminTx(database, async (tx) => {
@@ -184,7 +186,7 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe },
         adminEvents: {
-          events: postgresAdminEventsStore(database),
+          events: postgresAdminEventsStore(database, () => eventsPage),
           scopesOf: (adminId: string, permission: string) =>
             adminScopes(database, adminId, permission),
         },
@@ -516,6 +518,24 @@ describe.skipIf(!url)('A18 group events and venues on PostgreSQL', () => {
     const now = await json(await call(global, 'GET', `/venues/${id}`));
     expect(now.name).toBe(`Versioned once ${run}`);
     expect((await auditOf(id)).map((row) => row.action)).toEqual(['venue.create', 'venue.update']);
+  });
+
+  test('with no limit the events and venues pages are meetup.admin_page_size, read per request (P-1007)', async () => {
+    await groupEvent(lagos, 1);
+    await groupEvent(lagos, 2);
+    try {
+      eventsPage = 1;
+      const events = await json(await call(global, 'GET', '/events?when=upcoming'));
+      const venuesPage = await json(await call(global, 'GET', '/venues'));
+      expect([(events.items as Json[]).length, events.next_cursor !== null]).toEqual([1, true]);
+      expect((venuesPage.items as Json[]).length).toBe(1);
+      eventsPage = 2;
+      expect(
+        ((await json(await call(global, 'GET', '/events?when=upcoming'))).items as Json[]).length,
+      ).toBe(2);
+    } finally {
+      eventsPage = 20;
+    }
   });
 
   test('the lists: recent events, venue filters and pages; a cursor of another list and a duplicate place id are 422', async () => {

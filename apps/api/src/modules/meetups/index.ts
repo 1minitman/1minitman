@@ -2,7 +2,7 @@
 // inner folders.
 export { createVenuesSearch, type VenuesCodecs, type VenuesSearch } from './application/venues';
 export type { VenuesReader } from './application/venues-ports';
-export { VENUES_PAGE_SIZE } from './domain/venues';
+export { VENUES_PAGE_SETTINGS, VENUES_PAGE_SIZE } from './domain/venues';
 export { mountVenuesRoutes, type VenuesRoutesDeps } from './http/venues-routes';
 export { postgresVenuesReader, venuesCodecs } from './infrastructure/venues-store';
 export { createMeetups, type Meetups } from './application/meetups';
@@ -41,6 +41,7 @@ export { escalationCoveredBy, escalationScopeCondition } from './infrastructure/
 export { mountEscalationRoutes, type EscalationRoutesDeps } from './http/escalation-routes';
 export {
   escalationQueueCounts,
+  ESCALATIONS_PAGE_SETTINGS,
   postgresEscalationsStore,
 } from './infrastructure/escalations-store';
 export { escalationEvents } from './infrastructure/escalation-events';
@@ -53,4 +54,7 @@ export {
   type AdminEvents,
 } from './application/admin-events';
 export { mountAdminEventsRoutes, type AdminEventsRoutesDeps } from './http/admin-events-routes';
-export { postgresAdminEventsStore } from './infrastructure/admin-events-store';
+export {
+  ADMIN_EVENTS_PAGE_SETTINGS,
+  postgresAdminEventsStore,
+} from './infrastructure/admin-events-store';

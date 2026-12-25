@@ -77,6 +77,8 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let desk: Escalations;
+  // P-1007: the queue page size, set by the test that reads it.
+  let escalationsPage = 50;
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -256,7 +258,7 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       },
     } as never;
     desk = createEscalations({
-      store: postgresEscalationsStore(database),
+      store: postgresEscalationsStore(database, () => escalationsPage),
       events: escalationEvents(hub),
       logger: base.logger,
     });
@@ -353,6 +355,26 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     }
     return ids;
   };
+
+  test('with no limit the queue page is meetup.escalations_page_size, read per request (P-1007)', async () => {
+    const a = await member('NG', lagos);
+    await escalation(a, 'missed_checkin', 20);
+    await escalation(a, 'need_help', 10);
+    const page = async () =>
+      (await (await call(global, 'GET', '/escalations')).json()) as {
+        items: unknown[];
+        next_cursor: string | null;
+      };
+    try {
+      escalationsPage = 1;
+      const one = await page();
+      expect([one.items.length, one.next_cursor !== null]).toEqual([1, true]);
+      escalationsPage = 2;
+      expect((await page()).items).toHaveLength(2);
+    } finally {
+      escalationsPage = 50;
+    }
+  });
 
   test('the queue: open work first, need_help and emergency_call first, then the oldest; paged by keyset', async () => {
     const a = await member('NG', lagos);

@@ -391,6 +391,41 @@ describe('idempotent()', () => {
     expect(res.status).toBe(201);
   });
 
+  test("the lease: the route's own, else the store's live one, else the coded default (P-1003)", async () => {
+    const leases: number[] = [];
+    let live = 45_000;
+    const inner = createMemoryIdempotencyStore();
+    const recorded = (leaseMs?: () => number) => ({
+      ...inner,
+      begin: (key: string, fingerprint: string, owner: string, lease: number) => {
+        leases.push(lease);
+        return inner.begin(key, fingerprint, owner, lease);
+      },
+      ...(leaseMs ? { leaseMs } : {}),
+    });
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.post('/live', idempotent(recorded(() => live)), (c) => c.json({ ok: true }, 200));
+    app.post(
+      '/own',
+      idempotent(
+        recorded(() => live),
+        { leaseMs: 5_000 },
+      ),
+      (c) => c.json({ ok: true }, 200),
+    );
+    app.post('/coded', idempotent(recorded()), (c) => c.json({ ok: true }, 200));
+    const send = (path: string) =>
+      app.request(path, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() } });
+    await send('/live');
+    live = 20_000;
+    await send('/live');
+    await send('/own');
+    await send('/coded');
+    expect(leases).toEqual([45_000, 20_000, 5_000, IDEMPOTENCY_LEASE_MS]);
+  });
+
   test('fingerprintBody false: the body is not in the fingerprint, so nothing of it is stored', async () => {
     const inner = createMemoryIdempotencyStore();
     const prints: string[] = [];

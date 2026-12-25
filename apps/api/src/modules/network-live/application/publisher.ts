@@ -3,6 +3,7 @@ import { NETWORK_SAMPLES_CHANNEL } from '../../../platform/realtime/channels';
 import type { Relay } from '../../../platform/realtime/relay';
 import type { Logger } from '../../../platform/logger';
 import { toLiveSample } from '../domain/live';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 // Publishes each sample for the Live view (MOD-17-API-03b, P-0845; TRX-619; plan §4.2: "sent only
 // while a Live view is open"). Called from the request path, so it never waits and never throws:
@@ -13,6 +14,10 @@ import { toLiveSample } from '../domain/live';
 
 /** **Recommendation** (coordinator, 22 Dec 2026): how often to ask Redis whether a stream is open. */
 export const LIVE_WATCH_CHECK_MS = 1_000;
+/** Its `remote_config` key (P-1003, migration 0287), read through the live settings. */
+export const LIVE_WATCH_SETTINGS = {
+  'network.live_watch_check_ms': { fallback: LIVE_WATCH_CHECK_MS, min: 250, max: 10_000 },
+} as const;
 const LOG_EVERY_MS = 60_000;
 
 export interface LiveSamplePublisherDeps {
@@ -20,7 +25,8 @@ export interface LiveSamplePublisherDeps {
   /** How many instances hold the channel (Redis `PUBSUB NUMSUB`); rejects when Redis cannot answer. */
   watchers: () => Promise<number>;
   logger: Logger;
-  checkMs?: number;
+  /** A number or a getter (P-1003: `network.live_watch_check_ms`), read on each check. */
+  checkMs?: LiveNumber;
   now?: () => number;
 }
 
@@ -52,7 +58,7 @@ export const createLiveSamplePublisher = ({
   };
 
   const refresh = () => {
-    if (checking || now() - checkedAt < checkMs) return;
+    if (checking || now() - checkedAt < liveValue(checkMs)) return;
     checking = true;
     checkedAt = now();
     watchers()

@@ -1,6 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 import type { Logger } from '../platform/logger';
 import type { RetentionCounts, RetentionPart } from '../retention/parts';
 import type { MediaStorage, MediaTargets } from './settings';
@@ -27,6 +28,13 @@ export const UPLOAD_TTL_KEY = 'media.upload.url_ttl_seconds';
 export const UPLOAD_TTL_FALLBACK_SECONDS = 3600;
 /** How long after the URL expires an upload still in `quarantine` counts as abandoned. */
 export const ABANDON_MARGIN_HOURS = 24;
+/** P-1008 (TRX-784): the margin as a key, read when each run starts (migration 0290). */
+export const ABANDON_MARGIN_SETTING = {
+  key: 'media.upload.abandon_margin_hours',
+  fallback: ABANDON_MARGIN_HOURS,
+  min: 1,
+  max: 168,
+} as const;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -299,9 +307,8 @@ export const runMediaPurge = async (
   const cutoff = new Date(now.getTime() - REMOVED_ANSWER_DAYS * DAY_MS);
   const { database, signal } = context;
   const ttl = await uploadTtlSeconds(database);
-  const abandonCutoff = new Date(
-    now.getTime() - ttl * 1000 - ABANDON_MARGIN_HOURS * 60 * 60 * 1000,
-  );
+  const marginHours = await readWholeSetting(database, ABANDON_MARGIN_SETTING);
+  const abandonCutoff = new Date(now.getTime() - ttl * 1000 - marginHours * 60 * 60 * 1000);
   const abandoned = await abandonUploads(
     database,
     storage.targets,

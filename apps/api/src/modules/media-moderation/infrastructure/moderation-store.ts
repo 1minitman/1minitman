@@ -487,12 +487,19 @@ const thumbnailOf = (
   return { preview_url: link.url, preview_expires_at: link.expiresAt.toISOString() };
 };
 
+/** P-1007 (TRX-783): A13's moderation-history rows, admin-managed within 1..100. */
+export const MEDIA_HISTORY_SETTINGS = {
+  'media.history_max': { fallback: 50, min: 1, max: 100 },
+} as const;
+
 export const postgresModerationStore = (
   database: Database,
   deps: {
     storage?: Pick<ObjectStorage, 'presignDownload'>;
     /** Reads `storage.download_url_seconds` for a preview link (P-0995); 300 s without it. */
     linkSeconds?: () => Promise<number>;
+    /** `media.history_max`, read per detail (P-1007); else 50. */
+    historyMax?: () => number;
   } = {},
 ): ModerationStore => ({
   async queue(actor, query) {
@@ -646,7 +653,7 @@ export const postgresModerationStore = (
           FROM moderation_actions
          WHERE target_type = 'media_asset' AND target_id = ${mediaId}::uuid
          ORDER BY created_at DESC, id DESC
-         LIMIT 50`);
+         LIMIT ${deps.historyMax?.() ?? MEDIA_HISTORY_SETTINGS['media.history_max'].fallback}`);
       const [stored] = await tx.execute<{ variants: Parameters<typeof previewOf>[0] }>(sql`
         SELECT variants FROM media_assets WHERE id = ${mediaId}::uuid`);
       return {

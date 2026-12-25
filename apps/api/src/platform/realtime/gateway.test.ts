@@ -217,6 +217,56 @@ describe('handshake: the token comes in the first frame (TRX-034)', () => {
     expect(client.sent).toEqual([]);
   });
 
+  test('the realtime.ws_* settings are read where they are used (P-1003)', async () => {
+    let maxFrame = 1000;
+    let pending = 32;
+    let slow = 1_000_000;
+    const { connect } = setup({
+      maxFrameBytes: () => maxFrame,
+      maxPendingFrames: () => pending,
+      slowConsumerBytes: () => slow,
+    });
+    const frame = (size: number) =>
+      JSON.stringify({ type: 'echo', id: 'e1', data: { text: 'a'.repeat(size) } });
+
+    // A frame under the setting is handled; lowered below it, the next frame closes the socket.
+    const sized = connect();
+    await sized.auth();
+    sized.raw(frame(200));
+    await sized.settle();
+    expect(sized.closed()).toBeUndefined();
+    maxFrame = 100;
+    sized.raw(frame(200));
+    await sized.settle();
+    expect(sized.closed()?.code).toBe(WS_CLOSE_CODES.invalid_frame);
+
+    // Held to WS_MAX_FRAME_BYTES whatever the setting says: Bun refuses more before us anyway.
+    maxFrame = 10_000_000;
+    const ceiling = connect();
+    await ceiling.auth();
+    ceiling.raw(frame(65 * 1024));
+    await ceiling.settle();
+    expect(ceiling.closed()?.code).toBe(WS_CLOSE_CODES.invalid_frame);
+
+    // No frame may wait while the pending limit is 0 frames ahead of it.
+    pending = 0;
+    const waiting = connect();
+    waiting.raw(frame(1));
+    await waiting.settle();
+    expect(waiting.closed()?.code).toBe(WS_CLOSE_CODES.invalid_frame);
+
+    // The slow-consumer threshold is read on each send.
+    pending = 32;
+    const behind = connect();
+    behind.setBuffered(5_000);
+    await behind.auth();
+    expect(behind.closed()).toBeUndefined();
+    slow = 1_000;
+    behind.frame({ type: 'heartbeat', id: 'h1' });
+    await behind.settle();
+    expect(behind.closed()?.code).toBe(WS_CLOSE_CODES.slow_consumer);
+  });
+
   test('binary or non-JSON frames close with invalid_frame', async () => {
     const { connect } = setup();
     const binary = connect();
