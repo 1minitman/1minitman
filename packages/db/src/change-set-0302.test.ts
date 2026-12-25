@@ -67,6 +67,48 @@ const person = async (tx: Tx, who: Who) => {
 afterAll(() => owner.end());
 
 describe.skipIf(!ready)('migration 0302: group reads name no one the viewer may not see', () => {
+  test("a hidden viewer still sees their own row and their own messages' nickname", async () => {
+    const result = await rolledBack(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      const viewer = await person(tx, 'hidden');
+      const [group] = await tx<{ id: string }[]>`
+        INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+        VALUES (${viewer}, ${`Self ${word}`}, 'active', now()) RETURNING id::text AS id`;
+      await tx`INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+               VALUES (${group!.id}, ${viewer}, 'owner', 'active', now())`;
+      await tx`INSERT INTO group_messages (group_id, sender_id, kind, body, is_pinned)
+               VALUES (${group!.id}, ${viewer}, 'text', 'Mine', true)`;
+      await tx`SET LOCAL session_replication_role = origin`;
+      const members = await asMember(
+        tx,
+        viewer,
+        "SELECT user_id::text AS id FROM list_group_members($1::uuid, $2::uuid, 'active', NULL, NULL, NULL, 51)",
+        [viewer, group!.id],
+      );
+      const messages = await asMember(
+        tx,
+        viewer,
+        'SELECT sender_nickname FROM list_group_messages($1::uuid, $2::uuid, NULL, NULL, 50)',
+        [viewer, group!.id],
+      );
+      const pinned = await asMember(
+        tx,
+        viewer,
+        'SELECT sender_nickname FROM list_group_pinned($1::uuid, $2::uuid)',
+        [viewer, group!.id],
+      );
+      return {
+        members: members.map((row) => row.id),
+        viewer,
+        named: messages[0]?.sender_nickname,
+        pinnedNamed: pinned[0]?.sender_nickname,
+      };
+    });
+    expect(result.members).toEqual([result.viewer]);
+    expect(result.named).not.toBeNull();
+    expect(result.pinnedNamed).not.toBeNull();
+  });
+
   test('members, messages, pins, candidates and invites', async () => {
     const result = await rolledBack(async (tx) => {
       await tx`SET LOCAL session_replication_role = replica`;
