@@ -203,3 +203,19 @@ export const createListCalls = (client: SafetyClient): ListCalls => ({
 });
 
 export const listCalls = createListCalls(api as unknown as SafetyClient);
+
+// ---- Blocked from H4, this session (P-0981) ---------------------------------------------------
+
+/**
+ * Members blocked from H4 since the app started, until Undo. D4, back in focus once H4 closes,
+ * goes back to the deck instead of showing its "not available" state (`api-coordinator`, 25 Dec
+ * 2026): the member it showed is gone for good, and the pair no longer see each other.
+ */
+const blockedHere = new Set<string>();
+export const noteBlocked = (userId: string) => {
+  blockedHere.add(userId);
+};
+export const noteUnblocked = (userId: string) => {
+  blockedHere.delete(userId);
+};
+export const wasBlockedHere = (userId: string) => blockedHere.has(userId);

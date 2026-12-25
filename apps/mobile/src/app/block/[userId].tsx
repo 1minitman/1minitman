@@ -1,6 +1,6 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -11,7 +11,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { blockCalls, blockSurfaceOf, type Block } from '@/lib/safety';
+import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
 
 /**
  * H4 Block (MOD-09-MOB-01, P-0747, TRX-524; plan §7 row 2): a sheet. Confirm ("Block {name}",
@@ -48,6 +48,7 @@ export default function BlockSheet() {
     setError(null);
     try {
       const made = await blockCalls.block(userId, surface);
+      noteBlocked(userId);
       setBlock(made);
       setUndoOpen(true);
       // The pair stop seeing each other at once: every list read again.
@@ -68,6 +69,7 @@ export default function BlockSheet() {
     setError(null);
     try {
       await blockCalls.unblock(block.id);
+      if (userId) noteUnblocked(userId);
       void queryClient.invalidateQueries();
       router.back();
     } catch (thrown) {
@@ -83,7 +85,6 @@ export default function BlockSheet() {
 
   return (
     <SafeAreaView edges={['bottom']} className="flex-1 bg-bg px-4 pt-4" testID="screen.H4">
-      <Stack.Screen options={{ presentation: 'formSheet', headerShown: false }} />
       {!userId || !surface ? (
         <View className="gap-3">
           <ErrorText testID="h4.invalid">{t('error.internal')}</ErrorText>
