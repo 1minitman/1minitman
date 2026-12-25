@@ -25,7 +25,7 @@ import {
 } from '../lib/case-decide';
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, call, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 import {
   emptySafetyMacroForm,
   MACRO_NAME_MAX,
@@ -55,6 +55,26 @@ const FIELD_ERROR: Record<SafetyMacroField, MessageKey> = {
   reason: 'admin.safety_macros.error_reason',
 };
 
+// P-1021 (X8): the API's body fields, by the form field each is typed in, and each field's name.
+const SERVER_FIELDS: Readonly<Record<string, SafetyMacroField>> = {
+  name: 'name',
+  decision: 'decision',
+  reason_code: 'reason_code',
+  member_message_key: 'member_message_key',
+  duration_hours: 'duration',
+  note_template: 'note',
+  reason: 'reason',
+};
+const FIELD_LABEL: Record<SafetyMacroField, MessageKey> = {
+  name: 'admin.safety_macros.name',
+  decision: 'admin.case_decide.decision',
+  reason_code: 'admin.case_decide.reason_code',
+  member_message_key: 'admin.safety_macros.member_message_key',
+  duration: 'admin.case_decide.duration',
+  note: 'admin.safety_macros.note_template',
+  reason: 'admin.safety_macros.reason',
+};
+
 export function SafetyMacroEditor({
   macro,
   onSaved,
@@ -82,6 +102,8 @@ export function SafetyMacroEditor({
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState<'save' | 'delete' | undefined>();
   const [confirming, setConfirming] = useState(false);
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
+  const [server, setServer] = useState<Partial<Record<SafetyMacroField, string>>>({});
 
   if (reasonsQuery.isPending) return <Loading />;
   if (reasonsQuery.isError) {
@@ -99,13 +121,16 @@ export function SafetyMacroEditor({
   const errors = safetyMacroErrors(form, reasons);
   const decision = form.decision;
 
-  const set = (next: Partial<SafetyMacroForm>) => setForm((current) => ({ ...current, ...next }));
+  const set = (next: Partial<SafetyMacroForm>) => {
+    setServer({});
+    setForm((current) => ({ ...current, ...next }));
+  };
   const errorOf = (field: SafetyMacroField) =>
     field === 'name' && duplicate
       ? t('admin.safety_macros.error_duplicate')
       : shown.includes(field) && errors.includes(field)
         ? t(FIELD_ERROR[field])
-        : undefined;
+        : server[field];
 
   const fail = (error: unknown) => {
     if (isStepUpCancelled(error)) return;
@@ -118,12 +143,19 @@ export function SafetyMacroEditor({
       setDuplicate(true);
       return;
     }
+    // P-1021 (X8): a refused field is said under it, and the form keeps what was typed.
+    const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
+    if (anyFieldError(fields)) {
+      setServer(fields);
+      return;
+    }
     toast.show({ tone: 'error', message: problemMessage(problem) });
   };
 
   const save = async () => {
     setShown(errors);
     setDuplicate(false);
+    setServer({});
     if (errors.length > 0 || unchanged) return;
     setBusy('save');
     try {

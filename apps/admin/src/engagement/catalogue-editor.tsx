@@ -48,7 +48,7 @@ import type { SentRequest } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
 import { isLocale } from '../lib/translation-editor';
 import { dataTableLabels } from '../lib/labels';
-import { problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 import { FlagPendingNotices } from '../platform/flag-ui';
 import { usePendingRequests } from '../platform/network-queries';
 import {
@@ -82,6 +82,49 @@ const FIELD_ID: Record<FormField, string> = {
 };
 
 const isSlugKind = (kind: CatalogueKind) => kind === 'vibes' || kind === 'industries';
+
+// P-1021 (X8): the API's body fields, by the form field each is typed in.
+const API_PATHS: Readonly<Record<string, FormField>> = {
+  key: 'key',
+  slug: 'key',
+  code: 'key',
+  label_key: 'labelKey',
+  text_key: 'labelKey',
+  name_key: 'labelKey',
+  aliases: 'aliases',
+  popularity: 'popularity',
+  animation_ref: 'animationRef',
+  set_key: 'setKey',
+  native_name: 'nativeName',
+  severity: 'severity',
+  sla_minutes: 'hours',
+  reason: 'reason',
+};
+
+const FIELD_LABEL = (kind: CatalogueKind, field: FormField): MessageKey => {
+  switch (field) {
+    case 'key':
+      return KEY_LABEL(kind);
+    case 'labelKey':
+      return 'admin.catalogues.field_label_key';
+    case 'aliases':
+      return 'admin.catalogues.field_aliases';
+    case 'popularity':
+      return 'admin.catalogues.field_popularity';
+    case 'animationRef':
+      return 'admin.catalogues.field_animation';
+    case 'setKey':
+      return 'admin.catalogues.field_set';
+    case 'nativeName':
+      return 'admin.catalogues.field_native';
+    case 'severity':
+      return 'admin.catalogues.field_severity';
+    case 'hours':
+      return 'admin.catalogues.field_hours';
+    default:
+      return 'admin.sessions.reason';
+  }
+};
 
 const KEY_LABEL = (kind: CatalogueKind): MessageKey =>
   kind === 'languages'
@@ -143,20 +186,27 @@ export function CatalogueEditor({
   const [stale, setStale] = useState(false);
   const appLocale = read?.item.kind === 'languages' && read.item.row.is_app_locale;
   const [refusal, setRefusal] = useState<string>();
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each field until it changes.
+  const [server, setServer] = useState<Partial<Record<FormField, string>>>({});
   const errors = formErrors(kind, form, mode, original);
   const errorOf = (field: FormField) => {
     const found = errors.find((error) => error.field === field);
-    return tried && found ? t(found.message) : undefined;
+    return tried && found ? t(found.message) : server[field];
   };
-  const set = (change: Partial<CatalogueForm>) => setForm((current) => ({ ...current, ...change }));
+  const set = (change: Partial<CatalogueForm>) => {
+    setServer({});
+    setForm((current) => ({ ...current, ...change }));
+  };
   /** While the label key is untouched it follows the key, as the seeded rows name theirs. */
-  const follow = (change: Partial<CatalogueForm>) =>
+  const follow = (change: Partial<CatalogueForm>) => {
+    setServer({});
     setForm((current) => {
       const next = { ...current, ...change };
       return labelTouched
         ? next
         : { ...next, labelKey: defaultLabelKey(kind, next.key, next.setKey) };
     });
+  };
   const item = t(KIND_ITEM[kind]);
   const nameOf = (labelKey: string, fallback: string) =>
     englishLabel(labelKey, english) ?? fallback;
@@ -186,12 +236,19 @@ export function CatalogueEditor({
       setRefusal(t('admin.catalogues.duplicate'));
       return;
     }
+    // P-1021 (X8): a refused field is said under the field, and the form keeps what was typed.
+    const fields = fieldErrorsOf(problem, API_PATHS, (field) => t(FIELD_LABEL(kind, field)));
+    if (anyFieldError(fields)) {
+      setServer(fields);
+      return;
+    }
     toast.show({ tone: 'error', message: problemMessage(problem) });
   };
 
   const submit = () => {
     setTried(true);
     setRefusal(undefined);
+    setServer({});
     if (errors.length > 0) return;
     const name = nameOf(form.labelKey, kind === 'languages' ? form.nativeName : form.key);
     if (!read) {
@@ -229,9 +286,12 @@ export function CatalogueEditor({
     );
   };
 
-  const summary = tried
-    ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
-    : [];
+  const summary =
+    tried && errors.length > 0
+      ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
+      : (Object.entries(server) as [FormField, string | undefined][]).flatMap(([field, message]) =>
+          message ? [{ id: FIELD_ID[field], message }] : [],
+        );
   const setName = (key: string) => {
     const found = sets.find((one) => one.key === key);
     return found ? nameOf(found.label_key, found.key) : key;

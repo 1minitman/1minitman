@@ -22,6 +22,8 @@ export function MediaDecisionDialog({
   onConfirm,
   onClose,
   testId,
+  refused,
+  onEdit,
 }: {
   open: boolean;
   title: string;
@@ -37,6 +39,10 @@ export function MediaDecisionDialog({
   onConfirm: (reason: string, code: string | undefined) => void;
   onClose: () => void;
   testId: string;
+  /** P-1021 (C2): what the API refused of the reason or the code (422), until it is changed. */
+  refused?: { reason?: string; code?: string };
+  /** Called when the reason or the code changes, so a refusal of it can be put away. */
+  onEdit?: () => void;
 }) {
   const [reason, setReason] = useState('');
   const [code, setCode] = useState('');
@@ -96,13 +102,16 @@ export function MediaDecisionDialog({
               label={t('admin.media.reason_code')}
               required
               hint={t('admin.media.reason_code_hint')}
-              error={shown && !codeOk ? t('admin.media.reason_code_error') : undefined}
+              error={shown && !codeOk ? t('admin.media.reason_code_error') : refused?.code}
             >
               {(control) => (
                 <Select
                   {...control}
                   value={code}
-                  onChange={(event) => setCode(event.target.value)}
+                  onChange={(event) => {
+                    onEdit?.();
+                    setCode(event.target.value);
+                  }}
                   data-testid={`${testId}.code`}
                 >
                   <option value="">{t('admin.media.reason_code_pick')}</option>
@@ -120,7 +129,7 @@ export function MediaDecisionDialog({
           label={t('admin.media.reason')}
           required
           hint={t('admin.media.reason_hint')}
-          error={shown && !reasonOk(reason) ? t('admin.media.reason_error') : undefined}
+          error={shown && !reasonOk(reason) ? t('admin.media.reason_error') : refused?.reason}
         >
           {(control) => (
             <TextArea
@@ -128,7 +137,10 @@ export function MediaDecisionDialog({
               value={reason}
               maxLength={REASON_MAX}
               rows={3}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => {
+                onEdit?.();
+                setReason(event.target.value);
+              }}
               data-testid={`${testId}.reason`}
             />
           )}

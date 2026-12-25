@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
-import { BREAK_GLASS_ROLE, fakeConsoleApi, roleIdOf } from './support/console-api';
+import { BREAK_GLASS_ROLE, fakeConsoleApi, problem, roleIdOf } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { ADA_EMAIL, answerMembers } from './support/members';
 import { answerRbac } from './support/rbac';
@@ -239,6 +239,27 @@ test.describe('saved views (A09)', () => {
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect.poll(() => listReads(console)).toBeGreaterThan(before);
     await expect(page.getByTestId('saved_views.select').locator('option')).toHaveCount(1);
+  });
+
+  test('P-1021: X8 (j) a name already used (409 duplicate) is said on the name; the dialog stays', async ({
+    page,
+  }) => {
+    const console = await open(page, '/members?status=active');
+    console.answer('POST /admin/v1/saved-views', () => problem(409, 'duplicate'));
+    await page.getByTestId('saved_views.save').click();
+    await page.getByTestId('saved_views.name').fill('Active members');
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByRole('button', { name: 'Save view' }).click();
+    await expect(page.getByTestId('saved_views.name')).toHaveAccessibleDescription(
+      /You already have a view with this name\. Choose another\./,
+    );
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('saved_views.name')).toHaveValue('Active members');
+    // Typing a new name puts the sentence away.
+    await page.getByTestId('saved_views.name').fill('Active members 2');
+    await expect(page.getByTestId('saved_views.name')).not.toHaveAccessibleDescription(
+      /already have a view/,
+    );
   });
 
   test('no axe violations with the save dialog open, at every width', async ({ page }) => {

@@ -16,7 +16,14 @@ import type { AdminDetail } from '../lib/admins';
 import { api } from '../lib/api';
 import { t, type MessageKey } from '../lib/i18n';
 import { createActionKey, type ActionKey, type IdempotencyHeader } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import {
+  anyFieldError,
+  call,
+  fieldErrorsOf,
+  problemMessage,
+  problemOf,
+  type ApiProblem,
+} from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 import { useHolds } from './rbac-queries';
 import type { SentRequest } from './rbac-ui';
@@ -152,6 +159,45 @@ const LABEL: Record<AdminOp, MessageKey> = {
 };
 const DESTRUCTIVE: ReadonlySet<AdminOp> = new Set(['suspend', 'deactivate', 'reset_mfa']);
 
+type DialogField = 'full_name' | 'display_name' | 'reason';
+const FIELD_LABEL: Record<DialogField, MessageKey> = {
+  full_name: 'admin.admins.fact_full_name',
+  display_name: 'admin.admins.fact_display_name',
+  reason: 'admin.sessions.reason',
+};
+
+/**
+ * P-1021 (X8): the fields a 422 `validation` refused in an A08 dialog, or none when the refusal is
+ * not about its fields (then the dialog closes and says so, as before).
+ */
+const dialogFieldErrors = (
+  failure: unknown,
+  fields: readonly DialogField[],
+  reasonLabel: MessageKey = FIELD_LABEL.reason,
+) => {
+  const problem: ApiProblem = problemOf(failure);
+  const paths = Object.fromEntries(fields.map((field) => [field, field]));
+  const found = fieldErrorsOf<DialogField>(problem, paths, (field) =>
+    t(field === 'reason' ? reasonLabel : FIELD_LABEL[field]),
+  );
+  return anyFieldError(found) ? found : undefined;
+};
+
+/**
+ * P-1021 (X8): the API's refusal of the reason. The reason box belongs to the shared dialog, so the
+ * sentence stands just above it, named for it.
+ */
+const ReasonRefused = ({ text }: { text: string | undefined }) =>
+  text ? (
+    <p
+      role="alert"
+      className="text-body-sm font-bold text-error"
+      data-testid="admin.reason_refused"
+    >
+      {text}
+    </p>
+  ) : null;
+
 /** The actions of an admin's page, each opening its dialog; none on your own account. */
 export function AdminActions({
   admin,
@@ -252,14 +298,19 @@ function ActionDialog({
 }) {
   const write = useAdminWrite();
   const toast = useToast();
+  const [refused, setRefused] = useState<Partial<Record<DialogField, string>>>();
   const copy = op ? DIALOG[op] : undefined;
   const viaApproval = op !== 'unlock' || admin.lock.incident_open;
   const values = { name: admin.display_name };
+  const close = () => {
+    setRefused(undefined);
+    onClose();
+  };
   return (
     <ConfirmDialog
       open={op !== undefined}
       onOpenChange={(next) => {
-        if (!next && !write.isPending) onClose();
+        if (!next && !write.isPending) close();
       }}
       title={copy ? t(copy.title, values) : ''}
       description={copy ? t(copy.body, values) : ''}
@@ -277,23 +328,32 @@ function ActionDialog({
       busy={write.isPending}
       onConfirm={(reason) => {
         if (!op) return;
+        setRefused(undefined);
         write.mutate(
           { op, adminId: admin.id, body: { reason: reason.trim() } },
           {
             onSuccess: (outcome) => {
-              onClose();
+              close();
               if ('sent' in outcome) onSent(outcome.sent);
               else toast.show({ tone: 'success', message: t('admin.admins.unlocked', values) });
             },
             onError: (failure) => {
               if (isStepUpCancelled(failure)) return;
-              onClose();
+              // P-1021 (X8): a refused reason keeps the dialog open with what was typed.
+              const fields = dialogFieldErrors(failure, ['reason'], copy?.reason);
+              if (fields) {
+                setRefused(fields);
+                return;
+              }
+              close();
               toast.show({ tone: 'error', message: adminRefusal(failure, op) });
             },
           },
         );
       }}
-    />
+    >
+      <ReasonRefused text={refused?.reason} />
+    </ConfirmDialog>
   );
 }
 
@@ -319,10 +379,16 @@ function NamesDialog({
     displayName: admin.display_name,
   });
   const [tried, setTried] = useState(false);
+  const [refused, setRefused] = useState<Partial<Record<DialogField, string>>>({});
   const errors = namesErrors(draft, admin);
   const errorOf = (field: NamesField) => {
     const found = errors.find((error) => error.field === field);
-    return tried && found ? t(found.message) : undefined;
+    if (tried && found) return t(found.message);
+    return field === 'names' ? undefined : refused[field];
+  };
+  const change = (next: NamesDraft) => {
+    setRefused({});
+    setDraft(next);
   };
   return (
     <ConfirmDialog
@@ -338,6 +404,7 @@ function NamesDialog({
       busy={write.isPending}
       onConfirm={(reason) => {
         setTried(true);
+        setRefused({});
         if (errors.length > 0) return;
         write.mutate(
           { op: 'update', adminId: admin.id, body: namesBody(draft, admin, reason) },
@@ -348,6 +415,12 @@ function NamesDialog({
             },
             onError: (failure) => {
               if (isStepUpCancelled(failure)) return;
+              // P-1021 (X8): a refused name or reason keeps the dialog open with what was typed.
+              const fields = dialogFieldErrors(failure, ['full_name', 'display_name', 'reason']);
+              if (fields) {
+                setRefused(fields);
+                return;
+              }
               onClose();
               toast.show({ tone: 'error', message: adminRefusal(failure, 'update') });
             },
@@ -367,7 +440,7 @@ function NamesDialog({
             {...control}
             value={draft.fullName}
             autoComplete="off"
-            onChange={(event) => setDraft({ ...draft, fullName: event.target.value })}
+            onChange={(event) => change({ ...draft, fullName: event.target.value })}
             data-testid="admin.names.full"
           />
         )}
@@ -385,11 +458,12 @@ function NamesDialog({
             {...control}
             value={draft.displayName}
             autoComplete="off"
-            onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+            onChange={(event) => change({ ...draft, displayName: event.target.value })}
             data-testid="admin.names.display"
           />
         )}
       </Field>
+      <ReasonRefused text={refused.reason} />
     </ConfirmDialog>
   );
 }

@@ -1,3 +1,4 @@
+import { useToast } from '@1minitman/ui-web';
 import {
   infiniteQueryOptions,
   queryOptions,
@@ -6,7 +7,7 @@ import {
 } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { IDEMPOTENCY_HEADER } from '../lib/idempotency';
-import { call } from '../lib/problem';
+import { call, problemMessage, problemOf } from '../lib/problem';
 
 // A04 stage B (MOD-00-ADM-03b): the shell's own reads. Notifications are read again every 30 s
 // while the tab is visible and when it regains focus (GAP-MOD00-89: no stream event yet); the
@@ -73,10 +74,12 @@ export const searchQuery = (q: string) =>
 
 /**
  * Marks one notice read, or all of them. A mark changes only the admin's own read state, so a
- * fresh key per click is enough: sending it twice changes nothing.
+ * fresh key per click is enough: sending it twice changes nothing. A refused mark is said in a
+ * toast (P-1021, C8), for the bell, the notice list and the notifications page alike.
  */
 export const useMarkRead = () => {
   const queryClient = useQueryClient();
+  const toast = useToast();
   return useMutation({
     mutationFn: async (id: string | 'all'): Promise<void> => {
       const header = { [IDEMPOTENCY_HEADER]: crypto.randomUUID() };
@@ -90,6 +93,7 @@ export const useMarkRead = () => {
         }),
       );
     },
+    onError: (error) => toast.show({ tone: 'error', message: problemMessage(problemOf(error)) }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['notifications'] }),
   });
 };

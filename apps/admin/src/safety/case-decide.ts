@@ -4,9 +4,9 @@ import { useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import type { decideBody } from '../lib/case-decide';
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { createActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, call, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 
 // A14's decide and watch writes (MOD-09-ADM-01b, P-0789; rules 18, 20, 26). Each with an
 // Idempotency-Key, through step-up when the API asks. Decide answers:
@@ -14,10 +14,35 @@ import { call, problemMessage, problemOf } from '../lib/problem';
 // - 422 on `off_ladder_reason`: the decision is not the ladder's suggestion (rule 26); the panel
 //   asks why and the reviewer sends again (GAP-MOD09-89: no read of the suggestion beforehand);
 // - 409 `already_claimed` / `illegal_state`: the case moved on; it is read again and said so;
+// - 422 on another field (P-1021, X8): the length, the scope, the reason code or the reviewer's
+//   reason; each is said under its own field and the form is kept;
 // - 503 `dependency_unavailable`: the action cannot run now; the form is kept.
 
+/** P-1021 (X8): the decide fields the API may refuse besides `off_ladder_reason`. */
+export type DecideField = 'reason_code' | 'duration' | 'scope' | 'reason';
+export type DecideRefused = Partial<Record<DecideField, string>>;
+
+const DECIDE_PATHS: Readonly<Record<string, DecideField>> = {
+  reason_code: 'reason_code',
+  duration_hours: 'duration',
+  scope: 'scope',
+  reason: 'reason',
+};
+const DECIDE_LABEL: Record<DecideField, MessageKey> = {
+  reason_code: 'admin.case_decide.reason_code',
+  duration: 'admin.case_decide.duration',
+  scope: 'admin.case_decide.scope',
+  reason: 'admin.case_decide.admin_reason',
+};
+
 export type DecideOutcome =
-  'decided' | 'pending_approval' | 'off_ladder' | 'refused' | 'kept' | 'cancelled';
+  | 'decided'
+  | 'pending_approval'
+  | 'off_ladder'
+  | 'refused'
+  | 'kept'
+  | 'cancelled'
+  | { invalid: DecideRefused };
 
 export const useCaseDecide = (caseId: string) => {
   const toast = useToast();
@@ -56,6 +81,8 @@ export const useCaseDecide = (caseId: string) => {
         toast.show({ tone: 'error', message: t('admin.case_decide.off_ladder_needed') });
         return 'off_ladder';
       }
+      const fields = fieldErrorsOf(problem, DECIDE_PATHS, (field) => t(DECIDE_LABEL[field]));
+      if (anyFieldError(fields)) return { invalid: fields };
       if (problem.reason === 'already_claimed' || problem.reason === 'illegal_state') {
         toast.show({
           tone: 'error',

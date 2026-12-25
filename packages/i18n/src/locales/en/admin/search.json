@@ -8,6 +8,7 @@
   "admin.search.no_matches": "No matches for \"{query}\"",
   "admin.search.no_matches_help": "Try a full email, a phone number with +234, a case number like R-20452, or a payment id.",
   "admin.search.error": "Search isn’t available right now.",
+  "admin.search.limited": "Too many searches in a short time. Try again in {seconds} seconds.",
   "admin.search.keys_move": "to move",
   "admin.search.keys_open": "to open",
   "admin.search.type.members": "Members",

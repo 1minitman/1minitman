@@ -41,5 +41,8 @@
   "admin.jobs.retry_requested": "{job} retry requested · reason logged",
   "admin.jobs.requested_body": "The worker starts it shortly; the table shows it once it runs.",
   "admin.jobs.refused_duplicate": "A request for this job is already waiting.",
+  "admin.jobs.refused_params": "This job needs parameters, which this page can’t give. Ask an engineer to run it.",
+  "admin.jobs.refused_state_run": "This job can’t be run now: it’s turned off, or it isn’t a job that runs on demand.",
+  "admin.jobs.refused_state_retry": "This run can’t be retried: the job is turned off or doesn’t run on demand, or its runs aren’t retried here.",
   "admin.jobs.destructive_note": "Jobs that delete or change member data, like erasure.run and the purge jobs, can't be started from here."
 }
