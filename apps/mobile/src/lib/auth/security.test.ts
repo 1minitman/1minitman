@@ -11,6 +11,7 @@ import {
   unknownDeviceKey,
   type SignedClient,
 } from './security';
+import { createOverlayTranslator } from '../catalogue';
 import { api } from '../api';
 
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
@@ -219,16 +220,19 @@ describe('security rules', () => {
     expect(unknownDeviceKey(null)).toBe('n18.device.unknown.other');
   });
 
+  // The app's English words: what a key resolves to with no overlay (P-1004).
+  const t = createOverlayTranslator('en', undefined);
+
   it('last used: "active now" within five minutes, else a relative time', () => {
     const now = new Date(AT).getTime();
     const ago = (ms: number) => new Date(now - ms).toISOString();
-    expect(lastUsed(ago(ACTIVE_NOW_MS - 1), now, 'en')).toBeNull();
-    expect(lastUsed(ago(20 * 60_000), now, 'en')).toBe('20 minutes ago');
-    expect(lastUsed(ago(2 * 3_600_000), now, 'en')).toBe('2 hours ago');
-    expect(lastUsed(ago(3 * 86_400_000), now, 'en')).toBe('3 days ago');
-    expect(lastUsed(ago(86_400_000), now, 'en')).toBe('yesterday');
+    expect(lastUsed(ago(ACTIVE_NOW_MS - 1), now, 'en', t)).toBeNull();
+    expect(lastUsed(ago(20 * 60_000), now, 'en', t)).toBe('20 minutes ago');
+    expect(lastUsed(ago(2 * 3_600_000), now, 'en', t)).toBe('2 hours ago');
+    expect(lastUsed(ago(3 * 86_400_000), now, 'en', t)).toBe('3 days ago');
+    expect(lastUsed(ago(86_400_000), now, 'en', t)).toBe('yesterday');
     // Naija Pidgin has no Intl data: English is used.
-    expect(lastUsed(ago(2 * 3_600_000), now, 'pcm')).toBe('2 hours ago');
-    expect(lastUsed(ago(2 * 3_600_000), now, 'fr')).toBe('il y a 2 heures');
+    expect(lastUsed(ago(2 * 3_600_000), now, 'pcm', t)).toBe('2 hours ago');
+    expect(lastUsed(ago(2 * 3_600_000), now, 'fr', t)).toBe('il y a 2 heures');
   });
 });
