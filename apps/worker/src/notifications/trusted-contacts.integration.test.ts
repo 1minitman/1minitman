@@ -2,9 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { createDatabase, withWorkerTx, type Database } from '@1minitman/db';
 import { withRemoteConfigForTest } from '@1minitman/db/test-support';
-import { SenderError, type SmsMessage, type SmsSender } from '@1minitman/messaging';
+import {
+  createRecordingSenders,
+  SenderError,
+  type SmsMessage,
+  type SmsSender,
+} from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
+import { createNotificationsDeliver } from '../jobs/notifications-deliver';
 import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform/test-database';
+import { recordingLogger } from '../platform/test-support';
 import {
   backoffMs,
   trustedRetryOf,
@@ -344,6 +351,55 @@ describe.skipIf(!databaseTestsReady)('the trusted-contact sender', () => {
           .execute(sql`UPDATE trusted_contact_messages SET next_attempt_at = now() - interval '1 second'
                                  WHERE id = ${id}::uuid`);
         await deliverTrustedOne(tx, deps(sender, { onlyIds: [id], retry }), []);
+        // Two tries, the key's value, not the coded five.
+        const final = await state(id);
+        expect([final.status, final.attempts]).toEqual(['failed', 2]);
+      },
+      migrationUrl,
+    );
+  });
+
+  test('the notifications.deliver job gives up after trusted_contacts.send_max_attempts tries, read when each run starts (P-1008)', async () => {
+    const member = await user('Ada');
+    const c = await contact(member, '+2348030000505');
+    const m = await meetup(member);
+    const id = await message(c, 'missed_checkin', m);
+    const { sender } = sms(true);
+    let clock = 0;
+    const job = createNotificationsDeliver({
+      settings: () => ({
+        sender: createRecordingSenders().email,
+        smsSenders: { console: sender },
+        smsVendor: () => Promise.resolve('console'),
+        cipher: null,
+        inbox: null,
+        siteUrl: SITE,
+        clock: () => new Date(Date.now() + 1),
+      }),
+      trusted: { templates: CODES, render: deps(sender).render },
+      runMs: 50,
+      pollMs: 1,
+      now: () => (clock += 10),
+    });
+    const run = () => job.handle({}, { database: db, logger: recordingLogger() });
+    await withRemoteConfigForTest(
+      {
+        'trusted_contacts.send_max_attempts': 2,
+        'trusted_contacts.retry_backoff_base_seconds': 30,
+        'trusted_contacts.retry_backoff_max_seconds': 90,
+      },
+      async () => {
+        await run();
+        const afterOne = await state(id);
+        expect([afterOne.status, afterOne.attempts]).toEqual(['queued', 1]);
+        // The key's 30-second wait, not the coded minute.
+        const wait = afterOne.next!.getTime() - Date.now();
+        expect(wait).toBeGreaterThan(20_000);
+        expect(wait).toBeLessThanOrEqual(30_000);
+        await db.db
+          .execute(sql`UPDATE trusted_contact_messages SET next_attempt_at = now() - interval '1 second'
+                                 WHERE id = ${id}::uuid`);
+        await run();
         // Two tries, the key's value, not the coded five.
         const final = await state(id);
         expect([final.status, final.attempts]).toEqual(['failed', 2]);
