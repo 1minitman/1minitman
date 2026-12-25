@@ -2,8 +2,8 @@
 -- member answers them as not found everywhere, never with a reason only a visible group could
 -- have. Phase: expand; functions only.
 --
---   * group_hidden_from(): the read's rule (0135 groups_member_read, and the owner block of the
---     detail read) as a function of a member and a group.
+--   * group_hidden_from(): the read's rule (0135 groups_member_read) as a function of a member
+--     and a group; each caller checks the owner block first, as the detail read does.
 --   * join_group(): a hidden group (invite-only to a non-invitee, paused or pending review to an
 --     outsider, a blocked owner) is not found before any refusal (paused, badge, invite only).
 --     Members keep their answers.
@@ -12,8 +12,8 @@
 --     group_manage_room() also refuses a blocked pair with the owner as not found, as the other
 --     room checks do.
 --   * delete_group_message(): for a plain member, a blocked sender's message is not found, as
---     react, read and pin do (the member's row policies already hid it at the API; P-1010's
---     finding 5 was the function read alone). Managers keep TRX-037.
+--     react, read and pin do (before, 403 `group role required`, which told it existed).
+--     Managers keep TRX-037.
 --
 -- Each function is its latest body (0146, 0158, 0175, 0149, 0171) with only that change; owners,
 -- grants and security settings are unchanged (CREATE OR REPLACE keeps them).
@@ -23,9 +23,9 @@
 --   * Down: the earlier definitions; then DROP FUNCTION group_hidden_from(uuid, groups).
 
 -- Whether the group is hidden from the member: the negation of 0135's groups_member_read policy,
--- written for a member passed in (the definers below run without it), plus the owner block the
--- read applies (groups-store detail). A row of any status in group_members counts, as
--- group_member_status() does in the policy.
+-- written for a member passed in (the definers below run without it). A row of any status in
+-- group_members counts, as group_member_status() does in the policy. The owner block the detail
+-- read adds is checked by every caller before this (their not-found check), so it is not here.
 CREATE OR REPLACE FUNCTION group_hidden_from(p_member uuid, g groups)
 RETURNS boolean
 LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
@@ -35,8 +35,7 @@ LANGUAGE sql STABLE SET search_path = public, pg_temp AS $$
                           WHERE gm.group_id = g.id AND gm.user_id = p_member)
               OR EXISTS (SELECT 1 FROM group_invites i
                           WHERE i.group_id = g.id AND i.invitee_id = p_member
-                            AND i.status = 'pending'))
-      OR (g.owner_id <> p_member AND is_blocked_pair(p_member, g.owner_id));
+                            AND i.status = 'pending'));
 $$;
 REVOKE ALL ON FUNCTION group_hidden_from(uuid, groups) FROM PUBLIC;
 
@@ -221,8 +220,7 @@ BEGIN
   v_role := group_message_room(p_member, p_group);
   SELECT * INTO g FROM groups WHERE id = p_group;
   -- P-1018: for a plain member, a blocked sender's message is not found, as for react, read and
-  -- pin (the member's row policies already hide it; this states it here too). The owner and the
-  -- admins keep TRX-037: a block shields no message from its managers.
+  -- pin. The owner and the admins keep TRX-037: a block shields no message from its managers.
   SELECT * INTO m FROM group_messages x
    WHERE x.group_id = p_group AND x.id = p_message
      AND (v_role <> 'member' OR x.sender_id IS NULL OR x.sender_id = p_member
