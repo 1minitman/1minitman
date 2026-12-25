@@ -4087,6 +4087,48 @@ export interface components {
             has_more: boolean;
             count_estimate?: number;
         };
+        AdminInvestorGrantList: {
+            items: components["schemas"]["AdminInvestorGrant"][];
+        };
+        AdminInvestorGrant: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            document_id: string;
+            /** Format: uuid */
+            contact_submission_id: string | null;
+            /** @description The `W-n` reference of the enquiry, when the grant answers one. */
+            contact_reference: string | null;
+            /** Format: uuid */
+            approved_by: string;
+            /** Format: date-time */
+            link_expires_at: string;
+            /** @description Opens of the link; more than one may mean it was forwarded. */
+            open_count: number;
+            /** Format: date-time */
+            opened_at: string | null;
+            /** Format: date-time */
+            last_opened_at: string | null;
+            /** Format: date-time */
+            revoked_at: string | null;
+            /** Format: uuid */
+            revoked_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AdminInvestorGrantRequest: {
+            /** @description Gets W09 with the link. Stored only as its hash; never shown again. */
+            recipient_email: string;
+            /**
+             * Format: uuid
+             * @description The investor enquiry this answers, when there is one (422 if unknown).
+             */
+            contact_submission_id?: string;
+            reason: string;
+        };
+        AdminInvestorGrantRevoke: {
+            reason: string;
+        };
         AdminMarketLanguageList: {
             items: components["schemas"]["AdminCatalogueLanguage"][];
         };
