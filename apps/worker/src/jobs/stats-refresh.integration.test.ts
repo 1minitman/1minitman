@@ -97,6 +97,18 @@ describe.skipIf(!ready)('stats.refresh on PostgreSQL (P-0654)', () => {
       expect(views.find((v) => v.view === 'mv_moderation_sla')?.everyMinutes).toBe(10);
       expect(dueViews(at5, views)).not.toContain('mv_moderation_sla');
       expect(dueViews(at5)).toContain('mv_moderation_sla');
+      // The job itself: at :05 under the key it refreshes nothing; under the seed it refreshes the
+      // 5-minute view (review of #987: only the job makes the key do anything).
+      const runAt5 = async () => {
+        const logger = recordingLogger();
+        await createStatsRefresh({ now: () => at5 }).handle({}, { database: worker, logger });
+        return logger.lines.find((l) => l.message === 'stats.refresh run')?.fields;
+      };
+      expect(await runAt5()).toMatchObject({ refreshed: 0, failed: 0 });
+      await owner`
+        UPDATE remote_config SET value = ${JSON.stringify(seed!.value)}::text::jsonb
+         WHERE key = 'stats.refresh_minutes'`;
+      expect(await runAt5()).toMatchObject({ refreshed: 1, failed: 0 });
     } finally {
       await owner`
         UPDATE remote_config SET value = ${JSON.stringify(seed!.value)}::text::jsonb
