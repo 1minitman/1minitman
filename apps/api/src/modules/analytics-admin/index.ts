@@ -22,3 +22,14 @@ export {
   type OverviewPorts,
 } from './application/overview';
 export { mountOverviewRoutes, type OverviewRoutesDeps } from './http/overview-routes';
+// MOD-18-API-07 (P-0980, TRX-755): the A34 installs CSV import.
+export {
+  createInstallsImport,
+  INSTALLS_IMPORT_ACTION,
+  type InstallsImport,
+} from './infrastructure/installs-store';
+export {
+  INSTALLS_IMPORT_PERMISSION,
+  mountInstallsRoutes,
+  type InstallsRoutesDeps,
+} from './http/installs-routes';

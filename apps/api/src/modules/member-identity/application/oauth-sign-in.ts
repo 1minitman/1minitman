@@ -489,6 +489,8 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
       purpose: 'link_provider',
       locale: account.locale,
       expiresAt: issued.expiresAt,
+      challengeId: issued.challengeId,
+      memberId: account.id,
     });
     return { destinationHint: issued.hint, resendAt: issued.resendAt, expiresAt: issued.expiresAt };
   };

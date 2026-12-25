@@ -245,7 +245,8 @@ describe('rule 12 on the route level: every member count comes through analytics
   // A34's saved reports and schedules (P-0955), its exports (P-0965) and the metric definitions
   // (P-0957) share the prefix but are not metric tabs: they answer report, calendar and registry
   // fields, never a count, and have their own tests.
-  const NOT_TABS = /^\/admin\/v1\/analytics\/(reports|schedules|exports|definitions)(\/|$)/;
+  const NOT_TABS =
+    /^\/admin\/v1\/analytics\/(reports|schedules|exports|definitions|installs)(\/|$)/;
   const tabs = Object.keys(doc.paths).filter(
     (path) => path.startsWith('/admin/v1/analytics/') && !NOT_TABS.test(path),
   );

@@ -427,6 +427,8 @@ describe('email/start', () => {
         purpose: 'signup_email',
         locale: 'pcm',
         expiresAt: new Date(AT.getTime() + 600_000),
+        challengeId: 'c1',
+        memberId: null,
       },
     ]);
   });
@@ -463,7 +465,7 @@ describe('email/start', () => {
     expect(calls).toEqual(['gate android']);
   });
 
-  test('answers 503 for every address alike while no sender is wired (GAP-MOD03-24)', async () => {
+  test('answers 503 for every address alike with no sender (no field key; P-0977)', async () => {
     const existing = { [MEMBER_ADDRESS]: { outcome: 'account_exists' as const } };
     for (const email of [NEW_ADDRESS, MEMBER_ADDRESS]) {
       const { signup, calls } = harness({ sender: false, existing });

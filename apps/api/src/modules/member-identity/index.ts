@@ -64,6 +64,11 @@ export type CredentialCore = ReturnType<typeof createCredentialCore>;
 export { fingerprintHash } from './domain/device';
 export { FINAL_ONBOARDING_STEP, ONBOARDING_STEPS } from './domain/onboarding';
 export { integrityVerifierFor } from './infrastructure/credential-adapters';
+export {
+  minutesLeft,
+  outboxCodeEmailSender,
+  CODE_PARAM_COLUMN,
+} from './infrastructure/code-email-sender';
 
 // MOD-03-API-02: the token service.
 export {

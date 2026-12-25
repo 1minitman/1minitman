@@ -562,6 +562,7 @@ export const NO_SUCCESS: Record<string, string> = {
   'DELETE /analytics/reports/{id}': A34_WRITE,
   'POST /analytics/schedules': A34_WRITE,
   'POST /analytics/exports': A34_WRITE,
+  'POST /analytics/installs/import': A34_WRITE,
   'PATCH /analytics/schedules/{id}': A34_WRITE,
   'DELETE /analytics/schedules/{id}': A34_WRITE,
   'POST /escalations/{id}/acknowledge': A15_WRITE,

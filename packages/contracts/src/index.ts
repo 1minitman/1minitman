@@ -109,6 +109,7 @@ export * from './schemas/admin-analytics';
 export * from './schemas/admin-analytics-definitions';
 export * from './schemas/admin-research';
 export * from './schemas/admin-analytics-reports';
+export * from './schemas/admin-analytics-installs';
 export * from './schemas/analytics-tab-access';
 export * from './schemas/safety';
 export * from './schemas/sanctions-ladder';

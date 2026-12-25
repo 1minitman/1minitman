@@ -61,6 +61,7 @@ export * from './admin-meetups';
 export * from './admin-analytics';
 export * from './admin-research';
 export * from './admin-analytics-reports';
+export * from './admin-analytics-installs';
 export * from './admin-console';
 export * from './admin-members';
 export * from './admin-member-360';
