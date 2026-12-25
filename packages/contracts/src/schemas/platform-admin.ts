@@ -42,6 +42,8 @@ export const AdminRateLimitSchema = z
     algorithm: z.enum(RATE_LIMIT_ALGORITHMS),
     applies_to: z.string(),
     is_active: z.boolean(),
+    /** P-1050 (TRX-826): refuse (503) when the limiter cannot answer; else the request passes. */
+    fail_closed: z.boolean(),
     description: z.string(),
     approval_id: z.uuid().nullable(),
     updated_by: z.uuid().nullable(),
@@ -58,6 +60,7 @@ export const AdminRateLimitPatchSchema = z
     window_seconds: z.number().int().min(1).max(31_536_000).optional(),
     lockout_seconds: z.number().int().min(1).max(31_536_000).nullable().optional(),
     is_active: z.boolean().optional(),
+    fail_closed: z.boolean().optional(),
     ...approval,
   })
   .strict()

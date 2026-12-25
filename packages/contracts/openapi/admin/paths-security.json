@@ -588,6 +588,9 @@
           "is_active": {
             "type": "boolean"
           },
+          "fail_closed": {
+            "type": "boolean"
+          },
           "description": {
             "type": "string"
           },
@@ -618,6 +621,7 @@
           "algorithm",
           "applies_to",
           "is_active",
+          "fail_closed",
           "description",
           "approval_id",
           "updated_by",
@@ -646,6 +650,9 @@
             "maximum": 31536000
           },
           "is_active": {
+            "type": "boolean"
+          },
+          "fail_closed": {
             "type": "boolean"
           },
           "reason": {
