@@ -136,6 +136,9 @@ const SESSION_ONLY_OPERATIONS = [
   'GET /admin/v1/approvals',
   'GET /admin/v1/approvals/count',
   'GET /admin/v1/approvals/{approval_id}',
+  // P-1015 (TRX-791), ruled by api-coordinator on 25 Dec 2026: the header banner's windows in
+  // force, four fields that members already read from `GET /v1/config`.
+  'GET /admin/v1/config/maintenance/live',
   'GET /admin/v1/exports',
   'GET /admin/v1/exports/{id}',
   'GET /admin/v1/me',

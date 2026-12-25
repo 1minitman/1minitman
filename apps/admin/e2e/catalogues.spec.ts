@@ -294,6 +294,27 @@ test.describe('languages and report reasons (MOD-02-ADM-03b)', () => {
     expect(write?.body).toEqual({ aliases: ['Yoruba', 'Yooba'], popularity: 85, reason: REASON });
   });
 
+  test('P-1016: A8 an app language says it is changed under Markets and offers no Save', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/engagement/catalogues/languages/en');
+    await expect(page.getByTestId('catalogues.key')).toHaveText('en');
+    const notice = page.getByTestId('catalogues.app_locale');
+    await expect(notice).toContainText('An app language is changed under Markets');
+    await expect(notice.getByRole('link', { name: 'Open Markets' })).toHaveAttribute(
+      'href',
+      '/platform/markets',
+    );
+    await expect(page.getByTestId('catalogues.save')).toHaveCount(0);
+    await expect(editor(page).getByRole('button', { name: 'Save language' })).toHaveCount(0);
+    // A language that is not an app language keeps its Save, and no notice.
+    await page.goto('/engagement/catalogues/languages/yo');
+    await expect(page.getByTestId('catalogues.key')).toHaveText('yo');
+    await expect(page.getByTestId('catalogues.save')).toBeVisible();
+    await expect(page.getByTestId('catalogues.app_locale')).toHaveCount(0);
+    expect(writes(console, 'PATCH')).toEqual([]);
+  });
+
   test('adds a language with its code, name key and native name', async ({ page }) => {
     const { console } = await open(page, '/engagement/catalogues/languages/new');
     await page.getByRole('textbox', { name: 'Code', exact: true }).fill('pt-BR');

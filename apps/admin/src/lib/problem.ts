@@ -84,6 +84,40 @@ export const call = async <TData>(
 export const problemOf = (error: unknown): ApiProblem =>
   error instanceof ApiError ? error.problem : { status: 0, reason: 'bad_response', errors: [] };
 
+/**
+ * The console's own sentence for a refusal whose shared sentence speaks to a member ("Your
+ * plan…", "…for this intro"), P-1016 (X7). Placeholder wording under GAP-MOD02-10 (English only;
+ * `packages/i18n` `PLACEHOLDER_COPY`). A code not here keeps the shared sentence, which already
+ * reads right to staff.
+ */
+export const ADMIN_PROBLEM_WORDING: Readonly<Record<string, MessageKey>> = {
+  already_decided: 'admin.common.problem_already_decided',
+  already_paid: 'admin.common.problem_already_paid',
+  already_requested: 'admin.common.problem_already_requested',
+  blocked: 'admin.common.problem_blocked',
+  consent_missing: 'admin.common.problem_consent_missing',
+  deletion_state: 'admin.common.problem_deletion_state',
+  dependency_unavailable: 'admin.common.problem_dependency_unavailable',
+  entitlement: 'admin.common.problem_entitlement',
+  main_photo_required: 'admin.common.problem_main_photo_required',
+  nickname_unavailable: 'admin.common.problem_nickname_unavailable',
+  not_in_grace: 'admin.common.problem_not_in_grace',
+  not_rendered: 'admin.common.problem_not_rendered',
+  onboarding_incomplete: 'admin.common.problem_onboarding_incomplete',
+  payment_declined: 'admin.common.problem_payment_declined',
+  permission: 'admin.common.problem_permission',
+  privacy_request_open: 'admin.common.problem_privacy_request_open',
+  quota_exhausted: 'admin.common.problem_quota_exhausted',
+  restricted: 'admin.common.problem_restricted',
+  store_billed: 'admin.common.problem_store_billed',
+  subscription_ending: 'admin.common.problem_subscription_ending',
+  subscription_exists: 'admin.common.problem_subscription_exists',
+  suspended: 'admin.common.problem_suspended',
+  trial_already_used: 'admin.common.problem_trial_already_used',
+  verification_required: 'admin.common.problem_verification_required',
+  window_closed: 'admin.common.problem_window_closed',
+};
+
 /** The catalogue sentence for a refusal the screen has no wording of its own for. */
 export const problemMessage = (problem: ApiProblem): string => {
   const { reason } = problem;
@@ -93,6 +127,8 @@ export const problemMessage = (problem: ApiProblem): string => {
   if (reason === 'rate_limited') {
     return t('error.rate_limited', { seconds: problem.retryAfterSeconds ?? 1 });
   }
+  const own = ADMIN_PROBLEM_WORDING[reason];
+  if (own) return t(own);
   const key: MessageKey =
     isProblemCode(reason) || reason === 'no_connection' || reason === 'bad_response'
       ? (errorMessageKey(reason) as MessageKey)

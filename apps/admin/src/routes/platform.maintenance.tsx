@@ -11,7 +11,7 @@ import {
   useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { approvalQuery } from '../access/approval-queries';
@@ -178,6 +178,8 @@ function WaitingNotice({
 }) {
   const { me } = useHolds();
   const decide = useApprovalDecision(request.id);
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const asked = askedWindow(request.payload.after);
   const mine = request.requested_by === me?.admin.id;
   return (
@@ -194,7 +196,19 @@ function WaitingNotice({
               variant="secondary"
               size="compact"
               disabled={decide.isPending}
-              onClick={() => decide.mutate({ verb: 'cancel', note: '' })}
+              onClick={() =>
+                decide.mutate(
+                  { verb: 'cancel', note: '' },
+                  {
+                    // P-1016 (A7): a refusal (already decided, 409 `not_pending`; 503) is said, and
+                    // the waiting requests are read again either way, so a settled one goes.
+                    onError: (error) =>
+                      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) }),
+                    onSettled: () =>
+                      void queryClient.invalidateQueries({ queryKey: ['maintenance'] }),
+                  },
+                )
+              }
               data-testid="maintenance.cancel-request"
             >
               {t('admin.maintenance.cancel_request')}

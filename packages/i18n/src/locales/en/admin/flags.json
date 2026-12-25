@@ -106,5 +106,7 @@
   "admin.flags.refused_duplicate": "A flag with this key already exists.",
   "admin.flags.refused_changed": "Someone changed this flag after you opened it. Reload it, then make your change again.",
   "admin.flags.kill_switch_option_no": "No",
-  "admin.flags.kill_switch_option_yes": "Yes"
+  "admin.flags.kill_switch_option_yes": "Yes",
+  "admin.flags.changed_title": "Someone else changed this flag",
+  "admin.flags.changed_body": "Your changes are still here, but they were made against an older version. Load the latest to start again from it; your reason is kept."
 }

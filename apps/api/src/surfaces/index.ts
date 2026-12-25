@@ -86,6 +86,12 @@ import {
   type ApplicationsStore,
   type ApplyStore,
 } from '../modules/careers';
+import {
+  mountInvestorDocumentOpenRoute,
+  mountInvestorGrantsAdminRoutes,
+  type GrantsStore,
+  type OpenStore,
+} from '../modules/investor-grants';
 import { mountStoryRoutes, type StoryStore } from '../modules/stories';
 import { mountCallRoutes, type CallRoutesDeps } from '../modules/calls';
 import {
@@ -674,6 +680,11 @@ export interface SurfaceDeps {
    * through 0260's definer) and the admin's applications (admin login). Absent: 503.
    */
   careers?: { apply?: ApplyStore; applications?: ApplicationsStore };
+  /**
+   * MOD-15-API-06 grants (P-0871, TRX-646): investor document grants (admin login) and the
+   * recipient's open (member login, through 0291's definer). Absent: 503.
+   */
+  investorGrants?: { grants?: GrantsStore; open?: OpenStore };
   /** MOD-15-API-09 part b (P-0913, TRX-688): story shares and a partner's W08 link. */
   stories?: StoryStore;
   /** MOD-15-API-08b (P-0645): the waitlist in A29. Absent: its routes answer 503. */
@@ -1237,6 +1248,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       forms,
       ...(deps.careers?.apply ? { store: deps.careers.apply } : {}),
     });
+    // MOD-15-API-06 grants (P-0871, TRX-646): the W09 link opens a granted investor document.
+    mountInvestorDocumentOpenRoute(router, {
+      forms,
+      ...(deps.investorGrants?.open ? { store: deps.investorGrants.open } : {}),
+    });
     // MOD-15-API-09 part b (P-0913, TRX-688): a story share ([WEB W27]) and its partner's link.
     mountStoryRoutes(router, { forms, ...(deps.stories ? { store: deps.stories } : {}) });
     mountFormTokenRoute(router, {
@@ -1339,6 +1355,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.careers?.applications ? { store: deps.careers.applications } : {}),
+    });
+    // MOD-15-API-06 grants (P-0871, TRX-646): A29's investor document grants.
+    mountInvestorGrantsAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.investorGrants?.grants ? { store: deps.investorGrants.grants } : {}),
     });
     // MOD-15-API-05 (P-0769): A28's media library (upload, complete, list with usage, edit).
     mountCmsMediaAdminRoutes(router, {
