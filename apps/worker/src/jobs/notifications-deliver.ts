@@ -1,5 +1,6 @@
-import { otpSmsVendor, readVendorTimeoutSql, withWorkerTx } from '@1minitman/db';
-import { fanOutBroadcasts } from '../notifications/broadcasts';
+import { otpSmsVendor, withWorkerTx } from '@1minitman/db';
+import { readWholeSetting } from '../config/settings';
+import { FAN_OUT_BATCH_SETTING, fanOutBroadcasts } from '../notifications/broadcasts';
 import {
   deliverOne,
   type Channel,
@@ -9,7 +10,11 @@ import {
 } from '../notifications/deliver';
 import { processResendEvents } from '../notifications/resend-events';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
-import { type TrustedKind, type TrustedRenderer } from '../notifications/trusted-contacts';
+import {
+  trustedRetryOf,
+  type TrustedKind,
+  type TrustedRenderer,
+} from '../notifications/trusted-contacts';
 import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
 
@@ -34,8 +39,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
   });
 
 export interface DeliverJobDeps {
-  /** Built when each run starts, with `vendors.default.timeout_ms` as read then (P-1005). */
-  settings: (sendTimeoutMs?: number) => DeliverySettings;
+  settings: () => DeliverySettings;
   runMs?: number;
   pollMs?: number;
   now?: () => number;
@@ -79,13 +83,9 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       // P-0612: member marketing and optional e-mail sent without List-Unsubscribe, for want of
       // PUBLIC_API_URL; warned once at the end of the run.
       let withoutUnsubscribe = 0;
-      // P-1005 (TRX-781): the vendor timeouts, read once when the run starts.
-      const sendTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.default.timeout_ms');
-      const twilioTimeoutMs = await readVendorTimeoutSql(database.sql, 'vendors.twilio.timeout_ms');
       const settings: DeliveryDeps = {
         smsVendor: () => otpSmsVendor(database.sql),
-        sendTimeoutMs,
-        ...deps.settings(sendTimeoutMs),
+        ...deps.settings(),
         unsubscribeBaseMissing: () => {
           withoutUnsubscribe += 1;
         },
@@ -104,6 +104,9 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const waiting = new Map<string, Set<string>>();
       const waitingCounts: Record<string, number> = {};
       const run = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(database, fn);
+      // P-1008 (TRX-784): the fan-out batch and the trusted-contact retries, read once per run.
+      const fanOutBatch = await readWholeSetting(database, FAN_OUT_BATCH_SETTING);
+      const retry = await trustedRetryOf(database);
       const fanned = { batches: 0, written: 0, cancelled: 0, sent: 0 };
       const budget = deps.receiptsBudgetMs ?? RECEIPTS_BUDGET_MS;
       let receipts: ReceiptCounts | null | undefined;
@@ -128,9 +131,9 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
             smsSenders: settings.smsSenders,
             render: deps.trusted?.render ?? unseeded,
             linkBase: settings.siteUrl ? settings.siteUrl.replace(/\/+$/, '') : null,
-            twilioTimeoutMs,
             ...(deps.trusted?.templates ? { templates: deps.trusted.templates } : {}),
             ...(settings.clock ? { now: settings.clock } : {}),
+            retry,
           },
           () => Boolean(signal?.aborted) || now() >= end,
         );
@@ -142,7 +145,11 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         }
       };
       const fanOut = async () => {
-        const step = await fanOutBroadcasts(run, () => Boolean(signal?.aborted) || now() >= end);
+        const step = await fanOutBroadcasts(
+          run,
+          () => Boolean(signal?.aborted) || now() >= end,
+          fanOutBatch,
+        );
         fanned.batches += step.batches;
         fanned.written += step.written;
         fanned.cancelled += step.cancelled;
