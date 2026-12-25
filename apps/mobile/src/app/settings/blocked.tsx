@@ -20,6 +20,8 @@ import {
   blockCalls,
   HIDDEN_KEY,
   listCalls,
+  noteBlocked,
+  noteUnblocked,
   type BlockedPage,
   type HiddenPage,
 } from '@/lib/safety';
@@ -108,6 +110,8 @@ export default function BlockedAndHidden() {
   const unblock = (blockId: string, userId: string, name: string) =>
     act(async () => {
       await blockCalls.unblock(blockId);
+      // D4 shows this member again (P-0981).
+      noteUnblocked(userId);
       drop<BlockedPage>(BLOCKED_KEY, userId);
       setUndo({ kind: 'unblocked', userId, name, until: deadline() });
       void queryClient.invalidateQueries();
@@ -125,8 +129,10 @@ export default function BlockedAndHidden() {
     act(async () => {
       if (!undo) return;
       select();
-      if (undo.kind === 'unblocked') await blockCalls.block(undo.userId, 'blocked_list');
-      else await discoveryCalls.hide(undo.userId);
+      if (undo.kind === 'unblocked') {
+        await blockCalls.block(undo.userId, 'blocked_list');
+        noteBlocked(undo.userId);
+      } else await discoveryCalls.hide(undo.userId);
       setUndo(null);
       void queryClient.invalidateQueries();
     });
