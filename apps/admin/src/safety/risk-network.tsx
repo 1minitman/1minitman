@@ -8,6 +8,7 @@ import {
   Select,
   StatusBadge,
   TextArea,
+  useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
@@ -304,6 +305,7 @@ function BanPanel({
   onCancel: () => void;
 }) {
   const actions = useRiskActions();
+  const toast = useToast();
   const banning = deviceAction(device) === 'ban';
   const [banReason, setBanReason] = useState('');
   const [reason, setReason] = useState('');
@@ -317,7 +319,13 @@ function BanPanel({
       ? await actions.banDevice(device.fingerprint_hash, banReason, reason.trim())
       : await actions.unbanDevice(device.fingerprint_hash, reason.trim());
     if (outcome.kind === 'done') onSent(outcome.value);
-    else if (outcome.kind === 'invalid' || outcome.kind === 'refused') {
+    else if (outcome.kind === 'refused') {
+      // P-1016 (A4): the device changed meanwhile (already banned, or no longer). The list is
+      // read again (risk-actions); the panel, made from the old row, closes rather than offer
+      // the same refused action, and says why.
+      toast.show({ tone: 'error', message: problemMessage(outcome.problem) });
+      onCancel();
+    } else if (outcome.kind === 'invalid') {
       setProblem(problemMessage(outcome.problem));
     }
   };

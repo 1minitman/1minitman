@@ -68,7 +68,7 @@ function EditFlag() {
     <>
       {header}
       <FlagEditor
-        key={query.data.etag}
+        key={query.data.flag.key}
         read={query.data}
         onDone={() => void navigate({ to: '/platform/flags' })}
       />

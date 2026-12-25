@@ -166,6 +166,43 @@ const requestOf = (
   }
 };
 
+/**
+ * P-1016 (A11): what the action's body still lacks, checked before anything is sent, so the API's
+ * 422 (AdminRestrictionCreate, MemberGrantCreate, MemberCreditCreate…) is not the first to say so.
+ */
+export const draftProblem = (action: DialogAction, draft: Draft): MessageKey | undefined => {
+  const needsCode = ['restrict', 'suspend', 'ban', 'content_clear'].includes(action);
+  if (needsCode && draft.reasonCode === '') return 'admin.member_actions.need_reason_code';
+  if (action === 'restrict') {
+    if (draft.scope.length === 0) return 'admin.member_actions.need_scope';
+    if (draft.duration === 'custom' && draft.endsOn === '') return 'admin.member_actions.need_end';
+  }
+  if (action === 'content_clear' && draft.fields.length === 0) {
+    return 'admin.member_actions.need_fields';
+  }
+  if (action === 'grant') {
+    if (draft.plan === '') return 'admin.member_actions.need_plan';
+    if (draft.endsOn === '') return 'admin.member_actions.need_end';
+  }
+  if (action === 'credit') {
+    const days = Number(draft.creditDays);
+    if (draft.creditDays === '' || !Number.isInteger(days) || days < 1) {
+      return 'admin.member_actions.need_days';
+    }
+    if (draft.creditReason === '') return 'admin.member_actions.need_credit_reason';
+  }
+  if (
+    action === 'rectify' &&
+    !draft.firstName &&
+    !draft.lastName &&
+    !draft.locale &&
+    !draft.country
+  ) {
+    return 'admin.member_actions.need_change';
+  }
+  return undefined;
+};
+
 export function MemberActions({
   memberId,
   member,
@@ -202,6 +239,11 @@ export function MemberActions({
 
   const confirm = async (reason: string) => {
     if (!action) return;
+    const missing = draftProblem(action, draft);
+    if (missing) {
+      toast.show({ tone: 'error', message: t(missing) });
+      return;
+    }
     const request = requestOf(action, memberId, member, draft);
     const body = { ...request.body, reason };
     setBusy(true);
@@ -233,7 +275,14 @@ export function MemberActions({
       await queryClient.invalidateQueries({ queryKey: ['members', '360', memberId] });
     } catch (error) {
       if (!isStepUpCancelled(error)) {
-        toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
+        const problem = problemOf(error);
+        toast.show({ tone: 'error', message: problemMessage(problem) });
+        // P-1016 (A5): a refusal because the member's state changed (already restricted, already
+        // lifted) reads the member again, so the header and the Actions menu stop offering it.
+        if (problem.reason === 'illegal_state' || problem.reason === 'not_found') {
+          setAction(undefined);
+          await queryClient.invalidateQueries({ queryKey: ['members', '360', memberId] });
+        }
       }
     } finally {
       setBusy(false);

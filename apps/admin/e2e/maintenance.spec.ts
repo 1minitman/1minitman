@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
+import {
+  GOOD_CODE,
+  fakeConsoleApi,
+  problem,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import {
   answerAdmins,
   answerMaintenance,
@@ -36,6 +42,11 @@ const open = async (
   await fontsReady(page);
   return console;
 };
+/** Reads of the windows (`['maintenance', 'list']`), which only a `['maintenance']` refresh asks. */
+const maintenanceReads = (console: FakeConsole) =>
+  console.state.calls.filter(
+    (call) => call.method === 'GET' && call.path === '/admin/v1/config/maintenance',
+  ).length;
 const form = (page: Page) => page.getByTestId('maintenance.form');
 const dialog = (page: Page) => page.getByRole('alertdialog');
 
@@ -169,6 +180,38 @@ test.describe('maintenance (A31e)', () => {
     await expect
       .poll(() => console.sent('POST /admin/v1/approvals/{approval_id}/cancel').length)
       .toBe(1);
+  });
+
+  test('P-1016: A7 cancelling a request reads the maintenance windows and requests again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    await expect(page.getByTestId('maintenance.cancel-request')).toBeVisible();
+    await console.settled();
+    const before = maintenanceReads(console);
+    await page.getByTestId('maintenance.cancel-request').click();
+    await expect
+      .poll(() => console.sent('POST /admin/v1/approvals/{approval_id}/cancel').length)
+      .toBe(1);
+    await expect.poll(() => maintenanceReads(console)).toBeGreaterThan(before);
+  });
+
+  test('P-1016: A7 a cancel refused as not_pending says so, and reads the windows again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer('POST /admin/v1/approvals/{approval_id}/cancel', () =>
+      problem(409, 'not_pending'),
+    );
+    await expect(page.getByTestId('maintenance.cancel-request')).toBeVisible();
+    await console.settled();
+    const before = maintenanceReads(console);
+    await page.getByTestId('maintenance.cancel-request').click();
+    await expect(
+      page.getByText("That's no longer waiting for an answer. Refresh to see where it stands now."),
+    ).toBeVisible();
+    await expect.poll(() => maintenanceReads(console)).toBeGreaterThan(before);
+    expect(console.sent('POST /admin/v1/approvals/{approval_id}/cancel')).toHaveLength(1);
   });
 
   test('another admin’s request shows no "Cancel request"', async ({ page }) => {
