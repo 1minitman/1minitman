@@ -341,6 +341,27 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     expect(local.dedupeFingerprint).toBeNull();
   });
 
+  test('a pass whose template was withdrawn is not resumed: a photo still unmatched is not compared (P-1024)', async () => {
+    const member = await newMember();
+    const session = await passed(member, 30);
+    await runJob(session);
+    expect(await template(member)).toBeDefined();
+    // Consent withdrawn: the template deleted and a withdrawn consent row; then a photo is added.
+    await worker.db.execute(
+      sql`UPDATE face_templates SET deleted_at = now() WHERE user_id = ${member}::uuid`,
+    );
+    await worker.db.execute(sql`
+      INSERT INTO consent_records (user_id, kind, action, version, screen_code, created_at)
+      VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
+    const photo = await activeMedia(member, 'photo', 1);
+    let compared = 0;
+    await runJob(session, { face: () => ((compared += 1), 'no_match') });
+    expect(compared).toBe(0);
+    const [row] = await worker.db.execute<{ face_match: string }>(sql`
+      SELECT face_match::text AS face_match FROM media_assets WHERE id = ${photo}::uuid`);
+    expect(row!.face_match).toBe('not_required');
+  });
+
   test('after a withdrawal an older pass stores nothing; a pass after a new grant does', async () => {
     const member = await newMember();
     const before = await passed(member, 30);

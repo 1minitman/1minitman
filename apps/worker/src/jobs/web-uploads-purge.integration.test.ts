@@ -139,10 +139,17 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('web_uploads.purge', () =>
       bytes: bytes(),
       status: 'rejected_type',
     });
+    const mark = await auditMark(worker, WEB_UPLOAD_PURGE_ACTION);
     const outcome = await purgeWebUploads(worker, store, {
       onlyIds: [infected.id, kept.id, wrongType.id],
     });
     expect(outcome).toMatchObject({ orphans: 0, infected: 1, rejectedType: 1 });
+    // P-1024: each audit row says why its upload went.
+    const audit = await auditSince(worker, WEB_UPLOAD_PURGE_ACTION, mark);
+    expect(Object.fromEntries(audit.map((row) => [row.target_id, row.after.reason]))).toEqual({
+      [infected.id]: 'infected',
+      [wrongType.id]: 'rejected_type',
+    });
     expect([await exists(infected.id), await exists(wrongType.id), await exists(kept.id)]).toEqual([
       false,
       false,
