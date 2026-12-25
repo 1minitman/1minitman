@@ -3,10 +3,9 @@ import {
   assertRange,
   type DayRange,
   type MemberCell,
-  memberCell,
   type RateCell,
-  rateCell,
   totalUnlessRevealing,
+  cellRules,
 } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, memberScopeSql } from './analytics-scope';
 import type { Tx } from './transactions';
@@ -62,6 +61,7 @@ export const markets = async (
   assertRange(query.range);
   const from = dayStart(query.range.from);
   const to = dayAfter(query.range.to);
+  const { memberCell, rateCell } = await cellRules(tx);
   const rows = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id, coalesce(u.country::text, 'ZZ') AS country, u.created_at, u.verified_at,

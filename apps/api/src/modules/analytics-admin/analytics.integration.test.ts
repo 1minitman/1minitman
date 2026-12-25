@@ -121,6 +121,19 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
         );
         await request('markets', 'both', `/admin/v1/analytics/markets?${week}`);
         await request('marketsQueue', 'queue', `/admin/v1/analytics/markets?${week}`);
+        // P-1001 (TRX-777): the keys take effect, set as the owner inside this rolled-back tx.
+        const setKey = async (key: string, value: string) => {
+          await tx.execute(sql`RESET ROLE`);
+          await tx.execute(
+            sql`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = ${key}`,
+          );
+          await tx.execute(sql`SET LOCAL ROLE app_admin_api`);
+        };
+        await setKey('analytics.funnel_windows_days', '[30]');
+        await request('funnelOff', 'big', `/admin/v1/analytics/funnel?${cohort}&within_days=7`);
+        await request('funnelOn', 'big', `/admin/v1/analytics/funnel?${cohort}&within_days=30`);
+        await setKey('analytics.min_cell_size', '100');
+        await request('marketsAt100', 'both', `/admin/v1/analytics/markets?${week}`);
         throw new Rollback();
       });
     } catch (error) {
@@ -144,11 +157,17 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       safetySmall: 200,
       markets: 200,
       marketsQueue: 200,
+      // P-1001: the key cases (funnelOff is the window turned off).
+      funnelOff: 422,
+      funnelOn: 200,
+      marketsAt100: 200,
     });
   });
 
   test('rules 11 and 12 on every answer: no member count of 1–9 shown, no id', () => {
     for (const [name, { json }] of Object.entries(seen)) {
+      // A refusal carries no cells, only the problem (and its request id).
+      if (name === 'funnelOff') continue;
       expect({ name, leaks: leaks(json) }).toEqual({ name, leaks: [] });
     }
   });
@@ -217,6 +236,21 @@ describe.skipIf(!ownerUrl)('A34 analytics routes on PostgreSQL, as app_admin_api
       [SMALL_COUNTRY, SUP],
     ]);
     expect(json.total).toMatchObject({ signups: null, active: null, matches: 8 });
+  });
+
+  test('analytics.funnel_windows_days narrows the windows: 7 turned off is 422, 30 still answers (P-1001)', () => {
+    expect(seen.funnelOff!.status).toBe(422);
+    expect(JSON.stringify(seen.funnelOff!.json)).toContain('within_days');
+    expect(seen.funnelOn!.status).toBe(200);
+  });
+
+  test('analytics.min_cell_size 100: no member count of 1–99 is shown in the markets read (P-1001)', () => {
+    const values = (json: unknown) =>
+      [...JSON.stringify(json).matchAll(/"value":(\d+)/g)].map((m) => Number(m[1]));
+    expect(seen.marketsAt100!.status).toBe(200);
+    // At 10 the fixture shows counts of 10 or more; at 100 only zeros remain shown.
+    expect(values(seen.markets!.json).some((v) => v >= 10)).toBe(true);
+    expect(values(seen.marketsAt100!.json).filter((v) => v > 0)).toEqual([]);
   });
 
   test('the production reader is read-only: a write inside it fails (25006)', async () => {

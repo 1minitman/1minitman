@@ -1,5 +1,11 @@
 import { type SQL, sql } from 'drizzle-orm';
-import { assertRange, type DayRange, type MemberCell, memberCell } from './analytics-cells';
+import {
+  assertRange,
+  type DayRange,
+  type MemberCell,
+  cellRules,
+  mauWindowDays,
+} from './analytics-cells';
 import type { Tx } from './transactions';
 
 export type { DayRange } from './analytics-cells';
@@ -76,6 +82,7 @@ export const overviewForCountry = async (
   range: DayRange,
   country: string,
 ): Promise<CountryTotals> => {
+  const { memberCell } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     SELECT sum(signups) AS signups, sum(verified) AS verified, sum(matches) AS matches,
            sum(messages_sent) AS messages_sent, sum(intros_completed) AS intros_completed,
@@ -123,6 +130,7 @@ export const dailyActiveMembers = async (
   country?: string,
 ): Promise<{ day: string; activeMembers: MemberCell }[]> => {
   assertRange(range);
+  const { memberCell } = await cellRules(tx);
   const rows = (await tx.execute(dailyActiveQuery(range, country))) as unknown as {
     day: string;
     members: unknown;
@@ -143,6 +151,7 @@ export const dailyActiveByPlatform = async (
   country: string,
 ): Promise<{ day: string; platform: string; activeMembers: MemberCell }[]> => {
   assertRange(range);
+  const { memberCell } = await cellRules(tx);
   const rows = (await tx.execute(sql`
     SELECT day::text AS day, platform, active_members
       FROM mv_active_users_daily
@@ -169,10 +178,12 @@ export const monthlyActiveMembers = async (
   day: string,
   country?: string,
 ): Promise<MemberCell> => {
+  const days = await mauWindowDays(tx);
+  const { memberCell } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     SELECT count(DISTINCT user_id) AS members FROM analytics_events
      WHERE user_id IS NOT NULL
-       AND occurred_at >= (${day}::date - 29)::timestamp AT TIME ZONE 'UTC'
+       AND occurred_at >= (${day}::date - ${days - 1}::int)::timestamp AT TIME ZONE 'UTC'
        AND occurred_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
        ${country ? sql`AND country = ${country}` : sql``}`)) as unknown as { members: unknown }[];
   return memberCell(n(row?.members));
@@ -213,6 +224,7 @@ export const revenueForCountry = async (
   range: DayRange,
   country: string,
 ): Promise<CountryRevenue> => {
+  const { memberCell } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     SELECT sum(paid_count) AS paid, sum(gross_usd_cents) AS gross, sum(refunds_usd_cents) AS refunds
       FROM mv_revenue_daily
