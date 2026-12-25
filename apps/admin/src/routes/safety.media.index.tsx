@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
 import {
+  FACE_MATCH_STATES,
   BULK_MAX,
   bulkAllowed,
   isMediaFiltered,
@@ -75,7 +76,10 @@ function MediaQueue() {
     setBulkRefusal(null);
     void navigate({ search: mediaSearch(next as Record<string, unknown>), replace: true });
   };
-  const setFilter = (key: 'kind' | 'label' | 'country', value: string) => {
+  const setFilter = (
+    key: 'kind' | 'label' | 'country' | 'face_match' | 'uploaded_from' | 'uploaded_to',
+    value: string,
+  ) => {
     const next: Record<string, unknown> = { ...search };
     if (value === '') delete next[key];
     else next[key] = value;
@@ -155,6 +159,44 @@ function MediaQueue() {
             </Select>
           </label>
         ) : null}
+        {tab !== 'prompts' ? (
+          <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+            {t('admin.media.filter_face_match')}
+            <Select
+              value={search.face_match ?? ''}
+              frameClassName="w-44"
+              data-testid="media.face_match_filter"
+              onChange={(event) => setFilter('face_match', event.target.value)}
+            >
+              <option value="">{t('admin.cases.any')}</option>
+              {FACE_MATCH_STATES.map((state) => (
+                <option key={state} value={state}>
+                  {t(`admin.media.face_state_${state}` as MessageKey)}
+                </option>
+              ))}
+            </Select>
+          </label>
+        ) : null}
+        <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+          {t('admin.media.filter_uploaded_from')}
+          <TextInput
+            type="date"
+            value={search.uploaded_from ?? ''}
+            frameClassName="w-40"
+            onChange={(event) => setFilter('uploaded_from', event.target.value)}
+            data-testid="media.uploaded_from_filter"
+          />
+        </label>
+        <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+          {t('admin.media.filter_uploaded_to')}
+          <TextInput
+            type="date"
+            value={search.uploaded_to ?? ''}
+            frameClassName="w-40"
+            onChange={(event) => setFilter('uploaded_to', event.target.value)}
+            data-testid="media.uploaded_to_filter"
+          />
+        </label>
         <form
           className="inline-flex items-end gap-2"
           onSubmit={(event) => {

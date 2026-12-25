@@ -153,5 +153,8 @@
   "admin.media.prompt_approved": "Answer approved.",
   "admin.media.prompt_removed": "Answer removed. The member has been told.",
   "admin.media.prompt_refused": "This answer can't be removed here yet, or it was already removed. The queue has been refreshed.",
-  "admin.media.thumbnail_failed": "Couldn't load the picture. Open it to see it."
+  "admin.media.thumbnail_failed": "Couldn't load the picture. Open it to see it.",
+  "admin.media.filter_face_match": "Face match",
+  "admin.media.filter_uploaded_from": "Uploaded from",
+  "admin.media.filter_uploaded_to": "Uploaded to"
 }

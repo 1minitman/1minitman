@@ -166,6 +166,41 @@ const mediaInScope = (
 };
 
 /**
+ * The upload range of A13's filters (P-0985, GAP-MOD04-55): UTC calendar days, both included, so
+ * the end is the start of the day after `uploaded_to`.
+ */
+const uploadedRange = (
+  column: SQL,
+  query: { uploaded_from?: string | undefined; uploaded_to?: string | undefined },
+) =>
+  sql`${query.uploaded_from ? sql`AND ${column} >= (${query.uploaded_from}::date)::timestamp AT TIME ZONE 'UTC'` : sql``}
+      ${query.uploaded_to ? sql`AND ${column} < ((${query.uploaded_to}::date + 1))::timestamp AT TIME ZONE 'UTC'` : sql``}`;
+
+/**
+ * GAP-MOD04-54 (P-0985, TRX-760): a voice prompt answer's recording has no media case, so the
+ * case scopes above never reach it. It is in scope, for reading only, for exactly whom the prompts
+ * tab shows the answer: the member's country, or the `prompts` queue, among the admin's
+ * `media.moderate` scopes (the actor's scopes are that permission's). Only while the answer is
+ * live; the answer is decided through its own route, never the media writes.
+ */
+const promptRecordingInScope = async (
+  tx: Pick<Tx, 'execute'>,
+  actor: ModerationActor,
+  row: Pick<MediaRow, 'country'>,
+  mediaId: string,
+  caseRows: readonly CaseRow[],
+): Promise<boolean> => {
+  if (caseRows.length > 0) return false;
+  if (!scopeAllows(actor.scopes, { country: row.country, queue: PROMPT_QUEUE }, actor.adminId)) {
+    return false;
+  }
+  const [answer] = await tx.execute<{ live: boolean }>(sql`
+    SELECT true AS live FROM prompt_answers
+     WHERE media_id = ${mediaId}::uuid AND removed_at IS NULL LIMIT 1`);
+  return answer !== undefined;
+};
+
+/**
  * The member's media lock (#385, P-0387): every transaction that changes a member's slots holds it,
  * taken before any row lock, so an admin decision and a member reorder never interleave (a reorder
  * rewrites the slot rows, and a decision's slot change would find the old row gone).
@@ -481,6 +516,7 @@ export const postgresModerationStore = (
            })}
            ${query.country ? sql`AND u.country = ${query.country}` : sql``}
            ${query.label ? sql`AND prompt_answers.moderation_labels ? ${query.label}` : sql``}
+           ${uploadedRange(sql`prompt_answers.created_at`, query)}
            ${page.where ? sql`AND ${page.where}` : sql``}
          ORDER BY ${sql.join(page.orderBy, sql`, `)}
          LIMIT ${page.fetch}`);
@@ -539,6 +575,8 @@ export const postgresModerationStore = (
          ${query.kind ? sql`AND m.kind::text = ${query.kind}` : sql``}
          ${query.country ? sql`AND COALESCE(moderation_cases.country, u.country) = ${query.country}` : sql``}
          ${query.label ? sql`AND m.moderation_labels ? ${query.label}` : sql``}
+         ${query.face_match ? sql`AND m.face_match = ${query.face_match}::face_match_t` : sql``}
+         ${uploadedRange(sql`m.created_at`, query)}
          ${page.where ? sql`AND ${page.where}` : sql``}
        ORDER BY ${sql.join(page.orderBy, sql`, `)}
        LIMIT ${page.fetch}`);
@@ -580,7 +618,12 @@ export const postgresModerationStore = (
         id: mediaId,
         kinds: MEDIA_CASE_KINDS,
       });
-      if (!mediaInScope(actor, row, all)) throw new ProblemError('not_found');
+      if (
+        !mediaInScope(actor, row, all) &&
+        !(await promptRecordingInScope(tx, actor, row, mediaId, all))
+      ) {
+        throw new ProblemError('not_found');
+      }
       const actions = await tx.execute<{
         id: string;
         action: string;

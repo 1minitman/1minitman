@@ -26,6 +26,9 @@ export interface paths {
                     kind?: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
                     label?: string;
                     country?: string;
+                    face_match?: "pending" | "match" | "no_match" | "manual_review" | "not_required";
+                    uploaded_from?: string;
+                    uploaded_to?: string;
                 };
                 header?: never;
                 path?: never;

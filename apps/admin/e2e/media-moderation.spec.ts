@@ -118,6 +118,36 @@ test.describe('media review (A13, P-0891)', () => {
     );
   });
 
+  test('the face-match state and the upload range filter the grid and stay in the URL (P-0985)', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    await page.getByTestId('media.tab_face_match').click();
+    await page.getByTestId('media.face_match_filter').selectOption('manual_review');
+    await expect(page).toHaveURL((url) => url.searchParams.get('face_match') === 'manual_review');
+    await expect(card(page, MANUAL)).toBeVisible();
+    await page.getByTestId('media.face_match_filter').selectOption('no_match');
+    await expect(page.getByTestId('media.empty')).toContainText('Nothing matches these filters');
+    await page.getByTestId('media.face_match_filter').selectOption('');
+    await page.getByTestId('media.uploaded_from_filter').fill('2099-01-01');
+    await expect(page).toHaveURL((url) => url.searchParams.get('uploaded_from') === '2099-01-01');
+    await expect(page.getByTestId('media.empty')).toBeVisible();
+    const sent = console.state.calls
+      .filter((call) => call.path === '/admin/v1/media/queue')
+      .map((call) => new URLSearchParams(call.query));
+    expect(sent.some((q) => q.get('face_match') === 'manual_review')).toBe(true);
+    expect(sent.some((q) => q.get('uploaded_from') === '2099-01-01')).toBe(true);
+    // No face-match filter on the prompts tab, and none is ever sent for it.
+    await page.getByTestId('media.tab_prompts').click();
+    await expect(page.getByTestId('media.face_match_filter')).toHaveCount(0);
+    await expect(page.getByTestId('media.uploaded_from_filter')).toBeVisible();
+    const prompts = console.state.calls
+      .filter((call) => call.path === '/admin/v1/media/queue')
+      .map((call) => new URLSearchParams(call.query))
+      .filter((q) => q.get('tab') === 'prompts');
+    expect(prompts.every((q) => !q.has('face_match'))).toBe(true);
+  });
+
   test('bulk: voice cannot be selected; one request with a reason code; one decision each', async ({
     page,
   }) => {
