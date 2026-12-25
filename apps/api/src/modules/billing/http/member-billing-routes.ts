@@ -26,7 +26,8 @@ export interface MemberBillingRoutesDeps {
   /** Absent (documents, tests of other modules): the routes answer 503. */
   billing?: MemberBillingStore;
   /** Absent (storage not set): the PDF route answers 503. */
-  invoices?: { storage: ObjectStorage; bucket: Bucket };
+  /** `linkSeconds` reads `storage.download_url_seconds` (P-0993); the port's 300 s without it. */
+  invoices?: { storage: ObjectStorage; bucket: Bucket; linkSeconds?: () => Promise<number> };
 }
 
 export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRoutesDeps): Router => {
@@ -69,10 +70,13 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
     const found = await need(deps.billing).invoiceKey(currentMember(c).memberId, id);
     if (found === 'not_found') throw new ProblemError('not_found');
     if (found.key === null) throw new ProblemError('not_rendered');
-    const { storage, bucket } = need(deps.invoices);
+    const { storage, bucket, linkSeconds } = need(deps.invoices);
     const link = storage.presignDownload(
       { bucket, key: found.key },
-      { responseContentType: 'application/pdf' },
+      {
+        responseContentType: 'application/pdf',
+        ...(linkSeconds ? { expiresInSeconds: await linkSeconds() } : {}),
+      },
     );
     c.header('Cache-Control', 'no-store');
     return c.json({ url: link.url, expires_at: link.expiresAt.toISOString() }, 200);

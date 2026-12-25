@@ -714,6 +714,65 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     },
   );
 
+  test(
+    'a burst of concurrent wrong passwords: no more than ten are checked, then the lock answers (rule 10, GAP-MOD01-15 (l))',
+    { timeout: 60_000 },
+    async () => {
+      const admin = await makeAdmin('pw-burst');
+      const from = nextIp();
+      const checksBefore = passwordChecks;
+      const answers = await Promise.all(
+        Array.from({ length: 40 }, (_, i) =>
+          signInPassword(admin.email, from, `a wrong synthetic phrase ${i}`),
+        ),
+      );
+      // Then keep guessing one at a time until the lockout answers.
+      let last = 0;
+      for (let i = 0; i < 12 && last !== 423; i++) {
+        last = (await signInPassword(admin.email, from, 'one more wrong synthetic phrase')).status;
+      }
+      expect(last).toBe(423);
+      // The lockout holds against the right password too.
+      expect((await signInPassword(admin.email, from)).status).toBe(423);
+      // Counted one at a time: the verifier ran at most ten times for this account and address.
+      expect(passwordChecks - checksBefore).toBeLessThanOrEqual(10);
+      const wrong = await database.db
+        .select({ id: adminLoginAttempts.id })
+        .from(adminLoginAttempts)
+        .where(
+          and(
+            eq(adminLoginAttempts.adminId, admin.adminId),
+            eq(adminLoginAttempts.failureReason, 'wrong_password'),
+          ),
+        );
+      expect(wrong.length).toBeLessThanOrEqual(10);
+      expect(answers.every((r) => r.status !== 200)).toBe(true);
+    },
+  );
+
+  test('a right password under older Argon2 parameters is re-hashed at sign-in (GAP-MOD01-15 (c))', async () => {
+    const admin = await makeAdmin('rehash');
+    const old = await Bun.password.hash(PASSWORD, {
+      algorithm: 'argon2id',
+      memoryCost: 19_456,
+      timeCost: 2,
+    });
+    expect(passwordHashing.needsRehash(old)).toBe(true);
+    await database.db
+      .update(adminUsers)
+      .set({ passwordHash: old })
+      .where(eq(adminUsers.id, admin.adminId));
+    const from = nextIp();
+    expect((await signInPassword(admin.email, from)).status).toBe(200);
+    const [row] = await database.db
+      .select({ hash: adminUsers.passwordHash })
+      .from(adminUsers)
+      .where(eq(adminUsers.id, admin.adminId));
+    expect(row!.hash).not.toBe(old);
+    expect(passwordHashing.needsRehash(row!.hash!)).toBe(false);
+    expect(await verifyPassword(PASSWORD, row!.hash!)).toBe(true);
+  });
+
   test('a disallowed address is refused before the password is looked at (both steps)', async () => {
     const admin = await makeAdmin('ipfirst');
     const from = nextIp();
@@ -1569,6 +1628,42 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
         .from(adminUsers)
         .where(eq(adminUsers.id, admin.adminId));
       expect(after).toBe(row!.at!.toISOString());
+    });
+
+    test('a password change clears password_change_required and lifts the narrowing (GAP-MOD01-03, rule 49)', async () => {
+      const admin = await makeAdmin('pcr');
+      // As an MFA reset, a break-glass close or "This wasn't me" leave it.
+      await database.db
+        .update(adminUsers)
+        .set({ passwordChangeRequired: true })
+        .where(eq(adminUsers.id, admin.adminId));
+      const from = nextIp();
+      const session = await signedIn(admin, from);
+      const flag = async () =>
+        (
+          await json<{ admin: { password_change_required: boolean } }>(
+            await send('GET', '/me', from, session),
+          )
+        ).admin.password_change_required;
+      const sessionsList = () => send('GET', '/me/sessions', from, session);
+
+      expect(await flag()).toBe(true);
+      const narrowed = await sessionsList();
+      expect(String((await json<{ type: string }>(narrowed)).type)).toEndWith(
+        ':password_change_required',
+      );
+
+      const changed = await send('POST', '/me/password', from, session, {
+        password: 'another long synthetic phrase',
+      });
+      expect(changed.status).toBeLessThan(300);
+      expect(await flag()).toBe(false);
+      expect((await sessionsList()).status).toBe(200);
+      const [row] = await database.db
+        .select({ required: adminUsers.passwordChangeRequired })
+        .from(adminUsers)
+        .where(eq(adminUsers.id, admin.adminId));
+      expect(row!.required).toBe(false);
     });
 
     test('GET /me: the session, enrolment, factors and step-up window', async () => {

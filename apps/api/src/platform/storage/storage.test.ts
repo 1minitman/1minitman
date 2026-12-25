@@ -329,6 +329,47 @@ describe('server-side calls', () => {
       OutboundTimeoutError,
     );
   });
+
+  test('vendors.r2.timeout_ms is read on every call, so an admin change applies at once (P-0993)', async () => {
+    // A store that answers after 60 ms: a 1000 ms timeout lets it through, a 20 ms one does not.
+    const slow = (() =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(new Response(null, { status: 200 })), 60);
+      })) as unknown as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const tuned = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      timeoutMs: () => {
+        reads += 1;
+        return Promise.resolve(current);
+      },
+      fetch: slow,
+    });
+    await tuned.delete({ bucket: 'quarantine', key: 'a.jpg' });
+    current = 20;
+    await expect(tuned.delete({ bucket: 'quarantine', key: 'a.jpg' })).rejects.toBeInstanceOf(
+      OutboundTimeoutError,
+    );
+    expect(reads).toBe(2);
+  });
+
+  test('a bad key is refused before the timeout is read', () => {
+    let reads = 0;
+    const tuned = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      timeoutMs: () => {
+        reads += 1;
+        return Promise.resolve(1000);
+      },
+    });
+    expect(() => tuned.head({ bucket: 'quarantine', key: '../a.jpg' })).toThrow();
+    expect(reads).toBe(0);
+  });
 });
 
 describe('digest (the integrity check on complete, GAP-MOD04-11)', () => {

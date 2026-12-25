@@ -23,8 +23,8 @@ import {
 } from '@1minitman/storage';
 
 /**
- * **Recommendation** (GAP-MOD00-38): the timeout of a server-side storage call, until a
- * `vendors.r2.timeout_ms` config key exists (GAP-STD16-02 proposes 5000 ms as the default).
+ * The timeout of a server-side storage call when `vendors.r2.timeout_ms` cannot be read
+ * (GAP-MOD00-38; GAP-STD16-02's proposed default, seeded at the same value by migration 0281).
  */
 export const DEFAULT_STORAGE_TIMEOUT_MS = 5000;
 /**
@@ -40,7 +40,11 @@ export interface R2StorageConfig {
   secretAccessKey: string;
   /** Real bucket name for each logical bucket. */
   buckets: Record<Bucket, string>;
-  timeoutMs?: number;
+  /**
+   * The timeout of one call, or a reader of `vendors.r2.timeout_ms` asked on every call so an
+   * admin's change applies without a restart (P-0993); `DEFAULT_STORAGE_TIMEOUT_MS` when absent.
+   */
+  timeoutMs?: number | (() => Promise<number>);
   /** The timeout of `digest`; `DEFAULT_DIGEST_TIMEOUT_MS` when absent. */
   digestTimeoutMs?: number;
   /** Injected for tests. */
@@ -62,7 +66,10 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
   };
   const now = config.now ?? (() => new Date());
   const doFetch = config.fetch ?? fetch;
-  const timeoutMs = config.timeoutMs ?? DEFAULT_STORAGE_TIMEOUT_MS;
+  const timeoutOf = async (): Promise<number> =>
+    typeof config.timeoutMs === 'function'
+      ? config.timeoutMs()
+      : (config.timeoutMs ?? DEFAULT_STORAGE_TIMEOUT_MS);
   const bucketName = (bucket: Bucket) => config.buckets[bucket];
 
   const call = (
@@ -72,13 +79,16 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
   ) => {
     assertObjectKey(ref.key);
     const url = new URL(objectPath(bucketName(ref.bucket), ref.key), `${endpoint}/`);
-    return withOutboundTimeout({ provider: PROVIDER, timeoutMs }, async (signal) => {
-      const signed = signRequest(credentials, { method, url, headers, now: now() });
-      const res = await doFetch(url, { method, headers: signed, signal });
-      // Read the body inside the timeout; HEAD has none.
-      const body = method === 'HEAD' ? '' : await res.text();
-      return { res, body };
-    });
+    // The key is checked before anything is awaited, so a bad key still throws at once.
+    return timeoutOf().then((timeoutMs) =>
+      withOutboundTimeout({ provider: PROVIDER, timeoutMs }, async (signal) => {
+        const signed = signRequest(credentials, { method, url, headers, now: now() });
+        const res = await doFetch(url, { method, headers: signed, signal });
+        // Read the body inside the timeout; HEAD has none.
+        const body = method === 'HEAD' ? '' : await res.text();
+        return { res, body };
+      }),
+    );
   };
 
   const failed = (operation: string, status: number) =>

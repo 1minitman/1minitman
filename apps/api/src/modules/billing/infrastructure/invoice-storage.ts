@@ -21,6 +21,15 @@ export interface InvoiceStorageEnv extends R2Env {
 export interface InvoiceStorage {
   storage: ObjectStorage;
   bucket: Bucket;
+  /** Reads `storage.download_url_seconds` for a receipt link (P-0993); the port's 300 s without it. */
+  linkSeconds?: () => Promise<number>;
+}
+
+/** Admin-managed settings for the receipts bucket (P-0993, migration 0281). */
+export interface InvoiceStorageSettings {
+  /** Reads `vendors.r2.timeout_ms` on every call. */
+  timeoutMs?: () => Promise<number>;
+  linkSeconds?: () => Promise<number>;
 }
 
 /**
@@ -28,12 +37,23 @@ export interface InvoiceStorage {
  * stops the start, named), and every logical bucket of this storage is the receipts bucket, so the
  * route can sign a link in that bucket and in no other.
  */
-export const invoiceStorageFromEnv = (env: InvoiceStorageEnv): InvoiceStorage | null => {
+export const invoiceStorageFromEnv = (
+  env: InvoiceStorageEnv,
+  settings: InvoiceStorageSettings = {},
+): InvoiceStorage | null => {
   if (!env.R2_BUCKET_INVOICES) return null;
   const r2 = r2ConfigFromEnv(env);
   const only = Object.fromEntries(BUCKETS.map((b) => [b, env.R2_BUCKET_INVOICES])) as Record<
     Bucket,
     string
   >;
-  return { storage: createR2Storage({ ...r2, buckets: only }), bucket: 'exports' };
+  return {
+    storage: createR2Storage({
+      ...r2,
+      buckets: only,
+      ...(settings.timeoutMs ? { timeoutMs: settings.timeoutMs } : {}),
+    }),
+    bucket: 'exports',
+    ...(settings.linkSeconds ? { linkSeconds: settings.linkSeconds } : {}),
+  };
 };

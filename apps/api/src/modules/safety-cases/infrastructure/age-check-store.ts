@@ -229,7 +229,10 @@ export const decideAgeCheck = async (
   return { ...done, answer: { kind: 'decided', ageCheck: await ageCheckView(tx, ageCheckId) } };
 };
 
-/** The life of a document link: the console's 5-minute download ([ADM A01]). */
+/**
+ * The life of a document link when `storage.download_url_seconds` is not read: the console's
+ * 5-minute download ([ADM A01]); the key is bounded to at most 300 (migration 0281, P-0993).
+ */
 export const AGE_CHECK_DOCUMENT_SECONDS = DEFAULT_DOWNLOAD_URL_SECONDS;
 
 /**
@@ -244,6 +247,8 @@ export const openAgeCheckDocument = async (
   actor: CaseActor,
   ageCheckId: string,
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+  /** The link's life in seconds (`storage.download_url_seconds`). */
+  linkSeconds: number = AGE_CHECK_DOCUMENT_SECONDS,
 ): Promise<AgeCheckDocumentView> => {
   const [request] = await tx.execute<{
     member: string;
@@ -285,7 +290,7 @@ export const openAgeCheckDocument = async (
   }
   const link = storage.presignDownload(
     { bucket: 'originals', key: media.key },
-    { expiresInSeconds: AGE_CHECK_DOCUMENT_SECONDS, responseContentType: media.mime },
+    { expiresInSeconds: linkSeconds, responseContentType: media.mime },
   );
   return { url: link.url, mime_type: media.mime, expires_at: link.expiresAt.toISOString() };
 };

@@ -254,6 +254,21 @@ describe('the member export use case (rule 11, ruling Q1)', () => {
     expect((await some.latest(MEMBER)).status).toBe('ready');
   });
 
+  test('the link lives storage.download_url_seconds, read on every link (P-0993)', async () => {
+    const s = signer();
+    let setting = 120;
+    const exports = createMemberExports({
+      store: fakeStore({ latest: readyLatest(2 * 86_400) }).store,
+      sign: s.sign,
+      linkSeconds: () => Promise.resolve(setting),
+      now: () => NOW,
+    });
+    expect((await exports.downloadLink(MEMBER)).expires_at).toBe(inSeconds(120));
+    setting = 60;
+    expect((await exports.downloadLink(MEMBER)).expires_at).toBe(inSeconds(60));
+    expect(s.signed.map((x) => x.seconds)).toEqual([120, 60]);
+  });
+
   test('the link: signed for min(300, left) and recorded; refusals record nothing', async () => {
     const s = signer();
     const f = fakeStore({ latest: readyLatest(2 * 86_400) });
