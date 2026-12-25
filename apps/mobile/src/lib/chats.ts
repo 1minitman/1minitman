@@ -49,7 +49,7 @@ export interface ChatsClient {
   GET: Call;
 }
 
-/** Pages read at most by `everyConversation`: far past any plan's chats. */
+/** Pages read at most by `everyConversation`: far past any plan's chats; more is an error. */
 export const EVERY_CONVERSATION_MAX_PAGES = 50;
 
 /**
@@ -67,7 +67,9 @@ export const everyConversation = async (
     if (!next.next_cursor) return items;
     cursor = next.next_cursor;
   }
-  return items;
+  // Past the cap the list would be partial, and a Save would leave chats out without saying so:
+  // fail, so BL6 shows the error instead.
+  throw new Error(`more than ${EVERY_CONVERSATION_MAX_PAGES} pages of conversations`);
 };
 
 export interface ChatsCalls {
