@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -110,6 +110,39 @@ test.describe('help centre (A27, P-0743)', () => {
     await page.getByTestId('help.category_reason').fill('Rename');
     await page.getByTestId('help.category_save').click();
     await expect(page.getByText('Another category already has this key.')).toBeVisible();
+  });
+
+  test('P-1021: X8 (g) a category refused by the API says so under the field, on a new one and a change', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/support/help/categories');
+    const refused = (path: string) => () =>
+      problem(422, 'validation', { errors: [{ path, code: 'not_allowed', message: 'English' }] });
+    console.answer('POST /admin/v1/help/categories', refused('icon'));
+    console.answer('PATCH /admin/v1/help/categories/2', refused('title_key'));
+
+    await page.getByTestId('help.new_category').click();
+    await page.getByTestId('help.category_key').fill('groups');
+    await page.getByTestId('help.category_titleKey').fill('help.cat.groups');
+    await page.getByTestId('help.category_icon').fill('rocket');
+    await page.getByTestId('help.category_sort').fill('25');
+    await page.getByTestId('help.category_reason').fill('Groups launch');
+    await page.getByTestId('help.category_save').click();
+    await expect(page.getByTestId('help.category_icon')).toHaveAccessibleDescription(
+      /That choice for Icon isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('help.category_icon')).toHaveValue('rocket');
+    await expect(page.getByTestId('help.category_reason')).toHaveValue('Groups launch');
+
+    await page.getByRole('button', { name: 'Edit billing' }).click();
+    await page.getByTestId('help.category_titleKey').fill('help.cat.money');
+    await page.getByTestId('help.category_reason').fill('Clearer title');
+    await page.getByTestId('help.category_save').click();
+    await expect(page.getByTestId('help.category_titleKey')).toHaveAccessibleDescription(
+      /That choice for Title key isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('help.category_titleKey')).toHaveValue('help.cat.money');
+    await expect(page.getByTestId('help.category_reason')).toHaveValue('Clearer title');
   });
 
   test('a new article: its errors, then a draft with a reason and a key, opened after', async ({

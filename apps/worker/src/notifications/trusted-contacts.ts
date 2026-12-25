@@ -80,6 +80,11 @@ export const trustedRetryOf = async (database: Pick<Database, 'db'>): Promise<Tr
 /** A claim holds the row this long; past it, the row is taken again. */
 export const TRUSTED_LEASE_MS = 5 * 60_000;
 /**
+ * The bound on one trusted-contact send when no `twilioTimeoutMs` is given; the job reads
+ * `vendors.twilio.timeout_ms`, seeded at the same value, when each run starts (P-1005, TRX-781).
+ */
+export const TRUSTED_SEND_TIMEOUT_MS = 10_000;
+/**
  * Twilio's "the number has opted out" (Advanced Opt-Out, GAP-MOD13-21): final for the message, and
  * the number's contacts are opted out to stay in step (coordinator, 15 Dec 2026).
  */
@@ -123,6 +128,8 @@ export interface TrustedDeps {
   render: TrustedRenderer;
   /** The site's origin for LG5 links (`https://…`, no trailing slash); null: share texts wait. */
   linkBase: string | null;
+  /** `vendors.twilio.timeout_ms`, read when the run starts (P-1005); `TRUSTED_SEND_TIMEOUT_MS` when absent. */
+  twilioTimeoutMs?: number;
   now?: () => Date;
   /** The `trusted_contacts.*` retry keys, read when the run starts (P-1008); else the constants. */
   retry?: TrustedRetry;
@@ -284,7 +291,7 @@ export const deliverTrustedOne = async (
   try {
     const result = await send.sender.send(
       { to: send.to, body: send.body },
-      { signal: AbortSignal.timeout(10_000) },
+      { signal: AbortSignal.timeout(deps.twilioTimeoutMs ?? TRUSTED_SEND_TIMEOUT_MS) },
     );
     providerId = result.providerMessageId;
     outcome = { kind: 'sent' };

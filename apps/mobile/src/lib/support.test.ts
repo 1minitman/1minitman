@@ -147,6 +147,35 @@ describe('the outbox sender (P-0878)', () => {
     expect(useSupportOutboxStore.getState().refused).toEqual([]);
   });
 
+  test('a 429 keeps the message with its Retry-After and does not hold up other kinds (P-1013 X5)', async () => {
+    const outbox = box();
+    const calls = fakeCalls();
+    calls.reply.mockRejectedValueOnce(
+      new AppError({
+        reason: 'rate_limited',
+        status: 429,
+        requestId: 'req-1',
+        retry: 'backoff',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: 15,
+      }),
+    );
+    registerSupportSender(outbox, calls);
+    const other = jest.fn(async () => {});
+    outbox.registerSender('test.other', { send: other });
+    const item = queueSupportMessage(TICKET, 'Hello?', outbox);
+    outbox.enqueue('test.other', { a: 1 });
+    const result = await outbox.flush();
+    expect(result).toMatchObject({ sent: 1, dropped: 0, left: 1 });
+    expect(result.retryAt).not.toBeNull();
+    expect(other).toHaveBeenCalledTimes(1);
+    // Not refused: no failed bubble, still queued for the retry.
+    expect(useSupportOutboxStore.getState().refused).toEqual([]);
+    expect(queuedSupportMessages(outbox).map((queued) => queued.id)).toEqual([item!.id]);
+  });
+
   test('offline it waits, queued; online it goes once', async () => {
     useNetworkStore.setState({ online: false });
     const outbox = box();

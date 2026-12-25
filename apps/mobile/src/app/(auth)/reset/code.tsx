@@ -6,11 +6,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { AuthIcon } from '@/components/auth/auth-icon';
 import { ErrorText, useAnnounceChange } from '@/components/feedback';
+import { WaitBox } from '@/components/wait-box';
 import { recoveryCalls } from '@/lib/auth/recovery';
 import { clock, isCompleteCode, minutesUntil } from '@/lib/auth/sign-in';
-import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
+import { toAppError, waitEndsAt, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -28,13 +30,19 @@ export default function ResetCode() {
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // P-1012 (X3): a refused resend moves the resend countdown to the server's time; a pause
+  // after wrong codes is counted down and holds Continue.
+  const [resendAfter, setResendAfter] = useState<number | null>(null);
+  const pause = useRetryWait();
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const waitMs = started ? new Date(started.resend_at).getTime() - now : 0;
+  const waitMs = started
+    ? Math.max(new Date(started.resend_at).getTime(), resendAfter ?? 0) - now
+    : 0;
   useAnnounceChange(started && waitMs <= 0 ? t('auth.enterCode.resend') : null);
 
   if (!started) return null;
@@ -47,7 +55,14 @@ export default function ResetCode() {
   const message = (() => {
     if (!error) return null;
     if (error.reason === 'code_expired') return t('auth.resetCode.expired');
-    return messageOr(t, messageKeyFor(error), 'error.internal');
+    // The tries left, as E2 says them (P-1012).
+    if (error.reason === 'code_wrong' && error.triesLeft !== null) {
+      return fillMessage(
+        t(error.triesLeft === 1 ? 'auth.signUp.code.wrong.one' : 'auth.signUp.code.wrong.other'),
+        { count: error.triesLeft },
+      );
+    }
+    return errorText(t, error);
   })();
 
   const resend = async () => {
@@ -55,20 +70,26 @@ export default function ResetCode() {
     setCode('');
     try {
       store.resetStarted(email, await recoveryCalls.startReset(email));
+      setResendAfter(null);
     } catch (thrown) {
-      setError(toAppError(thrown));
+      const failure = toAppError(thrown);
+      const until = waitEndsAt(failure, Date.now());
+      if (until !== null && failure.reason !== 'locked') setResendAfter(until);
+      else setError(failure);
     }
   };
 
   const verify = async () => {
-    if (busy || !isCompleteCode(code)) return;
+    if (busy || pause.waiting || !isCompleteCode(code)) return;
     setBusy(true);
     setError(null);
     try {
       store.resetVerified(await recoveryCalls.verifyReset(email, code));
       router.push('/reset/new-password');
     } catch (thrown) {
-      setError(toAppError(thrown));
+      const failure = toAppError(thrown);
+      if (failure.reason === 'locked') pause.holdFor(failure);
+      setError(failure);
       setCode('');
     } finally {
       setBusy(false);
@@ -101,12 +122,19 @@ export default function ResetCode() {
             error={message !== null}
             editable={!busy}
             accessibilityLabel={t('auth.resetCode.label')}
+            // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+            // one-time-code suggestion taken, without first tapping the boxes.
+            autoFocus
             testID="resetCode.input"
           />
         </View>
         {message ? (
           <View className="mt-3">
-            <ErrorText testID="resetCode.error">{message}</ErrorText>
+            {pause.waiting && error?.reason === 'locked' ? (
+              <WaitBox message={message} secondsLeft={pause.secondsLeft} testID="resetCode.wait" />
+            ) : (
+              <ErrorText testID="resetCode.error">{message}</ErrorText>
+            )}
           </View>
         ) : null}
 
@@ -150,7 +178,7 @@ export default function ResetCode() {
           <Button
             label={t('auth.resetCode.continue')}
             testID="resetCode.submit"
-            disabled={busy || !isCompleteCode(code)}
+            disabled={busy || pause.waiting || !isCompleteCode(code)}
             onPress={() => void verify()}
           />
           {isCompleteCode(code) ? null : (

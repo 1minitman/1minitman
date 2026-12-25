@@ -12,11 +12,12 @@ import {
   isCompleteCode,
   minutesUntil,
   signInCalls,
+  signInTokenEnded,
   type CodeChannel,
 } from '@/lib/auth/sign-in';
-import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
+import { toAppError, waitEndsAt, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useSignInStore } from '@/stores/sign-in';
 
 /** The screen renders only with a pending sign-in or a phone code, so one of them is set. */
@@ -43,16 +44,18 @@ export default function VerifyCode() {
   const [error, setError] = useState<AppError | null>(null);
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  // P-1012 (X3): a refused resend (409 cooldown, 429) moves the resend countdown to the
+  // server's time, as E2 does.
+  const [resendAfter, setResendAfter] = useState<number | null>(null);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
 
-  const resendReady =
-    sent !== null && new Date(sent.code.resend_at).getTime() - now <= 0
-      ? t('auth.enterCode.resend')
-      : null;
+  const resendAt =
+    sent === null ? 0 : Math.max(new Date(sent.code.resend_at).getTime(), resendAfter ?? 0);
+  const resendReady = sent !== null && resendAt - now <= 0 ? t('auth.enterCode.resend') : null;
   // The countdown is not a live region (it would speak every second): its end is said once.
   useAnnounceChange(resendReady);
 
@@ -64,7 +67,7 @@ export default function VerifyCode() {
     destination: sent.code.destination_hint,
     minutes,
   });
-  const waitMs = new Date(sent.code.resend_at).getTime() - now;
+  const waitMs = resendAt - now;
   const offersAlternatives =
     channel === 'sms' &&
     pending !== null &&
@@ -80,8 +83,17 @@ export default function VerifyCode() {
         { count },
       );
     }
-    return messageOr(t, messageKeyFor(error), 'error.internal');
+    return errorText(t, error);
   })();
+
+  // P-1028 (TRX-804) M5: a spent or expired pending token cannot be retried here: the OTP is
+  // cleared and the sign-in starts again at L1, or at P1 for a phone sign-in. An expired code stays
+  // here: the error says so, the OTP is cleared and Resend asks for another.
+  const restart = (failure: AppError) => {
+    setCode('');
+    store.signInEnded(errorText(t, failure));
+    router.replace(phone ? '/sign-in-phone' : '/sign-in');
+  };
 
   const send = async (by: CodeChannel) => {
     setError(null);
@@ -89,8 +101,16 @@ export default function VerifyCode() {
     try {
       if (phone) store.phoneCodeSent(phone.e164, await recoveryCalls.startPhone(phone.e164));
       else if (pending) store.codeSent(by, await signInCalls.startDevice(pending.token, by));
+      setResendAfter(null);
     } catch (thrown) {
-      setError(toAppError(thrown));
+      const failure = toAppError(thrown);
+      if (signInTokenEnded(failure)) {
+        restart(failure);
+        return;
+      }
+      const until = waitEndsAt(failure, Date.now());
+      if (until !== null && failure.reason !== 'locked') setResendAfter(until);
+      else setError(failure);
     }
   };
 
@@ -110,7 +130,18 @@ export default function VerifyCode() {
       store.signedIn(result.newDevice);
       router.replace(begun ? '/signed-in' : '/');
     } catch (thrown) {
-      setError(toAppError(thrown));
+      const failure = toAppError(thrown);
+      // A pause opens X1, as on L1 (P-1012, X3).
+      if (failure.reason === 'locked' && failure.until) {
+        store.locked(failure.until);
+        router.replace('/locked');
+        return;
+      }
+      if (signInTokenEnded(failure)) {
+        restart(failure);
+        return;
+      }
+      setError(failure);
       setCode('');
     } finally {
       setBusy(false);
@@ -160,6 +191,9 @@ export default function VerifyCode() {
             error={message !== null}
             editable={!busy}
             accessibilityLabel={t('auth.enterCode.label')}
+            // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+            // one-time-code suggestion taken, without first tapping the boxes.
+            autoFocus
             testID="verifyCode.input"
           />
         </View>

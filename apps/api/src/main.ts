@@ -72,6 +72,7 @@ import {
   variantCardPhotoSigner,
 } from './modules/discovery';
 import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
+import { vendorTimeoutReader } from './platform/vendor-timeout';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -588,6 +589,12 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// P-1005 (TRX-781; migration 0293): each vendor call reads its timeout key when it is made, and
+// uses the coded value when the key is unset or out of its bounds, or cannot be read (a config
+// read that fails must not fail the vendor call it times). The readers run only once requests
+// arrive, after `platformConfig` below exists.
+const vendorTimeout = vendorTimeoutReader((key) => platformConfig.remoteConfig.get(key));
+const breachTimeoutMs = vendorTimeout('vendors.pwned.timeout_ms');
 // The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
 // change (MOD-03-API-08).
 const credentialCore = createCredentialCore({
@@ -595,13 +602,15 @@ const credentialCore = createCredentialCore({
   redis,
   redisTimeoutMs: redisCommandTimeout,
   rateLimits,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   integrity: integrityVerifierFor(env.APP_ENV),
   logger,
 });
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
-const fieldKeys = fieldKeySourceFromEnv(env);
+const fieldKeys = fieldKeySourceFromEnv(env, {
+  timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
+});
 if (!fieldKeys) {
   logger.warn('field encryption is off: TOTP factors cannot be used', {
     missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
@@ -692,7 +701,12 @@ const webhooks = createWebhookIntake({
 
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
-const notifications = createNotifications({ env, webhooks, logger });
+const notifications = createNotifications({
+  env,
+  webhooks,
+  logger,
+  sendTimeoutMs: vendorTimeout('vendors.default.timeout_ms'),
+});
 
 // MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
 registerBillingWebhooks({ env, webhooks, logger });
@@ -740,7 +754,11 @@ if (!invoiceStorage && env.APP_ENV !== 'local') {
 }
 const exportsStorage =
   (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
-    ? createR2Storage({ ...r2ConfigFromEnv(env), timeoutMs: storageSettings.timeoutMs })
+    ? createR2Storage({
+        ...r2ConfigFromEnv(env),
+        timeoutMs: storageSettings.timeoutMs,
+        digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
+      })
     : null;
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
@@ -779,7 +797,7 @@ const adminAccess = createAdminAccess({
     }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
-    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   },
 });
 // MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
@@ -1024,7 +1042,7 @@ const memberSignup = createEmailSignupModule({
 const memberOnboarding = createOnboardingModule({
   database,
   redis,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   outbox: notifications.outbox,
   logger,
 });
@@ -1308,6 +1326,7 @@ const memberOAuth =
         signIn: memberSignIn,
         sessions: sessionTokens,
         audiences: oauthAudiencesFromEnv(env),
+        jwksTimeoutMs: vendorTimeout('vendors.oauth_jwks.timeout_ms'),
         logger,
         ...(codeEmailSender ? { sender: codeEmailSender } : {}),
       })
@@ -1343,6 +1362,7 @@ const memberSignInMethods = memberOAuth
       redisTimeoutMs: redisCommandTimeout,
       core: credentialCore,
       audiences: oauthAudiencesFromEnv(env),
+      jwksTimeoutMs: vendorTimeout('vendors.oauth_jwks.timeout_ms'),
       logger,
     })
   : null;
@@ -1568,7 +1588,11 @@ const app = createApp({
     profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
-    webCheckout: createWebCheckoutModule({ database, env }),
+    webCheckout: createWebCheckoutModule({
+      database,
+      env,
+      flutterwaveTimeoutMs: vendorTimeout('vendors.flutterwave.timeout_ms'),
+    }),
     trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,

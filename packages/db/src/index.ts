@@ -47,7 +47,13 @@ export {
   sendablePushTokens,
 } from './push-tokens';
 export type { PushOutcome, PushTokenRecord, RegisterPushTokenInput } from './push-tokens';
-export { recordWebhookEvent } from './webhooks';
+export {
+  INTERNAL_EVENT_PREFIXES,
+  INTERNAL_SOURCES,
+  isInternalEventId,
+  isInternalSource,
+  recordWebhookEvent,
+} from './webhooks';
 export type { NewWebhookEvent, StoredWebhookEvent } from './webhooks';
 export { auditHashInput, auditLogConditions, auditLogWhere, likePrefix } from './audit-log';
 export {
@@ -433,3 +439,12 @@ export {
   type RevenuePoint,
 } from './analytics-overview';
 export { otpDelivery, type OtpDelivery } from './analytics-otp';
+// P-1005 (TRX-781): vendor call timeouts from remote_config, with the coded fallbacks.
+export {
+  readVendorTimeout,
+  readVendorTimeoutSql,
+  VENDOR_TIMEOUTS,
+  vendorTimeoutFrom,
+  type VendorTimeoutKey,
+  type VendorTimeoutRule,
+} from './vendor-timeouts';

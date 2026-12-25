@@ -2,10 +2,10 @@ import { Button, PairMark, Text, useThemeColor } from '@1minitman/ui-native';
 import { useEffect } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { messageKeyFor, type AppError } from '@/lib/errors';
+import { type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { reportError } from '@/lib/sentry';
 
 export interface StartFailedProps {
@@ -35,7 +35,7 @@ export const StartFailed = ({ error, onRetry }: StartFailedProps) => {
         </View>
         <View className="max-w-[320px] gap-2">
           <Text accessibilityRole="alert" className="text-center" testID="splash.failed.message">
-            {fillMessage(messageOr(t, messageKeyFor(error), 'error.internal'), {
+            {fillMessage(errorText(t, error), {
               request_id: error.requestId ?? '–',
             })}
           </Text>

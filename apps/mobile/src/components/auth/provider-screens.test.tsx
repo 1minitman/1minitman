@@ -235,6 +235,8 @@ describe('S2 link to your account', () => {
     expect(screen.getByTestId('linkProvider.confirm').props.accessibilityState).toMatchObject({
       disabled: true,
     });
+    // Focused once shown (P-0996): the keyboard is up without a tap on the boxes.
+    expect(screen.getByTestId('linkProvider.code').props.autoFocus).toBe(true);
     await fireEvent.changeText(screen.getByTestId('linkProvider.code'), '482913');
     await fireEvent.press(screen.getByTestId('linkProvider.confirm'));
     expect(calls.link).toHaveBeenCalledWith('link-1', { code: '482913' });

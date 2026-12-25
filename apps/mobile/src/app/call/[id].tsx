@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, chatsCalls } from '@/lib/chats';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { useFlag } from '@/stores/flags';
 
@@ -42,6 +44,21 @@ export default function CallScreen() {
       return (
         <View testID="mf4.loading">
           <Skeleton className="h-16 w-full rounded" />
+        </View>
+      );
+    }
+    if (callsOn && !entitlements.data) {
+      // P-1013 (TRX-789) M8: the entitlements read failed: the error with Retry, never "Calls come
+      // with Gold" for a plan that is not known.
+      return (
+        <View className="gap-3">
+          <ErrorText testID="mf4.error">{errorText(t, toAppError(entitlements.error))}</ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="mf4.retry"
+            onPress={() => void entitlements.refetch()}
+          />
         </View>
       );
     }

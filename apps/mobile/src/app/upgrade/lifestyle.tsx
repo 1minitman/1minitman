@@ -6,6 +6,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { FlowError } from '@/components/upgrade/flow-error';
 import { ProfileQuestion } from '@/components/upgrade/profile-question';
 import {
   ANSWERS_KEY,
@@ -15,10 +16,10 @@ import {
   toggleAnswer,
   type ProfileSet,
 } from '@/lib/enrich';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { filterCalls } from '@/lib/filters';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, firstFieldErrorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
@@ -63,9 +64,7 @@ export default function Lifestyle() {
         <AuthHeader onBack={() => router.back()} title={t('p1.title')} />
         {loadError ? (
           <View className="gap-3">
-            <ErrorText testID="p1.loadError">
-              {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
-            </ErrorText>
+            <ErrorText testID="p1.loadError">{errorText(t, toAppError(loadError))}</ErrorText>
             <Button
               label={t('common.retry')}
               variant="secondary"
@@ -120,7 +119,8 @@ export default function Lifestyle() {
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'precondition_failed') setStale(true);
-      else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      // A 422 on an answer says what is wrong with it (P-1012, X2).
+      else setFailure(firstFieldErrorText(t, error, t('p1.title')) ?? errorText(t, error));
     } finally {
       setSaving(false);
     }
@@ -206,6 +206,7 @@ export default function Lifestyle() {
           />
         ))}
 
+        <FlowError failed={flow.failed} retry={flow.retry} />
         <Button
           label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
           testID="p1.save"

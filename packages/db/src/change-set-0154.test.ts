@@ -225,6 +225,63 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
     expect([seen.after!.n - seen.before, seen.after!.unread]).toEqual([1, 1]);
   });
 
+  test('P-1017 (0294): a blocked pair, either way, is never told: the invitee finds no date, the creator a chat that is not live; unblocked, the answer goes through', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const live = String(await date(tx, w, w.A));
+      const out: Record<string, unknown> = {};
+      for (const [blocker, blocked] of [
+        [w.A, w.B],
+        [w.B, w.A],
+      ] as const) {
+        await tx`SAVEPOINT b`;
+        await tx`INSERT INTO blocks (blocker_id, blocked_id, surface)
+                 VALUES (${blocker}, ${blocked}, 'chat_actions')`;
+        const key = blocker === w.A ? 'aBlocksB' : 'bBlocksA';
+        out[key] = [
+          await respond(tx, w.B, live, 'going'),
+          await propose(tx, w.B, live, new Date(Date.now() + 3 * 86_400_000).toISOString()),
+          await propose(tx, w.A, live, new Date(Date.now() + 3 * 86_400_000).toISOString()),
+        ];
+        await tx`ROLLBACK TO SAVEPOINT b`;
+      }
+      // The positive control: the same calls with no block.
+      out.unblocked = String(await respond(tx, w.B, live, 'going')).split(' ')[0];
+      return out;
+    });
+    // The invitee no longer sees the date (0154's meetup_visible_to): the answer to an unknown
+    // meet-up. The creator, who still sees it, gets the answer of a chat that is not live. Neither
+    // is `blocked`, and neither depends on who blocked whom.
+    const answers = ['P0002 not found', 'P0002 not found', '55000 not live'];
+    expect(seen).toEqual({ aBlocksB: answers, bBlocksA: answers, unblocked: 'going' });
+  });
+
+  test('P-1019 (0296): a date with a banned or suspended member is refused as with a block; a restricted or deletion-pending one is planned', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const out: Record<string, unknown> = {};
+      for (const status of ['banned', 'suspended', 'restricted', 'deletion_pending']) {
+        await tx`SAVEPOINT s`;
+        await tx`
+          UPDATE users SET status = ${status}::account_status_t,
+                 deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
+                                               THEN now() + interval '14 days' END
+           WHERE id = ${w.B}::uuid`;
+        const planned = await date(tx, w, w.A);
+        out[status] =
+          typeof planned === 'string' && /^[0-9a-f-]{36}$/.test(planned) ? 'planned' : planned;
+        await tx`ROLLBACK TO SAVEPOINT s`;
+      }
+      return out;
+    });
+    expect(seen).toEqual({
+      banned: '55000 not live',
+      suspended: '55000 not live',
+      restricted: 'planned',
+      deletion_pending: 'planned',
+    });
+  });
+
   test('a date is refused as a send is: a request, read-only or closed chat, a read-only or hidden participant, a blocked pair, a stranger, a second open invite', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
@@ -258,7 +315,8 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
       readOnlyParticipant: '55000 not live',
       hiddenParticipant: '55000 not live',
       stranger: 'P0002 not found',
-      blocked: '42501 blocked',
+      // P-1017 (0294): a blocked pair is answered as a chat that is not live (MOD-09 rule 12).
+      blocked: '55000 not live',
       first: 'string',
       second: '55000 open invite',
     });

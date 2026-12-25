@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
 import { answerCatalogues, reasonRequest } from './support/catalogues';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
@@ -456,6 +456,59 @@ test.describe('languages and report reasons (MOD-02-ADM-03b)', () => {
     expect(await violations(page)).toEqual([]);
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     expect(await violations(page)).toEqual([]);
+  });
+});
+
+test.describe('P-1021 (X8): a 422 on a catalogue row', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  test('P-1021: X8 (a) a create refused by the API names the field and keeps the form', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/engagement/catalogues/languages/new');
+    console.answer('POST /admin/v1/catalogues/languages', () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'native_name', code: 'contact_details', message: 'English' }],
+      }),
+    );
+    await page.getByRole('textbox', { name: 'Code', exact: true }).fill('pt-BR');
+    await page.getByTestId('catalogues.field-native').fill('Português');
+    await page.getByTestId('rbac.reason').fill(REASON);
+    await page.getByRole('button', { name: 'Add language' }).click();
+    await expect(page.getByTestId('catalogues.field-native')).toHaveAccessibleDescription(
+      /Remove contact details from Native name\./,
+    );
+    await expect(page.getByTestId('rbac.error-summary')).toContainText(
+      'Remove contact details from Native name.',
+    );
+    await expect(page).toHaveURL(/\/engagement\/catalogues\/languages\/new$/);
+    await expect(page.getByTestId('catalogues.field-native')).toHaveValue('Português');
+    await expect(page.getByTestId('rbac.reason')).toHaveValue(REASON);
+    // Changing the field puts the API's sentence away.
+    await page.getByTestId('catalogues.field-native').fill('Portugues');
+    await expect(page.getByTestId('catalogues.field-native')).not.toHaveAccessibleDescription(
+      /contact details/,
+    );
+  });
+
+  test('P-1021: X8 (a) a change refused by the API names the field and keeps the form', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/engagement/catalogues/industries/9');
+    console.answer('PATCH /admin/v1/catalogues/industries/{id}', () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'aliases', code: 'not_allowed', message: 'English' }],
+      }),
+    );
+    await page.getByLabel('Aliases').fill('media, film');
+    await page.getByLabel('Reason').fill(REASON);
+    await page.getByRole('button', { name: 'Save industry' }).click();
+    await expect(page.getByLabel('Aliases')).toHaveAccessibleDescription(
+      /That choice for Aliases isn.t available\. Pick another\./,
+    );
+    await expect(page).toHaveURL(/\/engagement\/catalogues\/industries\/9$/);
+    await expect(page.getByLabel('Aliases')).toHaveValue('media, film');
+    await expect(page.getByLabel('Reason')).toHaveValue(REASON);
   });
 });
 

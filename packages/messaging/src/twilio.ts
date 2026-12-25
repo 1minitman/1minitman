@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postForm, trimTrailingSlashes } from './http';
+import { isRecord, sendTimeoutOf, type SendTimeout, postForm, trimTrailingSlashes } from './http';
 import { SenderError, type SmsSender } from './ports';
 
 // `SmsSender` on Twilio Programmable Messaging (MOD-11-WRK-followup-twilio-sms-a, GAP-MOD11-18,
@@ -23,7 +23,8 @@ export interface TwilioConfig {
   sender: TwilioSender;
   /** Tests only: where the REST API is. */
   baseUrl?: string;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.default.timeout_ms` (P-1005). */
+  timeoutMs?: SendTimeout;
   fetch?: typeof fetch;
 }
 
@@ -75,7 +76,7 @@ export const createTwilioSmsSender = (config: TwilioConfig): SmsSender => {
         url,
         headers: { authorization },
         body: { To: message.to, Body: message.body, ...from },
-        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,
       });

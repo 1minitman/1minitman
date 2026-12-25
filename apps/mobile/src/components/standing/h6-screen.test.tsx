@@ -132,13 +132,44 @@ describe('H6 (P-0715)', () => {
 
   test('a refused appeal says why and keeps the form', async () => {
     read.mockResolvedValue(STANDING());
-    appeal.mockRejectedValue(refusal('window_closed', 409));
+    appeal.mockRejectedValue(refusal('dependency_unavailable', 503));
     await open();
     await fireEvent.press(await screen.findByTestId('h6.appeal'));
     await fireEvent.changeText(screen.getByTestId('h6.appeal.form.text'), 'My side');
     await fireEvent.press(screen.getByTestId('h6.appeal.form.send'));
     expect(await screen.findByTestId('h6.appeal.form.error')).toBeOnTheScreen();
     expect(screen.getByTestId('h6.appeal.form')).toBeOnTheScreen();
+  });
+
+  test('410 window_closed (P-1028, TRX-804, M12): the status is read again, the form closes, appeal copy', async () => {
+    read.mockResolvedValue(STANDING());
+    appeal.mockRejectedValue(refusal('window_closed', 410));
+    await open();
+    await fireEvent.press(await screen.findByTestId('h6.appeal'));
+    await fireEvent.changeText(screen.getByTestId('h6.appeal.form.text'), 'My side');
+    read.mockResolvedValue(STANDING({ can_appeal: true }));
+    const reads = read.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('h6.appeal.form.send'));
+    expect(await screen.findByTestId('h6.appeal.ended')).toHaveTextContent(
+      'The time to appeal this decision has passed.',
+    );
+    expect(screen.queryByTestId('h6.appeal.form')).toBeNull();
+    expect(screen.queryByTestId('h6.appeal')).toBeNull();
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  test('409 already_requested (P-1028, TRX-804, M12): the re-read appeal shows where it stands', async () => {
+    read.mockResolvedValue(STANDING());
+    appeal.mockRejectedValue(refusal('already_requested', 409));
+    await open();
+    await fireEvent.press(await screen.findByTestId('h6.appeal'));
+    await fireEvent.changeText(screen.getByTestId('h6.appeal.form.text'), 'My side');
+    read.mockResolvedValue(
+      STANDING({ appeal: { public_ref: 'A-7', status: 'submitted' }, can_appeal: false }),
+    );
+    await fireEvent.press(screen.getByTestId('h6.appeal.form.send'));
+    expect(await screen.findByTestId('h6.appeal.status')).toHaveTextContent(/reference A-7/);
+    expect(screen.queryByTestId('h6.appeal.form')).toBeNull();
   });
 
   test('an appeal already made shows where it stands; a closed window says so', async () => {

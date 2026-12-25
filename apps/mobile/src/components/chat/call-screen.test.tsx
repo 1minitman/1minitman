@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import CallScreen from '@/app/call/[id]';
 import { api } from '@/lib/api';
 import { chatsCalls } from '@/lib/chats';
+import { AppError } from '@/lib/errors';
 import { profileCalls } from '@/lib/profile';
 import { useFlagsStore } from '@/stores/flags';
 
@@ -102,6 +103,32 @@ describe('MF4 calls at launch', () => {
     } as never);
     await open();
     expect(screen.getByTestId('mf4.notGold')).toBeOnTheScreen();
+  });
+
+  // P-1013 (TRX-789) M8: a failed entitlements read is an error with Retry, never "not Gold".
+  it('calls on and the entitlements read fails: the error with Retry, not "Calls come with Gold"', async () => {
+    useFlagsStore.getState().setFlags({ 'calls.enabled': true });
+    entitlements.mockRejectedValueOnce(
+      new AppError({
+        reason: 'dependency_unavailable',
+        status: 503,
+        requestId: 'req-1',
+        retry: 'backoff',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await open();
+    expect(screen.queryByTestId('mf4.notGold')).toBeNull();
+    expect(screen.getByTestId('mf4.error')).toHaveTextContent(
+      "We can't reach our servers right now. Try again in a moment.",
+    );
+    await fireEvent.press(screen.getByTestId('mf4.retry'));
+    await flush();
+    expect(entitlements).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('mf4.soon')).toBeOnTheScreen();
   });
 
   it('calls on with Gold: still "Coming soon" (calling comes after launch)', async () => {

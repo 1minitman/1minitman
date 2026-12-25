@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson, trimTrailingSlashes } from './http';
+import { isRecord, sendTimeoutOf, type SendTimeout, postJson, trimTrailingSlashes } from './http';
 import { SenderError, type SmsSender } from './ports';
 
 export const TERMII_PROVIDER = 'termii';
@@ -14,7 +14,8 @@ export interface TermiiConfig {
   /** `TERMII_BASE_URL`: the account's own base URL, shown on the Termii dashboard. */
   baseUrl: string;
   channel?: TermiiChannel;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.default.timeout_ms` (P-1005). */
+  timeoutMs?: SendTimeout;
   fetch?: typeof fetch;
 }
 
@@ -40,7 +41,7 @@ export const createTermiiSmsSender = (config: TermiiConfig): SmsSender => {
           type: 'plain',
           channel: config.channel ?? 'generic',
         },
-        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,
       });

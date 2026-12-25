@@ -155,6 +155,30 @@ test.describe('app versions (A31d)', () => {
     await expect(page.getByTestId('versions.impact')).toHaveText('');
   });
 
+  test('P-1021: X8 (c) a field the API refuses is said under it, and the dialog keeps the form', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer('POST /admin/v1/config/app-versions', () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'store_url', code: 'not_allowed', message: 'English' }],
+      }),
+    );
+    await page.getByTestId('versions.new').click();
+    await dialog(page).getByLabel('Store link').fill('https://store.example.com/other');
+    await dialog(page).getByLabel('Reason').fill(REASON);
+    await dialog(page).getByRole('button', { name: 'Save rule' }).click();
+    await expect(dialog(page).getByLabel('Store link')).toHaveAccessibleDescription(
+      /That choice for Store link isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('rbac.error-summary')).toContainText('Store link');
+    await expect(dialog(page)).toBeVisible();
+    await expect(dialog(page).getByLabel('Store link')).toHaveValue(
+      'https://store.example.com/other',
+    );
+    await expect(dialog(page).getByLabel('Reason')).toHaveValue(REASON);
+  });
+
   test('has no axe violations in light and dark, page and dialog', async ({ page }) => {
     await open(page);
     expect(await violations(page)).toEqual([]);

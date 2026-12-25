@@ -49,6 +49,29 @@ export interface ChatsClient {
   GET: Call;
 }
 
+/** Pages read at most by `everyConversation`: far past any plan's chats; more is an error. */
+export const EVERY_CONVERSATION_MAX_PAGES = 50;
+
+/**
+ * Every conversation, every page (P-1011, M19): BL6's kept chats are chosen from all of them, so a
+ * Save never leaves out the ones past the first page. `read` is the page reader (`chatsCalls`'s).
+ */
+export const everyConversation = async (
+  read: (cursor?: string) => Promise<ConversationsPage>,
+): Promise<ConversationRow[]> => {
+  const items: ConversationRow[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < EVERY_CONVERSATION_MAX_PAGES; page += 1) {
+    const next = await read(cursor);
+    items.push(...next.items);
+    if (!next.next_cursor) return items;
+    cursor = next.next_cursor;
+  }
+  // Past the cap the list would be partial, and a Save would leave chats out without saying so:
+  // fail, so BL6 shows the error instead.
+  throw new Error(`more than ${EVERY_CONVERSATION_MAX_PAGES} pages of conversations`);
+};
+
 export interface ChatsCalls {
   conversations: (cursor?: string) => Promise<ConversationsPage>;
   /** Null when the plan has no 1-minute intro (403 `entitlement`): the row is not shown. */

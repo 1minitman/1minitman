@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import {
   FILTERED,
@@ -363,6 +363,32 @@ test.describe('media review (A13, P-0891)', () => {
     expect(console.sent(`POST /admin/v1/prompts/${VOICE_ANSWER}/decide`)).toEqual([
       { decision: 'approve', reason: 'Nothing wrong with it' },
     ]);
+  });
+
+  test('P-1021: C2 a 422 on a prompt decision keeps the dialog open with the reason and the field error', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/safety/media?tab=prompts');
+    const op = `POST /admin/v1/prompts/${TEXT_ANSWER}/decide`;
+    console.answer(op, () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'reason', code: 'contact_details', message: 'English' }],
+      }),
+    );
+    const text = page.locator(`[data-testid="prompt.row"][data-answer-id="${TEXT_ANSWER}"]`);
+    await text.getByTestId('prompt.approve').click();
+    const dialog = page.getByTestId('prompt.approve_dialog');
+    await dialog.getByTestId('prompt.approve_dialog.reason').fill('Call 0803 000 0000 to check');
+    await dialog.getByTestId('prompt.approve_dialog.confirm').click();
+    await expect(dialog.getByTestId('prompt.approve_dialog.reason')).toHaveAccessibleDescription(
+      /Remove contact details from Your reason\./,
+    );
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('prompt.approve_dialog.reason')).toHaveValue(
+      'Call 0803 000 0000 to check',
+    );
+    await expect(text.getByTestId('prompt.refused')).toHaveCount(0);
+    expect(console.sent(op)).toHaveLength(1);
   });
 
   test('no accessibility violations on the grid, a media page and the prompts', async ({

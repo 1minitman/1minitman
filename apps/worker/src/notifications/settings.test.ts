@@ -7,6 +7,7 @@ import {
   TERMII_PROVIDER,
   TWILIO_PROVIDER,
 } from '@1minitman/messaging';
+import { SMS_SEND_TIMEOUT_MS } from './deliver';
 import type { InboxRedis } from './inbox-signal';
 import { deliverySettingsFromEnv, deliverySettingsFromProcess } from './settings';
 
@@ -176,5 +177,14 @@ describe('SMS and the inbox signal (MOD-11-WRK-01b, TRX-151)', () => {
     });
     const malformed = { ...TWILIO, TWILIO_ACCOUNT_SID: 'ACnot-a-sid' };
     expect(providers(deliverySettingsFromEnv({ APP_ENV: 'staging', ...malformed }))).toEqual({});
+  });
+});
+
+describe('the send timeout (P-1005)', () => {
+  test('vendors.default.timeout_ms as the job read it, else the coded 10 s', () => {
+    expect(deliverySettingsFromEnv({}, () => {}).sendTimeoutMs).toBe(SMS_SEND_TIMEOUT_MS);
+    expect(
+      deliverySettingsFromEnv({ APP_ENV: 'local' }, () => {}, undefined, 4000).sendTimeoutMs,
+    ).toBe(4000);
   });
 });

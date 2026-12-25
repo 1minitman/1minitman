@@ -3,7 +3,12 @@ import { MeSchema, TokenPairSchema, type TokenPair } from '@1minitman/contracts'
 import { createMemberClient } from '@1minitman/contracts/client';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore, type SessionMember } from '@/stores/session';
-import { createApiFetch, parseResponse, setAccessTokenRefresh } from '../api';
+import {
+  createApiFetch,
+  parseResponse,
+  setAccessTokenRefresh,
+  setStandingRefusalHandler,
+} from '../api';
 import { appInfo } from '../app-info';
 import { env } from '../env';
 import { clientError } from '../errors';
@@ -43,6 +48,7 @@ const isLocale = (value: string): value is Locale => (LOCALES as readonly string
  */
 export const createSessionClient = (deps: SessionDeps) => {
   let ended: (reason: string) => Promise<void> = () => Promise.resolve();
+  let rereading: Promise<void> | null = null;
 
   const { refresh, remember } = createRefresher({
     readRefreshToken: deps.readRefreshToken,
@@ -109,6 +115,27 @@ export const createSessionClient = (deps: SessionDeps) => {
       await ended('signed_out');
     },
 
+    /**
+     * A mid-session refusal said the account changed (403 `suspended`, 409 `deletion_state`;
+     * P-1012, X4): who the member is is read again, so the guards route on the new status (H6
+     * for a suspension or ban). Calls refused together read it once. A read that fails leaves
+     * the member as it was.
+     */
+    rereadMember: (): Promise<void> => {
+      const token = deps.store().accessToken;
+      if (!token || !deps.store().member) return Promise.resolve();
+      rereading ??= deps
+        .fetchMe(token)
+        .then((member) => {
+          if (deps.store().member?.id === member.id) deps.store().setMember(member);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          rereading = null;
+        });
+      return rereading;
+    },
+
     /** What a session ended by the server (or by sign-out) clears: set by the app's providers. */
     onSessionEnded: (handler: (reason: string) => Promise<void>) => {
       ended = handler;
@@ -169,3 +196,4 @@ export const session = createSessionClient({
 });
 
 setAccessTokenRefresh(session.refreshAccessToken);
+setStandingRefusalHandler(() => void session.rereadMember());

@@ -298,6 +298,34 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     });
   });
 
+  test('P-1036: a signed vendor row naming a hand-off as its source is refused for good and changes nothing', async () => {
+    const user = await member();
+    const sub = await subscribed(user);
+    const before = cancelled.length;
+    const [forged] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`charge.completed:${crypto.randomUUID()}`}, 'charge.completed', true,
+              ${JSON.stringify({
+                event: 'charge.completed',
+                source: 'stop',
+                data: {
+                  tx_ref: 'fwh.forged',
+                  provider_subscription_id: sub.provider,
+                  member_id: user,
+                },
+              })}::jsonb)
+      RETURNING id::text AS id`;
+    expect(await run([forged!.id])).toMatchObject({ processed: 0 });
+    const [row] = await worker.sql<{ status: string; last: Record<string, unknown> }[]>`
+      SELECT status, attempt_log -> -1 AS last FROM webhook_events WHERE id = ${forged!.id}::uuid`;
+    expect(row).toMatchObject({
+      status: 'failed',
+      last: { error: 'forged_source', permanent: true },
+    });
+    expect(cancelled.length).toBe(before);
+    expect((await subOf(user))[0]!.status).toBe('active');
+  });
+
   test('MOD-16: an erasure cancels the web plan at its period end and marks the deletion', async () => {
     const user = await member();
     const sub = await subscribed(user);

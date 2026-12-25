@@ -1,0 +1,55 @@
+# P-0996 (TRX-771), password reset R2 to R4: the code, a new password, done (R3 completes since
+# P-0998 wired the reset's session ports).
+appId: ${APP_ID}
+name: Reset · the code and a new password
+tags:
+  - signed-out
+  - auth
+---
+- extendedWaitUntil:
+    visible:
+      id: 'resetCode'
+    timeout: 15000
+# The code field is focused on arrival (autoFocus, as on E2), so the code is typed straight in.
+- inputText: ${OTP}
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'newPassword.input'
+    commands:
+      # The number pad covers the button: a tap on the text above closes it (the scroll view
+      # keeps taps for its controls only), then the button.
+      - tapOn:
+          id: 'resetCode.sent'
+          optional: true
+      - tapOn:
+          id: 'resetCode.submit'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: 'newPassword.input'
+    timeout: 20000
+- tapOn:
+    id: 'newPassword.input'
+- inputText: ${NEW_PASSWORD}
+- tapOn:
+    id: 'newPassword.confirm'
+- inputText: ${NEW_PASSWORD}
+# Android's keyboard covers Save: closed there (hideKeyboard is reliable on Android only).
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- tapOn:
+    id: 'newPassword.save'
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow: ../onboarding/dismiss-save-password.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'resetDone'
+    timeout: 20000

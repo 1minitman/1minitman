@@ -132,6 +132,37 @@ test.describe('notifications', () => {
     await expect(page.getByText('Nothing unread')).toBeVisible();
   });
 
+  test('P-1021: C8 a mark refused on the bell, a notice or the page is said in a toast', async ({
+    page,
+  }) => {
+    const fake = await fakeConsoleApi(page, {
+      permissions: ALL_VIEW_PERMISSIONS,
+      notices: [notice(5, { link: '/notifications' }), notice(9)],
+    });
+    const refused = () => problem(503, 'dependency_unavailable');
+    fake.answer('POST /admin/v1/notifications/read-all', refused);
+    fake.answer('POST /admin/v1/notifications/{notification_id}/read', refused);
+    await openShell(page, '/overview', { session: false });
+    const toast = page.getByRole('region', { name: 'Notifications' });
+    const sentence = /A service this needs isn.t connected or isn.t answering\./;
+
+    await bell(page).click();
+    await panel(page).getByRole('button', { name: 'Mark all read' }).click();
+    await expect(toast).toContainText(sentence);
+    await expect(bell(page)).toHaveAccessibleName('Notifications, 2 unread');
+
+    await page.goto('/notifications');
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+    await page.getByTestId('notifications.read-all').click();
+    await expect(toast).toContainText(sentence);
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+    await page.getByTestId('notifications.list').getByTestId('notice').first().click();
+    await expect(toast).toContainText(sentence);
+    expect(fake.keys('POST /admin/v1/notifications/{notification_id}/read')).toHaveLength(1);
+  });
+
   test('with nothing sent, the panel and the page say so', async ({ page }) => {
     await openShell(page, '/notifications');
     await expect(page.getByText('No notifications yet')).toBeVisible();
@@ -182,6 +213,28 @@ test.describe('global search', () => {
     await expect(box).toBeHidden();
   });
 
+  test('a server refusal of the length says keep typing or too long, with no number and no error (P-1027)', async ({
+    page,
+  }) => {
+    // The server enforces admin.search_query_min_chars / _max_chars, here stricter than the
+    // contract's 2..100 the box checks itself.
+    const fake = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
+    fake.answer('GET /admin/v1/search', (_body, _state, _path, query) =>
+      problem(422, 'validation', {
+        errors: [{ path: 'q', code: (query.get('q') ?? '').length < 4 ? 'too_short' : 'too_long' }],
+      }),
+    );
+    await openShell(page, '/overview', { session: false });
+    const field = page.getByTestId('shell.search');
+    const results = page.getByTestId('shell.search.results');
+    await field.fill('ada');
+    await expect(results).toHaveText('Keep typing.');
+    await expect(results.getByRole('alert')).toHaveCount(0);
+    await field.fill('x'.repeat(40));
+    await expect(results).toHaveText("That's too long.");
+    await expect(results.getByRole('alert')).toHaveCount(0);
+  });
+
   test('no match says so; Esc closes the results', async ({ page }) => {
     await openShell(page, '/overview', { console: { searchGroups: GROUPS } });
     const field = page.getByTestId('shell.search');
@@ -189,6 +242,23 @@ test.describe('global search', () => {
     await expect(page.getByTestId('shell.search.empty')).toContainText('No matches for "qwzx"');
     await field.press('Escape');
     await expect(page.getByTestId('shell.search.results')).toBeHidden();
+  });
+});
+
+test.describe('P-1021 (C7): too many searches', () => {
+  test('P-1021: C7 a 429 on the search says how long to wait, from retry_after_seconds', async ({
+    page,
+  }) => {
+    const fake = await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS });
+    fake.answer('GET /admin/v1/search', () =>
+      problem(429, 'rate_limited', { retry_after_seconds: 20 }),
+    );
+    await openShell(page, '/overview', { session: false });
+    await page.getByTestId('shell.search').fill('ada');
+    await expect(page.getByRole('alert').filter({ hasText: 'searches' })).toHaveText(
+      'Too many searches in a short time. Try again in 20 seconds.',
+    );
+    await expect(page.getByText('Search isn’t available right now.')).toHaveCount(0);
   });
 });
 

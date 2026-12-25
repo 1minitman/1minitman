@@ -1,6 +1,7 @@
 import { ADMIN_SEARCH_QUERY_MAX, ADMIN_SEARCH_QUERY_MIN } from '@1minitman/contracts';
 import { DEFAULT_LOCALE, translate } from '@1minitman/i18n';
 import { t, type MessageKey } from './i18n';
+import { problemOf } from './problem';
 
 // A04 stage B, second half (MOD-00-ADM-03b): pure helpers for the bell, the notifications page,
 // the global search and the approvals chip. Boards A-A04a, A-A04b and A-A04d.
@@ -47,6 +48,22 @@ export const searchTerm = (raw: string): SearchTerm => {
   if (q.length < ADMIN_SEARCH_QUERY_MIN) return { state: 'short' };
   if (q.length > ADMIN_SEARCH_QUERY_MAX) return { state: 'long' };
   return { state: 'ready', q };
+};
+
+/**
+ * P-1027 (TRX-803): the server enforces `admin.search_query_min_chars` and `_max_chars` inside the
+ * contract's 2..100, which the box checks. When the server refuses `q` as too short or too long
+ * (a stricter key), the box says "keep typing" or "too long" without a number, since the key's
+ * value is not known here; never an error. Any other failure is still a failure.
+ */
+export type SearchState = SearchTerm['state'] | 'refused_short' | 'refused_long';
+
+export const searchStateAfter = (term: SearchTerm, error: unknown): SearchState => {
+  if (term.state !== 'ready' || !error) return term.state;
+  const problem = problemOf(error);
+  if (problem.status !== 422) return term.state;
+  const code = problem.errors.find((field) => field.path === 'q')?.code;
+  return code === 'too_short' ? 'refused_short' : code === 'too_long' ? 'refused_long' : term.state;
 };
 
 /** One `@`, something before it, and a dot inside the part after it; no spaces. */

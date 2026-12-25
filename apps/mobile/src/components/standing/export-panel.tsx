@@ -9,15 +9,24 @@ import {
   downloadUrlOf,
   type DataExport,
 } from '@/lib/data-export';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { uuidv7 } from '@/lib/id';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
+import { WaitBox } from '@/components/wait-box';
 import { needsReauth, reauthCalls } from '@/lib/reauth';
 import { endDateOf } from '@/lib/standing';
 
 type Action = 'request' | 'download';
 type Mode = 'password' | 'code';
+
+/**
+ * Download-link refusals that mean the copy shown as ready is not (P-1028 (TRX-804) M13): 410
+ * `expired`, 409 `illegal_state` (no longer ready) and 404 (none). The latest export is read
+ * again, so the panel stops offering Download and a new copy can be requested.
+ */
+const LINK_ENDED: ReadonlySet<string> = new Set(['expired', 'illegal_state', 'not_found']);
 
 /**
  * H6's "Download my data" (P-0728, TRX-506; closes GAP-MOD05-23): the latest export's state, a
@@ -47,9 +56,19 @@ export const ExportPanel = ({
   const [codeHint, setCodeHint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // P-1012 (X3): a wrong password or code is said on the field; a pause, a cooldown or a 429
+  // holds Confirm and Send code, with the countdown drawn for a pause or a cooldown.
+  const [secretError, setSecretError] = useState<string | null>(null);
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
 
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown, onSecret = false) => {
+    const failure = toAppError(thrown);
+    setCountdown(wait.holdFor(failure) && failure.until !== null);
+    if (onSecret && (failure.reason === 'invalid_credentials' || failure.reason === 'code_wrong')) {
+      setSecretError(errorText(t, failure));
+    } else setError(errorText(t, failure));
+  };
 
   const perform = async (action: Action) => {
     if (action === 'request') {
@@ -74,7 +93,13 @@ export const ExportPanel = ({
       setPending(null);
     } catch (thrown) {
       if (needsReauth(thrown)) setPending(action);
-      else say(thrown);
+      else {
+        if (action === 'download' && LINK_ENDED.has(toAppError(thrown).reason)) {
+          setPending(null);
+          void queryClient.invalidateQueries({ queryKey: DATA_EXPORT_KEY });
+        }
+        say(thrown);
+      }
     } finally {
       setBusy(false);
     }
@@ -86,11 +111,12 @@ export const ExportPanel = ({
     setSecret('');
     setBusy(true);
     setError(null);
+    setSecretError(null);
     try {
       await (mode === 'password' ? reauthCalls.password(value) : reauthCalls.code(value));
     } catch (thrown) {
       setBusy(false);
-      say(thrown);
+      say(thrown, true);
       return;
     }
     setBusy(false);
@@ -148,7 +174,8 @@ export const ExportPanel = ({
         </Text>
       ) : null}
       {latest.error ? (
-        <ErrorText testID="h6.export.loadError">{t('error.internal')}</ErrorText>
+        // P-1028 (TRX-804): the read's own refusal, not always `error.internal`.
+        <ErrorText testID="h6.export.loadError">{errorText(t, toAppError(latest.error))}</ErrorText>
       ) : null}
 
       {pending ? (
@@ -163,7 +190,11 @@ export const ExportPanel = ({
           <TextField
             label={t(mode === 'password' ? 'h6.reauth.passwordLabel' : 'h6.reauth.codeLabel')}
             value={secret}
-            onChangeText={setSecret}
+            onChangeText={(next) => {
+              setSecret(next);
+              setSecretError(null);
+            }}
+            error={secretError}
             secure={mode === 'password'}
             autoComplete={mode === 'password' ? 'current-password' : 'one-time-code'}
             textContentType={mode === 'password' ? 'password' : 'oneTimeCode'}
@@ -174,13 +205,13 @@ export const ExportPanel = ({
           <Button
             label={t('h6.reauth.confirm')}
             onPress={() => void reauthenticate()}
-            disabled={busy || !online || secret.trim() === ''}
+            disabled={busy || wait.waiting || !online || secret.trim() === ''}
             testID="h6.reauth.confirm"
           />
           <Pressable
             accessibilityRole="button"
             onPress={() => void sendCode()}
-            disabled={busy || !online}
+            disabled={busy || wait.waiting || !online}
             className="min-h-11 justify-center"
             testID="h6.reauth.sendCode"
           >
@@ -217,7 +248,11 @@ export const ExportPanel = ({
         />
       ) : null}
 
-      {error ? <ErrorText testID="h6.export.error">{error}</ErrorText> : null}
+      {error && countdown && wait.waiting ? (
+        <WaitBox message={error} secondsLeft={wait.secondsLeft} testID="h6.export.wait" />
+      ) : error ? (
+        <ErrorText testID="h6.export.error">{error}</ErrorText>
+      ) : null}
     </View>
   );
 };

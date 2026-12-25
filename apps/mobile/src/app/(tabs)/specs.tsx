@@ -18,10 +18,10 @@ import {
   type ReactionKind,
   type SpecCard,
 } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
@@ -148,7 +148,14 @@ export default function SpecsScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       if (error.reason === 'quota_exhausted') setCappedOn(base);
-      else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+      else {
+        // P-1013 (TRX-789) M14: a person who is gone (404) or blocked (403 `blocked`) can never be
+        // reacted to; their card leaves the deck so it is not stuck on it.
+        if (error.status === 404 || error.reason === 'blocked') {
+          setRemoved((now) => new Set(now).add(card.user_id));
+        }
+        setFailure(errorText(t, error));
+      }
     } finally {
       setBusy(false);
     }
@@ -164,7 +171,7 @@ export default function SpecsScreen() {
         return next;
       });
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     }
   };
 
@@ -205,9 +212,7 @@ export default function SpecsScreen() {
     if (error) {
       return (
         <View className="gap-3">
-          <ErrorText testID="deck.error">
-            {messageOr(t, messageKeyFor(error), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="deck.error">{errorText(t, error)}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

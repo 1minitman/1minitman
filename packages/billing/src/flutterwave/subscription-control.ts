@@ -3,6 +3,7 @@ import {
   FlutterwaveQueryError,
   FlutterwaveUnavailableError,
 } from './client';
+import { timeoutFor, type TimeoutOption } from '../timeout';
 
 // Re-activating a Flutterwave subscription (MOD-10-API-09, P-0522, TRX-310): MOD-05's suspension
 // pause cancels the plan at Flutterwave (it has no pause) and the lift re-activates it (rule 12).
@@ -41,19 +42,21 @@ export class FlutterwaveUncheckedError extends Error {
 export const createFlutterwaveSubscriptionControl = ({
   secretKey,
   fetch: fetcher = fetch,
-  timeoutMs = FLUTTERWAVE_TIMEOUT_MS,
+  timeoutMs,
 }: {
   secretKey: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.flutterwave.timeout_ms` (P-1005). */
+  timeoutMs?: TimeoutOption;
 }): FlutterwaveSubscriptionControl => {
   const call = async (path: string, init: RequestInit = {}): Promise<Response> => {
     if (!secretKey) throw new FlutterwaveUnavailableError('FLUTTERWAVE_SECRET_KEY is not set');
+    const ms = await timeoutFor(timeoutMs, FLUTTERWAVE_TIMEOUT_MS);
     try {
       return await fetcher(`${BASE}${path}`, {
         ...init,
         headers: { Authorization: `Bearer ${secretKey}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(ms),
       });
     } catch {
       throw new FlutterwaveQueryError(0);

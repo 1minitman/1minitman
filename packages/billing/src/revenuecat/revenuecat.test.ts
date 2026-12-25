@@ -133,6 +133,34 @@ test('a call that never answers times out as a query error (1MM-STD-16 §6)', as
   await expect(client.subscriber('u')).rejects.toBeInstanceOf(RevenueCatQueryError);
 });
 
+test('vendors.revenuecat.timeout_ms is read on every call (P-1005)', async () => {
+  // Answers 404 after 60 ms unless the call's signal aborts first.
+  const aborted: boolean[] = [];
+  const slow = ((_url: string, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        aborted.push(false);
+        resolve(new Response('{}', { status: 404 }));
+      }, 60);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        aborted.push(true);
+        reject(new Error('aborted'));
+      });
+    })) as typeof fetch;
+  let current = 1000;
+  let reads = 0;
+  const timeoutMs = () => {
+    reads += 1;
+    return Promise.resolve(current);
+  };
+  const client = createRevenueCatClient({ apiKey: KEY, fetch: slow, timeoutMs });
+  expect(await client.subscriber('u')).toBeNull();
+  current = 20;
+  await expect(client.subscriber('u')).rejects.toBeInstanceOf(RevenueCatQueryError);
+  expect([reads, aborted]).toEqual([2, [false, true]]);
+});
+
 describe('what the provider record means now', () => {
   test('refund, pause, grace, hold, lapse, trial and active', () => {
     expect(statusOf(sub({ refundedAt: '2026-12-10T00:00:00Z' }), NOW, false)).toBe('refunded');

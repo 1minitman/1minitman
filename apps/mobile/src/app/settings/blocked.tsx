@@ -10,10 +10,10 @@ import { ErrorText } from '@/components/feedback';
 import { UndoToast } from '@/components/undo-toast';
 import { useConfig } from '@/lib/config';
 import { discoveryCalls } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   BLOCKED_KEY,
@@ -73,8 +73,7 @@ export default function BlockedAndHidden() {
   const sending = useRef(false);
 
   const nameOf = (nickname: string | null) => nickname ?? t('h5.unknown');
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown) => setError(errorText(t, toAppError(thrown)));
 
   const act = async (work: () => Promise<void>) => {
     if (sending.current) return;
@@ -107,9 +106,31 @@ export default function BlockedAndHidden() {
 
   const deadline = () => undoDeadline(undoSeconds);
 
+  /**
+   * P-1013 (TRX-789) M10: a 404 means the row is already gone (undone elsewhere, or expired): it is
+   * dropped and the list read again, with no error and no Undo (nothing was changed here). Any
+   * other failure goes on to `act`, which says why and keeps the row.
+   */
+  const unlessGone = async <P extends { items: { user_id: string }[] }>(
+    key: readonly string[],
+    userId: string,
+    work: () => Promise<void>,
+  ) => {
+    try {
+      await work();
+      return true;
+    } catch (thrown) {
+      if (toAppError(thrown).status !== 404) throw thrown;
+      drop<P>(key, userId);
+      void queryClient.invalidateQueries({ queryKey: key });
+      return false;
+    }
+  };
+
   const unblock = (blockId: string, userId: string, name: string) =>
     act(async () => {
-      await blockCalls.unblock(blockId);
+      if (!(await unlessGone<BlockedPage>(BLOCKED_KEY, userId, () => blockCalls.unblock(blockId))))
+        return;
       // D4 shows this member again (P-0981).
       noteUnblocked(userId);
       drop<BlockedPage>(BLOCKED_KEY, userId);
@@ -119,7 +140,8 @@ export default function BlockedAndHidden() {
 
   const unhide = (userId: string, name: string) =>
     act(async () => {
-      await listCalls.unhide(userId);
+      if (!(await unlessGone<HiddenPage>(HIDDEN_KEY, userId, () => listCalls.unhide(userId))))
+        return;
       drop<HiddenPage>(HIDDEN_KEY, userId);
       setUndo({ kind: 'unhidden', userId, name, until: deadline() });
       void queryClient.invalidateQueries();
@@ -176,7 +198,7 @@ export default function BlockedAndHidden() {
       ) : props.query.error ? (
         <View className="gap-2">
           <ErrorText testID={`${props.testID}.error`}>
-            {messageOr(t, messageKeyFor(toAppError(props.query.error)), 'error.internal')}
+            {errorText(t, toAppError(props.query.error))}
           </ErrorText>
           <Button
             label={t('common.retry')}

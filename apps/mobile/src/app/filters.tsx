@@ -7,7 +7,7 @@ import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { Stepper } from '@/components/filters/stepper';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import {
   AGE_MAX,
   AGE_MIN,
@@ -24,7 +24,7 @@ import {
 } from '@/lib/filters';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 
@@ -92,13 +92,17 @@ export default function Filters() {
       void queryClient.invalidateQueries({ queryKey: ['discovery'] });
       router.back();
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setError(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
   };
 
   const countLine = (answer: DiscoveryCount | null) => {
+    // P-1013 (TRX-789) M9: no number and none coming (the first count failed, was limited, or
+    // cannot run offline or for an invalid draft) says so, never "Counting…" for ever. The words
+    // are P3's pool meter's (the same count), so no new copy.
+    if (!answer && live.state === 'stale') return t('p3.meter.error');
     if (!answer) return t('filters.count.pending');
     const wording = countWording(answer);
     return 'count' in wording
@@ -113,7 +117,7 @@ export default function Filters() {
         {saved.error ? (
           <View className="gap-2">
             <ErrorText testID="filters.loadError">
-              {messageOr(t, messageKeyFor(toAppError(saved.error)), 'error.internal')}
+              {errorText(t, toAppError(saved.error))}
             </ErrorText>
             <Button
               label={t('common.retry')}

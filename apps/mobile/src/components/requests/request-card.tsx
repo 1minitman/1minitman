@@ -5,9 +5,9 @@ import { useState } from 'react';
 import { Alert, Image, Pressable, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
 
@@ -15,7 +15,8 @@ import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/
  * Accept and Decline for one request (H7 and H8). Accept opens the conversation (D9), or first shows
  * the fair-use notice; at the open-conversations limit, or without `chat.full`, it says why (D15 is
  * not built, GAP-MOD07-37). Decline asks first and closes it for both. A request already answered
- * (409 `not_pending`) reads the lists again. Never queued: offline both are off.
+ * (409 `not_pending`) or gone (404, P-1013 M15) reads the lists again. Never queued: offline both
+ * are off.
  */
 export const useAnswerRequest = () => {
   const t = useTranslate();
@@ -37,13 +38,12 @@ export const useAnswerRequest = () => {
       await work();
     } catch (thrown) {
       const error = toAppError(thrown);
-      if (error.reason === 'not_pending') refresh();
+      // P-1013 (TRX-789) M15: a request that is gone (404: withdrawn or expired) is refreshed away
+      // too, as an answered one is.
+      if (error.reason === 'not_pending' || error.status === 404) refresh();
       setFailed({
         id: request.id,
-        text:
-          error.reason === 'not_pending'
-            ? t('requests.answered')
-            : messageOr(t, messageKeyFor(error), 'error.internal'),
+        text: error.reason === 'not_pending' ? t('requests.answered') : errorText(t, error),
       });
     } finally {
       setBusy(null);

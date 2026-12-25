@@ -147,7 +147,19 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
       setSecretShown(false);
       onStep?.('app');
     },
-    onError: (error) => fail(error, t('admin.security.action_failed')),
+    onError: (error) => {
+      if (isStepUpCancelled(error)) return;
+      const problem = problemOf(error);
+      // P-1021 (C4): the break-glass account adds no app; it signs in with its hardware key only.
+      if (problem.reason === 'illegal_state' && problem.cause === 'break_glass') {
+        setNotice({
+          title: t('admin.security.action_failed'),
+          body: t('admin.enrol.break_glass_key_only'),
+        });
+        return;
+      }
+      fail(error, t('admin.security.action_failed'));
+    },
   });
 
   const confirm = useMutation({
@@ -163,6 +175,23 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
     onError: (error) => {
       if (isStepUpCancelled(error)) return;
       const problem = problemOf(error);
+      // P-1021 (C4): the setup is gone (404) or already confirmed (409): back to the start, saying
+      // so, since no code can confirm it now.
+      if (problem.status === 404 || problem.status === 409) {
+        setSetup(undefined);
+        setCode('');
+        setCodeError(undefined);
+        onStep?.('choose');
+        setNotice({
+          title: t('admin.enrol.setup_gone_title'),
+          body: t(
+            problem.cause === 'break_glass'
+              ? 'admin.enrol.break_glass_key_only'
+              : 'admin.enrol.setup_gone_body',
+          ),
+        });
+        return;
+      }
       if (problem.reason === 'code_wrong' || problem.reason === 'validation') {
         setCodeError(t('admin.auth.code_wrong_title'));
         return;

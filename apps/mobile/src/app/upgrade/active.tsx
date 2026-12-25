@@ -10,10 +10,10 @@ import { ErrorText, useAnnounce } from '@/components/feedback';
 import { chatsCalls } from '@/lib/chats';
 import { useConfigSection } from '@/lib/config';
 import { react } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { internationalOpen, replayOf, upgradeCalls, upgradeKey } from '@/lib/upgrade';
@@ -80,10 +80,19 @@ export default function PlanActive() {
   const body = () => {
     if (view.isPending) return <Skeleton className="h-32 w-full rounded" />;
     if (view.error) {
+      // P-1013 (TRX-789) M20: a refused read delivered nothing, so reading again on request is safe.
       return (
-        <ErrorText testID="upgrade.active.error">
-          {messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
-        </ErrorText>
+        <View className="gap-3">
+          <ErrorText testID="upgrade.active.error">
+            {errorText(t, toAppError(view.error))}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="upgrade.active.retry"
+            onPress={() => void view.refetch()}
+          />
+        </View>
       );
     }
     if (!view.data.held) {

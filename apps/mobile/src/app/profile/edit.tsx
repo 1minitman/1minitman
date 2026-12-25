@@ -9,9 +9,9 @@ import { ErrorText } from '@/components/feedback';
 import { MediaSheet } from '@/components/profile/media-sheet';
 import { SlotGrid } from '@/components/profile/slot-grid';
 import { UploadStatus } from '@/components/profile/upload-status';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   checkingInterval,
@@ -93,7 +93,7 @@ export default function EditProfile() {
       queryClient.setQueryData<Me>(ME_KEY, (now) => ({ ...(now ?? before), media: answered }));
     } catch (thrown) {
       queryClient.setQueryData<Me>(ME_KEY, (now) => ({ ...(now ?? before), media: before.media }));
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setSaving(false);
     }
@@ -106,9 +106,7 @@ export default function EditProfile() {
       (slot) => !slot.is_main && slot.status === 'active' && slot.moderation_status !== 'rejected',
     ) ?? null;
   const loadError = me.error ?? entitlements.error;
-  const message =
-    failure ??
-    (loadError ? messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal') : null);
+  const message = failure ?? (loadError ? errorText(t, toAppError(loadError)) : null);
   const profile = me.data?.profile ?? null;
   const ready = me.data && entitlements.data;
   const premiumHeld = entitlements.data?.entitlements['profile.premium_sections'] === true;
@@ -231,7 +229,7 @@ export default function EditProfile() {
                 try {
                   await profileCalls.restore(deleted.id);
                 } catch (thrown) {
-                  setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+                  setFailure(errorText(t, toAppError(thrown)));
                 }
                 setDeleted(null);
                 await queryClient.invalidateQueries({ queryKey: ME_KEY });

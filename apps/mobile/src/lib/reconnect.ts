@@ -37,6 +37,9 @@ export const BACK_ONLINE_MS = duration['undo-toast'];
 export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
   let hide: ReturnType<typeof setTimeout> | undefined;
   let again: ReturnType<typeof setTimeout> | undefined;
+  /** P-1013 (TRX-789): the send planned for when a rate-limited item may go again. */
+  let later: ReturnType<typeof setTimeout> | undefined;
+  let laterAt: number | null = null;
   let stopped = false;
   /** Counts connection changes, so an answer that belongs to an older one is ignored. */
   let change = 0;
@@ -63,7 +66,7 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
       // The device's storage failed part-way. Nothing here can mend it; it is said, not lost.
       // The connection is still back, so the banner is told that nothing was sent.
       reportError(thrown);
-      return { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
+      return { sent: 0, visibleSent: 0, dropped: 0, left: 0, retryAt: null };
     }
     planRetry(result, attempt);
     return result;
@@ -75,7 +78,26 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
     again = setTimeout(() => void send(attempt + 1), retryDelay(attempt));
   };
 
+  /**
+   * P-1013 (TRX-789): a run that passed over a rate-limited item says when it may go; the app
+   * sends again then, whoever started the run (a screen's own send included), so the item never
+   * waits for an unrelated event. An earlier plan is kept if it comes first.
+   */
+  const planLater = (retryAt: number | null) => {
+    if (stopped || retryAt === null || (laterAt !== null && laterAt <= retryAt)) return;
+    clearTimeout(later);
+    laterAt = retryAt;
+    later = setTimeout(
+      () => {
+        laterAt = null;
+        void send();
+      },
+      Math.max(0, retryAt - Date.now()),
+    );
+  };
+
   const stopRuns = outbox.onRun((result, selfStarted) => {
+    planLater(result.retryAt);
     // A run the outbox started by itself has nobody else to try again for what it left.
     if (selfStarted) planRetry(result, 0);
     // While "Back online" shows, it counts everything sent since the connection came back.
@@ -123,6 +145,7 @@ export const watchReconnect = (outbox: Outbox = appOutbox): (() => void) => {
     stopped = true;
     clearTimeout(hide);
     clearTimeout(again);
+    clearTimeout(later);
     stopNetwork();
     stopRuns();
     focus.remove();

@@ -1,0 +1,37 @@
+# P-0996 (TRX-771), second half: on L3 the runner's code is entered and the device is trusted;
+# L4 says so, then the member is on D1.
+appId: ${APP_ID}
+name: Sign-in · the code, signed in
+tags:
+  - signed-out
+  - auth
+---
+- extendedWaitUntil:
+    visible:
+      id: 'verifyCode'
+    timeout: 15000
+# The code field is focused on arrival (autoFocus, as on E2), so the code is typed straight in.
+- inputText: ${OTP}
+- repeat:
+    times: 3
+    # While L3 is still there (the app goes on to L4 and D1 once the code is accepted).
+    while:
+      visible:
+        id: 'verifyCode'
+    commands:
+      # The number pad covers the button: a tap on the text above closes it (the scroll view
+      # keeps taps for its controls only), then the button.
+      - tapOn:
+          id: 'verifyCode.sent'
+          optional: true
+      - tapOn:
+          id: 'verifyCode.submit'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+# L4 says so briefly, then the member is on D1.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 30000
+- takeScreenshot: auth-signed-in

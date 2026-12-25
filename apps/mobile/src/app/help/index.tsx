@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { useConfigSection } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import {
@@ -19,7 +19,7 @@ import {
   queueFeedback,
   type HelpArticleSummary,
 } from '@/lib/help';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
@@ -58,6 +58,9 @@ const ArticleRow = ({ article }: { article: HelpArticleSummary }) => {
     </Pressable>
   );
 };
+
+/** P-1013 (TRX-789) M17: `GET /v1/help/articles` takes `q` of at most 100 characters (contract). */
+const HELP_QUERY_MAX = 100;
 
 /**
  * H1 Help & feedback (MOD-14-MOB-01, P-0718; plan §3.2 and §7). Search (debounced), topics and
@@ -138,14 +141,13 @@ export default function Help() {
             accessibilityLabel={t('help.search')}
             returnKeyType="search"
             className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
+            maxLength={HELP_QUERY_MAX}
             testID="help.search"
           />
 
           {loadError && !articles.data && !categories.data ? (
             <View className="gap-3">
-              <ErrorText testID="help.error">
-                {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
-              </ErrorText>
+              <ErrorText testID="help.error">{errorText(t, toAppError(loadError))}</ErrorText>
               <Button
                 label={t('common.retry')}
                 variant="secondary"
@@ -193,6 +195,20 @@ export default function Help() {
             ) : null}
             {articles.isPending ? (
               <Skeleton className="h-16 w-full rounded" />
+            ) : articles.error && !articles.data && categories.data ? (
+              // P-1013 (TRX-789) M17: the articles failed while the topics loaded; said here, not
+              // left blank (the whole-screen error above covers both failing).
+              <View className="gap-3">
+                <ErrorText testID="help.articles.error">
+                  {errorText(t, toAppError(articles.error))}
+                </ErrorText>
+                <Button
+                  label={t('common.retry')}
+                  variant="secondary"
+                  onPress={() => void articles.refetch()}
+                  testID="help.articles.retry"
+                />
+              </View>
             ) : articles.data?.length === 0 && query ? (
               <Text muted testID="help.search.empty">
                 {fillMessage(t('help.search.empty'), { q: query })}

@@ -7,6 +7,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { LogBox } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { DroppedNotice } from '@/components/dropped-notice';
 import { NetworkBanner } from '@/components/network-banner';
 import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { StandingGuard } from '@/components/standing/standing-guard';
@@ -46,6 +47,7 @@ function RootLayout() {
     <AppProviders>
       <StatusBar style="auto" />
       <NetworkBanner />
+      <DroppedNotice />
       <ReadOnlyGate />
       <StandingGuard />
       <PlanActivation />

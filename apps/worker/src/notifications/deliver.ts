@@ -68,7 +68,11 @@ export interface InboxSignal {
   close(): void;
 }
 
-/** The bound on one SMS send; the senders get it too (`timeoutMs`). */
+/**
+ * The bound on one SMS send when no `sendTimeoutMs` is given; the senders get it too
+ * (`timeoutMs`). The job reads `vendors.default.timeout_ms`, seeded at the same value, when each
+ * run starts (P-1005, TRX-781).
+ */
 export const SMS_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
 /**
  * How long a marked SMS row is kept from other runs: longer than a send can take, with the
@@ -77,7 +81,7 @@ export const SMS_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
 export const SMS_LEASE_MS = 5 * 60_000;
 /** The end of an SMS row whose send may or may not have reached the member: never sent again. */
 export const SEND_OUTCOME_UNKNOWN = 'send_outcome_unknown';
-/** The bound on one push call, and its lease, as for SMS (TRX-191 (6)). */
+/** The bound on one push call, and its lease, as for SMS (TRX-191 (6); P-1005 as for SMS). */
 export const PUSH_SEND_TIMEOUT_MS = DEFAULT_SEND_TIMEOUT_MS;
 export const PUSH_LEASE_MS = SMS_LEASE_MS;
 /** A member with no token that may be sent to (TRX-191 (1)). */
@@ -93,6 +97,11 @@ export interface DeliveryDeps {
   push?: PushSender | null;
   /** The vendor code that sends one-time codes now (`otpSmsVendor`, GAP-MOD02-33), or null. */
   smsVendor: () => Promise<string | null>;
+  /**
+   * The bound on one SMS or push send: `vendors.default.timeout_ms`, read when the run starts
+   * (P-1005, TRX-781); `SMS_SEND_TIMEOUT_MS` when absent.
+   */
+  sendTimeoutMs?: number;
   /** Null without REDIS_URL: the inbox row is still written; the badge rebuilds on read. */
   inbox?: InboxSignal | null;
   /** Null when this environment has no field key: rows that need one wait (TRX-149 (c)). */
@@ -728,7 +737,7 @@ const deliverSms = async (
       try {
         sent = await sender.send(
           { to: number.value, body: message.value.text },
-          { signal: AbortSignal.timeout(SMS_SEND_TIMEOUT_MS) },
+          { signal: AbortSignal.timeout(deps.sendTimeoutMs ?? SMS_SEND_TIMEOUT_MS) },
         );
       } catch (error) {
         // One attempt, no retry (GAP-MOD11-08, interim); never another vendor for this row.
@@ -920,7 +929,7 @@ const deliverPush = async (
       let tickets: PushTicket[];
       try {
         tickets = await sender.send(messages, {
-          signal: AbortSignal.timeout(PUSH_SEND_TIMEOUT_MS),
+          signal: AbortSignal.timeout(deps.sendTimeoutMs ?? PUSH_SEND_TIMEOUT_MS),
         });
       } catch (error) {
         const reason = failureOf(error);

@@ -139,4 +139,25 @@ describe('breached-password range check (THR-02)', () => {
     });
     await expect(slow.isBreached('x')).rejects.toBeInstanceOf(OutboundTimeoutError);
   });
+
+  test('vendors.pwned.timeout_ms is read on every check (P-1005)', async () => {
+    // A range answered after 60 ms: 1000 ms lets it through, 20 ms does not.
+    const slow = (() =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(new Response('FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF:1\n')), 60);
+      })) as unknown as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const check = createRangeBreachCheck({
+      fetch: slow,
+      timeoutMs: () => {
+        reads += 1;
+        return Promise.resolve(current);
+      },
+    });
+    expect(await check.isBreached('x')).toBe(false);
+    current = 20;
+    await expect(check.isBreached('x')).rejects.toBeInstanceOf(OutboundTimeoutError);
+    expect(reads).toBe(2);
+  });
 });

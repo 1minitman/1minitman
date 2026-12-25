@@ -116,6 +116,8 @@ export interface NotificationsDeps {
   logger: Logger;
   /** Where the local console sink writes; default standard output. */
   consoleOut?: ConsoleSinkWriter;
+  /** Reads `vendors.default.timeout_ms` on every send (P-1005, TRX-781). */
+  sendTimeoutMs?: () => Promise<number>;
 }
 
 const notificationOutbox: NotificationOutbox = { enqueue: enqueueNotification };
@@ -130,6 +132,7 @@ export const createNotifications = ({
   webhooks,
   logger,
   consoleOut = (line) => void process.stdout.write(`${line}\n`),
+  sendTimeoutMs,
 }: NotificationsDeps): Notifications => {
   const unset: string[] = [];
   if (env.RESEND_WEBHOOK_SECRET) {
@@ -145,7 +148,7 @@ export const createNotifications = ({
   if (unset.length > 0 && env.APP_ENV !== 'local') {
     logger.warn('messaging webhooks are off: signing secrets not set', { missing: unset });
   }
-  return { outbox: notificationOutbox, ...sendersFromEnv(env, consoleOut) };
+  return { outbox: notificationOutbox, ...sendersFromEnv(env, consoleOut, sendTimeoutMs) };
 };
 
 /** For tests: the real enqueue port with senders that record and send nothing. */

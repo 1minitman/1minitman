@@ -6,6 +6,7 @@ import {
   messageKeyFor,
   shouldReport,
   toAppError,
+  waitEndsAt,
   withoutCause,
 } from './errors';
 
@@ -169,5 +170,26 @@ describe('shouldReport', () => {
       retryAfterSeconds: null,
     });
     expect(error.message).toBe('internal (req_12345678)');
+  });
+});
+
+describe('waitEndsAt (P-1012)', () => {
+  const now = Date.parse('2026-12-25T12:00:00.000Z');
+  it('is the until of a pause or a cooldown, the Retry-After of a 429, and null otherwise', () => {
+    const until = '2026-12-25T12:15:00.000Z';
+    expect(waitEndsAt(errorFromResponse(423, problem('locked', 423, { until }), null), now)).toBe(
+      Date.parse(until),
+    );
+    expect(waitEndsAt(errorFromResponse(409, problem('cooldown', 409, { until }), null), now)).toBe(
+      Date.parse(until),
+    );
+    expect(
+      waitEndsAt(
+        errorFromResponse(429, problem('rate_limited', 429, { retry_after_seconds: 30 }), null),
+        now,
+      ),
+    ).toBe(now + 30_000);
+    expect(waitEndsAt(errorFromResponse(423, problem('locked', 423), null), now)).toBeNull();
+    expect(waitEndsAt(errorFromResponse(404, problem('not_found', 404), null), now)).toBeNull();
   });
 });
