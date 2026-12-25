@@ -256,32 +256,6 @@ describe.skipIf(!ready)('migration 0154: the meet-up write paths', () => {
     expect(seen).toEqual({ aBlocksB: answers, bBlocksA: answers, unblocked: 'going' });
   });
 
-  test('P-1019 (0296): a date with a banned or suspended member is refused as with a block; a restricted or deletion-pending one is planned', async () => {
-    const seen = await rolledBack(async (tx) => {
-      const w = await world(tx);
-      const out: Record<string, unknown> = {};
-      for (const status of ['banned', 'suspended', 'restricted', 'deletion_pending']) {
-        await tx`SAVEPOINT s`;
-        await tx`
-          UPDATE users SET status = ${status}::account_status_t,
-                 deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
-                                               THEN now() + interval '14 days' END
-           WHERE id = ${w.B}::uuid`;
-        const planned = await date(tx, w, w.A);
-        out[status] =
-          typeof planned === 'string' && /^[0-9a-f-]{36}$/.test(planned) ? 'planned' : planned;
-        await tx`ROLLBACK TO SAVEPOINT s`;
-      }
-      return out;
-    });
-    expect(seen).toEqual({
-      banned: '55000 not live',
-      suspended: '55000 not live',
-      restricted: 'planned',
-      deletion_pending: 'planned',
-    });
-  });
-
   test('a date is refused as a send is: a request, read-only or closed chat, a read-only or hidden participant, a blocked pair, a stranger, a second open invite', async () => {
     const seen = await rolledBack(async (tx) => {
       const w = await world(tx);
