@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
 import { WIDTHS, violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeConsole, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { M360, answerMember360, answerMemberActions } from './support/member360';
 import { answerMembers } from './support/members';
@@ -31,6 +31,12 @@ const open = async (page: Page, initial: Partial<Omit<FakeState, 'calls'>> = {})
   await fontsReady(page);
   return console;
 };
+
+/** The reads of the member's header and overview (`['members', '360', id]`). */
+const memberReads = (console: FakeConsole) =>
+  console.state.calls.filter(
+    (call) => call.method === 'GET' && call.path === `/admin/v1/members/${M360}`,
+  ).length;
 
 const reasonOptions = async (page: Page) =>
   page.getByTestId('member_actions.reason_code').locator('option').allTextContents();
@@ -95,6 +101,87 @@ test.describe('member actions (A11)', () => {
     expect(console.sent(`POST /admin/v1/members/${M360}/bans`)).toEqual([
       { reason_code: 'minor', reason: 'Under-18 confirmed by the age check' },
     ]);
+  });
+
+  test('P-1016: A5 a restriction refused as illegal_state closes the dialog and reads the member again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer(`POST /admin/v1/members/${M360}/restrictions`, () =>
+      problem(409, 'illegal_state'),
+    );
+    await page.getByTestId('member_actions.open').click();
+    await page.getByTestId('member_actions.restrict').click();
+    await expect.poll(() => reasonOptions(page)).toContain('harassment');
+    await page.getByTestId('member_actions.reason_code').selectOption('harassment');
+    await page.getByRole('textbox', { name: /Reason/ }).fill('Repeated abusive messages');
+    await console.settled();
+    const before = memberReads(console);
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Restrict' }).click();
+    await expect(
+      page.getByText('That has already changed. Refresh to see where it stands now.'),
+    ).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect.poll(() => memberReads(console)).toBeGreaterThan(before);
+    expect(console.sent(`POST /admin/v1/members/${M360}/restrictions`)).toHaveLength(1);
+  });
+
+  test('P-1016: A5 a ban refused as not_found closes the dialog and reads the member again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer(`POST /admin/v1/members/${M360}/bans`, () => problem(404, 'not_found'));
+    await page.getByTestId('member_actions.open').click();
+    await page.getByTestId('member_actions.ban').click();
+    await expect.poll(() => reasonOptions(page)).toContain('minor');
+    await page.getByTestId('member_actions.reason_code').selectOption('minor');
+    await page.getByRole('textbox', { name: /Reason/ }).fill('Under-18 confirmed by the age check');
+    await console.settled();
+    const before = memberReads(console);
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Send for approval' }).click();
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect.poll(() => memberReads(console)).toBeGreaterThan(before);
+    await expect(page.getByTestId('rbac.sent')).toHaveCount(0);
+    expect(console.sent(`POST /admin/v1/members/${M360}/bans`)).toHaveLength(1);
+  });
+
+  test('P-1016: A11 a restriction with no reason code says so and sends nothing', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    await page.getByTestId('member_actions.open').click();
+    await page.getByTestId('member_actions.restrict').click();
+    await expect.poll(() => reasonOptions(page)).toContain('harassment');
+    await page.getByRole('textbox', { name: /Reason/ }).fill('Repeated abusive messages');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Restrict' }).click();
+    await expect(page.getByText('Choose a reason first.')).toBeVisible();
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    expect(console.sent(`POST /admin/v1/members/${M360}/restrictions`)).toEqual([]);
+  });
+
+  test('P-1016: A11 a credit with no credit reason, and a grant with no plan, say so and send nothing', async ({
+    page,
+  }) => {
+    const console = await open(page, { permissions: [...SANCTIONER, 'entitlements.grant'] });
+    const dialog = page.getByRole('alertdialog');
+    await page.getByTestId('member_actions.open').click();
+    await page.getByTestId('member_actions.credit').click();
+    await dialog.getByRole('spinbutton', { name: /Paid days to credit back/ }).fill('7');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Paid days lost to the outage');
+    await dialog.getByRole('button', { name: 'Credit paid days' }).click();
+    await expect(page.getByText('Choose why the days are credited.')).toBeVisible();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await page.getByTestId('member_actions.open').click();
+    await page.getByTestId('member_actions.grant').click();
+    await dialog.getByLabel(/Ends on/).fill('2027-01-31');
+    await dialog.getByRole('textbox', { name: /Reason/ }).fill('Comp plan for the beta testers');
+    await dialog.getByRole('button', { name: 'Grant a comp plan' }).click();
+    await expect(page.getByText('Choose the plan.')).toBeVisible();
+    await expect(dialog).toBeVisible();
+    expect(console.sent(`POST /admin/v1/members/${M360}/credits`)).toEqual([]);
+    expect(console.sent(`POST /admin/v1/members/${M360}/grants`)).toEqual([]);
   });
 
   test('below 1024 px the record is read-only except Revoke sessions', async ({ page }) => {

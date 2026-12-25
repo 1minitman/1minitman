@@ -1,7 +1,9 @@
 import type { AppLocale } from '@1minitman/contracts';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
+import { t } from '../lib/i18n';
 import { call } from '../lib/problem';
 import { collectPages } from '../lib/rbac';
 import { APP_LOCALES, type TranslationRow } from '../lib/translations';
@@ -50,6 +52,7 @@ export interface PublishOutcome {
  */
 export const usePublish = () => {
   const queryClient = useQueryClient();
+  const stepUp = useStepUp();
   const [keyFor] = useState(() => createKeyedActions());
   return useMutation({
     mutationFn: async ({
@@ -62,16 +65,23 @@ export const usePublish = () => {
       const outcome: PublishOutcome = { published: [], failed: [] };
       for (const locale of locales) {
         try {
-          const result = await keyFor(`publish:${locale}`).run({ locale, reason }, (header) =>
-            call(
-              api.POST('/admin/v1/i18n/publish', {
-                params: { header },
-                body: { locale, reason },
-              }),
-            ),
+          // P-1015: the operation declares 403 `reauth_required` (A10); "Confirm it's you" is asked
+          // for once, and the publish goes on. Closing the dialog stops it, and nothing more is sent.
+          const result = await stepUp.run(
+            () =>
+              keyFor(`publish:${locale}`).run({ locale, reason }, (header) =>
+                call(
+                  api.POST('/admin/v1/i18n/publish', {
+                    params: { header },
+                    body: { locale, reason },
+                  }),
+                ),
+              ),
+            t('admin.step_up.action_publish_translations'),
           );
           outcome.published.push({ locale, changed: result.changed });
         } catch (error) {
+          if (isStepUpCancelled(error)) throw error;
           outcome.failed.push({ locale, error });
         }
       }
@@ -116,17 +126,22 @@ const settle = (queryClient: ReturnType<typeof useQueryClient>, key: string) =>
 /** `PUT /i18n/{key}/{locale}`: the row becomes a draft by this admin (rule 19). */
 export const useSaveTranslation = () => {
   const queryClient = useQueryClient();
+  const stepUp = useStepUp();
   const [keyFor] = useState(() => createKeyedActions());
   return useMutation({
     mutationFn: ({ key, locale, value, reason, copied }: TranslationSave) => {
       const body = { value, reason, ...copied };
-      return keyFor(`save:${key}:${locale}`).run(body, (header) =>
-        call(
-          api.PUT('/admin/v1/i18n/{key}/{locale}', {
-            params: { path: { key, locale }, header },
-            body,
-          }),
-        ),
+      return stepUp.run(
+        () =>
+          keyFor(`save:${key}:${locale}`).run(body, (header) =>
+            call(
+              api.PUT('/admin/v1/i18n/{key}/{locale}', {
+                params: { path: { key, locale }, header },
+                body,
+              }),
+            ),
+          ),
+        t('admin.step_up.action_change_translation'),
       );
     },
     onSettled: (_data, _error, { key }) => settle(queryClient, key),
@@ -136,16 +151,21 @@ export const useSaveTranslation = () => {
 /** `POST /i18n/{key}/{locale}/review`: never by the row's last editor (rule 19). */
 export const useReviewTranslation = () => {
   const queryClient = useQueryClient();
+  const stepUp = useStepUp();
   const [keyFor] = useState(() => createKeyedActions());
   return useMutation({
     mutationFn: ({ key, locale, reason }: { key: string; locale: AppLocale; reason: string }) =>
-      keyFor(`review:${key}:${locale}`).run({ reason }, (header) =>
-        call(
-          api.POST('/admin/v1/i18n/{key}/{locale}/review', {
-            params: { path: { key, locale }, header },
-            body: { reason },
-          }),
-        ),
+      stepUp.run(
+        () =>
+          keyFor(`review:${key}:${locale}`).run({ reason }, (header) =>
+            call(
+              api.POST('/admin/v1/i18n/{key}/{locale}/review', {
+                params: { path: { key, locale }, header },
+                body: { reason },
+              }),
+            ),
+          ),
+        t('admin.step_up.action_review_translation'),
       ),
     onSettled: (_data, _error, { key }) => settle(queryClient, key),
   });

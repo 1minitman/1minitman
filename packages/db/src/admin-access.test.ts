@@ -91,6 +91,9 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       'admin.member360_overview_items': 10,
       // The pending sign-in's life of migration 0287 (P-1003, GAP-MOD01-15 (g)): shorten only.
       'admin.pending_signin_seconds': 300,
+      // The console search's length of migration 0290 (P-1008, GAP-MOD00-82): narrow only.
+      'admin.search_query_min_chars': 2,
+      'admin.search_query_max_chars': 100,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());
     for (const [key, value] of Object.entries(expected)) expect(byKey[key]?.value).toEqual(value);
@@ -114,6 +117,8 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
     expect(bounds('admin.bulk_action_max')).toEqual([1, 50, 'members']);
     expect(bounds('admin.pii_reveal_seconds')).toEqual([60, 1800, 'seconds']);
     expect(bounds('admin.member360_overview_items')).toEqual([1, 25, 'items']);
+    expect(bounds('admin.search_query_min_chars')).toEqual([2, 20, 'characters']);
+    expect(bounds('admin.search_query_max_chars')).toEqual([20, 100, 'characters']);
     const ints = rows.filter((r) => typeof r.value === 'number');
     for (const r of ints) {
       expect(Number(r.value)).toBeGreaterThanOrEqual(Number(r.min));

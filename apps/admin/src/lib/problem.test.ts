@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, call, problemMessage, problemOf, toProblem } from './problem';
+import { t, type MessageKey } from './i18n';
+import {
+  ADMIN_PROBLEM_WORDING,
+  ApiError,
+  call,
+  problemMessage,
+  problemOf,
+  toProblem,
+} from './problem';
 
 const answer = (status: number, body?: unknown) => ({
   data: status < 400 ? body : undefined,
@@ -88,6 +96,29 @@ describe('problemMessage', () => {
     expect(problemMessage(toProblem(0, { reason: 'no_connection' }))).toBe(
       "You're offline. Check your connection and try again.",
     );
+  });
+
+  it('P-1016: speaks to staff, not to a member, where the shared sentence would', () => {
+    expect(problemMessage(toProblem(409, { reason: 'already_decided' }))).toBe(
+      'That has already been decided. Refresh to see the decision.',
+    );
+    expect(problemMessage(toProblem(409, { reason: 'store_billed' }))).toBe(
+      'This plan is billed by the app store. Change it in the store, not here.',
+    );
+    expect(problemMessage(toProblem(503, { reason: 'dependency_unavailable' }))).not.toContain(
+      'our servers',
+    );
+    // A code whose shared sentence reads right to staff keeps it.
+    expect(problemMessage(toProblem(409, { reason: 'illegal_state' }))).toBe(
+      'That has already changed. Refresh to see where it stands now.',
+    );
+  });
+
+  it('P-1016: every admin sentence is in the catalogue, and differs from the member one', () => {
+    for (const [reason, key] of Object.entries(ADMIN_PROBLEM_WORDING)) {
+      expect(t(key)).not.toBe(key);
+      expect(t(key)).not.toBe(t(`error.${reason}` as MessageKey));
+    }
   });
 
   it('falls back to the internal-error sentence for a code it does not know', () => {

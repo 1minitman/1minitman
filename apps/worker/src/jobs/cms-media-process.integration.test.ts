@@ -128,6 +128,30 @@ describe.skipIf(!ready)('cms.media.process on PostgreSQL and S3 (P-0857)', () =>
     ]);
   });
 
+  test('the two waits are cms.media.retry_first_minutes and _second_minutes, read when the run starts (P-1008)', async () => {
+    const id = await item('image', 'image/png', 'gone-again.png', null);
+    const waitMinutes = async () => {
+      const [row] = await owner<{ minutes: number }[]>`
+        SELECT round(extract(epoch FROM next_attempt_at - now()) / 60)::int AS minutes
+          FROM media_library WHERE id = ${id}::uuid`;
+      return row!.minutes;
+    };
+    const set = (key: string, value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = ${key}`;
+    try {
+      await set('cms.media.retry_first_minutes', '2');
+      await set('cms.media.retry_second_minutes', '7');
+      await run([id]);
+      expect(await waitMinutes()).toBe(2);
+      await due(id);
+      await run([id]);
+      expect(await waitMinutes()).toBe(7);
+    } finally {
+      await set('cms.media.retry_first_minutes', '5');
+      await set('cms.media.retry_second_minutes', '20');
+    }
+  });
+
   test('a missing file backs off 5 then 20 minutes and gives up after the third attempt, alerting once', async () => {
     const id = await item('image', 'image/png', 'gone.png', null);
     expect(await run([id])).toEqual([]);

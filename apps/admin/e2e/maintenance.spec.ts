@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
+import {
+  GOOD_CODE,
+  fakeConsoleApi,
+  problem,
+  type FakeConsole,
+  type FakeState,
+} from './support/console-api';
 import {
   answerAdmins,
   answerMaintenance,
@@ -36,6 +42,11 @@ const open = async (
   await fontsReady(page);
   return console;
 };
+/** Reads of the windows (`['maintenance', 'list']`), which only a `['maintenance']` refresh asks. */
+const maintenanceReads = (console: FakeConsole) =>
+  console.state.calls.filter(
+    (call) => call.method === 'GET' && call.path === '/admin/v1/config/maintenance',
+  ).length;
 const form = (page: Page) => page.getByTestId('maintenance.form');
 const dialog = (page: Page) => page.getByRole('alertdialog');
 
@@ -171,6 +182,38 @@ test.describe('maintenance (A31e)', () => {
       .toBe(1);
   });
 
+  test('P-1016: A7 cancelling a request reads the maintenance windows and requests again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    await expect(page.getByTestId('maintenance.cancel-request')).toBeVisible();
+    await console.settled();
+    const before = maintenanceReads(console);
+    await page.getByTestId('maintenance.cancel-request').click();
+    await expect
+      .poll(() => console.sent('POST /admin/v1/approvals/{approval_id}/cancel').length)
+      .toBe(1);
+    await expect.poll(() => maintenanceReads(console)).toBeGreaterThan(before);
+  });
+
+  test('P-1016: A7 a cancel refused as not_pending says so, and reads the windows again', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    console.answer('POST /admin/v1/approvals/{approval_id}/cancel', () =>
+      problem(409, 'not_pending'),
+    );
+    await expect(page.getByTestId('maintenance.cancel-request')).toBeVisible();
+    await console.settled();
+    const before = maintenanceReads(console);
+    await page.getByTestId('maintenance.cancel-request').click();
+    await expect(
+      page.getByText("That's no longer waiting for an answer. Refresh to see where it stands now."),
+    ).toBeVisible();
+    await expect.poll(() => maintenanceReads(console)).toBeGreaterThan(before);
+    expect(console.sent('POST /admin/v1/approvals/{approval_id}/cancel')).toHaveLength(1);
+  });
+
   test('another admin’s request shows no "Cancel request"', async ({ page }) => {
     await open(
       page,
@@ -226,6 +269,19 @@ test.describe('the header banner (GAP-MOD02-57)', () => {
     await page.goto('about:blank');
     const console = await open(page, '/account/preferences', { permissions: ['admins.read'] });
     await expect(page.getByTestId('shell.maintenance')).toHaveCount(0);
+    expect(console.sent('GET /admin/v1/config/maintenance')).toEqual([]);
+    expect(console.sent('GET /admin/v1/config/maintenance/live')).toEqual([]);
+  });
+
+  test('P-1015: the banner holds when the fresh check has lapsed: it reads the session-only live read', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/preferences', { recentlyVerified: false });
+    const banner = page.getByTestId('shell.maintenance');
+    await expect(banner).toContainText('Maintenance live on Website until');
+    await expect(banner).toContainText('· read-only mode');
+    // No step-up is asked for by a background read, and the list (which needs one) is not read.
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
     expect(console.sent('GET /admin/v1/config/maintenance')).toEqual([]);
   });
 });

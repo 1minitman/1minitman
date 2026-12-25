@@ -205,20 +205,41 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
         // The second `mate` is the eleventh row, already invited by the first.
         mate: 'already_invited',
         chat: 'invited',
-        stranger: 'not_connected',
-        unmatched: 'not_connected',
-        request: 'not_connected',
+        stranger: 'unavailable',
+        unmatched: 'unavailable',
+        request: 'unavailable',
         blocked: 'unavailable',
         gone: 'unavailable',
         member: 'already_member',
         asked: 'already_member',
-        self: 'not_connected',
+        self: 'unavailable',
       },
       invite: 'pending',
       again: 'already_invited',
       n31: ['N31/in_app', 'N31/push'],
       n31Params: ['group,group_id'],
     });
+  });
+
+  test('P-1020: a real member the inviter has no tie with answers exactly as an unknown id, unavailable; a match is invited (the control)', async () => {
+    const host = await person();
+    const pub = await group(host);
+    const [stranger, mate] = [await person(), await person()];
+    await matched(host, mate);
+    const unknown = crypto.randomUUID();
+    const sent = await postgresGroupsInvitesStore(database).send(host, pub, [
+      stranger,
+      unknown,
+      mate,
+    ]);
+    const by = new Map(
+      sent.ok ? sent.value.map((row) => [row.userId, row.reason ?? 'invited']) : [],
+    );
+    expect([by.get(stranger), by.get(unknown), by.get(mate)]).toEqual([
+      'unavailable',
+      'unavailable',
+      'invited',
+    ]);
   });
 
   test('rule 15: matches unmatched, blocked or ended by moderation and conversations closed by a block or moderation are no tie, in invites and candidates; banned and deleted are unavailable (no invite, no N31); expires_at follows groups.invite_expiry_days', async () => {
@@ -289,11 +310,11 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
     }).toEqual({
       reasons: {
         live: 'invited',
-        unmatched: 'not_connected',
-        blockedMatch: 'not_connected',
-        moderated: 'not_connected',
-        closedBlocked: 'not_connected',
-        closedModerated: 'not_connected',
+        unmatched: 'unavailable',
+        blockedMatch: 'unavailable',
+        moderated: 'unavailable',
+        closedBlocked: 'unavailable',
+        closedModerated: 'unavailable',
         banned: 'unavailable',
         gone: 'unavailable',
       },

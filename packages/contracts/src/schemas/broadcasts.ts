@@ -33,8 +33,9 @@ export const BroadcastStatusSchema = z.enum(BROADCAST_STATUSES);
 export const BROADCAST_CANCELLABLE = ['draft', 'pending_approval', 'scheduled', 'sending'] as const;
 
 /**
- * GAP-MOD11-33 (PLACEHOLDER): an estimate older than this is stale, and scheduling refuses it.
- * A constant until a config key replaces it (coordinator, 10 Dec 2026).
+ * GAP-MOD11-33: an estimate older than this is stale, and scheduling refuses it. The fallback; the
+ * server enforces `notifications.broadcast_estimate_max_age_minutes` (P-1008, TRX-784), seeded at
+ * this value.
  */
 export const BROADCAST_ESTIMATE_MAX_AGE_MINUTES = 15;
 

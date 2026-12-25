@@ -1,3 +1,4 @@
+import { PRIVACY_EVIDENCE_MAX_LISTED } from '@1minitman/contracts';
 import {
   adminBirthDateRectifyRoute,
   adminPrivacyRequestCompleteRoute,
@@ -40,7 +41,16 @@ export interface AdminPrivacyRequestRoutesDeps {
   store?: AdminPrivacyRequestStore;
   /** P-0757: the MOD-01 engine, for birth-date rectification; absent, that route answers 503. */
   approvals?: Pick<ApprovalEngine, 'request'>;
+  /** `privacy.evidence_max`, read per edit (P-1008); the contract's 10 is the ceiling. */
+  evidenceMax?: () => Promise<number>;
 }
+
+/** P-1008 (TRX-784): the key's bounds; the contract's cap is its top. */
+export const PRIVACY_EVIDENCE_SETTING = {
+  fallback: PRIVACY_EVIDENCE_MAX_LISTED,
+  min: 1,
+  max: PRIVACY_EVIDENCE_MAX_LISTED,
+} as const;
 
 const answer = (result: AdminPrivacyRequestWrite) => {
   if (result.ok) return result.value;
@@ -125,6 +135,20 @@ export const mountAdminPrivacyRequestRoutes = (
 
   router.openapi(adminPrivacyRequestPatchRoute, async (c) => {
     const body = c.req.valid('json');
+    if (body.evidence_media_ids && deps.evidenceMax) {
+      const most = await deps.evidenceMax();
+      if (body.evidence_media_ids.length > most) {
+        throw new ProblemError('validation', {
+          errors: [
+            {
+              path: 'evidence_media_ids',
+              code: 'too_long',
+              message: `Too many files (at most ${most})`,
+            },
+          ],
+        });
+      }
+    }
     const result = await store().update(
       auditContextFrom(c, { permissionKey: PERMISSION, reason: body.reason }),
       c.req.valid('param').id.toLowerCase(),

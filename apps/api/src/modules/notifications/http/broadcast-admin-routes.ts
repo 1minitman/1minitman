@@ -37,6 +37,8 @@ export interface BroadcastAdminDeps {
   repository?: BroadcastRepository;
   approvals?: Pick<ApprovalEngine, 'request' | 'cancel'>;
   now?: () => Date;
+  /** `notifications.broadcast_estimate_max_age_minutes`, read per schedule (P-1008); else 15. */
+  estimateMaxAgeMinutes?: () => Promise<number>;
 }
 
 const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
@@ -158,7 +160,8 @@ export const mountBroadcastAdminRoutes = (router: Router, deps: BroadcastAdminDe
     }
     const estimate = found.estimate as BroadcastScheduleChange['estimate'] | null;
     // Rule 15 and GAP-MOD11-33: the approver sees a fresh estimate.
-    if (!estimateIsFresh(estimate?.computed_at, now())) {
+    const maxAge = deps.estimateMaxAgeMinutes ? await deps.estimateMaxAgeMinutes() : undefined;
+    if (!estimateIsFresh(estimate?.computed_at, now(), maxAge)) {
       return refuse({
         code: 'illegal_state',
         details: { detail: 'Estimate the broadcast again: its estimate is missing or stale.' },

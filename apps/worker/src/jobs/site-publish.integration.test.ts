@@ -338,6 +338,27 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     for (const id of ids) expect((await run(id)).status).toBe('succeeded');
   });
 
+  test('past cms.publish_max_paths paths the run purges the whole site, as the run read it (P-1008)', async () => {
+    const set = (value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = 'cms.publish_max_paths'`;
+    const ids = [
+      await queued('site_pages', await page(`/cap-a-${letters}`, 'published')),
+      await queued('site_pages', await page(`/cap-b-${letters}`, 'published')),
+    ];
+    const fake = fakeDeployer();
+    try {
+      // Three paths (the home page and two pages) against a cap of two.
+      await set('2');
+      await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+    } finally {
+      await set('50');
+    }
+    expect(fake.calls.find((c) => c.startsWith('purge'))).toBe('purge /');
+  });
+
   test('a failure before the deploy hook (the live deployment unreadable) fails the runs with job.failed and nothing to roll back', async () => {
     const id = await queued();
     const fake = fakeDeployer({ liveThrows: true });
@@ -387,14 +408,19 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect((await run(id)).status).toBe('succeeded');
   });
 
-  test('one build at a time: a running run holds the queue; one cut off for 30 minutes is closed as failed', async () => {
+  test('one build at a time: a running run holds the queue; one cut off for 30 minutes is closed as failed, queued again and alerted (P-1026)', async () => {
     const [busy] = await owner<{ id: string }[]>`
       INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, started_at)
       VALUES ('site_settings', ${`busy_${letters}`}, 1, 'running', now()) RETURNING id::text AS id`;
     runs.push(busy!.id);
     const waiting = await queued();
     const fake = fakeDeployer();
-    const job = createSitePublish({ deployer: () => fake.deployer, onlyIds: [busy!.id, waiting] });
+    const { notifier, failures } = recordingNotifier();
+    const job = createSitePublish({
+      deployer: () => fake.deployer,
+      onlyIds: [busy!.id, waiting],
+      notifier: () => notifier,
+    });
     await job.handle({}, { database: worker, logger: recordingLogger() });
     expect(fake.builds()).toBe(0);
     expect((await run(waiting)).status).toBe('queued');
@@ -405,14 +431,50 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       status: 'failed',
       error: 'The build was interrupted before it finished.',
     });
+    // P-1026: its work is queued again, and the interruption raises job.failed once.
+    const again = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM cms_publish_runs
+       WHERE entity_id = ${`busy_${letters}`} AND status = 'queued'`;
+    runs.push(...again.map((r) => r.id));
+    expect(again).toHaveLength(1);
+    expect(failures.map((f) => [f.jobId, f.reason])).toEqual([[busy!.id, 'run_failed']]);
     expect((await run(waiting)).status).toBe('succeeded');
     expect(fake.builds()).toBe(1);
+  });
+
+  test('a claim waits for one in flight: a run claimed but not yet committed is found busy, not built beside (P-1026)', async () => {
+    const first = await queued('site_settings', `inflight_a_${letters}`);
+    const second = await queued('site_settings', `inflight_b_${letters}`);
+    const fake = fakeDeployer();
+    const job = createSitePublish({ deployer: () => fake.deployer, onlyIds: [first, second] });
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let claimedFirst: () => void = () => {};
+    const inFlight = new Promise<void>((resolve) => (claimedFirst = resolve));
+    // Another worker's claim of the first run, as site.publish makes it, still open.
+    const other = owner.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtextextended('site.publish', 0))`;
+      await tx`UPDATE cms_publish_runs SET status = 'running', started_at = now()
+                WHERE id = ${first}::uuid`;
+      claimedFirst();
+      await held;
+    });
+    await inFlight;
+    const handled = job.handle({}, { database: worker, logger: recordingLogger() });
+    await Bun.sleep(300);
+    release();
+    await Promise.all([other, handled]);
+    expect(fake.builds()).toBe(0);
+    expect((await run(second)).status).toBe('queued');
   });
 
   test('changed paths: the home page first, each item once; past the cap the home page stands in', () => {
     expect(changedPaths([null, '/a', '/a', '/pcm/b'])).toEqual(['/', '/a', '/pcm/b']);
     const many = Array.from({ length: MAX_PATHS + 1 }, (_, i) => `/p${i}`);
     expect(changedPaths(many)).toEqual(['/']);
+    // P-1008: the cap is cms.publish_max_paths, as the run read it.
+    expect(changedPaths(['/a', '/b'], 2)).toEqual(['/']);
+    expect(changedPaths(['/a'], 2)).toEqual(['/', '/a']);
   });
 
   test('content.schedule publishes a due scheduled page and queues one site-wide run; a rerun queues none', async () => {

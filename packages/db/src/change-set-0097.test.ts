@@ -144,13 +144,13 @@ describe.skipIf(!ready)('migration 0097: evidence, age check and safety keys', (
   });
 
   test('GAP-MOD09-08: the two sourced keys are seeded; the unsourced ones are not', async () => {
-    // appeals.evidence_max is seeded by 0111 (P-0503, TRX-292), so it is no longer checked here.
+    // appeals.evidence_max is seeded by 0111 (P-0503, TRX-292), and reports.screenshots_max by 0290
+    // (P-1008, TRX-784), so neither is checked here.
     const rows = await owner<
       { key: string; value: unknown; unit: string; group: string; public: boolean }[]
     >`
       SELECT key, value, unit, group_key AS group, is_public AS public FROM remote_config
-       WHERE key IN ('evidence.viewer_idle_minutes', 'reports.evidence_message_count',
-                     'reports.screenshots_max')
+       WHERE key IN ('evidence.viewer_idle_minutes', 'reports.evidence_message_count')
        ORDER BY key`;
     expect([...rows]).toEqual([
       {

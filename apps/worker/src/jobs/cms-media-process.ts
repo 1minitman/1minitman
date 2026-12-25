@@ -1,6 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { getObjectBytes, putObject, sha256Hex } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 import { PlaceholderProviderError } from '../media/placeholders';
 import type { MediaProviders } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
@@ -35,6 +36,16 @@ export const BATCH = 10;
 export const MAX_ATTEMPTS = 3;
 /** The wait after the first and the second failure. */
 export const BACKOFF_MINUTES = [5, 20] as const;
+/** P-1008 (TRX-784): the two waits as keys, read when each run starts (migration 0290). */
+export const BACKOFF_SETTINGS = {
+  first: { key: 'cms.media.retry_first_minutes', fallback: BACKOFF_MINUTES[0], min: 1, max: 1440 },
+  second: {
+    key: 'cms.media.retry_second_minutes',
+    fallback: BACKOFF_MINUTES[1],
+    min: 1,
+    max: 1440,
+  },
+} as const;
 
 /** Why an attempt failed: `media_library.last_error` (0255's CHECK: lower case and `_`). */
 export type ProcessError =
@@ -144,6 +155,8 @@ export const createCmsMediaProcess = (deps: CmsMediaProcessDeps) => {
         logger.warn('cms.media.process skipped: not configured', { missing: storage.missing });
         return;
       }
+      const firstWait = await readWholeSetting(database, BACKOFF_SETTINGS.first);
+      const secondWait = await readWholeSetting(database, BACKOFF_SETTINGS.second);
       // Each item is claimed (an attempt counted, the next attempt pushed back) before the file
       // is read, so a worker that dies mid-item never makes another retry at once.
       const items = await withWorkerTx(
@@ -162,7 +175,7 @@ export const createCmsMediaProcess = (deps: CmsMediaProcessDeps) => {
           UPDATE media_library m
              SET processing_attempts = m.processing_attempts + 1,
                  next_attempt_at = now() + make_interval(mins => CASE m.processing_attempts
-                   WHEN 0 THEN ${BACKOFF_MINUTES[0]}::int ELSE ${BACKOFF_MINUTES[1]}::int END)
+                   WHEN 0 THEN ${firstWait}::int ELSE ${secondWait}::int END)
             FROM due WHERE m.id = due.id
           RETURNING m.id::text AS id, m.kind, m.mime_type, m.storage_key,
                     m.processing_attempts`)) as unknown as Item[],
