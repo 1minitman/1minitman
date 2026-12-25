@@ -9,9 +9,9 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { LAPSE_KEY, lapseCalls } from '@/lib/lapse';
 import {
   linkedProviders,
@@ -102,7 +102,7 @@ export default function Settings() {
         ...(now ?? before),
         ...undo,
       }));
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     }
   };
 
@@ -120,9 +120,7 @@ export default function Settings() {
   const providers = methods.data ? linkedProviders(methods.data) : null;
   const phone = methods.data ? phoneHint(methods.data) : null;
   const loadError = me.error ?? settings.error ?? methods.error ?? sessions.error;
-  const message =
-    failure ??
-    (loadError ? messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal') : null);
+  const message = failure ?? (loadError ? errorText(t, toAppError(loadError)) : null);
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="settings">

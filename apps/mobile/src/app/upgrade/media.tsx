@@ -8,9 +8,9 @@ import { ErrorText } from '@/components/feedback';
 import { FlowError } from '@/components/upgrade/flow-error';
 import { SlotGrid } from '@/components/profile/slot-grid';
 import { UploadStatus } from '@/components/profile/upload-status';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { slotsOf, type SlotKind } from '@/lib/profile';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
@@ -60,9 +60,7 @@ export default function UpgradeMedia() {
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
         <AuthHeader onBack={() => router.back()} title={t(`upgrade.media.title.${plan}`)} />
         {me.error ? (
-          <ErrorText testID="media.loadError">
-            {messageOr(t, messageKeyFor(toAppError(me.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="media.loadError">{errorText(t, toAppError(me.error))}</ErrorText>
         ) : !me.data ? (
           <View testID="media.loading">
             <Skeleton className="h-36 w-full rounded" />

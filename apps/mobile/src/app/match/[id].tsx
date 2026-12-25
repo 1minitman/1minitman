@@ -16,10 +16,10 @@ import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
@@ -101,7 +101,7 @@ export default function MatchScreen() {
             <ErrorText testID="match.error">
               {toAppError(match.error).reason === 'not_found'
                 ? t('match.notFound')
-                : messageOr(t, messageKeyFor(toAppError(match.error)), 'error.internal')}
+                : errorText(t, toAppError(match.error))}
             </ErrorText>
             <Button
               label={t('match.keepBrowsing')}
@@ -136,7 +136,7 @@ export default function MatchScreen() {
       if (result.notice) setFairUse(result.conversation_id);
       else router.replace(`/chat/${result.conversation_id}`);
     } catch (thrown) {
-      setSkipFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setSkipFailed(errorText(t, toAppError(thrown)));
     } finally {
       setSkipping(false);
     }
