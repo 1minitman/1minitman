@@ -328,6 +328,60 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     });
   });
 
+  test('P-1037: the member’s webhook bodies are emptied, by every match, before the e-mail and the contacts go; others and waiting rows stay', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const other = await member();
+    const [mine0] = await owner<{ email: string }[]>`
+      SELECT email::text AS email FROM users WHERE id = ${me}::uuid`;
+    const email = mine0!.email;
+    const phone = `+23480${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
+    await owner`INSERT INTO trusted_contacts (user_id, name, phone) VALUES (${me}::uuid, 'Synthetic', ${phone})`;
+    const [price] = await owner<{ id: string; product: string }[]>`
+      SELECT pr.id::text AS id, pr.product_id::text AS product FROM prices pr
+       WHERE pr.provider = 'flutterwave' AND pr.valid_to IS NULL LIMIT 1`;
+    const txRef = `fwh.${run}.${crypto.randomUUID()}`;
+    await owner`
+      INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                idempotency_key, kind, status, amount_usd_cents, payment_method,
+                                occurred_at, environment)
+      VALUES (${me}::uuid, ${price!.product}::smallint, ${price!.id}::uuid, 'flutterwave', ${txRef},
+              ${`flutterwave:${txRef}`}, 'purchase', 'succeeded', 250, 'card', now(), 'sandbox')`;
+    const hook = async (provider: string, payload: unknown, status = 'processed') => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status)
+        VALUES (${provider}, ${`p1037.${run}.${crypto.randomUUID()}`}, 'x', true,
+                ${JSON.stringify(payload)}::text::jsonb, ${status})
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    const mine = [
+      await hook('revenuecat', { event: { app_user_id: me } }),
+      await hook('flutterwave', { source: 'stop', data: { member_id: me } }),
+      await hook('flutterwave', { event: 'charge.completed', data: { tx_ref: txRef } }),
+      await hook('flutterwave', { data: { customer: { email: email.toUpperCase() } } }),
+      await hook('resend', { type: 'email.bounced', data: { to: [`  ${email.toUpperCase()} `] } }),
+      await hook('resend', { type: 'email.complained', data: { to: email } }),
+      await hook('twilio', { from: phone, reply: 'yes' }),
+    ];
+    const kept = [
+      await hook('revenuecat', { event: { app_user_id: other } }),
+      // A hand-off not yet applied (as erasure's own cancel would be) waits for the worker.
+      await hook('flutterwave', { source: 'pause', data: { member_id: me } }, 'received'),
+    ];
+    expect((await runErasure(worker, storage, { onlyIds: [deletionId] })).executed).toBe(1);
+    const rows = await owner<{ id: string; empty: boolean; scrubbed: boolean }[]>`
+      SELECT id::text AS id, payload = '{}'::jsonb AS empty, scrubbed_at IS NOT NULL AS scrubbed
+        FROM webhook_events WHERE id = ANY(${lit([...mine, ...kept])}::uuid[])`;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(mine.map((id) => byId.get(id))).toEqual(
+      mine.map((id) => ({ id, empty: true, scrubbed: true })),
+    );
+    expect(kept.map((id) => byId.get(id))).toEqual(
+      kept.map((id) => ({ id, empty: false, scrubbed: false })),
+    );
+    await owner`DELETE FROM webhook_events WHERE id = ANY(${lit([...mine, ...kept])}::uuid[])`;
+  });
+
   test('MOD-18 rule 10: the erased member’s analytics events are deleted; another member’s stay', async () => {
     const { userId: me, deletionId } = await dueMember();
     const other = await member();

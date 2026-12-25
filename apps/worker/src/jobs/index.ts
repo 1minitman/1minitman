@@ -15,6 +15,7 @@ import {
   webhooksRetry,
 } from './billing-jobs';
 import { waitlistNotifyLaunch } from './waitlist-notify-launch';
+import { webhooksScrub } from './webhooks-scrub';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
@@ -210,6 +211,8 @@ export const jobs: JobDefinition[] = [
   billingGrace,
   billingTrialReminder,
   webhooksRetry,
+  // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
+  webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
   // MOD-10-WRK-02 (P-0526, TRX-313): reconciliation, role drift, the lapse purge, the GD3

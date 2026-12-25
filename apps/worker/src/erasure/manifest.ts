@@ -665,6 +665,17 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counselSigned: false,
   },
   {
+    // P-1037 (TRX-813; coordinator, 25 Dec 2026): no column refers to the member, so the payloads
+    // are matched instead (scrub_member_webhook_events, migration 0305).
+    table: 'webhook_events',
+    columns: [],
+    action: 'anonymise',
+    note: "anonymise: the payload of the member's rows is emptied, the row kept (dedupe, counts). Matched by the member id in our bodies (RevenueCat app_user_id, every hand-off's member_id), the member's subscription events and Flutterwave references, the member's e-mail (Flutterwave customer, Resend recipient) and the member's trusted contacts' numbers (Twilio replies); first in erasure, before the e-mail is anonymised and the contacts are deleted. A row still received (a hand-off not yet applied, erasure's own cancel) is left to webhooks.scrub",
+    source: 'TRX-813 (P-1037)',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
     table: 'trusted_contacts',
     columns: ['user_id'],
     action: 'delete',

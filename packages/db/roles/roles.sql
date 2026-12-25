@@ -423,6 +423,10 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 -- erasure.run deletes a tombstoned member's grants and role history (P-0697, migration 0209).
 GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
+-- P-1037 (TRX-813, migration 0305): webhooks.scrub empties old and unverified webhook bodies, and
+-- erasure.run a member's.
+GRANT EXECUTE ON FUNCTION scrub_webhook_events(integer, integer) TO app_worker;
+GRANT EXECUTE ON FUNCTION scrub_member_webhook_events(uuid) TO app_worker;
 -- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
 GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
 -- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
