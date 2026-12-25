@@ -96,17 +96,22 @@ export default function GroupsScreen() {
       );
     }
     if (discover.error && found.length === 0) {
+      // P-1013 (TRX-789) M6: groups turned off (404 `feature_disabled`, a flag race) say so with no
+      // Retry, which could not succeed.
+      const featureOff = toAppError(discover.error).reason === 'feature_disabled';
       return (
         <View className="gap-3">
           <ErrorText testID="groups.error">
             {messageOr(t, messageKeyFor(toAppError(discover.error)), 'error.internal')}
           </ErrorText>
-          <Button
-            label={t('common.retry')}
-            variant="secondary"
-            testID="groups.retry"
-            onPress={() => void discover.refetch()}
-          />
+          {featureOff ? null : (
+            <Button
+              label={t('common.retry')}
+              variant="secondary"
+              testID="groups.retry"
+              onPress={() => void discover.refetch()}
+            />
+          )}
         </View>
       );
     }

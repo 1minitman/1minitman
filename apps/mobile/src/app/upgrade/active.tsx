@@ -80,10 +80,19 @@ export default function PlanActive() {
   const body = () => {
     if (view.isPending) return <Skeleton className="h-32 w-full rounded" />;
     if (view.error) {
+      // P-1013 (TRX-789) M20: a refused read delivered nothing, so reading again on request is safe.
       return (
-        <ErrorText testID="upgrade.active.error">
-          {messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
-        </ErrorText>
+        <View className="gap-3">
+          <ErrorText testID="upgrade.active.error">
+            {messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="upgrade.active.retry"
+            onPress={() => void view.refetch()}
+          />
+        </View>
       );
     }
     if (!view.data.held) {

@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react-native';
+import { AppError } from './errors';
 import { COUNT_DEBOUNCE_MS, useLiveCount, type Preferences } from './filters';
 
 jest.mock('./sentry', () => ({ reportError: jest.fn() }));
@@ -61,4 +62,36 @@ test('an invalid draft is never counted', async () => {
   await act(async () => jest.advanceTimersByTime(COUNT_DEBOUNCE_MS));
   expect(count).not.toHaveBeenCalled();
   expect(hook.result.current.state).toBe('stale');
+});
+
+// P-1013 (TRX-789) M9: a 429 counts the same draft again once its Retry-After has passed.
+test('a 429 counts again after its Retry-After; another failure does not by itself', async () => {
+  const limited = new AppError({
+    reason: 'rate_limited',
+    status: 429,
+    requestId: 'req-1',
+    retry: 'after',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: 7,
+  });
+  const count = jest.fn().mockRejectedValueOnce(limited).mockResolvedValueOnce(ABOUT);
+  const hook = await mount(PREFS, true, count);
+  await act(async () => jest.advanceTimersByTime(COUNT_DEBOUNCE_MS));
+  expect(hook.result.current).toEqual({ state: 'stale', last: null });
+  await act(async () => jest.advanceTimersByTime(6_999));
+  expect(count).toHaveBeenCalledTimes(1);
+  await act(async () => jest.advanceTimersByTime(1));
+  await act(async () => jest.advanceTimersByTime(COUNT_DEBOUNCE_MS));
+  expect(count).toHaveBeenCalledTimes(2);
+  expect(hook.result.current).toEqual({ state: 'counted', answer: ABOUT });
+
+  const failing = jest.fn().mockRejectedValue(new Error('503'));
+  const other = await mount(PREFS, true, failing);
+  await act(async () => jest.advanceTimersByTime(COUNT_DEBOUNCE_MS + 60_000));
+  expect(failing).toHaveBeenCalledTimes(1);
+  expect(other.result.current).toEqual({ state: 'stale', last: null });
+  await other.unmount();
+  await hook.unmount();
 });

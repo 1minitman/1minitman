@@ -291,4 +291,12 @@ describe('D13A for someone not in the group', () => {
     await open();
     expect(screen.getByTestId('about.error')).toHaveTextContent("This group isn't available.");
   });
+
+  // P-1013 (TRX-789) M6: groups off reads like not found, with no Retry.
+  it('groups turned off (404 feature_disabled) reads like not there, with no retry', async () => {
+    room.detail.mockRejectedValue(problem('feature_disabled', 404));
+    await open();
+    expect(screen.getByTestId('about.error')).toHaveTextContent("This group isn't available.");
+    expect(screen.queryByTestId('about.retry')).toBeNull();
+  });
 });

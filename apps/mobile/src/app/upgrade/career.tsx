@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { FlowError } from '@/components/upgrade/flow-error';
 import { enrichCalls, INDUSTRIES_KEY, matchesQuery } from '@/lib/enrich';
 import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -226,6 +227,7 @@ export default function Career() {
             testID="p2.showEmployer"
           />
         </View>
+        <FlowError failed={flow.failed} retry={flow.retry} />
         <Button
           label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
           testID="p2.save"

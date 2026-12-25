@@ -4,6 +4,8 @@ import { Redirect, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { FALLBACK_ROUTE, destinationFor, routeFor } from '@/lib/auth/guards';
+import { linkFor as authLinkFor } from '@/lib/auth/links';
+import { linkFor as signInLinkFor } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -36,10 +38,20 @@ type Status =
 /**
  * E1's "Sign in" (L1) and "Reset password" (R1) links on the "already registered" box. Their
  * screens are MOD-03-MOB-06 and -07's; each link appears when its route is set here.
+ * P-1013 (TRX-789) M4: both screens are built, so the routes come from the link maps (`links.ts`
+ * for L1, `sign-in-links.ts` for R1) instead of staying null.
  */
 const EXISTS_LINKS: readonly { key: MessageKey; route: string | null; testID: string }[] = [
-  { key: 'auth.signUp.exists.signIn', route: null, testID: 'signUpEmailCode.signIn' },
-  { key: 'auth.signUp.exists.reset', route: null, testID: 'signUpEmailCode.resetPassword' },
+  {
+    key: 'auth.signUp.exists.signIn',
+    route: authLinkFor('signIn'),
+    testID: 'signUpEmailCode.signIn',
+  },
+  {
+    key: 'auth.signUp.exists.reset',
+    route: signInLinkFor('forgot'),
+    testID: 'signUpEmailCode.resetPassword',
+  },
 ];
 
 /** The time now, once a second, for the countdowns. */

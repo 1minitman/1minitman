@@ -251,6 +251,30 @@ describe('D1 My Specs', () => {
     expect(screen.queryByRole('button', { name: /Upgrade|Verify/ })).toBeNull();
   });
 
+  it.each([
+    ['gone (404)', problem('not_found', 404)],
+    ['blocked (403)', problem('blocked', 403)],
+  ])(
+    'a person %s leaves the deck with the reason, so it is not stuck (P-1013 M14)',
+    async (_name, error) => {
+      reactTo.mockRejectedValueOnce(error);
+      await open();
+      await screen.findByText('Amaka, 26');
+      await fireEvent.press(screen.getByTestId('deck.react.like'));
+      expect(await screen.findByText('Bisi, 27')).toBeOnTheScreen();
+      expect(screen.queryByText('Amaka, 26')).toBeNull();
+    },
+  );
+
+  it('an entitlement refusal keeps the card: the member must act on it (P-1013 M14)', async () => {
+    reactTo.mockRejectedValueOnce(problem('entitlement', 403));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() => expect(reactTo).toHaveBeenCalledTimes(1));
+    expect(screen.getByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
   it('the deck read at the cap shows AS6', async () => {
     calls.deck.mockRejectedValue(problem('quota_exhausted', 402));
     await open();

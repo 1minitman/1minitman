@@ -1,3 +1,4 @@
+import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
@@ -342,6 +343,8 @@ test('search: from two characters, after a pause; hits open their thread; none s
   };
   search.mockResolvedValue({ items: [hit], next_cursor: null, has_more: false });
   await open();
+  // P-1013 (TRX-789): the field takes no more than the contract's `q` (CONVERSATION_SEARCH_MAX).
+  expect(screen.getByTestId('chats-search').props.maxLength).toBe(CONVERSATION_SEARCH_MAX);
   await fireEvent.changeText(screen.getByTestId('chats-search'), 'p');
   await act(() => new Promise((r) => setTimeout(r, 350)));
   expect(search).not.toHaveBeenCalled();

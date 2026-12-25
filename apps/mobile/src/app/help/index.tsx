@@ -59,6 +59,9 @@ const ArticleRow = ({ article }: { article: HelpArticleSummary }) => {
   );
 };
 
+/** P-1013 (TRX-789) M17: `GET /v1/help/articles` takes `q` of at most 100 characters (contract). */
+const HELP_QUERY_MAX = 100;
+
 /**
  * H1 Help & feedback (MOD-14-MOB-01, P-0718; plan §3.2 and §7). Search (debounced), topics and
  * popular articles open H1A; "Email us" uses config `contacts.help` (GAP-MOD14-10, TRX-035);
@@ -138,6 +141,7 @@ export default function Help() {
             accessibilityLabel={t('help.search')}
             returnKeyType="search"
             className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
+            maxLength={HELP_QUERY_MAX}
             testID="help.search"
           />
 
@@ -193,6 +197,20 @@ export default function Help() {
             ) : null}
             {articles.isPending ? (
               <Skeleton className="h-16 w-full rounded" />
+            ) : articles.error && !articles.data && categories.data ? (
+              // P-1013 (TRX-789) M17: the articles failed while the topics loaded; said here, not
+              // left blank (the whole-screen error above covers both failing).
+              <View className="gap-3">
+                <ErrorText testID="help.articles.error">
+                  {messageOr(t, messageKeyFor(toAppError(articles.error)), 'error.internal')}
+                </ErrorText>
+                <Button
+                  label={t('common.retry')}
+                  variant="secondary"
+                  onPress={() => void articles.refetch()}
+                  testID="help.articles.retry"
+                />
+              </View>
             ) : articles.data?.length === 0 && query ? (
               <Text muted testID="help.search.empty">
                 {fillMessage(t('help.search.empty'), { q: query })}
