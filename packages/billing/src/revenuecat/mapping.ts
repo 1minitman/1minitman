@@ -20,6 +20,13 @@ export const statusOf = (state: ProviderSubscription, now: Date, paused: boolean
   return state.periodType === 'trial' ? 'trialing' : 'active';
 };
 
+/**
+ * P-1039 (TRX-815): whether the provider's record says the subscription is paused now. The record
+ * decides, never the event's type: a pause event read after the resume finds it not paused.
+ */
+export const pausedOf = (state: ProviderSubscription, now: Date): boolean =>
+  !!state.autoResumeAt && new Date(state.autoResumeAt) > now;
+
 /** Statuses that keep access (rule 9: grace keeps it; on_hold, lapse, refund and pause do not). */
 export const LIVE_STATUSES: ReadonlySet<string> = new Set(['trialing', 'active', 'grace']);
 
