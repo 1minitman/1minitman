@@ -143,3 +143,10 @@ export const backupSettingsFromProcess = (
   source: Record<string, string | undefined> = process.env,
   options: { kmsTimeoutMs?: number } = {},
 ): BackupSettings => backupSettingsFromEnv(loadEnv(source), options);
+
+/**
+ * The job's settings reader (`createBackupsDump`): this process's environment with the run's KMS
+ * timeout (`vendors.aws.timeout_ms`, P-1005).
+ */
+export const backupSettingsForRun = (timeouts: { kmsTimeoutMs: number }): BackupSettings =>
+  backupSettingsFromProcess(process.env, timeouts);
