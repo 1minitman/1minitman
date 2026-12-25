@@ -424,13 +424,22 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
     expect(await hidden().hide(viewer, crypto.randomUUID())).toBe('missing');
     expect(await hidden().hide(viewer, blocked)).toBe('missing');
     expect(await hidden().hide(viewer, blocking)).toBe('missing');
+    // Hidden before the block (as a hide made earlier would be): a refused unhide leaves each
+    // hidden, either way round, so the refusal changes nothing.
+    await admin.db.execute(sql`
+      INSERT INTO hidden_profiles (user_id, hidden_user_id)
+      VALUES (${viewer}::uuid, ${blocked}::uuid), (${viewer}::uuid, ${blocking}::uuid)`);
     expect(await hidden().unhide(viewer, crypto.randomUUID())).toBe('missing');
     expect(await hidden().unhide(viewer, blocked)).toBe('missing');
     expect(await hidden().unhide(viewer, blocking)).toBe('missing');
+    const stillHidden = await admin.db.execute<{ id: string }>(sql`
+      SELECT hidden_user_id::text AS id FROM hidden_profiles WHERE user_id = ${viewer}::uuid`);
+    expect(stillHidden.map((row) => row.id).sort()).toEqual([blocked, blocking].sort());
     expect(await hidden().hide(viewer, other)).toBe('hidden');
     expect(await hidden().unhide(viewer, other)).toBe('shown');
     const [rows] = await admin.db.execute<{ n: number }>(sql`
-      SELECT count(*)::int AS n FROM hidden_profiles WHERE user_id = ${viewer}::uuid`);
+      SELECT count(*)::int AS n FROM hidden_profiles
+       WHERE user_id = ${viewer}::uuid AND hidden_user_id = ${other}::uuid`);
     expect(rows!.n).toBe(0);
   });
 });
