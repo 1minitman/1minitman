@@ -8,7 +8,6 @@ import {
 import { sql, type SQL } from 'drizzle-orm';
 import { createCursorCodec, type CursorCodec } from '../../../platform/pagination';
 import type { DirectSpecStore, InboxRow } from '../application/direct-spec-ports';
-import { RECENT_ANSWER_DAYS } from '../domain/spam-score';
 
 // Direct Specs and DM requests on PostgreSQL (MOD-08-API-08, P-0452). Every call runs in the
 // member's transaction: 0071's `dm_requests_member_read` shows only the member's own requests and
@@ -96,19 +95,19 @@ export const postgresDirectSpecStore = (database: Database): DirectSpecStore => 
     }),
 
   // P-0782: the sender's own rows only (dm_requests_member_read); Direct Specs, not group DMs.
-  spamSignals: (memberId) =>
+  spamSignals: (memberId, recentDays) =>
     withMemberTx(database, memberId, async (tx) => {
       const [row] = await tx.execute<Row>(sql`
         SELECT extract(epoch FROM now() - u.created_at)::float8 / 3600 AS age_hours,
                count(d.id) FILTER (WHERE d.created_at > now() - interval '1 hour')::int AS last_hour,
                count(d.id) FILTER (WHERE d.created_at > now() - interval '1 day')::int AS last_day,
                count(d.id) FILTER (WHERE d.status IN ('accepted', 'declined', 'blocked')
-                                     AND d.created_at > now() - make_interval(days => ${RECENT_ANSWER_DAYS}))::int AS answered,
+                                     AND d.created_at > now() - make_interval(days => ${recentDays}))::int AS answered,
                count(d.id) FILTER (WHERE d.status IN ('declined', 'blocked')
-                                     AND d.created_at > now() - make_interval(days => ${RECENT_ANSWER_DAYS}))::int AS declined
+                                     AND d.created_at > now() - make_interval(days => ${recentDays}))::int AS declined
           FROM users u
           LEFT JOIN dm_requests d ON d.sender_id = u.id AND d.kind = 'direct_spec'
-                                 AND d.created_at > now() - make_interval(days => ${RECENT_ANSWER_DAYS})
+                                 AND d.created_at > now() - make_interval(days => ${recentDays})
          WHERE u.id = ${memberId}::uuid
          GROUP BY u.created_at`);
       return {

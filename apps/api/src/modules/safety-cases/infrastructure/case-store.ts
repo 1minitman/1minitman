@@ -372,8 +372,18 @@ export const queueReportReviewedNotice = async (tx: Tx, reportId: string): Promi
     UPDATE reports SET reporter_notified_at = now() WHERE id = ${reportId}::uuid`);
 };
 
+/**
+ * P-1007 (TRX-783): the member's moderation-action history on the A14 case and A16 appeal
+ * details. The contract holds `history` to 50 (`.max(50)`), so that is the ceiling.
+ */
+export const CASE_HISTORY_SETTINGS = {
+  'cases.history_items': { fallback: 50, min: 1, max: 50 },
+} as const;
+
 export interface CaseStoreDeps {
   database: Database;
+  /** `cases.history_items`, read per detail (P-1007); else 50. */
+  historyItems?: () => number;
   restrictions: RestrictionPort;
   /** The scopes an admin holds for a permission (`adminScopes`): none when not held. */
   scopesOf: (adminId: string, permission: string) => Promise<Scope[]>;
@@ -435,7 +445,8 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
                  ${iso(sql`m.created_at`)} AS created_at
             FROM moderation_actions m LEFT JOIN admin_users a ON a.id = m.admin_id
            WHERE m.target_user_id = ${view.subject.user_id}::uuid
-           ORDER BY m.created_at DESC, m.id DESC LIMIT 50`)
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT ${deps.historyItems?.() ?? CASE_HISTORY_SETTINGS['cases.history_items'].fallback}`)
       : [];
     const watchers = await tx.execute<{ admin_id: string; display_name: string }>(sql`
       SELECT w.admin_id, a.display_name FROM moderation_case_watchers w

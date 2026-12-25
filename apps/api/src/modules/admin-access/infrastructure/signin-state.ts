@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { RedisClient } from 'bun';
 import type { PendingSignIn, SignInState } from '../application/sign-in-ports';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 export type { PendingSignIn, SignInState };
 
@@ -24,6 +25,17 @@ export type { PendingSignIn, SignInState };
  * authenticator app; the TOTP step claim outlives the ±1-step window.
  */
 export const PENDING_SIGNIN_SECONDS = 300;
+/**
+ * Its `remote_config` key (P-1003, migration 0287), read through the live settings. Lower-only:
+ * a longer sign-in window is a security change nothing rules (coordinator, 25 Dec 2026).
+ */
+export const SIGNIN_SETTINGS = {
+  'admin.pending_signin_seconds': {
+    fallback: PENDING_SIGNIN_SECONDS,
+    min: 60,
+    max: PENDING_SIGNIN_SECONDS,
+  },
+} as const;
 export const TOTP_CLAIM_SECONDS = 120;
 /** A turn is released when the check ends; this only bounds one that a crash left behind. */
 export const TURN_SECONDS = 10;
@@ -70,9 +82,18 @@ const redisTime = async (redis: RedisClient): Promise<number> => {
   return (seconds as number) * 1000 + Math.floor((micros as number) / 1000);
 };
 
-/** `clock` replaces the Redis server's time in tests only. */
-export const createRedisSignInState = (redis: RedisClient, clock?: () => number): SignInState => {
+/**
+ * `clock` replaces the Redis server's time in tests only. `pendingSeconds` is the life of a pending
+ * sign-in and of a passkey challenge, a number or a getter read on each write (P-1003:
+ * `admin.pending_signin_seconds`, lower-only, 60 to 300).
+ */
+export const createRedisSignInState = (
+  redis: RedisClient,
+  clock?: () => number,
+  options: { pendingSeconds?: LiveNumber } = {},
+): SignInState => {
   const now = (): Promise<number> => (clock ? Promise.resolve(clock()) : redisTime(redis));
+  const pendingLife = () => String(liveValue(options.pendingSeconds ?? PENDING_SIGNIN_SECONDS));
   return {
     async begin(pending) {
       const token = newToken();
@@ -81,7 +102,7 @@ export const createRedisSignInState = (redis: RedisClient, clock?: () => number)
         tokenKey(token),
         JSON.stringify({ ...pendingOf(pending), begunAt } satisfies StoredPending),
         'EX',
-        String(PENDING_SIGNIN_SECONDS),
+        pendingLife(),
       ]);
       return token;
     },
@@ -97,12 +118,7 @@ export const createRedisSignInState = (redis: RedisClient, clock?: () => number)
       return pendingOf(pending);
     },
     async voidPending(adminId) {
-      await redis.send('SET', [
-        voidKey(adminId),
-        String(await now()),
-        'EX',
-        String(PENDING_SIGNIN_SECONDS),
-      ]);
+      await redis.send('SET', [voidKey(adminId), String(await now()), 'EX', pendingLife()]);
     },
     async end(token) {
       if (isToken(token)) await redis.del(tokenKey(token));
@@ -139,7 +155,8 @@ export const createRedisSignInState = (redis: RedisClient, clock?: () => number)
       ]);
     },
     async putChallenge(key, challenge) {
-      await redis.send('SET', [challengeKey(key), challenge, 'EX', String(CHALLENGE_SECONDS)]);
+      // As long as a pending sign-in (GAP-MOD01-16 (c)), so it follows the same setting.
+      await redis.send('SET', [challengeKey(key), challenge, 'EX', pendingLife()]);
     },
     async takeChallenge(key) {
       const value: unknown = await redis.send('GETDEL', [challengeKey(key)]);

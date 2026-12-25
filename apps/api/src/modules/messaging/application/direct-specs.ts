@@ -1,4 +1,4 @@
-import type { FieldCode } from '@1minitman/contracts';
+import { DM_SPAM_WEIGHTS_KEY, readDmSpamWeights, type FieldCode } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import type { CursorCodec } from '../../../platform/pagination';
@@ -46,6 +46,8 @@ export interface DirectSpecsDeps {
   codec: CursorCodec;
   publish: PublishToUser;
   logger: Logger;
+  /** `dm_request.page_size`, read per call (P-1007); else REQUESTS_PAGE_SIZE. */
+  pageSize?: () => number;
 }
 
 const invalid = (path: string, code: FieldCode, message: string) =>
@@ -95,10 +97,20 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
       if (check.blocked) throw new ProblemError('safety_filter');
       // Rule 18 (P-0782, GAP-MOD08-32): likely spam lands in Filtered. A warn or flag match on the
       // note is one signal; nothing here refuses the request, and the score is never returned.
-      const score = spamScore({
-        ...(await deps.store.spamSignals(memberId)),
-        noteFlagged: check.matches.some((m) => m.action === 'warn_receiver' || m.action === 'flag'),
-      });
+      // The numbers are `dm_request.spam_weights` (P-1002, TRX-778); one that does not fit scores
+      // with P-0782's defaults and is logged.
+      const spam = readDmSpamWeights(await deps.store.config(DM_SPAM_WEIGHTS_KEY));
+      if (!spam.fitted)
+        deps.logger.warn('dm_request.spam_weights does not fit; using the defaults');
+      const score = spamScore(
+        {
+          ...(await deps.store.spamSignals(memberId, spam.weights.recent_answer_days)),
+          noteFlagged: check.matches.some(
+            (m) => m.action === 'warn_receiver' || m.action === 'flag',
+          ),
+        },
+        spam.weights,
+      );
       const filtered = isFiltered(
         score,
         filterMinScore(await deps.store.config(FILTER_MIN_SCORE_KEY)),
@@ -175,15 +187,16 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
       query: { list: 'pending' | 'filtered'; cursor?: string | undefined },
     ) {
       const at = deps.codec.decode(query.cursor);
+      const size = deps.pageSize?.() ?? REQUESTS_PAGE_SIZE;
       const rows = await scrubbed('requests list', () =>
         deps.store.inbox(
           memberId,
           query.list,
           at ? { key: at.key, id: at.id } : undefined,
-          REQUESTS_PAGE_SIZE + 1,
+          size + 1,
         ),
       );
-      const page = rows.slice(0, REQUESTS_PAGE_SIZE);
+      const page = rows.slice(0, size);
       const items = [];
       for (const row of page) {
         items.push({
@@ -215,7 +228,7 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
           },
         });
       }
-      const more = rows.length > REQUESTS_PAGE_SIZE;
+      const more = rows.length > size;
       const last = page.at(-1);
       return {
         items,

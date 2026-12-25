@@ -38,6 +38,10 @@ import { escalationCoveredBy, escalationScopeCondition } from './escalation-scop
 // is selected for the queue row; the detail adds the desk's cards (coordinator, 15 Dec 2026).
 
 const PAGE = 50;
+/** P-1007 (TRX-783): the queue's default page, admin-managed within the contract's 1..100. */
+export const ESCALATIONS_PAGE_SETTINGS = {
+  'meetup.escalations_page_size': { fallback: PAGE, min: 1, max: 100 },
+} as const;
 /** `admin_notifications.type` of a new escalation, as the worker's `checkin.escalate` writes it. */
 export const ESCALATION_NOTICE_TYPE = 'safety.escalation_created';
 const NOTICE_LABELS: Record<string, string> = {
@@ -105,10 +109,14 @@ const refuseClosed = (row: Row) => {
 /** Audit fields that hold no personal data (the timeline's free text is masked by default). */
 const PLAIN = ['status', 'kind', 'outcome', 'assigned_admin_id', 'acknowledged_at', 'resolved_at'];
 
-export const postgresEscalationsStore = (database: Database): EscalationsStore => ({
+export const postgresEscalationsStore = (
+  database: Database,
+  /** `meetup.escalations_page_size`, read per list (P-1007); else 50. */
+  pageSize: () => number = () => PAGE,
+): EscalationsStore => ({
   queue: (actor, query) =>
     database.db.transaction(async (tx) => {
-      const limit = query.limit ?? PAGE;
+      const limit = query.limit ?? pageSize();
       const where: SQL[] = [escalationScopeCondition(actor.scopes, actor.adminId, scopeColumns)];
       if (query.status) where.push(sql`e.status = ${query.status}`);
       if (query.kind) where.push(sql`e.kind::text = ${query.kind}`);

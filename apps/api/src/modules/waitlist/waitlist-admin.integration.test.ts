@@ -195,7 +195,8 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
         .where(and(inArray(adminSessions.adminId, admins), isNull(adminSessions.revokedAt)));
     });
     const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
-    await owner`DELETE FROM remote_config WHERE key = ${INVITE_DAYS_KEY}`;
+    // 0283 seeds the key unset (P-1001): put it back unset, as the migration left it.
+    await owner`UPDATE remote_config SET value = 'null'::jsonb WHERE key = ${INVITE_DAYS_KEY}`;
     await owner.end();
     await database.close();
   });
@@ -204,7 +205,8 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
     const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
     await owner`
       INSERT INTO remote_config (key, value, value_type, description)
-      VALUES (${INVITE_DAYS_KEY}, '14', 'int', 'test only') ON CONFLICT (key) DO NOTHING`;
+      VALUES (${INVITE_DAYS_KEY}, '14', 'int', 'test only')
+      ON CONFLICT (key) DO UPDATE SET value = '14'::jsonb`;
     await owner.end();
   };
 

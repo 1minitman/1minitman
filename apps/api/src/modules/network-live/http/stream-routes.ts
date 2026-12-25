@@ -20,6 +20,7 @@ import {
   type AdminStreamFilter,
 } from '../../../platform/realtime/sse-hub';
 import { matchesLiveFilters } from '../domain/live';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 // `GET /admin/v1/network/stream` (MOD-17-API-03b, P-0845; TRX-619; plan §4.1, §4.2, rules 10 and
 // 11): `network.read`; one SSE stream per Live tab, on the relay channel of every instance, filtered
@@ -30,6 +31,10 @@ const READ = 'network.read';
 
 /** **Recommendation** (as the admin hub): samples waiting for one slow tab; past it they are dropped. */
 export const NETWORK_STREAM_MAX_QUEUED = 100;
+/** Its `remote_config` key (P-1003, migration 0287), read through the live settings. */
+export const NETWORK_STREAM_SETTINGS = {
+  'network.stream_max_queued': { fallback: NETWORK_STREAM_MAX_QUEUED, min: 10, max: 1000 },
+} as const;
 
 export interface NetworkStreamDeps {
   relay: Pick<Relay, 'join' | 'leave'>;
@@ -41,7 +46,8 @@ export interface NetworkStreamDeps {
   access: AdminStreamFilter;
   logger: Logger;
   heartbeatMs?: number;
-  maxQueued?: number;
+  /** A number or a getter (P-1003: `network.stream_max_queued`), read on each sample. */
+  maxQueued?: LiveNumber;
 }
 
 export interface NetworkStream {
@@ -91,7 +97,7 @@ export const createNetworkStream = ({
         }
         if (!matchesLiveFilters(sample, filters) || !write) return;
         // A sampled view: past the cap a slow tab misses samples rather than holding the rest.
-        if (queued >= maxQueued) return;
+        if (queued >= liveValue(maxQueued)) return;
         queued += 1;
         const send = write;
         chain = chain
