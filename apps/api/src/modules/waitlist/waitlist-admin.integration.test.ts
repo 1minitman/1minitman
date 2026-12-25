@@ -293,7 +293,7 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
     expect((counts.items as Row[]).filter((row) => row.city === `Gone ${run}`)).toEqual([]);
   });
 
-  test('invite: 503 without the invite life; then only a confirmed entry of a beta city, nothing sent', async () => {
+  test('rule 19 invite: 503 without the invite life; then only a confirmed entry of a beta city, nothing sent', async () => {
     const target = await entry(10);
     const pending = await entry(11, { status: 'pending' });
     const live = await entry(12, { city: 'live' });

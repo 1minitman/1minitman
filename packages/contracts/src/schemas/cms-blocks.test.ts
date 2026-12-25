@@ -241,6 +241,34 @@ describe('MOD-15 block schemas', () => {
     ).toBe(true);
   });
 
+  test('rule 23: the plans blocks never accept a typed price; prices come from GET /public/v1/plans', () => {
+    const PLAN_BLOCKS = [
+      'plans_teaser',
+      'plan_cards',
+      'plan_compare_table',
+      'billing_facts',
+      'black_badge_explainer',
+    ] as const;
+    for (const kind of PLAN_BLOCKS) {
+      const schema = CMS_BLOCK_SCHEMAS[kind];
+      for (const field of [
+        'price',
+        'amount',
+        'currency',
+        'prices',
+        'price_text',
+        'monthly_price',
+      ]) {
+        expect({
+          kind,
+          field,
+          accepted: schema.safeParse({ ...(BLOCK_FIXTURES[kind] as object), [field]: '₦5,000' })
+            .success,
+        }).toEqual({ kind, field, accepted: false });
+      }
+    }
+  });
+
   test('every block schema exports as JSON Schema', () => {
     const schemas = cmsBlockJsonSchemas() as Record<string, { type?: string }>;
     expect(Object.keys(schemas).sort()).toEqual([...CMS_WRITABLE_BLOCK_KINDS].sort());

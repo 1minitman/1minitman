@@ -66,7 +66,7 @@ const app = () =>
   } satisfies AppDeps);
 
 describe('the maintenance gate on the whole app', () => {
-  test('a website form pauses; the exempt safety report does not', async () => {
+  test('MOD-15 rule 22: a website form pauses; the exempt safety report does not', async () => {
     const api = app();
     const paused = await api.request('/public/v1/forms/contact/token');
     expect(paused.status).toBe(503);
