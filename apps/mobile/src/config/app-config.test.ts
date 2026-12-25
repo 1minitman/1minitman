@@ -9,7 +9,10 @@ type ConfigModule = {
   withLocalCleartext: unknown;
 };
 
-const load = (appEnv: string): { config: ExpoConfig; module: ConfigModule } => {
+const load = (
+  appEnv: string,
+  extra: Record<string, string> = {},
+): { config: ExpoConfig; module: ConfigModule } => {
   let loaded: ConfigModule | undefined;
   const before = { ...process.env };
   try {
@@ -20,6 +23,7 @@ const load = (appEnv: string): { config: ExpoConfig; module: ConfigModule } => {
       APP_ANDROID_PACKAGE: 'com.example.test',
     });
     delete process.env.EAS_BUILD;
+    Object.assign(process.env, extra);
     jest.isolateModules(() => {
       loaded = jest.requireActual<ConfigModule>('../../app.config');
     });
@@ -66,5 +70,16 @@ describe('app.config: plain HTTP for a local build only (P-0974)', () => {
         application: [{ $: { 'android:name': '.App', 'android:usesCleartextTraffic': 'true' } }],
       },
     });
+  });
+
+  // The cleartext change keys on APP_ENV, so what keeps it off a hosted build is that an EAS
+  // build may not be "local" at all (reviewer, #973).
+  test('an EAS build set to local is refused before any config is made', () => {
+    expect(() => load('local', { EAS_BUILD: 'true' })).toThrow('APP_ENV is "local" on EAS Build');
+  });
+
+  test('an EAS production build loads, with no cleartext change', () => {
+    const { config } = load('production', { EAS_BUILD: 'true' });
+    expect(manifestMod(config)).toBeUndefined();
   });
 });
