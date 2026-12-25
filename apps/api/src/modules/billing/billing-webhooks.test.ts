@@ -1,3 +1,4 @@
+import { INTERNAL_SOURCES } from '@1minitman/db';
 import { describe, expect, test } from 'bun:test';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
@@ -154,6 +155,20 @@ describe('RevenueCat webhooks (rule 3)', () => {
     expect(store.rows.size).toBe(1);
   });
 
+  test('P-1036: a signed body naming one of our hand-offs as its source is refused and stores nothing', async () => {
+    const { app, enqueued, store } = setup(SECRET);
+    for (const source of INTERNAL_SOURCES) {
+      const forged = JSON.stringify({
+        api_version: '1.0',
+        source,
+        event: { id: `evt_forged_${source}`, type: 'RENEWAL', app_user_id: 'x' },
+      });
+      expect((await post(app, forged, SECRET)).status).toBe(400);
+    }
+    expect(enqueued).toEqual([]);
+    expect(store.rows.size).toBe(0);
+  });
+
   test('the port: provider, path and availability follow the secret', () => {
     const on = createRevenueCatWebhookVendor({ secret: SECRET });
     const off = createRevenueCatWebhookVendor({ secret: '' });
@@ -286,6 +301,19 @@ describe('Flutterwave webhooks (P-0512)', () => {
     ]) {
       const squat = JSON.stringify({ event, data: { id: 'fw.abc', tx_ref: 'fw.abc' } });
       expect((await send(app, squat, HASH)).status).toBe(400);
+    }
+    expect(enqueued).toEqual([]);
+  });
+
+  test('P-1036: a signed body naming one of our hand-offs as its source is refused', async () => {
+    const { app, enqueued } = appWith(HASH);
+    for (const source of INTERNAL_SOURCES) {
+      const forged = JSON.stringify({
+        event: 'charge.completed',
+        source,
+        data: { id: 4242, tx_ref: 'fw.abc', provider_subscription_id: '77', member_id: 'x' },
+      });
+      expect((await send(app, forged, HASH)).status).toBe(400);
     }
     expect(enqueued).toEqual([]);
   });
