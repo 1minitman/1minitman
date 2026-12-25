@@ -162,7 +162,7 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
       headers: {
         cookie: who.cookie,
         'cf-connecting-ip': '203.0.113.9',
-        ...(method === 'POST' ? { 'idempotency-key': crypto.randomUUID() } : {}),
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
         ...(payload === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
@@ -192,6 +192,29 @@ describe.skipIf(!url)('A34 saved reports and schedules on PostgreSQL (P-0955)', 
       201,
     )) as Json & { id: string };
   };
+
+  // P-0994 (TRX-769): edits and deletes take an Idempotency-Key; without one, nothing runs.
+  test('report and schedule edits and deletes: without an Idempotency-Key each is 400 (P-0994)', async () => {
+    const id = crypto.randomUUID();
+    for (const [who, method, path] of [
+      [owner, 'PATCH', `/admin/v1/analytics/reports/${id}`],
+      [owner, 'DELETE', `/admin/v1/analytics/reports/${id}`],
+      [scheduler, 'PATCH', `/admin/v1/analytics/schedules/${id}`],
+      [scheduler, 'DELETE', `/admin/v1/analytics/schedules/${id}`],
+    ] as const) {
+      const res = await app.request(path, {
+        method,
+        headers: {
+          cookie: who.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reason }),
+      });
+      expect([method, path, res.status]).toEqual([method, path, 400]);
+      expect(((await res.json()) as Json).reason).toBe('idempotency_key_required');
+    }
+  });
 
   test('reports: the tab’s filters only (rule 11: a member id or another field refused); shared with a role; a duplicate name 409; owner-only edits; an open sets last_opened_at; audited', async () => {
     const bad = async (query: Json, tab = 'safety') => {

@@ -494,10 +494,19 @@ export const adminOfferPublishRoute = createRoute({
   path: '/offers/{id}/publish',
   summary: 'Publish an offer',
   description:
-    'Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing.',
-  request: { params: AdminBillingIdParamSchema },
+    'Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing. ' +
+    'Takes an `Idempotency-Key` as every admin write does (P-0994).',
+  request: { params: AdminBillingIdParamSchema, headers: IdempotencyHeadersSchema },
   responses: {
-    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'permission', 'validation', 'offers_disabled'),
+    ...problemResponses(
+      ...ADMIN_SESSION_PROBLEMS,
+      'permission',
+      'validation',
+      'offers_disabled',
+      'idempotency_key_required',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
+    ),
     204: { description: 'Never answered while offers are disabled.' },
   },
 });

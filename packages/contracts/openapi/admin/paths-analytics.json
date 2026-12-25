@@ -1656,6 +1656,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -1680,8 +1689,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1739,9 +1749,11 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate",
+            "description": "`duplicate`: Duplicate; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
-              "duplicate"
+              "duplicate",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -1827,11 +1839,33 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "responses": {
           "204": {
             "description": "Deleted."
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
@@ -1870,6 +1904,20 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -2268,6 +2316,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -2292,8 +2349,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -2351,9 +2409,11 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate",
+            "description": "`duplicate`: Duplicate; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
-              "duplicate"
+              "duplicate",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {
@@ -2439,6 +2499,15 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "requestBody": {
@@ -2456,8 +2525,9 @@
             "description": "Deleted."
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -2505,6 +2575,20 @@
             "description": "`not_found`: Not found",
             "x-problem-codes": [
               "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
+            "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {

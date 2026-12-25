@@ -51,6 +51,9 @@ const WRITE = [
 ] as const satisfies readonly ProblemCode[];
 const IF_MATCH = ['precondition_required', 'precondition_failed'] as const;
 const ifMatchHeaders = z.object({ 'if-match': z.string().optional() });
+// An edit takes an Idempotency-Key as well (P-0994): a retry with the same key returns the first
+// answer, even though its If-Match is stale by then.
+const editHeaders = IdempotencyHeadersSchema.extend(ifMatchHeaders.shape);
 const common = (tag: string, permission: string) => ({
   tags: [tag],
   security: ADMIN_SESSION_SECURITY,
@@ -97,11 +100,11 @@ export const adminHelpCategoryPatchRoute = createRoute({
     'use is 409 `duplicate`. Audited `help.category.update`; a change to nothing writes nothing.',
   request: {
     params: AdminHelpCategoryParamsSchema,
-    headers: ifMatchHeaders,
+    headers: editHeaders,
     body: json(AdminHelpCategoryPatchSchema),
   },
   responses: {
-    ...problemResponses(...READ, 'not_found', 'duplicate', ...IF_MATCH),
+    ...problemResponses(...WRITE, 'not_found', 'duplicate', ...IF_MATCH),
     200: { description: 'The category.', headers: etag, content: body(AdminHelpCategorySchema) },
   },
 });
@@ -162,9 +165,9 @@ export const adminHelpArticlePatchRoute = createRoute({
     'published or archived goes back to draft (its approval and native review are void), while a ' +
     'published one keeps serving its live revision until the next publish. You become its last ' +
     'editor, so you cannot approve or publish it. Audited `help.article.update`.',
-  request: { params: ID, headers: ifMatchHeaders, body: json(AdminHelpArticlePatchSchema) },
+  request: { params: ID, headers: editHeaders, body: json(AdminHelpArticlePatchSchema) },
   responses: {
-    ...problemResponses(...READ, 'not_found', 'duplicate', ...IF_MATCH),
+    ...problemResponses(...WRITE, 'not_found', 'duplicate', ...IF_MATCH),
     200: { description: 'The article.', headers: etag, content: body(AdminHelpArticleSchema) },
   },
 });
@@ -289,9 +292,9 @@ export const adminSupportMacroPatchRoute = createRoute({
   description:
     '`If-Match` is the macro’s `updated_at` in microseconds (its `ETag`). Audited ' +
     '`support.macro.update`; a change to nothing writes nothing.',
-  request: { params: ID, headers: ifMatchHeaders, body: json(SupportMacroPatchSchema) },
+  request: { params: ID, headers: editHeaders, body: json(SupportMacroPatchSchema) },
   responses: {
-    ...problemResponses(...READ, 'not_found', 'duplicate', ...IF_MATCH),
+    ...problemResponses(...WRITE, 'not_found', 'duplicate', ...IF_MATCH),
     200: { description: 'The macro.', headers: etag, content: body(SupportMacroSchema) },
   },
 });

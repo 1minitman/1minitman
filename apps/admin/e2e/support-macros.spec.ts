@@ -130,6 +130,10 @@ test.describe('support macros (A27, P-0742)', () => {
     expect(console.sent(operation)).toEqual([
       { is_active: false, reason: 'Refunds paused this week' },
     ]);
+    // The edit carries an Idempotency-Key as well as If-Match (P-0994).
+    expect(console.keys(operation)[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
     // The fake API answers 412 unless If-Match is the version it holds for that updated_at.
     expect(macros.find((macro) => macro.id === REFUND_MACRO)?.is_active).toBe(false);
   });

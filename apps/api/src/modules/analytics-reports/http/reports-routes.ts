@@ -44,10 +44,10 @@ export const mountReportsRoutes = (router: Router, deps: ReportsRoutesDeps): Rou
   const once = idempotent(deps.idempotency);
   router.on('GET', ['/analytics/reports', '/analytics/reports/:id'], read);
   router.on('POST', '/analytics/reports', manage, once);
-  router.on(['PATCH', 'DELETE'], '/analytics/reports/:id', manage);
+  router.on(['PATCH', 'DELETE'], '/analytics/reports/:id', manage, once);
   router.on('GET', '/analytics/schedules', schedules);
   router.on('POST', '/analytics/schedules', schedules, once);
-  router.on(['PATCH', 'DELETE'], '/analytics/schedules/:id', schedules);
+  router.on(['PATCH', 'DELETE'], '/analytics/schedules/:id', schedules, once);
   router.on(
     'POST',
     '/analytics/exports',

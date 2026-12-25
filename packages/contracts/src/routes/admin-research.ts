@@ -118,8 +118,12 @@ export const adminResearchStudyPatchRoute = createRoute({
   path: '/research/studies/{id}',
   summary: 'Edit a study, its targets or status (A35)',
   description: 'Audit `research.study.update`.',
-  request: { params: ResearchIdParamsSchema, body: json(ResearchStudyPatchSchema) },
-  responses: { ...problemResponses(...WRITE_PROBLEMS), ...ok('The study.', ResearchStudySchema) },
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchStudyPatchSchema),
+  },
+  responses: { ...problemResponses(...POST_PROBLEMS), ...ok('The study.', ResearchStudySchema) },
 });
 
 export const adminResearchSummaryRoute = createRoute({
@@ -169,8 +173,12 @@ export const adminResearchTaskPatchRoute = createRoute({
   path: '/research/studies/{id}/tasks/{taskId}',
   summary: 'Edit a task (A35)',
   description: 'Audit `research.study.update`.',
-  request: { params: ResearchTaskParamsSchema, body: json(ResearchTaskPatchSchema) },
-  responses: { ...problemResponses(...WRITE_PROBLEMS), ...ok('The task.', ResearchTaskSchema) },
+  request: {
+    params: ResearchTaskParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchTaskPatchSchema),
+  },
+  responses: { ...problemResponses(...POST_PROBLEMS), ...ok('The task.', ResearchTaskSchema) },
 });
 
 // ---- participants
@@ -208,9 +216,13 @@ export const adminResearchParticipantPatchRoute = createRoute({
   path: '/research/participants/{id}',
   summary: 'Edit a participant (A35)',
   description: 'Audit `research.participant.update`.',
-  request: { params: ResearchIdParamsSchema, body: json(ResearchParticipantPatchSchema) },
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchParticipantPatchSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The participant.', ResearchParticipantSchema),
   },
 });
@@ -263,9 +275,13 @@ export const adminResearchSessionPatchRoute = createRoute({
   summary: 'Save or complete a session (A35)',
   description:
     'Saves the draft and the answers: the ten SUS answers together, each 1–5, or none (rule 21); trust 0–10. `complete: true` sets `completed_at` once every task of the study has a result (rule 22), else 409 `illegal_state`. A completed session is final (409). The SUS score is the database’s own (rule 23). Audit `research.session.update` or `research.session.complete`.',
-  request: { params: ResearchIdParamsSchema, body: json(ResearchSessionPatchSchema) },
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchSessionPatchSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The session.', ResearchSessionSchema),
   },
 });
@@ -277,9 +293,13 @@ export const adminResearchTaskResultsPutRoute = createRoute({
   summary: 'Save a session’s task results (A35)',
   description:
     'The full set, replacing what was saved: at most one result per task, each a task of the session’s study. A completed session is final (409). Audit `research.session.update`.',
-  request: { params: ResearchIdParamsSchema, body: json(ResearchTaskResultsPutSchema) },
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchTaskResultsPutSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The saved results.', ResearchTaskResultsSchema),
   },
 });
@@ -319,9 +339,13 @@ export const adminResearchFindingPatchRoute = createRoute({
   summary: 'Edit a finding, its status or its risk acceptance (A35)',
   description:
     'Risk acceptance only on a `wont_fix` finding (rule 26): `accept_risk: true` otherwise is 422 `not_allowed`, and moving an accepted finding off `wont_fix` clears it. Audit `research.finding.update`.',
-  request: { params: ResearchIdParamsSchema, body: json(ResearchFindingPatchSchema) },
+  request: {
+    params: ResearchIdParamsSchema,
+    headers: IdempotencyHeadersSchema,
+    body: json(ResearchFindingPatchSchema),
+  },
   responses: {
-    ...problemResponses(...WRITE_PROBLEMS),
+    ...problemResponses(...POST_PROBLEMS),
     ...ok('The finding.', ResearchFindingSchema),
   },
 });

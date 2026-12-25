@@ -137,7 +137,7 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   const once = idempotent(deps.idempotency);
   router.on('GET', ['/help/categories', '/help/articles', '/help/articles/:id'], helpGuard);
   router.on('POST', '/help/categories', helpGuard, once);
-  router.on('PATCH', '/help/categories/:id', helpGuard, requireIfMatch());
+  router.on('PATCH', '/help/categories/:id', helpGuard, requireIfMatch(), once);
   router.on(
     'POST',
     [
@@ -149,7 +149,7 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
     helpGuard,
     once,
   );
-  router.on('PATCH', '/help/articles/:id', helpGuard, requireIfMatch());
+  router.on('PATCH', '/help/articles/:id', helpGuard, requireIfMatch(), once);
   router.on(
     'POST',
     '/help/articles/:id/native-review',
@@ -161,7 +161,7 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   // P-0761 (GAP-MOD14-62): an agent reads the active macros to insert into a reply.
   router.on('GET', '/support/reply-macros', guards.requireAdmin(REPLY_MACROS_PERMISSION));
   router.on('POST', '/support/macros', macroGuard, once);
-  router.on('PATCH', '/support/macros/:id', macroGuard, requireIfMatch());
+  router.on('PATCH', '/support/macros/:id', macroGuard, requireIfMatch(), once);
   router.on('DELETE', '/support/macros/:id', macroGuard, once);
   router.on('GET', '/feedback', guards.requireAdmin(FEEDBACK_PERMISSION, { scoped: true }));
 

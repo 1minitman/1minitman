@@ -225,6 +225,10 @@ test.describe('support inbox (A27)', () => {
     expect(patches.map((call) => [call.body, call.ifMatch])).toEqual([
       [{ status: 'solved', priority: 5 }, '"1"'],
     ]);
+    // The edit carries an Idempotency-Key as well (P-0994).
+    expect(patches[0]?.idempotencyKey).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
   });
 
   test('merge (rule 9): a whole id of another ticket, confirmed; then the ticket says where it went', async ({

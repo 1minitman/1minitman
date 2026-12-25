@@ -336,6 +336,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "required": false,
@@ -374,8 +383,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -433,8 +443,10 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
             "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
               "duplicate"
             ],
             "content": {
@@ -1054,6 +1066,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "required": false,
@@ -1092,8 +1113,9 @@
             }
           },
           "400": {
-            "description": "`bad_request`: Bad request",
+            "description": "`idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request",
             "x-problem-codes": [
+              "idempotency_key_required",
               "bad_request"
             ],
             "content": {
@@ -1151,8 +1173,10 @@
             }
           },
           "409": {
-            "description": "`duplicate`: Duplicate",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate",
             "x-problem-codes": [
+              "idempotency_key_reused",
+              "idempotency_in_progress",
               "duplicate"
             ],
             "content": {

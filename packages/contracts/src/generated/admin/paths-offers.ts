@@ -120,12 +120,14 @@ export interface paths {
         put?: never;
         /**
          * Publish an offer
-         * @description Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing.
+         * @description Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing. Takes an `Idempotency-Key` as every admin write does (P-0994).
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -139,6 +141,15 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content?: never;
+                };
+                /** @description `idempotency_key_required`: Idempotency-Key required */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
                 401: {
@@ -167,7 +178,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `offers_disabled`: Offers disabled */
+                /** @description `offers_disabled`: Offers disabled; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

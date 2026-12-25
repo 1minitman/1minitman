@@ -217,12 +217,13 @@ export interface paths {
         head?: never;
         /**
          * Change a ticket
-         * @description Status, priority, assignee (an active admin who could open the ticket: `cases.read` in a scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
+         * @description Status, priority, assignee (an active admin who could open the ticket: `cases.read` in a scope covering a safety ticket, with or without `support.tickets`; `support.tickets` in a scope covering any other; or null; otherwise 422 `not_allowed` on `assigned_admin_id`) and topic, with `If-Match` (412 when another change came first). Solving sets `solved_at`. An `Idempotency-Key` too (P-0994): a retry with the same key returns the first answer, even though its `If-Match` is stale by then. Access: `support.tickets`, or `cases.read` for safety-channel tickets only. A ticket on channel `safety` is seen only under `cases.read` in a scope covering it (global, or the member’s country; a contact’s is global-only; a city or queue grant covers none), by that scope alone: `support.tickets` and its scope neither narrow nor widen it. Any other ticket is seen only under `support.tickets` in a scope covering it. A ticket the admin may not see is left out of the queue and answers 404 on every route, as a missing one; an admin holding neither permission is refused with 403 `permission` (`support.tickets`).
          */
         patch: {
             parameters: {
                 query?: never;
-                header?: {
+                header: {
+                    "idempotency-key": string;
                     "if-match"?: string;
                 };
                 path: {
@@ -245,7 +246,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminSupportTicket"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -274,6 +275,15 @@ export interface paths {
                 };
                 /** @description `not_found`: Not found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -1294,7 +1304,8 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: {
+                header: {
+                    "idempotency-key": string;
                     "if-match"?: string;
                 };
                 path: {
@@ -1318,7 +1329,7 @@ export interface paths {
                         "application/json": components["schemas"]["SupportMacro"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1354,7 +1365,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
                 409: {
                     headers: {
                         [name: string]: unknown;

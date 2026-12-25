@@ -239,7 +239,8 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: {
+                header: {
+                    "idempotency-key": string;
                     "if-match"?: string;
                 };
                 path: {
@@ -263,7 +264,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminHelpCategory"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -299,7 +300,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -693,7 +694,8 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: {
+                header: {
+                    "idempotency-key": string;
                     "if-match"?: string;
                 };
                 path: {
@@ -717,7 +719,7 @@ export interface paths {
                         "application/json": components["schemas"]["AdminHelpArticle"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -753,7 +755,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `duplicate`: Duplicate */
                 409: {
                     headers: {
                         [name: string]: unknown;

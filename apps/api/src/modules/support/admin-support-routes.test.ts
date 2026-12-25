@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createMiddleware } from 'hono/factory';
 import type { AdminGuards } from '../../platform/auth/admin';
+import { ProblemError } from '../../platform/errors';
 import type { AppEnv } from '../../platform/http/context';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, problemResponse } from '../../platform/http/problem';
@@ -353,6 +354,41 @@ describe('admin support routes', () => {
     expect([first.status, again.status]).toEqual([201, 201]);
     expect(await again.json()).toEqual(await first.json());
     expect(calls.filter((call) => call[0] === 'reply')).toHaveLength(1);
+  });
+
+  // P-0994 (TRX-769): the ticket edit takes an Idempotency-Key as well as If-Match.
+  test('PATCH without a key is 400 idempotency_key_required and changes nothing', async () => {
+    const { store, calls } = recording();
+    const res = await appWith(store).request(TICKET, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'If-Match': '"17"' },
+      body: JSON.stringify({ priority: 4 }),
+    });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { reason: string }).reason).toBe('idempotency_key_required');
+    expect(calls.filter((call) => call[0] === 'patch')).toEqual([]);
+  });
+
+  test('PATCH replayed with the same key and the old If-Match gets the first answer, not 412', async () => {
+    const { store } = recording();
+    let version = '17';
+    const app = appWith({
+      ...store,
+      patch: (_actor, _id, expected) => {
+        if (expected !== version) return Promise.reject(new ProblemError('precondition_failed'));
+        version = '18';
+        return Promise.resolve({ ticket: ticket(1), version });
+      },
+    });
+    const key = { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': '"17"' };
+    const first = await send(app, 'PATCH', TICKET, { priority: 4 }, key);
+    expect(first.status).toBe(200);
+    expect((await send(app, 'PATCH', TICKET, { priority: 4 }, { 'If-Match': '"17"' })).status).toBe(
+      412,
+    );
+    const again = await send(app, 'PATCH', TICKET, { priority: 4 }, key);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(await first.json());
   });
 
   test('the last page of the queue has no next cursor', async () => {

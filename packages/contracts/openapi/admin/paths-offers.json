@@ -149,7 +149,7 @@
         "x-admin-permission": "offers.publish",
         "x-rate-limit-policy": null,
         "summary": "Publish an offer",
-        "description": "Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing.",
+        "description": "Always 409 `offers_disabled`: A22 is deferred (OD-01) and `offers.enabled` is false. Writes nothing. Takes an `Idempotency-Key` as every admin write does (P-0994).",
         "parameters": [
           {
             "schema": {
@@ -159,11 +159,33 @@
             "required": true,
             "name": "id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "idempotency-key",
+            "in": "header"
           }
         ],
         "responses": {
           "204": {
             "description": "Never answered while offers are disabled."
+          },
+          "400": {
+            "description": "`idempotency_key_required`: Idempotency-Key required",
+            "x-problem-codes": [
+              "idempotency_key_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           },
           "401": {
             "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
@@ -211,9 +233,11 @@
             }
           },
           "409": {
-            "description": "`offers_disabled`: Offers disabled",
+            "description": "`offers_disabled`: Offers disabled; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress",
             "x-problem-codes": [
-              "offers_disabled"
+              "offers_disabled",
+              "idempotency_key_reused",
+              "idempotency_in_progress"
             ],
             "content": {
               "application/problem+json": {

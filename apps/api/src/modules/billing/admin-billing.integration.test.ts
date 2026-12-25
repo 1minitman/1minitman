@@ -623,6 +623,13 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(res.status).toBe(409);
     expect(reasonOf((await res.json()) as Json)).toBe('offers_disabled');
     expect(await auditOf(target)).toEqual([]);
+    // P-0994 (TRX-769): it takes an Idempotency-Key as every admin write does.
+    const bare = await app.request(`/admin/v1/offers/${target}/publish`, {
+      method: 'POST',
+      headers: { cookie: analyst.cookie, 'cf-connecting-ip': '203.0.113.9' },
+    });
+    expect(bare.status).toBe(400);
+    expect(reasonOf((await bare.json()) as Json)).toBe('idempotency_key_required');
   });
 
   test('each read needs its own permission', async () => {

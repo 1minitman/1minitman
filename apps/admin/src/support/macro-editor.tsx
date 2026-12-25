@@ -65,6 +65,7 @@ export function MacroEditor({
   const toast = useToast();
   const stepUp = useStepUp();
   const createKey = useActionKey();
+  const editKey = useActionKey();
   const deleteKey = useActionKey();
   const [form, setForm] = useState<MacroForm>(() => (macro ? macroForm(macro) : emptyMacroForm()));
   const [shown, setShown] = useState<MacroField[]>([]);
@@ -120,15 +121,16 @@ export function MacroEditor({
       let saved: SupportMacro | undefined;
       await stepUp.run(async () => {
         if (macro) {
-          saved = await call(
-            api.PATCH('/admin/v1/support/macros/{id}', {
-              params: {
-                path: { id: macro.id },
-                header: { 'if-match': macroEtag(macro.updated_at) },
-              },
-              body: patch,
-            } as never),
-          );
+          // The key goes with this edit of this version (P-0994): a retry is answered once.
+          const ifMatch = macroEtag(macro.updated_at);
+          saved = (await editKey.run({ ifMatch, patch }, (header) =>
+            call(
+              api.PATCH('/admin/v1/support/macros/{id}', {
+                params: { path: { id: macro.id }, header: { ...header, 'if-match': ifMatch } },
+                body: patch,
+              } as never),
+            ),
+          )) as SupportMacro;
         } else {
           const body = macroCreate(form);
           saved = (await createKey.run(body, (header) =>

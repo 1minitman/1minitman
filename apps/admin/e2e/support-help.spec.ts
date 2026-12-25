@@ -100,6 +100,10 @@ test.describe('help centre (A27, P-0743)', () => {
     expect(console.sent('PATCH /admin/v1/help/categories/2')).toEqual([
       { sort: 5, reason: 'Billing first' },
     ]);
+    // The edit carries an Idempotency-Key as well as If-Match (P-0994).
+    expect(console.keys('PATCH /admin/v1/help/categories/2')[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
     await expect(keys.first()).toHaveText('billing');
 
     await page.getByTestId('help.category_key').fill('account');
@@ -170,6 +174,9 @@ test.describe('help centre (A27, P-0743)', () => {
     expect(console.sent(`PATCH ${article(APPROVED_EN)}`)).toEqual([
       { summary: 'Move between Free, Premium and Gold', reason: 'Clearer summary' },
     ]);
+    expect(console.keys(`PATCH ${article(APPROVED_EN)}`)[0]).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
+    );
     // The fake API answers 412 unless If-Match is the version it holds ("1"): the save proves it.
     await expect(page.getByTestId('help.facts')).toContainText('Draft');
     await expect(page.getByTestId('help.back_to_draft')).toHaveCount(0);

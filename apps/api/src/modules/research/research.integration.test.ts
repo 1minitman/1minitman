@@ -139,7 +139,7 @@ describe.skipIf(!url)('A35 research on PostgreSQL (P-0954)', () => {
       headers: {
         cookie: who.cookie,
         'cf-connecting-ip': '203.0.113.9',
-        ...(method === 'POST' ? { 'idempotency-key': crypto.randomUUID() } : {}),
+        ...(method === 'GET' ? {} : { 'idempotency-key': crypto.randomUUID() }),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify({ ...body, reason }) }),
@@ -208,6 +208,31 @@ describe.skipIf(!url)('A35 research on PostgreSQL (P-0954)', () => {
     });
   const BEST = [5, 1, 5, 1, 5, 1, 5, 1, 5, 1];
   const WORST = [1, 5, 1, 5, 1, 5, 1, 5, 1, 5];
+
+  // P-0994 (TRX-769): the research edits take an Idempotency-Key; without one, nothing runs.
+  test('the research edits: without an Idempotency-Key each is 400 idempotency_key_required (P-0994)', async () => {
+    const id = crypto.randomUUID();
+    for (const [method, path] of [
+      ['PATCH', `/admin/v1/research/studies/${id}`],
+      ['PATCH', `/admin/v1/research/studies/${id}/tasks/${id}`],
+      ['PATCH', `/admin/v1/research/participants/${id}`],
+      ['PATCH', `/admin/v1/research/sessions/${id}`],
+      ['PUT', `/admin/v1/research/sessions/${id}/task-results`],
+      ['PATCH', `/admin/v1/research/findings/${id}`],
+    ] as const) {
+      const res = await app.request(path, {
+        method,
+        headers: {
+          cookie: researcher.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ reason }),
+      });
+      expect([method, path, res.status]).toEqual([method, path, 400]);
+      expect(((await res.json()) as Json).reason).toBe('idempotency_key_required');
+    }
+  });
 
   test('studies: added (a code used twice is 409), read, listed and edited, audited; a reader reads but cannot write', async () => {
     const { id } = await study(0);

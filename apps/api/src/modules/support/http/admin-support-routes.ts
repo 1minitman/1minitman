@@ -87,7 +87,7 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
     ],
     ...writeGuards,
   );
-  router.on('PATCH', '/support/tickets/:id', guard, requireIfMatch());
+  router.on('PATCH', '/support/tickets/:id', guard, requireIfMatch(), writeGuards[1]);
 
   const reader = async (c: Context<AppEnv>): Promise<AdminReader> => {
     const { adminId } = currentAdmin(c);

@@ -323,7 +323,9 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -344,7 +346,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchStudy"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -380,7 +382,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -769,7 +771,9 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                     taskId: string;
@@ -791,7 +795,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchTask"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -827,7 +831,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1110,7 +1114,9 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -1131,7 +1137,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchParticipant"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1167,7 +1173,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1535,7 +1541,9 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -1556,7 +1564,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchSession"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1592,7 +1600,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -1656,7 +1664,9 @@ export interface paths {
         put: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -1677,7 +1687,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchTaskResults"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -1713,7 +1723,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -2001,7 +2011,9 @@ export interface paths {
         patch: {
             parameters: {
                 query?: never;
-                header?: never;
+                header: {
+                    "idempotency-key": string;
+                };
                 path: {
                     id: string;
                 };
@@ -2022,7 +2034,7 @@ export interface paths {
                         "application/json": components["schemas"]["ResearchFinding"];
                     };
                 };
-                /** @description `bad_request`: Bad request */
+                /** @description `idempotency_key_required`: Idempotency-Key required; `bad_request`: Bad request */
                 400: {
                     headers: {
                         [name: string]: unknown;
@@ -2058,7 +2070,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state */
+                /** @description `duplicate`: Duplicate; `illegal_state`: Illegal state; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

@@ -584,3 +584,89 @@ describe('help admin routes', () => {
     expect((await send(app, 'GET', '/feedback?platform=web')).status).toBe(200);
   });
 });
+
+// P-0994 (TRX-769): the three edits take an Idempotency-Key as well as If-Match. A retry with the
+// same key is answered as the first was, though its If-Match is stale by then: the store, which
+// would refuse the stale version with 412, is not called again.
+describe('edits take an Idempotency-Key (P-0994)', () => {
+  const EDITS = [
+    { path: '/help/categories/4', body: { icon: 'moon', reason: REASON }, ifMatch: '"abc123"' },
+    {
+      path: `/help/articles/${ID}`,
+      body: { title: 'A new title', reason: REASON },
+      ifMatch: '"3"',
+    },
+    {
+      path: `/support/macros/${ID}`,
+      body: { is_active: false, reason: REASON },
+      ifMatch: '"1797"',
+    },
+  ];
+
+  test('without a key: 400 idempotency_key_required, and the store is not called', async () => {
+    for (const edit of EDITS) {
+      const { app, calls } = wired();
+      const res = await app.request(`/admin/v1${edit.path}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'If-Match': edit.ifMatch },
+        body: JSON.stringify(edit.body),
+      });
+      expect(res.status).toBe(400);
+      expect((await json(res)).reason).toBe('idempotency_key_required');
+      expect(calls.filter((c) => String(c[0]).startsWith('patch'))).toEqual([]);
+    }
+  });
+
+  test('a retry with the same key and the old If-Match gets the first answer, not 412', async () => {
+    for (const edit of EDITS) {
+      const { app, calls } = wired();
+      const key = { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': edit.ifMatch };
+      const first = await send(app, 'PATCH', edit.path, edit.body, key);
+      expect(first.status).toBe(200);
+      const again = await send(app, 'PATCH', edit.path, edit.body, key);
+      expect(again.status).toBe(200);
+      expect(await json(again)).toEqual(await json(first));
+      expect(calls.filter((c) => String(c[0]).startsWith('patch'))).toHaveLength(1);
+    }
+  });
+
+  test('with a store that refuses a stale version: a new key is 412, the same key replays 200', async () => {
+    const r = recording();
+    let etag = 'abc123';
+    const app = appWith({
+      help: {
+        ...r.help,
+        patchCategory: (async (_actor: unknown, _id: number, expected: string) => {
+          if (expected !== etag) throw new ProblemError('precondition_failed');
+          etag = 'def456';
+          return { ...category, etag };
+        }) as never,
+      },
+      macros: r.macros,
+      feedback: r.feedback,
+      scopesOf: () => Promise.resolve([{ kind: 'country' as const, value: 'NG' }]),
+    });
+    const body = { icon: 'moon', reason: REASON };
+    const key = { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': '"abc123"' };
+    const first = await send(app, 'PATCH', '/help/categories/4', body, key);
+    expect(first.status).toBe(200);
+    // The old If-Match is stale now: under a new key the store refuses it.
+    const fresh = await send(app, 'PATCH', '/help/categories/4', body, { 'If-Match': '"abc123"' });
+    expect(fresh.status).toBe(412);
+    // Under the first key it is the first answer again.
+    const again = await send(app, 'PATCH', '/help/categories/4', body, key);
+    expect(again.status).toBe(200);
+    expect(await json(again)).toEqual(await json(first));
+  });
+
+  test('the same key with another body: 409 idempotency_key_reused', async () => {
+    for (const edit of EDITS) {
+      const { app } = wired();
+      const key = { 'Idempotency-Key': crypto.randomUUID(), 'If-Match': edit.ifMatch };
+      expect((await send(app, 'PATCH', edit.path, edit.body, key)).status).toBe(200);
+      const other = await send(app, 'PATCH', edit.path, { ...edit.body, reason: 'Another' }, key);
+      expect(other.status).toBe(409);
+      expect((await json(other)).reason).toBe('idempotency_key_reused');
+    }
+  });
+});
