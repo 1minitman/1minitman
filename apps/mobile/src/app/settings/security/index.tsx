@@ -57,7 +57,7 @@ export default function Security() {
   const now = sessions.dataUpdatedAt;
   const nameOf = (item: MemberSession) => item.device?.model ?? t(unknownDeviceKey(item.device));
   const whereOf = (item: MemberSession) => {
-    const when = item.current ? null : lastUsed(item.last_used_at, now, locale);
+    const when = item.current ? null : lastUsed(item.last_used_at, now, locale, t);
     return [item.city, when ?? t('security.activeNow')].filter(Boolean).join(' · ');
   };
   const loadError = sessions.error ?? email.error;

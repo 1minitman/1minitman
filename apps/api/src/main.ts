@@ -234,6 +234,7 @@ import {
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
+  resetSessionPorts,
   createRedisResetTokens,
   createResetStore,
   createPhoneSignInModule,
@@ -550,8 +551,9 @@ const codeEmailSender = fieldKeys
   : undefined;
 
 // Password reset (MOD-03-API-05) behind R1-R4. The code e-mail is the outbox's N39 (P-0977); the
-// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so complete
-// answers 503 for every address alike; start and verify work.
+// session ports are the member token service (P-0998, TRX-773): R3 ends every session (deny list,
+// then revoked `password_changed`) and opens this device's with `auth_method = reset`. Without the
+// JWT key pair (local only) complete answers 503, as every token route does.
 const credentialConfig = createCredentialConfig(database);
 const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
@@ -560,6 +562,9 @@ const memberRecovery = createPasswordReset({
   tokens: createRedisResetTokens(redis),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+  ...(sessionTokens
+    ? { sessions: resetSessionPorts({ database, tokens: sessionTokens, logger }) }
+    : {}),
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
 // code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal

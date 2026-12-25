@@ -226,6 +226,7 @@ export {
 } from './infrastructure/reset-store';
 export { createCredentialConfig } from './infrastructure/credential-store';
 export { mountResetRoutes, type ResetRoutesDeps } from './http/reset-routes';
+export { resetSessionPorts } from './infrastructure/reset-sessions';
 // MOD-03-API-08: the member's own account, sign-out and the entitlement source.
 export { createSignOut, type SignOut, type SignOutScope } from './infrastructure/sign-out';
 export {

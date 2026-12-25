@@ -1,3 +1,4 @@
+import type { ClientKind } from '../../../platform/auth/principals';
 import { ProblemError } from '../../../platform/errors';
 import type { CodeEmailSender } from './credential-ports';
 import type { OtpService } from './otp-service';
@@ -76,7 +77,12 @@ export interface ResetSessionTokens {
 
 /** Opens a session with `auth_method = reset`. #160's token service. */
 export interface SessionStarter {
-  start(input: { memberId: string; ip: string | null }): Promise<ResetSessionTokens>;
+  start(input: {
+    memberId: string;
+    ip: string | null;
+    /** `web` when R3 came in web mode (`X-Client-Mode: web`); else `app`. */
+    clientKind: ClientKind;
+  }): Promise<ResetSessionTokens>;
 }
 
 export interface PasswordResetDeps {
@@ -87,7 +93,7 @@ export interface PasswordResetDeps {
   otpTtlMinutes: () => Promise<number>;
   /** Absent until MOD-11 seeds the code template (GAP-MOD03-24): start answers 503. */
   sender?: CodeEmailSender;
-  /** Absent until #167 and #160 reach the composition root: complete answers 503. */
+  /** The token service's ports (`resetSessionPorts`, P-0998); absent without the JWT key pair: 503. */
   sessions?: { ender: SessionEnder; starter: SessionStarter };
 }
 
@@ -148,7 +154,12 @@ export const createPasswordReset = (deps: PasswordResetDeps) => ({
     return { resetToken: token, expiresAt: new Date(Date.now() + ttlSeconds * 1000) };
   },
 
-  async complete(input: { resetToken: string; newPassword: string; ip: string | null }) {
+  async complete(input: {
+    resetToken: string;
+    newPassword: string;
+    ip: string | null;
+    clientKind: ClientKind;
+  }) {
     const sessions = deps.sessions;
     if (!sessions) throw new ProblemError('dependency_unavailable');
     const grant = await deps.tokens.peek(input.resetToken);
@@ -164,7 +175,11 @@ export const createPasswordReset = (deps: PasswordResetDeps) => ({
     if (!(await deps.store.complete(taken, hash))) throw new ProblemError('unauthenticated');
     // A session opened with the old password between the first end and the commit ends too.
     await sessions.ender.endAll(taken.userId);
-    return sessions.starter.start({ memberId: taken.userId, ip: input.ip });
+    return sessions.starter.start({
+      memberId: taken.userId,
+      ip: input.ip,
+      clientKind: input.clientKind,
+    });
   },
 });
 
