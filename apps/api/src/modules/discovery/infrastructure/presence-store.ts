@@ -1,7 +1,8 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
-import { presenceKey } from '../../../platform/realtime';
+import { presenceKey, REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import type { LiveNumber } from '../../../platform/settings';
 import {
   PRESENCE_PREF_TTL_SECONDS,
   PRESENCE_TTL_SECONDS,
@@ -20,29 +21,43 @@ const asPresence = (value: string | null): Presence | null =>
     ? (value as Presence)
     : null;
 
-export const redisLivePresence = (redis: RedisClient): LivePresenceStore => ({
+/** P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. */
+export const redisLivePresence = (
+  redis: Pick<RedisClient, 'send' | 'del' | 'get'>,
+  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+): LivePresenceStore => ({
   async put(userId, presence, onlyIfLive) {
-    await redis.send('SET', [
-      presenceKey(userId),
-      presence,
-      'EX',
-      String(PRESENCE_TTL_SECONDS),
-      ...(onlyIfLive ? ['XX'] : []),
-    ]);
+    await withTimeout(
+      redis.send('SET', [
+        presenceKey(userId),
+        presence,
+        'EX',
+        String(PRESENCE_TTL_SECONDS),
+        ...(onlyIfLive ? ['XX'] : []),
+      ]),
+      timeoutMs,
+      'presence write',
+    );
   },
   async drop(userId) {
-    await redis.del(presenceKey(userId));
+    await withTimeout(redis.del(presenceKey(userId)), timeoutMs, 'presence drop');
   },
   async cachedPreference(userId) {
-    return asPresence(await redis.get(presencePrefKey(userId)));
+    return asPresence(
+      await withTimeout(redis.get(presencePrefKey(userId)), timeoutMs, 'presence preference read'),
+    );
   },
   async cachePreference(userId, presence) {
-    await redis.send('SET', [
-      presencePrefKey(userId),
-      presence,
-      'EX',
-      String(PRESENCE_PREF_TTL_SECONDS),
-    ]);
+    await withTimeout(
+      redis.send('SET', [
+        presencePrefKey(userId),
+        presence,
+        'EX',
+        String(PRESENCE_PREF_TTL_SECONDS),
+      ]),
+      timeoutMs,
+      'presence preference write',
+    );
   },
 });
 

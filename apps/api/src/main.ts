@@ -613,7 +613,7 @@ const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   otp: credentialCore.otp,
   store: createResetStore(database),
-  tokens: createRedisResetTokens(redis),
+  tokens: createRedisResetTokens(redis, redisCommandTimeout),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
   ...(sessionTokens
@@ -651,7 +651,7 @@ const memberAuthPorts = {
 };
 // Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
 const presence = createPresenceWriter({
-  live: redisLivePresence(redis),
+  live: redisLivePresence(redis, redisCommandTimeout),
   preferences: postgresPreferenceSource(database),
   entitlements: memberEntitlements,
 });
@@ -767,6 +767,7 @@ const adminAccess = createAdminAccess({
     pendingSeconds: signInSetting['admin.pending_signin_seconds'],
     state: createRedisSignInState(redis, undefined, {
       pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+      timeoutMs: redisCommandTimeout,
     }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
@@ -998,6 +999,7 @@ const memberSignup = createEmailSignupModule({
 const memberOnboarding = createOnboardingModule({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
   outbox: notifications.outbox,
   logger,
@@ -1198,7 +1200,7 @@ const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
 // photo through the cards' signer. Null without storage.
 const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
-const unreadBadge = redisUnreadBadge(redis);
+const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
@@ -1335,7 +1337,7 @@ const memberIntros = createIntroService({
     cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-  presence: redisIntroPresence(redis),
+  presence: redisIntroPresence(redis, redisCommandTimeout),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
   signMedia: chatMediaSigning(variantSigner),
@@ -1397,7 +1399,7 @@ const app = createApp({
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
-    redis: redisProbe(redis),
+    redis: redisProbe(redis, redisCommandTimeout),
   }),
   surfaces: {
     rateLimits,
