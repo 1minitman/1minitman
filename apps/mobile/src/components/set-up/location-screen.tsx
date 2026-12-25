@@ -3,7 +3,7 @@ import { Button, Text, TextField, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Svg, { Circle, Line } from 'react-native-svg';
 import { ErrorText, errorMessage, SignUpFrame } from '@/components/sign-up/parts';
@@ -139,8 +139,17 @@ export const LocationScreen = () => {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const cities = useCitySearch(query);
 
+  // The place already saved (P-1011, M1): when `complete` fails after the location is saved, a
+  // retry of the same place goes straight to `complete`. Sending the location again would send an
+  // invite code the save already redeemed, which the API refuses, and the member would be stuck.
+  const saved = useRef<string | null>(null);
+  const placeOf = (choice: LocationChoice) => JSON.stringify({ ...choice, invite_code: undefined });
+
   const finish = async (choice: LocationChoice) => {
-    await saveLocation(choice);
+    if (saved.current !== placeOf(choice)) {
+      await saveLocation(choice);
+      saved.current = placeOf(choice);
+    }
     await completeOnboarding();
     useSetUpStore.getState().clear();
     router.replace(AFTER_SET_UP_ROUTE);

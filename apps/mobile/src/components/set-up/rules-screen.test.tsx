@@ -108,7 +108,7 @@ describe('C5 · A few ground rules', () => {
   });
 
   it('a refused consent shows the error module’s message and stays', async () => {
-    record.mockRejectedValue(refused('version_not_current'));
+    record.mockRejectedValue(refused('dependency_unavailable', { status: 503 }));
     await render(<Rules />);
     for (const rule of ['adult', 'terms', 'guidelines']) {
       await fireEvent.press(screen.getByTestId(`rules.${rule}`));
@@ -117,5 +117,31 @@ describe('C5 · A few ground rules', () => {
     await fireEvent.press(screen.getByTestId('rules.continue'));
     expect(await screen.findByTestId('rules.error')).toBeOnTheScreen();
     expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('version_not_current: the documents are read again, the ticks cleared, and the new versions sent (P-1011, M3)', async () => {
+    const updated = { ...documents, terms: { id: 'd-terms-2', version: '1.1' } };
+    load.mockResolvedValueOnce(documents).mockResolvedValue(updated);
+    record.mockRejectedValueOnce(refused('version_not_current')).mockResolvedValueOnce(10);
+    await render(<Rules />);
+    const tickAll = async () => {
+      for (const rule of ['adult', 'terms', 'guidelines']) {
+        await fireEvent.press(screen.getByTestId(`rules.${rule}`));
+      }
+    };
+    await tickAll();
+    await waitFor(() => expect(continueState()).toEqual({ disabled: false }));
+    await fireEvent.press(screen.getByTestId('rules.continue'));
+    expect(await screen.findByTestId('rules.error')).toHaveTextContent(
+      'This document has been updated. Read the new version to carry on.',
+    );
+    // Read again, and agreed to afresh.
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(continueState()).toEqual({ disabled: true });
+    await tickAll();
+    await waitFor(() => expect(continueState()).toEqual({ disabled: false }));
+    await fireEvent.press(screen.getByTestId('rules.continue'));
+    expect(record).toHaveBeenLastCalledWith(updated);
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalled());
   });
 });
