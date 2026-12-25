@@ -46,6 +46,8 @@ export interface DirectSpecsDeps {
   codec: CursorCodec;
   publish: PublishToUser;
   logger: Logger;
+  /** `dm_request.page_size`, read per call (P-1007); else REQUESTS_PAGE_SIZE. */
+  pageSize?: () => number;
 }
 
 const invalid = (path: string, code: FieldCode, message: string) =>
@@ -175,15 +177,16 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
       query: { list: 'pending' | 'filtered'; cursor?: string | undefined },
     ) {
       const at = deps.codec.decode(query.cursor);
+      const size = deps.pageSize?.() ?? REQUESTS_PAGE_SIZE;
       const rows = await scrubbed('requests list', () =>
         deps.store.inbox(
           memberId,
           query.list,
           at ? { key: at.key, id: at.id } : undefined,
-          REQUESTS_PAGE_SIZE + 1,
+          size + 1,
         ),
       );
-      const page = rows.slice(0, REQUESTS_PAGE_SIZE);
+      const page = rows.slice(0, size);
       const items = [];
       for (const row of page) {
         items.push({
@@ -215,7 +218,7 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
           },
         });
       }
-      const more = rows.length > REQUESTS_PAGE_SIZE;
+      const more = rows.length > size;
       const last = page.at(-1);
       return {
         items,

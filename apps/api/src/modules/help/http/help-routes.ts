@@ -22,10 +22,16 @@ export interface HelpRoutesDeps {
   guards: MemberGuards;
   /** Absent (documents, other modules' tests): every route answers 503. */
   store?: HelpStore;
+  /** `help.page_size`, read per request (P-1007); else HELP_PAGE_SIZE. */
+  pageSize?: () => number;
 }
 
 /** Articles per page: the search folds accents without an index, so a page stays small. */
 export const HELP_PAGE_SIZE = 20;
+/** P-1007 (TRX-783): admin-managed within 1..100; the constant is the fallback. */
+export const HELP_PAGE_SETTINGS = {
+  'help.page_size': { fallback: HELP_PAGE_SIZE, min: 1, max: 100 },
+} as const;
 
 const codec = createCursorCodec({ list: 'member.help_articles', sort: 'slug', kind: 'text' });
 
@@ -56,6 +62,7 @@ export const mountHelpRoutes = (router: Router, deps: HelpRoutesDeps): Router =>
   router.openapi(helpArticlesRoute, async (c) => {
     const query = c.req.valid('query');
     const position = codec.decode(query.cursor);
+    const size = deps.pageSize?.() ?? HELP_PAGE_SIZE;
     const rows = await need().list(
       {
         locale: query.locale,
@@ -64,15 +71,15 @@ export const mountHelpRoutes = (router: Router, deps: HelpRoutesDeps): Router =>
         ...(query.popular ? { popular: query.popular === 'true' } : {}),
         ...(position ? { after: { slug: position.key } } : {}),
       },
-      HELP_PAGE_SIZE,
+      size,
     );
-    const page = rows.slice(0, HELP_PAGE_SIZE);
+    const page = rows.slice(0, size);
     const last = page.at(-1);
     return c.json(
       {
         items: page.map(({ id: _id, ...item }) => item),
         next_cursor:
-          rows.length > HELP_PAGE_SIZE && last
+          rows.length > size && last
             ? codec.encode({ key: last.slug, id: last.id, toward: 'next' })
             : null,
       } as never,
