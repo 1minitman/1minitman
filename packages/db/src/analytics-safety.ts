@@ -3,10 +3,8 @@ import {
   assertRange,
   type DayRange,
   type MemberCell,
-  memberCell,
   type RateCell,
-  rateCell,
-  SMALL_CELL,
+  cellRules,
 } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, memberScopeSql } from './analytics-scope';
 import type { Tx } from './transactions';
@@ -75,6 +73,7 @@ export const safetyKpis = async (tx: Tx, query: SafetyQuery): Promise<SafetyKpis
   assertRange(query.range);
   const from = dayStart(query.range.from);
   const to = dayAfter(query.range.to);
+  const { memberCell, rateCell, isSmall } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id FROM users u LEFT JOIN profiles p ON p.user_id = u.id
@@ -136,7 +135,7 @@ export const safetyKpis = async (tx: Tx, query: SafetyQuery): Promise<SafetyKpis
   const perActive = (numerator: number): RateCell =>
     rateCell({ numerator, denominator: active, denominatorMembers: active, per: 1000 });
   const ackMembers = n('ack_members');
-  const ackSuppressed = ackMembers > 0 && ackMembers < SMALL_CELL;
+  const ackSuppressed = isSmall(ackMembers);
   return {
     activeMembers: memberCell(active),
     reportsPer1000Active: perActive(n('reports')),

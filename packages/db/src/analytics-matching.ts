@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { assertRange, type DayRange, type RateCell, rateCell } from './analytics-cells';
+import { assertRange, type DayRange, type RateCell, cellRules } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, memberScopeSql } from './analytics-scope';
 import type { Tx } from './transactions';
 
@@ -42,6 +42,7 @@ export const matchingHealth = async (tx: Tx, query: MatchingQuery): Promise<Matc
   assertRange(query.range);
   const from = dayStart(query.range.from);
   const to = dayAfter(query.range.to);
+  const { rateCell } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id FROM users u LEFT JOIN profiles p ON p.user_id = u.id

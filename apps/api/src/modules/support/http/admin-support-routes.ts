@@ -32,6 +32,13 @@ import type {
 
 export const SUPPORT_PERMISSION = 'support.tickets';
 export const ADMIN_SUPPORT_PAGE = 50;
+/**
+ * P-1007 (TRX-783): the A27 queue's page, admin-managed within 1..100 (STD-06 over MOD-00 §3.4,
+ * D1; the contract caps nothing here); the constant is the fallback.
+ */
+export const ADMIN_SUPPORT_PAGE_SETTINGS = {
+  'support.admin_page_size': { fallback: ADMIN_SUPPORT_PAGE, min: 1, max: 100 },
+} as const;
 
 export interface AdminSupportRoutesDeps {
   guards: AdminGuards;
@@ -40,6 +47,8 @@ export interface AdminSupportRoutesDeps {
   scopesOf?: (adminId: string, permission: string) => Promise<Scope[]>;
   /** Absent, or without `scopesOf` (documents, other modules' tests): every route answers 503. */
   store?: AdminSupportStore;
+  /** `support.admin_page_size`, read per request (P-1007); else ADMIN_SUPPORT_PAGE. */
+  pageSize?: () => number;
 }
 
 /** The queue's cursor: `priority:microseconds` as the key (rule 12's order), the id as the tie. */
@@ -109,6 +118,7 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
   router.openapi(adminSupportQueueRoute, async (c) => {
     const query = c.req.valid('query');
     const after = decodeAfter(query.cursor);
+    const size = deps.pageSize?.() ?? ADMIN_SUPPORT_PAGE;
     const rows = await need().queue(
       await reader(c as unknown as Context<AppEnv>),
       {
@@ -118,15 +128,15 @@ export const mountAdminSupportRoutes = (router: Router, deps: AdminSupportRoutes
         ...(query.priority ? { priority: query.priority } : {}),
         ...(after ? { after } : {}),
       },
-      ADMIN_SUPPORT_PAGE,
+      size,
     );
-    const items = rows.slice(0, ADMIN_SUPPORT_PAGE);
+    const items = rows.slice(0, size);
     const last = items.at(-1);
     return c.json(
       {
         items: items.map(({ position: _position, ...item }) => item),
         next_cursor:
-          rows.length > ADMIN_SUPPORT_PAGE && last
+          rows.length > size && last
             ? codec.encode({ key: last.position, id: last.id, toward: 'next' })
             : null,
       } as never,

@@ -1,4 +1,4 @@
-import type { ReportCreate } from '@1minitman/contracts';
+import { REPORT_SCREENSHOTS_MAX, type ReportCreate } from '@1minitman/contracts';
 import type { ClosedConversation } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
@@ -28,7 +28,16 @@ export interface ReportsDeps {
   announce: (conversation: ClosedConversation, reason: 'blocked', actorId: string) => Promise<void>;
   logger: Logger;
   now?: () => Date;
+  /** `reports.screenshots_max`, read per report (P-1008); the contract's 5 is the ceiling. */
+  screenshotsMax?: () => Promise<number>;
 }
+
+/** P-1008 (TRX-784; GAP-MOD09-08, GAP-MOD09-20): the key's bounds; the contract's cap is its top. */
+export const REPORT_SCREENSHOTS_SETTING = {
+  fallback: REPORT_SCREENSHOTS_MAX,
+  min: 0,
+  max: REPORT_SCREENSHOTS_MAX,
+} as const;
 
 export interface Reports {
   file(memberId: string, input: ReportCreate): Promise<{ public_ref: string; status: 'open' }>;
@@ -45,6 +54,20 @@ export const createReports = (deps: ReportsDeps): Reports => {
   return {
     async file(memberId, input) {
       if (input.reported_user_id === memberId) throw selfReport();
+      if (deps.screenshotsMax && input.screenshot_media_ids.length > 0) {
+        const most = await deps.screenshotsMax();
+        if (input.screenshot_media_ids.length > most) {
+          throw new ProblemError('validation', {
+            errors: [
+              {
+                path: 'screenshot_media_ids',
+                code: 'too_long',
+                message: `Too many screenshots (at most ${most})`,
+              },
+            ],
+          });
+        }
+      }
       const filed = await deps.store.transaction(memberId, async (tx) => {
         const subject = await tx.resolveSubject(input);
         if (!subject) throw new ProblemError('not_found');

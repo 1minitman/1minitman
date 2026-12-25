@@ -836,6 +836,40 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       }
     });
 
+    test('P-1002 (TRX-778): dm_request.spam_weights must have its exact shape', async () => {
+      const path = '/config/remote/dm_request.spam_weights';
+      const ask = async (value: unknown) =>
+        call(editor, 'PUT', path, { value, reason }, { 'if-match': await etagOf(path) });
+      const good = {
+        new_account_hours: 72,
+        hour_burst: 5,
+        day_burst: 12,
+        recent_answer_days: 30,
+        min_answered: 5,
+        weights: {
+          new_account: 0.2,
+          hour_burst: 0.25,
+          day_burst: 0.15,
+          decline_share: 0.35,
+          note_flagged: 0.5,
+        },
+      };
+      for (const value of [
+        { ...good, weights: { ...good.weights, note_flagged: 1.5 } },
+        { ...good, extra: 1 },
+        { ...good, hour_burst: 0 },
+        null,
+      ]) {
+        const res = await ask(value);
+        expect(res.status).toBe(422);
+        expect(JSON.stringify(await json(res))).toContain('recent_answer_days');
+      }
+      const res = await ask(good);
+      expect(res.status).toBe(202);
+      const id = (await json(res)).approval_id as string;
+      expect(await access.approvals.cancel(actor(editor), id)).toMatchObject({ ok: true });
+    });
+
     test('P-0902 (TRX-677): a *_url key takes an https URL or null; "" only where the seed is ""', async () => {
       const ask = async (key: string, value: unknown) => {
         const path = `/config/remote/${key}`;
@@ -1037,6 +1071,52 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
               FROM admin_approvals a WHERE a.id = ${id}::uuid`,
       );
       expect(named).toEqual({ approval: created?.id ?? null, audit: created?.id ?? null });
+    });
+
+    test('P-1015: the banner read answers the windows in force, four fields each, to any signed-in admin whose step-up has lapsed; the list still needs the permission', async () => {
+      const approval = await approve(
+        await call(editor, 'POST', '/config/maintenance', window({ platforms: ['web'] })),
+      );
+      const list = await json(await call(editor, 'GET', '/config/maintenance?limit=100'));
+      const made = (list.items as { approval_id: string; id: string; ends_at: string }[]).find(
+        (item) => item.approval_id === approval,
+      );
+      const id = made?.id ?? '';
+      windowIds.push(id);
+      // An admin with no config permission, whose last fresh check was an hour ago.
+      const plain = await makeAdmin('plain', await role('plain', ['users.read']));
+      await withAdminTx(database, (tx) =>
+        tx
+          .update(adminSessions)
+          .set({ reauthAt: new Date(Date.now() - 3_600_000) })
+          .where(eq(adminSessions.id, plain.sessionId)),
+      );
+      const live = await call(plain, 'GET', '/config/maintenance/live');
+      expect(live.status).toBe(200);
+      const items = (await json(live)).items as Record<string, unknown>[];
+      expect(items.find((item) => item.id === id)).toEqual({
+        id,
+        platforms: ['web'],
+        ends_at: made?.ends_at,
+        read_only: true,
+      });
+      // Only those four fields, on every window: no reason, creator or approval.
+      for (const item of items) {
+        expect(Object.keys(item).sort()).toEqual(['ends_at', 'id', 'platforms', 'read_only']);
+      }
+      expect((await call(plain, 'GET', '/config/maintenance')).status).toBe(403);
+      // No session: 401.
+      expect((await call({ ...plain, cookie: '' }, 'GET', '/config/maintenance/live')).status).toBe(
+        401,
+      );
+      // An ended window is not in force.
+      expect(
+        (await call(editor, 'POST', `/config/maintenance/${id}/cancel`, { reason })).status,
+      ).toBe(200);
+      const after = (await json(await call(plain, 'GET', '/config/maintenance/live'))).items as {
+        id: string;
+      }[];
+      expect(after.map((item) => item.id)).not.toContain(id);
     });
 
     test('a window already over, or ending before it starts, is 422', async () => {

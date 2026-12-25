@@ -13,6 +13,7 @@ import {
   adminMaintenanceCancelRoute,
   adminMaintenanceCreateRoute,
   adminMaintenanceListRoute,
+  adminMaintenanceLiveRoute,
   adminRemoteConfigGetRoute,
   adminRemoteConfigListRoute,
   adminRemoteConfigPutRoute,
@@ -73,6 +74,7 @@ const unwiredRepository: ConfigAdminRepository = {
   preview: down,
   createVersion: down,
   listWindows: down,
+  listLiveWindows: down,
   cancelWindow: down,
 };
 const unwiredApprovals: Pick<ApprovalEngine, 'request'> = { request: down };
@@ -319,11 +321,17 @@ export const mountConfigAdminRoutes = (router: Router, deps: ConfigAdminDeps): R
 
   // ---- Maintenance ---------------------------------------------------------------------------
   router.on('GET', '/config/maintenance', guards.requireAdmin('config.maintenance'));
+  // P-1015 (TRX-791): the header banner's read, the session only (the facts are public).
+  router.on('GET', '/config/maintenance/live', guards.requireAdminSession());
   router.on(
     'POST',
     ['/config/maintenance', '/config/maintenance/:id/cancel'],
     guards.requireAdmin('config.maintenance'),
     write,
+  );
+
+  router.openapi(adminMaintenanceLiveRoute, async (c) =>
+    c.json({ items: await repository.listLiveWindows() } as never, 200),
   );
 
   router.openapi(adminMaintenanceListRoute, async (c) =>

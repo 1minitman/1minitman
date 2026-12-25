@@ -366,7 +366,7 @@ export function RuleDryRun({ rule, draft }: { rule: AbuseRule; draft: RuleDraft 
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));
-    else setError(problemMessage(outcome.problem));
+    else if (outcome.kind !== 'cancelled') setError(problemMessage(outcome.problem));
   };
 
   return (

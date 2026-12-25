@@ -7,6 +7,7 @@ import type {
   MetricId,
 } from '@1minitman/contracts';
 import {
+  cellRules,
   dailyActiveSeries,
   kpiSeries,
   moderationTotals,
@@ -14,6 +15,7 @@ import {
   openDisputes,
   revenueSeries,
   roleDriftCount,
+  SMALL_CELL,
   viewsRefreshedAt,
   type KpiPoint,
   type RevenuePoint,
@@ -63,7 +65,6 @@ export interface OverviewPorts {
 }
 
 const VIEW_DAYS = 90;
-const SMALL_CELL = 10;
 const DAY_MS = 86_400_000;
 const BLACK_BADGE = 'black_badge';
 
@@ -72,16 +73,54 @@ const addDays = (day: string, days: number): string =>
 const spanDays = (from: string, to: string): number =>
   (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS + 1;
 
-/** Rule 12 for a figure: a count of members 1–9 leaves as suppressed, with no value. */
-export const figure = (value: number, member: boolean) =>
-  member && value > 0 && value < SMALL_CELL
-    ? { value: null, suppressed: true }
-    : { value, suppressed: false };
+/**
+ * Rule 12 at a threshold: `analytics.min_cell_size` (P-1001, TRX-777), read once per overview in
+ * its transaction (`cellRules`). A count of members under it leaves as suppressed, with no value.
+ */
+const tilesAt = (minCell: number) => {
+  const figure = (value: number, member: boolean) =>
+    member && value > 0 && value < minCell
+      ? { value: null, suppressed: true }
+      : { value, suppressed: false };
 
-const point = (start: string, value: number, member: boolean): AdminOverviewPoint => ({
-  start,
-  ...figure(value, member),
-});
+  const point = (start: string, value: number, member: boolean): AdminOverviewPoint => ({
+    start,
+    ...figure(value, member),
+  });
+
+  /** A period tile over a series: its total, the previous period's, one point per bucket. */
+  const periodTile = <P extends { start: string }>(
+    id: MetricId,
+    link: string,
+    asOf: string | null,
+    member: boolean,
+    pick: (p: P) => number,
+    series: readonly P[],
+    previous: readonly P[] | null,
+  ): AdminOverviewTile => {
+    const total = series.reduce((sum, p) => sum + pick(p), 0);
+    return {
+      id,
+      definition_id: id,
+      ...figure(total, member),
+      overdue: null,
+      comparison: previous
+        ? figure(
+            previous.reduce((sum, p) => sum + pick(p), 0),
+            member,
+          )
+        : null,
+      series: series.map((p) => point(p.start, pick(p), member)),
+      as_of: asOf,
+      link,
+      all_markets_only: false,
+    };
+  };
+  return { figure, point, periodTile };
+};
+
+/** Rule 12 for a figure at the coded threshold (10), for callers outside an overview read. */
+export const figure = tilesAt(SMALL_CELL).figure;
 
 const hasGlobal = (scopes: readonly Scope[]) => scopes.some((s) => s.kind === 'global');
 
@@ -122,35 +161,6 @@ const liveTile = (id: MetricId, link: string, count: QueueCount): AdminOverviewT
   link,
   all_markets_only: false,
 });
-
-/** A period tile over a series: its total, the previous period's, one point per bucket. */
-const periodTile = <P extends { start: string }>(
-  id: MetricId,
-  link: string,
-  asOf: string | null,
-  member: boolean,
-  pick: (p: P) => number,
-  series: readonly P[],
-  previous: readonly P[] | null,
-): AdminOverviewTile => {
-  const total = series.reduce((sum, p) => sum + pick(p), 0);
-  return {
-    id,
-    definition_id: id,
-    ...figure(total, member),
-    overdue: null,
-    comparison: previous
-      ? figure(
-          previous.reduce((sum, p) => sum + pick(p), 0),
-          member,
-        )
-      : null,
-    series: series.map((p) => point(p.start, pick(p), member)),
-    as_of: asOf,
-    link,
-    all_markets_only: false,
-  };
-};
 
 /** Revenue summed per bucket over the products `keep` selects. */
 const revenueBy = (
@@ -202,6 +212,7 @@ export const buildOverview = async (
   const charts: AdminOverviewChart[] = [];
 
   await ports.reader(async (tx) => {
+    const { figure, point, periodTile } = tilesAt((await cellRules(tx)).minCell);
     const kpiView = countries === null ? 'mv_admin_daily_kpis' : 'mv_admin_daily_kpis_by_country';
     const refreshed = await viewsRefreshedAt(tx, [
       kpiView,

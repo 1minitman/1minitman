@@ -40,6 +40,11 @@ export interface IdempotencyStore {
   ): Promise<boolean>;
   /** Frees the key if `owner` still holds it, so a retry with the same key can run. */
   release(key: string, owner: string): Promise<void>;
+  /**
+   * The lease of a running request in ms, read per request (P-1003:
+   * `platform.idempotency_lease_seconds` through the live settings). Absent: the coded lease.
+   */
+  leaseMs?: () => number;
 }
 
 /** In-memory store for tests and tools: same contract, one process only. */

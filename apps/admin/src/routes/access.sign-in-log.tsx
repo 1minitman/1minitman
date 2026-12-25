@@ -11,6 +11,8 @@ import {
   type DataTableColumn,
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { needsStepUp } from '../auth/step-up';
+import { StepUpGate } from '../auth/step-up-gate';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMemo, useState } from 'react';
 import { useAdminNames, useHolds } from '../access/rbac-queries';
@@ -89,7 +91,13 @@ const usePrefix = () => {
   const { holds } = useHolds();
   const allowed = holds('config.remote');
   const query = useQuery({ ...remoteKeyQuery(ALERT_PREFIX_KEY), enabled: allowed });
-  return query.data ? readAlertPrefix(query.data.row.value) : DEFAULT_ALERT_PREFIX;
+  return {
+    prefix: query.data ? readAlertPrefix(query.data.row.value) : DEFAULT_ALERT_PREFIX,
+    // P-1015: refused for want of a fresh check, the page says so instead of grouping by the
+    // seeded value without a word.
+    gated: query.isError && needsStepUp(query.error),
+    retry: () => void query.refetch(),
+  };
 };
 
 function SignInLog() {
@@ -98,7 +106,7 @@ function SignInLog() {
   const search = useValidSearch(Route);
   const navigate = Route.useNavigate();
   const { names, allowed: canListAdmins } = useAdminNames();
-  const prefix = usePrefix();
+  const { prefix, gated: prefixGated, retry: retryPrefix } = usePrefix();
   const [{ zone, label: zoneLabel }] = useState(ownZone);
   // A period is counted from when it was chosen, so the query and its pages stay one search.
   const [at, setAt] = useState(() => new Date());
@@ -246,6 +254,11 @@ function SignInLog() {
         actions={<StatusBadge form="dashed">{t('admin.audit.read_only')}</StatusBadge>}
       />
       <SecurityTabs />
+      {prefixGated ? (
+        <div className="mb-4">
+          <StepUpGate action={t('admin.step_up.action_see_page')} onConfirmed={retryPrefix} />
+        </div>
+      ) : null}
       <FilterBar
         className="mb-4"
         label={t('admin.sign_in_log.filters_label')}

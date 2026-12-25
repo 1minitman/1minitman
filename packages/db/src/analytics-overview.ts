@@ -1,5 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
-import { assertRange, type DayRange } from './analytics-cells';
+import { assertRange, type DayRange, mauWindowDays } from './analytics-cells';
 import type { Tx } from './transactions';
 
 // The A33 overview's reads (MOD-18-API-03, P-0970, TRX-745), for the admin API (`app_admin_api`)
@@ -131,10 +131,11 @@ export const monthlyActiveCount = async (
   day: string,
   countries: readonly string[] | null,
 ): Promise<number> => {
+  const days = await mauWindowDays(tx);
   const [row] = (await tx.execute(sql`
     SELECT count(DISTINCT user_id) AS members FROM analytics_events
      WHERE user_id IS NOT NULL
-       AND occurred_at >= (${day}::date - 29)::timestamp AT TIME ZONE 'UTC'
+       AND occurred_at >= (${day}::date - ${days - 1}::int)::timestamp AT TIME ZONE 'UTC'
        AND occurred_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
        ${countries === null ? sql`` : sql`AND country = ANY(${`{${countries.join(',')}}`}::text[])`}`)) as unknown as {
     members: unknown;

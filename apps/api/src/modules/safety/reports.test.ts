@@ -43,6 +43,7 @@ const harness = (
     closed?: { id: string; userA: string; userB: string }[];
     announce?: (conversation: { id: string }, reason: 'blocked', actorId: string) => Promise<void>;
     logger?: Logger;
+    screenshotsMax?: () => Promise<number>;
   } = {},
 ) => {
   const calls: string[] = [];
@@ -113,6 +114,7 @@ const harness = (
     },
     logger: over.logger ?? silent,
     now: () => NOW,
+    ...(over.screenshotsMax ? { screenshotsMax: over.screenshotsMax } : {}),
   });
   return { reports, calls, written, evaluated, announced };
 };
@@ -223,6 +225,30 @@ describe('MOD-09-API-04: filing a report', () => {
       input({ subject_type: 'call', subject_id: crypto.randomUUID(), context: 'call' }),
     );
     expect(h.calls).toContain('call:call-9');
+  });
+
+  test('screenshots: at most reports.screenshots_max, read per report; over it is 422 too_long and nothing is read (P-1008)', async () => {
+    const ids = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const shots = ids.map((id) => ({ id, ownedEvidence: true, status: 'active' as const }));
+    let most = 2;
+    const h = harness({ screenshots: shots, screenshotsMax: () => Promise.resolve(most) });
+    expect(await problem(() => h.reports.file(ME, input({ screenshot_media_ids: ids })))).toEqual({
+      code: 'validation',
+      details: {
+        errors: [
+          {
+            path: 'screenshot_media_ids',
+            code: 'too_long',
+            message: 'Too many screenshots (at most 2)',
+          },
+        ],
+      },
+    });
+    expect(h.calls).toEqual([]);
+    most = 3;
+    expect(await h.reports.file(ME, input({ screenshot_media_ids: ids }))).toMatchObject({
+      status: 'open',
+    });
   });
 
   test('screenshots: the caller’s own ready evidence uploads only', async () => {

@@ -2,6 +2,13 @@
 
 /** A page of venues: 20, as Groups' (api-coordinator, 15 Dec 2026). */
 export const VENUES_PAGE_SIZE = 20;
+/**
+ * P-1007 (TRX-783): the default page is admin-managed within the contract's `limit` bounds
+ * (1..100); a client's `limit` still wins. The constant is the fallback.
+ */
+export const VENUES_PAGE_SETTINGS = {
+  'meetup.venues_page_size': { fallback: VENUES_PAGE_SIZE, min: 1, max: 100 },
+} as const;
 
 /**
  * How `GET /v1/venues` reads, by the query (active venues only, rule 1; `category` narrows each):
