@@ -1,0 +1,54 @@
+# P-0973 (TRX-748): profile edit. From D14, PM1 opens and PM3 saves a new bio (the run's own
+# text, checked by the runner in the database). Photo order is not covered here: on a local stack
+# member media is off (no storage), so PM2's "make main" answers 503, and the long-press drag is not
+# drivable; both are on MOD-19-QA-02's manual list (P-0973).
+appId: ${APP_ID}
+name: PM1 · edit the bio
+tags:
+  - signed-in
+  - profile
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- tapOn:
+    id: 'tabs.profile'
+- extendedWaitUntil:
+    visible:
+      id: 'me.edit'
+    timeout: 15000
+- tapOn:
+    id: 'me.edit'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.PM1'
+    timeout: 15000
+# PM3: the bio.
+- tapOn:
+    id: 'pm1.nickname'
+- extendedWaitUntil:
+    visible:
+      id: 'pm3.bio'
+    timeout: 15000
+- tapOn:
+    id: 'pm3.bio'
+- eraseText: 300
+- inputText: ${BIO_TEXT}
+# Return in the bio adds a line, and hideKeyboard is unreliable on iOS: Return in the one-line
+# nickname field closes the keyboard (as upgrade-career.yaml does), then Save is scrolled to.
+- tapOn:
+    id: 'pm3.nickname'
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: 'pm3.save'
+    direction: DOWN
+- tapOn:
+    id: 'pm3.save'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.PM1'
+    timeout: 15000
+- takeScreenshot: pm-edited

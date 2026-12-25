@@ -1,0 +1,107 @@
+# P-0973 (TRX-748): report and block from D4. The first card on D1 (a run's own candidate from
+# dev-fixtures --candidates) opens D4; its actions report the member (H3, reason "fake", sent),
+# then the next card's member is blocked (H4). The runner checks the report and the block rows.
+# Fails on iOS until P-0981: the block is written, but H4 returns to its confirm view instead of
+# showing the blocked state and Undo (kept in the default run: a known red beats a hidden one).
+appId: ${APP_ID}
+name: D4 · report one member, block another
+tags:
+  - signed-in
+  - safety
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+# Report.
+- extendedWaitUntil:
+    visible:
+      id: 'deck.card'
+    timeout: 30000
+- tapOn:
+    id: 'deck.card'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D4'
+    timeout: 15000
+- tapOn:
+    id: 'spec.more'
+- extendedWaitUntil:
+    visible:
+      id: 'spec.report'
+    timeout: 10000
+- tapOn:
+    id: 'spec.report'
+- extendedWaitUntil:
+    visible:
+      id: 'h3.reason.fake'
+    timeout: 15000
+- tapOn:
+    id: 'h3.reason.fake'
+- tapOn:
+    id: 'h3.next'
+- extendedWaitUntil:
+    visible:
+      id: 'h3.send'
+    timeout: 10000
+- tapOn:
+    id: 'h3.send'
+- extendedWaitUntil:
+    visible:
+      id: 'h3.done'
+    timeout: 15000
+- tapOn:
+    id: 'h3.done'
+# Back on D4, then D1 by its header's back (Maestro's back is Android only).
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D4'
+    timeout: 10000
+- tapOn:
+    id: 'nav.back'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 15000
+# Block the member on the next card.
+- extendedWaitUntil:
+    visible:
+      id: 'deck.card'
+    timeout: 30000
+- tapOn:
+    id: 'deck.card'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D4'
+    timeout: 15000
+- tapOn:
+    id: 'spec.more'
+- extendedWaitUntil:
+    visible:
+      id: 'spec.block'
+    timeout: 10000
+- tapOn:
+    id: 'spec.block'
+- extendedWaitUntil:
+    visible:
+      id: 'h4.block'
+    timeout: 15000
+# A tap that lands while the sheet is still settling can be swallowed (seen on the iOS
+# simulator); tap again until the blocked state shows. A repeat cannot block twice: the button is
+# off while it sends, and the API answers an existing block with 200.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'h4.blocked'
+    commands:
+      - tapOn:
+          id: 'h4.block'
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: 'h4.blocked'
+    timeout: 15000
+- takeScreenshot: d4-blocked

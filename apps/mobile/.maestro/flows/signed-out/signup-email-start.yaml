@@ -1,0 +1,45 @@
+# P-0973 (TRX-748), first half of email sign-up: from a clean install the app opens on the
+# welcome screen (A1), the member chooses email (A5) and asks for a code (E1). The runner then
+# reads the code from the local worker's console mail sink and passes it to
+# signup-email-finish.yaml, which goes on from the code screen (E2) without relaunching.
+appId: ${APP_ID}
+name: Sign-up · email, up to the code
+tags:
+  - signed-out
+---
+# A clean install: app data and, on iOS, the keychain that holds a session.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- launchApp:
+    clearState: true
+# A debug build loads its bundle from Metro on a cold start (P-0948).
+- extendedWaitUntil:
+    visible:
+      id: 'welcome.1'
+    timeout: 90000
+- tapOn:
+    id: 'welcome.cta.getStarted'
+- extendedWaitUntil:
+    visible:
+      id: 'signUp.email'
+    timeout: 15000
+- tapOn:
+    id: 'signUp.email'
+- extendedWaitUntil:
+    visible:
+      id: 'signUpEmail.input'
+    timeout: 15000
+- tapOn:
+    id: 'signUpEmail.input'
+- inputText: ${EMAIL}
+- hideKeyboard
+- tapOn:
+    id: 'signUpEmail.continue'
+# E2's root: its code field is a hidden input behind six boxes, never "visible" to Maestro.
+- extendedWaitUntil:
+    visible:
+      id: 'signUpEmailCode'
+    timeout: 30000

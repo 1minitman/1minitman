@@ -1,0 +1,223 @@
+#!/usr/bin/env bash
+# The core-journey Maestro flows (P-0973, TRX-748; feeding MOD-19-QA-02), run by hand against a
+# local stack. Not wired into CI (owner-reserved).
+#
+#   bash apps/mobile/.maestro/run-journeys.sh <env file> [journey …]
+#
+# Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
+# d7-match pm-edit. `signup` is A1 to D1 through the e-mail code (P-0977 wired its sender);
+# `onboarding` is E3 to D1 for a member seeded at the name step (member:dev-seed --status
+# onboarding). Needs, already running: Metro for a development build made with APP_ENV=local, and a
+# booted iOS simulator (DEVICE=<udid>, else the one booted simulator) or an Android emulator
+# (DEVICE=emulator-<port>, with `adb reverse` for the API and Metro ports; P-0948). <env file> is a
+# local env made from .env.example names with local values (APP_ENV=local, no mail vendor key);
+# never a copy of a developer's .env file. The local API and worker must NOT be running: this
+# script starts both, so it can read the sign-up code from the worker's console mail sink (the API
+# writes the code e-mail to the outbox; notifications.deliver sends it, every minute).
+#
+# Sign-up (rulings, api-coordinator 24 and 25 Dec 2026): the API's and the worker's output go to a
+# temporary file that is deleted on every exit, failures included; only the line block for this
+# run's own address is read, for its 6-digit code, which is held in a variable and passed to
+# Maestro alone (never printed). The code is sealed in the outbox with FIELD_ENCRYPTION_KEY: each
+# run makes a random local key in a temporary copy of the env file (also deleted on exit), never
+# a real one. Signed-in journeys: dev-fixtures writes this run's candidates, a member who liked the
+# member, and three photos; the device is signed in by the session link (never printed); after
+# each flow dev-journey-check reads what a screen cannot show (rows written, the main photo).
+set -euo pipefail
+
+ENV_FILE=${1:?usage: run-journeys.sh <env file> [journey …]}
+shift
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+MAESTRO_DIR="$ROOT/apps/mobile/.maestro"
+APP_ID=${APP_ID:-dev.local.oneminitman}
+DEVICE=${DEVICE:-booted}
+export MAESTRO_DRIVER_STARTUP_TIMEOUT=${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}
+JOURNEYS=("$@")
+if [ ${#JOURNEYS[@]} -eq 0 ]; then
+  JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit)
+fi
+
+grep -q '^APP_ENV=local$' "$ENV_FILE" || { echo "refused: $ENV_FILE is not APP_ENV=local" >&2; exit 1; }
+if grep -qE '^RESEND_API_KEY=.+' "$ENV_FILE"; then
+  echo "refused: $ENV_FILE sets RESEND_API_KEY; the sign-up code must stay in the local sink" >&2
+  exit 1
+fi
+if ! grep -qE '^JWT_PRIVATE_KEY=.+' "$ENV_FILE" || ! grep -qE '^JWT_PUBLIC_KEY=.+' "$ENV_FILE"; then
+  echo "refused: $ENV_FILE has no JWT key pair; generate a local one (.env.example, section 3)" >&2
+  exit 1
+fi
+API_PORT=$(sed -nE 's/^API_PORT=([0-9]+)$/\1/p' "$ENV_FILE")
+[ -n "$API_PORT" ] || { echo "refused: $ENV_FILE has no API_PORT" >&2; exit 1; }
+
+RUN=$(date +%H%M%S)
+TAG="j${RUN}"
+MEMBER="journey.member@example.test"
+PARTNER="journey.partner@example.test"
+SIGNUP_EMAIL="signup.${TAG}@example.test"
+ONBOARD_EMAIL="onboard.${TAG}@example.test"
+SIGNUP_PASSWORD="Maestro-${TAG}-Pass9"
+# Letters only: the bio passes the contact-detail filter, which refuses a run of digits (as
+# run-signed-in.sh's JOB_TEXT).
+BIO_TEXT="Maestro bio $(printf %s "$TAG" | tr 0-9 a-j)"
+
+API_LOG=$(mktemp)
+IDS=$(mktemp)
+RUN_ENV=$(mktemp)
+API_PID=""
+WORKER_PID=""
+cleanup() {
+  [ -z "$API_PID" ] || kill "$API_PID" 2>/dev/null || true
+  [ -z "$WORKER_PID" ] || kill "$WORKER_PID" 2>/dev/null || true
+  rm -f "$API_LOG" "$IDS" "$RUN_ENV"
+}
+trap cleanup EXIT
+chmod 600 "$RUN_ENV"
+# The env file, with this run's own random field key (32 bytes, base64) in place of any other.
+{
+  grep -v '^FIELD_ENCRYPTION_KEY=' "$ENV_FILE"
+  printf 'FIELD_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)"
+} >"$RUN_ENV"
+
+cd "$ROOT/apps/api"
+check() { bun --env-file="$ENV_FILE" src/cli/dev-journey-check.ts --member "$1"; }
+field() { jq -r "$1"; }
+
+# The API and the worker, their output (with the console mail sink) in the temporary file only.
+bun --env-file="$RUN_ENV" src/main.ts >"$API_LOG" 2>&1 &
+API_PID=$!
+(cd "$ROOT/apps/worker" && exec bun --env-file="$RUN_ENV" src/main.ts) >>"$API_LOG" 2>&1 &
+WORKER_PID=$!
+for _ in $(seq 1 60); do
+  curl -fsS "http://localhost:${API_PORT}/health" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS "http://localhost:${API_PORT}/health" >/dev/null || { echo "the API did not start" >&2; exit 1; }
+
+maestro_run() { # <flow path> [-e KEY=VALUE …]
+  local flow=$1
+  shift
+  local device_flag=()
+  [ "$DEVICE" = booted ] || device_flag=(--device "$DEVICE")
+  maestro ${device_flag[@]+"${device_flag[@]}"} test -e APP_ID="$APP_ID" "$@" "$MAESTRO_DIR/flows/$flow.yaml"
+}
+
+status=0
+pass() { echo "PASS $1"; }
+fail() { echo "FAIL $1${2:+ ($2)}"; status=1; }
+
+open_link() { # <session link>: signs the device in (a development build with APP_ENV=local)
+  case "$DEVICE" in
+    emulator-*)
+      adb -s "$DEVICE" shell am start -W -n "$APP_ID/.MainActivity" >/dev/null
+      sleep "${ANDROID_WARM_S:-30}"
+      adb -s "$DEVICE" shell am start -W -a android.intent.action.VIEW -d "'$1'" "$APP_ID" >/dev/null
+      sleep 5
+      ;;
+    *) xcrun simctl openurl "$DEVICE" "$1" ;;
+  esac
+  sleep 5
+}
+
+# D1 serves a member once a day (the served set), and every cold start reads the deck: each D1
+# flow gets candidates of its own, written just before it (the session link is not used).
+more_candidates() { # <tag suffix> <count>
+  bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" --partner "$PARTNER" \
+    --tag "${TAG}$1" --candidates "$2" >/dev/null 2>"$IDS" || { cat "$IDS" >&2; exit 1; }
+}
+
+signed_in=0
+sign_in() {
+  local link
+  link=$(bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" --partner "$PARTNER" \
+    --tag "$TAG" --incoming-like --photos 3 2>"$IDS" |
+    grep '^oneminitman://dev-session?rt=' || true)
+  [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+  open_link "$link"
+  unset link
+  signed_in=1
+}
+
+for journey in "${JOURNEYS[@]}"; do
+  case "$journey" in
+    signup)
+      city=$(check "$SIGNUP_EMAIL" | field .liveCityId)
+      if ! maestro_run signed-out/signup-email-start -e EMAIL="$SIGNUP_EMAIL"; then
+        fail signup "up to the code"
+        continue
+      fi
+      # This run's address only: the sink's `to:` line, then the first 6-digit run after it.
+      otp=""
+      # notifications.deliver starts every minute, then polls every 2 s.
+      for _ in $(seq 1 90); do
+        otp=$(grep -F -A6 "to: ${SIGNUP_EMAIL}" "$API_LOG" | grep -oE '(^|[^0-9])[0-9]{6}([^0-9]|$)' |
+          grep -oE '[0-9]{6}' | tail -1 || true)
+        [ -n "$otp" ] && break
+        sleep 1
+      done
+      if [ -z "$otp" ]; then
+        fail signup "no code for this run's address in the local sink"
+        continue
+      fi
+      if maestro_run signed-out/signup-email-finish -e OTP="$otp" -e PASSWORD="$SIGNUP_PASSWORD" \
+        -e CITY_ID="$city"; then
+        state=$(check "$SIGNUP_EMAIL" | field .status)
+        [ "$state" = active ] && pass signup || fail signup "member is ${state}"
+      else
+        fail signup
+      fi
+      unset otp
+      ;;
+    onboarding)
+      city=$(check "$ONBOARD_EMAIL" | field .liveCityId)
+      link=$(bun --env-file="$ENV_FILE" src/cli/dev-member-seed.ts --email "$ONBOARD_EMAIL" \
+        --status onboarding --step 3 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
+      [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+      open_link "$link"
+      unset link
+      # The device is now this member's; the signed-in journeys sign their own member in.
+      signed_in=0
+      if maestro_run signed-in/onboarding-from-name -e PASSWORD="$SIGNUP_PASSWORD" \
+        -e CITY_ID="$city"; then
+        state=$(check "$ONBOARD_EMAIL" | field .status)
+        [ "$state" = active ] && pass onboarding || fail onboarding "member is ${state}"
+      else
+        fail onboarding
+      fi
+      ;;
+    smoke | tab-shell)
+      [ $signed_in = 1 ] || sign_in
+      if maestro_run "signed-in/$journey"; then pass "$journey"; else fail "$journey"; fi
+      ;;
+    d4-report-block | d1-react | d7-match | pm-edit)
+      [ $signed_in = 1 ] || sign_in
+      case "$journey" in
+        d4-report-block) more_candidates r 2 ;;
+        d1-react) more_candidates d 3 ;;
+      esac
+      before=$(check "$MEMBER")
+      if ! maestro_run "signed-in/$journey" -e BIO_TEXT="$BIO_TEXT"; then
+        fail "$journey"
+        continue
+      fi
+      after=$(check "$MEMBER")
+      # What the flow must have written, read from the database.
+      case "$journey" in
+        d4-report-block) expect='(.reports - $b.reports) >= 1 and (.blocks - $b.blocks) >= 1' ;;
+        d1-react)
+          expect='((.reactions.like // 0) - ($b.reactions.like // 0)) >= 1
+            and ((.reactions.somewhat // 0) - ($b.reactions.somewhat // 0)) >= 1
+            and ((.reactions.pass // 0) - ($b.reactions.pass // 0)) >= 1'
+          ;;
+        d7-match) expect='((.reactions.like // 0) - ($b.reactions.like // 0)) >= 1' ;;
+        pm-edit) expect=".bio == \"${BIO_TEXT}\"" ;;
+      esac
+      if [ "$(jq -n --argjson a "$after" --argjson b "$before" "\$a | $expect")" = true ]; then
+        pass "$journey"
+      else
+        fail "$journey" "database check"
+      fi
+      ;;
+    *) fail "$journey" "unknown journey" ;;
+  esac
+done
+exit $status

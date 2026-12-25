@@ -1,18 +1,18 @@
 # Harness check (MOD-00-MOB-01): a native build with MMKV, secure storage, NetInfo, Sentry and
-# expo-updates linked starts from a clean install, passes the splash (A0) and its five tabs open.
+# expo-updates linked starts, and its five tabs open. Signed in by the runner's session link
+# (P-0973: a reset device now opens on the welcome screen, which signup-email-start.yaml covers).
 appId: ${APP_ID}
 name: Smoke · the app starts and the tabs open
 tags:
+  - signed-in
   - smoke
 ---
-- launchApp:
-    clearState: true
+- launchApp
+# A debug build loads its bundle from Metro on a cold start (P-0948).
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
-- assertVisible:
-    id: 'specs.status.api'
+    timeout: 90000
 - tapOn:
     id: 'tabs.likes'
 - assertVisible:

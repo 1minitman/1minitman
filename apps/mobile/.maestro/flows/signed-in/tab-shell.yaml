@@ -1,16 +1,18 @@
 # MOD-00-MOB-04: the D3 menu drawer opens over the tabs and closes three ways: the dark layer,
 # a drag to the left and, on Android, the back button. The tabs themselves are in smoke.yaml.
+# Signed in by the runner's session link (P-0973).
 appId: ${APP_ID}
 name: Tab shell · the menu opens and closes
 tags:
+  - signed-in
   - shell
 ---
-- launchApp:
-    clearState: true
+- launchApp
+# A debug build loads its bundle from Metro on a cold start (P-0948).
 - extendedWaitUntil:
     visible:
       id: 'screen.D1'
-    timeout: 30000
+    timeout: 90000
 # Closed by the dark layer (pressed to the right of the drawer).
 - tapOn:
     id: 'specs.menu'
