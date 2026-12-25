@@ -616,6 +616,8 @@ export interface SurfaceDeps {
   privacyDeletions?: AdminDeletionReads;
   privacyLegalHolds?: AdminLegalHoldReads;
   privacyRequests?: AdminPrivacyRequestStore;
+  /** `privacy.evidence_max` (P-1008). */
+  privacyEvidenceMax?: () => Promise<number>;
   /** MOD-16-API-06 (P-0706): the consent receipts list; absent, it answers 503. */
   consentReceiptReads?: AdminConsentReceiptReads;
   /** P-0759: privacy request evidence; absent, its routes answer 503. */
@@ -627,7 +629,11 @@ export interface SurfaceDeps {
   notificationTemplates?: { repository?: TemplateRepository; preview?: TemplatePreview };
   /** MOD-11-API-06: the A26 logs and e-mail suppressions; absent, the routes answer 503. */
   notificationLogs?: DeliveryLogs;
-  notificationBroadcasts?: { repository?: BroadcastRepository };
+  notificationBroadcasts?: {
+    repository?: BroadcastRepository;
+    /** `notifications.broadcast_estimate_max_age_minutes` (P-1008). */
+    estimateMaxAgeMinutes?: () => Promise<number>;
+  };
   notificationAnnouncements?: { repository?: AnnouncementRepository };
   /** MOD-02-API-06: rate limits, markets, vendors, webhook health and jobs. Absent, 503. */
   platformAdmin?: { repository?: PlatformAdminRepository };
@@ -1437,6 +1443,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.privacyRequests ? { store: deps.privacyRequests } : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
+      ...(deps.privacyEvidenceMax ? { evidenceMax: deps.privacyEvidenceMax } : {}),
     });
     // MOD-16-API-06 (P-0706): the consent receipts list.
     mountAdminConsentReceiptRoutes(router, {
@@ -1633,6 +1640,9 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
         : {}),
+      ...(deps.notificationBroadcasts?.estimateMaxAgeMinutes
+        ? { estimateMaxAgeMinutes: deps.notificationBroadcasts.estimateMaxAgeMinutes }
+        : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });
     mountBroadcastAdminRoutes(router, {
@@ -1640,6 +1650,9 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       idempotency: deps.idempotency,
       ...(deps.notificationBroadcasts?.repository
         ? { repository: deps.notificationBroadcasts.repository }
+        : {}),
+      ...(deps.notificationBroadcasts?.estimateMaxAgeMinutes
+        ? { estimateMaxAgeMinutes: deps.notificationBroadcasts.estimateMaxAgeMinutes }
         : {}),
       ...(deps.adminAccess.approvals ? { approvals: deps.adminAccess.approvals } : {}),
     });

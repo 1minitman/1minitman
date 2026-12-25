@@ -53,6 +53,7 @@ export {
 } from './domain/read-only';
 export { createPostgresBootstrapSource } from './infrastructure/postgres-bootstrap-source';
 export type { FlagReader, PlatformConfig, RemoteConfigReader } from './application/platform-config';
+export { wholeWithin, type WholeSetting } from './domain/whole-setting';
 export { createPlatformConfig } from './application/platform-config';
 export {
   evaluateFlag,

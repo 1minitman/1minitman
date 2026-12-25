@@ -171,6 +171,7 @@ import {
   SPOTLIGHT_PERMISSION,
 } from './modules/spotlight';
 import {
+  ESTIMATE_MAX_AGE_SETTING,
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
@@ -204,6 +205,7 @@ import {
   registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
+  PRIVACY_EVIDENCE_SETTING,
 } from './modules/privacy';
 import {
   createAdminExportStore,
@@ -212,6 +214,7 @@ import {
   postgresMemberExportStore,
 } from './modules/privacy';
 import {
+  wholeWithin,
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -262,6 +265,7 @@ import {
   redisEntitlementCache,
 } from './modules/member-identity';
 import {
+  REPORT_SCREENSHOTS_SETTING,
   createReports,
   postgresAbuseRuleEvaluator,
   postgresReportStore,
@@ -378,7 +382,11 @@ import {
   subscribeToPolicyChanges,
   checkRateLimit,
 } from './platform/rate-limit';
-import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import {
+  createAdminSearch,
+  createAdminSearchRegistry,
+  SEARCH_QUERY_SETTINGS,
+} from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
@@ -817,6 +825,23 @@ const adminSearch = createAdminSearch({
   registry: adminSearchRegistry,
   ports: adminAccess.ports,
   logger,
+  // P-1008 (TRX-784, GAP-MOD00-82): the console's search length, within the contract's 2..100.
+  queryLength: async () => ({
+    min: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_min_chars',
+        SEARCH_QUERY_SETTINGS.min.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.min,
+    ),
+    max: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_max_chars',
+        SEARCH_QUERY_SETTINGS.max.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.max,
+    ),
+  }),
 });
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
@@ -1786,6 +1811,15 @@ const app = createApp({
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       announce: conversationCloser.announceClosed,
       logger,
+      // P-1008 (TRX-784): at most the contract's 5.
+      screenshotsMax: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'reports.screenshots_max',
+            REPORT_SCREENSHOTS_SETTING.fallback,
+          ),
+          REPORT_SCREENSHOTS_SETTING,
+        ),
     }),
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
@@ -1984,6 +2018,15 @@ const app = createApp({
           }
         : { deny: tokenServiceDown, revoke: tokenServiceDown },
     }),
+    // P-1008 (TRX-784): at most the contract's 10.
+    privacyEvidenceMax: async () =>
+      wholeWithin(
+        await platformConfig.remoteConfig.getOr(
+          'privacy.evidence_max',
+          PRIVACY_EVIDENCE_SETTING.fallback,
+        ),
+        PRIVACY_EVIDENCE_SETTING,
+      ),
     // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
     privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
@@ -2004,7 +2047,18 @@ const app = createApp({
         },
       }),
     },
-    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationBroadcasts: {
+      repository: createBroadcastRepository(adminDatabase),
+      // P-1008 (TRX-784, GAP-MOD11-33).
+      estimateMaxAgeMinutes: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'notifications.broadcast_estimate_max_age_minutes',
+            ESTIMATE_MAX_AGE_SETTING.fallback,
+          ),
+          ESTIMATE_MAX_AGE_SETTING,
+        ),
+    },
     waitlistAdmin: createWaitlistAdminStore(adminDatabase),
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),

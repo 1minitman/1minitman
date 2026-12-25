@@ -1,5 +1,6 @@
 import { otpSmsVendor, withWorkerTx } from '@1minitman/db';
-import { fanOutBroadcasts } from '../notifications/broadcasts';
+import { readWholeSetting } from '../config/settings';
+import { FAN_OUT_BATCH_SETTING, fanOutBroadcasts } from '../notifications/broadcasts';
 import {
   deliverOne,
   type Channel,
@@ -9,7 +10,11 @@ import {
 } from '../notifications/deliver';
 import { processResendEvents } from '../notifications/resend-events';
 import { checkReceipts, type ReceiptCounts } from '../notifications/receipts';
-import { type TrustedKind, type TrustedRenderer } from '../notifications/trusted-contacts';
+import {
+  trustedRetryOf,
+  type TrustedKind,
+  type TrustedRenderer,
+} from '../notifications/trusted-contacts';
 import { trustedContactsPass } from '../notifications/trusted-replies';
 import { defineJob } from '../platform/job';
 
@@ -99,6 +104,9 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
       const waiting = new Map<string, Set<string>>();
       const waitingCounts: Record<string, number> = {};
       const run = <T>(fn: Parameters<typeof withWorkerTx<T>>[1]) => withWorkerTx(database, fn);
+      // P-1008 (TRX-784): the fan-out batch and the trusted-contact retries, read once per run.
+      const fanOutBatch = await readWholeSetting(database, FAN_OUT_BATCH_SETTING);
+      const retry = await trustedRetryOf(database);
       const fanned = { batches: 0, written: 0, cancelled: 0, sent: 0 };
       const budget = deps.receiptsBudgetMs ?? RECEIPTS_BUDGET_MS;
       let receipts: ReceiptCounts | null | undefined;
@@ -125,6 +133,7 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
             linkBase: settings.siteUrl ? settings.siteUrl.replace(/\/+$/, '') : null,
             ...(deps.trusted?.templates ? { templates: deps.trusted.templates } : {}),
             ...(settings.clock ? { now: settings.clock } : {}),
+            retry,
           },
           () => Boolean(signal?.aborted) || now() >= end,
         );
@@ -136,7 +145,11 @@ export const createNotificationsDeliver = (deps: DeliverJobDeps) =>
         }
       };
       const fanOut = async () => {
-        const step = await fanOutBroadcasts(run, () => Boolean(signal?.aborted) || now() >= end);
+        const step = await fanOutBroadcasts(
+          run,
+          () => Boolean(signal?.aborted) || now() >= end,
+          fanOutBatch,
+        );
         fanned.batches += step.batches;
         fanned.written += step.written;
         fanned.cancelled += step.cancelled;

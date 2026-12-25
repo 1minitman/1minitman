@@ -627,6 +627,32 @@ describe.skipIf(!ready)('broadcast fan-out', () => {
     expect((await campaign(id)).stats.fan_out.rows).toBe(1);
   });
 
+  test('the job writes notifications.broadcast_fan_out_batch members a batch, read when the run starts (P-1008)', async () => {
+    const id = await broadcast({ country: 'GS', channels: ['in_app'] });
+    for (let i = 0; i < 101; i += 1) await member('GS');
+    const set = (value: string) =>
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb
+             WHERE key = 'notifications.broadcast_fan_out_batch'`;
+    const logger = recordingLogger();
+    let clock = 0;
+    const job = createNotificationsDeliver({
+      settings: () => ({ ...deps0(), inbox: null }),
+      runMs: 50,
+      pollMs: 1,
+      now: () => (clock += 10),
+    });
+    try {
+      await set('100');
+      await job.handle({}, { database: worker, logger });
+    } finally {
+      await set('1000');
+    }
+    expect(await rowsOf(id)).toHaveLength(101);
+    // 101 members at 100 a batch: two batches (the coded 1000 would take one).
+    const line = logger.lines.find((l) => JSON.stringify(l).includes('broadcasts fanned out'));
+    expect(JSON.stringify(line)).toContain('"batches":2');
+  });
+
   const deps0 = () => {
     const recording = createRecordingSenders();
     return {
