@@ -220,6 +220,18 @@ describe.skipIf(!memberUrl || !adminUrl)(
         answeredRecent: 4,
         declinedRecent: 3,
       });
+      // P-1002: the look-back is `dm_request.spam_weights.recent_answer_days`, in the SQL itself. A
+      // request declined 20 days ago counts over 30 days and not over 14.
+      await set(sent[5]!.id, '20 days', 'declined');
+      expect(await store().spamSignals(me, 30)).toMatchObject({
+        answeredRecent: 5,
+        declinedRecent: 4,
+      });
+      expect(await store().spamSignals(me, 14)).toMatchObject({
+        sentLastDay: 3,
+        answeredRecent: 4,
+        declinedRecent: 3,
+      });
 
       // Scored and Filtered: the recipient's Filtered list, the score stored, still acceptable.
       const target = await newMember();

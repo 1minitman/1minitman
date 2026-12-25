@@ -1,3 +1,4 @@
+import type { DmSpamWeights } from '@1minitman/contracts';
 import { describe, expect, test } from 'bun:test';
 import {
   DAY_BURST,
@@ -51,6 +52,33 @@ describe('rule 18: the spam score', () => {
     expect(score({ answeredRecent: MIN_ANSWERED, declinedRecent: MIN_ANSWERED })).toBe(
       WEIGHT_DECLINE_SHARE,
     );
+  });
+
+  // P-1002 (TRX-778): every number comes from `dm_request.spam_weights`, none from a constant.
+  test("the key's numbers are the ones used: each count and each weight", () => {
+    const tuned: DmSpamWeights = {
+      new_account_hours: 10,
+      hour_burst: 2,
+      day_burst: 4,
+      recent_answer_days: 7,
+      min_answered: 2,
+      weights: {
+        new_account: 0.1,
+        hour_burst: 0.3,
+        day_burst: 0.4,
+        decline_share: 0.6,
+        note_flagged: 0.05,
+      },
+    };
+    const at = (over: Partial<SpamSignals>) => spamScore({ ...settled, ...over }, tuned);
+    expect(at({ accountAgeHours: 5 })).toBe(0.05);
+    expect(at({ accountAgeHours: 10 })).toBe(0);
+    expect(at({ sentLastHour: 1 })).toBe(0.15);
+    expect(at({ sentLastDay: 2 })).toBe(0.2);
+    // Two answered, both declined: under the default minimum of 5 that says nothing; here it counts.
+    expect(at({ answeredRecent: 2, declinedRecent: 2 })).toBe(0.6);
+    expect(at({ answeredRecent: 1, declinedRecent: 1 })).toBe(0);
+    expect(at({ noteFlagged: true })).toBe(0.05);
   });
 
   test('every signal at once is capped at 1; out-of-range inputs are clamped', () => {
