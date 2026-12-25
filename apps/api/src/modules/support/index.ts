@@ -14,6 +14,7 @@ export {
 } from './infrastructure/support-store';
 export {
   ADMIN_SUPPORT_PAGE,
+  ADMIN_SUPPORT_PAGE_SETTINGS,
   mountAdminSupportRoutes,
   SUPPORT_PERMISSION,
   type AdminSupportRoutesDeps,

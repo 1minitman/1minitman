@@ -69,4 +69,8 @@ export {
   type GroupsAdminStore,
 } from './application/groups-admin';
 export { mountGroupsAdminRoutes, type GroupsAdminRoutesDeps } from './http/groups-admin-routes';
-export { adminGroupsCodec, postgresGroupsAdminStore } from './infrastructure/groups-admin-store';
+export {
+  ADMIN_GROUPS_PAGE_SETTINGS,
+  adminGroupsCodec,
+  postgresGroupsAdminStore,
+} from './infrastructure/groups-admin-store';

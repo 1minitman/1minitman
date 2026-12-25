@@ -164,5 +164,8 @@
   "admin.catalogues.error_code": "Use a code like en, pcm or pt-BR.",
   "admin.catalogues.error_native": "Give the native name.",
   "admin.catalogues.error_severity": "Give a severity from 1 to 5.",
-  "admin.catalogues.error_hours": "Give a whole number of hours from 1 to 168."
+  "admin.catalogues.error_hours": "Give a whole number of hours from 1 to 168.",
+  "admin.catalogues.app_locale_title": "An app language is changed under Markets",
+  "admin.catalogues.app_locale_body": "This language is one the app is offered in, so it is a market setting, not a catalogue row. Change it on the Markets page.",
+  "admin.catalogues.app_locale_markets": "Open Markets"
 }

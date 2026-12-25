@@ -26,6 +26,10 @@ import type {
 // which shows the meet-up's own state (P-0849 finding).
 
 const PAGE = 20;
+/** P-1007 (TRX-783): the events and venues lists' default page, within the contract's 1..100. */
+export const ADMIN_EVENTS_PAGE_SETTINGS = {
+  'meetup.admin_page_size': { fallback: PAGE, min: 1, max: 100 },
+} as const;
 const rows = async <T>(tx: Tx | Database['db'], query: SQL) =>
   (await tx.execute(query)) as unknown as T[];
 const iso = (column: SQL) =>
@@ -296,10 +300,14 @@ const auditVenue = (r: VenueRow) => ({
   location: { latitude: Number(r.latitude), longitude: Number(r.longitude) },
 });
 
-export const postgresAdminEventsStore = (database: Database): AdminEvents => ({
+export const postgresAdminEventsStore = (
+  database: Database,
+  /** `meetup.admin_page_size`, read per list (P-1007); else 20. */
+  pageSize: () => number = () => PAGE,
+): AdminEvents => ({
   events: (actor, query) =>
     database.db.transaction(async (tx) => {
-      const limit = query.limit ?? PAGE;
+      const limit = query.limit ?? pageSize();
       const upcoming = (query.when ?? 'upcoming') === 'upcoming';
       const list = upcoming ? 'admin.events.upcoming' : 'admin.events.recent';
       const where: SQL[] = [
@@ -383,7 +391,7 @@ export const postgresAdminEventsStore = (database: Database): AdminEvents => ({
 
   venues: (actor, query) =>
     database.db.transaction(async (tx) => {
-      const limit = query.limit ?? PAGE;
+      const limit = query.limit ?? pageSize();
       const list = 'admin.venues.name';
       const where: SQL[] = [scopeCondition(actor.scopes, sql`c.country::text`, sql`v.city_id`)];
       if (query.q !== undefined) {

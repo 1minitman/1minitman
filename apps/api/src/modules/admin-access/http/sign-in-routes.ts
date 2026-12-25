@@ -37,6 +37,7 @@ import {
   sessionCookie,
   signInCookie,
 } from '../infrastructure/session-cookie';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 const USER_AGENT_MAX = 512;
 
@@ -123,7 +124,8 @@ export interface SignInRoutesDeps {
   guards: AdminGuards;
   rateLimits: RateLimits;
   signIn: (limiter: LoginLimiter) => SignIn;
-  pendingSeconds: number;
+  /** A number or a getter (P-1003: `admin.pending_signin_seconds`). */
+  pendingSeconds: LiveNumber;
   signOut: (input: { caller: Caller; adminId: string; sessionId: string }) => Promise<void>;
   passkeyEnrolment: Pick<PasskeyEnrolment, 'options' | 'verify'>;
 }
@@ -140,7 +142,10 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     const body = c.req.valid('json');
     const result = await useCase(c).password(body.email, body.password, callerFrom(c));
     if (!result.ok) return refuse(result);
-    c.header('Set-Cookie', signInCookie(deps.appEnv, result.pendingToken, deps.pendingSeconds));
+    c.header(
+      'Set-Cookie',
+      signInCookie(deps.appEnv, result.pendingToken, liveValue(deps.pendingSeconds)),
+    );
     return c.json(
       {
         factors: result.factors,

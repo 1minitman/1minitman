@@ -69,6 +69,7 @@ export const createModerationModule = ({
   logger,
   registry = createQueueRegistry(),
   notify = noMemberNotice,
+  historyMax,
 }: {
   database: Database;
   config: Pick<RemoteConfigReader, 'getOr'>;
@@ -79,11 +80,14 @@ export const createModerationModule = ({
   registry?: QueueRegistry;
   /** Tells the member; nothing until MOD-11's templates exist (GAP-MOD04-13). */
   notify?: MemberNotifier;
+  /** `media.history_max` (P-1007). */
+  historyMax?: () => number;
 }): Moderation => {
   registerModerationQueues(registry);
   return createModeration({
     store: postgresModerationStore(database, {
       ...(storage ? { storage } : {}),
+      ...(historyMax ? { historyMax } : {}),
       // P-0995: a preview link lives `storage.download_url_seconds` (migration 0281).
       linkSeconds: async () =>
         clampDownloadSeconds(
@@ -104,4 +108,8 @@ export const createModerationModule = ({
 export { createModeration, type Moderation, type ModerationDeps } from './application/moderation';
 export { planMediaDecision, planPromptDecision } from './domain/decisions';
 export { mountModerationRoutes, type ModerationRoutesDeps } from './http/moderation-routes';
-export { mediaQueueCounts, postgresModerationStore } from './infrastructure/moderation-store';
+export {
+  MEDIA_HISTORY_SETTINGS,
+  mediaQueueCounts,
+  postgresModerationStore,
+} from './infrastructure/moderation-store';

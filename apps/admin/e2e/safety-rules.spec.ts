@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { GOOD_CODE } from './support/console-api';
 import { answerApprovals } from './support/approvals';
 import { fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
@@ -209,6 +210,24 @@ test.describe('abuse rules (A17, P-0792)', () => {
     await expect(page.getByTestId('rule.form')).toContainText('Check Pattern');
     await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
     expect(console.sent(PATCH)).toHaveLength(1);
+  });
+
+  test('P-1015: a dry run refused with reauth_required asks "Confirm it\'s you", then runs', async ({
+    page,
+  }) => {
+    const { console, state } = await open(page, `/safety/rules/${CASH_RULE}`, {
+      permissions: READER,
+    });
+    state.testReauth = true;
+    console.state.recentlyVerified = false;
+    await page.getByTestId('rule.sample').fill('send it to my cash app');
+    await page.getByTestId('rule.sample_surface').selectOption('message');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to test an abuse rule.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByTestId('rule.test_rule')).toHaveText('Receiver warned');
+    expect(console.sent(TEST)).toHaveLength(2);
   });
 
   test('the dry run: the sample and the unsaved form as the draft; the outcome and keys; 429', async ({

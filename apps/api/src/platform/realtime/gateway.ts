@@ -30,6 +30,7 @@ import { checkRateLimit, type RateLimits } from '../rate-limit';
 import { userChannel } from './channels';
 import type { ConnectionRegistry } from './connection-registry';
 import type { Relay, RelayListener } from './relay';
+import { liveValue, type LiveNumber } from '../settings/live-settings';
 
 /*
  * The member WebSocket gateway at `/v1/ws` (MOD-00 plan section 4.2, 1MM-ADR-0019, TRX-034).
@@ -59,6 +60,25 @@ export const WS_MAX_FRAME_BYTES = 64 * 1024;
 export const WS_SLOW_CONSUMER_BYTES = 1024 * 1024;
 /** **Recommendation** (GAP-MOD00-24): frames waiting to be handled before the socket is closed. */
 export const WS_MAX_PENDING_FRAMES = 32;
+
+/**
+ * The `remote_config` keys of the four values above (P-1003, TRX-779, migration 0287), read through
+ * the live settings; each defaults to its constant. The frame cap can only lower Bun's static one.
+ */
+export const WS_SETTINGS = {
+  'realtime.ws_auth_timeout_ms': { fallback: WS_AUTH_TIMEOUT_MS, min: 1000, max: 60_000 },
+  'realtime.ws_max_frame_bytes': {
+    fallback: WS_MAX_FRAME_BYTES,
+    min: 4096,
+    max: WS_MAX_FRAME_BYTES,
+  },
+  'realtime.ws_slow_consumer_bytes': {
+    fallback: WS_SLOW_CONSUMER_BYTES,
+    min: 64 * 1024,
+    max: 4 * 1024 * 1024,
+  },
+  'realtime.ws_max_pending_frames': { fallback: WS_MAX_PENDING_FRAMES, min: 1, max: 256 },
+} as const;
 
 /** The longest delay `setTimeout` takes; a later expiry is re-armed when it fires. */
 const MAX_TIMER_MS = 2_147_483_647;
@@ -136,11 +156,21 @@ export interface WebSocketGatewayDeps {
   frameCap?: () => Promise<number | null>;
   /** Called on each heartbeat after the checks pass: MOD-07 and MOD-08 write presence here. */
   onHeartbeat?: (principal: MemberPrincipal) => Promise<void>;
-  authTimeoutMs?: number;
+  /**
+   * The next four take a number or a getter read on each use (P-1003: `realtime.ws_*` through the
+   * live settings, so an admin's change applies to the next socket or frame).
+   */
+  authTimeoutMs?: LiveNumber;
   /** No accepted heartbeat for this long after `ready` closes the socket; the 120 s TTL. */
   heartbeatTimeoutMs?: number;
-  slowConsumerBytes?: number;
-  maxPendingFrames?: number;
+  slowConsumerBytes?: LiveNumber;
+  maxPendingFrames?: LiveNumber;
+  /**
+   * The largest frame handled; a larger one closes the socket `invalid_frame`. Held to
+   * {@link WS_MAX_FRAME_BYTES}, the cap Bun applies before the handler runs (it closes a bigger
+   * frame with 1009 itself), so a setting can only lower it.
+   */
+  maxFrameBytes?: LiveNumber;
   now?: () => number;
 }
 
@@ -182,6 +212,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
     heartbeatTimeoutMs = WS_CONNECTION_TTL_SECONDS * 1000,
     slowConsumerBytes = WS_SLOW_CONSUMER_BYTES,
     maxPendingFrames = WS_MAX_PENDING_FRAMES,
+    maxFrameBytes = WS_MAX_FRAME_BYTES,
     now = Date.now,
   } = deps;
   const events = new Map<string, SocketEventDefinition>();
@@ -197,7 +228,7 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
   const sendRaw = (ws: GatewaySocket, text: string) => {
     if (ws.readyState !== OPEN || ws.data.phase === 'closed') return;
     const sent = ws.send(text);
-    if (sent === 0 || ws.getBufferedAmount() > slowConsumerBytes) {
+    if (sent === 0 || ws.getBufferedAmount() > liveValue(slowConsumerBytes)) {
       logger.warn('websocket slow consumer, closing', {
         connection_id: ws.data.connectionId,
         buffered: ws.getBufferedAmount(),
@@ -474,12 +505,17 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
     sendPings: false,
     open(ws) {
       sockets.add(ws);
-      startTimer(ws, authTimeoutMs, () => {
+      startTimer(ws, liveValue(authTimeoutMs), () => {
         if (ws.data.phase === 'awaiting_auth') close(ws, 'auth_timeout');
       });
     },
     message(ws, text) {
-      if (ws.data.pending >= maxPendingFrames) return close(ws, 'invalid_frame');
+      if (ws.data.pending >= liveValue(maxPendingFrames)) return close(ws, 'invalid_frame');
+      // Bun already refused anything over WS_MAX_FRAME_BYTES; a lower setting is applied here.
+      const bytes = typeof text === 'string' ? Buffer.byteLength(text) : text.byteLength;
+      if (bytes > Math.min(liveValue(maxFrameBytes), WS_MAX_FRAME_BYTES)) {
+        return close(ws, 'invalid_frame');
+      }
       ws.data.pending += 1;
       ws.data.queue = ws.data.queue
         .then(() => handleFrame(ws, text))

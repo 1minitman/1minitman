@@ -19,10 +19,10 @@ const copyOf = (code: TemplateCode) => TEMPLATE_COPY[code] as TemplateCopy;
 const argumentsIn = (value: string) => [...value.matchAll(/\{([a-z_]+)\}/g)].map((m) => m[1]!);
 
 describe('notification copy (TRX-176)', () => {
-  test('47 templates: N01 to N39 and W01 to W08, in code order', () => {
+  test('48 templates: N01 to N39 and W01 to W09, in code order', () => {
     const expected = [
       ...Array.from({ length: 39 }, (_, i) => `N${String(i + 1).padStart(2, '0')}`),
-      ...Array.from({ length: 8 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`),
+      ...Array.from({ length: 9 }, (_, i) => `W${String(i + 1).padStart(2, '0')}`),
     ];
     expect(CODES).toEqual(expected as TemplateCode[]);
   });

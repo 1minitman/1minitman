@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { RedisClient } from 'bun';
+import { createHash } from 'node:crypto';
 import { createRedisSignInState } from './index';
 import { PENDING_SIGNIN_SECONDS } from './infrastructure/signin-state';
 
@@ -11,6 +12,25 @@ describe.skipIf(!url)('sign-in state in Redis (MOD-01-API-04b)', () => {
   const redis = new RedisClient(url ?? '');
   const state = createRedisSignInState(redis);
   afterAll(() => redis.close());
+
+  test('a pending sign-in and a passkey challenge live admin.pending_signin_seconds, read on each write (P-1003)', async () => {
+    let life = 120;
+    const live = createRedisSignInState(redis, undefined, { pendingSeconds: () => life });
+    const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
+    const ttl = async (key: string) => Number(await redis.send('TTL', [key]));
+    const token = await live.begin({ adminId: crypto.randomUUID(), passwordSetAt: SET_AT });
+    const pending = await ttl(`admin:signin:${sha(token)}`);
+    expect(pending).toBeGreaterThan(100);
+    expect(pending).toBeLessThanOrEqual(120);
+    life = 90;
+    const key = `p1003-${crypto.randomUUID()}`;
+    await live.putChallenge(key, 'a-challenge');
+    const challenge = await ttl(`admin:webauthn:${sha(key)}`);
+    expect(challenge).toBeGreaterThan(70);
+    expect(challenge).toBeLessThanOrEqual(90);
+    await live.end(token);
+    await live.takeChallenge(key);
+  });
 
   test('a pending sign-in is read back until it is ended; a malformed token reads nothing', async () => {
     const adminId = crypto.randomUUID();

@@ -1,3 +1,4 @@
+import { isStepUpCancelled } from '../auth/step-up';
 import { Button, Field, Notice, TextArea, useToast } from '@1minitman/ui-web';
 import { APP_LOCALES, type AppLocale } from '@1minitman/contracts';
 import { useQuery } from '@tanstack/react-query';
@@ -248,6 +249,7 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
           });
         },
         onError: (error) => {
+          if (isStepUpCancelled(error)) return;
           const problem = problemOf(error);
           const onField = valueRefusal(problem);
           if (onField) setServerValueError(onField);
@@ -272,7 +274,9 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
             message: t('admin.translation.reviewed', { locale: language }),
           });
         },
-        onError: (error) => setRefusal(refusalText(problemOf(error), locale)),
+        onError: (error) => {
+          if (!isStepUpCancelled(error)) setRefusal(refusalText(problemOf(error), locale));
+        },
       },
     );
   };

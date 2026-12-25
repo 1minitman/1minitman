@@ -45,7 +45,12 @@ export const useRiskActions = () => {
       const problem = problemOf(error);
       if (problem.reason === 'precondition_failed') return { kind: 'stale' };
       if (problem.reason === 'validation') return { kind: 'invalid', problem };
-      if (problem.reason === 'illegal_state') return { kind: 'refused', problem };
+      if (problem.reason === 'illegal_state') {
+        // P-1016 (A4): the item changed under the admin (a device already banned, or no longer
+        // banned): the lists are read again, so the panel shows where it stands now.
+        await queryClient.invalidateQueries({ queryKey: ['safety', 'risk'] });
+        return { kind: 'refused', problem };
+      }
       toast.show({ tone: 'error', message: problemMessage(problem) });
       return { kind: 'kept' };
     } finally {

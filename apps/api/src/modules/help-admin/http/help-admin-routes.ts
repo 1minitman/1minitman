@@ -53,6 +53,10 @@ export const FEEDBACK_PERMISSION = 'support.tickets';
 /** P-0761 (GAP-MOD14-62): the agents who answer tickets read the macros they insert. */
 export const REPLY_MACROS_PERMISSION = 'support.tickets';
 export const ADMIN_HELP_PAGE = 50;
+/** P-1007 (TRX-783): admin-managed within 1..100 (no ADM pager here); the constant is the fallback. */
+export const ADMIN_HELP_PAGE_SETTINGS = {
+  'help.admin_page_size': { fallback: ADMIN_HELP_PAGE, min: 1, max: 100 },
+} as const;
 
 export interface HelpAdminRoutesDeps {
   guards: AdminGuards;
@@ -63,6 +67,8 @@ export interface HelpAdminRoutesDeps {
   /** Feedback needs `scopesOf` too (`adminScopes`). */
   feedback?: FeedbackStore;
   scopesOf?: (adminId: string, permission: string) => Promise<Scope[]>;
+  /** `help.admin_page_size`, read per request (P-1007); else ADMIN_HELP_PAGE. */
+  pageSize?: () => number;
 }
 
 const articleCodec = createCursorCodec({
@@ -210,6 +216,7 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   router.openapi(adminHelpArticleListRoute, async (c) => {
     const query = c.req.valid('query');
     const position = after(articleCodec, query.cursor);
+    const size = deps.pageSize?.() ?? ADMIN_HELP_PAGE;
     const rows = await help().articles(
       {
         ...(query.status ? { status: query.status } : {}),
@@ -217,15 +224,15 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
         ...(query.locale ? { locale: query.locale } : {}),
         ...(position ? { after: position } : {}),
       },
-      ADMIN_HELP_PAGE,
+      size,
     );
-    const items = rows.slice(0, ADMIN_HELP_PAGE);
+    const items = rows.slice(0, size);
     const last = items.at(-1);
     return c.json(
       {
         items: items.map(({ position: _position, ...item }) => item),
         next_cursor:
-          rows.length > ADMIN_HELP_PAGE && last
+          rows.length > size && last
             ? articleCodec.encode({ key: last.position, id: last.id, toward: 'next' })
             : null,
       } as never,
@@ -352,18 +359,19 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
       ...(query.to ? { to: query.to } : {}),
     };
     const position = after(feedbackCodec, query.cursor);
+    const size = deps.pageSize?.() ?? ADMIN_HELP_PAGE;
     const rows = await store.list(
       scopes,
       { ...filter, ...(position ? { after: position } : {}) },
-      ADMIN_HELP_PAGE,
+      size,
     );
-    const items = rows.slice(0, ADMIN_HELP_PAGE);
+    const items = rows.slice(0, size);
     const last = items.at(-1);
     return c.json(
       {
         items: items.map(({ position: _position, ...item }) => item),
         next_cursor:
-          rows.length > ADMIN_HELP_PAGE && last
+          rows.length > size && last
             ? feedbackCodec.encode({ key: last.position, id: last.id, toward: 'next' })
             : null,
         weekly: await store.weekly(scopes, filter),

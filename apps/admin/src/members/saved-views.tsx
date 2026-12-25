@@ -74,7 +74,19 @@ export function SavedViews({
       setDialog(undefined);
       await queryClient.invalidateQueries({ queryKey: savedViewsQuery.queryKey });
     } catch (error) {
-      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
+      const problem = problemOf(error);
+      // P-1016 (A6): a stale version (412) or a view gone (404) reads the list again, so the next
+      // press sends the version as it is now instead of being refused the same way.
+      const stale = problem.reason === 'precondition_failed' || problem.reason === 'not_found';
+      toast.show({
+        tone: 'error',
+        message: stale ? t('admin.saved_views.changed') : problemMessage(problem),
+      });
+      if (stale) {
+        // The dialog was about a view as it was; it closes, and the list shows it as it is now.
+        setDialog(undefined);
+        await queryClient.invalidateQueries({ queryKey: savedViewsQuery.queryKey });
+      }
     } finally {
       setBusy(false);
     }

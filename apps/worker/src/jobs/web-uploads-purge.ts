@@ -16,8 +16,10 @@ import {
 // (`has_legal_hold('contact_submission', …)`) is kept. Each upload is claimed in its own
 // transaction (FOR UPDATE SKIP LOCKED); its quarantine object goes first (a missing one is fine),
 // then the row, and its id leaves the submission's `attachment_ids`. A failed object delete rolls
-// the claim back and the next run retries. One audit row per run that deleted something, counts
-// only; the log holds counts only.
+// the claim back and the next run retries. One audit row per deleted upload, written in the
+// transaction that deletes it (P-1024, TRX-800), so a crash mid-run never leaves a deletion
+// unaudited: its id, why it went and the orphan age, never its key or name. The log holds counts
+// only.
 
 export const ORPHAN_HOURS_KEY = 'web_uploads.orphan_hours';
 export const ORPHAN_HOURS_MIN = 1;
@@ -112,6 +114,14 @@ export const purgeWebUploads = async (
           await tx`UPDATE contact_submissions SET attachment_ids = array_remove(attachment_ids, ${id}::uuid)
                     WHERE id = ${row.attached_to_id}::uuid`;
         }
+        const reason =
+          row.scan_status === 'infected' || row.scan_status === 'rejected_type'
+            ? row.scan_status
+            : 'orphan';
+        await tx`
+          INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, after)
+          VALUES ('system', ${WEB_UPLOAD_PURGE_ACTION}, ${WEB_UPLOAD_PURGE_TARGET}, ${id},
+                  jsonb_build_object('reason', ${reason}::text, 'orphan_hours', ${hours}::int))`;
         return row.scan_status;
       });
       if (status === null) continue;
@@ -122,16 +132,6 @@ export const purgeWebUploads = async (
     }
     // Every row was taken by another run or stopped being due: leave the rest to it.
     if (deleted === 0) break;
-  }
-  const total = outcome.orphans + outcome.infected + outcome.rejectedType;
-  if (total > 0) {
-    await database.sql`
-      INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, after)
-      VALUES ('system', ${WEB_UPLOAD_PURGE_ACTION}, ${WEB_UPLOAD_PURGE_TARGET}, NULL,
-              jsonb_build_object('deleted', ${total}::int, 'orphans', ${outcome.orphans}::int,
-                                 'infected', ${outcome.infected}::int,
-                                 'rejected_type', ${outcome.rejectedType}::int,
-                                 'orphan_hours', ${hours}::int))`;
   }
   return outcome;
 };

@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/r
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import type { SentRequest } from '../access/rbac-ui';
-import { isStepUpCancelled, useStepUp } from '../auth/step-up';
+import { isStepUpCancelled, needsStepUp, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import type { AppVersionBody, Platform } from '../lib/app-versions';
 import type { MaintenanceBody } from '../lib/maintenance';
@@ -188,7 +188,9 @@ export const versionPreviewQuery = (query: {
 
 /**
  * How many days a recommended update can be put off (GAP-MOD02-51), when the admin may read
- * remote config; undefined otherwise, and "What members see" leaves the length out.
+ * remote config; undefined otherwise, and "What members see" leaves the length out. `gated`: the
+ * read was refused for want of a fresh check (P-1015), so the page offers "Confirm it's you"
+ * rather than leaving the length out without a word.
  */
 export const useSnoozeDays = () => {
   const { holds } = useHolds();
@@ -197,7 +199,11 @@ export const useSnoozeDays = () => {
     enabled: holds('config.remote'),
   });
   const value = query.data?.row.value;
-  return typeof value === 'number' ? value : undefined;
+  return {
+    days: typeof value === 'number' ? value : undefined,
+    gated: query.isError && needsStepUp(query.error),
+    retry: () => void query.refetch(),
+  };
 };
 
 export const useVersionCreate = () => {
@@ -233,15 +239,18 @@ export const maintenanceQuery = (cursor?: string) =>
 
 /**
  * The live window for the console header (GAP-MOD02-57): only for an admin who may read
- * maintenance; read again every minute so the banner comes and goes with the window. The newest
- * windows come first, so a live one is on the first page.
+ * maintenance; read again every minute so the banner comes and goes with the window. P-1015: it
+ * reads `GET /config/maintenance/live`, which needs the session only, so the banner holds when
+ * the fresh check of `config.maintenance` has lapsed (a background read never asks for one).
  */
 export const useLiveMaintenance = () => {
   const { holds, me } = useHolds();
   return useQuery({
-    ...maintenanceQuery(),
+    queryKey: ['maintenance', 'live'],
+    queryFn: () => call(api.GET('/admin/v1/config/maintenance/live')),
     enabled: me !== undefined && holds('config.maintenance'),
     refetchInterval: 60_000,
+    retry: false,
   });
 };
 

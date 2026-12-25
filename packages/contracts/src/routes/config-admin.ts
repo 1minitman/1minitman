@@ -14,6 +14,7 @@ import {
   AdminFlagPatchSchema,
   AdminFlagSchema,
   AdminMaintenanceCreateSchema,
+  AdminMaintenanceLiveSchema,
   AdminMaintenancePageSchema,
   AdminMaintenanceSchema,
   AdminReasonBodySchema,
@@ -279,6 +280,27 @@ export const adminMaintenanceListRoute = createRoute({
   responses: {
     ...problemResponses(...READ_PROBLEMS, 'validation'),
     200: { description: 'One page of windows.', content: body(AdminMaintenancePageSchema) },
+  },
+});
+
+/**
+ * P-1015 (TRX-791): the console header's banner reads the windows in force with the session only,
+ * so it keeps working when the step-up window of `config.maintenance` has lapsed. It answers only
+ * what members already read from `GET /v1/config`, plus the id "End now" needs.
+ */
+export const adminMaintenanceLiveRoute = createRoute({
+  tags: [MAINTENANCE],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  method: 'get',
+  path: '/config/maintenance/live',
+  summary: 'Maintenance windows in force now',
+  description:
+    'The windows in force now (rule 11), newest start first: id, platforms, `ends_at` and `read_only` only. Any signed-in admin; no permission and no fresh check, as the same facts are public in `GET /v1/config`.',
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS),
+    200: { description: 'The windows in force.', content: body(AdminMaintenanceLiveSchema) },
   },
 });
 

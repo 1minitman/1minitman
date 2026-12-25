@@ -32,6 +32,7 @@ export {
   type TemplateRepository,
 } from './infrastructure/template-repository';
 // MOD-11-API-05a: the admin broadcasts.
+export { ESTIMATE_MAX_AGE_SETTING } from './domain/broadcasts';
 export { mountBroadcastAdminRoutes, type BroadcastAdminDeps } from './http/broadcast-admin-routes';
 export { registerBroadcastExecutors } from './infrastructure/broadcast-executors';
 export {

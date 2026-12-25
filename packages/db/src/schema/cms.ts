@@ -679,6 +679,12 @@ export const investorDocumentGrants = pgTable('investor_document_grants', {
   openedAt: timestamp('opened_at', TIMESTAMPTZ),
   revokedAt: timestamp('revoked_at', TIMESTAMPTZ),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  // Migration 0291 (P-0871, TRX-646): the link's token hash, its opens and the revocation.
+  tokenHash: sha256Hash('token_hash').notNull(),
+  openCount: integer('open_count').notNull().default(0),
+  lastOpenedAt: timestamp('last_opened_at', TIMESTAMPTZ),
+  revokedBy: uuid('revoked_by'),
+  revokeReason: text('revoke_reason'),
 });
 
 /** `press_items.kind` CHECK [SQL]. */

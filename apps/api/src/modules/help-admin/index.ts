@@ -3,6 +3,7 @@
 // `live_revision_id`, and is not changed here.
 export {
   ADMIN_HELP_PAGE,
+  ADMIN_HELP_PAGE_SETTINGS,
   FEEDBACK_PERMISSION,
   HELP_PERMISSION,
   MACROS_PERMISSION,

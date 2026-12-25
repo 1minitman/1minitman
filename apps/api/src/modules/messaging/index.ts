@@ -31,6 +31,7 @@ export {
 } from './application/chat-ports';
 export { ChatStoreError, driverCode, scrubbed } from './application/scrub';
 export {
+  CHAT_PAGE_SETTINGS,
   CHAT_PAGE_SIZE,
   containsPattern,
   previewOf,
@@ -105,6 +106,7 @@ export {
   intOr,
   limitOf,
   overFairUse,
+  REQUESTS_PAGE_SETTINGS,
   REQUESTS_PAGE_SIZE,
 } from './domain/direct-specs';
 export {

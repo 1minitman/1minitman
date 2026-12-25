@@ -236,6 +236,24 @@ export const AdminMaintenanceSchema = z
   .openapi('AdminMaintenanceWindow');
 export const AdminMaintenancePageSchema =
   cursorPage(AdminMaintenanceSchema).openapi('AdminMaintenancePage');
+/**
+ * P-1015 (TRX-791): the windows in force now, for the console header's banner. Only what members
+ * already read from `GET /v1/config` (where, until when, read-only) and the id "End now" needs:
+ * no reason, no creator, no approval.
+ */
+export const AdminMaintenanceLiveWindowSchema = z
+  .object({
+    id: z.uuid(),
+    platforms: z.array(z.enum(CONFIG_PLATFORMS)),
+    ends_at: z.string().nullable(),
+    read_only: z.boolean(),
+  })
+  .strict()
+  .openapi('AdminMaintenanceLiveWindow');
+export const AdminMaintenanceLiveSchema = z
+  .object({ items: z.array(AdminMaintenanceLiveWindowSchema) })
+  .strict()
+  .openapi('AdminMaintenanceLive');
 export const AdminMaintenanceCreateSchema = z
   .object({
     kind: z.enum(MAINTENANCE_KINDS),

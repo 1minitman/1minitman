@@ -16,7 +16,8 @@ import { mockSystem } from './support/shell';
 // is done at once (200). The fake answers as the API does (`support/flags.ts`).
 const ALL = ['config.flags', 'admins.read', 'approvals.read', 'audit.read'];
 
-const open = async (
+/** The page, the fake API, and the fake's flags (a test may change one behind the page). */
+const openWithFlags = async (
   page: Page,
   path: string,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
@@ -24,12 +25,14 @@ const open = async (
 ) => {
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: ALL, ...initial });
-  answerFlags(console, options);
+  const fake = answerFlags(console, options);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
-  return console;
+  return { console, fake };
 };
+const open = async (...args: Parameters<typeof openWithFlags>) =>
+  (await openWithFlags(...args)).console;
 const rows = (page: Page) => page.getByTestId('flags.table').locator('tbody tr');
 const dialog = (page: Page) => page.getByRole('alertdialog');
 const ifMatches = (console: Awaited<ReturnType<typeof open>>, method: string) =>
@@ -265,7 +268,65 @@ test.describe('flag editor (A31b)', () => {
     await page.getByTestId('flag.rollout').fill('20');
     await page.getByTestId('rbac.reason').fill('French review done for discovery.');
     await page.getByTestId('flag.send').click();
-    await expect(page.getByText('Someone changed this flag after you opened it.')).toBeVisible();
+    // P-1016 (A9): said in the editor, which keeps the draft, rather than in a toast.
+    await expect(page.getByTestId('flag.stale')).toContainText('Someone else changed this flag');
+    await expect(page.getByTestId('flag.send')).toBeDisabled();
+  });
+
+  test('P-1016: A9 a 412 keeps the draft and blocks Send; "Load the latest" starts from the newest read, reason kept', async ({
+    page,
+  }) => {
+    const { console, fake } = await openWithFlags(page, '/platform/flags/locale.fr');
+    await expect(page.getByTestId('flag.rollout')).toHaveValue('10');
+    await page.getByTestId('flag.rollout').fill('20');
+    await page.getByTestId('rbac.reason').fill('French review done for discovery.');
+    // Another admin's change lands after this page read the flag.
+    const newer = fake.changeBehind('locale.fr', { rollout_percent: 15 });
+    await page.getByTestId('flag.send').click();
+    const stale = page.getByTestId('flag.stale');
+    await expect(stale).toContainText('Someone else changed this flag');
+    await expect(page.getByTestId('flag.send')).toBeDisabled();
+    await expect(page.getByTestId('flag.rollout')).toHaveValue('20');
+    await expect(page.getByTestId('rbac.reason')).toHaveValue('French review done for discovery.');
+    await expect(page.getByTestId('rbac.sent')).toHaveCount(0);
+
+    await page.getByTestId('flag.reload').click();
+    await expect(stale).toHaveCount(0);
+    await expect(page.getByTestId('flag.rollout')).toHaveValue('15');
+    await expect(page.getByTestId('rbac.reason')).toHaveValue('French review done for discovery.');
+    await expect(page.getByTestId('flag.send')).toBeEnabled();
+    await page.getByTestId('flag.rollout').fill('20');
+    await page.getByTestId('flag.send').click();
+    await expect(page.getByTestId('rbac.sent')).toContainText(
+      `…${FLAG_REQUEST_ACCEPTED.slice(-4)}`,
+    );
+    expect(ifMatches(console, 'PATCH')).toEqual([etagOf('locale.fr'), newer]);
+    expect(console.sent('PATCH /admin/v1/config/flags/{key}').at(-1)).toEqual({
+      rollout_percent: 20,
+      reason: 'French review done for discovery.',
+    });
+  });
+
+  test('P-1016: A9 a newer read of the flag shows the notice instead of being used silently', async ({
+    page,
+  }) => {
+    const { console, fake } = await openWithFlags(page, '/platform/flags/locale.fr');
+    await page.getByTestId('flag.rollout').fill('20');
+    await page.getByTestId('rbac.reason').fill('French review done for discovery.');
+    await console.settled();
+    const reads = () =>
+      console.state.calls.filter(
+        (call) => call.method === 'GET' && call.path === '/admin/v1/config/flags/locale.fr',
+      ).length;
+    const before = reads();
+    fake.changeBehind('locale.fr', { rollout_percent: 15 });
+    // The tab comes back into view: the flag is read again, at its newer version.
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(reads).toBeGreaterThan(before);
+    await expect(page.getByTestId('flag.stale')).toContainText('Someone else changed this flag');
+    await expect(page.getByTestId('flag.send')).toBeDisabled();
+    await expect(page.getByTestId('flag.rollout')).toHaveValue('20');
+    expect(console.sent('PATCH /admin/v1/config/flags/{key}')).toEqual([]);
   });
 
   test('shows the member overrides and the history from the audit log', async ({ page }) => {
@@ -361,4 +422,31 @@ test('a request on another flag does not mark this one', async ({ page }) => {
   await expect(rows(page).filter({ hasText: 'chat.voice_notes' })).toContainText(
     'Approval pending',
   );
+});
+
+test.describe('a lapsed fresh check (P-1015)', () => {
+  test('the list read is refused with reauth_required: "Confirm it\'s you", then it loads', async ({
+    page,
+  }) => {
+    const console = await open(page, '/platform/flags', { recentlyVerified: false });
+    const gate = page.getByTestId('step_up.gate');
+    await expect(gate).toContainText("Confirm it's you to see this");
+    // The page never opens the dialog by itself.
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await gate.getByTestId('step_up.gate_confirm').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to see this page.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(gate).toHaveCount(0);
+    await expect(rows(page).first()).toBeVisible();
+    // Refused once, then read again once fresh.
+    expect(
+      console.state.calls.filter(
+        (call) => call.method === 'GET' && call.path === '/admin/v1/config/flags',
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(console.sent('POST /admin/v1/auth/step-up')).toHaveLength(1);
+  });
 });

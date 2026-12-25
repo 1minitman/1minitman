@@ -97,6 +97,33 @@ describe('network live: the samples sent to the Live view', () => {
     expect(JSON.parse(published[0]!)).toEqual(toLiveSample(row()));
   });
 
+  test('how often it asks is network.live_watch_check_ms, read on each sample (P-1003)', async () => {
+    let asked = 0;
+    let clock = 0;
+    let checkMs = 1_000;
+    const publisher = createLiveSamplePublisher({
+      relay: { publish: () => Promise.resolve() },
+      watchers: () => {
+        asked += 1;
+        return Promise.resolve(0);
+      },
+      logger: quiet,
+      now: () => clock,
+      checkMs: () => checkMs,
+    });
+    publisher.offer(row());
+    await settle();
+    clock += 300;
+    publisher.offer(row());
+    await settle();
+    expect(asked).toBe(1);
+    // Lowered to 250 ms: 300 ms after the last check is enough to ask again.
+    checkMs = 250;
+    publisher.offer(row());
+    await settle();
+    expect(asked).toBe(2);
+  });
+
   test('Redis down: the publisher never throws, the request is recorded, and the flusher still gets every sample', async () => {
     const warnings: string[] = [];
     const publisher = createLiveSamplePublisher({
