@@ -4,6 +4,7 @@ import { ProblemError } from '../errors';
 import { OutboundTimeoutError } from '../outbound';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import {
+  clampDownloadSeconds,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_UPLOAD_URL_SECONDS,
   MAX_UPLOAD_BYTES,
@@ -539,5 +540,16 @@ describe('r2ConfigFromEnv', () => {
     expect(error?.message).toContain('R2_SECRET_ACCESS_KEY');
     expect(error?.message).not.toContain('key-id-value');
     expect(error?.message).not.toContain('example-account');
+  });
+});
+
+describe('clampDownloadSeconds (review of #975, P-0995)', () => {
+  test('a value from storage.download_url_seconds is held to 60..300, whole seconds', () => {
+    expect(clampDownloadSeconds(150)).toBe(150);
+    expect(clampDownloadSeconds(150.9)).toBe(150);
+    // The database does not enforce a key's bounds: a value set past them never outlives A01.
+    expect(clampDownloadSeconds(3000)).toBe(300);
+    expect(clampDownloadSeconds(5)).toBe(60);
+    expect(clampDownloadSeconds(Number.NaN)).toBe(300);
   });
 });

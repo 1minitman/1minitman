@@ -47,6 +47,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   const roleIds: string[] = [];
   const members: string[] = [];
   const lifted: string[] = [];
+  /** The life of each evidence link signed (P-0995: `storage.download_url_seconds`, set to 150). */
+  const linkSeconds: (number | undefined)[] = [];
   const credited: { days: number; restrictionId: string }[] = [];
   let owed = 0;
   let creditFails = false;
@@ -179,14 +181,23 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     ghana = await makeAdmin('ghana', { kind: 'country', value: 'GH' });
     queue = await makeAdmin('queue', { kind: 'queue', value: 'appeal' });
     const base = testAppDeps();
-    const config = { getOr: (_key: string, fallback: unknown) => Promise.resolve(fallback) };
+    const config = {
+      getOr: (key: string, fallback: unknown) =>
+        Promise.resolve(key === 'storage.download_url_seconds' ? 150 : fallback),
+    };
     const scopesOf = (adminId: string, permission: string) =>
       adminScopes(database, adminId, permission);
     const storage = {
-      presignDownload: (ref: { bucket: string; key: string }) => ({
-        url: `https://signed.example.test/${ref.bucket}/${ref.key}`,
-        expiresAt: new Date(Date.now() + 300_000),
-      }),
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number },
+      ) => {
+        linkSeconds.push(options?.expiresInSeconds);
+        return {
+          url: `https://signed.example.test/${ref.bucket}/${ref.key}`,
+          expiresAt: new Date(Date.now() + 300_000),
+        };
+      },
     };
     const lift: LiftPort = {
       lift: (_tx, _actor, request) => {
@@ -638,7 +649,11 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     } finally {
       await owner.end();
     }
+    linkSeconds.length = 0;
     const res = await call(decider, 'POST', `/appeals/${one.appealId}/evidence`, { reason });
+    // Each evidence link lives `storage.download_url_seconds` (P-0995).
+    expect(linkSeconds.length).toBeGreaterThan(0);
+    expect(new Set(linkSeconds)).toEqual(new Set([150]));
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     const body = await json(res);

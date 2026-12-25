@@ -107,6 +107,32 @@ describe('the R2 snapshot store', () => {
     expect(problem.code).toBe('provider_timeout');
   });
 
+  test('vendors.r2.timeout_ms is read on every call (P-0995)', async () => {
+    let current = 20;
+    let reads = 0;
+    const hanging = createR2SnapshotStore(
+      target({
+        fetch: ((_url: unknown, init?: RequestInit) =>
+          new Promise((_, reject) =>
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason)),
+          )) as unknown as typeof fetch,
+      }),
+      {
+        timeoutMs: () => {
+          reads += 1;
+          return Promise.resolve(current);
+        },
+      },
+    );
+    const started = Date.now();
+    expect((await problemOf(hanging.get(KEY))).code).toBe('provider_timeout');
+    current = 60;
+    expect((await problemOf(hanging.get(KEY))).code).toBe('provider_timeout');
+    expect(reads).toBe(2);
+    // Both waited for their own timeout: at least 20 + 60 ms in all.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(75);
+  });
+
   test('a key that is not a snapshot key is refused before any request', async () => {
     let calls = 0;
     const store = createR2SnapshotStore(

@@ -6,7 +6,7 @@ import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
 import { ProblemError } from '../../platform/errors';
 import type { ObjectStorage } from '../../platform/storage/port';
 import type { AuditContext } from '../admin-access';
-import { CV_URL_SECONDS, postgresApplicationsStore, postgresApplyStore } from '.';
+import { postgresApplicationsStore, postgresApplyStore } from '.';
 import { NAME_PARAM_COLUMN, RECIPIENT_COLUMN } from './infrastructure/apply-store';
 
 // MOD-15-API-09 part a (P-0859; TRX-633; MOD-15 rule 20) on PostgreSQL. The apply store runs as
@@ -244,7 +244,8 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
       input(jobId, cleanCv, `cv.${run}@example.test`),
       quiet,
     );
-    const store = postgresApplicationsStore(admin, storage);
+    // P-0995: the link lives storage.download_url_seconds, read on every open.
+    const store = postgresApplicationsStore(admin, storage, () => Promise.resolve(90));
     const [app] = await owner<{ id: string; key: string }[]>`
       SELECT a.id::text AS id, u.storage_key AS key FROM job_applications a
         JOIN web_uploads u ON u.id = a.cv_upload_id WHERE a.reference = ${reference}`;
@@ -255,7 +256,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
       {
         ref: { bucket: 'quarantine', key: app!.key },
         options: {
-          expiresInSeconds: CV_URL_SECONDS,
+          expiresInSeconds: 90,
           responseContentType: 'application/pdf',
           responseContentDisposition: `attachment; filename="${reference}.pdf"`,
         },

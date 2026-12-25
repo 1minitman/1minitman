@@ -89,6 +89,8 @@ const LIMITS: Record<string, unknown> = {
   },
   'media.upload.max_bytes': { photo: 1000, clip: 1000, voice_prompt: 1000, evidence: 64 },
   'media.upload.url_ttl_seconds': 600,
+  // P-0995: an opened file's link lives `storage.download_url_seconds`.
+  'storage.download_url_seconds': 150,
 };
 
 describe.skipIf(!ready)('privacy request evidence on PostgreSQL (P-0759)', () => {
@@ -374,7 +376,7 @@ describe.skipIf(!ready)('privacy request evidence on PostgreSQL (P-0759)', () =>
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect((await json(res)).url).toBe(
-      `https://get.example.test/originals/privacy/${r}/${id}?ttl=300`,
+      `https://get.example.test/originals/privacy/${r}/${id}?ttl=150`,
     );
     await view(id);
     const views = (await audit(r)).filter((x) => x.action === 'privacy.evidence.view');

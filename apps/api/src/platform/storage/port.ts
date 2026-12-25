@@ -29,6 +29,16 @@ export const DEFAULT_UPLOAD_URL_SECONDS = 900;
 /** Short-lived download: at most 5 minutes for the console [ADM A01]. */
 export const DEFAULT_DOWNLOAD_URL_SECONDS = 300;
 
+/**
+ * A download link's life from `storage.download_url_seconds`, held to the key's bounds, 60 to 300
+ * (migration 0281): the database does not enforce a key's bounds, so a value outside them never
+ * outlives [ADM A01]'s 5 minutes (review of #975, P-0995).
+ */
+export const clampDownloadSeconds = (value: number): number =>
+  Number.isFinite(value)
+    ? Math.min(DEFAULT_DOWNLOAD_URL_SECONDS, Math.max(60, Math.floor(value)))
+    : DEFAULT_DOWNLOAD_URL_SECONDS;
+
 /** `type/subtype`, lower case, no parameters: the form `media_assets.mime_type` checks [SQL]. */
 const MIME_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/;
 

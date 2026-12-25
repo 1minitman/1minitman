@@ -1,6 +1,7 @@
 export {
   assertUploadDeclaration,
   BUCKETS,
+  clampDownloadSeconds,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_UPLOAD_URL_SECONDS,
   MAX_UPLOAD_BYTES,

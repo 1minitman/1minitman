@@ -186,7 +186,13 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     const base = testAppDeps();
     const config = {
       getOr: (key: string, fallback: unknown) =>
-        Promise.resolve(key === 'evidence.viewer_idle_minutes' ? 12 : fallback),
+        Promise.resolve(
+          key === 'evidence.viewer_idle_minutes'
+            ? 12
+            : key === 'storage.download_url_seconds'
+              ? 150
+              : fallback,
+        ),
     } as never;
     const storage = {
       presignDownload: (
@@ -745,7 +751,8 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     // The processed screenshot's clean copy in `originals`, for at most 5 minutes (P-0760).
     expect(signed).toMatchObject({ media_id: media.id });
     expect(signed.url).toBe(
-      `https://signed.example.test/originals/u/${r.reporter}/${media.id}?ttl=300`,
+      // P-0995: a screenshot's link lives `storage.download_url_seconds` (150 here).
+      `https://signed.example.test/originals/u/${r.reporter}/${media.id}?ttl=150`,
     );
     expect(typeof signed.url_expires_at).toBe('string');
     await call(global, 'POST', `/reports/${r.id}/evidence`, { reason: 'second look at the shots' });

@@ -40,11 +40,13 @@ export const isSignableEvidence = (asset: EvidenceAsset): boolean =>
 export const signEvidenceOriginal = (
   storage: Pick<ObjectStorage, 'presignDownload'>,
   asset: EvidenceAsset,
+  /** The link's life: `storage.download_url_seconds` where the caller reads it (P-0995). */
+  seconds: number = ADMIN_URL_MAX_SECONDS,
 ): SignedEvidence | null => {
   if (!isSignableEvidence(asset)) return null;
   const link = storage.presignDownload(
     { bucket: 'originals', key: asset.storageKey },
-    { expiresInSeconds: ADMIN_URL_MAX_SECONDS },
+    { expiresInSeconds: seconds },
   );
   return { url: link.url, expires_at: link.expiresAt.toISOString() };
 };

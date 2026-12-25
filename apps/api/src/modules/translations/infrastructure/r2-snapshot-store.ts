@@ -44,13 +44,22 @@ const mapped = (operation: 'get' | 'put', error: unknown) => {
 /** Snapshots as objects in one bucket, durable across deploys. */
 export const createR2SnapshotStore = (
   target: ObjectTarget,
-  options: { timeoutMs?: number } = {},
+  /**
+   * The timeout of one call, or a reader of `vendors.r2.timeout_ms` asked on every call (P-0995);
+   * `DEFAULT_STORAGE_TIMEOUT_MS` when absent.
+   */
+  options: { timeoutMs?: number | (() => Promise<number>) } = {},
 ): SnapshotStore => {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_STORAGE_TIMEOUT_MS;
+  const timeoutOf = async (): Promise<number> =>
+    typeof options.timeoutMs === 'function'
+      ? options.timeoutMs()
+      : (options.timeoutMs ?? DEFAULT_STORAGE_TIMEOUT_MS);
   const run = <T>(operation: 'get' | 'put', work: (signal: AbortSignal) => Promise<T>) =>
-    withOutboundTimeout({ provider: PROVIDER, timeoutMs }, work).catch((error: unknown) => {
-      throw mapped(operation, error);
-    });
+    timeoutOf()
+      .then((timeoutMs) => withOutboundTimeout({ provider: PROVIDER, timeoutMs }, work))
+      .catch((error: unknown) => {
+        throw mapped(operation, error);
+      });
   return {
     durable: true,
     async put(key, body) {
@@ -83,20 +92,27 @@ export interface SnapshotStoreEnv extends R2Env {
  * R2 when `R2_BUCKET_I18N_SNAPSHOTS` is set (its credentials are then required, and a missing one
  * stops the start, named); otherwise the directory, durable only on `local` (GAP-MOD02-17).
  */
-export const snapshotStoreFromEnv = (env: SnapshotStoreEnv): SnapshotStore => {
+export const snapshotStoreFromEnv = (
+  env: SnapshotStoreEnv,
+  /** Reads `vendors.r2.timeout_ms` on every call (P-0995); the API passes it, a CLI does not. */
+  settings: { timeoutMs?: () => Promise<number> } = {},
+): SnapshotStore => {
   if (!env.R2_BUCKET_I18N_SNAPSHOTS) {
     return createDirectorySnapshotStore(env.I18N_SNAPSHOT_DIR, {
       durable: env.APP_ENV === 'local',
     });
   }
   const r2 = r2ConfigFromEnv(env);
-  return createR2SnapshotStore({
-    endpoint: r2.endpoint,
-    credentials: {
-      accessKeyId: r2.accessKeyId,
-      secretAccessKey: r2.secretAccessKey,
-      region: 'auto',
+  return createR2SnapshotStore(
+    {
+      endpoint: r2.endpoint,
+      credentials: {
+        accessKeyId: r2.accessKeyId,
+        secretAccessKey: r2.secretAccessKey,
+        region: 'auto',
+      },
+      bucket: env.R2_BUCKET_I18N_SNAPSHOTS,
     },
-    bucket: env.R2_BUCKET_I18N_SNAPSHOTS,
-  });
+    settings.timeoutMs ? { timeoutMs: settings.timeoutMs } : {},
+  );
 };

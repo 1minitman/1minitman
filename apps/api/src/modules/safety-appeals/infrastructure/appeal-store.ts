@@ -3,7 +3,7 @@ import { appeals } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
-import type { ObjectStorage } from '../../../platform/storage/port';
+import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { signEvidenceOriginal } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
@@ -277,17 +277,22 @@ const signed = (
     variants: Record<string, { key?: unknown }> | null;
   },
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
+  seconds: number,
 ) => {
   const none = { media_id: item.media_id, url: null, url_expires_at: null };
   if (!storage) return none;
   if (item.kind === 'evidence') {
-    const link = signEvidenceOriginal(storage, {
-      mediaId: item.media_id,
-      userId: item.user_id,
-      kind: item.kind,
-      status: item.status,
-      storageKey: item.storage_key,
-    });
+    const link = signEvidenceOriginal(
+      storage,
+      {
+        mediaId: item.media_id,
+        userId: item.user_id,
+        kind: item.kind,
+        status: item.status,
+        storageKey: item.storage_key,
+      },
+      seconds,
+    );
     return link
       ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
       : none;
@@ -296,7 +301,7 @@ const signed = (
   if (!rendition || typeof rendition.key !== 'string') return none;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: 300 },
+    { expiresInSeconds: seconds },
   );
   return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
 };
@@ -306,6 +311,8 @@ export interface AppealStoreDeps {
   lift: LiftPort;
   credits: CreditPort;
   storage?: Pick<ObjectStorage, 'presignDownload'>;
+  /** Reads `storage.download_url_seconds` for an evidence link (P-0995); 300 s without it. */
+  linkSeconds?: () => Promise<number>;
 }
 
 export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
@@ -530,13 +537,17 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
       return answer;
     },
 
-    /** Frozen screenshots only, signed for 5 minutes; every open writes `appeal.evidence.view`. */
-    evidence(
+    /**
+     * Frozen screenshots only, signed for `storage.download_url_seconds` (5 minutes unless an admin
+     * lowers it, P-0995); every open writes `appeal.evidence.view`.
+     */
+    async evidence(
       actor: AppealActor,
       appealId: string,
       slaHours: number,
       idleMinutes: number,
     ): Promise<AppealEvidenceView> {
+      const seconds = deps.linkSeconds ? await deps.linkSeconds() : DEFAULT_DOWNLOAD_URL_SECONDS;
       return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
         const row = await inScope(tx, actor, appealId, slaHours);
         const items = await tx.execute<{
@@ -563,7 +574,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signed(item, deps.storage),
+            media: signed(item, deps.storage, seconds),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,

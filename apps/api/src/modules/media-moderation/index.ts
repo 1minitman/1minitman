@@ -2,7 +2,11 @@ import { ADMIN_CASE_CLAIMED, ADMIN_QUEUE_COUNTS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
 import type { AdminStreamHub } from '../../platform/realtime/sse-hub';
-import type { ObjectStorage } from '../../platform/storage/port';
+import {
+  clampDownloadSeconds,
+  DEFAULT_DOWNLOAD_URL_SECONDS,
+  type ObjectStorage,
+} from '../../platform/storage/port';
 import type { RemoteConfigReader } from '../platform-config';
 import { createQueueRegistry, type QueueRegistry } from '../review-queue';
 import { createModeration, type Moderation } from './application/moderation';
@@ -78,7 +82,14 @@ export const createModerationModule = ({
 }): Moderation => {
   registerModerationQueues(registry);
   return createModeration({
-    store: postgresModerationStore(database, storage ? { storage } : {}),
+    store: postgresModerationStore(database, {
+      ...(storage ? { storage } : {}),
+      // P-0995: a preview link lives `storage.download_url_seconds` (migration 0281).
+      linkSeconds: async () =>
+        clampDownloadSeconds(
+          await config.getOr('storage.download_url_seconds', DEFAULT_DOWNLOAD_URL_SECONDS),
+        ),
+    }),
     config: {
       claimTimeoutMinutes: () => config.getOr('cases.claim_timeout_minutes', 30),
       bulkDecideMax: () => config.getOr('media.bulk_decide_max', 50),

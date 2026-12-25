@@ -65,8 +65,21 @@ export const directoryReader =
     }
   };
 
-/** The storage timeout the API uses for the same bucket (`DEFAULT_STORAGE_TIMEOUT_MS`). */
+/**
+ * The storage timeout when `vendors.r2.timeout_ms` is not set or not a whole number in its bounds:
+ * the API's `DEFAULT_STORAGE_TIMEOUT_MS`, seeded at the same value by migration 0281.
+ */
 export const SNAPSHOT_READ_TIMEOUT_MS = 5000;
+
+/** `vendors.r2.timeout_ms`, read when each run starts (P-0995); the default when unusable. */
+export const storageTimeoutMs = async (sql: QuerySql): Promise<number> => {
+  const [row] = await sql<{ value: unknown }[]>`
+    SELECT value FROM remote_config WHERE key = 'vendors.r2.timeout_ms'`;
+  const value = row?.value;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1000 && value <= 30000
+    ? value
+    : SNAPSHOT_READ_TIMEOUT_MS;
+};
 
 /** Snapshots as objects in the R2 bucket (hosted). */
 export const r2Reader =
@@ -130,7 +143,10 @@ type SourceEnv = Partial<
  * a missing credential then fails the run, named, never its value, since a hosted check that
  * quietly checks nothing hides a lost catalogue. Otherwise the directory, as before.
  */
-export const snapshotSourceFromEnv = (env: SourceEnv): SnapshotSource => {
+export const snapshotSourceFromEnv = (
+  env: SourceEnv,
+  timeoutMs: number = SNAPSHOT_READ_TIMEOUT_MS,
+): SnapshotSource => {
   if (env.R2_BUCKET_I18N_SNAPSHOTS) {
     const required = {
       R2_ACCOUNT_ID: env.R2_ENDPOINT ? 'set' : env.R2_ACCOUNT_ID,
@@ -145,16 +161,19 @@ export const snapshotSourceFromEnv = (env: SourceEnv): SnapshotSource => {
     }
     return {
       where: 'r2',
-      read: r2Reader({
-        endpoint: env.R2_ENDPOINT ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-        // R2 signs with region `auto`.
-        credentials: {
-          accessKeyId: env.R2_ACCESS_KEY_ID!,
-          secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
-          region: 'auto',
+      read: r2Reader(
+        {
+          endpoint: env.R2_ENDPOINT ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+          // R2 signs with region `auto`.
+          credentials: {
+            accessKeyId: env.R2_ACCESS_KEY_ID!,
+            secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
+            region: 'auto',
+          },
+          bucket: env.R2_BUCKET_I18N_SNAPSHOTS,
         },
-        bucket: env.R2_BUCKET_I18N_SNAPSHOTS,
-      }),
+        timeoutMs,
+      ),
     };
   }
   const where = snapshotDirectory(env.I18N_SNAPSHOT_DIR);
@@ -164,14 +183,30 @@ export const snapshotSourceFromEnv = (env: SourceEnv): SnapshotSource => {
 /** The same from the process environment, read when each run starts. */
 export const snapshotSourceFromProcess = (
   source: Record<string, string | undefined> = process.env,
+  timeoutMs?: number,
 ): SnapshotSource =>
-  snapshotSourceFromEnv({ ...loadEnv(source), I18N_SNAPSHOT_DIR: source.I18N_SNAPSHOT_DIR });
+  snapshotSourceFromEnv(
+    { ...loadEnv(source), I18N_SNAPSHOT_DIR: source.I18N_SNAPSHOT_DIR },
+    timeoutMs,
+  );
 
-export const createI18nPublishCheck = ({ source }: { source: () => SnapshotSource }) =>
+/** The source of one run from the process environment, with the run's storage timeout. */
+export const snapshotSourceForRun = (timeoutMs: number): SnapshotSource =>
+  snapshotSourceFromProcess(process.env, timeoutMs);
+
+export const createI18nPublishCheck = ({
+  source,
+}: {
+  /** Built when each run starts, with the run's storage timeout. */
+  source: (timeoutMs: number) => SnapshotSource;
+}) =>
   defineJob({
     name: 'i18n.publish',
     handle: async (_payload, { database, logger }) => {
-      const found = source();
+      // Whether there is anything to check is known before any query; the timeout is read only
+      // when a source exists, and the source is then built with it.
+      const probe = source(SNAPSHOT_READ_TIMEOUT_MS);
+      const found = 'skipped' in probe ? probe : source(await storageTimeoutMs(database.sql));
       if ('skipped' in found) {
         // Neither a bucket nor a usable directory: nothing to check against.
         logger.warn('i18n snapshot check skipped', {
