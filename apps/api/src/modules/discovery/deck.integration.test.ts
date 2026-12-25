@@ -174,6 +174,26 @@ describe.skipIf(!memberUrl || !adminUrl)(
       expect(await ids()).toEqual([kept!]);
     });
 
+    test('without a preferences row the distance is discovery.default_distance_km, held to 1..500 (P-1000)', async () => {
+      const plain = await newMember({ city: await newCity('NG', 'live') });
+      const [before] = await admin.db.execute<{ value: unknown }>(sql`
+        SELECT value FROM remote_config WHERE key = 'discovery.default_distance_km'`);
+      const set = (value: string) =>
+        admin.db.execute(sql`
+          UPDATE remote_config SET value = ${value}::jsonb WHERE key = 'discovery.default_distance_km'`);
+      try {
+        await set('40');
+        expect((await reader().filters(plain)).max_distance_km).toBe(40);
+        // Outside the column's CHECK, or not a whole number: the 25 km default.
+        await set('900');
+        expect((await reader().filters(plain)).max_distance_km).toBe(25);
+        await set('12.5');
+        expect((await reader().filters(plain)).max_distance_km).toBe(25);
+      } finally {
+        await set(JSON.stringify(before!.value));
+      }
+    });
+
     test('the viewer’s filters, defaulted without a preferences row; the city', async () => {
       const city = await newCity('NG', 'live');
       const plain = await newMember({ city });

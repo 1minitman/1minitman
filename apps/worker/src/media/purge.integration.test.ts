@@ -4,7 +4,13 @@ import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { mediaRetentionPart, runMediaPurge, uploadTtlSeconds, variantKeys } from './purge';
+import {
+  mediaRetentionPart,
+  runMediaPurge,
+  softDeleteDays,
+  uploadTtlSeconds,
+  variantKeys,
+} from './purge';
 import type { MediaStorage } from './settings';
 
 // The media part of retention.purge on PostgreSQL and the local S3 double (MOD-04-WRK-02,
@@ -213,6 +219,31 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     // 30 days later the soft-deleted row itself goes.
     await purge(new Date(NOW.getTime() + 31 * DAY));
     expect(await exists(abandoned.id)).toBe(false);
+  });
+
+  test('an abandoned upload is soft-deleted for media.soft_delete_days, as the API does (P-1000)', async () => {
+    const [before] = await owner<{ value: unknown }[]>`
+      SELECT value FROM remote_config WHERE key = 'media.soft_delete_days'`;
+    const set = (value: string) =>
+      // `::text` first: postgres.js would JSON-encode a string bound straight to `jsonb`.
+      owner`UPDATE remote_config SET value = ${value}::text::jsonb WHERE key = 'media.soft_delete_days'`;
+    try {
+      await set('12');
+      expect(await softDeleteDays(worker)).toBe(12);
+      const ttl = await uploadTtlSeconds(worker);
+      const abandoned = await asset({ status: 'quarantine', createdHoursAgo: ttl / 3600 + 25 });
+      await purge();
+      const after = await state(abandoned.id);
+      expect(after?.status).toBe('deleted');
+      expect(Math.round((after!.purge_after!.getTime() - NOW.getTime()) / DAY)).toBe(12);
+      // Unset, zero or not a whole number: the 30-day default.
+      for (const value of ['null', '0', '2.5', '"x"']) {
+        await set(value);
+        expect(await softDeleteDays(worker)).toBe(30);
+      }
+    } finally {
+      await set(JSON.stringify(before!.value));
+    }
   });
 
   test('prompt answers removed more than 30 days ago go: a voice one with its asset, a text one alone; recent ones stay', async () => {

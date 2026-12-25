@@ -333,6 +333,38 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       ).toBe('42501');
     });
 
+    test('P-1000 restore: deduped only while one is pending; after it runs, a new tap records a fresh event', async () => {
+      const id = await member();
+      const at = new Date('2026-12-14T15:05:00Z');
+      const clocked = createMemberBillingStore(database, {
+        environments: ['production', 'sandbox'],
+        now: () => at,
+      });
+      const hour = Math.floor(at.getTime() / 3_600_000);
+      const base = `restore:${id}:${hour}`;
+      const events = async () =>
+        (
+          await owner<{ event_id: string; status: string }[]>`
+            SELECT event_id, status FROM webhook_events
+             WHERE provider = 'revenuecat' AND event_id LIKE ${`restore:${id}:%`} ORDER BY event_id`
+        ).map((r) => ({ ...r }));
+      expect(await clocked.requestRestore(id)).toMatchObject({ recorded: true });
+      // billing.sync has re-read the member: the same hour's next tap is recorded afresh.
+      await owner`UPDATE webhook_events SET status = 'processed' WHERE event_id = ${base}`;
+      expect(await clocked.requestRestore(id)).toMatchObject({ recorded: true });
+      // That one is still waiting: a third tap is covered by its re-read.
+      expect(await clocked.requestRestore(id)).toMatchObject({ recorded: false });
+      expect(await events()).toEqual([
+        { event_id: base, status: 'processed' },
+        { event_id: `${base}:2`, status: 'received' },
+      ]);
+      // Two taps at once with none pending: one event (the unique event id decides).
+      await owner`UPDATE webhook_events SET status = 'processed' WHERE event_id = ${`${base}:2`}`;
+      const both = await Promise.all([clocked.requestRestore(id), clocked.requestRestore(id)]);
+      expect(both.filter((r) => r !== 'restricted' && r.recorded).length).toBe(1);
+      expect((await events()).map((e) => e.event_id)).toEqual([base, `${base}:2`, `${base}:3`]);
+    });
+
     test('P-0511 restore: one row per member per hour for billing.sync; a restricted member records none', async () => {
       const id = await member();
       let at = new Date('2026-12-14T12:10:00Z');

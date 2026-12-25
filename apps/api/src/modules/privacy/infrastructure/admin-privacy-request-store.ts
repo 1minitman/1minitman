@@ -32,8 +32,14 @@ export const REQUEST_WITHDRAW_ACTION = 'privacy.request.withdraw';
 export const REQUEST_REVEAL_ACTION = 'privacy.request.reveal';
 export const REQUEST_REVEAL_DENIED_ACTION = 'privacy.request.reveal.denied';
 const TARGET = 'privacy_requests';
-/** The 14-day grace of rule 30, as `ck_deletion_schedule` [SQL] fixes it for this source. */
-const GRACE = sql`interval '14 days'`;
+/**
+ * The grace of rule 30: `deletion.grace_days` (P-1000; never read before), which its bounds pin to
+ * 14, as `ck_deletion_schedule` [SQL] fixes it for this source; 14 when the key is unset.
+ */
+const GRACE = sql`make_interval(days => COALESCE((
+     SELECT (rc.value)::int FROM remote_config rc
+      WHERE rc.key = 'deletion.grace_days' AND jsonb_typeof(rc.value) = 'number'
+        AND (rc.value)::numeric = trunc((rc.value)::numeric)), 14))`;
 
 /** The audited fields that are plain (no personal data): states, kinds, ids and dates. */
 const PLAIN = [

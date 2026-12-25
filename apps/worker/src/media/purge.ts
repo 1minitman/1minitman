@@ -14,8 +14,13 @@ import type { MediaStorage, MediaTargets } from './settings';
 export const PURGE_BATCH = 100;
 /** Removed prompt answers are kept this long (plan §3.1: "removed rows 30 days"). */
 export const REMOVED_ANSWER_DAYS = 30;
-/** A soft-deleted asset is purged this long after (plan §3.1: "soft delete 30 days"). */
+/**
+ * A soft-deleted asset is purged this long after (plan §3.1: "soft delete 30 days") when
+ * `media.soft_delete_days` is unset or not a whole number above 0; the API reads the same key.
+ */
 export const SOFT_DELETE_DAYS = 30;
+/** The key the API's own soft delete reads (P-1000: the worker hard-coded 30 before). */
+export const SOFT_DELETE_DAYS_KEY = 'media.soft_delete_days';
 /** The presigned upload URL's life (migration 0052, 60–3600 s). */
 export const UPLOAD_TTL_KEY = 'media.upload.url_ttl_seconds';
 /** Used when the key is missing or unreadable: its seeded maximum, so the wait is never shorter. */
@@ -145,6 +150,16 @@ export const uploadTtlSeconds = async (database: Database): Promise<number> => {
   return Number.isInteger(seconds) && seconds > 0 ? seconds : UPLOAD_TTL_FALLBACK_SECONDS;
 };
 
+/** `media.soft_delete_days`, read when each run starts, or {@link SOFT_DELETE_DAYS}. */
+export const softDeleteDays = async (database: Database): Promise<number> => {
+  const [row] = (await database.db.execute(sql`
+    SELECT (value #>> '{}') AS value FROM remote_config WHERE key = ${SOFT_DELETE_DAYS_KEY}`)) as unknown as {
+    value: string | null;
+  }[];
+  const days = Number(row?.value);
+  return Number.isInteger(days) && days > 0 ? days : SOFT_DELETE_DAYS;
+};
+
 /**
  * Uploads never completed: still `quarantine` (completing moves an asset to `processing`) and
  * created before the cutoff. Each is claimed in its own transaction, its quarantine object
@@ -156,6 +171,7 @@ const abandonUploads = async (
   targets: MediaTargets,
   now: Date,
   cutoff: Date,
+  days: number,
   signal?: AbortSignal,
 ) => {
   const due = sql`m.status = 'quarantine' AND m.deleted_at IS NULL AND m.created_at < ${cutoff.toISOString()}::timestamptz`;
@@ -181,7 +197,7 @@ const abandonUploads = async (
         await tx.execute(sql`
           UPDATE media_assets
              SET status = 'deleted', deleted_at = ${now.toISOString()}::timestamptz,
-                 purge_after = ${new Date(now.getTime() + SOFT_DELETE_DAYS * DAY_MS).toISOString()}::timestamptz
+                 purge_after = ${new Date(now.getTime() + days * DAY_MS).toISOString()}::timestamptz
            WHERE id = ${id}::uuid`);
         return true;
       });
@@ -286,7 +302,14 @@ export const runMediaPurge = async (
   const abandonCutoff = new Date(
     now.getTime() - ttl * 1000 - ABANDON_MARGIN_HOURS * 60 * 60 * 1000,
   );
-  const abandoned = await abandonUploads(database, storage.targets, now, abandonCutoff, signal);
+  const abandoned = await abandonUploads(
+    database,
+    storage.targets,
+    now,
+    abandonCutoff,
+    await softDeleteDays(database),
+    signal,
+  );
   const assets = await purgeAssets(database, storage.targets, softDeletedDue(now), signal);
   const voiceAnswers = await purgeAssets(
     database,

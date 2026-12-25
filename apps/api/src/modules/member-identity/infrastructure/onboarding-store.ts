@@ -17,7 +17,11 @@ import { DENY_SECONDS } from './token-sessions';
 // the `users` row locked, so two saves of one account never interleave. `profiles` is reached
 // under row-level security: migration 0026 lets a member insert their own row (GAP-MOD03-52).
 
-/** Rule 20, [TR §13.2]: an under-18 device stays blocked for 30 days. */
+/**
+ * Rule 20, [TR §13.2]: an under-18 device stays blocked for `auth.age_gate_block_days` (1 to 365,
+ * seeded 30, migration 0007); this is the value when the key is unset or outside its bounds. The
+ * key was never read before P-1000 (P-0999 class A).
+ */
 export const AGE_GATE_BLOCK_DAYS = 30;
 
 /** The C5 consents completion needs (rule 21); task 4c writes them. */
@@ -150,7 +154,13 @@ const onboardingTx = (tx: Tx, memberId: string, outbox: NotificationOutbox): Onb
     if (device) {
       await tx.execute(sql`
         INSERT INTO age_gate_blocks (device_hash, blocked_until)
-        VALUES (${device.hash}, now() + make_interval(days => ${AGE_GATE_BLOCK_DAYS}))
+        VALUES (${device.hash}, now() + make_interval(days => (
+          SELECT CASE WHEN jsonb_typeof(rc.value) = 'number'
+                       AND (rc.value)::numeric = trunc((rc.value)::numeric)
+                       AND (rc.value)::numeric BETWEEN 1 AND 365
+                      THEN (rc.value)::int ELSE ${AGE_GATE_BLOCK_DAYS} END
+            FROM (SELECT 1) one
+            LEFT JOIN remote_config rc ON rc.key = 'auth.age_gate_block_days')))
         ON CONFLICT (device_hash) DO UPDATE SET blocked_until = EXCLUDED.blocked_until`);
     }
     // Sessions, devices, the draft and everything else hanging from the row go with it.

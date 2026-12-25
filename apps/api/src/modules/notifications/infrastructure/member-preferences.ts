@@ -33,6 +33,31 @@ const rows = async (tx: Tx, query: SQL): Promise<Row[]> =>
 /** `time` as "HH:MM". */
 const hhmm = (value: unknown) => String(value).slice(0, 5);
 
+/** A clock time `HH:MM`, 00:00 to 23:59. */
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/**
+ * The quiet hours of a member with no `user_settings` row: `notifications.quiet_start` and
+ * `notifications.quiet_end` (P-1000; never read before), else the column defaults of
+ * `user_settings` [SQL] (TRX-190 (7)), the same 23:00 to 07:00 the keys are seeded with.
+ */
+const defaultQuietHours = async (tx: Tx) => {
+  const found = await rows(
+    tx,
+    sql`SELECT key, value #>> '{}' AS value FROM remote_config
+         WHERE key IN ('notifications.quiet_start', 'notifications.quiet_end')`,
+  );
+  const of = (key: string, fallback: string) => {
+    const value = found.find((row) => row.key === key)?.value;
+    return typeof value === 'string' && CLOCK.test(value) ? value : fallback;
+  };
+  return {
+    enabled: true,
+    start: of('notifications.quiet_start', '23:00'),
+    end: of('notifications.quiet_end', '07:00'),
+  };
+};
+
 /** Every category in `sort` order, with the push and e-mail switches its active templates use. */
 const offersOf = async (tx: Tx): Promise<CategoryOffer[]> => {
   const found = await rows(
@@ -97,14 +122,13 @@ const choicesOf = async (tx: Tx, memberId: string): Promise<MemberChoices> => {
         s.enabled as boolean,
       ]),
     ),
-    // The column defaults of `user_settings` [SQL] (TRX-190 (7)).
     quietHours: settings
       ? {
           enabled: settings.quiet_hours_enabled as boolean,
           start: hhmm(settings.quiet_hours_start),
           end: hhmm(settings.quiet_hours_end),
         }
-      : { enabled: true, start: '23:00', end: '07:00' },
+      : await defaultQuietHours(tx),
     discreetMode: settings ? (settings.discreet_mode as boolean) : false,
     marketingConsent: consent?.action === 'granted',
     tokenPermissions: tokens.map((t) => t.os_permission as string),
