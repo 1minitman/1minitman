@@ -78,7 +78,7 @@ const GATE_RULES: Record<number, Row> = {
   4: {
     proof: [
       `${DB} › a blocked pair is refused both ways, for a Pass too (42501)`,
-      `${RI} › blocked either way is 403 blocked; self is 422 self; an unknown target is 404`,
+      `${RI} › blocked either way answers exactly as an unknown target, 404 (P-1017, MOD-09 rule 12); self is 422 self`,
     ],
   },
   5: {

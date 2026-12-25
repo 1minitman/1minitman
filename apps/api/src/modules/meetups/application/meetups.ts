@@ -61,8 +61,6 @@ export const problemFor = (refusal: MeetupRefusal): ProblemError => {
       return new ProblemError('validation', { detail: 'The request does not fit this meet-up.' });
     case 'not_found':
       return new ProblemError('not_found');
-    case 'blocked':
-      return new ProblemError('blocked');
     case 'permission':
       return new ProblemError('permission');
     case 'restricted':
