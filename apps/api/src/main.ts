@@ -319,7 +319,12 @@ import { createRedisIdempotencyStore } from './platform/idempotency';
 import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
-import { createR2Storage, DEFAULT_DOWNLOAD_URL_SECONDS, r2ConfigFromEnv } from './platform/storage';
+import {
+  createR2Storage,
+  DEFAULT_DOWNLOAD_URL_SECONDS,
+  DEFAULT_STORAGE_TIMEOUT_MS,
+  r2ConfigFromEnv,
+} from './platform/storage';
 import { createTranslationsModule, snapshotStoreFromEnv, icuProblem } from './modules/translations';
 import { createPlans, postgresPlansStore } from './modules/billing-plans';
 import {
@@ -607,14 +612,23 @@ if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
 // Without it the API still starts and a link answers `dependency_unavailable`.
+// P-0993 (migration 0281, GAP-MOD00-38): the storage port's timeout and the default life of a
+// download link are admin-managed keys, read on every call; the closures run only once requests
+// arrive, after `platformConfig` below exists.
+const storageSettings = {
+  timeoutMs: () =>
+    platformConfig.remoteConfig.getOr('vendors.r2.timeout_ms', DEFAULT_STORAGE_TIMEOUT_MS),
+  linkSeconds: () =>
+    platformConfig.remoteConfig.getOr('storage.download_url_seconds', DEFAULT_DOWNLOAD_URL_SECONDS),
+};
 // Receipt PDFs (MOD-10-API-05a, GAP-MOD10-36): links are signed in their own bucket when it is set.
-const invoiceStorage = invoiceStorageFromEnv(env);
+const invoiceStorage = invoiceStorageFromEnv(env, storageSettings);
 if (!invoiceStorage && env.APP_ENV !== 'local') {
   logger.warn('receipt links are off: no receipts bucket', { missing: ['R2_BUCKET_INVOICES'] });
 }
 const exportsStorage =
   (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
-    ? createR2Storage(r2ConfigFromEnv(env))
+    ? createR2Storage({ ...r2ConfigFromEnv(env), timeoutMs: storageSettings.timeoutMs })
     : null;
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
@@ -976,7 +990,12 @@ const safetyCases = createSafetyCasesModule({
 // MOD-09-API-06b (P-0490): watch, QA and the age check. A failed age check bans through the same
 // RestrictionPort as a case decision: a `minor` ban filed for its second admin (P-0681, rule 19).
 // The ID links sign in `originals` when storage is set; without it that route answers 503.
-const caseExtras = createCaseExtras(adminDatabase, caseRestrictions, exportsStorage ?? undefined);
+const caseExtras = createCaseExtras(
+  adminDatabase,
+  caseRestrictions,
+  exportsStorage ?? undefined,
+  storageSettings.linkSeconds,
+);
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
 // with P-0407's signer for the console (at most 5 minutes), none without storage.
 const safetyReports = postgresSafetyReports({
@@ -1508,7 +1527,8 @@ const app = createApp({
         }
       : {}),
     // MOD-16-API-03 (P-0627): the data export; its links are signed in the `exports` bucket for
-    // at most DEFAULT_DOWNLOAD_URL_SECONDS (ruling Q1); without storage the link answers 503.
+    // at most `storage.download_url_seconds` (ruling Q1; P-0993); without storage the link answers
+    // 503.
     // P-0802 (GAP-MOD16-63): the member's own privacy requests (migration 0233's definer).
     memberPrivacyRequests: postgresMemberPrivacyRequests(database),
     memberExports: createMemberExports({
@@ -1520,7 +1540,7 @@ const app = createApp({
               { expiresInSeconds: seconds },
             )
         : null,
-      linkSeconds: DEFAULT_DOWNLOAD_URL_SECONDS,
+      linkSeconds: storageSettings.linkSeconds,
     }),
     // MOD-06-API-02: B0 and B7.
     memberBadge: postgresBadgeStore(database, pendingReplay),

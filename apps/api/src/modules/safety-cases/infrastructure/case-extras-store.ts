@@ -163,6 +163,8 @@ export const createCaseExtras = (
   restrictions: RestrictionPort = unavailableRestrictions,
   /** The object store for ID links; without it the document route answers 503. */
   storage?: Pick<ObjectStorage, 'presignDownload'>,
+  /** Reads `storage.download_url_seconds` for an ID link (P-0993); the 300 s default without it. */
+  linkSeconds?: () => Promise<number>,
 ): CaseExtras => ({
   // Every admin write is audited in its own transaction (MOD-01 rule 37), watching too.
   watch: (actor, caseId, watching) =>
@@ -232,9 +234,10 @@ export const createCaseExtras = (
     return answer;
   },
 
-  openAgeCheckDocument: (actor, ageCheckId) =>
-    withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-      const link = await openAgeCheckDocument(tx, actor, ageCheckId, storage);
+  openAgeCheckDocument: async (actor, ageCheckId) => {
+    const seconds = linkSeconds ? await linkSeconds() : undefined;
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const link = await openAgeCheckDocument(tx, actor, ageCheckId, storage, seconds);
       await audit({
         action: 'age_check.document.view',
         targetType: 'age_verification_request',
@@ -242,7 +245,8 @@ export const createCaseExtras = (
         revealed: ['document'],
       });
       return link;
-    }),
+    });
+  },
 });
 
 /** P-0487's decide hook, wired in `index.ts`: the watchers' bell rows, in the decide transaction. */

@@ -440,6 +440,15 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
       return { ageCheckId: view.id, subject };
     };
 
+    test('the link lives storage.download_url_seconds when it is read (P-0993)', async () => {
+      const me = await admin();
+      const { ageCheckId } = await withDocument(me, 'active');
+      await createCaseExtras(database, undefined, storage, () =>
+        Promise.resolve(120),
+      ).openAgeCheckDocument(viewer(me), ageCheckId);
+      expect(signed.at(-1)?.seconds).toBe(120);
+    });
+
     test('an active, sent ID: a 5-minute link in originals at its key; one audit row naming the field only', async () => {
       const me = await admin();
       const { ageCheckId, subject } = await withDocument(me, 'active');

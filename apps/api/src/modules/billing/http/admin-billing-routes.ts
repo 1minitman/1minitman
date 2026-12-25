@@ -61,7 +61,8 @@ export interface AdminBillingReadRoutesDeps {
   /** Absent (documents, tests of other modules): every route answers 503 after its guard. */
   billing?: AdminBillingStore;
   /** The receipts bucket (P-0510); absent, a rendered receipt's link answers 503. */
-  invoices?: { storage: ObjectStorage; bucket: Bucket };
+  /** `linkSeconds` reads `storage.download_url_seconds` (P-0993); the port's 300 s without it. */
+  invoices?: { storage: ObjectStorage; bucket: Bucket; linkSeconds?: () => Promise<number> };
   /** MOD-10-API-10b (P-0524): the A19 writes. Absent, they answer 503 after their guard. */
   writes?: AdminBillingWrites;
   idempotency?: IdempotencyStore;
@@ -179,9 +180,13 @@ export const mountAdminBillingReadRoutes = (
     if (invoice === 'not_found') throw new ProblemError('not_found');
     if (invoice.key === null) throw new ProblemError('not_rendered');
     if (!deps.invoices) throw new ProblemError('dependency_unavailable');
+    const { linkSeconds } = deps.invoices;
     const link = deps.invoices.storage.presignDownload(
       { bucket: deps.invoices.bucket, key: invoice.key },
-      { responseContentType: 'application/pdf' },
+      {
+        responseContentType: 'application/pdf',
+        ...(linkSeconds ? { expiresInSeconds: await linkSeconds() } : {}),
+      },
     );
     return send(c, { url: link.url, expires_at: link.expiresAt.toISOString() });
   });

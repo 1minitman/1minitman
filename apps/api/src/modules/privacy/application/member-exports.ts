@@ -15,8 +15,11 @@ export interface MemberExportsDeps {
   store: MemberExportStore;
   /** Null when the API has no object storage: the link answers 503 `dependency_unavailable`. */
   sign: MemberExportSigner | null;
-  /** The longest life of a link: `DEFAULT_DOWNLOAD_URL_SECONDS` (300 s) from the storage port. */
-  linkSeconds: number;
+  /**
+   * The longest life of a link: `storage.download_url_seconds`, read on every link (P-0993), or
+   * a fixed number in tests.
+   */
+  linkSeconds: number | (() => Promise<number>);
   now?: () => Date;
 }
 
@@ -52,6 +55,8 @@ export const createMemberExports = (deps: MemberExportsDeps) => {
     const { sign } = deps;
     if (!sign) throw new ProblemError('dependency_unavailable');
     const at = now();
+    const linkSeconds =
+      typeof deps.linkSeconds === 'function' ? await deps.linkSeconds() : deps.linkSeconds;
     const link = await deps.store.downloadLatest(memberId, ({ row, storageKey }) => {
       const decision = linkDecision(
         {
@@ -60,7 +65,7 @@ export const createMemberExports = (deps: MemberExportsDeps) => {
           linkExpiresAt: row.link_expires_at ? new Date(row.link_expires_at) : null,
         },
         at,
-        deps.linkSeconds,
+        linkSeconds,
       );
       if (!decision.ok) throw new ProblemError(decision.code);
       const signed = sign(decision.storageKey, decision.seconds);

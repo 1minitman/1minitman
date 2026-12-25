@@ -130,6 +130,7 @@ const appWith = (
   status: AccountStatus = 'active',
   withStorage = true,
   rateLimits: RateLimits = limits(),
+  linkSeconds?: () => Promise<number>,
 ) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
@@ -140,7 +141,15 @@ const appWith = (
     guards: guardsFor(status),
     rateLimits,
     ...(fake ? { billing: fake.billing } : {}),
-    ...(fake && withStorage ? { invoices: { storage: fake.storage, bucket: 'exports' } } : {}),
+    ...(fake && withStorage
+      ? {
+          invoices: {
+            storage: fake.storage,
+            bucket: 'exports',
+            ...(linkSeconds ? { linkSeconds } : {}),
+          },
+        }
+      : {}),
   });
   app.route('/', v1);
   return app;
@@ -188,6 +197,21 @@ describe('GET /v1/me/billing/history', () => {
 });
 
 describe('GET /v1/me/invoices/{id}/pdf', () => {
+  test('the link lives storage.download_url_seconds when it is read (P-0993)', async () => {
+    const fake = fakes();
+    const res = await get(
+      appWith(fake, 'active', true, limits(), () => Promise.resolve(90)),
+      `/me/invoices/${INVOICE}/pdf`,
+    );
+    expect(res.status).toBe(200);
+    expect(fake.signed).toEqual([
+      [
+        { bucket: 'exports', key: 'invoices/2026/R00001.pdf' },
+        { responseContentType: 'application/pdf', expiresInSeconds: 90 },
+      ],
+    ]);
+  });
+
   test("signs a short-lived PDF link to the member's own rendered receipt", async () => {
     const fake = fakes();
     const res = await get(appWith(fake), `/me/invoices/${INVOICE}/pdf`);

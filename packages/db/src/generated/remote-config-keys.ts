@@ -1646,6 +1646,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'spotlight',
   },
+  'storage.download_url_seconds': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'seconds',
+    min: 60,
+    max: 300,
+    group: 'platform',
+  },
   'stories.confirm_token_days': {
     valueType: 'int',
     isPublic: false,
@@ -1717,6 +1726,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: null,
     max: null,
     group: 'otp',
+  },
+  'vendors.r2.timeout_ms': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'ms',
+    min: 1000,
+    max: 30000,
+    group: 'platform',
   },
   'web_uploads.max_bytes': {
     valueType: 'int',

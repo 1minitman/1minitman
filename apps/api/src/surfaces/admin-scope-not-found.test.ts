@@ -54,7 +54,11 @@ describe('admin scope refusals are declared (P-0969, GAP-MOD19-14)', () => {
         ) {
           continue;
         }
-        const path = `/admin/v1${template.replace(/\{[^}]+\}/g, ID)}`;
+        // P-0993: the document's paths carry `/admin/v1` already. Prefixing it again sent every
+        // request to the not-found handler, whose 404 `not_found` passed for a scope refusal, so
+        // this test proved nothing until then.
+        if (!template.startsWith('/admin/v1/')) continue;
+        const path = template.replace(/\{[^}]+\}/g, ID);
         const verb = method.toUpperCase();
         const res = await app.request(path, {
           method: verb,
@@ -74,8 +78,10 @@ describe('admin scope refusals are declared (P-0969, GAP-MOD19-14)', () => {
         if (!codes.includes('not_found')) undeclared.push(name);
       }
     }
-    // Most admin routes are unscoped: a run that reached none proves nothing.
-    expect(refused.length).toBeGreaterThan(50);
+    // Most admin routes are unscoped: a run that reached none proves nothing. The floor is set
+    // under the 431 refusals the scope step gave on 25 Dec 2026 (P-0993), so a wiring mistake that
+    // misses the routes fails here.
+    expect(refused.length).toBeGreaterThan(300);
     expect(undeclared).toEqual([]);
   });
 });

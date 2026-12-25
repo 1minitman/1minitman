@@ -184,6 +184,48 @@ test.describe('catalogues (A24d, A24e)', () => {
     });
   });
 
+  test('a vibe offers the 14 categories of vibe_tags_category_check, in order, with their words (GAP-MOD02-11)', async ({
+    page,
+  }) => {
+    await open(page, '/engagement/catalogues/vibes/new');
+    const options = page.getByTestId('catalogues.field-category').locator('option');
+    await expect(options).toHaveCount(14);
+    expect(
+      await options.evaluateAll((all) => all.map((o) => (o as HTMLOptionElement).value)),
+    ).toEqual([
+      'interest',
+      'lifestyle',
+      'music',
+      'food',
+      'faith',
+      'sport',
+      'culture',
+      'going_out',
+      'travel',
+      'fitness',
+      'career',
+      'pets',
+      'home',
+      'other',
+    ]);
+    await expect(options).toHaveText([
+      'Interests',
+      'Lifestyle',
+      'Music',
+      'Food',
+      'Faith',
+      'Sport',
+      'Culture',
+      'Going out',
+      'Travel',
+      'Fitness',
+      'Career',
+      'Pets',
+      'Home',
+      'Other',
+    ]);
+  });
+
   test('a key already used is refused with its own message', async ({ page }) => {
     await open(page, '/engagement/catalogues/vibes/new');
     await page.getByRole('textbox', { name: 'Slug', exact: true }).fill('afrobeats');
