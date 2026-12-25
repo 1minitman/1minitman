@@ -998,6 +998,21 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect((await call(elsewhere, 'GET', `/media/${mediaId}`)).status).toBe(404);
     // Reading only: the prompts-queue reviewer still cannot claim the recording.
     expect((await call(promptsQueue, 'POST', `/media/${mediaId}/claim`, {})).status).toBe(404);
+    // A recording with a media case of its own is scoped by that case, as any media: the prompts
+    // queue does not reach it.
+    const cased = await waiting({
+      kind: 'voice_prompt',
+      cases: ['media_review'],
+      moderation: 'flagged',
+      variants: { review: { key: 'u/t/voice/cased.ogg', mime: 'audio/ogg' } },
+    });
+    await database.db.execute(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
+                                  moderation_status)
+      VALUES (${cased.userId}::uuid, (SELECT id FROM prompts ORDER BY sort LIMIT 1), 1, 'voice',
+              ${cased.mediaId}::uuid, 5000, 'pending')`);
+    expect((await call(promptsQueue, 'GET', `/media/${cased.mediaId}`)).status).toBe(404);
+    expect((await call(mediaQueue, 'GET', `/media/${cased.mediaId}`)).status).toBe(200);
     // A removed answer's recording is out of reach again.
     await database.db.execute(sql`
       UPDATE prompt_answers SET removed_at = now() WHERE id = ${answer!.id}::uuid`);
