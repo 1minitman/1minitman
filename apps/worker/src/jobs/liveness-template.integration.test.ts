@@ -259,9 +259,10 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
           FROM media_assets a WHERE id = ${id}::uuid`);
       return row!;
     };
+    // P-1024: a match is recorded too, so a retry does not match it again.
     expect(await state(main)).toMatchObject({
       status: 'active',
-      face_match: 'not_required',
+      face_match: 'match',
       slotted: true,
     });
     expect(await state(second)).toMatchObject({
@@ -277,6 +278,49 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       hidden_reason: 'moderation',
       cases: ['face_mismatch_review'],
     });
+  });
+
+  test('a matcher that fails mid-pass after the template is stored: the retry finishes the pass without matching again what was done (P-1024)', async () => {
+    const member = await newMember();
+    const first = await activeMedia(member, 'photo', 1, true);
+    const second = await activeMedia(member, 'photo', 2);
+    const session = await passed(member);
+    let calls = 0;
+    // The first attempt: the template is stored, the first photo matches, the matcher then fails.
+    await expect(
+      runJob(session, {
+        face: () => {
+          calls += 1;
+          if (calls === 2) throw new Error('matcher unavailable');
+          return 'match';
+        },
+      }),
+    ).rejects.toThrow('matcher unavailable');
+    expect(await template(member)).toBeDefined();
+    const faceOf = async (id: string) => {
+      const [row] = await worker.db.execute<{ face_match: string; status: string }>(sql`
+        SELECT face_match::text AS face_match, status::text AS status FROM media_assets WHERE id = ${id}::uuid`);
+      return row!;
+    };
+    expect([(await faceOf(first)).face_match, (await faceOf(second)).face_match]).toEqual([
+      'match',
+      'not_required',
+    ]);
+    // The retry: no longer "due" for a template, yet it finishes the pass, on the second only.
+    let retried = 0;
+    await runJob(session, {
+      face: () => {
+        retried += 1;
+        return 'no_match';
+      },
+    });
+    expect(retried).toBe(1);
+    expect(await faceOf(first)).toEqual({ face_match: 'match', status: 'active' });
+    expect(await faceOf(second)).toEqual({ face_match: 'no_match', status: 'processing' });
+    // Done: a further run finds nothing to do.
+    let again = 0;
+    await runJob(session, { face: () => ((again += 1), 'no_match') });
+    expect(again).toBe(0);
   });
 
   test('without a field-encryption key, or with the placeholder in production, nothing is stored', async () => {
