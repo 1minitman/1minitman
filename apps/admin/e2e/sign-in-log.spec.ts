@@ -207,6 +207,28 @@ test.describe('sign-in log', () => {
     await expect(table.getByRole('row').nth(1)).toContainText('102.89.0.0/16');
   });
 
+  test('P-1015: one confirm reads again every read refused for want of a fresh check, the list and the prefix', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      '/access/sign-in-log',
+      { permissions: [...READER, 'config.remote'], recentlyVerified: false },
+      { prefix: { v4: 16, v6: 32 } },
+    );
+    // Both reads are refused: the list's gate and the prefix's gate.
+    const gate = page.getByTestId('step_up.gate');
+    await expect(gate).toHaveCount(2);
+    // Confirming from the list's gate (which reads the list again) reads the prefix again too.
+    await gate.last().getByTestId('step_up.gate_confirm').click();
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(gate).toHaveCount(0);
+    await expect(page.getByTestId('sign-in-log.table').getByRole('row').nth(1)).toContainText(
+      '102.89.0.0/16',
+    );
+  });
+
   test('without config.remote, uses the seeded prefix and asks remote config nothing', async ({
     page,
   }) => {

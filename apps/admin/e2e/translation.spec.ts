@@ -181,6 +181,23 @@ test.describe('one translation (A25e)', () => {
     );
   });
 
+  test('P-1015: a review refused with reauth_required asks "Confirm it\'s you", then marks it reviewed', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/comms/translations/n21.body?locale=pcm');
+    await expect(review(page)).toBeEnabled();
+    console.state.recentlyVerified = false;
+    await reason(page).fill(REASON);
+    await review(page).click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to review a translation.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(
+      page.getByText('Marked reviewed in Naija Pidgin.', { exact: false }),
+    ).toBeVisible();
+    expect(calls(console, 'POST', '/n21.body/pcm/review')).toHaveLength(2);
+  });
+
   test('says why a save was refused: live text before a first publish, or a brand word', async ({
     page,
   }) => {
