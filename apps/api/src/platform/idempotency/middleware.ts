@@ -41,6 +41,14 @@ export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
  * a crashed instance frees the key within a minute.
  */
 export const IDEMPOTENCY_LEASE_MS = 60_000;
+/** Its `remote_config` key, in seconds (P-1003, migration 0287), read through the live settings. */
+export const IDEMPOTENCY_SETTINGS = {
+  'platform.idempotency_lease_seconds': {
+    fallback: IDEMPOTENCY_LEASE_MS / 1000,
+    min: 10,
+    max: 600,
+  },
+} as const;
 
 /** Longest `Idempotency-Key` read; a UUID is 36 characters, so anything longer is malformed. */
 const KEY_MAX_LENGTH = 64;
@@ -135,12 +143,7 @@ const unavailable = () =>
   });
 
 export const idempotent = (store: IdempotencyStore, options: IdempotentOptions = {}) => {
-  const {
-    required = true,
-    leaseMs = IDEMPOTENCY_LEASE_MS,
-    ttlMs = IDEMPOTENCY_TTL_MS,
-    keepBody = true,
-  } = options;
+  const { required = true, leaseMs, ttlMs = IDEMPOTENCY_TTL_MS, keepBody = true } = options;
   return createMiddleware<AppEnv>(async (c, next) => {
     const raw = c.req.header(HEADER.idempotencyKey);
     if (raw === undefined) {
@@ -166,7 +169,13 @@ export const idempotent = (store: IdempotencyStore, options: IdempotentOptions =
 
     let begun;
     try {
-      begun = await store.begin(key, fingerprint, owner, leaseMs);
+      // A route's own lease wins; else the store's live one; else the coded default.
+      begun = await store.begin(
+        key,
+        fingerprint,
+        owner,
+        leaseMs ?? store.leaseMs?.() ?? IDEMPOTENCY_LEASE_MS,
+      );
     } catch (error) {
       logger.error('idempotency store unavailable', { error: String(error) });
       throw unavailable();

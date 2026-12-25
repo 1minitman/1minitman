@@ -4,7 +4,12 @@ import {
   registerIpRuleExecutors,
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
-import { createLiveSamplePublisher, createNetworkStream } from './modules/network-live';
+import {
+  createLiveSamplePublisher,
+  createNetworkStream,
+  LIVE_WATCH_SETTINGS,
+  NETWORK_STREAM_SETTINGS,
+} from './modules/network-live';
 import { NETWORK_SAMPLES_CHANNEL } from './platform/realtime/channels';
 import { createIpRuleCheck, postgresIpRuleLoader } from './platform/ip-rules';
 import { postgresIncidents } from './modules/network-incidents';
@@ -93,6 +98,7 @@ import {
   AUDIT_APPENDED_PERMISSION,
   adminScopes,
   onAuditCommitted,
+  SIGNIN_SETTINGS,
 } from './modules/admin-access';
 import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
@@ -308,14 +314,15 @@ import {
   escalationReassigner,
 } from './modules/meetups';
 import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
-import { MAX_BODY_BYTES } from './platform/body-limit';
+import { BODY_LIMIT_SETTINGS, MAX_BODY_BYTES } from './platform/body-limit';
+import { createLiveSettings, remoteConfigRead } from './platform/settings';
 import {
   createAdminGuards,
   createMemberGuards,
   createRedisSessionDenyList,
   denyAllMemberAuthPorts,
 } from './platform/auth';
-import { createRedisIdempotencyStore } from './platform/idempotency';
+import { createRedisIdempotencyStore, IDEMPOTENCY_SETTINGS } from './platform/idempotency';
 import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
@@ -342,6 +349,8 @@ import {
   createWebSocketGateway,
   REALTIME_REDIS_TIMEOUT_MS,
   withTimeout,
+  ADMIN_STREAM_SETTINGS,
+  WS_SETTINGS,
 } from './platform/realtime';
 import {
   createPolicyStore,
@@ -431,6 +440,29 @@ const database = createDatabase({
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
+// P-1003 (TRX-779): the live settings, one snapshot of the `remote_config` values read in hot
+// paths, refreshed every 60 s (MOD-02 rule 3). Modules register their keys; started below.
+const liveSettings = createLiveSettings({
+  read: remoteConfigRead(database),
+  onError: (error) =>
+    logger.warn('live settings refresh failed; keeping the last values', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
+const bodyLimitSetting = liveSettings.register(BODY_LIMIT_SETTINGS);
+const wsSetting = liveSettings.register(WS_SETTINGS);
+const adminStreamSetting = liveSettings.register(ADMIN_STREAM_SETTINGS);
+const networkStreamSetting = liveSettings.register(NETWORK_STREAM_SETTINGS);
+const liveWatchSetting = liveSettings.register(LIVE_WATCH_SETTINGS);
+const idempotencySetting = liveSettings.register(IDEMPOTENCY_SETTINGS);
+const signInSetting = liveSettings.register(SIGNIN_SETTINGS);
+const liveBodyLimits = {
+  member: bodyLimitSetting['platform.body_limit_bytes.member'],
+  admin: bodyLimitSetting['platform.body_limit_bytes.admin'],
+  public: bodyLimitSetting['platform.body_limit_bytes.public'],
+  webhooks: bodyLimitSetting['platform.body_limit_bytes.webhooks'],
+  other: bodyLimitSetting['platform.body_limit_bytes.other'],
+};
 // The admin surface has its own pool and login; admin modules take it through withAdminTx.
 const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
@@ -573,6 +605,11 @@ const gateway = createWebSocketGateway({
   rateLimits,
   // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
   frameCap: () => platformConfig.remoteConfig.get('realtime.socket_frames_per_minute'),
+  // P-1003: the realtime.ws_* keys through the live settings.
+  authTimeoutMs: wsSetting['realtime.ws_auth_timeout_ms'],
+  maxFrameBytes: wsSetting['realtime.ws_max_frame_bytes'],
+  slowConsumerBytes: wsSetting['realtime.ws_slow_consumer_bytes'],
+  maxPendingFrames: wsSetting['realtime.ws_max_pending_frames'],
   logger,
 });
 
@@ -666,7 +703,11 @@ const adminAccess = createAdminAccess({
   // Approval events and bell rows after each committed request and decision (TRX-116).
   approvalEvents: (adminId, event) => adminStream.publishToAdmin(adminId, event),
   signIn: {
-    state: createRedisSignInState(redis),
+    // P-1003: admin.pending_signin_seconds (lower-only) for the pending sign-in and the cookie.
+    pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+    state: createRedisSignInState(redis, undefined, {
+      pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+    }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
     breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
@@ -744,6 +785,7 @@ const adminStream = createAdminStreamHub({
   relay,
   filter: adminAccess.streamFilter,
   logger,
+  maxQueued: adminStreamSetting['realtime.admin_stream_max_queued'],
 });
 // Each committed audit row to the holders of audit.read (GAP-MOD01-05 (e), TRX-121).
 onAuditCommitted((rows) => {
@@ -792,8 +834,18 @@ const networkSamplesWatchers = async () => {
   const answer = (await redis.send('PUBSUB', ['NUMSUB', NETWORK_SAMPLES_CHANNEL])) as unknown[];
   return Number(answer[1] ?? 0);
 };
-const liveSamples = createLiveSamplePublisher({ relay, watchers: networkSamplesWatchers, logger });
-const networkLive = createNetworkStream({ relay, access: adminAccess.streamFilter, logger });
+const liveSamples = createLiveSamplePublisher({
+  relay,
+  watchers: networkSamplesWatchers,
+  logger,
+  checkMs: liveWatchSetting['network.live_watch_check_ms'],
+});
+const networkLive = createNetworkStream({
+  relay,
+  access: adminAccess.streamFilter,
+  logger,
+  maxQueued: networkStreamSetting['network.stream_max_queued'],
+});
 const metrics = createRequestMetrics({ onSample: liveSamples.offer });
 const metricsFlusher = startMetricsFlusher({
   metrics,
@@ -1265,6 +1317,7 @@ registerMessagingSocketEvents(gateway, {
 const app = createApp({
   env,
   logger,
+  bodyLimits: liveBodyLimits,
   // MOD-17-API-02 (P-0771): live deny rules from `ip_access_rules`, on the member login.
   ipRules: createIpRuleCheck({ load: postgresIpRuleLoader(database), logger }),
   observability: { metrics, telemetry },
@@ -1279,7 +1332,11 @@ const app = createApp({
       member: createMemberGuards(memberAuthPorts),
       admin: createAdminGuards(adminAccess.ports),
     },
-    idempotency: createRedisIdempotencyStore(redis),
+    // P-1003: the lease of a running request, platform.idempotency_lease_seconds.
+    idempotency: {
+      ...createRedisIdempotencyStore(redis),
+      leaseMs: () => idempotencySetting['platform.idempotency_lease_seconds']() * 1000,
+    },
     realtime: { gateway, adminStream },
     adminSearch,
     webhooks,
@@ -1959,6 +2016,8 @@ const app = createApp({
 await dummyPasswordHash();
 
 // `fetch` passes the server on, so the WebSocket route can upgrade the request.
+// The live settings' first read, then every 60 s; until it lands every key reads its default.
+liveSettings.start();
 const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
