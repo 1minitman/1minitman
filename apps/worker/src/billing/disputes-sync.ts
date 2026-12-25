@@ -1,5 +1,6 @@
 import type { Database } from '@1minitman/db';
 import type { Chargeback, FlutterwaveChargebacks } from '@1minitman/billing';
+import { readWholeSetting } from '../config/settings';
 import type { Logger } from '../platform/logger';
 import { openChargebackCases } from './chargeback-case';
 
@@ -28,6 +29,16 @@ export const WINDOW_DAYS = 180;
 const MAX_PAGES = 50;
 /** An open dispute this close to its due date raises an alert. */
 export const DUE_ALERT_HOURS = 24;
+/** P-1008 (TRX-784): both as keys, read when each run starts (migration 0290). */
+export const DISPUTES_SETTINGS = {
+  lookbackDays: { key: 'billing.disputes_lookback_days', fallback: WINDOW_DAYS, min: 30, max: 365 },
+  dueAlertHours: {
+    key: 'billing.dispute_due_alert_hours',
+    fallback: DUE_ALERT_HOURS,
+    min: 1,
+    max: 168,
+  },
+} as const;
 /** Who is alerted: the admins who may decide disputes (ADM A20). */
 export const DISPUTES_PERMISSION = 'billing.disputes';
 export const DISPUTE_DUE_TYPE = 'billing.dispute_due';
@@ -141,7 +152,9 @@ export const syncDisputes = async (
   options: { signal?: AbortSignal } = {},
 ): Promise<DisputesOutcome> => {
   const now = deps.now?.() ?? new Date();
-  const from = dayOf(new Date(now.getTime() - WINDOW_DAYS * 86_400_000));
+  const lookbackDays = await readWholeSetting(deps.database, DISPUTES_SETTINGS.lookbackDays);
+  const dueAlertHours = await readWholeSetting(deps.database, DISPUTES_SETTINGS.dueAlertHours);
+  const from = dayOf(new Date(now.getTime() - lookbackDays * 86_400_000));
   const outcome: DisputesOutcome = {
     pages: 0,
     seen: 0,
@@ -193,7 +206,7 @@ export const syncDisputes = async (
      WHERE status = 'needs_response' AND evidence_submitted_at IS NULL
        AND evidence_due_by IS NOT NULL
        AND evidence_due_by <= ${now.toISOString()}::timestamptz
-                              + make_interval(hours => ${DUE_ALERT_HOURS})
+                              + make_interval(hours => ${dueAlertHours})
      ORDER BY evidence_due_by`;
   for (const { id } of due) {
     outcome.alerted += await alert(

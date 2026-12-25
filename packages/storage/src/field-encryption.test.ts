@@ -202,6 +202,39 @@ describe('field cipher with KMS (production)', () => {
     ).rejects.toThrow('wrapped by key');
     expect(kms.seen).toEqual([]);
   });
+
+  test('vendors.aws.timeout_ms is read on every KMS call (P-1005)', async () => {
+    // A KMS that answers after 60 ms unless the call's signal aborts first.
+    const key = Buffer.alloc(32, 9).toString('base64');
+    const slow = ((_input: unknown, init?: RequestInit) =>
+      new Promise<Response>((resolve, reject) => {
+        const timer = setTimeout(
+          () =>
+            resolve(
+              Response.json({
+                CiphertextBlob: Buffer.from('kms-wrapped').toString('base64'),
+                Plaintext: key,
+              }),
+            ),
+          60,
+        );
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timer);
+          reject(init.signal?.reason);
+        });
+      })) as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const timeoutMs = () => {
+      reads += 1;
+      return Promise.resolve(current);
+    };
+    const source = kmsFieldKeySource({ ...config, fetch: slow, timeoutMs });
+    expect((await source.generate()).key.byteLength).toBe(32);
+    current = 20;
+    await expect(source.generate()).rejects.toThrow();
+    expect(reads).toBe(2);
+  });
 });
 
 describe('key source from the environment', () => {

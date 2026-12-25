@@ -39,6 +39,8 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const prefix = `test_p0498_${letters}`;
+  // P-1007: the hits page's top-members length, set by the test that reads it.
+  let topMembers = 20;
   const token = `zq${letters}qz`;
   const admins: string[] = [];
   const roleIds: string[] = [];
@@ -125,7 +127,11 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
         rateLimits: { policies, limiter: createMemoryRateLimiter() },
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe, approvals: access.approvals },
-        safetyRules: createSafetyRulesModule({ database, logger: base.logger }),
+        safetyRules: createSafetyRulesModule({
+          database,
+          logger: base.logger,
+          topMembers: () => topMembers,
+        }),
       },
     });
   });
@@ -371,6 +377,43 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
     expect((await access.approvals.approve(actor(second), a, null)).ok).toBe(true);
     expect((await access.approvals.approve(actor(second), b, null)).ok).toBe(false);
     expect(await ruleOf(key)).toMatchObject({ version: 2 });
+  });
+
+  test('the hits page names abuse_rules.hits_top_members members, the most hit first, read per request (P-1007)', async () => {
+    const rule = await created(`${prefix}_top`, keyword());
+    const id = rule.id as string;
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    const members: string[] = [];
+    try {
+      for (const n of [1, 2]) {
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO users (email, first_name)
+          VALUES (${`rules.${run}.top${n}@example.test`}, 'Synthetic')
+          RETURNING id::text AS id`;
+        members.push(row!.id);
+      }
+      const [most, next] = members as [string, string];
+      await owner`
+        INSERT INTO abuse_rule_hits (rule_id, user_id, surface, action_taken)
+        VALUES (${id}, ${most}, 'bio', 'flag'), (${id}, ${most}, 'bio', 'flag'),
+               (${id}, ${next}, 'bio', 'flag')`;
+      const top = async () =>
+        (
+          (await json(await call(reader, 'GET', `/abuse-rules/${id}/hits?days=7&limit=25`)))
+            .summary as { top_members: { member: { user_id: string } }[] }
+        ).top_members.map((row) => row.member.user_id);
+      topMembers = 1;
+      expect(await top()).toEqual([most]);
+      topMembers = 2;
+      expect(await top()).toEqual([most, next]);
+    } finally {
+      topMembers = 20;
+      if (members.length > 0) await owner`DELETE FROM users WHERE id IN ${owner(members)}`;
+      await owner.end();
+    }
   });
 
   test('the list: version, hits over 7 days, the pending change; filters', async () => {

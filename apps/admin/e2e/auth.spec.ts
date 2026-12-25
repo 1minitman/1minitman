@@ -733,6 +733,126 @@ test.describe('your security', () => {
   });
 });
 
+test.describe('P-1021: own-account refusals', () => {
+  test('P-1021: C4 the break-glass account is told it uses its hardware key only', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security', { factors: [passkeyFactor()] });
+    console.answer('POST /admin/v1/me/mfa/totp/start', () =>
+      problem(409, 'illegal_state', { cause: 'break_glass' }),
+    );
+    await page.getByTestId('security.add').click();
+    const dialog = page.getByTestId('security.add.dialog');
+    await dialog.getByTestId('factor.app.label').fill('New phone');
+    await dialog.getByTestId('factor.app.start').click();
+    await expect(dialog).toContainText(
+      'The break-glass account signs in with its hardware key only. It can’t add an authenticator app.',
+    );
+    await expect(dialog.getByTestId('factor.code')).toHaveCount(0);
+  });
+
+  for (const [status, reason] of [
+    [404, 'not_found'],
+    [409, 'illegal_state'],
+  ] as const) {
+    test(`P-1021: C4 a setup gone or confirmed (${status}) goes back to the start and says so`, async ({
+      page,
+    }) => {
+      const console = await open(page, '/account/security', { factors: [passkeyFactor()] });
+      console.answer('POST /admin/v1/me/mfa/totp/confirm', () => problem(status, reason));
+      await page.getByTestId('security.add').click();
+      const dialog = page.getByTestId('security.add.dialog');
+      await dialog.getByTestId('factor.app.label').fill('New phone');
+      await dialog.getByTestId('factor.app.start').click();
+      await dialog.getByTestId('factor.code').fill(GOOD_CODE);
+      await dialog.getByTestId('factor.confirm').click();
+      await expect(dialog).toContainText('This setup can’t be finished');
+      await expect(dialog).toContainText('It has ended or was already confirmed.');
+      await expect(dialog.getByTestId('factor.code')).toHaveCount(0);
+      await expect(dialog.getByTestId('factor.app.start')).toBeVisible();
+    });
+  }
+
+  test('P-1021: C5 a method already removed (404) reads "me" again, so it leaves the list', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/security');
+    console.answer('DELETE /admin/v1/me/mfa/{factor_id}', (_body, state) => {
+      // Removed elsewhere meanwhile: gone from the account, and this delete finds nothing.
+      state.factors = state.factors.filter((factor) => factor.kind !== 'webauthn');
+      return problem(404, 'not_found');
+    });
+    const factors = page.getByTestId('security.factor');
+    await expect(factors).toHaveCount(2);
+    const reads = () =>
+      console.state.calls.filter((call) => call.method === 'GET' && call.path === '/admin/v1/me')
+        .length;
+    const before = reads();
+    await page.getByRole('button', { name: 'Remove Laptop' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Laptop' }).click();
+    await expect.poll(reads).toBeGreaterThan(before);
+    await expect(factors).toHaveCount(1);
+    await expect(factors.first()).toContainText('Work phone');
+  });
+});
+
+test.describe('P-1021 (C6): too many tries pauses the form', () => {
+  const LIMIT_S = 30;
+
+  test('P-1021: C6 sign-in: a 429 holds Sign in for retry_after_seconds', async ({ page }) => {
+    await page.clock.install();
+    const console = await open(page, '/sign-in', { session: 'none' });
+    console.answer('POST /admin/v1/auth/password', () =>
+      problem(429, 'rate_limited', { retry_after_seconds: LIMIT_S }),
+    );
+    await fillSignIn(page);
+    await expect(page.getByText(/Fields are paused until \d\d:\d\d\./)).toBeVisible();
+    await expect(page.getByTestId('sign-in.submit')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000);
+    await expect(page.getByTestId('sign-in.submit')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000 + 1_000);
+    await expect(page.getByTestId('sign-in.submit')).toBeEnabled();
+  });
+
+  test('P-1021: C6 second step: a 429 holds Confirm for retry_after_seconds', async ({ page }) => {
+    await page.clock.install();
+    const console = await open(page, '/sign-in', { session: 'none', factors: [totpFactor()] });
+    await fillSignIn(page);
+    await expect(page).toHaveURL(/\/sign-in\/mfa$/);
+    console.answer('POST /admin/v1/auth/mfa/totp', () =>
+      problem(429, 'rate_limited', { retry_after_seconds: LIMIT_S }),
+    );
+    await page.getByTestId('mfa.code').fill(GOOD_CODE);
+    await page.getByTestId('mfa.confirm').click();
+    await expect(page.getByText(/Wait 30 seconds/)).toBeVisible();
+    await expect(page.getByTestId('mfa.confirm')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000);
+    await expect(page.getByTestId('mfa.confirm')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000 + 1_000);
+    await expect(page.getByTestId('mfa.confirm')).toBeEnabled();
+  });
+
+  test("P-1021: C6 Confirm it's you: a 429 holds Confirm for retry_after_seconds", async ({
+    page,
+  }) => {
+    await page.clock.install();
+    const console = await open(page, '/account/security', { recentlyVerified: false });
+    console.answer('POST /admin/v1/auth/step-up', () =>
+      problem(429, 'rate_limited', { retry_after_seconds: LIMIT_S }),
+    );
+    await page.getByRole('button', { name: 'Remove Laptop' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Laptop' }).click();
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByTestId('step-up')).toContainText(/Wait 30 seconds/);
+    await expect(page.getByTestId('step-up.confirm')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000);
+    await expect(page.getByTestId('step-up.confirm')).toBeDisabled();
+    await forwardClock(page, (LIMIT_S / 2) * 1000 + 1_000);
+    await expect(page.getByTestId('step-up.confirm')).toBeEnabled();
+  });
+});
+
 test.describe('idempotency keys', () => {
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 

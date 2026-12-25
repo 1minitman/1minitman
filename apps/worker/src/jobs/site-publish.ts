@@ -1,5 +1,6 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
@@ -32,6 +33,13 @@ export const BUILD_TIMEOUT_MS = 10 * 60_000;
 export const STALE_RUN_MINUTES = 30;
 /** At most this many paths are purged and smoke-tested; more changed: the home page stands in. */
 export const MAX_PATHS = 50;
+/** P-1008 (TRX-784): the cap as a key, read when each run claims (migration 0290). */
+export const MAX_PATHS_SETTING = {
+  key: 'cms.publish_max_paths',
+  fallback: MAX_PATHS,
+  min: 1,
+  max: 500,
+} as const;
 
 export type StepName = 'deploy' | 'build' | 'purge' | 'sitemap' | 'smoke_test' | 'rollback';
 
@@ -112,9 +120,12 @@ const LIVE = sql`CASE r.entity_type
   END`;
 
 /** The paths to purge and smoke-test: the home page and each changed item's, capped. */
-export const changedPaths = (paths: readonly (string | null)[]): string[] => {
+export const changedPaths = (
+  paths: readonly (string | null)[],
+  maxPaths: number = MAX_PATHS,
+): string[] => {
   const unique = [...new Set(['/', ...paths.filter((p): p is string => Boolean(p))])];
-  return unique.length > MAX_PATHS ? ['/'] : unique;
+  return unique.length > maxPaths ? ['/'] : unique;
 };
 
 /** A short error for the run: never a token, a URL or a stack. */
@@ -134,14 +145,35 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     else logger.warn('site deployer not configured: queued runs wait', { queued });
   };
 
-  const claim = (database: Database) =>
-    withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
+  /** `interrupted` receives the ids of runs found cut off mid-build, for their alerts. */
+  const claim = async (database: Database, interrupted: string[]) => {
+    const maxPaths = await readWholeSetting(database, MAX_PATHS_SETTING);
+    return withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
+      // P-1026 (TRX-802): one claim at a time. Without it, two runs that check for a running
+      // build at the same moment both find none and both deploy.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('site.publish', 0))`);
       // A run cut off mid-build is closed; nothing of it is rolled back (its outcome is unknown).
-      await tx.execute(sql`
+      // P-1026: its work is queued again (a cache purge or an unpublish must not be lost) and it
+      // raises the job.failed alert after this transaction.
+      const stale = (await tx.execute(sql`
         UPDATE cms_publish_runs SET status = 'failed', finished_at = now(),
                error = 'The build was interrupted before it finished.'
          WHERE status = 'running' AND started_at < now() - make_interval(mins => ${STALE_RUN_MINUTES})
-           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))`);
+           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
+        RETURNING id::text AS id, entity_type, entity_id, version, trigger`)) as unknown as {
+        id: string;
+        entity_type: string;
+        entity_id: string;
+        version: number;
+        trigger: string;
+      }[];
+      for (const run of stale) {
+        interrupted.push(run.id);
+        await tx.execute(sql`
+          INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, trigger)
+          VALUES (${run.entity_type}, ${run.entity_id}, ${run.version}, 'queued', ${run.trigger})
+          ON CONFLICT (entity_id) WHERE status = 'queued' AND entity_type = 'site' DO NOTHING`);
+      }
       const running = (await tx.execute(sql`
         SELECT 1 FROM cms_publish_runs WHERE status = 'running'
            AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[])) LIMIT 1`)) as unknown as unknown[];
@@ -164,11 +196,18 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
       if (rows.length === 0) return null;
       return {
         ids: rows.map((r) => r.id),
-        paths: changedPaths(rows.flatMap((r) => [r.path, r.listing])),
+        paths: changedPaths(
+          rows.flatMap((r) => [r.path, r.listing]),
+          maxPaths,
+        ),
         // A listing page stays up when one of its items goes: it is smoke-tested either way.
-        live: changedPaths(rows.flatMap((r) => [r.live ? r.path : null, r.listing])),
+        live: changedPaths(
+          rows.flatMap((r) => [r.live ? r.path : null, r.listing]),
+          maxPaths,
+        ),
       };
     });
+  };
 
   const queuedCount = async (database: Database) => {
     const [row] = (await withWorkerTx(
@@ -310,7 +349,16 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
         return;
       }
       reportState(logger, true, 0);
-      const claimed = await claim(database);
+      const interrupted: string[] = [];
+      const claimed = await claim(database, interrupted);
+      for (const id of interrupted) {
+        logger.warn('site publish run interrupted: queued again', { run_id: id });
+        await notifierOf(database).jobFailed({
+          job: SITE_PUBLISH_JOB,
+          jobId: id,
+          reason: 'run_failed',
+        });
+      }
       if (claimed === null) return;
       if (claimed === 'busy') {
         logger.info('site publish waits: a build is running');

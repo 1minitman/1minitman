@@ -110,6 +110,8 @@ describe.skipIf(!ready)('privacy request evidence on PostgreSQL (P-0759)', () =>
   }
   let officer: Who;
   let bare: Who;
+  // P-1008: the list's cap, set by the test that reads it.
+  let evidenceMax = 10;
 
   const role = async (name: string, permissions: string[]) => {
     const id = await withAdminTx(database, async (tx) => {
@@ -238,6 +240,7 @@ describe.skipIf(!ready)('privacy request evidence on PostgreSQL (P-0759)', () =>
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
         adminAccess: { readMe: access.readMe, approvals: access.approvals },
         privacyRequests: createAdminPrivacyRequestStore(database),
+        privacyEvidenceMax: () => Promise.resolve(evidenceMax),
         privacyEvidence: createPrivacyEvidenceService({
           database,
           config: { get: (key: string) => Promise.resolve(LIMITS[key] ?? null) } as never,
@@ -411,6 +414,24 @@ describe.skipIf(!ready)('privacy request evidence on PostgreSQL (P-0759)', () =>
     expect((await patch(r, [mine, second])).status).toBe(200);
     const updates = (await audit(r)).filter((x) => x.action === 'privacy.request.update');
     expect(updates.at(-1)!.after).toMatchObject({ evidence_media_ids: [mine, second] });
+  });
+
+  test('PATCH evidence_media_ids: at most privacy.evidence_max files, read per request (P-1008)', async () => {
+    const r = await request();
+    const first = await processed(r);
+    const second = await processed(r);
+    try {
+      evidenceMax = 1;
+      const res = await patch(r, [first, second]);
+      expect(res.status).toBe(422);
+      expect((await json(res)).errors).toEqual([
+        { path: 'evidence_media_ids', code: 'too_long', message: 'Too many files (at most 1)' },
+      ]);
+      evidenceMax = 2;
+      expect((await patch(r, [first, second])).status).toBe(200);
+    } finally {
+      evidenceMax = 10;
+    }
   });
 
   test('a closed request’s list does not change (409)', async () => {

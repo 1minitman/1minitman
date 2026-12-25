@@ -75,7 +75,7 @@ export const meetupCreateRoute = createRoute({
   path: '/meetups',
   summary: 'Plan a date or a group event (EV3, GC5)',
   description:
-    'A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite; 403 `blocked` for a blocked pair (rule 29).',
+    'A date by a participant of an open conversation, a group event by the group’s owner or an admin (rule 3), always at an active venue (rule 1; 422 `validation` otherwise). A date starts `proposed` with `invite_expires_at` from `meetup.invite_expiry_hours` and posts a `date_invite` message (rule 5); a group event starts `scheduled`. 409 `illegal_state` while the conversation already has an open invite, and for a conversation that is not live: unmatched, closed, read-only, hidden, or a blocked pair (MOD-09 rule 12: a block is never told; rule 29 still holds, no date is planned).',
   request: { headers: IdempotencyHeadersSchema, body: json(CreateMeetupRequestSchema) },
   responses: {
     ...problemResponses(
@@ -85,7 +85,6 @@ export const meetupCreateRoute = createRoute({
       'not_found',
       'permission',
       'restricted',
-      'blocked',
       'illegal_state',
       ...IDEMPOTENCY,
     ),

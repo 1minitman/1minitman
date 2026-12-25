@@ -305,6 +305,27 @@ describe('P2 Career', () => {
     expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/media?plan=premium&flow=premium');
   });
 
+  // P-1013 (TRX-789) M20: a refused flow read says why with Retry; Continue does not go back.
+  it('in the flow, a refused read of the steps says why with Retry and does not go back', async () => {
+    mockParams = { flow: 'premium' };
+    const steps = await view('premium');
+    view.mockReset();
+    view.mockRejectedValueOnce(problem('dependency_unavailable', 503)).mockResolvedValue(steps);
+    await show(<Career />);
+    expect(screen.getByTestId('upgrade.flow.error')).toHaveTextContent(
+      "We can't reach our servers right now. Try again in a moment.",
+    );
+    await fireEvent.press(screen.getByTestId('p2.save'));
+    await flush();
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId('upgrade.flow.retry'));
+    await flush();
+    expect(screen.queryByTestId('upgrade.flow.error')).toBeNull();
+    await fireEvent.press(screen.getByTestId('p2.save'));
+    await flush();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/upgrade/media?plan=premium&flow=premium');
+  });
+
   it('from PM1 inside a flow it still reads no flow and goes back', async () => {
     mockParams = { flow: 'premium', return: 'pm1' };
     await show(<Career />);

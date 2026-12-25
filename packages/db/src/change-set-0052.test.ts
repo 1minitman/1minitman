@@ -25,6 +25,16 @@ describe.skipIf(!ready)('migration 0052: media upload limits', () => {
       SELECT key, value_type, is_public, min_value::float8 AS min, max_value::float8 AS max, unit,
              group_key FROM remote_config WHERE key LIKE 'media.upload.%' ORDER BY key`;
     expect([...rows]).toEqual([
+      // 0290 (P-1008, TRX-784) adds the abandon margin to the prefix.
+      {
+        key: 'media.upload.abandon_margin_hours',
+        value_type: 'int',
+        is_public: false,
+        min: 1,
+        max: 168,
+        unit: 'hours',
+        group_key: 'presence',
+      },
       {
         key: 'media.upload.max_bytes',
         value_type: 'json',

@@ -98,6 +98,15 @@ test.describe('A20 refunds (P-0890)', () => {
     ]);
     expect(console.keys('POST /admin/v1/billing/refunds')[0]).toBeTruthy();
     expect(await violations(page)).toEqual([]);
+
+    // P-1014: the form starts empty after the 202, so a second press asks for a new refund's
+    // details and sends nothing.
+    await expect(page.getByTestId('refund.amount')).toHaveValue('');
+    await expect(page.getByTestId('refund.reason')).toHaveValue('');
+    await expect(page.getByTestId('refund.access_revoke_now')).not.toBeChecked();
+    await expect(page.getByTestId('refund.note')).toHaveValue('');
+    await page.getByTestId('refund.send').click();
+    expect(console.sent('POST /admin/v1/billing/refunds')).toHaveLength(1);
   });
 
   test('Apple refunds App Store purchases: no form', async ({ page }) => {
@@ -205,6 +214,32 @@ test.describe('A20 disputes (P-0890)', () => {
       { reason: 'Member was double charged' },
     ]);
     expect(await violations(page)).toEqual([]);
+  });
+
+  test('P-1014: an accept that gets no answer stays open with its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/revenue/disputes/${OPEN_DISPUTE}`);
+    const operation = `POST /admin/v1/billing/disputes/${OPEN_DISPUTE}/accept`;
+    console.dropNext(operation);
+    await page.getByTestId('dispute.accept').click();
+    await page.getByTestId('dispute.dialog_reason').fill('Member was double charged');
+    await page.getByTestId('dispute.confirm').click();
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(page.getByTestId('dispute.dialog')).toBeVisible();
+    await expect(page.getByTestId('dispute.dialog_reason')).toHaveValue(
+      'Member was double charged',
+    );
+    await page.getByTestId('dispute.confirm').click();
+    await expect(page.getByTestId('dispute.decision')).toContainText('Accepted by admin');
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
   });
 
   test('overdue says so', async ({ page }) => {

@@ -466,6 +466,34 @@ describe('digest (the integrity check on complete, GAP-MOD04-11)', () => {
       hanging.digest({ bucket: 'quarantine', key: 'h/5' }, { maxBytes: 10 }),
     ).rejects.toBeInstanceOf(OutboundTimeoutError);
   });
+
+  test('vendors.r2.digest_timeout_ms is read on every digest (P-1005)', async () => {
+    // A store that answers 404 after 60 ms: 1000 ms lets it through, 20 ms does not.
+    const slow = (() =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(new Response(null, { status: 404 })), 60);
+      })) as unknown as typeof fetch;
+    let current = 1000;
+    let reads = 0;
+    const tuned = createR2Storage({
+      endpoint: local.endpoint,
+      ...local.credentials,
+      buckets,
+      digestTimeoutMs: () => {
+        reads += 1;
+        return Promise.resolve(current);
+      },
+      fetch: slow,
+    });
+    expect(await tuned.digest({ bucket: 'quarantine', key: 'h/6' }, { maxBytes: 10 })).toEqual({
+      outcome: 'missing',
+    });
+    current = 20;
+    await expect(
+      tuned.digest({ bucket: 'quarantine', key: 'h/6' }, { maxBytes: 10 }),
+    ).rejects.toBeInstanceOf(OutboundTimeoutError);
+    expect(reads).toBe(2);
+  });
 });
 
 describe('verifyUpload (the quarantine hand-off check on complete)', () => {

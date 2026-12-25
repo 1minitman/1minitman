@@ -98,7 +98,11 @@ function Security() {
       setDone(t('admin.security.removed'));
       void refresh();
     },
-    onError: failed,
+    onError: (error) => {
+      failed(error);
+      // P-1021 (C5): a factor already gone (404) is read again, so it leaves the list.
+      if (problemOf(error).status === 404) void refresh();
+    },
   });
 
   const makeCodes = useMutation({

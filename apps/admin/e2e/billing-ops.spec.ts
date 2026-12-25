@@ -10,7 +10,7 @@ import {
   UNSIGNED_HOOK,
   answerBillingOps,
 } from './support/billing-ops';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, type FakeConsole, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
@@ -64,6 +64,70 @@ test.describe('the A19 operations (P-0911)', () => {
       { reason: 'Store says premium since Monday' },
     ]);
     expect(console.keys(`POST /admin/v1/billing/drift/${DRIFTED}/resync`)[0]).toBeTruthy();
+  });
+
+  // P-1014: a write that gets no answer stays open, with what was typed, and the second press
+  // carries the same Idempotency-Key, so the API runs it once (drift, replay, explain).
+  const keptOpen = async (page: Page, console: FakeConsole, operation: string, done: string) => {
+    await expect(
+      page.getByText('No answer came back, so it may or may not have gone through.', {
+        exact: false,
+      }),
+    ).toBeVisible();
+    await expect(page.getByTestId('billing.ops_dialog')).toBeVisible();
+    await page.getByTestId('billing.ops_confirm').click();
+    await expect(page.getByText(done)).toBeVisible();
+    await expect(page.getByTestId('billing.ops_dialog')).toHaveCount(0);
+    const keys = console.keys(operation);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  };
+
+  test('P-1014: a re-sync that gets no answer keeps the dialog and its reason; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/revenue/drift');
+    const operation = `POST /admin/v1/billing/drift/${DRIFTED}/resync`;
+    console.dropNext(operation);
+    await page.getByTestId('billing.drift_table').getByTestId('billing.resync').click();
+    await confirmWith(page, 'Store says premium since Monday');
+    await expect(page.getByTestId('billing.ops_reason')).toHaveValue(
+      'Store says premium since Monday',
+    );
+    await keptOpen(page, console, operation, 'The member is re-synced.');
+  });
+
+  test('P-1014: a replay that gets no answer stays open; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/revenue/webhooks/${FAILED_HOOK}`);
+    const operation = `POST /admin/v1/billing/webhooks/${FAILED_HOOK}/replay`;
+    console.dropNext(operation);
+    await page.getByTestId('billing.replay').click();
+    await confirmWith(page, 'Provider timed out; retry now');
+    await expect(page.getByTestId('billing.ops_reason')).toHaveValue(
+      'Provider timed out; retry now',
+    );
+    await keptOpen(page, console, operation, 'The event is queued to be applied again.');
+  });
+
+  test('P-1014: a mark explained that gets no answer stays open with its note; sending again carries the same key', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/revenue/reconciliation/${RUN}`);
+    const operation = `POST /admin/v1/billing/reconciliation/items/${OPEN_ITEM}/explain`;
+    console.dropNext(operation);
+    await page.getByTestId('billing.explain').click();
+    await confirmWith(
+      page,
+      'Checked with Flutterwave support',
+      'Test charge refunded the same day',
+    );
+    await expect(page.getByTestId('billing.ops_note')).toHaveValue(
+      'Test charge refunded the same day',
+    );
+    await keptOpen(page, console, operation, 'The difference is marked explained.');
   });
 
   test('drift without billing.webhooks_replay: the list, no re-sync', async ({ page }) => {

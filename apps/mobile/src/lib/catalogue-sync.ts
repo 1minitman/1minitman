@@ -5,6 +5,7 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { unsignedApi } from './auth/session';
 import { OVERLAY_KEYS, usableStrings, useCatalogueStore, type Overlay } from './catalogue';
 import { useConfigStore } from './config';
+import { isAppError } from './errors';
 import { kv } from './storage/kv';
 
 // The network side of the catalogue overlay (P-0714): see catalogue.ts. Kept apart so screens
@@ -33,7 +34,7 @@ export const createCatalogueSync =
           header: kept?.etag ? { 'if-none-match': kept.etag } : undefined,
         },
       });
-      if (answered.response.status === 304 || !answered.response.ok) return;
+      if (!answered.response.ok) return;
       const parsed = I18nCatalogueSchema.safeParse(answered.data);
       if (!parsed.success || parsed.data.locale !== locale) return;
       const overlay: Overlay = {
@@ -43,8 +44,12 @@ export const createCatalogueSync =
       };
       kv.set(OVERLAY_KEYS[locale], overlay);
       useCatalogueStore.getState().set(locale, overlay);
-    } catch {
-      // The bundle is the floor.
+    } catch (thrown) {
+      // P-1013 (TRX-789): `createApiFetch` throws on every status that is not 2xx, so a 304 (the
+      // ETag matched) arrives here, as an error with status 304, never as an answer: the overlay
+      // kept is current, so it stays.
+      if (isAppError(thrown) && thrown.status === 304) return;
+      // Anything else: the bundle is the floor.
     }
   };
 

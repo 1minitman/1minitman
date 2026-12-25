@@ -20,6 +20,7 @@ import type {
   SignInRepository,
   SignInState,
 } from './sign-in-ports';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 /*
  * Admin sign-in (MOD-01-API-04b, rules 8–12 and 15, [ADM A02]):
@@ -97,7 +98,8 @@ export interface SignInDeps {
   sleep?: (ms: number) => Promise<void>;
   /** The password check; tests count its calls to prove rule 8 without a clock. */
   verifyPassword?: (password: string, hash: string) => Promise<boolean>;
-  pendingSeconds: number;
+  /** A number or a getter (P-1003: `admin.pending_signin_seconds`). */
+  pendingSeconds: LiveNumber;
   /** Null when passkeys are not configured: the passkey step answers 503 (TOTP still works). */
   passkeys: PasskeyVerifier | null;
   /** The sign-in alerts (MOD-01-API-09 (a)); none in tools and older tests. */
@@ -243,7 +245,7 @@ export const createSignIn = (deps: SignInDeps) => {
     return {
       ok: true,
       pendingToken,
-      expiresAt: new Date(now().getTime() + deps.pendingSeconds * 1000),
+      expiresAt: new Date(now().getTime() + liveValue(deps.pendingSeconds) * 1000),
       factors: factors.map(({ id, kind, label }) => ({ id, kind, label })),
       passkeysEnabled: deps.passkeys !== null,
       recoveryCodesEnabled: (await repo.recoveryCodesLeft(admin.id)) > 0,

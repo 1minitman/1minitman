@@ -49,6 +49,7 @@
   "admin.sanctions.problem_sort_invalid": "Enter a whole number from 0 to 32,767.",
   "admin.sanctions.problem_no_change": "Nothing has changed.",
   "admin.sanctions.problem_server": "The server refused this.",
+  "admin.sanctions.reason_in_use": "An active safety macro still uses this reason code. Change or turn off that macro first, then try again.",
   "admin.sanctions.category_minor": "Possible minor",
   "admin.sanctions.category_fake": "Fake profile",
   "admin.sanctions.category_harass": "Harassment",

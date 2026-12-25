@@ -1,0 +1,67 @@
+# P-0996 (TRX-771), first half of signing in on a new device: from a clean install, L1 with the
+# e-mail and password of the account the sign-up flow made, then L2 (this device is new, so a
+# code is asked for) by e-mail. The runner reads the code from the local mail sink and passes it
+# to auth-sign-in-finish.yaml.
+appId: ${APP_ID}
+name: Sign-in · e-mail and password, up to the code
+tags:
+  - signed-out
+  - auth
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - clearKeychain
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: 'welcome.cta.signIn'
+    timeout: 90000
+- tapOn:
+    id: 'welcome.cta.signIn'
+- extendedWaitUntil:
+    visible:
+      id: 'signIn.email'
+    timeout: 15000
+- tapOn:
+    id: 'signIn.email'
+- inputText: ${EMAIL}
+- tapOn:
+    id: 'signIn.password'
+- inputText: ${PASSWORD}
+- tapOn:
+    id: 'signIn.submit'
+- waitForAnimationToEnd:
+    timeout: 5000
+- runFlow: ../onboarding/dismiss-save-password.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'verifyDevice.method.email'
+    timeout: 20000
+- tapOn:
+    id: 'verifyDevice.method.email'
+# Send code is below the choices (and under the keyboard L1 left open): scrolled to and tapped
+# until the code screen opens.
+- repeat:
+    times: 3
+    while:
+      notVisible:
+        id: 'verifyCode'
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: 'verifyDevice.sendCode'
+          direction: DOWN
+          timeout: 5000
+          optional: true
+      - tapOn:
+          id: 'verifyDevice.sendCode'
+          optional: true
+      - waitForAnimationToEnd:
+          timeout: 5000
+- extendedWaitUntil:
+    visible:
+      id: 'verifyCode'
+    timeout: 20000

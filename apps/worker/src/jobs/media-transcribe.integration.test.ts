@@ -158,14 +158,31 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     expect(await hits(answer!)).toBe(1);
   });
 
+  test('two jobs that overlap on one asset: the first transcript is kept and its hit written once; the later job writes nothing (P-1025)', async () => {
+    const { media, answer } = await voice();
+    // The vendor answers this job only after another job for the same asset has finished: that
+    // one stores its transcript (and its hit) while this one waits for the vendor.
+    const overlapping: Transcriber = {
+      name: 'overlapping',
+      transcribe: async () => {
+        await job(fixed(`first ${WORD}`).transcriber).handle({ media_id: media }, context());
+        return { text: `second ${WORD}`, language: 'en' };
+      },
+    };
+    await job(overlapping).handle({ media_id: media }, context());
+    expect((await mediaOf(media)).transcript).toBe(`first ${WORD}`);
+    expect((await answerOf(answer!)).transcript).toBe(`first ${WORD}`);
+    expect(await hits(answer!)).toBe(1);
+  });
+
   test('no transcript leaves the answer pending, marks the asset unavailable, and the poller stops sending it (GAP-MOD04-14)', async () => {
     const { media, answer } = await voice();
     await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
     const sent: { name: string; data: unknown; key: unknown }[] = [];
     const queue = {
-      send: (name: string, data: object, options?: { singletonKey?: string }) => {
+      upsert: (name: string, data: object, options?: { singletonKey?: string }) => {
         sent.push({ name, data, key: options?.singletonKey });
-        return Promise.resolve('job-id');
+        return Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 });
       },
     } as never;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
@@ -216,9 +233,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     const image = await voice({ kind: 'chat_image' });
     const ids: string[] = [];
     const queue = {
-      send: (_name: string, data: { media_id: string }) => {
+      upsert: (_name: string, data: { media_id: string }) => {
         ids.push(data.media_id);
-        return Promise.resolve('job-id');
+        return Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 });
       },
     } as never;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });

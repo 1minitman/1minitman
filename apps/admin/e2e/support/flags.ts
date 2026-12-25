@@ -93,7 +93,14 @@ export const answerFlags = (
   console: FakeConsole,
   options: { requests?: unknown[]; admins?: [string, string][] } = {},
 ) => {
-  const find = (path: string) => flags().find((item) => path.endsWith(`/${item.key}`));
+  // Changes made behind the page ("another admin"), each moving the flag's version on.
+  const changed = new Map<string, { fields: Record<string, unknown>; etag: string }>();
+  const find = (path: string) => {
+    const found = flags().find((item) => path.endsWith(`/${item.key}`));
+    const change = found && changed.get(found.key);
+    return found && change ? { ...found, ...change.fields } : found;
+  };
+  const versionOf = (key: string) => changed.get(key)?.etag ?? etagOf(key);
   console.answer('GET /admin/v1/config/flags', (_body, state) => {
     const refused = permitted(state, 'config.flags');
     return refused ?? { status: 200, json: page(flags()) };
@@ -103,7 +110,7 @@ export const answerFlags = (
     if (refused) return refused;
     const found = find(path);
     return found
-      ? { status: 200, json: found, headers: { etag: etagOf(found.key) } }
+      ? { status: 200, json: found, headers: { etag: versionOf(found.key) } }
       : problem(404, 'not_found');
   });
   console.answer('GET /admin/v1/config/flags/{key}/overrides', (_body, _state, path) => ({
@@ -141,7 +148,7 @@ export const answerFlags = (
     const found = find(path);
     if (!found) return problem(404, 'not_found');
     const last = state.calls.at(-1);
-    if (last?.ifMatch !== etagOf(found.key)) return problem(412, 'precondition_failed');
+    if (last?.ifMatch !== versionOf(found.key)) return problem(412, 'precondition_failed');
     const change = body as Record<string, unknown>;
     const fields = Object.keys(change).filter((key) => key !== 'reason');
     if (found.is_kill_switch && found.enabled && fields.length === 1 && change.enabled === false) {
@@ -211,4 +218,12 @@ export const answerFlags = (
         : [],
     ),
   }));
+  return {
+    /** Another admin's change to a flag: its fields as given, and a newer version (`ETag`). */
+    changeBehind: (key: string, fields: Record<string, unknown>) => {
+      const etag = `"${2_000_000_000_000_000 + changed.size + 1}"`;
+      changed.set(key, { fields: { ...changed.get(key)?.fields, ...fields }, etag });
+      return etag;
+    },
+  };
 };

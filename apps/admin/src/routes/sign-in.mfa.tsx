@@ -4,7 +4,7 @@ import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-ro
 import { useState, type FormEvent } from 'react';
 import { AuthFrame, linkClass } from '../auth/auth-frame';
 import { formatClock } from '../auth/format';
-import { usePause } from '../auth/use-pause';
+import { rateLimitEnd, usePause } from '../auth/use-pause';
 import { PasskeyError, askForPasskey, passkeysSupported } from '../auth/webauthn';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -76,6 +76,10 @@ function SecondStep() {
           : t('error.locked'),
         body: t('admin.auth.locked_body'),
       });
+    } else if (problem.reason === 'rate_limited') {
+      // P-1021 (C6): too many tries pauses the form, as a lock does, for as long as the API says.
+      setLockedUntil(rateLimitEnd(problem));
+      setMessage({ title: t('admin.auth.problem_title'), body: problemMessage(problem) });
     } else if (problem.reason === 'ip_not_allowed') {
       setMessage({ title: t('admin.auth.network_title'), body: t('admin.auth.network_body') });
     } else {

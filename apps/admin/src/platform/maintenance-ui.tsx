@@ -2,7 +2,7 @@ import { Button, ConfirmDialog, useToast } from '@1minitman/ui-web';
 import { Link } from '@tanstack/react-router';
 import { Construction } from 'lucide-react';
 import { t } from '../lib/i18n';
-import { bannerText, liveWindow, type MaintenanceWindow } from '../lib/maintenance';
+import { bannerText, type MaintenanceWindow } from '../lib/maintenance';
 import { problemMessage, problemOf } from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 import { isStepUpCancelled, useLiveMaintenance, useMaintenanceEnd } from './config-queries';
@@ -15,7 +15,8 @@ import { isStepUpCancelled, useLiveMaintenance, useMaintenanceEnd } from './conf
  */
 export const MaintenanceBanner = () => {
   const query = useLiveMaintenance();
-  const live = liveWindow(query.data?.items ?? []);
+  // Every window the read answers is in force; the newest start comes first.
+  const live = query.data?.items[0];
   if (!live) return null;
   return (
     <div

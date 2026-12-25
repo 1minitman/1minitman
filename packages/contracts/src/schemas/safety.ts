@@ -170,8 +170,8 @@ export const AgeCheckStatusSchema = z.enum(AGE_CHECK_STATUSES);
 /** `reports.details` (≤ 1,000, [DD §9]). */
 export const REPORT_DETAILS_MAX = 1000;
 /**
- * Screenshots on one report. No config key holds it (GAP-MOD09-08; MOD-09-DB-01 seeds none), so
- * the contract fixes it until one does (GAP-MOD09-20).
+ * Screenshots on one report: the ceiling. The server enforces `reports.screenshots_max` (public,
+ * 0..5; P-1008, TRX-784), seeded at this value (GAP-MOD09-08, GAP-MOD09-20).
  */
 export const REPORT_SCREENSHOTS_MAX = 5;
 /** A `report_reasons.key`. */

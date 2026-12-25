@@ -1,4 +1,4 @@
-import { DEFAULT_SEND_TIMEOUT_MS, isRecord, postJson, trimTrailingSlashes } from './http';
+import { isRecord, sendTimeoutOf, type SendTimeout, postJson, trimTrailingSlashes } from './http';
 import {
   SenderError,
   type PushReceipt,
@@ -32,7 +32,8 @@ export interface ExpoConfig {
    * accepts sends without it, so its absence never makes the sender unconfigured.
    */
   accessToken?: string;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.default.timeout_ms` (P-1005). */
+  timeoutMs?: SendTimeout;
   /** A local stand-in's address in tests. */
   baseUrl?: string;
   fetch?: typeof fetch;
@@ -97,7 +98,7 @@ export const createExpoPushSender = (config: ExpoConfig = {}): PushSender => {
           ...(message.sound === undefined ? {} : { sound: message.sound }),
           ...(message.contentAvailable ? { _contentAvailable: true } : {}),
         })),
-        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,
       });
@@ -121,7 +122,7 @@ export const createExpoPushSender = (config: ExpoConfig = {}): PushSender => {
         url: `${baseUrl}/--/api/v2/push/getReceipts`,
         headers,
         body: { ids },
-        timeoutMs: config.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
+        timeoutMs: await sendTimeoutOf(config.timeoutMs),
         signal: options.signal,
         fetch: config.fetch,
       });

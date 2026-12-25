@@ -3,6 +3,7 @@ import { clientError, errorFromResponse } from './errors';
 import { useNetworkStore } from './network';
 import {
   createOutbox,
+  OUTBOX_RATE_LIMIT_WAIT_MS,
   OUTBOX_KEY,
   OUTBOX_MAX_AGE_MS,
   OUTBOX_MAX_FAULTS,
@@ -96,7 +97,13 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'b', action: 'pass' });
     outbox.enqueue('test.reaction', { target: 'c', action: 'like' });
 
-    await expect(outbox.flush()).resolves.toEqual({ sent: 3, visibleSent: 3, dropped: 0, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 3,
+      visibleSent: 3,
+      dropped: 0,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['a', 'b', 'c']);
     expect(server.calls()).toHaveLength(3);
     expect(outbox.pending()).toEqual([]);
@@ -137,7 +144,12 @@ describe('outbox', () => {
     // With the current one removed too, the kind has no sender: its item waits for one.
     removeCurrent();
     outbox.enqueue('test.reaction', { target: 'b', action: 'like' });
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 1 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 0,
+      dropped: 0,
+      left: 1,
+      retryAt: null,
+    });
     expect(current.calls()).toHaveLength(1);
     expect(report).not.toHaveBeenCalled();
   });
@@ -197,7 +209,13 @@ describe('outbox', () => {
     ];
 
     server.failNextWith(clientError('no_connection'));
-    await expect(outbox.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 0, left: 2 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 0,
+      visibleSent: 0,
+      dropped: 0,
+      left: 2,
+      retryAt: null,
+    });
     expect(outbox.pending().map((item) => item.id)).toEqual([a?.id, b?.id]);
 
     await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, left: 0 });
@@ -224,6 +242,73 @@ describe('outbox', () => {
     expect(onDropped).not.toHaveBeenCalled();
   });
 
+  describe('a rate-limited item (P-1013, TRX-789)', () => {
+    const limited = (seconds: number | null) =>
+      errorFromResponse(
+        429,
+        {
+          type: 'tag:1minitman.com,2026:problem:rate_limited',
+          title: 'Title',
+          status: 429,
+          instance: '/v1/thing',
+          request_id: 'req_12345678',
+          reason: 'rate_limited',
+          ...(seconds === null ? {} : { retry_after_seconds: seconds }),
+        },
+        null,
+      );
+
+    it('waits its Retry-After while the other kinds go on, and says when to send again', async () => {
+      const support = fakeServer();
+      const reactions = fakeServer();
+      const outbox = make();
+      outbox.registerSender('test.support', { send: support.send });
+      outbox.registerSender('test.reaction', { send: reactions.send });
+      const first = outbox.enqueue('test.support', { target: 'hello' });
+      const behind = outbox.enqueue('test.support', { target: 'again' });
+      outbox.enqueue('test.reaction', { target: 'a' });
+
+      support.failNextWith(limited(20));
+      await expect(outbox.flush()).resolves.toEqual({
+        sent: 1,
+        visibleSent: 0,
+        dropped: 0,
+        left: 2,
+        retryAt: clock + 20_000,
+      });
+      // The reaction behind it went; the second support message kept its place behind the first.
+      expect(reactions.received()).toEqual(['a']);
+      expect(support.calls()).toEqual([first?.id]);
+      expect(outbox.pending().map((item) => item.id)).toEqual([first?.id, behind?.id]);
+      expect(outbox.pending()[0]?.notBefore).toBe(clock + 20_000);
+
+      // Before the time nothing of that kind is tried; after it, both go in order.
+      clock += 19_000;
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 2 });
+      expect(support.calls()).toEqual([first?.id]);
+      clock += 1_000;
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, left: 0, retryAt: null });
+      expect(support.received()).toEqual(['hello', 'again']);
+    });
+
+    it('waits OUTBOX_RATE_LIMIT_WAIT_MS when the answer names no time, and the wait survives a restart', async () => {
+      const server = fakeServer();
+      const outbox = make();
+      outbox.registerSender('test.support', { send: server.send });
+      outbox.enqueue('test.support', { target: 'hello' });
+      server.failNextWith(limited(null));
+      await expect(outbox.flush()).resolves.toMatchObject({
+        left: 1,
+        retryAt: clock + OUTBOX_RATE_LIMIT_WAIT_MS,
+      });
+      const after = make();
+      after.registerSender('test.support', { send: server.send });
+      await expect(after.flush()).resolves.toMatchObject({ sent: 0, left: 1 });
+      clock += OUTBOX_RATE_LIMIT_WAIT_MS;
+      await expect(after.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
+    });
+  });
+
   it('drops an item the server refuses for good, tells its owner, and carries on with the rest', async () => {
     const server = fakeServer();
     const outbox = make();
@@ -233,7 +318,13 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'b' });
 
     server.failNextWith(problem(404, 'not_found'));
-    await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 1,
+      visibleSent: 0,
+      dropped: 1,
+      left: 0,
+      retryAt: null,
+    });
 
     expect(onDropped).toHaveBeenCalledTimes(1);
     expect(onDropped).toHaveBeenCalledWith(
@@ -253,7 +344,13 @@ describe('outbox', () => {
     clock += OUTBOX_MAX_AGE_MS + 1;
     outbox.enqueue('test.reaction', { target: 'new' });
 
-    await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 1,
+      visibleSent: 0,
+      dropped: 1,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['new']);
     expect(onDropped).toHaveBeenCalledWith(old, 'expired', null);
   });
@@ -273,10 +370,21 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'b' });
 
     for (let run = 1; run < OUTBOX_MAX_FAULTS; run += 1) {
-      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 2 });
+      await expect(outbox.flush()).resolves.toMatchObject({
+        sent: 0,
+        dropped: 0,
+        left: 2,
+        retryAt: null,
+      });
       expect(outbox.pending()[0]).toMatchObject({ id: broken?.id, faults: run });
     }
-    await expect(outbox.flush()).resolves.toEqual({ sent: 1, visibleSent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 1,
+      visibleSent: 0,
+      dropped: 1,
+      left: 0,
+      retryAt: null,
+    });
 
     expect(sent).toEqual(['b']);
     expect(onDropped).toHaveBeenCalledWith(
@@ -336,7 +444,13 @@ describe('outbox', () => {
     };
     storage.set(OUTBOX_KEY, [theirs]);
 
-    await expect(outbox.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 0,
+      visibleSent: 0,
+      dropped: 1,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.calls()).toEqual([]);
   });
 
@@ -350,7 +464,13 @@ describe('outbox', () => {
     // A new launch: the watcher sends at start, before the session is restored.
     const after = make({ member: null });
     after.registerSender('test.reaction', { send: server.send, onDropped });
-    await expect(after.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 0, left: 2 });
+    await expect(after.flush()).resolves.toEqual({
+      sent: 0,
+      visibleSent: 0,
+      dropped: 0,
+      left: 2,
+      retryAt: null,
+    });
     expect(server.calls()).toEqual([]);
     expect(onDropped).not.toHaveBeenCalled();
     expect(after.pending()).toHaveLength(2);
@@ -390,7 +510,12 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'a' });
 
     for (let run = 0; run < OUTBOX_MAX_FAULTS + 2; run += 1) {
-      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 1 });
+      await expect(outbox.flush()).resolves.toMatchObject({
+        sent: 0,
+        dropped: 0,
+        left: 1,
+        retryAt: null,
+      });
     }
     expect(outbox.pending()[0]).toMatchObject({ faults: 0 });
     expect(onDropped).not.toHaveBeenCalled();
@@ -409,7 +534,7 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'a' });
 
     for (let run = 1; run < OUTBOX_MAX_FAULTS; run += 1) await outbox.flush();
-    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 1, left: 0, retryAt: null });
     expect(onDropped).toHaveBeenCalledWith(expect.anything(), 'faulty', expect.anything());
   });
 
@@ -429,13 +554,24 @@ describe('outbox', () => {
     const queued = outbox.enqueue('test.reaction', { target: 'a' });
 
     // The first send after a restart runs before the owning module has registered.
-    await expect(outbox.flush()).resolves.toEqual({ sent: 0, visibleSent: 0, dropped: 0, left: 1 });
-    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 0, left: 1 });
+    await expect(outbox.flush()).resolves.toEqual({
+      sent: 0,
+      visibleSent: 0,
+      dropped: 0,
+      left: 1,
+      retryAt: null,
+    });
+    await expect(outbox.flush()).resolves.toMatchObject({ dropped: 0, left: 1, retryAt: null });
     expect(outbox.pending()).toEqual([queued]);
     expect(report).not.toHaveBeenCalled();
 
     outbox.registerSender('test.reaction', { send: server.send });
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 0, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 1,
+      dropped: 0,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['a']);
     expect(server.calls()).toEqual([queued?.id]);
   });
@@ -449,11 +585,21 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'c' });
 
     // 'a' goes; 'b' has no sender, so 'c' waits behind it instead of overtaking.
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 0, left: 2 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 1,
+      dropped: 0,
+      left: 2,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['a']);
 
     outbox.registerSender('test.late', { send: server.send });
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, dropped: 0, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 2,
+      dropped: 0,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['a', 'b', 'c']);
   });
 
@@ -466,11 +612,21 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'a' });
 
     // Not yet seven days old: still waiting, and holding 'a'.
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, dropped: 0, left: 2 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 0,
+      dropped: 0,
+      left: 2,
+      retryAt: null,
+    });
     expect(report).not.toHaveBeenCalled();
 
     clock += 2;
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 1,
+      dropped: 1,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['a']);
     expect(report).toHaveBeenCalledTimes(1);
     expect(report).toHaveBeenCalledWith(
@@ -643,13 +799,19 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'a' });
     await outbox.flush();
     expect(onRun).toHaveBeenCalledTimes(1);
-    expect(onRun).toHaveBeenLastCalledWith({ sent: 1, visibleSent: 1, dropped: 0, left: 0 }, false);
+    expect(onRun).toHaveBeenLastCalledWith(
+      { sent: 1, visibleSent: 1, dropped: 0, left: 0, retryAt: null },
+      false,
+    );
 
     outbox.enqueue('test.late', { target: 'b' });
     outbox.registerSender('test.late', { send: server.send });
     await settle();
     expect(onRun).toHaveBeenCalledTimes(2);
-    expect(onRun).toHaveBeenLastCalledWith({ sent: 1, visibleSent: 0, dropped: 0, left: 0 }, true);
+    expect(onRun).toHaveBeenLastCalledWith(
+      { sent: 1, visibleSent: 0, dropped: 0, left: 0, retryAt: null },
+      true,
+    );
 
     stopListening();
     await outbox.flush();
@@ -670,11 +832,11 @@ describe('outbox', () => {
     outbox.enqueue('test.reaction', { target: 'a' });
 
     const run = outbox.flush();
-    await expect(run).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
+    await expect(run).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0, retryAt: null });
     await settle();
 
     expect(asked).toHaveLength(1);
-    await expect(asked[0]).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0 });
+    await expect(asked[0]).resolves.toMatchObject({ sent: 1, dropped: 1, left: 0, retryAt: null });
     expect(server.calls()).toHaveLength(1);
     expect(server.received()).toEqual(['a']);
   });
@@ -816,7 +978,12 @@ describe('outbox', () => {
 
     clock += OUTBOX_MAX_AGE_MS + 1;
     outbox.enqueue('test.reaction', { target: 'b' });
-    await expect(outbox.flush()).resolves.toMatchObject({ sent: 1, dropped: 2, left: 0 });
+    await expect(outbox.flush()).resolves.toMatchObject({
+      sent: 1,
+      dropped: 2,
+      left: 0,
+      retryAt: null,
+    });
     expect(server.received()).toEqual(['b']);
     expect(onChange).toHaveBeenLastCalledWith([], 0);
   });

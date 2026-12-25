@@ -17,6 +17,7 @@ export {
   createWebSocketGateway,
   newSocketState,
   WS_AUTH_TIMEOUT_MS,
+  WS_SETTINGS,
   WS_MAX_FRAME_BYTES,
   WS_MAX_PENDING_FRAMES,
   WS_SLOW_CONSUMER_BYTES,
@@ -34,6 +35,7 @@ export type { Relay, RelayListener, RelaySubscriber, RedisRelayDeps } from './re
 export {
   ADMIN_STREAM_HEARTBEAT_MS,
   ADMIN_STREAM_MAX_QUEUED,
+  ADMIN_STREAM_SETTINGS,
   createAdminStreamHub,
   denyAllAdminStreamFilter,
 } from './sse-hub';

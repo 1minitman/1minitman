@@ -11,7 +11,7 @@ import {
   useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { approvalQuery } from '../access/approval-queries';
@@ -27,7 +27,7 @@ import {
   ViewRequest,
 } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import {
   askedWindow,
@@ -52,7 +52,7 @@ import {
   type MaintenanceField,
   type MaintenanceWindow,
 } from '../lib/maintenance';
-import { problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 import { adminName, hoursLeft, shortId, type Approval } from '../lib/rbac';
 import {
   isStepUpCancelled,
@@ -178,6 +178,8 @@ function WaitingNotice({
 }) {
   const { me } = useHolds();
   const decide = useApprovalDecision(request.id);
+  const toast = useToast();
+  const queryClient = useQueryClient();
   const asked = askedWindow(request.payload.after);
   const mine = request.requested_by === me?.admin.id;
   return (
@@ -194,7 +196,19 @@ function WaitingNotice({
               variant="secondary"
               size="compact"
               disabled={decide.isPending}
-              onClick={() => decide.mutate({ verb: 'cancel', note: '' })}
+              onClick={() =>
+                decide.mutate(
+                  { verb: 'cancel', note: '' },
+                  {
+                    // P-1016 (A7): a refusal (already decided, 409 `not_pending`; 503) is said, and
+                    // the waiting requests are read again either way, so a settled one goes.
+                    onError: (error) =>
+                      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) }),
+                    onSettled: () =>
+                      void queryClient.invalidateQueries({ queryKey: ['maintenance'] }),
+                  },
+                )
+              }
               data-testid="maintenance.cancel-request"
             >
               {t('admin.maintenance.cancel_request')}
@@ -304,6 +318,19 @@ const FIELD_ID: Record<MaintenanceField, string> = {
   reason: 'maintenance-reason',
 };
 
+// P-1021 (X8): each field's name, for the API's refusal of it (the body's fields are the form's).
+const FIELD_LABEL: Record<MaintenanceField, MessageKey> = {
+  platforms: 'admin.maintenance.field_where',
+  starts_at: 'admin.maintenance.field_starts',
+  ends_at: 'admin.maintenance.field_ends',
+  message_key: 'admin.maintenance.field_message',
+  status_page_url: 'admin.maintenance.field_status',
+  reason: 'admin.sessions.reason',
+};
+const SERVER_FIELDS = Object.fromEntries(
+  Object.keys(FIELD_LABEL).map((field) => [field, field as MaintenanceField]),
+);
+
 /** The board's form: kind, where, when, read-only, banner text, status link, reason. */
 function ScheduleForm() {
   const create = useMaintenanceCreate();
@@ -312,14 +339,20 @@ function ScheduleForm() {
   const [draft, setDraft] = useState<MaintenanceDraft>(newMaintenanceDraft);
   const [tried, setTried] = useState(false);
   const errors = maintenanceErrors(draft);
-  const change = (next: Partial<MaintenanceDraft>) => setDraft((was) => ({ ...was, ...next }));
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
+  const [server, setServer] = useState<Partial<Record<MaintenanceField, string>>>({});
+  const change = (next: Partial<MaintenanceDraft>) => {
+    setServer({});
+    setDraft((was) => ({ ...was, ...next }));
+  };
   const errorOf = (field: MaintenanceField) => {
     const found = errors.find((error) => error.field === field);
-    return tried && found ? t(found.message) : undefined;
+    return tried && found ? t(found.message) : server[field];
   };
 
   const submit = () => {
     setTried(true);
+    setServer({});
     if (errors.length > 0) return;
     create.mutate(maintenanceBody(draft), {
       onSuccess: (request) => {
@@ -329,7 +362,14 @@ function ScheduleForm() {
       },
       onError: (failure) => {
         if (isStepUpCancelled(failure)) return;
-        toast.show({ tone: 'error', message: problemMessage(problemOf(failure)) });
+        const problem = problemOf(failure);
+        // P-1021 (X8): a refused field is said under it, and the form keeps what was typed.
+        const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
+        if (anyFieldError(fields)) {
+          setServer(fields);
+          return;
+        }
+        toast.show({ tone: 'error', message: problemMessage(problem) });
       },
     });
   };
@@ -346,9 +386,11 @@ function ScheduleForm() {
       <SentNotices sent={sent} />
       <ErrorSummary
         errors={
-          tried
+          tried && errors.length > 0
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
-            : []
+            : (Object.entries(server) as [MaintenanceField, string | undefined][]).flatMap(
+                ([field, message]) => (message ? [{ id: FIELD_ID[field], message }] : []),
+              )
         }
       />
       <SegmentedControl

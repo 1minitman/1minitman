@@ -6,7 +6,7 @@ import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import type { MemberSearch } from '../lib/members';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
 import { meQuery } from '../lib/session';
 import {
   DIRECTORY_MODULE,
@@ -66,7 +66,12 @@ export function SavedViews({
     ? sharedWith(current.shared_role_id, current.share_active, roles)
     : undefined;
 
-  const write = async (run: () => Promise<unknown>, done: string) => {
+  const write = async (
+    run: () => Promise<unknown>,
+    done: string,
+    /** Says a refusal on a field of the dialog; true when it did, so no toast is shown. */
+    placed?: (problem: ApiProblem) => boolean,
+  ) => {
     setBusy(true);
     try {
       await run();
@@ -74,7 +79,20 @@ export function SavedViews({
       setDialog(undefined);
       await queryClient.invalidateQueries({ queryKey: savedViewsQuery.queryKey });
     } catch (error) {
-      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
+      const problem = problemOf(error);
+      if (placed?.(problem)) return;
+      // P-1016 (A6): a stale version (412) or a view gone (404) reads the list again, so the next
+      // press sends the version as it is now instead of being refused the same way.
+      const stale = problem.reason === 'precondition_failed' || problem.reason === 'not_found';
+      toast.show({
+        tone: 'error',
+        message: stale ? t('admin.saved_views.changed') : problemMessage(problem),
+      });
+      if (stale) {
+        // The dialog was about a view as it was; it closes, and the list shows it as it is now.
+        setDialog(undefined);
+        await queryClient.invalidateQueries({ queryKey: savedViewsQuery.queryKey });
+      }
     } finally {
       setBusy(false);
     }
@@ -106,6 +124,13 @@ export function SavedViews({
         setChosen(made.id);
       },
       t('admin.saved_views.saved', { name: body.name }),
+      // P-1021 (X8): a name already used (409 `duplicate`) is said under the name; the dialog
+      // stays open with what was typed.
+      (problem) => {
+        if (problem.reason !== 'duplicate') return false;
+        setNameError(t('admin.saved_views.name_taken'));
+        return true;
+      },
     );
   };
 

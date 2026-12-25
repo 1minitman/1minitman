@@ -278,6 +278,8 @@ describe('L3 enter the code', () => {
     expect(screen.getByTestId('verifyCode.resendIn').props.accessibilityLiveRegion).toBeUndefined();
     expect(screen.getByText('Enter all 6 digits to continue')).toBeOnTheScreen();
     expect(screen.queryByTestId('verifyCode.noText')).toBeNull();
+    // Focused on arrival (P-0996): the keyboard is up without a tap on the boxes.
+    expect(screen.getByTestId('verifyCode.input').props.autoFocus).toBe(true);
     await fireEvent.changeText(screen.getByTestId('verifyCode.input'), 'Your code is 482913');
     await fireEvent.press(screen.getByTestId('verifyCode.submit'));
     expect(calls.verifyDevice).toHaveBeenCalledWith('p1', '482913');

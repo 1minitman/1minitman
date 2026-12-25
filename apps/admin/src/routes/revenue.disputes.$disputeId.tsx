@@ -325,7 +325,7 @@ function Answer({ item }: { item: AdminDisputeDetail }) {
           onClose={() => setDialog(null)}
           onConfirm={(text) => {
             void action.run({ kind: dialog, reason: text }).then((outcome) => {
-              if (outcome !== 'cancelled') setDialog(null);
+              if (outcome === 'done' || outcome === 'refused') setDialog(null);
             });
           }}
         />

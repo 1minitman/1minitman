@@ -1,5 +1,11 @@
 import { AppError } from './errors';
-import { createChatsCalls, hoursLeft, rowTime } from './chats';
+import {
+  EVERY_CONVERSATION_MAX_PAGES,
+  createChatsCalls,
+  everyConversation,
+  hoursLeft,
+  rowTime,
+} from './chats';
 
 // P-0811: the list's calls and its clock.
 const NOW = Date.parse('2026-12-21T12:00:00.000Z');
@@ -46,4 +52,28 @@ test('row time: the time today, the weekday this week, else the date', () => {
   expect(rowTime(local(0), NOW, 'en')).toMatch(/^09:05$/);
   expect(rowTime(local(2), NOW, 'en')).toMatch(/^[A-Z][a-z]{2}$/);
   expect(rowTime(local(30), NOW, 'en')).toMatch(/^\d{1,2} [A-Z][a-z]{2}$/);
+});
+
+describe('everyConversation (P-1011, M19)', () => {
+  const page = (n: number, next: string | null) =>
+    ({
+      items: [{ conversation_id: `c${n}` }],
+      next_cursor: next,
+      has_more: next !== null,
+    }) as never;
+
+  it('follows the cursor to the last page', async () => {
+    const read = jest
+      .fn()
+      .mockResolvedValueOnce(page(1, 'p2'))
+      .mockResolvedValueOnce(page(2, null));
+    await expect(everyConversation(read)).resolves.toHaveLength(2);
+    expect(read).toHaveBeenNthCalledWith(2, 'p2');
+  });
+
+  it('past the cap it fails rather than answer a partial list', async () => {
+    const read = jest.fn(async () => page(1, 'more'));
+    await expect(everyConversation(read)).rejects.toThrow(/pages of conversations/);
+    expect(read).toHaveBeenCalledTimes(EVERY_CONVERSATION_MAX_PAGES);
+  });
 });

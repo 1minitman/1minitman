@@ -1,3 +1,4 @@
+import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -253,6 +254,8 @@ export default function ChatDetailsScreen() {
           onChangeText={setQuery}
           autoCorrect={false}
           returnKeyType="search"
+          // P-1013 (TRX-789): `q` takes at most CONVERSATION_SEARCH_MAX characters (422 beyond).
+          maxLength={CONVERSATION_SEARCH_MAX}
           testID="d10-search"
         />
         {searching ? (

@@ -6,6 +6,7 @@ import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { BillingReadError } from '@/components/billing/read-error';
 import {
   BILLING_KEY,
   BILLING_WEB_APP_KEY,
@@ -88,6 +89,14 @@ export default function CancelPlan() {
           />
         ) : null}
         <Button label={t('billing.cancel.keep')} testID="bl3.keep" onPress={() => router.back()} />
+        {/* Where to cancel needs the plan: a failed read says so, never a missing link (M18). */}
+        {!billing.isPending && !billing.data ? (
+          <BillingReadError
+            error={billing.error}
+            onRetry={() => void billing.refetch()}
+            testID="bl3.error"
+          />
+        ) : null}
         {url && subscription ? (
           <View className="gap-1">
             <Button

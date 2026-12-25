@@ -2,7 +2,16 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { useSignUpStore } from '@/stores/sign-up';
 import { appInfo } from '../app-info';
-import { routeForStep, saveNickname, saveStep, sendCode, tokenPairOf, verifyCode } from './calls';
+import { MEMBER_ROLE_VALUES } from '@1minitman/contracts';
+import {
+  realSetUpRoute,
+  routeForStep,
+  saveNickname,
+  saveStep,
+  sendCode,
+  tokenPairOf,
+  verifyCode,
+} from './calls';
 
 jest.mock('../auth/device', () => ({
   signInDevice: jest.fn(() =>
@@ -142,6 +151,46 @@ describe('saveNickname', () => {
       path: '/v1/me/nickname',
       body: { nickname: 'Ada' },
     });
+  });
+});
+
+describe('realSetUpRoute (P-1011, M2)', () => {
+  const me = (status: 'onboarding' | 'active', step: number) => ({
+    id: member.id,
+    email: 'ada@example.test',
+    email_verified_at: '2026-12-12T10:00:00.000Z',
+    first_name: 'Ada',
+    last_name: null,
+    status,
+    role: MEMBER_ROLE_VALUES[0],
+    plan: 'free',
+    is_verified: false,
+    onboarding_step: step,
+    onboarding_completed_at: status === 'active' ? '2026-12-12T10:00:00.000Z' : null,
+    locale: 'en',
+    country: null,
+    profile: null,
+    media: [],
+    prompts: { count: 0, positions: [] },
+    upgrade_progress: { premium: [], gold: [] },
+    presence_pref: 'online',
+    status_note: null,
+    unread: { chats: 0, likes: 0, activity: 0, requests: 0 },
+  });
+
+  it('reads the member again, brings the session up to date and opens the real step', async () => {
+    useSessionStore.getState().setMember({ ...member, onboarding_step: 5 });
+    answer(json(200, me('onboarding', 9)));
+    await expect(realSetUpRoute()).resolves.toBe('/rules');
+    expect(await sent()).toMatchObject({ method: 'GET', path: '/v1/me' });
+    expect(useSessionStore.getState().member?.onboarding_step).toBe(9);
+  });
+
+  it('set-up already complete: home', async () => {
+    useSessionStore.getState().setMember(member);
+    answer(json(200, me('active', 10)));
+    await expect(realSetUpRoute()).resolves.toBe('/specs');
+    expect(useSessionStore.getState().member?.status).toBe('active');
   });
 });
 

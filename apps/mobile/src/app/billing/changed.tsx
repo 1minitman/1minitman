@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { BillingReadError } from '@/components/billing/read-error';
 import { LapseLink } from '@/components/billing/lapse-link';
 import { BILLING_KEY, billingCalls, longDate } from '@/lib/billing';
 import { fillMessage } from '@/lib/format';
@@ -25,6 +26,16 @@ export default function PlanChanged() {
 
   const body = () => {
     if (billing.isPending) return <Skeleton className="h-24 w-full rounded" />;
+    // A failed read is never "Nothing is changing with your plan" (P-1011, M18).
+    if (!data) {
+      return (
+        <BillingReadError
+          error={billing.error}
+          onRetry={() => void billing.refetch()}
+          testID="bl4.error"
+        />
+      );
+    }
     if (data?.banner === 'switching_down' && subscription?.scheduled_plan) {
       return (
         <View className="gap-2" testID="bl4.switching">

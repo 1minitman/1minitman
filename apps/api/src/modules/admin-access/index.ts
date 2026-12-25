@@ -56,6 +56,7 @@ import {
   type BreakGlass,
 } from './infrastructure/break-glass';
 import { createQueueReassigners, type QueueReassigners } from './application/queue-reassigner';
+import type { LiveNumber } from '../../platform/settings';
 
 export {
   ADMIN_SESSION_ABSOLUTE_MS,
@@ -137,6 +138,8 @@ export interface AdminAccessDeps {
   /** Pending sign-ins and TOTP step claims (Redis), and the `_enc` column cipher. */
   /** `passkeys` null: no console origin set, passkeys answer 503 (TOTP still works). */
   signIn?: {
+    /** P-1003: `admin.pending_signin_seconds` through the live settings; absent, the constant. */
+    pendingSeconds?: LiveNumber;
     state: SignInState;
     cipher: FieldCipher;
     passkeys: PasskeyVerifier | null;
@@ -232,7 +235,7 @@ export const createAdminAccess = ({
   });
   const signIn: AdminSignInWiring | undefined = signInDeps && {
     appEnv,
-    pendingSeconds: PENDING_SIGNIN_SECONDS,
+    pendingSeconds: signInDeps.pendingSeconds ?? PENDING_SIGNIN_SECONDS,
     signIn: (limiter) =>
       createSignIn({
         repository,
@@ -245,7 +248,7 @@ export const createAdminAccess = ({
           : { passwordFloorMs: signInDeps.passwordFloorMs }),
         limiter,
         now,
-        pendingSeconds: PENDING_SIGNIN_SECONDS,
+        pendingSeconds: signInDeps.pendingSeconds ?? PENDING_SIGNIN_SECONDS,
         alerts: securityAlerts!.signInAlerts,
         // The pipeline's IP step, for an admin who has no session yet.
         ipAllowed: async (ip) =>
@@ -414,6 +417,7 @@ export {
   createMemorySignInState,
   createRedisSignInState,
   PENDING_SIGNIN_SECONDS,
+  SIGNIN_SETTINGS,
 } from './infrastructure/signin-state';
 export { FACTOR_ENROLMENT_ROUTES } from './infrastructure/pipeline-ports';
 export { SESSION_REVOKED_EVENT, createAdminStreamFilter } from './application/stream-filter';

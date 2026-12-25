@@ -1,6 +1,7 @@
 import {
   EmailStartResponseSchema,
   EmailVerifyResponseSchema,
+  MeSchema,
   OnboardingStepResponseSchema,
   TokenPairSchema,
   type EmailVerifyResponse,
@@ -11,7 +12,7 @@ import { useSessionStore } from '@/stores/session';
 import { useSignUpStore } from '@/stores/sign-up';
 import { api, parseResponse } from '../api';
 import { appInfo } from '../app-info';
-import { FALLBACK_ROUTE, routeFor } from '../auth/guards';
+import { destinationFor, FALLBACK_ROUTE, routeFor } from '../auth/guards';
 import { signInDevice } from '../auth/device';
 import { lifetimeMinutes } from './rules';
 
@@ -78,6 +79,25 @@ export const saveStep = async (body: OnboardingStep): Promise<number> => {
 /** E4: sets the nickname (204). */
 export const saveNickname = async (nickname: string): Promise<void> => {
   await api.PUT('/v1/me/nickname', { body: { nickname } });
+};
+
+/**
+ * Where set-up really stands (P-1011, M2): a step answered 409 `illegal_state` because the app's
+ * idea of the step is stale (another device, or a step already saved). The member is read again,
+ * the session's copy is brought up to date, and the route for where they are comes back: their
+ * real step, or home once set-up is complete.
+ */
+export const realSetUpRoute = async (): Promise<string> => {
+  const me = parseResponse(MeSchema, (await api.GET('/v1/me')).data);
+  const store = useSessionStore.getState();
+  const member = {
+    ...(store.member ?? { id: me.id, locale: me.locale, first_name: me.first_name }),
+    status: me.status,
+    onboarding_step: me.onboarding_step,
+    onboarding_completed_at: me.onboarding_completed_at,
+  };
+  store.setMember(member);
+  return routeFor(destinationFor(member)) ?? FALLBACK_ROUTE;
 };
 
 /**

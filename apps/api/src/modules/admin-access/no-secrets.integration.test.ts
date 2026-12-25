@@ -100,6 +100,7 @@ import {
   postgresPublishingStore,
 } from '../cms';
 import { postgresApplicationsStore } from '../careers';
+import { postgresGrantsStore } from '../investor-grants';
 import { createWaitlistAdminStore } from '../waitlist';
 import {
   createEscalations,
@@ -510,6 +511,13 @@ export const NO_SUCCESS: Record<string, string> = {
     'a MOD-15 A29 application edit (P-0859): it needs a reason and If-Match on an existing application, which the scan does not create; its answer carries application fields with the email masked (careers.integration.test.ts drives it to success); it answers here with 422 or 428',
   'POST /cms/applications/{id}/cv':
     'a MOD-15 A29 CV open (P-0859): it needs a reason and an application with a clean CV, which the scan does not create; its answer is a signed download and its expiry (careers.integration.test.ts drives it to success); it answers here with 422 or 404',
+  // P-0871: a grant needs a reason, a live gated document with a ready file and a field key; a
+  // revocation a reason and an existing grant; the scan creates neither (422 or 404). Their answers
+  // carry grant fields (no address, no link), never session or credential data.
+  'POST /cms/investors/{id}/grants':
+    'a MOD-15 A29 investor document grant (P-0871): it needs a reason and a live, gated document with a ready file, which the scan does not create; its answer carries grant fields and never the address or the link (investor-grants.integration.test.ts drives it to success); it answers here with 422 or 404',
+  'POST /cms/investors/{id}/grants/{grantId}/revoke':
+    'a MOD-15 A29 grant revocation (P-0871): it needs a reason and an existing grant, which the scan does not create; its answer carries grant fields (investor-grants.integration.test.ts drives it to success); it answers here with 422 or 404',
   'PATCH /cms/media/{id}': A28_MEDIA_WRITE,
   'PATCH /cms/redirects/{id}': A28_SETTINGS_WRITE,
   'DELETE /cms/redirects/{id}': A28_SETTINGS_WRITE,
@@ -1248,6 +1256,10 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       },
       // MOD-15-API-09a (P-0859): the A29 applications on the real store (no storage: a CV is 503).
       careers: { applications: postgresApplicationsStore(database, null) },
+      // MOD-15-API-06 grants (P-0871): the A29 grants on the real store (no field key: a grant is 503).
+      investorGrants: {
+        grants: postgresGrantsStore({ database, cipher: null, appEnv: 'local' }),
+      },
       // MOD-15-API-08b (P-0645): the A29 waitlist on the real store.
       waitlistAdmin: createWaitlistAdminStore(database),
       // MOD-18-API-04b (P-0607): the A34 analytics tabs on the real reads.

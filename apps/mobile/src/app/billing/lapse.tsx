@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { BILLING_KEY, BILLING_WEB_APP_KEY, billingCalls, manageUrl } from '@/lib/billing';
-import { CONVERSATIONS_KEY, chatsCalls } from '@/lib/chats';
+import { CONVERSATIONS_KEY, chatsCalls, everyConversation } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { messageKeyFor, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -63,9 +63,11 @@ export default function LapseChoices() {
     billing.data,
     useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null),
   );
+  // Every page, under its own key (the chats tab keeps one page under CONVERSATIONS_KEY): BL6's
+  // kept chats are chosen from all of them (P-1011, M19).
   const chats = useQuery({
-    queryKey: CONVERSATIONS_KEY,
-    queryFn: () => chatsCalls.conversations(),
+    queryKey: [...CONVERSATIONS_KEY, 'every'],
+    queryFn: () => everyConversation(chatsCalls.conversations),
   });
   const [draft, setDraft] = useState<Kept | null>(null);
   const [saving, setSaving] = useState(false);
@@ -114,9 +116,26 @@ export default function LapseChoices() {
     );
   }
 
+  // Without the chats, a Save would keep none of them: the failed read says so, with Retry.
+  if (!chats.data) {
+    return frame(
+      <View className="gap-2">
+        <ErrorText testID="bl6.chats.error">
+          {messageOr(t, messageKeyFor(toAppError(chats.error)), 'error.internal')}
+        </ErrorText>
+        <Button
+          label={t('common.retry')}
+          variant="secondary"
+          testID="bl6.chats.retry"
+          onPress={() => void chats.refetch()}
+        />
+      </View>,
+    );
+  }
+
   const lapse = view.data;
   const media = me.data.media;
-  const rows = openConversations(chats.data?.items ?? []);
+  const rows = openConversations(chats.data);
   const kept = draft ?? startingChoice(lapse, media, rows);
   const counts = lapseCounts(lapse.limits, media, kept);
   const keepable = keepableMedia(media);

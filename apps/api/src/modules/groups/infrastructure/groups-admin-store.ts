@@ -30,6 +30,10 @@ const COUNTRY = sql`coalesce(c.country, ou.country)`;
 const FROM = sql`groups g JOIN users ou ON ou.id = g.owner_id LEFT JOIN cities c ON c.id = g.city_id
                  LEFT JOIN profiles op ON op.user_id = g.owner_id`;
 const PAGE = 20;
+/** P-1007 (TRX-783): A18's list page, admin-managed within 1..100 (no ADM pager here). */
+export const ADMIN_GROUPS_PAGE_SETTINGS = {
+  'groups.admin_page_size': { fallback: PAGE, min: 1, max: 100 },
+} as const;
 
 export const adminGroupsCodec = () =>
   createCursorCodec({ list: 'admin.groups', sort: 'created_at:asc', kind: 'timestamp' });
@@ -263,10 +267,15 @@ const audited = <T>(
   run: (tx: Tx, audit: AuditFn) => Promise<T>,
 ) => withAuditedAdminTx(database, actor.context, run);
 
-export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore => ({
+export const postgresGroupsAdminStore = (
+  database: Database,
+  /** `groups.admin_page_size`, read per list (P-1007); else 20. */
+  pageSize: () => number = () => PAGE,
+): GroupsAdminStore => ({
   list: (actor, query: AdminGroupsQuery) =>
     read(database, async (tx) => {
       const codec = adminGroupsCodec();
+      const size = pageSize();
       const at = codec.decode(query.cursor);
       const found = await rows<RowRaw>(
         tx,
@@ -288,11 +297,11 @@ export const postgresGroupsAdminStore = (database: Database): GroupsAdminStore =
                    : sql``
                }
              ORDER BY g.created_at, g.id
-             LIMIT ${PAGE + 1}`,
+             LIMIT ${size + 1}`,
       );
-      const page = found.slice(0, PAGE);
+      const page = found.slice(0, size);
       const last = page.at(-1);
-      const more = found.length > PAGE;
+      const more = found.length > size;
       return {
         items: page.map(rowView),
         next_cursor:

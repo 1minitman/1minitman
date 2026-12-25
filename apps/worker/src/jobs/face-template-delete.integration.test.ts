@@ -191,6 +191,28 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
     }
   });
 
+  test('a ban placed while the run works through its page keeps the template: the hold is read again before the call (P-1026)', async () => {
+    const first = await template();
+    const banned = await template();
+    const calls: string[] = [];
+    // While the first template is deleted at the vendor, a ban puts a hold on the second.
+    const vendor: LivenessVendorDeletion = {
+      name: 'banning',
+      deleteTemplate: async ({ templateRef }) => {
+        calls.push(new TextDecoder().decode(templateRef));
+        await worker.sql`UPDATE face_templates SET retained_for_ban = true WHERE user_id = ${banned}`;
+      },
+      deleteSessionVideo: () => Promise.resolve(),
+    };
+    const outcome = await deleteWithdrawnTemplates(worker, { vendor, cipher }, recordingLogger(), {
+      onlyUsers: [first, banned],
+    });
+    expect(calls).toEqual([`ref-${first}`]);
+    expect(outcome).toMatchObject({ deleted: 1, heldForBan: 1 });
+    expect(await rowOf(banned)).toMatchObject({ vendor_deleted: false, fingerprint: true });
+    expect((await rowOf(first)).vendor_deleted).toBe(true);
+  });
+
   test('an unreadable reference is logged by member id and skipped, never recorded as deleted', async () => {
     const id = await template({ sealed: new Uint8Array([1, 2, 3]) });
     const logger = recordingLogger();

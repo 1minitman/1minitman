@@ -341,6 +341,21 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     await expect(form.getByTestId('reason.stale')).toBeVisible();
   });
 
+  test('P-1021: C1 a change refused as illegal_state says an active macro still uses the code', async ({
+    page,
+  }) => {
+    const { state } = await open(page, '/safety/sanctions?tab=reasons');
+    state.macroUsesIt = true;
+    await row(page, 'money_request').getByTestId('reasons.edit').click();
+    const form = page.getByTestId('reasons.change_panel');
+    await form.getByTestId('reason.sort').fill('5');
+    await form.getByTestId('reason.reason').fill('Move it down');
+    await form.getByTestId('reason.send').click();
+    await expect(form.getByTestId('reason.refused')).toHaveText(
+      'An active safety macro still uses this reason code. Change or turn off that macro first, then try again.',
+    );
+  });
+
   test('without sanctions.manage the page is not offered', async ({ page }) => {
     await open(page, '/safety/cases', { permissions: ['cases.read'] });
     await expect(page.getByRole('link', { name: 'Sanctions' })).toHaveCount(0);

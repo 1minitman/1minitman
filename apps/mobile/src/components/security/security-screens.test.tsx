@@ -329,7 +329,11 @@ describe('PM6 new sign-in', () => {
     await fireEvent.press(screen.getByTestId('newSignIn.no'));
     expect(screen.getByTestId('newSignIn.error').props).toMatchObject(assertive);
     expect(signOut).not.toHaveBeenCalled();
-    expect(screen.getByTestId('newSignIn.yes')).toBeOnTheScreen();
+    // P-1013 (TRX-789): answered already, so both answers are off and Done closes the screen.
+    expect(screen.getByTestId('newSignIn.yes')).toBeDisabled();
+    expect(screen.getByTestId('newSignIn.no')).toBeDisabled();
+    await fireEvent.press(screen.getByTestId('newSignIn.answeredDone'));
+    expect(mockRouter.back).toHaveBeenCalled();
   });
 
   it('a malformed id shows nothing to answer; close goes back, or home', async () => {

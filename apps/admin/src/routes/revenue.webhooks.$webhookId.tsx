@@ -147,7 +147,7 @@ function WebhookPage() {
           onClose={() => setReplaying(false)}
           onConfirm={(reason) => {
             void run({ kind: 'replay', webhookId: webhook.id }, reason).then((outcome) => {
-              if (outcome !== 'cancelled') setReplaying(false);
+              if (outcome === 'done' || outcome === 'refused') setReplaying(false);
             });
           }}
         />

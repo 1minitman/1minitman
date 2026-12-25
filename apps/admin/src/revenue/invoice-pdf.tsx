@@ -24,12 +24,19 @@ export function InvoicePdfButton({ id, rendered }: { id: string; rendered: boole
       loading={busy}
       data-testid="billing.pdf"
       onClick={() => {
+        // P-1014: the tab is opened inside the click, before the link is asked for, so a popup
+        // blocker lets it through; it is pointed at the link once it arrives, or closed on a
+        // refusal. `opener` is cut by hand: `noopener` would make `open` return no window.
+        const tab = window.open('', '_blank');
+        if (tab) tab.opener = null;
         setBusy(true);
         invoicePdfLink(id)
           .then((link) => {
-            window.open(link.url, '_blank', 'noopener');
+            if (tab) tab.location.href = link.url;
+            else toast.show({ tone: 'error', message: t('admin.billing.pdf_blocked') });
           })
           .catch((error: unknown) => {
+            tab?.close();
             toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
           })
           .finally(() => setBusy(false));
