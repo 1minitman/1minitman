@@ -17,7 +17,8 @@ import { mockSystem } from './support/shell';
 // API does (`support/config.ts`).
 const ALL = ['config.remote', 'admins.read', 'approvals.read', 'audit.read'];
 
-const open = async (
+/** The page, the fake API, and the fake's keys (a test may change one behind the page). */
+const openWithKeys = async (
   page: Page,
   path: string,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
@@ -25,13 +26,15 @@ const open = async (
 ) => {
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: ALL, ...initial });
-  answerRemote(console, options);
+  const fake = answerRemote(console, options);
   answerAdmins(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
-  return console;
+  return { console, fake };
 };
+const open = async (...args: Parameters<typeof openWithKeys>) =>
+  (await openWithKeys(...args)).console;
 const editor = (page: Page) => page.getByTestId('remote.editor');
 const REASON = 'Members in traffic need longer to reply.';
 
@@ -126,7 +129,71 @@ test.describe('remote config (A31c)', () => {
     await editor(page).getByLabel('Value (JSON)').fill('20');
     await editor(page).getByLabel('Reason').fill(REASON);
     await editor(page).getByRole('button', { name: 'Send for approval' }).click();
-    await expect(page.getByText('Someone changed this key since you opened it.')).toBeVisible();
+    // P-1016 (A9): said in the editor, which keeps what was typed, rather than in a toast.
+    await expect(page.getByTestId('remote.stale')).toContainText('Someone else changed this key');
+    await expect(page.getByTestId('remote.send')).toBeDisabled();
+  });
+
+  test('P-1016: A9 a 412 keeps what was typed and blocks Send; "Load the latest" starts from the newest value, reason kept', async ({
+    page,
+  }) => {
+    const { console, fake } = await openWithKeys(
+      page,
+      '/platform/remote-config?key=checkin.response_minutes',
+    );
+    const value = editor(page).getByLabel('Value (JSON)');
+    await value.fill('20');
+    await editor(page).getByLabel('Reason').fill(REASON);
+    // Another admin's change lands after this page read the key.
+    const newer = fake.changeBehind('checkin.response_minutes', 25);
+    await page.getByTestId('remote.send').click();
+    const stale = page.getByTestId('remote.stale');
+    await expect(stale).toContainText('Someone else changed this key');
+    await expect(page.getByTestId('remote.send')).toBeDisabled();
+    await expect(value).toHaveValue('20');
+    await expect(editor(page).getByLabel('Reason')).toHaveValue(REASON);
+    await expect(page.getByTestId('rbac.sent')).toHaveCount(0);
+
+    await page.getByTestId('remote.reload').click();
+    await expect(stale).toHaveCount(0);
+    await expect(value).toHaveValue('25');
+    await expect(editor(page).getByLabel('Reason')).toHaveValue(REASON);
+    await expect(page.getByTestId('remote.send')).toBeEnabled();
+    await value.fill('20');
+    await page.getByTestId('remote.send').click();
+    await expect(page.getByTestId('rbac.sent')).toContainText(REMOTE_ACCEPTED.slice(-4));
+    const put = console.state.calls.filter((call) => call.method === 'PUT');
+    expect(put.map((call) => call.ifMatch)).toEqual([
+      remoteEtag('checkin.response_minutes'),
+      newer,
+    ]);
+  });
+
+  test('P-1016: A9 a newer read of the key shows the notice instead of being used silently', async ({
+    page,
+  }) => {
+    const { console, fake } = await openWithKeys(
+      page,
+      '/platform/remote-config?key=checkin.response_minutes',
+    );
+    const value = editor(page).getByLabel('Value (JSON)');
+    await value.fill('20');
+    await editor(page).getByLabel('Reason').fill(REASON);
+    await console.settled();
+    const reads = () =>
+      console.state.calls.filter(
+        (call) =>
+          call.method === 'GET' && call.path === '/admin/v1/config/remote/checkin.response_minutes',
+      ).length;
+    const before = reads();
+    fake.changeBehind('checkin.response_minutes', 25);
+    // The tab comes back into view: the key is read again, at its newer version.
+    await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await expect.poll(reads).toBeGreaterThan(before);
+    await expect(page.getByTestId('remote.stale')).toContainText('Someone else changed this key');
+    await expect(page.getByTestId('remote.send')).toBeDisabled();
+    await expect(value).toHaveValue('20');
+    expect(console.sent('PUT /admin/v1/config/remote/{key}')).toEqual([]);
   });
 
   test('asks "Confirm it\'s you" when the API wants a fresh check, then sends the same request again', async ({

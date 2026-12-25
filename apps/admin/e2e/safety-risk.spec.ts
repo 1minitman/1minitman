@@ -366,11 +366,54 @@ test.describe('devices and IP addresses (A17, P-0795)', () => {
     await expect(panel.getByTestId('devices.panel_not_enforced')).toHaveCount(0);
     await panel.getByTestId('rbac.reason').fill('Owner proved it is their own phone.');
     await panel.getByTestId('devices.send').click();
-    await expect(panel.getByTestId('devices.problem')).toBeVisible();
+    // P-1016 (A4): the refusal is said and the panel, made from the old row, closes; it is
+    // opened again from the row as read now.
+    await expect(
+      page.getByText('That has already changed. Refresh to see where it stands now.'),
+    ).toBeVisible();
+    await expect(panel).toHaveCount(0);
     state.illegal = false;
+    await deviceRow(page, HASH_BANNED).getByTestId('devices.do_unban').click();
+    await panel.getByTestId('rbac.reason').fill('Owner proved it is their own phone.');
     await panel.getByTestId('devices.send').click();
     await expect(page.getByTestId('rbac.sent')).toBeVisible();
     expect(console.sent(`POST /admin/v1/risk/devices/${HASH_BANNED}/unban`)).toHaveLength(2);
+  });
+
+  test('P-1016: A4 a ban refused as illegal_state reads the devices again, so the row shows the ban', async ({
+    page,
+  }) => {
+    const { console, devices, state } = await open(page, '/safety/risk?tab=devices');
+    const risky = deviceRow(page, HASH_RISKY);
+    await expect(risky.getByTestId('devices.do_ban')).toBeVisible();
+    const reads = () =>
+      console.state.calls.filter((call) => call.path === '/admin/v1/risk/devices');
+    // Another admin's ban lands while this page still shows the device as not banned.
+    Object.assign(
+      devices.find((item) => item.fingerprint_hash === HASH_RISKY)!,
+      {
+        banned_at: '2026-12-24T10:00:00Z',
+        ban_reason: 'Banned meanwhile',
+        banned_by: { admin_id: '0191a2b3-c4d5-7e6f-8a9b-c00000000001', display_name: 'Tola' },
+      },
+    );
+    state.illegal = true;
+    await risky.getByTestId('devices.do_ban').click();
+    const panel = page.getByTestId('devices.panel');
+    await panel.getByTestId('devices.ban_reason').fill('Account farm on an emulator');
+    await panel.getByTestId('rbac.reason').fill('Six accounts from one emulator.');
+    await console.settled();
+    const before = reads().length;
+    await panel.getByTestId('devices.send').click();
+    // The panel, made from the old row, closes and says why; it does not offer the same ban again.
+    await expect(
+      page.getByText('That has already changed. Refresh to see where it stands now.'),
+    ).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    await expect.poll(() => reads().length).toBeGreaterThan(before);
+    await expect(risky.getByTestId('devices.ban')).toContainText('Banned');
+    await expect(risky).toContainText('Banned meanwhile');
+    expect(console.sent(`POST /admin/v1/risk/devices/${HASH_RISKY}/ban`)).toHaveLength(1);
   });
 
   test('without users.ban there is no ban action', async ({ page }) => {
