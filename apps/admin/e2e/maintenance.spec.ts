@@ -227,6 +227,19 @@ test.describe('the header banner (GAP-MOD02-57)', () => {
     const console = await open(page, '/account/preferences', { permissions: ['admins.read'] });
     await expect(page.getByTestId('shell.maintenance')).toHaveCount(0);
     expect(console.sent('GET /admin/v1/config/maintenance')).toEqual([]);
+    expect(console.sent('GET /admin/v1/config/maintenance/live')).toEqual([]);
+  });
+
+  test('P-1015: the banner holds when the fresh check has lapsed: it reads the session-only live read', async ({
+    page,
+  }) => {
+    const console = await open(page, '/account/preferences', { recentlyVerified: false });
+    const banner = page.getByTestId('shell.maintenance');
+    await expect(banner).toContainText('Maintenance live on Website until');
+    await expect(banner).toContainText('· read-only mode');
+    // No step-up is asked for by a background read, and the list (which needs one) is not read.
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    expect(console.sent('GET /admin/v1/config/maintenance')).toEqual([]);
   });
 });
 

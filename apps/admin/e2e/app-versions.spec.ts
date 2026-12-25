@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
-import { answerAdmins, answerVersions, STORE_IOS } from './support/config';
+import { GOOD_CODE, fakeConsoleApi, problem, type FakeState } from './support/console-api';
+import { answerAdmins, answerVersions, remoteEtag, remoteKeys, STORE_IOS } from './support/config';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 
@@ -42,6 +42,36 @@ test.describe('app versions (A31d)', () => {
     await expect(page.getByTestId('versions.card-android')).toContainText('1.2.0');
     // GAP-MOD02-50: no device chart.
     await expect(page.getByText(/Active .* devices by version/)).toHaveCount(0);
+  });
+
+  test('P-1015: a snooze-length read refused with reauth_required says so; once confirmed, the length shows', async ({
+    page,
+  }) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: ALL });
+    answerVersions(console);
+    answerAdmins(console);
+    // Only the remote-config read is refused, until a step-up is posted.
+    console.answer('GET /admin/v1/config/remote/{key}', (_body, state, path) => {
+      if (!state.calls.some((call) => call.path === '/admin/v1/auth/step-up')) {
+        return problem(403, 'reauth_required', { permission: 'config.remote' });
+      }
+      const found = remoteKeys().find((item) => path.endsWith(`/${item.key}`));
+      return found
+        ? { status: 200, json: found, headers: { etag: remoteEtag(found.key) } }
+        : problem(404, 'not_found');
+    });
+    await page.goto('/platform/app-versions');
+    const see = page.getByTestId('versions.see-ios');
+    // The rules load; the length is not left out without a word: the page asks for a fresh check.
+    await expect(see.locator('tbody tr')).toHaveCount(3);
+    const gate = page.getByTestId('step_up.gate');
+    await expect(gate).toHaveCount(1);
+    await gate.getByTestId('step_up.gate_confirm').click();
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(gate).toHaveCount(0);
+    await expect(see.locator('tbody tr').nth(1)).toContainText('Can snooze for 3 days.');
   });
 
   test('without config.remote the snooze length is left out', async ({ page }) => {

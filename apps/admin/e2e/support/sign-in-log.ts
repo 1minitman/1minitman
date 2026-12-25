@@ -143,12 +143,15 @@ export const answerSignInLog = (
     pages = [firstPage(), secondPage()],
     fail = false,
     prefix,
+    prefixNeedsStepUp = false,
   }: {
     pages?: LoginAttemptFixture[][];
     /** Answer the list with a 500 carrying a request id. */
     fail?: boolean;
     /** `admin.alerts.prefix` as remote config holds it; unset, the key is not found. */
     prefix?: unknown;
+    /** P-1015: the prefix read alone answers `reauth_required` until a step-up is posted. */
+    prefixNeedsStepUp?: boolean;
   } = {},
 ) => {
   console.answer('GET /admin/v1/admin-login-attempts', (_body, state, _path, query) => {
@@ -170,6 +173,10 @@ export const answerSignInLog = (
   console.answer('GET /admin/v1/config/remote/{key}', (_body, state, path) => {
     const refused = permitted(state, 'config.remote');
     if (refused) return refused;
+    const steppedUp = state.calls.some((call) => call.path === '/admin/v1/auth/step-up');
+    if (prefixNeedsStepUp && !steppedUp) {
+      return problem(403, 'reauth_required', { permission: 'config.remote' });
+    }
     if (!path.endsWith('/admin.alerts.prefix') || prefix === undefined) {
       return problem(404, 'not_found');
     }

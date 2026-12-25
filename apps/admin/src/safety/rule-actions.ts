@@ -37,7 +37,9 @@ export type RuleTestOutcome =
   | { kind: 'result'; result: AbuseRuleTestResult }
   | { kind: 'limited' }
   | { kind: 'invalid'; problem: ApiProblem }
-  | { kind: 'failed'; problem: ApiProblem };
+  | { kind: 'failed'; problem: ApiProblem }
+  /** The admin closed "Confirm it's you": nothing was sent, and nothing needs saying. */
+  | { kind: 'cancelled' };
 
 export const useRuleActions = () => {
   const toast = useToast();
@@ -97,14 +99,20 @@ export const useRuleActions = () => {
   ): Promise<RuleTestOutcome> => {
     setBusy(true);
     try {
-      const result = await call(
-        api.POST('/admin/v1/abuse-rules/{id}/test', {
-          params: { path: { id: rule.id } },
-          body: testBody(draft, sample, surface, locale),
-        } as never),
+      // P-1015: the dry run declares 403 `reauth_required` (A10), so it asks "Confirm it's you".
+      const result = await stepUp.run(
+        () =>
+          call(
+            api.POST('/admin/v1/abuse-rules/{id}/test', {
+              params: { path: { id: rule.id } },
+              body: testBody(draft, sample, surface, locale),
+            } as never),
+          ),
+        t('admin.step_up.action_test_rule'),
       );
       return { kind: 'result', result: result as AbuseRuleTestResult };
     } catch (error) {
+      if (isStepUpCancelled(error)) return { kind: 'cancelled' };
       const problem = problemOf(error);
       if (problem.status === 429) return { kind: 'limited' };
       if (problem.reason === 'validation') return { kind: 'invalid', problem };

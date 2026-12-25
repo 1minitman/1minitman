@@ -361,6 +361,26 @@ export const answerMaintenance = (
     const refused = permitted(state, 'config.maintenance');
     return refused ?? { status: 200, json: page(options.windows ?? maintenanceWindows()) };
   });
+  // P-1015: the banner's read needs the session only, and answers four fields per window in force.
+  console.answer('GET /admin/v1/config/maintenance/live', (_body, state) => {
+    if (state.session !== 'signed_in') return problem(401, 'unauthenticated');
+    const windows = (options.windows ?? maintenanceWindows()) as {
+      id: string;
+      platforms: string[];
+      ends_at: string | null;
+      read_only: boolean;
+      is_active: boolean;
+      cancelled_at: string | null;
+    }[];
+    return {
+      status: 200,
+      json: {
+        items: windows
+          .filter((window) => window.is_active && !window.cancelled_at)
+          .map(({ id, platforms, ends_at, read_only }) => ({ id, platforms, ends_at, read_only })),
+      },
+    };
+  });
   console.answer('POST /admin/v1/config/maintenance', (_body, state) => {
     const refused = permitted(state, 'config.maintenance');
     if (refused) return refused;

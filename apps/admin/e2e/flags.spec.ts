@@ -362,3 +362,30 @@ test('a request on another flag does not mark this one', async ({ page }) => {
     'Approval pending',
   );
 });
+
+test.describe('a lapsed fresh check (P-1015)', () => {
+  test('the list read is refused with reauth_required: "Confirm it\'s you", then it loads', async ({
+    page,
+  }) => {
+    const console = await open(page, '/platform/flags', { recentlyVerified: false });
+    const gate = page.getByTestId('step_up.gate');
+    await expect(gate).toContainText("Confirm it's you to see this");
+    // The page never opens the dialog by itself.
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await gate.getByTestId('step_up.gate_confirm').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to see this page.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(gate).toHaveCount(0);
+    await expect(rows(page).first()).toBeVisible();
+    // Refused once, then read again once fresh.
+    expect(
+      console.state.calls.filter(
+        (call) => call.method === 'GET' && call.path === '/admin/v1/config/flags',
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(console.sent('POST /admin/v1/auth/step-up')).toHaveLength(1);
+  });
+});

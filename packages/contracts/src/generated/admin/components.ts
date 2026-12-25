@@ -4313,6 +4313,16 @@ export interface components {
             min_os_version?: string;
             reason: string;
         };
+        AdminMaintenanceLive: {
+            items: components["schemas"]["AdminMaintenanceLiveWindow"][];
+        };
+        AdminMaintenanceLiveWindow: {
+            /** Format: uuid */
+            id: string;
+            platforms: ("ios" | "android" | "web")[];
+            ends_at: string | null;
+            read_only: boolean;
+        };
         AdminMaintenancePage: {
             items: components["schemas"]["AdminMaintenanceWindow"][];
             next_cursor: string | null;

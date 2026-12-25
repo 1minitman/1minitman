@@ -103,6 +103,10 @@ export interface ConfigAdminRepository {
   preview(platform: string, minSupported: string, latest: string): Promise<VersionPreview>;
   createVersion(context: AuditContext, values: Row): Promise<Result<Row>>;
   listWindows(query: ListQuery): Promise<Page<Row>>;
+  /** P-1015: the windows in force now (rule 11), with only what the console banner shows. */
+  listLiveWindows(): Promise<
+    { id: string; platforms: string[]; ends_at: string | null; read_only: boolean }[]
+  >;
   cancelWindow(context: AuditContext, id: string): Promise<Result<Row>>;
 }
 
@@ -334,6 +338,23 @@ export const createConfigAdminRepository = (database: Database): ConfigAdminRepo
         (row) => [iso(row.starts_at) ?? '', row.id as string],
         (row) => windowOut(row, now),
       );
+    },
+
+    async listLiveWindows() {
+      // The SQL narrows to the candidates; `isWindowInForce` (rule 11) decides, as `is_active` does.
+      const rows = await read(sql`
+        SELECT ${WINDOW_COLUMNS} FROM maintenance_windows
+         WHERE cancelled_at IS NULL AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
+         ORDER BY starts_at DESC, id DESC LIMIT 20`);
+      const now = new Date();
+      return rows
+        .filter((row) => windowOut(row, now).is_active)
+        .map((row) => ({
+          id: row.id as string,
+          platforms: row.platforms as string[],
+          ends_at: iso(row.ends_at) ?? null,
+          read_only: row.read_only as boolean,
+        }));
     },
 
     cancelWindow: (context, id) =>
