@@ -3,9 +3,8 @@ import {
   assertRange,
   type DayRange,
   type MemberCell,
-  memberCell,
   type RateCell,
-  rateCell,
+  cellRules,
 } from './analytics-cells';
 import { type AnalyticsScope, dayAfter, dayStart, memberScopeSql } from './analytics-scope';
 import type { Tx } from './transactions';
@@ -57,6 +56,7 @@ export const paidMeasures = async (tx: Tx, query: PaidQuery): Promise<PaidMeasur
   const to = dayAfter(query.range.to);
   const paidCodes = sql`('premium_monthly', 'gold_monthly')`;
   const premium = sql`('premium_monthly')`;
+  const { memberCell, rateCell } = await cellRules(tx);
   const [row] = (await tx.execute(sql`
     WITH s AS (
       SELECT u.id, u.verified_at FROM users u LEFT JOIN profiles p ON p.user_id = u.id

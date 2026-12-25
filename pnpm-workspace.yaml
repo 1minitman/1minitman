@@ -13,7 +13,7 @@ catalog:
   vite: ^8.3.8
   tailwindcss: ^4.3.5
   '@tailwindcss/vite': ^4.3.5
-  hono: ^4.13.21
+  hono: ^4.13.26
   '@hono/zod-openapi': ^1.6.3
   drizzle-orm: ^0.45.4
   postgres: ^3.4.7

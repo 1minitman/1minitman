@@ -47,6 +47,9 @@ export interface DirectSpecStore {
   /** Slots the member took since 00:00 UTC (TRX-001's count). */
   openedToday(memberId: string): Promise<number>;
   config(key: string): Promise<unknown>;
-  /** The sender's own facts for the spam score (P-0782), read before the request is written. */
-  spamSignals(memberId: string): Promise<Omit<SpamSignals, 'noteFlagged'>>;
+  /**
+   * The sender's own facts for the spam score (P-0782), read before the request is written; the
+   * decline share looks back `recentDays` (`dm_request.spam_weights`, P-1002).
+   */
+  spamSignals(memberId: string, recentDays: number): Promise<Omit<SpamSignals, 'noteFlagged'>>;
 }
