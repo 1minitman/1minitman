@@ -58,7 +58,9 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['otp.phone_start.ip', 'ip', 20, 3600, null],
   ['otp.verify.sms', 'phone', 3, 600, 1800],
   ['otp.verify.email', 'email', 5, 600, 900],
-  ['login.account', 'account', 5, 900, 900],
+  // 0308 (P-1050, TRX-826): the pause is per account and address; account-wide only slows.
+  ['login.account', 'account', 30, 900, null],
+  ['login.account_ip', 'account', 5, 900, 900],
   ['login.ip', 'ip', 50, 900, null],
   ['signup.device', 'device', 5, 86400, null],
   ['signup.ip', 'ip', 20, 3600, null],
@@ -102,6 +104,10 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['reset.start.global', 'global', 500, 3600, null],
   // Migration 0215 (P-0731, GAP-MOD07-44): the discovery pool count, saved and draft.
   ['discovery.count', 'account', 30, 60, null],
+  // Migration 0308 (P-1050, TRX-826): counted since their routes were built, seeded now.
+  ['events.user', 'account', 600, 60, null],
+  ['support.messages', 'account', 30, 60, null],
+  ['feedback.send', 'account', 10, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
@@ -117,14 +123,28 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
     }
   });
 
-  test('DEC-002: the fail-closed policies are exactly the four the owner named', async () => {
+  test('DEC-002 and P-1050: the four lockout policies and the caps of paid sends fail closed', async () => {
     const rows = await postgresPolicySource(database!).load();
     expect(
       rows
         .filter((r) => !r.key.startsWith('test.') && failsClosed(r))
         .map((r) => r.key)
         .sort(),
-    ).toEqual(['admin.login', 'login.account', 'otp.verify.email', 'otp.verify.sms']);
+    ).toEqual([
+      'admin.login',
+      'login.account_ip',
+      'otp.send',
+      'otp.send.email',
+      'otp.verify.email',
+      'otp.verify.sms',
+      'reset.start.global',
+      'reset.start.ip',
+      'signup.ip',
+      'sms.country',
+      'sms.global',
+      'verify_phone.account',
+      'verify_phone.ip',
+    ]);
   });
 
   test('every seeded policy is enforced by its key: request N allowed, N+1 refused', async () => {
@@ -360,7 +380,12 @@ describe.skipIf(!ready)('Redis rate limiter', () => {
       const store = createPolicyStore(postgresPolicySource(database!));
       await store.reload();
       const rateLimits: RateLimits = { policies: store, limiter };
-      expect(await checkRateLimit(rateLimits, 'login.account', 'x', logger)).toMatchObject({
+      expect(await checkRateLimit(rateLimits, 'login.account_ip', 'x', logger)).toMatchObject({
+        outcome: 'unavailable',
+        refuse: true,
+      });
+      // P-1050: a paid send's cap, marked fail_closed, refuses too.
+      expect(await checkRateLimit(rateLimits, 'sms.global', 'x', logger)).toMatchObject({
         outcome: 'unavailable',
         refuse: true,
       });

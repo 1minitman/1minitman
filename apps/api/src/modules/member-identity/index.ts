@@ -52,7 +52,13 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
       counter,
       hasher: argon2CodeHasher,
     }),
-    lockout: createLockoutService({ store, counter }),
+    lockout: createLockoutService({
+      store,
+      counter,
+      ...(config.wrongPasswordDelayMs
+        ? { wrongPasswordDelayMs: () => config.wrongPasswordDelayMs!() }
+        : {}),
+    }),
     newPassword: (raw: string) => checkNewPassword({ config, breach: deps.breach }, raw),
     integrity: (input: Parameters<IntegrityVerifier['verify']>[0]) =>
       checkIntegrity(deps.integrity, deps.logger, input),

@@ -91,6 +91,8 @@ export interface CredentialConfig {
   otpTtlMinutes(): Promise<number>;
   /** `otp.resend_seconds`. */
   otpResendSeconds(): Promise<number>;
+  /** P-1050: `login.wrong_password_delay_ms`; absent (test fakes), no wait. */
+  wrongPasswordDelayMs?(): Promise<number>;
 }
 
 /** Counting through `rate_limit_policies` (`checkRateLimit`), and reading a running lock. */

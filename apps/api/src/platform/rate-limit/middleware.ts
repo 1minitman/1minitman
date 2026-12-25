@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
 import type { Logger } from '../logger';
+import { ipCounterKey } from './ip-prefix';
 import { failsClosed, type PolicyStore, type RateLimitPolicy } from './policies';
 import type { RateLimiter } from './rate-limiter';
 
@@ -65,13 +66,14 @@ export const resolveSubject = (
       : normaliseIdentity(policy.scope, identity);
   const signedIn = c.get('member')?.memberId ?? c.get('admin')?.adminId;
   switch (policy.scope) {
+    // P-1050 (TRX-826): an IPv6 caller counts by its /64 (`ipCounterKey`).
     case 'ip':
-      return sha256(clientIp(c));
+      return sha256(ipCounterKey(clientIp(c)));
     case 'account':
       return supplied === undefined ? signedIn : sha256(supplied);
     case 'account_ip': {
       const account = supplied ?? signedIn;
-      return account === undefined ? undefined : sha256(`${account}|${clientIp(c)}`);
+      return account === undefined ? undefined : sha256(`${account}|${ipCounterKey(clientIp(c))}`);
     }
     case 'device':
       return supplied;
