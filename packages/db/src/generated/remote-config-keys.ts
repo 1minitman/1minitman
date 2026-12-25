@@ -4,15 +4,6 @@
 import type { RemoteConfigKeySpec, RemoteConfigValueOf } from '../remote-config-keys';
 
 export const REMOTE_CONFIG_KEYS = {
-  'abuse_rules.hits_top_members': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'members',
-    min: 1,
-    max: 20,
-    group: 'safety',
-  },
   'abuse_rules.max_active_regex_per_surface': {
     valueType: 'int',
     isPublic: false,
@@ -256,6 +247,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'analytics',
   },
+  'analytics.funnel_windows_days': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'analytics',
+  },
   'analytics.installs_import_max_rows': {
     valueType: 'int',
     isPublic: false,
@@ -263,6 +263,24 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'rows',
     min: 1,
     max: 50000,
+    group: 'analytics',
+  },
+  'analytics.mau_window_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 90,
+    group: 'analytics',
+  },
+  'analytics.min_cell_size': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'members',
+    min: 5,
+    max: 100,
     group: 'analytics',
   },
   'app.recommended_update_snooze_days': {
@@ -544,15 +562,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
-  'cases.history_items': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'actions',
-    min: 1,
-    max: 50,
-    group: 'safety',
-  },
   'chat.client_ids_retention_days': {
     valueType: 'int',
     isPublic: false,
@@ -625,15 +634,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: 2000,
     group: 'chat',
   },
-  'chat.page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'items',
-    min: 1,
-    max: 100,
-    group: 'chat',
-  },
   'chat.reaction_set': {
     valueType: 'json',
     isPublic: true,
@@ -641,15 +641,6 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: 'chat',
-  },
-  'chat.thread_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'messages',
-    min: 1,
-    max: 100,
     group: 'chat',
   },
   'chat.voice_max_seconds': {
@@ -886,13 +877,13 @@ export const REMOTE_CONFIG_KEYS = {
     max: 1,
     group: 'chat',
   },
-  'dm_request.page_size': {
-    valueType: 'int',
+  'dm_request.spam_weights': {
+    valueType: 'json',
     isPublic: false,
     permissionKey: 'config.remote',
-    unit: 'requests',
-    min: 1,
-    max: 100,
+    unit: null,
+    min: null,
+    max: null,
     group: 'chat',
   },
   'email.footer.address': {
@@ -1007,15 +998,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'gold',
   },
-  'groups.admin_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'rows',
-    min: 1,
-    max: 100,
-    group: 'groups',
-  },
   'groups.invite_batch_max': {
     valueType: 'int',
     isPublic: true,
@@ -1079,22 +1061,13 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'groups',
   },
-  'help.admin_page_size': {
+  'help.min_votes_for_rate': {
     valueType: 'int',
     isPublic: false,
     permissionKey: 'config.remote',
-    unit: 'rows',
+    unit: 'votes',
     min: 1,
-    max: 100,
-    group: 'support',
-  },
-  'help.page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'articles',
-    min: 1,
-    max: 100,
+    max: 1000,
     group: 'support',
   },
   'help.stale_review_days': {
@@ -1214,15 +1187,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3650,
     group: 'presence',
   },
-  'media.history_max': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'actions',
-    min: 1,
-    max: 100,
-    group: 'presence',
-  },
   'media.pending_upgrade_days': {
     valueType: 'int',
     isPublic: false,
@@ -1286,15 +1250,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3600,
     group: 'presence',
   },
-  'meetup.admin_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'rows',
-    min: 1,
-    max: 100,
-    group: 'safety',
-  },
   'meetup.default_duration_minutes': {
     valueType: 'int',
     isPublic: true,
@@ -1304,15 +1259,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'safety',
   },
-  'meetup.escalations_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'rows',
-    min: 1,
-    max: 100,
-    group: 'safety',
-  },
   'meetup.invite_expiry_hours': {
     valueType: 'int',
     isPublic: true,
@@ -1320,15 +1266,6 @@ export const REMOTE_CONFIG_KEYS = {
     unit: null,
     min: null,
     max: null,
-    group: 'safety',
-  },
-  'meetup.venues_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'venues',
-    min: 1,
-    max: 100,
     group: 'safety',
   },
   'network.live_watch_check_ms': {
@@ -1709,15 +1646,6 @@ export const REMOTE_CONFIG_KEYS = {
     max: 12,
     group: 'privacy',
   },
-  'risk.top_members': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'members',
-    min: 1,
-    max: 100,
-    group: 'safety',
-  },
   'safety.ack_target_minutes': {
     valueType: 'int',
     isPublic: false,
@@ -1889,6 +1817,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'spotlight',
   },
+  'stats.refresh_minutes': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'analytics',
+  },
   'storage.download_url_seconds': {
     valueType: 'int',
     isPublic: false,
@@ -1906,15 +1843,6 @@ export const REMOTE_CONFIG_KEYS = {
     min: 1,
     max: 30,
     group: 'forms',
-  },
-  'support.admin_page_size': {
-    valueType: 'int',
-    isPublic: false,
-    permissionKey: 'config.remote',
-    unit: 'rows',
-    min: 1,
-    max: 100,
-    group: 'support',
   },
   'support.first_response_hours': {
     valueType: 'int',
@@ -1987,6 +1915,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 1000,
     max: 30000,
     group: 'platform',
+  },
+  'waitlist.invite_valid_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 90,
+    group: 'cms',
   },
   'web_uploads.max_bytes': {
     valueType: 'int',

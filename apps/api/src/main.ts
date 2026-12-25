@@ -21,7 +21,6 @@ import {
   redisLivePresence,
 } from './modules/discovery';
 import {
-  ADMIN_GROUPS_PAGE_SETTINGS,
   createGroupsAdmin,
   createGroupsCreate,
   createGroupsInvites,
@@ -76,15 +75,13 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
-import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
+import { postgresHelpStore } from './modules/help';
 import {
-  ADMIN_HELP_PAGE_SETTINGS,
   postgresAdminHelpStore,
   postgresFeedbackStore,
   postgresSupportMacroStore,
 } from './modules/help-admin';
 import {
-  ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
   postgresSupportStore,
@@ -103,10 +100,9 @@ import {
   onAuditCommitted,
   SIGNIN_SETTINGS,
 } from './modules/admin-access';
-import { createModerationModule, MEDIA_HISTORY_SETTINGS } from './modules/media-moderation';
+import { createModerationModule } from './modules/media-moderation';
 import { createSafetyCatalogueModule, registerReasonExecutors } from './modules/safety-catalogue';
 import {
-  CASE_HISTORY_SETTINGS,
   caseApprovalLink,
   createCaseExtras,
   createSafetyCasesModule,
@@ -114,11 +110,7 @@ import {
   supportTicketCases,
   watchersOnDecide,
 } from './modules/safety-cases';
-import {
-  BLOCKED_BY_MANY_SETTINGS,
-  postgresSafetyRisk,
-  registerRiskExecutors,
-} from './modules/safety-risk';
+import { postgresSafetyRisk, registerRiskExecutors } from './modules/safety-risk';
 import {
   createInstallsImport,
   postgresAdminAnalytics,
@@ -242,6 +234,7 @@ import {
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
+  resetSessionPorts,
   createRedisResetTokens,
   createResetStore,
   createPhoneSignInModule,
@@ -266,11 +259,7 @@ import {
   postgresReportStore,
   postgresRulePackSource,
 } from './modules/safety';
-import {
-  createSafetyRulesModule,
-  registerRuleExecutors,
-  RULE_HITS_SETTINGS,
-} from './modules/safety-rules';
+import { createSafetyRulesModule, registerRuleExecutors } from './modules/safety-rules';
 import {
   createMediaService,
   createPreferencesService,
@@ -286,8 +275,6 @@ import {
   postgresMemberPlanChoicesStore,
 } from './modules/member-plan-choices';
 import {
-  CHAT_PAGE_SETTINGS,
-  REQUESTS_PAGE_SETTINGS,
   chatCodecs,
   createChatReads,
   createConversationActions,
@@ -310,9 +297,6 @@ import {
 } from './modules/messaging';
 import { blockedListCodec, createBlockService, postgresBlockStore } from './modules/safety-blocks';
 import {
-  ADMIN_EVENTS_PAGE_SETTINGS,
-  ESCALATIONS_PAGE_SETTINGS,
-  VENUES_PAGE_SETTINGS,
   createMeetups,
   createTwilioSmsWebhookVendor,
   createTrustedContacts,
@@ -473,22 +457,6 @@ const networkStreamSetting = liveSettings.register(NETWORK_STREAM_SETTINGS);
 const liveWatchSetting = liveSettings.register(LIVE_WATCH_SETTINGS);
 const idempotencySetting = liveSettings.register(IDEMPOTENCY_SETTINGS);
 const signInSetting = liveSettings.register(SIGNIN_SETTINGS);
-// P-1007 (TRX-783): list and page sizes, read per request.
-const listSetting = liveSettings.register({
-  ...CHAT_PAGE_SETTINGS,
-  ...REQUESTS_PAGE_SETTINGS,
-  ...HELP_PAGE_SETTINGS,
-  ...VENUES_PAGE_SETTINGS,
-  ...ADMIN_HELP_PAGE_SETTINGS,
-  ...ADMIN_EVENTS_PAGE_SETTINGS,
-  ...ESCALATIONS_PAGE_SETTINGS,
-  ...ADMIN_GROUPS_PAGE_SETTINGS,
-  ...ADMIN_SUPPORT_PAGE_SETTINGS,
-  ...CASE_HISTORY_SETTINGS,
-  ...MEDIA_HISTORY_SETTINGS,
-  ...RULE_HITS_SETTINGS,
-  ...BLOCKED_BY_MANY_SETTINGS,
-});
 const liveBodyLimits = {
   member: bodyLimitSetting['platform.body_limit_bytes.member'],
   admin: bodyLimitSetting['platform.body_limit_bytes.admin'],
@@ -583,8 +551,9 @@ const codeEmailSender = fieldKeys
   : undefined;
 
 // Password reset (MOD-03-API-05) behind R1-R4. The code e-mail is the outbox's N39 (P-0977); the
-// session ports (the token service, MOD-03-API-08's sign-out) are not wired to it yet, so complete
-// answers 503 for every address alike; start and verify work.
+// session ports are the member token service (P-0998, TRX-773): R3 ends every session (deny list,
+// then revoked `password_changed`) and opens this device's with `auth_method = reset`. Without the
+// JWT key pair (local only) complete answers 503, as every token route does.
 const credentialConfig = createCredentialConfig(database);
 const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
@@ -593,6 +562,9 @@ const memberRecovery = createPasswordReset({
   tokens: createRedisResetTokens(redis),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
+  ...(sessionTokens
+    ? { sessions: resetSessionPorts({ database, tokens: sessionTokens, logger }) }
+    : {}),
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
 // code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal
@@ -1030,7 +1002,6 @@ const mediaModeration = createModerationModule({
   adminStream,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
   logger,
-  historyMax: listSetting['media.history_max'],
   registry: reviewQueues,
 });
 // MOD-09-API-06: A14 cases on the same registry. P-0650 (TRX-431): a case's warning, restriction
@@ -1043,7 +1014,6 @@ const mediaModeration = createModerationModule({
 // appeal's transaction (P-0739, GAP-MOD09-57; P-0522's `billingCreditPort`, database writes only).
 const safetyAppeals = createSafetyAppealsModule({
   database: adminDatabase,
-  historyItems: listSetting['cases.history_items'],
   credits: billingCreditPort(),
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
@@ -1071,7 +1041,6 @@ const caseRestrictions = sessionTokens
   : undefined;
 const safetyCases = createSafetyCasesModule({
   database: adminDatabase,
-  historyItems: listSetting['cases.history_items'],
   config: platformConfig.remoteConfig,
   scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
   registry: reviewQueues,
@@ -1102,7 +1071,7 @@ const safetyReports = postgresSafetyReports({
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
 const safetyDesk = createEscalations({
-  store: postgresEscalationsStore(adminDatabase, listSetting['meetup.escalations_page_size']),
+  store: postgresEscalationsStore(adminDatabase),
   events: escalationEvents(adminStream),
   logger,
 });
@@ -1501,11 +1470,7 @@ const app = createApp({
       moderation: mediaModeration,
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
-    safetyRules: createSafetyRulesModule({
-      database: adminDatabase,
-      logger,
-      topMembers: listSetting['abuse_rules.hits_top_members'],
-    }),
+    safetyRules: createSafetyRulesModule({ database: adminDatabase, logger }),
     safetyCatalogue: createSafetyCatalogueModule({ database: adminDatabase }),
     safetyLadder: { database: adminDatabase },
     queueCounts: {
@@ -1524,11 +1489,7 @@ const app = createApp({
     },
     // MOD-09-API-09b (P-0499): the A17 risk views; counts, ids and enums only.
     safetyRisk: {
-      risk: postgresSafetyRisk({
-        database: adminDatabase,
-        config: platformConfig.remoteConfig,
-        topMembers: listSetting['risk.top_members'],
-      }),
+      risk: postgresSafetyRisk({ database: adminDatabase, config: platformConfig.remoteConfig }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     // MOD-18-API-04b (P-0607): the A34 analytics tabs; aggregates and cells only.
@@ -1560,7 +1521,7 @@ const app = createApp({
     // MOD-12-API-09 (TRX-369): A18 Groups for staff, written by the admin API itself.
     adminGroups: {
       groups: createGroupsAdmin({
-        store: postgresGroupsAdminStore(adminDatabase, listSetting['groups.admin_page_size']),
+        store: postgresGroupsAdminStore(adminDatabase),
         publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
         logger,
         // Rule 1 is member-facing (P-0833): the frames wait while groups.enabled is off.
@@ -1573,7 +1534,7 @@ const app = createApp({
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     adminEvents: {
-      events: postgresAdminEventsStore(adminDatabase, listSetting['meetup.admin_page_size']),
+      events: postgresAdminEventsStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
     },
     research,
@@ -1729,10 +1690,6 @@ const app = createApp({
         cache: redisEntitlementCache(redis),
       }),
       codecs: chatCodecs(),
-      pageSizes: {
-        chat: listSetting['chat.page_size'],
-        thread: listSetting['chat.thread_page_size'],
-      },
     }),
     memberConversationActions,
     memberSend,
@@ -1740,7 +1697,6 @@ const app = createApp({
     memberVenues: createVenuesSearch({
       reader: postgresVenuesReader(database),
       codecs: venuesCodecs(),
-      pageSize: listSetting['meetup.venues_page_size'],
     }),
     // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
     publicSharePage: createSharePage({ store: postgresShareStore(database) }),
@@ -1766,7 +1722,6 @@ const app = createApp({
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       signer: chatSigner,
       codec: requestsCodec(),
-      pageSize: listSetting['dm_request.page_size'],
       publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
       logger,
     }),
@@ -1833,7 +1788,6 @@ const app = createApp({
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberHelp: postgresHelpStore(database),
-    memberHelpPageSize: listSetting['help.page_size'],
     memberSupport: postgresSupportStore(database),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
@@ -1851,7 +1805,6 @@ const app = createApp({
         escalation: supportTicketCases,
       }),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
-      pageSize: listSetting['support.admin_page_size'],
     },
     // MOD-14-API-04 (P-0572): help centre, support macros and feedback for staff.
     adminHelp: {
@@ -1859,7 +1812,6 @@ const app = createApp({
       macros: postgresSupportMacroStore(adminDatabase),
       feedback: postgresFeedbackStore(adminDatabase),
       scopesOf: (adminId, permission) => adminScopes(adminDatabase, adminId, permission),
-      pageSize: listSetting['help.admin_page_size'],
     },
     // MOD-09-API-02b (TRX-281): the client abuse-rule pack.
     memberRulePack: postgresRulePackSource(database),
