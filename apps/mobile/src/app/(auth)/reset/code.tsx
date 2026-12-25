@@ -101,6 +101,9 @@ export default function ResetCode() {
             error={message !== null}
             editable={!busy}
             accessibilityLabel={t('auth.resetCode.label')}
+            // The keyboard opens on arrival, as on E2 (P-0996): the code can be typed, or the OS's
+            // one-time-code suggestion taken, without first tapping the boxes.
+            autoFocus
             testID="resetCode.input"
           />
         </View>
