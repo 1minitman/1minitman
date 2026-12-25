@@ -457,14 +457,27 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     expect(await outboxOf(b)).toEqual(outbox);
   });
 
-  test('blocked either way is 403 blocked; self is 422 self; an unknown target is 404', async () => {
-    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+  test('blocked either way answers exactly as an unknown target, 404 (P-1017, MOD-09 rule 12); self is 422 self', async () => {
+    const [a, b, c, d] = await Promise.all([
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+    ]);
     await worker.db.execute(
-      sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${b}::uuid, ${a}::uuid, 'spec_profile')`,
+      sql`INSERT INTO blocks (blocker_id, blocked_id, surface)
+          VALUES (${b}::uuid, ${a}::uuid, 'spec_profile'), (${a}::uuid, ${c}::uuid, 'spec_profile')`,
     );
     const ghost = randomUUID();
-    await serve(a, b, a, ghost);
-    expect(await problemOf(react(service(), a, b, 'like'))).toEqual({ code: 'blocked' });
+    await serve(a, b, a, ghost, c, d);
+    const unknown = await problemOf(react(service(), a, ghost, 'pass'));
+    expect(unknown).toEqual({ code: 'not_found' });
+    // Blocked by the target, and blocking the target: the unknown target's answer, byte for byte.
+    expect(await problemOf(react(service(), a, b, 'like'))).toEqual(unknown);
+    expect(await problemOf(react(service(), a, c, 'like'))).toEqual(unknown);
+    // The positive control: a served, unblocked target is reacted to.
+    await react(service(), a, d, 'pass');
+    expect(await reactionRow(a, d)).toBeDefined();
     expect(await problemOf(react(service(), a, a, 'like'))).toMatchObject({
       code: 'validation',
       errors: [{ path: 'target_id', code: 'self' }],
