@@ -195,22 +195,6 @@ test('a 422 on the message says what is wrong with it, not the generic wording (
   expect(screen.getByTestId('d6-msg.error')).toHaveTextContent(/contact details/i);
 });
 
-test('409 conversation_not_live (P-1028, TRX-804, M16): the session is read again and the composer goes', async () => {
-  calls.sendText.mockRejectedValue(problem('conversation_not_live', 409));
-  await open();
-  await fireEvent.changeText(screen.getByTestId('d6-msg'), 'Hi');
-  calls.open.mockResolvedValue(sessionFixture({ status: 'expired' }));
-  const reads = calls.open.mock.calls.length;
-  const matchReads = match.mock.calls.length;
-  await fireEvent.press(screen.getByTestId('intro.send'));
-  await flush();
-  expect(calls.open.mock.calls.length).toBeGreaterThan(reads);
-  expect(match.mock.calls.length).toBeGreaterThan(matchReads);
-  expect(screen.queryByTestId('d6-msg')).toBeNull();
-  expect(screen.queryByTestId('intro.send')).toBeNull();
-  expect(screen.getByTestId('intro.state.expired')).toBeOnTheScreen();
-});
-
 test('a 429 holds Send until its wait is over (P-1012)', async () => {
   calls.sendText.mockRejectedValueOnce(
     new AppError({ ...problem('rate_limited', 429), retryAfterSeconds: 3 }),

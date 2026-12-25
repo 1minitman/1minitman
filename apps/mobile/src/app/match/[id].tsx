@@ -119,10 +119,7 @@ export default function MatchScreen() {
     );
   }
 
-  const { other, kind, intro_expires_at, intro_status } = match.data;
-  // P-1028 (TRX-804) M16: an intro already decided (or expired) has nothing to start or skip.
-  const sessionId =
-    intro_status === 'decided' || intro_status === 'expired' ? null : match.data.intro_session_id;
+  const { other, kind, intro_expires_at, intro_session_id: sessionId } = match.data;
   const left = timeLeft(intro_expires_at, now);
   const maybe = kind === 'maybe';
   const canSkip = sessionId !== null && entitlements.data?.entitlements['chat.skip_intro'] === true;
@@ -139,10 +136,7 @@ export default function MatchScreen() {
       if (result.notice) setFairUse(result.conversation_id);
       else router.replace(`/chat/${result.conversation_id}`);
     } catch (thrown) {
-      const error = toAppError(thrown);
-      setSkipFailed(errorText(t, error));
-      // 409 `already_decided` (P-1028 (TRX-804) M16): the match is read again, so Skip and Start go.
-      if (error.reason === 'already_decided') void match.refetch();
+      setSkipFailed(errorText(t, toAppError(thrown)));
     } finally {
       setSkipping(false);
     }
