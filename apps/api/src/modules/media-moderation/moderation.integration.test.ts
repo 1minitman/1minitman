@@ -54,6 +54,8 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   const makeAdmin = async (
     label: string,
     scope: { kind: string; value?: string },
+    /** P-0985: a second role, of another permission, in its own scope. */
+    extra?: { permission: string; scope: { kind: string; value?: string } },
   ): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
       const [role] = await tx
@@ -85,6 +87,26 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
         scopeKind: scope.kind as 'global',
         ...(scope.value ? { scopeValue: scope.value } : {}),
       });
+      if (extra) {
+        const [second] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `t_mod_${label}_x_${letters}`,
+            name: `Test ${label} other`,
+            description: 'A13 moderation test role (another permission)',
+          })
+          .returning({ id: adminRoles.id });
+        roleIds.push(second!.id);
+        await tx
+          .insert(adminRolePermissions)
+          .values({ roleId: second!.id, permissionKey: extra.permission });
+        await tx.insert(adminUserRoles).values({
+          adminId: user!.id,
+          roleId: second!.id,
+          scopeKind: extra.scope.kind as 'global',
+          ...(extra.scope.value ? { scopeValue: extra.scope.value } : {}),
+        });
+      }
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
@@ -898,5 +920,87 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       (await call(ghana, 'POST', `/prompts/${kept}/decide`, { decision: 'approve', reason }))
         .status,
     ).toBe(404);
+  });
+  test('P-0985: the face-match state and the upload range filter the media tabs (GAP-MOD04-55)', async () => {
+    const manual = await waiting({ faceMatch: 'manual_review' });
+    const older = await waiting({ faceMatch: 'match' });
+    await database.db.execute(sql`
+      UPDATE media_assets SET created_at = timestamptz '2026-11-01 23:30:00+00'
+       WHERE id = ${older.mediaId}::uuid`);
+    const byState = await queueIds(global, 'tab=media&face_match=manual_review');
+    expect(byState).toContain(manual.mediaId);
+    expect(byState).not.toContain(older.mediaId);
+    // Whole UTC days, both included: 1 Nov 23:30 UTC is in 1 Nov.
+    const day = await queueIds(global, 'tab=media&uploaded_from=2026-11-01&uploaded_to=2026-11-01');
+    expect(day).toContain(older.mediaId);
+    expect(day).not.toContain(manual.mediaId);
+    expect(await queueIds(global, 'tab=media&uploaded_to=2026-10-31')).not.toContain(older.mediaId);
+    expect(await queueIds(global, 'tab=media&uploaded_from=2026-11-02')).not.toContain(
+      older.mediaId,
+    );
+    // The filters stay inside the scope.
+    expect(await queueIds(ghana, 'tab=media&face_match=match')).not.toContain(older.mediaId);
+    // Refused: a range that ends before it starts; a face-match state on the prompts tab.
+    const backwards = await call(
+      global,
+      'GET',
+      '/media/queue?tab=media&uploaded_from=2026-11-02&uploaded_to=2026-11-01',
+    );
+    expect(backwards.status).toBe(422);
+    expect((await call(global, 'GET', '/media/queue?tab=prompts&face_match=match')).status).toBe(
+      422,
+    );
+  });
+
+  test('P-0985: the upload range filters the prompts tab by when the answer was written', async () => {
+    const userId = await member();
+    const [answer] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, text_answer,
+                                  moderation_status, created_at)
+      VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort LIMIT 1), 1, 'text',
+              'Old answer', 'flagged', timestamptz '2026-11-05 10:00:00+00')
+      RETURNING id::text AS id`);
+    expect(
+      await queueIds(global, 'tab=prompts&uploaded_from=2026-11-05&uploaded_to=2026-11-05'),
+    ).toContain(answer!.id);
+    expect(await queueIds(global, 'tab=prompts&uploaded_from=2026-11-06')).not.toContain(
+      answer!.id,
+    );
+  });
+
+  test("P-0985: a voice answer's recording is readable by whom the prompts tab shows it, only under media.moderate (GAP-MOD04-54)", async () => {
+    const promptsQueue = await makeAdmin('promptsq', { kind: 'queue', value: 'prompts' });
+    const mediaQueue = await makeAdmin('mediaq', { kind: 'queue', value: 'media_review' });
+    // media.moderate in Ghana only; the prompts queue under another permission does not count.
+    const elsewhere = await makeAdmin(
+      'elsewhere',
+      { kind: 'country', value: 'GH' },
+      { permission: 'cases.read', scope: { kind: 'queue', value: 'prompts' } },
+    );
+    const { mediaId, userId } = await waiting({
+      kind: 'voice_prompt',
+      cases: [],
+      moderation: 'pending',
+      variants: { review: { key: 'u/t/voice/review.ogg', mime: 'audio/ogg' } },
+    });
+    const [answer] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
+                                  moderation_status)
+      VALUES (${userId}::uuid, (SELECT id FROM prompts ORDER BY sort LIMIT 1), 1, 'voice',
+              ${mediaId}::uuid, 5000, 'pending')
+      RETURNING id::text AS id`);
+    // The tab lists a voice answer by its recording's id.
+    expect(await queueIds(promptsQueue, 'tab=prompts')).toContain(mediaId);
+    expect((await call(promptsQueue, 'GET', `/media/${mediaId}`)).status).toBe(200);
+    expect((await call(global, 'GET', `/media/${mediaId}`)).status).toBe(200);
+    expect((await call(mediaQueue, 'GET', `/media/${mediaId}`)).status).toBe(404);
+    expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
+    expect((await call(elsewhere, 'GET', `/media/${mediaId}`)).status).toBe(404);
+    // Reading only: the prompts-queue reviewer still cannot claim the recording.
+    expect((await call(promptsQueue, 'POST', `/media/${mediaId}/claim`, {})).status).toBe(404);
+    // A removed answer's recording is out of reach again.
+    await database.db.execute(sql`
+      UPDATE prompt_answers SET removed_at = now() WHERE id = ${answer!.id}::uuid`);
+    expect((await call(promptsQueue, 'GET', `/media/${mediaId}`)).status).toBe(404);
   });
 });

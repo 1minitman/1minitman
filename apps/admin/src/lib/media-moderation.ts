@@ -1,5 +1,6 @@
 import {
   BULK_REFUSED_MEDIA_KINDS,
+  FaceMatchSchema,
   MEDIA_BULK_DECIDE_CEILING,
   MEDIA_KINDS,
   MODERATION_TABS,
@@ -22,6 +23,9 @@ export type MediaDetail = z.infer<typeof AdminMediaDetailSchema>;
 export type RejectReason = z.infer<typeof AdminMediaRejectReasonSchema>;
 export type ModerationTab = (typeof MODERATION_TABS)[number];
 export type MediaKind = (typeof MEDIA_KINDS)[number];
+export type FaceMatchState = z.infer<typeof FaceMatchSchema>;
+/** A13's face-match filter values (P-0985, GAP-MOD04-55), in the API's order. */
+export const FACE_MATCH_STATES = FaceMatchSchema.options;
 
 export interface MediaSearch {
   /** Left out for the default tab, `media`. */
@@ -29,10 +33,21 @@ export interface MediaSearch {
   kind?: MediaKind;
   label?: string;
   country?: string;
+  /** P-0985 (GAP-MOD04-55): media tabs only; a prompt has no face. */
+  face_match?: FaceMatchState;
+  /** P-0985: the upload range, UTC calendar days, both included. */
+  uploaded_from?: string;
+  uploaded_to?: string;
 }
 
 const LABEL = /^[a-z0-9_.-]{1,60}$/;
 const COUNTRY = /^[A-Z]{2}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** A calendar day that exists, as the API's `CalendarDate` takes it. */
+const isDay = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  DAY.test(value) &&
+  new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
 /** The URL keeps only what the API accepts; the default tab is left out. */
 export const mediaSearch = (raw: Record<string, unknown>): MediaSearch => {
@@ -43,6 +58,15 @@ export const mediaSearch = (raw: Record<string, unknown>): MediaSearch => {
   if (MEDIA_KINDS.includes(raw.kind as MediaKind)) search.kind = raw.kind as MediaKind;
   if (typeof raw.label === 'string' && LABEL.test(raw.label)) search.label = raw.label;
   if (typeof raw.country === 'string' && COUNTRY.test(raw.country)) search.country = raw.country;
+  // The API refuses a face-match state on the prompts tab, and a range that ends before it
+  // starts, so the URL never keeps either.
+  if (FACE_MATCH_STATES.includes(raw.face_match as FaceMatchState) && search.tab !== 'prompts') {
+    search.face_match = raw.face_match as FaceMatchState;
+  }
+  if (isDay(raw.uploaded_from)) search.uploaded_from = raw.uploaded_from;
+  if (isDay(raw.uploaded_to) && !(search.uploaded_from && raw.uploaded_to < search.uploaded_from)) {
+    search.uploaded_to = raw.uploaded_to;
+  }
   return search;
 };
 
@@ -54,12 +78,20 @@ export const queueQuery = (search: MediaSearch, cursor?: string) => {
   if (search.kind) query.kind = search.kind;
   if (search.label) query.label = search.label;
   if (search.country) query.country = search.country;
+  if (search.face_match && tabOf(search) !== 'prompts') query.face_match = search.face_match;
+  if (search.uploaded_from) query.uploaded_from = search.uploaded_from;
+  if (search.uploaded_to) query.uploaded_to = search.uploaded_to;
   if (cursor) query.cursor = cursor;
   return query;
 };
 
 export const isMediaFiltered = (search: MediaSearch) =>
-  search.kind !== undefined || search.label !== undefined || search.country !== undefined;
+  search.kind !== undefined ||
+  search.label !== undefined ||
+  search.country !== undefined ||
+  search.face_match !== undefined ||
+  search.uploaded_from !== undefined ||
+  search.uploaded_to !== undefined;
 
 /** Labels blurred until the reviewer asks to see the media ([ADM A13] light/dark). */
 const SENSITIVE = ['nudity', 'violence'];

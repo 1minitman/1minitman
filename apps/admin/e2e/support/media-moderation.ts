@@ -240,13 +240,20 @@ export const answerMediaModeration = (console: FakeConsole) => {
     });
     if (tab === 'group_avatars') return page([]);
     if (tab === 'prompts') {
+      // As the API (P-0985): a prompt has no face, so the filter is refused there.
+      if (query.get('face_match')) return problem(422, 'validation');
       return page(prompts.filter((item) => item.moderation_status !== 'approved'));
     }
+    const from = query.get('uploaded_from');
+    const to = query.get('uploaded_to');
     const kind = tab === 'face_match' ? 'face_mismatch_review' : 'media_review';
     const items = media
       .filter((item) => !query.get('kind') || item.media_kind === query.get('kind'))
       .filter((item) => !query.get('country') || item.member.country === query.get('country'))
       .filter((item) => !query.get('label') || query.get('label')! in item.moderation_labels)
+      .filter((item) => !query.get('face_match') || item.face_match === query.get('face_match'))
+      .filter((item) => !from || item.uploaded_at.slice(0, 10) >= from)
+      .filter((item) => !to || item.uploaded_at.slice(0, 10) <= to)
       .flatMap((item) =>
         openCases(item)
           .filter((c) => c.kind === kind)

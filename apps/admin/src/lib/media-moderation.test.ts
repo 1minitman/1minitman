@@ -52,6 +52,53 @@ describe('the URL', () => {
   });
 });
 
+describe('the face-match and upload filters (P-0985, GAP-MOD04-55)', () => {
+  it('keeps a known state and real days; drops what the API would refuse', () => {
+    expect(
+      mediaSearch({
+        face_match: 'manual_review',
+        uploaded_from: '2026-12-01',
+        uploaded_to: '2026-12-24',
+      }),
+    ).toEqual({
+      face_match: 'manual_review',
+      uploaded_from: '2026-12-01',
+      uploaded_to: '2026-12-24',
+    });
+    // A prompt has no face; a range may not end before it starts; days must exist.
+    expect(mediaSearch({ tab: 'prompts', face_match: 'match' })).toEqual({ tab: 'prompts' });
+    expect(mediaSearch({ uploaded_from: '2026-12-24', uploaded_to: '2026-12-01' })).toEqual({
+      uploaded_from: '2026-12-24',
+    });
+    expect(
+      mediaSearch({ face_match: 'maybe', uploaded_from: '2026-02-30', uploaded_to: '24/12/2026' }),
+    ).toEqual({});
+  });
+
+  it('sends them, never a face-match state on the prompts tab', () => {
+    expect(
+      queueQuery({
+        face_match: 'no_match',
+        uploaded_from: '2026-12-01',
+        uploaded_to: '2026-12-02',
+      }),
+    ).toEqual({
+      tab: 'media',
+      face_match: 'no_match',
+      uploaded_from: '2026-12-01',
+      uploaded_to: '2026-12-02',
+    });
+    expect(
+      queueQuery({ tab: 'prompts', face_match: 'match', uploaded_from: '2026-12-01' }),
+    ).toEqual({
+      tab: 'prompts',
+      uploaded_from: '2026-12-01',
+    });
+    expect(isMediaFiltered({ face_match: 'pending' })).toBe(true);
+    expect(isMediaFiltered({ uploaded_to: '2026-12-01' })).toBe(true);
+  });
+});
+
 describe('what a card says', () => {
   it('blurs nudity and violence, and their sub-labels, only', () => {
     expect(isSensitive({ nudity: 0.9 })).toBe(true);

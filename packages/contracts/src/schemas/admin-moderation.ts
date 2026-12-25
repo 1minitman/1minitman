@@ -1,7 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { CursorQuerySchema, cursorPage } from './pagination';
-import { IsoCountrySchema } from './primitives';
+import { CalendarDateSchema, IsoCountrySchema } from './primitives';
 
 /*
  * A13 media and prompt moderation (MOD-04-API-05; plan §4.1, rules 16–21, [ADM A13]; TRX-206)
@@ -135,6 +135,12 @@ export const AdminModerationQueuePageSchema = cursorPage(AdminModerationQueueIte
   'AdminModerationQueuePage',
 );
 
+/**
+ * The A13 queue's filters [ADM A13]: kind, label, country, and (P-0985, GAP-MOD04-55, TRX-760) the
+ * face-match state and the upload range. `uploaded_from` and `uploaded_to` are UTC calendar days,
+ * both included; a range that ends before it starts is refused on `uploaded_to`. A prompt has no
+ * face, so `face_match` on the prompts tab is refused rather than ignored.
+ */
 export const AdminModerationQueueQuerySchema = z
   .object({
     ...CursorQuerySchema.shape,
@@ -145,6 +151,26 @@ export const AdminModerationQueueQuerySchema = z
       .regex(/^[a-z0-9_.-]{1,60}$/)
       .optional(),
     country: IsoCountrySchema.optional(),
+    face_match: FaceMatchSchema.optional(),
+    uploaded_from: CalendarDateSchema.optional(),
+    uploaded_to: CalendarDateSchema.optional(),
+  })
+  .strict()
+  .superRefine((query, ctx) => {
+    if (query.uploaded_from && query.uploaded_to && query.uploaded_to < query.uploaded_from) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['uploaded_to'],
+        message: 'The range ends before it starts',
+      });
+    }
+    if (query.tab === 'prompts' && query.face_match !== undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['face_match'],
+        message: 'A prompt answer has no face match',
+      });
+    }
   })
   .openapi('AdminModerationQueueQuery');
 

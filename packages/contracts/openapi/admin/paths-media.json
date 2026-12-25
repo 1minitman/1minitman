@@ -83,6 +83,39 @@
             "required": false,
             "name": "country",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "match",
+                "no_match",
+                "manual_review",
+                "not_required"
+              ]
+            },
+            "required": false,
+            "name": "face_match",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "uploaded_from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "required": false,
+            "name": "uploaded_to",
+            "in": "query"
           }
         ],
         "responses": {
