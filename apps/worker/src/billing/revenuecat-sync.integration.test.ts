@@ -706,6 +706,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect((await eventRow(id)).status).toBe('processed');
   });
 
+  test('P-1036: in production a restore of a sandbox subscription refreshes the row and grants nothing', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z', sandbox: true }) },
+      purchases: {},
+    });
+    await run([await stored({ type: 'EXPIRATION', ...base })], revenueCat, 'production');
+    provider.set(user, { subscriptions: { [PREMIUM]: sub({ sandbox: true }) }, purchases: {} });
+    const id = await restoreRow(user);
+    expect(await run([id], revenueCat, 'production')).toMatchObject({ processed: 1 });
+    const after = await state(user);
+    expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(after.grants.filter((g) => g.live)).toEqual([]);
+    expect(after.plan).toBe('free');
+  });
+
   const customers = async (user: string) =>
     (
       await owner<{ provider: string }[]>`
