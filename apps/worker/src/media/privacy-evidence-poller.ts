@@ -1,10 +1,10 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { PgBoss } from 'pg-boss';
 import {
   EVIDENCE_UNPROCESSED,
   PRIVACY_EVIDENCE_PROCESS_JOB,
 } from '../jobs/privacy-evidence-process';
+import { enqueueOnce, type KeyedQueue } from '../platform/enqueue';
 
 /*
  * The queue feed of `privacy_evidence.process` (P-0759; TRX-536), as the media pipeline's
@@ -16,7 +16,7 @@ import {
 export const PRIVACY_EVIDENCE_POLL_BATCH = 50;
 export const PRIVACY_EVIDENCE_POLL_INTERVAL_MS = 5_000;
 
-export type PrivacyEvidenceQueue = Pick<PgBoss, 'send'>;
+export type PrivacyEvidenceQueue = KeyedQueue;
 
 export const pollPrivacyEvidence = async (deps: {
   database: Database;
@@ -30,12 +30,9 @@ export const pollPrivacyEvidence = async (deps: {
   );
   let sent = 0;
   for (const { id } of rows) {
-    const jobId = await deps.queue.send(
-      PRIVACY_EVIDENCE_PROCESS_JOB,
-      { evidence_id: id },
-      { singletonKey: id },
-    );
-    if (jobId) sent += 1;
+    if (await enqueueOnce(deps.queue, PRIVACY_EVIDENCE_PROCESS_JOB, { evidence_id: id }, id)) {
+      sent += 1;
+    }
   }
   return { sent };
 };

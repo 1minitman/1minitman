@@ -376,9 +376,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       VALUES (${member}::uuid, 'biometric', 'withdrawn', '1.0', 'PM4', now() - interval '10 minutes')`);
     const sent: string[] = [];
     const queue = {
-      send: (_name: string, data: { session_id: string }) => (
+      upsert: (_name: string, data: { session_id: string }) => (
         sent.push(data.session_id),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
@@ -421,9 +421,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
       RETURNING id::text AS id`);
     const sent: string[] = [];
     const queue = {
-      send: (_name: string, data: { session_id: string }) => (
+      upsert: (_name: string, data: { session_id: string }) => (
         sent.push(data.session_id),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
@@ -437,9 +437,9 @@ describe.skipIf(!databaseTestsReady)('liveness.template on PostgreSQL and S3 (P-
     const due = await passed(member);
     const sent: { name: string; data: unknown; key: unknown }[] = [];
     const queue = {
-      send: (name: string, data: object, options?: { singletonKey?: string }) => (
+      upsert: (name: string, data: object, options?: { singletonKey?: string }) => (
         sent.push({ name, data, key: options?.singletonKey }),
-        Promise.resolve('job')
+        Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 })
       ),
     };
     await pollLivenessTemplates({ database: worker, queue: queue as never, batchSize: 500 });
