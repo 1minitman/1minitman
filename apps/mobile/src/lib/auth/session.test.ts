@@ -99,6 +99,27 @@ describe('createSessionClient', () => {
     expect(state.expiresAt).toBe(Date.parse('2026-12-11T12:15:00.000Z'));
   });
 
+  it('re-reads the member after a mid-session standing refusal, once for refusals together (P-1012, X4)', async () => {
+    const { client, deps, state } = setUp();
+    await client.restore();
+    const suspended: SessionMember = { ...MEMBER, status: 'suspended' };
+    (deps.fetchMe as jest.Mock).mockClear().mockResolvedValue(suspended);
+    await Promise.all([client.rereadMember(), client.rereadMember()]);
+    expect(deps.fetchMe).toHaveBeenCalledTimes(1);
+    expect(state.member).toEqual(suspended);
+  });
+
+  it('re-reads nothing without a session, and keeps the member when the read fails (P-1012)', async () => {
+    const signedOut = setUp();
+    await signedOut.client.rereadMember();
+    expect(signedOut.deps.fetchMe).not.toHaveBeenCalled();
+    const { client, deps, state } = setUp();
+    await client.restore();
+    (deps.fetchMe as jest.Mock).mockRejectedValue(refused('internal'));
+    await client.rereadMember();
+    expect(state.member).toEqual(MEMBER);
+  });
+
   it('restores nothing on a device with no stored token', async () => {
     const { client, deps } = setUp({}, null);
     await expect(client.restore()).resolves.toBeNull();

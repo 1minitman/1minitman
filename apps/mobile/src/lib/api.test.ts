@@ -91,6 +91,28 @@ describe('createApiFetch', () => {
     });
   });
 
+  it('tells the session of a standing refusal and still throws it; not of any other (P-1012, X4)', async () => {
+    const told: string[] = [];
+    for (const [status, reason] of [
+      [403, 'suspended'],
+      [409, 'deletion_state'],
+      [403, 'forbidden'],
+      [404, 'not_found'],
+    ] as const) {
+      const apiFetch = createApiFetch({
+        fetch: (async () =>
+          json(status, { ...problem, status, reason })) as typeof globalThis.fetch,
+        timeoutMs: 1_000,
+        platform: 'ios',
+        version: '1.2.3',
+        accessToken: () => 'access',
+        onStandingRefusal: (error) => told.push(error.reason),
+      });
+      await expect(apiFetch(request())).rejects.toMatchObject({ reason });
+    }
+    expect(told).toEqual(['suspended', 'deletion_state']);
+  });
+
   it('throws bad_response for an error that is not a problem document', async () => {
     const { apiFetch } = setUp(
       async () =>
