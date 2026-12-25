@@ -108,16 +108,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     refundedAt: null,
     ...extra,
   });
-  const run = (
-    ids: string[],
-    client: RevenueCatClient = revenueCat,
-    deployment: 'sandbox' | 'production' = 'sandbox',
-  ) =>
+  const run = (ids: string[], client: RevenueCatClient = revenueCat) =>
     syncRevenueCatEvents(
       {
         database: worker,
         revenueCat: client,
-        deployment,
         logger,
         notify: (m) => {
           notified.push(m);
@@ -160,48 +155,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       history: history.map((h) => h.event),
     };
   };
-
-  test('P-1036: in production a sandbox purchase is recorded and grants nothing; a store purchase grants', async () => {
-    const tester = await member();
-    provider.set(tester, { subscriptions: { [PREMIUM]: sub({ sandbox: true }) }, purchases: {} });
-    const testFlight = await stored({
-      type: 'INITIAL_PURCHASE',
-      app_user_id: tester,
-      product_id: PREMIUM,
-      transaction_id: `tx-${tester}-1`,
-      original_transaction_id: `otx-${tester}`,
-    });
-    expect(await run([testFlight], revenueCat, 'production')).toMatchObject({ processed: 1 });
-    const recorded = await state(tester);
-    expect(recorded.sub).toMatchObject({ status: 'active', plan: 'premium' });
-    expect(recorded.grants).toEqual([]);
-    expect(recorded.plan).toBe('free');
-    const buyer = await member();
-    provider.set(buyer, { subscriptions: { [PREMIUM]: sub({ sandbox: false }) }, purchases: {} });
-    const bought = await stored({
-      type: 'INITIAL_PURCHASE',
-      app_user_id: buyer,
-      product_id: PREMIUM,
-      transaction_id: `tx-${buyer}-1`,
-      original_transaction_id: `otx-${buyer}`,
-    });
-    expect(await run([bought], revenueCat, 'production')).toMatchObject({ processed: 1 });
-    expect((await state(buyer)).grants).toEqual([
-      { plan: 'premium', source: 'subscription', live: true },
-    ]);
-  });
-
-  test('P-1036: a signed vendor body naming a hand-off as its source is refused for good', async () => {
-    const user = await member();
-    const forged = await stored({ type: 'RENEWAL', app_user_id: user, product_id: PREMIUM });
-    await worker.sql`
-      UPDATE webhook_events SET payload = payload || '{"source": "trial_start"}'::jsonb
-       WHERE id = ${forged}::uuid`;
-    expect(await run([forged])).toMatchObject({ processed: 0, failed: 1 });
-    expect(await eventRow(forged)).toMatchObject({ status: 'failed' });
-    expect((await eventRow(forged)).log.at(-1)).toMatchObject({ error: 'forged_source' });
-    expect((await state(user)).grants).toEqual([]);
-  });
 
   test('rule 3: a purchase is applied once, after the re-query; a replay changes nothing', async () => {
     const user = await member();
@@ -704,23 +657,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(after.money).toEqual([]);
     expect(notified).toEqual([user]);
     expect((await eventRow(id)).status).toBe('processed');
-  });
-
-  test('P-1036: in production a restore of a sandbox subscription refreshes the row and grants nothing', async () => {
-    const user = await member();
-    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
-    provider.set(user, {
-      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z', sandbox: true }) },
-      purchases: {},
-    });
-    await run([await stored({ type: 'EXPIRATION', ...base })], revenueCat, 'production');
-    provider.set(user, { subscriptions: { [PREMIUM]: sub({ sandbox: true }) }, purchases: {} });
-    const id = await restoreRow(user);
-    expect(await run([id], revenueCat, 'production')).toMatchObject({ processed: 1 });
-    const after = await state(user);
-    expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
-    expect(after.grants.filter((g) => g.live)).toEqual([]);
-    expect(after.plan).toBe('free');
   });
 
   const customers = async (user: string) =>

@@ -1,4 +1,3 @@
-import { INTERNAL_EVENT_PREFIXES, isInternalSource } from '@1minitman/db';
 import {
   constantTimeEqual,
   type ParsedWebhook,
@@ -18,11 +17,33 @@ const handled = new Set<string>(FLUTTERWAVE_EVENT_TYPES);
 /** The prefix of the verify route's hand-off rows (`verify:<tx_ref>`). */
 export const VERIFY_EVENT_PREFIX = 'verify:';
 
-/**
- * Every id form our own hand-offs take (P-1036: the shared list in `@1minitman/db`, so the intake,
- * this port and `billing.sync` never drift).
- */
-export const HAND_OFF_PREFIXES = INTERNAL_EVENT_PREFIXES;
+/** Every id form our own hand-offs take: the verify route; P-0516's cancel and downgrade, and the
+ * worker's stop of an upgraded plan's old subscription. */
+export const HAND_OFF_PREFIXES = [
+  VERIFY_EVENT_PREFIX,
+  'cancel:',
+  'downgrade:',
+  'stop:',
+  // P-0519: a refund request, and a later look at it.
+  'refund:',
+  'refund-check:',
+  // P-0520: an admin's decision on a dispute.
+  'dispute:',
+  // P-0522: MOD-05's suspension pause and resume, and MOD-16's erasure cancel.
+  'pause:',
+  'resume:',
+  'erasure_cancel:',
+  // P-0513: a web trial's grant.
+  'trial_start:',
+  // P-0875: an A19 admin's subscription action.
+  'admin_cancel:',
+  'admin_resume:',
+  'admin_pause:',
+  'admin_unpause:',
+  'admin_change:',
+  // P-0935: the member's own undo of a cancel or a scheduled downgrade.
+  'uncancel:',
+] as const;
 
 /** `secret` is `FLUTTERWAVE_WEBHOOK_HASH`; empty, the route answers 503 and stores nothing. */
 export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): WebhookVendor => ({
@@ -37,11 +58,7 @@ export const createFlutterwaveWebhookVendor = ({ secret }: { secret: string }): 
     const body = JSON.parse(new TextDecoder().decode(rawBody)) as {
       event?: unknown;
       data?: { id?: unknown; tx_ref?: unknown };
-      source?: unknown;
     };
-    // P-1036 (TRX-812): an outside body never names one of our hand-offs (`billing.sync` acts on
-    // `source` for those), whatever its signature.
-    if (isInternalSource(body.source)) return null;
     const id = body.data?.id;
     if (typeof body.event !== 'string' || (typeof id !== 'number' && typeof id !== 'string')) {
       return null;

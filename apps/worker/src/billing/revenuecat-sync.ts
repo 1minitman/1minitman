@@ -1,4 +1,4 @@
-import { isInternalEventId, type Database } from '@1minitman/db';
+import type { Database } from '@1minitman/db';
 import type postgres from 'postgres';
 import type { Logger } from '../platform/logger';
 import { applyFlutterwave, type StoredFlutterwaveEvent } from './flutterwave-sync';
@@ -127,15 +127,6 @@ const graceDays = async (tx: Tx): Promise<number> => {
 
 const environmentOf = (sandbox: boolean) => (sandbox ? 'sandbox' : 'production');
 
-/**
- * P-1036 (TRX-812): whether a store purchase may grant in this deployment. Production records a
- * sandbox purchase (TestFlight, a licence tester) and grants nothing for it; staging grants both.
- */
-const grantsIn =
-  (deps: Pick<BillingSyncDeps, 'deployment'>) =>
-  (state: { sandbox: boolean }): boolean =>
-    !(state.sandbox && deps.deployment === 'production');
-
 /** Rule 1 and GAP-MOD10-29: a Black Badge is a one-off purchase, recorded and marked to fulfil. */
 const recordPurchase = async (
   tx: Tx,
@@ -200,8 +191,6 @@ const recordSubscription = async (
   subscriber: ProviderSubscriber,
   now: Date,
   trialIdentity: TrialIdentitySettings | null,
-  /** P-1036 (TRX-812): false in production for a sandbox purchase: recorded, never granted. */
-  grantsAllowed: (state: { sandbox: boolean }) => boolean = () => true,
 ): Promise<void> => {
   const productId =
     event.type === 'PRODUCT_CHANGE' && event.new_product_id
@@ -352,7 +341,7 @@ const recordSubscription = async (
   // the new grant is written first and the stale one revoked after, so the member always holds a
   // live grant and the role never passes through Free (no role_history churn). The service keys a
   // grant on its start, so a replacement for a grant with the same start starts now.
-  if (LIVE_STATUSES.has(status) && grantsAllowed(state)) {
+  if (LIVE_STATUSES.has(status)) {
     const ends = endOfAccess(status, state.expiresAt, graceEnds);
     const live = await tx<{ id: string; plan: string; starts: string; ends: string | null }[]>`
       SELECT id::text AS id, plan_code::text AS plan, starts_at::text AS starts,
@@ -410,8 +399,6 @@ export const restoreFromProvider = async (
   now: Date,
   // P-0513: a restored trial is recorded under the same once-per-person key as its webhook.
   trialIdentity: TrialIdentitySettings | null = null,
-  /** P-1036 (TRX-812): as recordSubscription's. */
-  grantsAllowed: (state: { sandbox: boolean }) => boolean = () => true,
 ): Promise<RestoreOutcome> => {
   const outcome: RestoreOutcome = { restored: 0, skipped: [] };
   const touched = new Set<'app_store' | 'google_play'>();
@@ -452,7 +439,6 @@ export const restoreFromProvider = async (
         subscriber,
         now,
         trialIdentity,
-        grantsAllowed,
       ),
     );
   }
@@ -538,13 +524,6 @@ const processOne = async (
          FOR UPDATE SKIP LOCKED`;
       if (!claimed) return 'empty' as const;
       claimedId = claimed.id;
-      // P-1036 (TRX-812): a hand-off (`payload.source`) acts only from a row we wrote, whose id takes
-      // one of our prefixes; the webhook intake refuses those ids from outside. A signed vendor body
-      // that names a source is refused for good and changes nothing.
-      const source = (claimed.payload as { source?: unknown } | null)?.source;
-      if (source !== undefined && !isInternalEventId(claimed.event_id)) {
-        throw new BillingSyncRefusal('forged_source');
-      }
       if (isRefundEvent(claimed.payload)) {
         member = await applyRefund(
           tx,
@@ -613,7 +592,6 @@ const processOne = async (
               subscriber,
               now(),
               deps.trialIdentity ?? null,
-              grantsIn(deps),
             )
           : { restored: 0, skipped: [] };
         deps.logger.info('billing.sync restored a member', {
@@ -647,7 +625,6 @@ const processOne = async (
           subscriber,
           now(),
           deps.trialIdentity ?? null,
-          grantsIn(deps),
         );
       }
       await tx`
