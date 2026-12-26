@@ -1,5 +1,9 @@
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
+import {
+  signedPhoto,
+  type PhotoVariantUrls,
+} from '../../member-profile/application/photo-variants';
 import type { CursorCodec } from '../../../platform/pagination';
 import {
   CHAT_PAGE_SIZE,
@@ -8,13 +12,14 @@ import {
   THREAD_PAGE_SIZE,
   watermarkAsked,
 } from '../domain/chat';
-import type {
-  ChatReader,
-  ChatSigner,
-  MessageRow,
-  ParticipantRow,
-  Position,
-  SignedMedia,
+import {
+  signChatPhoto,
+  type ChatReader,
+  type ChatSigner,
+  type MessageRow,
+  type ParticipantRow,
+  type Position,
+  type SignedMedia,
 } from './chat-ports';
 import { scrubbed } from './scrub';
 
@@ -119,9 +124,22 @@ export const messageViews = async (
   return rows.map((r) => messageView(r, urls));
 };
 
+/** P-1106: a signed photo as the chat list and search name it, beside `other_photo_url`. */
+const otherPhoto = (signed: {
+  url: string | null;
+  mediaId: string | null;
+  variants: PhotoVariantUrls | null;
+}) => ({
+  other_photo_url: signed.url,
+  other_photo_media_id: signed.mediaId,
+  other_photo_variants: signed.variants,
+});
+
 export const createChatReads = (deps: ChatReadsDeps) => {
-  const photo = (userId: string, mediaId: string | null) =>
-    mediaId ? deps.signer.photo({ userId, mediaId }) : Promise.resolve(null);
+  // P-1106: the other member's main photo with its media id and named sizes, all null when
+  // unsignable.
+  const photo = (userId: string, mainPhotoMediaId: string | null) =>
+    signedPhoto(mainPhotoMediaId, (mediaId) => signChatPhoto(deps.signer, userId, mediaId));
 
   const chatPage = () => deps.pageSizes?.chat?.() ?? CHAT_PAGE_SIZE;
   const threadPage = () => deps.pageSizes?.thread?.() ?? THREAD_PAGE_SIZE;
@@ -142,7 +160,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
             state: r.state,
             other_user_id: r.otherUserId,
             other_nickname: r.otherNickname,
-            other_photo_url: await photo(r.otherUserId, r.otherPhotoMediaId),
+            ...otherPhoto(await photo(r.otherUserId, r.otherPhotoMediaId)),
             last_message_at: r.lastMessageAt,
             last_message_preview: r.lastMessagePreview,
             unread_count: r.unreadCount,
@@ -192,7 +210,7 @@ export const createChatReads = (deps: ChatReadsDeps) => {
             conversation_id: r.conversationId,
             other_user_id: r.otherUserId,
             other_nickname: r.otherNickname,
-            other_photo_url: await photo(r.otherUserId, r.otherPhotoMediaId),
+            ...otherPhoto(await photo(r.otherUserId, r.otherPhotoMediaId)),
             matched: r.matched,
             message_id: r.messageId,
             message_preview: previewOf(r.messageBody),
@@ -235,12 +253,17 @@ export const createChatReads = (deps: ChatReadsDeps) => {
         match_id: other?.matchId ?? null,
         // P-0837 (GAP-MOD08-63): D9's header and Report/Block target.
         other: other
-          ? {
-              user_id: other.userId,
-              nickname: other.nickname,
-              photo_url: await photo(other.userId, other.mainPhotoMediaId),
-              is_verified: other.isVerified,
-            }
+          ? await (async () => {
+              const signed = await photo(other.userId, other.mainPhotoMediaId);
+              return {
+                user_id: other.userId,
+                nickname: other.nickname,
+                photo_url: signed.url,
+                photo_media_id: signed.mediaId,
+                photo_variants: signed.variants,
+                is_verified: other.isVerified,
+              };
+            })()
           : null,
         items: await messageViews(rows, deps.signer, memberId),
         next_before:

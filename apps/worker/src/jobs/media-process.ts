@@ -28,7 +28,13 @@ import {
   type Outcome,
 } from '../media/decide';
 import { PlaceholderProviderError } from '../media/placeholders';
-import type { CleanedKind, MediaProviders, ProcessedKind, Rendition } from '../media/ports';
+import {
+  PHOTO_SIZES,
+  type CleanedKind,
+  type MediaProviders,
+  type ProcessedKind,
+  type Rendition,
+} from '../media/ports';
 import type { MediaStorage } from '../media/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
@@ -520,6 +526,18 @@ const processClaimed = async (
       bytes: rendition.bytes.length,
       sha256,
     };
+  }
+  // P-1106 (TRX-880): a photo's named sizes, each under its own name and hashed like every
+  // rendition; `review` stays the first rendition. A size the transcoder did not make is left out
+  // (signed as null).
+  if (asset.kind === 'photo') {
+    for (const size of PHOTO_SIZES) {
+      const rendition = transcoded.sized?.[size];
+      if (!rendition) continue;
+      const key = renditionKey(asset.user_id, asset.id, rendition.name);
+      const sha256 = await storeRendition(storage.targets.variants, key, rendition, signal);
+      variants[size] = { key, mime: rendition.mime, bytes: rendition.bytes.length, sha256 };
+    }
   }
   if (asset.kind === 'photo' && transcoded.blurred) {
     const key = renditionKey(asset.user_id, asset.id, BLURRED_FILE);

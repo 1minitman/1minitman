@@ -1,10 +1,12 @@
 import type { ServedRecorder } from './served-recorder';
 import { ProblemError } from '../../../platform/errors';
+import type { PhotoVariantUrls } from '../../member-profile/application/photo-variants';
 import type { CursorCodec } from '../../../platform/pagination';
 import { distanceBand, parseDistanceBands } from '../domain/deck';
 import { canOpenFullProfile, incognitoAllows } from '../domain/spec-profile';
 import { BLACK_BADGE_UPSELL } from './reactions';
 import {
+  signCardPhoto,
   visibleSpecKeys,
   type CardPhotoSigner,
   type RestrictionCheck,
@@ -93,6 +95,8 @@ export interface SpecProfile {
   is_verified: boolean;
   intention: string | null;
   photo_urls: string[];
+  /** P-1106: per entry of `photo_urls`, in its order, the media id and named sizes. */
+  photo_variants_list: ({ media_id: string } & PhotoVariantUrls)[];
   interests: string[];
   bio: string | null;
   distance_band: string | null;
@@ -237,9 +241,14 @@ export const createSpecProfiles = (deps: {
       throw new ProblemError('not_found');
     }
     const photoUrls: string[] = [];
+    // P-1106: each signed photo's media id and named sizes, in the order of `photo_urls`.
+    const photoVariants: SpecProfile['photo_variants_list'] = [];
     for (const mediaId of await deps.reader.photoIds(viewerId, targetId)) {
-      const signed = await deps.signer.sign({ userId: targetId, mediaId });
-      if (signed) photoUrls.push(signed.url);
+      // One shown/approved check per photo for the main URL and its sizes.
+      const signed = await signCardPhoto(deps.signer, targetId, mediaId);
+      if (!signed) continue;
+      photoUrls.push(signed.url);
+      photoVariants.push({ media_id: mediaId, ...signed.variants });
     }
     const bands = parseDistanceBands(await deps.reader.config('discovery.distance_bands_km'));
     await deps.served?.record(viewerId, [row.userId]);
@@ -250,6 +259,7 @@ export const createSpecProfiles = (deps: {
       is_verified: row.isVerified,
       intention: row.intention,
       photo_urls: photoUrls,
+      photo_variants_list: photoVariants,
       interests: await deps.reader.interests(viewerId, targetId),
       bio: row.bio,
       distance_band: distanceBand(row.distanceKm, bands),

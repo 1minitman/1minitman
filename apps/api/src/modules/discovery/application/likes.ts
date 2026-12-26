@@ -2,6 +2,10 @@ import type { ServedRecorder } from './served-recorder';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
 import {
+  signedPhoto,
+  type PhotoVariantUrls,
+} from '../../member-profile/application/photo-variants';
+import {
   decodeLikesCursor,
   DEFAULT_LIKES_FILTER,
   encodeLikesCursor,
@@ -13,7 +17,7 @@ import {
   type LikesKind,
   type LikesSort,
 } from '../domain/likes';
-import type { CardPhotoSigner } from './shared-ports';
+import { signCardPhoto, type CardPhotoSigner } from './shared-ports';
 
 // `GET /v1/likes`, `GET /v1/likes/summary`, `PUT /v1/me/likes-filter` (MOD-07-API-06, P-0432;
 // rules 19–21; TRX-246).
@@ -80,6 +84,9 @@ export type LikeItem =
       nickname: string;
       age: number;
       photo_url: string | null;
+      /** P-1106: the main photo's media id and named sizes; null when `photo_url` is. */
+      photo_media_id: string | null;
+      photo_variants: PhotoVariantUrls | null;
       kind: LikesKind;
       created_at: string;
     }
@@ -131,20 +138,23 @@ export const createLikes = (deps: {
   served?: ServedRecorder;
 }): Likes => {
   const held = (memberId: string) => heldBy(deps.entitlements, memberId);
-  const photo = async (row: LikeRow) =>
-    row.mainPhotoMediaId
-      ? ((await deps.signer.sign({ userId: row.userId, mediaId: row.mainPhotoMediaId }))?.url ??
-        null)
-      : null;
-  const sharp = async (row: LikeRow): Promise<LikeItem> => ({
-    blurred: false,
-    user_id: row.userId,
-    nickname: row.nickname,
-    age: row.age,
-    photo_url: await photo(row),
-    kind: row.kind,
-    created_at: row.createdAt,
-  });
+  // P-1106: the main photo with its media id and named sizes, all null when unsignable.
+  const photo = (row: LikeRow) =>
+    signedPhoto(row.mainPhotoMediaId, (mediaId) => signCardPhoto(deps.signer, row.userId, mediaId));
+  const sharp = async (row: LikeRow): Promise<LikeItem> => {
+    const signed = await photo(row);
+    return {
+      blurred: false,
+      user_id: row.userId,
+      nickname: row.nickname,
+      age: row.age,
+      photo_url: signed.url,
+      photo_media_id: signed.mediaId,
+      photo_variants: signed.variants,
+      kind: row.kind,
+      created_at: row.createdAt,
+    };
+  };
 
   return {
     /**

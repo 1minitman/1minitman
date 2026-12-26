@@ -347,6 +347,29 @@ describe('placeholderProviders (GAP-MOD04-04)', () => {
     ).toBe('approved');
   });
 
+  test('P-1106: a photo gets avatar, card and full as the same cleaned bytes (no resize until the vendor lands); other kinds get none', async () => {
+    const providers = placeholderProviders('local');
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+    ]);
+    const clean = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]);
+    const photo = await providers.transcoder.process({
+      kind: 'photo',
+      mime: 'image/jpeg',
+      bytes: jpeg,
+    });
+    expect(photo.sized).toEqual({
+      avatar: { name: 'avatar.jpg', mime: 'image/jpeg', bytes: clean },
+      card: { name: 'card.jpg', mime: 'image/jpeg', bytes: clean },
+      full: { name: 'full.jpg', mime: 'image/jpeg', bytes: clean },
+    });
+    expect(photo.renditions[0]!.name).toBe('original.jpg');
+    for (const kind of ['chat_image', 'clip', 'voice_prompt'] as const) {
+      const out = await providers.transcoder.process({ kind, mime: 'image/jpeg', bytes: jpeg });
+      expect(out.sized).toBeNull();
+    }
+  });
+
   test('in production every call refuses', () => {
     const providers = placeholderProviders('production');
     const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
