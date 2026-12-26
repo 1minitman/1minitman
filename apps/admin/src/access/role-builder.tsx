@@ -6,6 +6,7 @@ import {
   StatusBadge,
   TextArea,
   TextInput,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
@@ -96,6 +97,8 @@ export function RoleBuilder({
   }));
   const [keyTouched, setKeyTouched] = useState(kind === 'edit');
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const [refusal, setRefusal] = useState<string>();
   const [search, setSearch] = useState('');
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -139,7 +142,11 @@ export function RoleBuilder({
     setTried(true);
     setRefusal(undefined);
     if (done || writes.isPending) return;
-    if (errors.length > 0 || unchanged) {
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
+    if (unchanged) {
       summaryRef.current?.focus();
       return;
     }
@@ -195,16 +202,20 @@ export function RoleBuilder({
       <div className="grid gap-7 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-5">
           <div ref={summaryRef} tabIndex={-1} className="outline-none">
-            {tried && errors.length > 0 ? (
-              <ErrorSummary
-                errors={errors.map((error) => ({
-                  id: FIELD_ID[error.field],
-                  message: t(error.message),
-                }))}
-              />
-            ) : unchanged && tried ? (
-              <Notice tone="warning" title={t('admin.builder.unchanged')} />
-            ) : null}
+            {/* P-1080 (TRX-856): the summary is focused, not also an alert, so it is read once. */}
+            <div ref={summaryScope}>
+              {tried && errors.length > 0 ? (
+                <ErrorSummary
+                  focused
+                  errors={errors.map((error) => ({
+                    id: FIELD_ID[error.field],
+                    message: t(error.message),
+                  }))}
+                />
+              ) : unchanged && tried ? (
+                <Notice tone="warning" title={t('admin.builder.unchanged')} />
+              ) : null}
+            </div>
           </div>
           {refusal ? (
             <Notice tone="error" title={refusal}>

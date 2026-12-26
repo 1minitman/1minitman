@@ -343,11 +343,12 @@ function BanPanel({
       aria-labelledby="devices-ban-title"
       data-testid="devices.panel"
     >
-      <h3 id="devices-ban-title" className="mb-1 text-heading-sm font-bold">
+      {/* P-1080 (TRX-856): an h2, the first level under the page's h1. */}
+      <h2 id="devices-ban-title" className="mb-1 text-heading-sm font-bold">
         {t(banning ? 'admin.risk.ban_title' : 'admin.risk.unban_title', {
           device: shortHash(device.fingerprint_hash),
         })}
-      </h3>
+      </h2>
       <p className="mb-4 text-body-sm text-fg-2">
         {t(banning ? 'admin.risk.ban_body' : 'admin.risk.unban_body', {
           count: device.linked_users,

@@ -566,7 +566,18 @@ export function MemberActions({
     ) : null;
 
   return (
-    <div className="flex flex-col items-end gap-2" data-testid="member_actions">
+    <div
+      className="flex flex-col items-end gap-2"
+      data-testid="member_actions"
+      // P-1080 (TRX-856): Escape closes the open list and puts focus back on its button, as
+      // the user menu does.
+      onKeyDown={(event) => {
+        if (!open || event.key !== 'Escape') return;
+        event.stopPropagation();
+        setOpen(false);
+        toggle.current?.focus();
+      }}
+    >
       <Button
         variant="secondary"
         size="compact"

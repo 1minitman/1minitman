@@ -116,6 +116,9 @@ test.describe('role builder', () => {
     await page.getByTestId('builder.send').click();
     const summary = page.getByTestId('rbac.error-summary');
     await expect(summary).toContainText('Fields that need fixing: 5');
+    // P-1080 (TRX-856): focused and not also an alert, so it is announced once.
+    await expect(summary).toBeFocused();
+    await expect(summary).not.toHaveAttribute('role', 'alert');
     await expect(summary.getByRole('link')).toHaveText([
       'Name: write 2 to 60 characters.',
       'Key: 3 to 40 lower-case letters or underscores.',

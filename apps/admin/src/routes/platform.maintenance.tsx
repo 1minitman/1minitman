@@ -11,6 +11,7 @@ import {
   useGroupError,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -339,6 +340,8 @@ function ScheduleForm() {
   const { sent, add } = useSent();
   const [draft, setDraft] = useState<MaintenanceDraft>(newMaintenanceDraft);
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const errors = maintenanceErrors(draft);
   // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
   const [server, setServer] = useState<Partial<Record<MaintenanceField, string>>>({});
@@ -356,7 +359,10 @@ function ScheduleForm() {
   const submit = () => {
     setTried(true);
     setServer({});
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     create.mutate(maintenanceBody(draft), {
       onSuccess: (request) => {
         add([request]);
@@ -370,6 +376,7 @@ function ScheduleForm() {
         const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
         if (anyFieldError(fields)) {
           setServer(fields);
+          focusInvalid();
           return;
         }
         toast.show({ tone: 'error', message: problemMessage(problem) });
@@ -388,6 +395,7 @@ function ScheduleForm() {
       </h2>
       <SentNotices sent={sent} />
       <ErrorSummary
+        focused
         errors={
           tried && errors.length > 0
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
