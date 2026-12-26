@@ -269,6 +269,7 @@ describe('resolveSubject', () => {
     scope: RateLimitPolicy['scope'],
     identity?: string,
     principal?: { member?: string; admin?: string },
+    ip = '9.9.9.9',
   ) => {
     let subject: string | undefined;
     const app = createRouter();
@@ -280,7 +281,7 @@ describe('resolveSubject', () => {
       subject = resolveSubject({ scope }, c, identity);
       return c.text('ok');
     });
-    await app.request('/', from('9.9.9.9'));
+    await app.request('/', from(ip));
     return subject;
   };
   const sha = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -301,6 +302,22 @@ describe('resolveSubject', () => {
     expect(await contextFor('device')).toBeUndefined();
     expect(await contextFor('email', 'a@example.test')).toBe(sha('a@example.test'));
     expect(await contextFor('phone')).toBeUndefined();
+  });
+
+  test('P-1050: an IPv6 caller counts by its /64, for ip and account_ip alike', async () => {
+    const a = '2001:db8:1:2:aaaa::1';
+    const b = '2001:db8:1:2:bbbb::9';
+    const elsewhere = '2001:db8:1:3::1';
+    expect(await contextFor('ip', undefined, undefined, a)).toBe(sha('2001:db8:1:2::/64'));
+    expect(await contextFor('ip', undefined, undefined, b)).toBe(
+      await contextFor('ip', undefined, undefined, a),
+    );
+    expect(await contextFor('ip', undefined, undefined, elsewhere)).not.toBe(
+      await contextFor('ip', undefined, undefined, a),
+    );
+    const pair = (ip: string) => contextFor('account_ip', undefined, { member: 'm1' }, ip);
+    expect(await pair(b)).toBe(await pair(a));
+    expect(await pair(elsewhere)).not.toBe(await pair(a));
   });
 
   test('P-1049: country is the code named, upper-cased; global is one counter for every caller', async () => {
