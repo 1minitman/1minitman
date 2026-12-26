@@ -221,6 +221,7 @@ const logExecuted = async (
         log.target,
         { deletion_id: row.id, user_id: row.user_id, executed_at: row.executed_at },
         signal,
+        log.hmacKey,
       );
       await database.db.execute(sql`
         UPDATE account_deletions SET erasure_logged_at = now()
@@ -324,6 +325,11 @@ export const erasureStorage = (
     throw new Error(`erasure.run is not configured: set ${missing.join(', ')}`);
   }
   if (missing.length > 0) logger.warn('erasure.run objects skipped: not configured', { missing });
+  // P-1064 (review of #1030): unsigned entries are accepted by the replay only by date (`--since`),
+  // so a hosted worker without the key says so on every run. Not fatal: erasure must not wait on it.
+  if (log.ok && !log.hmacKey && appEnv !== 'local') {
+    logger.warn('erasure log entries are unsigned: ERASURE_LOG_HMAC_KEY is not set');
+  }
   return { media, exports, log };
 };
 
