@@ -45,6 +45,7 @@ export const NAMED_STEP_TABLES: Readonly<Record<string, string>> = {
   login_attempts: 'detach',
   abuse_rule_hits: 'detach',
   inbox_items: 'detach',
+  notifications: 'detach',
   beta_invites: 'detach',
   group_members: 'detach',
   admin_saved_views: 'savedViews',
@@ -317,6 +318,10 @@ const detach = async (tx: Tx, member: string) => {
   await tx.execute(sql`UPDATE abuse_rule_hits SET user_id = NULL WHERE user_id = ${member}::uuid`);
   await tx.execute(
     sql`UPDATE inbox_items SET actor_user_id = NULL WHERE actor_user_id = ${member}::uuid`,
+  );
+  // P-1033 (TRX-809): another member's notification about them.
+  await tx.execute(
+    sql`UPDATE notifications SET actor_user_id = NULL WHERE actor_user_id = ${member}::uuid`,
   );
   await tx.execute(
     sql`UPDATE beta_invites SET redeemed_by = NULL WHERE redeemed_by = ${member}::uuid`,

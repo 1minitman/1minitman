@@ -944,6 +944,16 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counsel: false,
     counselSigned: false,
   },
+  // P-1033 (TRX-809, migration 0300): the member another member's notification is about.
+  {
+    table: 'notifications',
+    columns: ['actor_user_id'],
+    action: 'detach',
+    note: 'detach',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
   {
     table: 'inbox_items',
     columns: ['actor_user_id'],
