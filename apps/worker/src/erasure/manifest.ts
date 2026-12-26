@@ -1169,3 +1169,101 @@ export const TOMBSTONE_RULED = false;
 /** The rows counsel must still sign; `erasure.run` refuses to run in production while any remains. */
 export const unsignedCounselRows = (manifest: readonly ErasureManifestRow[] = ERASURE_MANIFEST) =>
   manifest.filter((row) => row.counsel && !row.counselSigned);
+
+/**
+ * P-1059 (TRX-835; P-1057 E1): tables that hold a member's data by their address rather than
+ * their id, and how `erasure.run` removes it (erasure/steps.ts `byAddress`).
+ */
+export const ERASED_BY_ADDRESS: Readonly<Record<string, string>> = {
+  newsletter_subscribers: 'deleted at erasure, matched by the address hash',
+  waitlist_entries: 'deleted at erasure, matched by the address hash (sign-ups are by e-mail only)',
+  contact_submissions:
+    'brought to the end of their retention at erasure, matched by the address; contact.retention deletes each with its attachments on its next daily run, unless a legal hold covers it',
+};
+
+/**
+ * P-1059 (TRX-835): a member's personal data that erasure keeps on purpose, each with the reason in
+ * plain words. Counsel reviews this list with the manifest (agent-ops/erasure-manifest-review.md).
+ */
+export const ERASURE_EXCEPTIONS: Readonly<Record<string, string>> = {
+  email_suppressions:
+    'The address stays on the do-not-send list. If it were removed, the person could be sent e-mail again, which is the opposite of what they asked for.',
+  risk_devices:
+    'A one-way fingerprint of a device used for abuse stays, so a banned person cannot return on the same device. Only the fingerprint is kept, never the device itself or the account.',
+  age_gate_blocks:
+    'A one-way fingerprint of a device that gave an under-age birth date stays, so the same device cannot sign up again straight away. Only the fingerprint is kept.',
+  risk_ips:
+    'An internet address blocked for abuse stays on the block list until the block ends. It is not linked to the account.',
+  admin_audit_log:
+    "The staff audit log is kept for 7 years (DB-06 row 14) and cannot be changed after it is written. A record of a staff action on the member's account can quote what changed.",
+  admin_approvals:
+    "A staff change request that needed a second approver is kept with the audit log. It can quote the change made to the member's account.",
+  webhook_events:
+    'Messages from the payment and app stores are kept as proof of what they told us, for the period their own retention sets. They can name the account or the payer.',
+  appeal_evidence:
+    "An appeal's evidence and its caption are kept for 12 months after the decision (DB-06 row 8), as proof of what was decided and why, then deleted.",
+  safety_escalation_updates:
+    "Staff notes on a safety escalation are kept with the escalation, which erasure keeps as a safety record (the manifest's 'keep' for safety_escalations).",
+  stories:
+    "A success story the member took part in is withdrawn and taken off the website at erasure, and their consent records go. The story's text stays in the archive, not shown anywhere.",
+  reconciliation_items:
+    'Staff notes on a payment kept with the billing records for 7 years, as tax law requires (DB-06 row 12).',
+  job_applications:
+    'A job application is kept for its own 12 or 24 months and then deleted, whether or not the applicant also has an account. It is matched by nothing in the account.',
+  offer_claims:
+    'An offer claim keeps the e-mail address or phone number it was made with until 30 days after the offer ends (DB-06 row 28). Nothing writes claims yet.',
+  api_request_samples:
+    'Request records keep an address prefix and a one-way hash of the account for 14 days, to find faults. They are deleted then.',
+  api_request_ip_rollups:
+    'Counts of requests per address prefix are kept for 30 days to spot abuse, then deleted. They are not linked to the account.',
+  edge_security_events:
+    'Security events at the edge keep an address prefix for 90 days, then they are deleted. They are not linked to the account.',
+  'pgboss.job':
+    "A background job's details can name the account. The queue deletes a finished job 7 days after it finished, and a job never started after at most 14 days (worker platform/runner.ts).",
+};
+
+/**
+ * P-1059: tables the personal-data sweep finds that hold no member's data, with the reason.
+ * Staff, content and configuration, investors, and research participants recorded by pseudonym.
+ */
+export const NOT_MEMBER_PERSONAL: Readonly<Record<string, string>> = {
+  abuse_rules: 'rule definitions',
+  admin_login_attempts: 'staff sign-in attempts',
+  admin_macros: 'staff reply templates',
+  admin_notifications: 'notices to staff',
+  admin_recovery_codes: 'staff recovery codes',
+  admin_roles: 'staff role names',
+  admin_security_alerts: 'alerts about staff accounts',
+  admin_sessions: 'staff sessions',
+  admin_trusted_devices: 'staff devices',
+  admin_users: 'staff accounts',
+  analytics_saved_reports: 'saved staff reports',
+  app_versions: 'release notes keys',
+  broadcast_campaigns: 'campaign names',
+  careers_jobs: 'job postings and the hiring team',
+  cities: 'city names',
+  decision_reasons: 'reason catalogue',
+  help_articles: 'help content',
+  in_app_announcements: 'announcement keys',
+  investor_document_grants: 'investor access, not a member flow',
+  investor_documents: 'investor content',
+  journal_articles: 'website articles',
+  journal_authors: 'staff authors',
+  legal_documents: 'legal texts',
+  legal_holds: 'staff notes on a hold',
+  maintenance_windows: 'message keys',
+  media_library: 'website media captions',
+  notification_templates: 'template text',
+  offer_campaigns: 'campaign names',
+  plan_compare_rows: 'plan comparison keys',
+  press_items: 'press content',
+  refunds: "the payment provider's failure text",
+  research_findings: 'research notes, no participant named',
+  research_participants: 'participants recorded by pseudonym, never linked to an account',
+  research_studies: 'study names',
+  research_task_results: 'research notes by pseudonym',
+  schema_migrations: 'migration file names',
+  site_blocks: 'website blocks',
+  venues: 'venue names',
+  worker_jobs: 'background job names and schedules',
+};
