@@ -21,6 +21,8 @@ jest.mock('expo-router', () => ({
   },
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// D6's focus effect here is the refetch; leaving once blocked is tested in its own file (P-1044).
+jest.mock('@/lib/use-leave-if-blocked', () => ({ useLeaveIfBlocked: jest.fn() }));
 const mockHaptic = jest.fn();
 jest.mock('@/lib/haptics', () => ({ useHaptic: jest.fn(() => mockHaptic) }));
 jest.mock('@/lib/discovery', () => ({
