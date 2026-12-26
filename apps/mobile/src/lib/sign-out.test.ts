@@ -13,6 +13,7 @@ import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
 import { CONFIG } from './config.test-support';
 import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
+import { armIntro, isIntroArmed } from './use-intro-session';
 import { defineKey, kv } from './storage/kv';
 import { z } from 'zod';
 
@@ -102,6 +103,12 @@ describe('clearLocalData', () => {
     useSupportOutboxStore.setState({ refused: [{ id: 'x', body: 'Private', error: null }] });
     await clearLocalData(new QueryClient());
     expect(useSupportOutboxStore.getState().refused).toEqual([]);
+  });
+
+  it('forgets the intros this member opened: the next member must tap Start (P-1045)', async () => {
+    armIntro('0190f0f0-0000-7000-8000-0000000000a9');
+    await clearLocalData(new QueryClient());
+    expect(isIntroArmed('0190f0f0-0000-7000-8000-0000000000a9')).toBe(false);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {

@@ -15,6 +15,8 @@ const armed = new Set<string>();
 export const armIntro = (matchId: string) => {
   armed.add(matchId);
 };
+/** Whether this launch's member opened the intro (D6 reads it without asking again). */
+export const isIntroArmed = (matchId: string) => armed.has(matchId);
 /** Sign-out: the next member has opened none. */
 export const clearArmedIntros = () => {
   armed.clear();
