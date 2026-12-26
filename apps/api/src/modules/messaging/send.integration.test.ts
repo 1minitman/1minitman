@@ -19,6 +19,7 @@ import {
   createMessageSender,
   nullChatSigner,
   postgresChatReader,
+  postgresDirectSpecStore,
   postgresSendStore,
 } from './index';
 import { mediaNotReady } from './infrastructure/media-readiness';
@@ -347,6 +348,34 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         await refusal(me, input(await conversation(me, await member()), me, { slotLimit: null })),
       ).toBe('restricted');
       expect(await refusal(me, input(held, me))).toBe('sent');
+    });
+
+    // P-1069 (TRX-845; P-1068 survey): a request accept takes its slot through the same
+    // acquire_conversation_slot() as a first send, under the member's `chat.slots` lock (0084:82).
+    test('rules 8 and 13: a request accept and a first send racing for the last slot: one takes it, the other is conversation_limit (P-1069)', async () => {
+      const me = await member();
+      const sender = await member();
+      const request = await conversation(sender, me, 'request');
+      const [dm] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status, expires_at)
+      VALUES (${request}::uuid, ${sender}::uuid, ${me}::uuid, 'direct_spec', 'A synthetic note',
+              'pending', now() + interval '14 days')
+      RETURNING id::text AS id`);
+      const chat = await conversation(me, await member());
+      const raced = await Promise.all([
+        refusal(me, input(chat, me, { slotLimit: 1 })),
+        postgresDirectSpecStore(database)
+          .accept(me, dm!.id, 1)
+          .then((r) => (r.ok ? 'accepted' : r.refusal)),
+      ]);
+      const [held] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM conversation_participants
+       WHERE user_id = ${me}::uuid AND holds_slot`;
+      expect({
+        refused: raced.filter((r) => r === 'conversation_limit').length,
+        won: raced.filter((r) => r === 'sent' || r === 'accepted').length,
+        slots: held!.n,
+      }).toEqual({ refused: 1, won: 1, slots: 1 });
     });
 
     test('acquire_conversation_slot(): true when taken, false when held, 53400 at the limit, the member’s own only', async () => {
