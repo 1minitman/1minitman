@@ -16,5 +16,12 @@ export type RemoteImageProps = Omit<ImageProps, 'source'> & {
 };
 
 export const RemoteImage = ({ uri, contentFit = 'cover', ...props }: RemoteImageProps) => (
-  <Image source={{ uri }} contentFit={contentFit} cachePolicy="disk" {...props} />
+  <Image
+    source={{ uri }}
+    contentFit={contentFit}
+    cachePolicy="disk"
+    // P-1076: expo-image is not an accessibility element by default; a labelled photo is a stop.
+    accessible={props.accessible ?? Boolean(props.accessibilityLabel)}
+    {...props}
+  />
 );

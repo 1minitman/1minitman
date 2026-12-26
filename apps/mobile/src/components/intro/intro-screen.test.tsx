@@ -234,15 +234,20 @@ test('a 429 holds Send until its wait is over (P-1012)', async () => {
 });
 
 test('10 s left: the double-soft haptic plays once', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
   calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW + 8_000).toISOString() }));
   await open();
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:08 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  // P-1076 (1MM-STD-03 section 7.4 rule 5): the turning point is said, once.
+  expect(announce).toHaveBeenCalledWith('0:08 left');
+  announce.mockClear();
   // The next tick: still under 10 s, no second haptic.
   jest.spyOn(Date, 'now').mockReturnValue(NOW + 1_000);
   await act(() => new Promise((r) => setTimeout(r, 1_100)));
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:07 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  expect(announce).not.toHaveBeenCalled();
 });
 
 test('untimed: no ring', async () => {
