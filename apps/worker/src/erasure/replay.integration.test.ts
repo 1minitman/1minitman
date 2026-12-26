@@ -3,7 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import type { ExportStorage } from '../exports/settings';
-import { ErasureRefusedError, erasureStorage, runErasure } from '../jobs/erasure-run';
+import { ErasureRefusedError, runErasure } from '../jobs/erasure-run';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
 import {
@@ -145,8 +145,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
       purgesFailed: 0,
       beforeDump: 0,
       wouldReplay: 0,
-      unsigned: 0,
-      badSignature: 0,
     });
     expect(purged).toHaveLength(1);
     expect(await userOf(a.userId)).toEqual({ status: 'deleted', first_name: 'Erased' });
@@ -179,8 +177,6 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
       purgesFailed: 0,
       beforeDump: 0,
       wouldReplay: 0,
-      unsigned: 0,
-      badSignature: 0,
     });
     expect(await userOf(b)).toEqual({ status: 'active', first_name: 'Synthetic' });
   });
@@ -270,99 +266,59 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     expect(quiet.lines.some((line) => line.message.includes('before the dump'))).toBe(true);
   });
 
-  test('P-1064: with the key set, a signed entry replays; an unsigned or forged entry after the dump is refused', async () => {
-    const KEY = 'a'.repeat(40);
-    const keyed: ErasureLogStorage = logOk.ok ? { ...logOk, hmacKey: KEY } : logOk;
-    const a = await dueMember();
-    // erasure.run signs what it writes once the key is set.
-    expect(
-      (
-        await runErasure(
-          worker,
-          { media, exports: exportsOk, log: keyed },
-          { onlyIds: [a.deletionId] },
-        )
-      ).executed,
-    ).toBe(1);
-    await restoreUser(a.userId);
-    await owner`UPDATE account_deletions
-                   SET status = 'scheduled', executed_at = NULL, erasure_logged_at = NULL
-                 WHERE id = ${a.deletionId}::uuid`;
-    // Two entries dated after the dump, as anyone with the bucket token could write them: one with
-    // no signature, one signed with another key.
-    const unsignedVictim = await member();
-    const forgedVictim = await member();
-    const after = new Date(Date.now() - 1000).toISOString();
-    await writeErasureLogEntry(logOk.target, {
-      deletion_id: crypto.randomUUID(),
-      user_id: unsignedVictim,
-      executed_at: after,
-    });
-    await writeErasureLogEntry(
-      logOk.target,
-      { deletion_id: crypto.randomUUID(), user_id: forgedVictim, executed_at: after },
-      undefined,
-      'b'.repeat(40),
-    );
-    const quiet = recordingLogger();
-    const counts = await replayErasures(worker, deps({ log: () => keyed }), {
-      logger: quiet,
-      since: DUMP,
-    });
-    expect(counts.unsigned).toBeGreaterThanOrEqual(1);
-    expect(counts.badSignature).toBe(1);
-    expect(counts.replayed).toBe(1);
-    expect((await userOf(a.userId))!.status).toBe('deleted');
-    expect(await userOf(unsignedVictim)).toEqual({ status: 'active', first_name: 'Synthetic' });
-    expect(await userOf(forgedVictim)).toEqual({ status: 'active', first_name: 'Synthetic' });
-    expect(quiet.lines.some((line) => line.message.includes('without a valid signature'))).toBe(
-      true,
-    );
-  });
+  /** A log of its own, so the counts are exactly this test's (review of #1028). */
+  const ownLog = (name: string): ErasureLogStorage => ({ ok: true, target: target(name) });
 
-  test('review of #1030: during a rotation an entry signed with the previous key still replays', async () => {
-    const OLD = 'd'.repeat(40);
-    const NEW = 'e'.repeat(40);
-    const oldKeyed: ErasureLogStorage = logOk.ok ? { ...logOk, hmacKey: OLD } : logOk;
-    const rotating: ErasureLogStorage = logOk.ok
-      ? { ...logOk, hmacKey: NEW, hmacPreviousKey: OLD }
-      : logOk;
-    const a = await dueMember();
-    expect(
-      (
-        await runErasure(
-          worker,
-          { media, exports: exportsOk, log: oldKeyed },
-          { onlyIds: [a.deletionId] },
-        )
-      ).executed,
-    ).toBe(1);
-    await restoreUser(a.userId);
-    await owner`UPDATE account_deletions
-                   SET status = 'scheduled', executed_at = NULL, erasure_logged_at = NULL
-                 WHERE id = ${a.deletionId}::uuid`;
-    const counts = await replayErasures(worker, deps({ log: () => rotating }), {
+  test("review of #1028: an entry pairing one member's deletion with another member is refused; nobody is erased", async () => {
+    const b = await dueMember();
+    const a = await member();
+    const log = ownLog('backups-other-member');
+    // As anyone holding the backups token could write: B's scheduled deletion, naming A.
+    if (!log.ok) throw new Error('unreachable');
+    await writeErasureLogEntry(log.target, {
+      deletion_id: b.deletionId,
+      user_id: a,
+      executed_at: new Date().toISOString(),
+    });
+    const counts = await replayErasures(worker, deps({ log: () => log }), {
       logger: recordingLogger(),
       since: DUMP,
     });
-    expect(counts.replayed).toBe(1);
-    expect((await userOf(a.userId))!.status).toBe('deleted');
+    expect(counts).toMatchObject({ logged: 1, replayed: 0, alreadyErased: 0, held: 0, failed: 1 });
+    expect(await userOf(a)).toEqual({ status: 'active', first_name: 'Synthetic' });
+    expect((await userOf(b.userId))!.status).toBe('deletion_pending');
+    const rows = await owner<{ user_id: string; status: string }[]>`
+      SELECT user_id::text AS user_id, status::text AS status FROM account_deletions
+       WHERE user_id = ANY (${lit([a, b.userId])}::uuid[])`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([{ user_id: b.userId, status: 'scheduled' }]);
   });
 
-  test('review of #1030: a hosted worker without the key warns that its entries are unsigned', () => {
-    const logger = recordingLogger();
-    erasureStorage(
-      { media: () => media, exports: () => exportsOk, log: () => logOk },
-      'staging',
-      logger,
-    );
-    expect(logger.lines.some((line) => line.message.includes('entries are unsigned'))).toBe(true);
-    const local = recordingLogger();
-    erasureStorage(
-      { media: () => media, exports: () => exportsOk, log: () => logOk },
-      'local',
-      local,
-    );
-    expect(local.lines.some((line) => line.message.includes('entries are unsigned'))).toBe(false);
+  test('review of #1028: a member under a legal hold is held, not erased, and counted as not done', async () => {
+    const h = await dueMember();
+    const [adminRow] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`p1060.${run}.hold@example.invalid`}, 'Test Admin', 'hold', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    try {
+      await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                  VALUES ('user', ${h.userId}::uuid, 'Synthetic hold', ${adminRow!.id}::uuid,
+                          now() + interval '30 days', 'live')`;
+      const log = ownLog('backups-held');
+      if (!log.ok) throw new Error('unreachable');
+      await writeErasureLogEntry(log.target, {
+        deletion_id: h.deletionId,
+        user_id: h.userId,
+        executed_at: new Date().toISOString(),
+      });
+      const counts = await replayErasures(worker, deps({ log: () => log }), {
+        logger: recordingLogger(),
+        since: DUMP,
+      });
+      expect(counts).toMatchObject({ logged: 1, replayed: 0, held: 1, failed: 1 });
+      expect((await userOf(h.userId))!.status).toBe('deletion_pending');
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE requested_by = ${adminRow!.id}::uuid`;
+      await owner`DELETE FROM admin_users WHERE id = ${adminRow!.id}::uuid`;
+    }
   });
 });
