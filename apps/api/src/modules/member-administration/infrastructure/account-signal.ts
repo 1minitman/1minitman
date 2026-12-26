@@ -5,6 +5,7 @@ import {
   type ServerFrame,
 } from '@1minitman/contracts';
 import type { Logger } from '../../../platform/logger';
+import type { LiveNumber } from '../../../platform/settings';
 import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime/timeout';
 import type { AccountSignal } from '../application/account-signal';
 
@@ -17,7 +18,7 @@ export interface AccountSignalDeps {
   /** `gateway.publishToUser`: `ch:user:{id}` through the relay. */
   publishToUser(memberId: string, frame: ServerFrame): Promise<void>;
   logger: Pick<Logger, 'warn'>;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
 }
 
 /**

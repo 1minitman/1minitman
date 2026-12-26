@@ -9,7 +9,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { useConfigSection } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import {
@@ -19,7 +19,7 @@ import {
   queueFeedback,
   type HelpArticleSummary,
 } from '@/lib/help';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
@@ -147,9 +147,7 @@ export default function Help() {
 
           {loadError && !articles.data && !categories.data ? (
             <View className="gap-3">
-              <ErrorText testID="help.error">
-                {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
-              </ErrorText>
+              <ErrorText testID="help.error">{errorText(t, toAppError(loadError))}</ErrorText>
               <Button
                 label={t('common.retry')}
                 variant="secondary"
@@ -202,7 +200,7 @@ export default function Help() {
               // left blank (the whole-screen error above covers both failing).
               <View className="gap-3">
                 <ErrorText testID="help.articles.error">
-                  {messageOr(t, messageKeyFor(toAppError(articles.error)), 'error.internal')}
+                  {errorText(t, toAppError(articles.error))}
                 </ErrorText>
                 <Button
                   label={t('common.retry')}

@@ -16,10 +16,10 @@ import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
@@ -101,7 +101,7 @@ export default function MatchScreen() {
             <ErrorText testID="match.error">
               {toAppError(match.error).reason === 'not_found'
                 ? t('match.notFound')
-                : messageOr(t, messageKeyFor(toAppError(match.error)), 'error.internal')}
+                : errorText(t, toAppError(match.error))}
             </ErrorText>
             <Button
               label={t('match.keepBrowsing')}
@@ -119,7 +119,10 @@ export default function MatchScreen() {
     );
   }
 
-  const { other, kind, intro_expires_at, intro_session_id: sessionId } = match.data;
+  const { other, kind, intro_expires_at, intro_status } = match.data;
+  // P-1028 (TRX-804) M16: an intro already decided (or expired) has nothing to start or skip.
+  const sessionId =
+    intro_status === 'decided' || intro_status === 'expired' ? null : match.data.intro_session_id;
   const left = timeLeft(intro_expires_at, now);
   const maybe = kind === 'maybe';
   const canSkip = sessionId !== null && entitlements.data?.entitlements['chat.skip_intro'] === true;
@@ -136,7 +139,10 @@ export default function MatchScreen() {
       if (result.notice) setFairUse(result.conversation_id);
       else router.replace(`/chat/${result.conversation_id}`);
     } catch (thrown) {
-      setSkipFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      const error = toAppError(thrown);
+      setSkipFailed(errorText(t, error));
+      // 409 `already_decided` (P-1028 (TRX-804) M16): the match is read again, so Skip and Start go.
+      if (error.reason === 'already_decided') void match.refetch();
     } finally {
       setSkipping(false);
     }

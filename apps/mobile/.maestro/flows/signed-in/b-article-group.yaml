@@ -1,0 +1,32 @@
+# P-0997 (TRX-772): H1A, a published help article, and a public group in the member's city to
+# join (--help-article --open-group).
+appId: ${APP_ID}
+name: H1A, group join · an article and an open group
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://help/dev-fixtures-article
+- extendedWaitUntil:
+    visible:
+      id: 'h1a.title'
+    timeout: 15000
+- openLink: oneminitman://group/${OPEN_GROUP_ID}
+- extendedWaitUntil:
+    visible:
+      id: 'group.join'
+    timeout: 15000
+- tapOn:
+    id: 'group.join'
+- extendedWaitUntil:
+    notVisible:
+      id: 'group.join'
+    timeout: 15000
+- assertNotVisible:
+    id: 'group.joinError'
+- takeScreenshot: b-article-group

@@ -10,6 +10,8 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import type { LiveNumber } from '../../../platform/settings';
 import type { SignedMedia } from '../application/chat-ports';
 import { messageSurface } from '../domain/send';
 import type { SignChatMedia } from './chat-media';
@@ -48,17 +50,31 @@ export interface IntroPresence {
   isPresent(sessionId: string, userId: string): Promise<boolean>;
 }
 
-export const redisIntroPresence = (redis: PresenceRedis): IntroPresence => ({
+/** P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. */
+export const redisIntroPresence = (
+  redis: PresenceRedis,
+  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+): IntroPresence => ({
   mark: async (sessionId, userId) => {
-    await redis.send('SET', [
-      introPresenceKey(sessionId, userId),
-      '1',
-      'EX',
-      String(INTRO_PRESENCE_SECONDS),
-    ]);
+    await withTimeout(
+      redis.send('SET', [
+        introPresenceKey(sessionId, userId),
+        '1',
+        'EX',
+        String(INTRO_PRESENCE_SECONDS),
+      ]),
+      timeoutMs,
+      'intro presence write',
+    );
   },
   isPresent: async (sessionId, userId) =>
-    Number(await redis.send('EXISTS', [introPresenceKey(sessionId, userId)])) > 0,
+    Number(
+      await withTimeout(
+        redis.send('EXISTS', [introPresenceKey(sessionId, userId)]),
+        timeoutMs,
+        'intro presence read',
+      ),
+    ) > 0,
 });
 
 /** A frame for one member's channel (the gateway's `publishToUser`). */

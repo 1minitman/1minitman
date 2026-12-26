@@ -12,6 +12,7 @@ import type {
 import { reauthMethodOf, sessionDenyKey } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
 
 // The member token service (MOD-03-API-02, rules 13, 14, 25; [TR §8.1], [TR §8.2], TRX-139).
@@ -112,8 +113,13 @@ export interface SessionTokens {
   recentAuth: RecentAuthCheck;
 }
 
-/** Rejects when `promise` does not settle within `ms`. */
-const withTimeout = async <T>(promise: Promise<T>, ms: number, what: string): Promise<T> => {
+/** Rejects when `promise` does not settle within the timeout (P-1006: read at each command). */
+const withTimeout = async <T>(
+  promise: Promise<T>,
+  timeoutMs: LiveNumber,
+  what: string,
+): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -170,7 +176,7 @@ export const createSessionTokens = (deps: {
   redis: RedisClient;
   access: AccessTokens;
   /** One timeout for every Redis command here (the window read and the deny-list writes). */
-  reauthTimeoutMs?: number;
+  reauthTimeoutMs?: LiveNumber;
   logger?: Logger;
 }): SessionTokens => {
   const { database, redis, access } = deps;

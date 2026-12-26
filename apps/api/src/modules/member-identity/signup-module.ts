@@ -1,6 +1,7 @@
 import type { Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import type { BreachCheck } from '../../platform/passwords/breach';
 import type { NotificationOutbox } from '../notifications';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
@@ -39,6 +40,8 @@ export interface SignupFlags {
 export interface EmailSignupModuleDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   rateLimits: RateLimits;
   flags: SignupFlags;
   integrity: IntegrityVerifier;
@@ -69,7 +72,7 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
     }),
     otp: createOtpService({
       store,
-      cooldown: createRedisResendCooldown(deps.redis),
+      cooldown: createRedisResendCooldown(deps.redis, deps.redisTimeoutMs),
       config: createCredentialConfig(deps.database),
       counter,
       hasher: argon2CodeHasher,
@@ -83,6 +86,8 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
 export interface OnboardingModuleDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1022); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   breach: BreachCheck;
   outbox: NotificationOutbox;
   logger: Logger;
@@ -95,7 +100,7 @@ export const createOnboardingModule = (deps: OnboardingModuleDeps) => {
     store: postgresOnboardingStore(deps.database, deps.outbox),
     abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     newPassword: (raw) => checkNewPassword({ config, breach: deps.breach }, raw),
-    cleanup: redisSessionCleanup(deps.redis),
+    cleanup: redisSessionCleanup(deps.redis, deps.redisTimeoutMs),
     logger: deps.logger,
   });
 };

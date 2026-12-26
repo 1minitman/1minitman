@@ -84,6 +84,10 @@ describe('startRunner()', () => {
       ['updateQueue', slow.name, { ...RETRY_POLICY, expireInSeconds: 1500 }],
     ]);
     expect(RETRY_POLICY).not.toHaveProperty('expireInSeconds');
+    // P-1059: a payload that can name a member lives a bounded time, set explicitly.
+    expect(RETRY_POLICY.deleteAfterSeconds).toBeLessThanOrEqual(14 * 86_400);
+    expect(RETRY_POLICY.retentionSeconds).toBeLessThanOrEqual(14 * 86_400);
+    expect(RETRY_POLICY.deleteAfterSeconds).toBeGreaterThan(0);
   });
 
   test('creates or updates each queue with backoff, works it and applies the schedule', async () => {

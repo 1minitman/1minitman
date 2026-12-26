@@ -7,10 +7,10 @@ import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { AppealForm } from '@/components/standing/appeal-form';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { AppealForm, APPEAL_END_KEY, type AppealEnd } from '@/components/standing/appeal-form';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { canAppealNow, STANDING_KEY, standingCalls, type Appeal } from '@/lib/standing';
 import { KeyboardSafe } from '@/components/keyboard-safe';
@@ -29,6 +29,8 @@ export default function Restricted() {
   const online = useIsOnline();
   const standing = useQuery({ queryKey: STANDING_KEY, queryFn: standingCalls.read });
   const [sent, setSent] = useState<Appeal | null>(null);
+  // P-1028 (TRX-804) M12: the API said the appeal is over; the status is read again.
+  const [ended, setEnded] = useState<AppealEnd | null>(null);
   // The appeal deadline is judged against when the screen opened (a pure render).
   const [openedAt] = useState(() => Date.now());
 
@@ -45,9 +47,7 @@ export default function Restricted() {
           {!data ? (
             standing.error ? (
               <View className="mt-4 gap-3">
-                <ErrorText testID="as1.error">
-                  {messageOr(t, messageKeyFor(toAppError(standing.error)), 'error.internal')}
-                </ErrorText>
+                <ErrorText testID="as1.error">{errorText(t, toAppError(standing.error))}</ErrorText>
                 <Button
                   label={t('common.retry')}
                   variant="secondary"
@@ -94,6 +94,10 @@ export default function Restricted() {
                         hours: data.appeal_reply_hours,
                       })}
                     </Text>
+                  ) : ended ? (
+                    <Text muted testID="as1.side.ended">
+                      {t(APPEAL_END_KEY[ended])}
+                    </Text>
                   ) : restriction && canAppealNow(data, openedAt) ? (
                     <AppealForm
                       title={t('as1.side.title')}
@@ -102,6 +106,10 @@ export default function Restricted() {
                       send={(text) => standingCalls.appeal(restriction.id, text)}
                       onSent={(made) => {
                         setSent(made);
+                        void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
+                      }}
+                      onEnded={(end) => {
+                        setEnded(end);
                         void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
                       }}
                       testID="as1.side"

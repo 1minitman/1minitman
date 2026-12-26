@@ -8,9 +8,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { ChoiceCards } from '@/components/set-up/choice-cards';
-import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
+import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { dayOf, profileCalls, type Profile, type ProfilePatch } from '@/lib/profile';
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
@@ -61,9 +61,7 @@ export default function AboutYou() {
         <AuthHeader onBack={() => router.back()} title={t('pm3.title')} />
         {me.error ? (
           <View className="mt-3">
-            <ErrorText testID="pm3.error">
-              {messageOr(t, messageKeyFor(toAppError(me.error)), 'error.internal')}
-            </ErrorText>
+            <ErrorText testID="pm3.error">{errorText(t, toAppError(me.error))}</ErrorText>
           </View>
         ) : (
           <View className="mt-4 gap-3" testID="pm3.loading">
@@ -113,12 +111,19 @@ export default function AboutYou() {
       const error = toAppError(thrown);
       if (error.reason === 'precondition_failed') {
         setStale(true);
+      } else if (error.reason === 'cooldown' && error.until) {
+        // The nickname changed elsewhere since this was read (P-1012, X3): its next change date
+        // is said on the field, and the profile is read again so the field shows the cooldown.
+        setFieldErrors({
+          nickname: fillMessage(t('pm1.nickname.next'), { date: dayOf(error.until, locale) }),
+        });
+        void queryClient.invalidateQueries({ queryKey: ME_KEY });
       } else {
         const bio = fieldMessage(error, 'bio', t('pm3.bio.name'));
         const nickname = fieldMessage(error, 'nickname', t('pm3.nickname.name'));
         if (bio || nickname)
           setFieldErrors({ bio: bio ?? undefined, nickname: nickname ?? undefined });
-        else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        else setFailure(errorText(t, error));
       }
     } finally {
       setSaving(false);

@@ -1,0 +1,19 @@
+# P-0997 (TRX-772): D6, a live 1-minute intro. The runner's fixtures (--intro) leave a fresh
+# mutual like whose intro the other member has open, so opening it here starts the clock.
+appId: ${APP_ID}
+name: D6 · a live intro
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://intro/${MATCH_ID}
+- extendedWaitUntil:
+    visible:
+      id: 'intro.clock'
+    timeout: 20000
+- takeScreenshot: b-intro

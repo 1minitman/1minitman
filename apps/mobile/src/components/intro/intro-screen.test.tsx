@@ -181,6 +181,52 @@ test('a refused send says why and keeps the text', async () => {
   expect(screen.getByTestId('d6-msg').props.value).toBe('Hi');
 });
 
+test('a 422 on the message says what is wrong with it, not the generic wording (P-1012)', async () => {
+  calls.sendText.mockRejectedValue(
+    new AppError({
+      ...problem('validation', 422),
+      fields: [{ path: 'body', code: 'contact_details', message: 'x' }] as AppError['fields'],
+    }),
+  );
+  await open();
+  await fireEvent.changeText(screen.getByTestId('d6-msg'), 'Call 0800');
+  await fireEvent.press(screen.getByTestId('intro.send'));
+  await flush();
+  expect(screen.getByTestId('d6-msg.error')).toHaveTextContent(/contact details/i);
+});
+
+test('409 conversation_not_live (P-1028, TRX-804, M16): the session is read again and the composer goes', async () => {
+  calls.sendText.mockRejectedValue(problem('conversation_not_live', 409));
+  await open();
+  await fireEvent.changeText(screen.getByTestId('d6-msg'), 'Hi');
+  calls.open.mockResolvedValue(sessionFixture({ status: 'expired' }));
+  const reads = calls.open.mock.calls.length;
+  const matchReads = match.mock.calls.length;
+  await fireEvent.press(screen.getByTestId('intro.send'));
+  await flush();
+  expect(calls.open.mock.calls.length).toBeGreaterThan(reads);
+  expect(match.mock.calls.length).toBeGreaterThan(matchReads);
+  expect(screen.queryByTestId('d6-msg')).toBeNull();
+  expect(screen.queryByTestId('intro.send')).toBeNull();
+  expect(screen.getByTestId('intro.state.expired')).toBeOnTheScreen();
+});
+
+test('a 429 holds Send until its wait is over (P-1012)', async () => {
+  calls.sendText.mockRejectedValueOnce(
+    new AppError({ ...problem('rate_limited', 429), retryAfterSeconds: 3 }),
+  );
+  await open();
+  await fireEvent.changeText(screen.getByTestId('d6-msg'), 'Hi');
+  await fireEvent.press(screen.getByTestId('intro.send'));
+  await flush();
+  expect(screen.getByTestId('d6-msg.error')).toHaveTextContent(/3/);
+  expect(screen.getByTestId('intro.send')).toBeDisabled();
+  // Date.now is pinned in this file: the wait's end is reached by moving it, then one tick.
+  jest.spyOn(Date, 'now').mockReturnValue(NOW + 3_000);
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 1_100)));
+  expect(screen.getByTestId('intro.send')).toBeEnabled();
+});
+
 test('10 s left: the double-soft haptic plays once', async () => {
   calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW + 8_000).toISOString() }));
   await open();

@@ -9,9 +9,9 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { useConfigSection } from '@/lib/config';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, firstFieldErrorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import {
@@ -83,7 +83,9 @@ export default function International() {
       void queryClient.invalidateQueries({ queryKey: upgradeKey('gold') });
       void queryClient.invalidateQueries({ queryKey: ['discovery'] });
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      // A 422 on the countries says what is wrong with them (P-1012, X2).
+      const error = toAppError(thrown);
+      setError(firstFieldErrorText(t, error, t('upgrade.gd2.title')) ?? errorText(t, error));
     } finally {
       setBusy(false);
     }
@@ -96,7 +98,7 @@ export default function International() {
         {saved.error || me.error ? (
           <View className="gap-3">
             <ErrorText testID="gd2.loadError">
-              {messageOr(t, messageKeyFor(toAppError(saved.error ?? me.error)), 'error.internal')}
+              {errorText(t, toAppError(saved.error ?? me.error))}
             </ErrorText>
             <Button
               label={t('common.retry')}

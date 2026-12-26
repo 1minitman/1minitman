@@ -8,10 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { MarkdownView } from '@/components/help/markdown-view';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { HELP_KEY, hasVoted, helpCalls, voteOnce } from '@/lib/help';
 import { linkTargetOf } from '@/lib/help-markdown';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
 
 /** A step as A27 stores it: a string, or an object with `text`; anything else is skipped. */
@@ -56,7 +56,7 @@ export default function HelpArticle() {
               <ErrorText testID="h1a.error">
                 {toAppError(article.error).reason === 'not_found'
                   ? t('help.article.notFound')
-                  : messageOr(t, messageKeyFor(toAppError(article.error)), 'error.internal')}
+                  : errorText(t, toAppError(article.error))}
               </ErrorText>
               <Button
                 label={t('common.retry')}

@@ -19,9 +19,9 @@ import {
   trialStage,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
 
 /**
@@ -60,7 +60,7 @@ export default function Trial() {
       await billingCalls.cancelTrial();
       await queryClient.invalidateQueries({ queryKey: BILLING_KEY });
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
