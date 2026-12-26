@@ -117,6 +117,8 @@ describe('L1 sign in', () => {
     });
     await render(<SignIn />);
     expect(screen.getByText('OR SIGN IN WITH', { includeHiddenElements: true })).toBeOnTheScreen();
+    // P-1075: a 44 pt target, not just the height of its text.
+    expect(screen.getByTestId('signIn.forgot').props.className).toContain('min-h-touch');
     await fireEvent.press(screen.getByTestId('signIn.forgot'));
     await fireEvent.press(screen.getByTestId('signIn.createAccount'));
     expect(mockRouter.push.mock.calls).toEqual([['/forgot'], ['/sign-up']]);

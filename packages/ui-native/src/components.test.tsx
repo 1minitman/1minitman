@@ -66,7 +66,9 @@ describe('Button', () => {
     expect(screen.getByTestId('test.primary').props.className).toContain('bg-inverse-bg');
     expect(screen.getByTestId('test.secondary').props.className).toContain('border-border-strong');
     // 48 px high: above the 44 px touch target.
-    expect(screen.getByTestId('test.primary').props.className).toContain('h-12');
+    // P-1075 (1MM-STD-03 section 7.1): at least 48 px, and it grows with the text: never a fixed height.
+    expect(screen.getByTestId('test.primary').props.className).toContain('min-h-12');
+    expect(screen.getByTestId('test.primary').props.className).not.toMatch(/(^| )h-\d/);
   });
 });
 
