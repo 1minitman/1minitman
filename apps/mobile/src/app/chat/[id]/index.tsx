@@ -62,6 +62,7 @@ import { useThread } from '@/lib/use-thread';
 import { useFlag } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const length = (text: string) => Array.from(text.trim()).length;
@@ -458,9 +459,10 @@ export default function ChatScreen() {
           testID="chat.report"
           onPress={() => {
             setOptions(false);
+            handOffSheet(otherId, { name });
             router.push({
               pathname: '/report/[userId]',
-              params: { userId: otherId, context: 'chat_actions', name },
+              params: { userId: otherId, context: 'chat_actions' },
             });
           }}
         />
@@ -470,9 +472,10 @@ export default function ChatScreen() {
           testID="chat.block"
           onPress={() => {
             setOptions(false);
+            handOffSheet(otherId, { name });
             router.push({
               pathname: '/block/[userId]',
-              params: { userId: otherId, surface: 'chat_actions', name },
+              params: { userId: otherId, surface: 'chat_actions' },
             });
           }}
         />
