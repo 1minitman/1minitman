@@ -23,6 +23,7 @@ import {
   reportSubjectOf,
   SCREENSHOT_WAITS_MS,
   type ReportCreated,
+  handedSheet,
 } from '@/lib/safety';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
@@ -61,8 +62,6 @@ export default function Report() {
   const params = useLocalSearchParams<{
     userId?: string;
     context?: string;
-    name?: string;
-    alsoBlock?: string;
     subjectType?: string;
     subjectId?: string;
   }>();
@@ -70,7 +69,10 @@ export default function Report() {
   const userId = typeof params.userId === 'string' ? params.userId : null;
   const aboutGroup = subject?.type === 'group';
   const context = reportContextOf(params.context);
-  const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim() : null;
+  // From the screen that opened H3, never from the link (P-1045): a link says "this member"
+  // and ticks nothing.
+  const handed = handedSheet(userId);
+  const name = handed?.name?.trim() || null;
   const fromChat = context !== null && CHAT_CONTEXTS.includes(context);
 
   const reasons = useQuery({
@@ -82,7 +84,7 @@ export default function Report() {
   const [reasonKey, setReasonKey] = useState<string | null>(null);
   const [details, setDetails] = useState('');
   const [includeMessages, setIncludeMessages] = useState(true);
-  const [alsoBlock, setAlsoBlock] = useState(params.alsoBlock === '1');
+  const [alsoBlock, setAlsoBlock] = useState(handed?.alsoBlock === true);
   const [sent, setSent] = useState<ReportCreated | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

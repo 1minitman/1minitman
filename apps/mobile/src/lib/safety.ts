@@ -220,7 +220,26 @@ export const noteUnblocked = (userId: string) => {
   blockedHere.delete(userId);
 };
 export const wasBlockedHere = (userId: string) => blockedHere.has(userId);
+/**
+ * P-1045 (TRX-821; `api-coordinator`, 26 Dec 2026): what H4 and H3 show about the member, handed
+ * over in memory by the screen that opens them, never read from the link. A link can carry any
+ * name and `alsoBlock=1`; the sheet ignores both, says "this member" and ticks nothing, so a
+ * crafted link cannot name one member while blocking or reporting another.
+ */
+export interface SheetHandOff {
+  name: string | null;
+  /** H4's "Block and report": H3 opens with "also block" ticked. */
+  alsoBlock?: boolean;
+}
+const handed = new Map<string, SheetHandOff>();
+export const handOffSheet = (userId: string, info: SheetHandOff) => {
+  handed.set(userId, info);
+};
+export const handedSheet = (userId: string | null): SheetHandOff | null =>
+  userId ? (handed.get(userId) ?? null) : null;
+
 /** Sign-out: the next member starts with none. */
 export const clearBlockedHere = () => {
   blockedHere.clear();
+  handed.clear();
 };

@@ -23,6 +23,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { armIntro } from '@/lib/use-intro-session';
 
 /**
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
@@ -188,7 +189,11 @@ export default function MatchScreen() {
             <Button
               label={t('match.startIntro')}
               testID="match.startIntro"
-              onPress={() => router.push(`/intro/${match.data.id}`)}
+              onPress={() => {
+                // The member's tap opens the intro (P-1045): D6 reads it without asking again.
+                armIntro(match.data.id);
+                router.push(`/intro/${match.data.id}`);
+              }}
             />
           ) : null}
           {canSkip ? (

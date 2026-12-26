@@ -11,6 +11,7 @@ import { DroppedNotice } from '@/components/dropped-notice';
 import { NetworkBanner } from '@/components/network-banner';
 import { ReadOnlyGate, VersionGate } from '@/components/ob1/version-gate';
 import { StandingGuard } from '@/components/standing/standing-guard';
+import { ColdStartGuard } from '@/components/cold-start-guard';
 import { PlanActivation } from '@/components/upgrade/plan-activation';
 import { AppProviders } from '@/providers/app-providers';
 import { useAppFonts } from '@/providers/fonts';
@@ -49,6 +50,8 @@ function RootLayout() {
       <NetworkBanner />
       <DroppedNotice />
       <ReadOnlyGate />
+      {/* P-1045: a link that starts the app goes through the start-up first. */}
+      <ColdStartGuard />
       <StandingGuard />
       <PlanActivation />
       {/*

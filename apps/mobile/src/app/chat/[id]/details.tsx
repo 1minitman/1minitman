@@ -26,6 +26,7 @@ import {
 } from '@/lib/thread';
 import { useThread } from '@/lib/use-thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { handOffSheet } from '@/lib/safety';
 
 /** Search in this chat waits for a pause in typing, as D8's does. */
 const SEARCH_PAUSE_MS = 300;
@@ -341,23 +342,25 @@ export default function ChatDetailsScreen() {
             label={fillMessage(t('chat.report'), { name })}
             variant="secondary"
             testID="details.report"
-            onPress={() =>
+            onPress={() => {
+              handOffSheet(otherId, { name });
               router.push({
                 pathname: '/report/[userId]',
-                params: { userId: otherId, context: 'chat_actions', name },
-              })
-            }
+                params: { userId: otherId, context: 'chat_actions' },
+              });
+            }}
           />
           <Button
             label={fillMessage(t('chat.block'), { name })}
             variant="secondary"
             testID="details.block"
-            onPress={() =>
+            onPress={() => {
+              handOffSheet(otherId, { name });
               router.push({
                 pathname: '/block/[userId]',
-                params: { userId: otherId, surface: 'chat_actions', name },
-              })
-            }
+                params: { userId: otherId, surface: 'chat_actions' },
+              });
+            }}
           />
         </View>
       ) : null}

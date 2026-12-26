@@ -682,13 +682,13 @@ describe('D9 options', () => {
     await fireEvent.press(screen.getByTestId('chat.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: OTHER, context: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, context: 'chat_actions' },
     });
     await fireEvent.press(screen.getByTestId('chat.options'));
     await fireEvent.press(screen.getByTestId('chat.block'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: OTHER, surface: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, surface: 'chat_actions' },
     });
   });
 
@@ -729,7 +729,7 @@ describe('D9 options', () => {
     await fireEvent.press(screen.getByTestId('chat.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: TUNDE, context: 'chat_actions', name: 'Tunde' },
+      params: { userId: TUNDE, context: 'chat_actions' },
     });
   });
 
