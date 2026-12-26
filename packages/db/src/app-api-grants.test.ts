@@ -516,25 +516,24 @@ const SEQUENCES: Record<string, { needs: '' | 'USAGE'; why: string }> = {
 /**
  * P-1091 (TRX-867): every function in `public` the member API's login (app_api) can EXECUTE, by its
  * signature, with how it runs: `definer` (SECURITY DEFINER, so the caller's rights do not limit it)
- * or `invoker` (the caller's rights and row policies apply), and `via PUBLIC` when app_api holds no
- * grant of its own and reaches it through PUBLIC's default (P-1092 is to revoke that). Exact: a new
- * function app_api can call, one it no longer can, or a changed kind fails here.
+ * or `invoker` (the caller's rights and row policies apply). Since P-1092 (TRX-868, migration
+ * 0326) PUBLIC executes none of our functions, so each is reached by a grant of its own. Exact: a
+ * new function app_api can call, one it no longer can, or a changed kind fails here.
  */
-type FunctionAccess = 'definer' | 'invoker' | 'invoker, via PUBLIC';
+type FunctionAccess = 'definer' | 'invoker';
 const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'accept_dm_request(p_request uuid, p_user uuid, p_slot_limit integer)': 'definer',
   'accept_group_invite(p_member uuid, p_invite uuid)': 'definer',
   'acquire_conversation_slot(p_conversation uuid, p_user uuid, p_limit integer)': 'definer',
   'add_trusted_contact(p_actor uuid, p_name text, p_phone e164, p_channel otp_channel_t, p_relationship text)':
     'definer',
-  'admin_audit_chain()': 'invoker, via PUBLIC',
-  'admin_audit_row_hash(p_prev bytea, r jsonb)': 'invoker, via PUBLIC',
-  'admin_consume_recovery_code(p_admin uuid, p_hash bytea, p_ip inet)': 'invoker, via PUBLIC',
-  'admin_issue_recovery_codes(p_admin uuid, p_hashes bytea[])': 'invoker, via PUBLIC',
-  'age_years(p_birth date, p_on date)': 'invoker, via PUBLIC',
+  'admin_audit_row_hash(p_prev bytea, r jsonb)': 'invoker',
+  'admin_consume_recovery_code(p_admin uuid, p_hash bytea, p_ip inet)': 'invoker',
+  'admin_issue_recovery_codes(p_admin uuid, p_hashes bytea[])': 'invoker',
+  'age_years(p_birth date, p_on date)': 'invoker',
   'answer_checkin(p_actor uuid, p_meetup uuid, p_response text)': 'definer',
-  'app_current_user_id()': 'invoker, via PUBLIC',
-  'app_env()': 'invoker, via PUBLIC',
+  'app_current_user_id()': 'invoker',
+  'app_env()': 'invoker',
   'append_profile_media(p_member uuid, p_media uuid)': 'definer',
   'block_member(p_actor uuid, p_target uuid, p_surface text, p_undo_seconds integer)': 'definer',
   'cancel_account_deletion(p_member uuid)': 'definer',
@@ -548,20 +547,17 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'claim_redirect_batch(p_hash sha256_hash)': 'definer',
   'close_conversation(p_conversation uuid, p_reason text, p_actor uuid)': 'definer',
   'complete_onboarding(p_user uuid)': 'definer',
-  'compute_member_role(p_user uuid, p_at timestamp with time zone)': 'invoker, via PUBLIC',
-  'config_int(p_key text, p_default integer)': 'invoker, via PUBLIC',
-  'contact_submission_defaults()': 'invoker, via PUBLIC',
+  'compute_member_role(p_user uuid, p_at timestamp with time zone)': 'invoker',
+  'config_int(p_key text, p_default integer)': 'invoker',
   'content_live_export(p_locale text)': 'definer',
   'content_preview(p_entity_type text, p_id uuid, p_locale text)': 'definer',
-  'content_run_schedule()': 'invoker, via PUBLIC',
-  'content_snapshot()': 'invoker, via PUBLIC',
-  'content_workflow_guard()': 'invoker, via PUBLIC',
-  'content_workflow_tables()': 'invoker, via PUBLIC',
+  'content_run_schedule()': 'invoker',
+  'content_workflow_tables()': 'invoker',
   'create_group(p_member uuid, p_name text, p_description text, p_topic text, p_icon_key text, p_join_rule group_join_rule_t, p_post_rule group_post_rule_t, p_rules text[])':
     'definer',
   'create_meetup(p_actor uuid, p_kind meetup_kind_t, p_title text, p_cost_note text, p_venue uuid, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_conversation uuid, p_group uuid, p_capacity integer, p_join_rule meetup_join_rule_t, p_share_with_trusted boolean, p_slot_limit integer)':
     'definer',
-  'daily_spec_cap(p_role member_role_t)': 'invoker, via PUBLIC',
+  'daily_spec_cap(p_role member_role_t)': 'invoker',
   'dealbreaker_match_count(p_viewer uuid, p_candidates uuid[])': 'definer',
   'decide_intro(p_session uuid, p_user uuid, p_decision intro_decision_t)': 'definer',
   'decide_join_request(p_manager uuid, p_group uuid, p_user uuid, p_approve boolean)': 'definer',
@@ -573,11 +569,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'discovery_candidates(p_viewer uuid, p_tab text, p_limit integer, p_dealbreakers boolean)':
     'definer',
   'email_unsubscribe_target(p_token_hash sha256_hash)': 'definer',
-  'enforce_config_approval()': 'invoker, via PUBLIC',
-  'enforce_max_children()': 'invoker, via PUBLIC',
   'flutterwave_subscription_actionable(p_subscription uuid)': 'definer',
-  'forbid_consent_mutation()': 'invoker, via PUBLIC',
-  'forbid_mutation()': 'invoker, via PUBLIC',
   'freeze_report_group_messages(p_report uuid, p_actor uuid)': 'definer',
   'freeze_report_messages(p_report uuid, p_actor uuid)': 'definer',
   'grant_entitlement(p_user uuid, p_source grant_source_t, p_source_id uuid, p_plan plan_t, p_starts_at timestamp with time zone, p_ends_at timestamp with time zone, p_reason text, p_actor actor_kind_t, p_admin uuid)':
@@ -587,16 +579,15 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'group_reaction_frames(p_actor uuid, p_group uuid, p_message uuid)': 'definer',
   'group_update_audience(p_actor uuid, p_group uuid)': 'definer',
   'has_current_consent(p_user uuid, p_kind consent_kind_t)': 'definer',
-  'has_legal_hold(p_kind text, p_id uuid)': 'invoker, via PUBLIC',
+  'has_legal_hold(p_kind text, p_id uuid)': 'invoker',
   'hide_pending_upgrade(p_member uuid, p_media uuid)': 'definer',
   'incognito_entitled(p_role member_role_t)': 'invoker',
   'invoice_pdf_key(p_invoice uuid)': 'definer',
   'is_blocked_pair(p_a uuid, p_b uuid)': 'definer',
   'is_group_manager(p_group uuid)': 'definer',
   'join_group(p_member uuid, p_group uuid)': 'definer',
-  'jsonb_has_secret_keys(p jsonb)': 'invoker, via PUBLIC',
+  'jsonb_has_secret_keys(p jsonb)': 'invoker',
   'leave_group(p_member uuid, p_group uuid)': 'definer',
-  'legal_published_immutable()': 'invoker, via PUBLIC',
   'list_group_members(p_member uuid, p_group uuid, p_status group_member_status_t, p_after_rank integer, p_after_at timestamp with time zone, p_after_id uuid, p_limit integer)':
     'definer',
   'list_group_messages(p_member uuid, p_group uuid, p_before_at timestamp with time zone, p_before_id uuid, p_limit integer)':
@@ -621,12 +612,10 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'member_email(p_user uuid)': 'definer',
   'member_id_by_email(p_email citext)': 'definer',
   'member_profile_shown(p_owner uuid)': 'invoker',
-  'monthly_partition_retention(p_parent text)': 'invoker, via PUBLIC',
+  'monthly_partition_retention(p_parent text)': 'invoker',
   'nickname_is_held(p_nickname text)': 'definer',
-  'offer_campaign_guard()': 'invoker, via PUBLIC',
-  'offer_claim_guard()': 'invoker, via PUBLIC',
-  'offer_end_expired()': 'invoker, via PUBLIC',
-  'offer_issue_code(p_claim uuid)': 'invoker, via PUBLIC',
+  'offer_end_expired()': 'invoker',
+  'offer_issue_code(p_claim uuid)': 'invoker',
   'open_intro(p_session uuid, p_user uuid, p_other_present boolean)': 'definer',
   'open_investor_grant(p_hash sha256_hash)': 'definer',
   'open_member_privacy_request(p_member uuid, p_kind privacy_request_t, p_field text)': 'definer',
@@ -635,7 +624,6 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'post_group_system_message(p_actor uuid, p_group uuid, p_meetup uuid, p_pinned boolean)':
     'definer',
   'post_support_message(p_client uuid, p_ticket uuid, p_body text, p_quick_topic text)': 'definer',
-  'privacy_evidence_ids_guard()': 'invoker, via PUBLIC',
   'propose_meetup_time(p_actor uuid, p_meetup uuid, p_starts_at timestamp with time zone)':
     'definer',
   'raise_escalation(p_user uuid, p_kind escalation_kind_t, p_report uuid, p_meetup uuid, p_checkin uuid, p_client uuid)':
@@ -654,9 +642,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'record_verification(p_member uuid, p_kind verification_kind_t, p_vendor text, p_vendor_ref text, p_attempt_no integer, p_result verification_result_t, p_score numeric, p_application uuid)':
     'definer',
   'redeem_beta_invite(p_code_hash bytea, p_user uuid)': 'definer',
-  'redirects_no_chain()': 'invoker, via PUBLIC',
   'refresh_member_role(p_user uuid, p_reason text, p_actor actor_kind_t, p_admin uuid)': 'definer',
-  'refund_approval_guard()': 'invoker, via PUBLIC',
   'remove_group_reaction(p_member uuid, p_group uuid, p_message uuid)': 'definer',
   'remove_member(p_manager uuid, p_group uuid, p_user uuid)': 'definer',
   'remove_profile_media(p_member uuid, p_media uuid)': 'definer',
@@ -670,7 +656,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
     'definer',
   'revoke_entitlement(p_grant uuid, p_reason text, p_actor actor_kind_t, p_admin uuid)': 'definer',
   'role_after_lapse(p_user uuid, p_subscription uuid, p_at timestamp with time zone)': 'invoker',
-  'security_incident_ref(n bigint)': 'invoker, via PUBLIC',
+  'security_incident_ref(n bigint)': 'invoker',
   'send_direct_spec(p_sender uuid, p_target uuid, p_note text, p_prompt_answer uuid, p_spam_score real, p_filtered boolean, p_week_limit integer, p_abroad_limit integer, p_expiry_days integer)':
     'definer',
   'send_feedback(p_client uuid, p_rating smallint, p_text text, p_screen text, p_platform platform_t, p_app_version text)':
@@ -688,10 +674,8 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'set_group_reaction(p_member uuid, p_group uuid, p_message uuid, p_emoji text)': 'definer',
   'set_profile_privacy(p_member uuid, p_show_distance boolean, p_incognito boolean)': 'definer',
   'set_profile_strength(p_user uuid, p_score smallint)': 'definer',
-  'set_updated_at()': 'invoker, via PUBLIC',
   'shared_spec_keys(p_viewer uuid, p_target uuid, p_match uuid)': 'definer',
-  'site_path(p_locale text, p_prefix text, p_slug text)': 'invoker, via PUBLIC',
-  'site_slug_redirect()': 'invoker, via PUBLIC',
+  'site_path(p_locale text, p_prefix text, p_slug text)': 'invoker',
   'skip_intro(p_session uuid, p_user uuid, p_limit integer)': 'definer',
   'snooze_checkin(p_actor uuid, p_meetup uuid)': 'definer',
   'spend_spec_view(p_user uuid, p_local_day date)': 'definer',
@@ -712,7 +696,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'unhide_conversation(p_conversation uuid, p_actor uuid)': 'definer',
   'unmatch(p_match uuid, p_user uuid)': 'definer',
   'update_group(p_owner uuid, p_group uuid, p_expected text, p_changes jsonb)': 'definer',
-  'uuid_v7(p_ts timestamp with time zone)': 'invoker, via PUBLIC',
+  'uuid_v7(p_ts timestamp with time zone)': 'invoker',
   'waitlist_confirm(p_token_hash sha256_hash)': 'definer',
   'waitlist_count_outside(p_country iso_country)': 'definer',
   'waitlist_join(p_id uuid, p_channel text, p_identifier_hash sha256_hash, p_identifier_enc bytea, p_city_id integer, p_city_text text, p_country text, p_locale app_locale, p_marketing_opt_in boolean, p_confirm_token_hash sha256_hash, p_campaign_code text, p_ref_code text, p_src text, p_source_page text, p_consent_text_hash sha256_hash, p_consent_text_version text)':
@@ -878,19 +862,14 @@ describe.skipIf(!ready)('app_api executes only the functions it is meant to (P-1
       WHERE d.objid = ${alias}.oid AND d.deptype = 'e')`);
 
   test('the functions app_api can execute are exactly the listed ones, each run as listed', async () => {
-    const rows = await migrator<{ sig: string; definer: boolean; direct: boolean }[]>`
+    const rows = await migrator<{ sig: string; definer: boolean }[]>`
       SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS sig,
-             p.prosecdef AS definer,
-             EXISTS (SELECT 1 FROM aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-                      WHERE a.grantee = 'app_api'::regrole AND a.privilege_type = 'EXECUTE') AS direct
+             p.prosecdef AS definer
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE ${ours('p')} AND has_function_privilege('app_api', p.oid, 'EXECUTE')
        ORDER BY 1`;
     const held: Record<string, FunctionAccess> = Object.fromEntries(
-      rows.map((row) => [
-        row.sig,
-        row.definer ? 'definer' : row.direct ? 'invoker' : 'invoker, via PUBLIC',
-      ]),
+      rows.map((row) => [row.sig, row.definer ? 'definer' : 'invoker']),
     );
     // Positive control: the member API calls well over a hundred functions, block_member among them.
     expect(rows.length).toBeGreaterThan(100);
@@ -909,25 +888,54 @@ describe.skipIf(!ready)('app_api executes only the functions it is meant to (P-1
     ).toEqual({ unlisted: [], stale: [], changed: [] });
   });
 
-  test('every SECURITY DEFINER function pins its search_path, and none is executable by PUBLIC', async () => {
-    const rows = await migrator<{ sig: string; pinned: boolean; open: boolean }[]>`
+  test('every SECURITY DEFINER function pins its search_path, and no function of ours is executable by PUBLIC (P-1092)', async () => {
+    const rows = await migrator<
+      { sig: string; definer: boolean; pinned: boolean; open: boolean }[]
+    >`
       SELECT p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' AS sig,
+             p.prosecdef AS definer,
              EXISTS (SELECT 1 FROM unnest(coalesce(p.proconfig, '{}')) c
                       WHERE c LIKE 'search_path=%') AS pinned,
              has_function_privilege('public', p.oid, 'EXECUTE') AS open
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       WHERE ${ours('p')} AND p.prosecdef
+       WHERE ${ours('p')}
        ORDER BY 1`;
-    // Positive control: the schema has well over a hundred definer functions.
-    expect(rows.length).toBeGreaterThan(100);
+    // Positive control: well over a hundred definer functions and over two hundred in all are read.
+    expect(rows.filter((row) => row.definer).length).toBeGreaterThan(100);
+    expect(rows.length).toBeGreaterThan(200);
     expect(
       {
-        noSearchPath: rows.filter((row) => !row.pinned).map((row) => row.sig),
+        noSearchPath: rows.filter((row) => row.definer && !row.pinned).map((row) => row.sig),
         publicExecute: rows.filter((row) => row.open).map((row) => row.sig),
       },
-      'A SECURITY DEFINER function must SET search_path (e.g. `SET search_path = public, pg_temp`) ' +
-        'and must not be executable by PUBLIC: REVOKE ALL ON FUNCTION … FROM PUBLIC, then grant ' +
-        'the roles that call it.',
+      'A SECURITY DEFINER function must SET search_path (e.g. `SET search_path = public, pg_temp`), ' +
+        'and no function of ours may be executable by PUBLIC: REVOKE EXECUTE ON FUNCTION … FROM ' +
+        'PUBLIC in the migration, then grant the roles that call it (in a guarded block, and in ' +
+        'roles.sql). A trigger function needs no grant.',
     ).toEqual({ noSearchPath: [], publicExecute: [] });
+  });
+
+  test('the app logins can still execute the extension functions our code calls (P-1092)', async () => {
+    // PostGIS and pgcrypto keep their own grants (0326 skips extension-owned functions). If an
+    // extension install or upgrade ever left these closed, the app would fail at run time.
+    const names = [
+      'st_makepoint',
+      'st_setsrid',
+      'st_x',
+      'st_y',
+      'st_dwithin',
+      'st_distance',
+      'digest',
+    ];
+    const rows = await migrator<{ who: string; name: string; overloads: number; closed: number }[]>`
+      SELECT r.who, p.proname AS name, count(*)::int AS overloads,
+             count(*) FILTER (WHERE NOT has_function_privilege(r.who, p.oid, 'EXECUTE'))::int AS closed
+        FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace,
+             unnest(ARRAY['app_api', 'app_admin_api', 'app_worker']) AS r(who)
+       WHERE n.nspname = 'public' AND p.proname = ANY(${names})
+       GROUP BY r.who, p.proname ORDER BY 1, 2`;
+    // Positive control: every name is found for every login.
+    expect(rows.length).toBe(names.length * 3);
+    expect(rows.filter((row) => row.closed > 0)).toEqual([]);
   });
 });
