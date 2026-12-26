@@ -112,7 +112,7 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 
 | Document                                           | Title                                                                                | Lines |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------ | ----- |
-| [1MM-OPS-RUNBOOKS](operations/1MM-OPS-RUNBOOKS.md) | Operations runbooks: what the on-call admin does for each alert, standing procedures | 517   |
+| [1MM-OPS-RUNBOOKS](operations/1MM-OPS-RUNBOOKS.md) | Operations runbooks: what the on-call admin does for each alert, standing procedures | 516   |
 
 ## Architecture decision records (`docs/adrs/`)
 

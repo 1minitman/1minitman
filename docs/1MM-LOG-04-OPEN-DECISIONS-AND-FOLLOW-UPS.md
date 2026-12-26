@@ -603,7 +603,8 @@ the question is already live. Each entry's **Status** line shows whether it is O
 - **Who answers:** Owner
 - **Gaps:** GAP-STD11-11
 - **Answer:** Deferred by the owner, 26 Nov 2026: MOD-17 writes the playbooks with role placeholders; the owner names the roles before the MOD-19 launch gate. Only roles and shared aliases are recorded in this public repository; names stay outside it. Reminder in [1MM-DEFERRED-GO-LIVE-DECISIONS](1MM-DEFERRED-GO-LIVE-DECISIONS.md).
-- **Status:** Deferred · needed by the MOD-19 launch gate
+- **Ruling (coordinator, 26 Dec 2026, P-1098):** where the playbooks live. MOD-19 owns the incident playbooks as documents, in [1MM-OPS-RUNBOOKS](operations/1MM-OPS-RUNBOOKS.md); MOD-17 contributes its incident-specific sections by reference. The roles and names stay the owner's, as above.
+- **Status:** Deferred · needed by the MOD-19 launch gate (the playbooks' home ruled 26 Dec 2026)
 
 #### Needed by MOD-18
 
