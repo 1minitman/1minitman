@@ -1,13 +1,10 @@
-import { WORKER_HEARTBEAT_INTERVAL_MS } from '@1minitman/contracts';
-import { assertAppEnv, createDatabase, readVendorTimeoutSql } from '@1minitman/db';
-import { RedisClient } from 'bun';
+import { assertAppEnv, createDatabase } from '@1minitman/db';
 import { PgBoss } from 'pg-boss';
-import { alertChannelsFromEnv, warnOffChannels } from './alerts/channels';
-import { ALERT_POLL_INTERVAL_MS, deliverAlerts } from './alerts/deliver';
 import { loadEnv } from './config/env';
 import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
+import { FAILED_JOBS_POLL_INTERVAL_MS, reportFailedQueueJobs } from './platform/failed-jobs';
 import { createLogger, errorLabel } from './platform/logger';
 import { grantJobReads } from './platform/queue-grants';
 import { createSentryReporter } from './platform/reporter';
@@ -16,8 +13,7 @@ import {
   RUN_REQUEST_INTERVAL_MS,
   startPollLoop,
 } from './platform/run-requests';
-import { beat } from './platform/heartbeat';
-import { publishTimeoutMs, refreshPublishTimeout } from './platform/redis-timeouts';
+import { refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
@@ -108,48 +104,20 @@ const privacyEvidence = startPollLoop({
   pass: () => pollPrivacyEvidence({ database, queue: boss }),
 });
 
-// P-1087 (TRX-863): the heartbeat the API's /health/worker reads, and the external alerts. Both
-// need the API's Redis (required in production); without it neither runs, and outside local the
-// worker says so once.
-const redis = env.REDIS_URL ? new RedisClient(env.REDIS_URL) : null;
-const alertChannels = alertChannelsFromEnv(process.env, {
-  // `vendors.default.timeout_ms` (P-1005), read at each send.
-  timeoutMs: () => readVendorTimeoutSql(database.sql, 'vendors.default.timeout_ms'),
+// P-1086 (TRX-862): jobs that failed without runAttempt (a timeout, a crash) raise job.failed.
+// pgboss.job is read through the queue login and never written; the notice is the worker's.
+const failedJobs = startPollLoop({
+  name: 'failed_jobs',
+  intervalMs: FAILED_JOBS_POLL_INTERVAL_MS,
+  logger,
+  pass: () =>
+    reportFailedQueueJobs({
+      queue: boss.getDb(),
+      database,
+      notifier: postgresFailureNotifier(database),
+      logger,
+    }),
 });
-if (redis) {
-  warnOffChannels(env.APP_ENV, alertChannels.off, (message, fields) =>
-    logger.warn(message, fields),
-  );
-} else if (env.APP_ENV !== 'local') {
-  logger.warn('worker heartbeat and external alerts are off: REDIS_URL not set', {
-    missing: ['REDIS_URL'],
-  });
-}
-const heartbeat = redis
-  ? startPollLoop({
-      name: 'worker_heartbeat',
-      intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
-      logger,
-      pass: () => beat(redis, { version: env.APP_VERSION, timeoutMs: publishTimeoutMs }),
-    })
-  : null;
-const alerts = redis
-  ? startPollLoop({
-      name: 'external_alerts',
-      intervalMs: ALERT_POLL_INTERVAL_MS,
-      logger,
-      pass: () =>
-        deliverAlerts({
-          sql: database.sql,
-          redis,
-          channels: alertChannels.channels,
-          appEnv: env.APP_ENV,
-          consoleOrigin: env.ADMIN_CONSOLE_ORIGIN,
-          logger,
-          redisTimeoutMs: publishTimeoutMs,
-        }),
-    })
-  : null;
 
 const shutdown = createShutdown({
   logger,
@@ -159,11 +127,7 @@ const shutdown = createShutdown({
     () => livenessTemplates.stop(),
     () => transcriptions.stop(),
     () => privacyEvidence.stop(),
-    async () => {
-      await heartbeat?.stop();
-      await alerts?.stop();
-      redis?.close();
-    },
+    () => failedJobs.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),
