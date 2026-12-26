@@ -262,6 +262,8 @@ test.describe('second step', () => {
     await page.getByTestId('mfa.code').fill('12');
     await page.getByTestId('mfa.confirm').click();
     await expect(page.getByText("Check 6-digit code: it isn't in the right format.")).toBeVisible();
+    // P-1080 (TRX-856): the refused send moves focus to the field, which carries the message.
+    await expect(page.getByTestId('mfa.code')).toBeFocused();
     expect(console.sent('POST /admin/v1/auth/mfa/totp')).toEqual([]);
 
     await page.getByTestId('mfa.code').fill('000000');
@@ -511,6 +513,10 @@ test.describe('invite and setup', () => {
     page,
   }) => {
     await open(page, '/enrol/mfa', { session: 'enrolment', factors: [], codesLeft: 0 });
+    // P-1080 (TRX-856): a send with no name moves focus to the name field.
+    await page.getByTestId('factor.app.start').click();
+    await expect(page.getByTestId('factor.app.label')).toBeFocused();
+    await expect(page.getByTestId('factor.app.label')).toHaveAttribute('aria-invalid', 'true');
     await page.getByTestId('factor.app.label').fill('Phone');
     await page.getByTestId('factor.app.start').click();
     await expect(page.getByTestId('factor.secret')).toHaveCount(0);
@@ -519,6 +525,7 @@ test.describe('invite and setup', () => {
     await page.getByTestId('factor.code').fill('999999');
     await page.getByTestId('factor.confirm').click();
     await expect(page.getByText("That code didn't work.")).toBeVisible();
+    await expect(page.getByTestId('factor.code')).toBeFocused();
     await expect(page).toHaveURL(/\/enrol\/mfa$/);
   });
 

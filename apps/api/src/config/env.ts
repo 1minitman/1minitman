@@ -113,6 +113,13 @@ const EnvSchema = z
     R2_ACCESS_KEY_ID: z.string().default(''),
     R2_SECRET_ACCESS_KEY: z.string().default(''),
     /**
+     * P-1055 (TRX-831): the evidence token. Report and appeal evidence, age-check documents and
+     * privacy evidence are signed with it, apart from the media token; both or neither. Unset,
+     * the media token signs them (the separation is then in the key prefix only).
+     */
+    R2_EVIDENCE_ACCESS_KEY_ID: z.string().default(''),
+    R2_EVIDENCE_SECRET_ACCESS_KEY: z.string().default(''),
+    /**
      * The bucket names (P-0532, TRX-317): required outside local, where a missing one stops the
      * API at start and is named; on a local machine the `.env.example` name stands in
      * (`LOCAL_BUCKETS`). Never a default name on a hosted environment.
@@ -142,7 +149,8 @@ const EnvSchema = z
     /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
-     * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
+     * signing secret is empty answers 503 (P-1038). `infra/README.md` ("Messaging vendors") has
+     * the steps.
      */
     RESEND_API_KEY: z.string().default(''),
     /** `Name <address@domain>`, on the domain verified at Resend. */

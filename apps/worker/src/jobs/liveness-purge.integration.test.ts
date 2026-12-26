@@ -1,3 +1,4 @@
+import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
@@ -125,6 +126,27 @@ describe.skipIf(!databaseTestsReady)('liveness.purge', () => {
         .deleted,
     ).toBe(0);
     expect(again.calls).toEqual([]);
+  });
+
+  test('P-1058: a member under a legal hold keeps their videos; another member’s go', async () => {
+    const holds = holdFixture();
+    try {
+      const held = await member();
+      const free = await member();
+      await holds.hold('user', held);
+      const kept = await session(held, null, LIVENESS_VIDEO_MAX_DAYS + 1);
+      const gone = await session(free, null, LIVENESS_VIDEO_MAX_DAYS + 1);
+      const { vendor, calls } = recordingVendor();
+      const outcome = await purgeLivenessVideos(worker, vendor, recordingLogger(), {
+        onlyUsers: [held, free],
+      });
+      expect(outcome).toEqual({ deleted: 1, failed: 0, stopped: null });
+      expect(calls).toHaveLength(1);
+      expect(await deletedAt(kept)).toBe(false);
+      expect(await deletedAt(gone)).toBe(true);
+    } finally {
+      await holds.cleanup();
+    }
   });
 
   test('a vendor failure is logged and retried next run; the rest still go', async () => {

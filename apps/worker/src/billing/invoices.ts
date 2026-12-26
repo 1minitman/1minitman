@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { putObject, type ObjectTarget } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
-import { renderInvoicePdf } from './invoice-pdf';
+import { chargeLine, renderInvoicePdf } from './invoice-pdf';
 
 // `invoices.render` (MOD-10-WRK-02, P-0526; GAP-MOD10-05 as accepted by TRX-058 and TRX-080;
 // TRX-313). Every 5 minutes (`*/5 * * * *`, migration 0113), in two separate steps
@@ -20,6 +20,10 @@ import { renderInvoicePdf } from './invoice-pdf';
 //    `pdf_storage_key` is set. A failed render or upload leaves the key empty, so the next run
 //    tries the same invoice again under the same number. Without the bucket nothing is rendered
 //    (the API answers a receipt link with 409 meanwhile, P-0510).
+//    P-1083 (TRX-859): the PDF is rendered in the member's locale and time zone as they are at
+//    render time (labels from `invoice.*`, a medium date, the brand money format). An invoice is a
+//    fixed document, rendered once at issue, so it keeps its single `pdf_storage_key`: a later
+//    change of language does not re-render it, and there is no copy per locale.
 
 /** Charges and invoices handled per step and run. */
 export const INVOICE_BATCH = 100;
@@ -29,25 +33,16 @@ export const CHARGE_KINDS = ['purchase', 'renewal', 'upgrade', 'trial_conversion
 /** The statuses of a charge that was taken (a later refund or dispute does not undo the receipt). */
 export const TAKEN_STATUSES = ['succeeded', 'refunded', 'partially_refunded', 'disputed'] as const;
 
-const PRODUCT_NAMES: Record<string, string> = {
-  black_badge: 'Black Badge',
-  premium_monthly: 'Premium, monthly',
-  gold_monthly: 'Gold, monthly',
-};
-const KIND_NAMES: Record<string, string> = {
-  purchase: 'purchase',
-  renewal: 'renewal',
-  upgrade: 'upgrade',
-  trial_conversion: 'first payment after the trial',
-};
-
 /** The placeholder number (GAP-MOD10-88): the table's pattern, the year of issue, 5+ digits. */
 export const placeholderNumber = (issuedAt: Date, n: number): string =>
   `1MM-${issuedAt.getUTCFullYear()}-R${String(n).padStart(5, '0')}`;
 
-/** The printed line of a charge: the product and the kind of charge. */
+/**
+ * The stored line of a charge (`invoices.line_description`): the product and the kind of charge,
+ * in English from the `invoice.*` keys. The PDF prints the same line in the member's locale.
+ */
 export const lineDescription = (productCode: string, kind: string): string =>
-  `${PRODUCT_NAMES[productCode] ?? productCode} (${KIND_NAMES[kind] ?? kind})`;
+  chargeLine(productCode, kind);
 
 /** Where an invoice's PDF is stored in the invoice documents bucket. */
 export const invoiceKey = (invoiceId: string, issuedAt: Date): string =>
@@ -113,6 +108,10 @@ type InvoiceRow = {
   credit: number;
   total: number;
   billed_via: string;
+  product: string | null;
+  kind: string | null;
+  locale: string;
+  tz: string;
 };
 
 /** Step 2 for one invoice. */
@@ -134,6 +133,10 @@ const renderOne = async (
     creditUsdCents: row.credit,
     totalUsdCents: row.total,
     billedVia: row.billed_via,
+    productCode: row.product,
+    kind: row.kind,
+    locale: row.locale,
+    timeZone: row.tz,
   });
   const key = invoiceKey(row.id, issuedAt);
   await putObject(
@@ -197,14 +200,20 @@ export const runInvoices = async (
 
   if (!deps.storage.ok) return outcome;
   const due = await database.sql<InvoiceRow[]>`
-    SELECT id::text AS id, number, issued_at::text AS issued_at, seller_name, seller_reg_no,
-           seller_address, line_description, subtotal_usd_cents::int AS subtotal,
-           credit_usd_cents::int AS credit, total_usd_cents::int AS total,
-           billed_via::text AS billed_via
-      FROM invoices
-     WHERE pdf_storage_key IS NULL
-       AND (${members}::uuid[] IS NULL OR user_id = ANY(${members}::uuid[]))
-     ORDER BY issued_at, id LIMIT ${INVOICE_BATCH}`;
+    SELECT i.id::text AS id, i.number, i.issued_at::text AS issued_at, i.seller_name,
+           i.seller_reg_no, i.seller_address, i.line_description,
+           i.subtotal_usd_cents::int AS subtotal, i.credit_usd_cents::int AS credit,
+           i.total_usd_cents::int AS total, i.billed_via::text AS billed_via,
+           p.code AS product, t.kind::text AS kind, u.locale::text AS locale,
+           coalesce(pf.timezone, 'Africa/Lagos') AS tz
+      FROM invoices i
+      JOIN users u ON u.id = i.user_id
+      LEFT JOIN profiles pf ON pf.user_id = i.user_id
+      LEFT JOIN transactions t ON t.id = i.transaction_id
+      LEFT JOIN products p ON p.id = t.product_id
+     WHERE i.pdf_storage_key IS NULL
+       AND (${members}::uuid[] IS NULL OR i.user_id = ANY(${members}::uuid[]))
+     ORDER BY i.issued_at, i.id LIMIT ${INVOICE_BATCH}`;
   for (const row of due) {
     if (signal?.aborted) return outcome;
     try {

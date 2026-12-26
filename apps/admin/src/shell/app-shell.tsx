@@ -286,6 +286,7 @@ export const AppShell = ({
 
       {online ? null : (
         <Notice
+          live
           tone="warning"
           icon={WifiOff}
           title={t('admin.shell.offline')}

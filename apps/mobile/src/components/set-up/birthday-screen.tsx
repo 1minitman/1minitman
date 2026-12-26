@@ -1,10 +1,10 @@
 import { size } from '@1minitman/tokens';
-import { Button, Text, TextField, useThemeColor } from '@1minitman/ui-native';
+import { Button, Text, TextField, useThemeColor, useReduceMotion } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { useState, type ComponentRef } from 'react';
+import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText, errorMessage, SignUpFrame } from '@/components/sign-up/parts';
 import { toAppError } from '@/lib/errors';
@@ -17,6 +17,7 @@ import { realSetUpRoute, routeForStep } from '@/lib/sign-up/calls';
 import { isAgeGateBlocked, saveSetUpStep } from '@/lib/sign-up/setup-calls';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSetUpStore } from '@/stores/set-up';
+import { useSheetFocus } from '@/lib/a11y-focus';
 
 /** The confirm sheet's scrim (M-C1 board): Ink at 56%. */
 const SCRIM = 'rgba(10, 10, 10, 0.56)';
@@ -33,6 +34,8 @@ export const AGE_BLOCKED_ROUTE = '/age-blocked';
  * and shows C1·X. "Change date" closes the sheet with the fields kept.
  */
 export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date }) => {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -42,6 +45,11 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
   const fields = useSetUpStore((state) => state.birth);
   const setFields = useSetUpStore((state) => state.setBirth);
   const [sheet, setSheet] = useState(false);
+  // P-1076: the sheet's title takes focus when it opens; Continue gets it back when it closes.
+  const [sheetTitleRef, sheetOpenerRef] = useSheetFocus<
+    ComponentRef<typeof NativeText>,
+    ComponentRef<typeof Pressable>
+  >(sheet);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const birth = parseBirth(fields, now());
@@ -98,6 +106,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
           <>
             {formError ? <ErrorText testID="birthday.error">{formError}</ErrorText> : null}
             <Button
+              ref={sheetOpenerRef}
               label={t('auth.signUp.continue')}
               disabled={!birth || saving}
               onPress={() => {
@@ -118,6 +127,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.day')}
               placeholder={t('auth.setUp.birthday.dayPlaceholder')}
+              hint={t('auth.setUp.birthday.dayPlaceholder')}
               value={fields.day}
               onChangeText={edit('day', 2)}
               keyboardType="number-pad"
@@ -132,6 +142,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.month')}
               placeholder={t('auth.setUp.birthday.monthPlaceholder')}
+              hint={t('auth.setUp.birthday.monthPlaceholder')}
               value={fields.month}
               onChangeText={edit('month', 2)}
               keyboardType="number-pad"
@@ -146,6 +157,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.year')}
               placeholder={t('auth.setUp.birthday.yearPlaceholder')}
+              hint={t('auth.setUp.birthday.yearPlaceholder')}
               value={fields.year}
               onChangeText={edit('year', 4)}
               keyboardType="number-pad"
@@ -172,7 +184,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
       <Modal
         visible={sheet && birth !== null}
         transparent
-        animationType="slide"
+        animationType={reduceMotion ? 'fade' : 'slide'}
         onRequestClose={() => setSheet(false)}
       >
         <View className="flex-1 justify-end" style={{ backgroundColor: SCRIM }}>
@@ -185,7 +197,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
           >
             <View className="h-1 self-center rounded-full bg-border" style={{ width: 36 }} />
             <View className="gap-2">
-              <Text variant="h2" accessibilityRole="header">
+              <Text ref={sheetTitleRef} variant="h2" accessibilityRole="header">
                 {fillMessage(t('auth.setUp.birthday.confirmTitle'), { age: birth?.age ?? '' })}
               </Text>
               <Text muted>

@@ -160,7 +160,7 @@ function Security() {
             {failure}
           </Notice>
         ) : null}
-        {done ? <Notice tone="success" title={done} /> : null}
+        {done ? <Notice live tone="success" title={done} /> : null}
 
         <Card title={t('admin.security.methods')} testId="security.methods">
           <ul className="flex flex-col">

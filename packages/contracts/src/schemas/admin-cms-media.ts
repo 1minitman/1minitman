@@ -131,7 +131,10 @@ export const AdminCmsMediaUploadSchema = z
     media_id: z.uuid(),
     /** A presigned `PUT` to the quarantine bucket. */
     url: z.url(),
-    /** The headers the `PUT` sends, exactly (`Content-Type` and `Content-Length` are signed). */
+    /**
+     * The headers the `PUT` sends, exactly (`Content-Type`, `Content-Length` and, P-1053,
+     * `If-None-Match: *` are signed: the URL only creates, a second PUT is refused with 412).
+     */
     headers: z.record(z.string(), z.string()),
     expires_at: z.iso.datetime(),
   })

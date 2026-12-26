@@ -8,6 +8,7 @@ export {
   resolveSubject,
 } from './middleware';
 export type { RateLimitCheck, RateLimitOptions, RateLimits } from './middleware';
+export { ipCounterKey } from './ip-prefix';
 export { createPolicyStore, failsClosed, staticPolicySource } from './policies';
 export type { PolicySource, PolicyStore, RateLimitPolicy, RateLimitScope } from './policies';
 export {

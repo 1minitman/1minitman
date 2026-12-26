@@ -93,7 +93,8 @@ export const BadgeCard = () => {
       ) : null}
       {alreadyPaid ? (
         <div data-testid="badge.alreadyPaid">
-          <Notice tone="info" title={t('web.billing.badge.alreadyPaid')} />
+          {/* P-1080 (TRX-856): the answer to Pay, so `live`. */}
+          <Notice tone="info" live title={t('web.billing.badge.alreadyPaid')} />
         </div>
       ) : null}
     </section>

@@ -201,6 +201,19 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
         };
       },
     };
+    // P-1055 (TRX-831): evidence is signed with the evidence token's store, apart from media.
+    const evidenceStorage = {
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number },
+      ) => {
+        linkSeconds.push(options?.expiresInSeconds);
+        return {
+          url: `https://evidence.example.test/${ref.bucket}/${ref.key}`,
+          expiresAt: new Date(Date.now() + 300_000),
+        };
+      },
+    };
     const lift: LiftPort = {
       lift: (_tx, _actor, request) => {
         lifted.push(request.restrictionId);
@@ -228,6 +241,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
               config: config as never,
               registry: createQueueRegistry(),
               storage,
+              evidenceStorage,
               historyItems: () => historyItems,
               ...ports,
             }),
@@ -402,6 +416,29 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     } finally {
       historyItems = 50;
     }
+  });
+
+  test('P-1042 (TRX-818) M4: each detail open writes member.view for the member; the list and a 404 write none', async () => {
+    const ng = await appealed('warning');
+    await ids(decider);
+    expect((await call(ghana, 'GET', `/appeals/${ng.appealId}`)).status).toBe(404);
+    expect(await auditOf(ng.userId)).toEqual([]);
+    for (let open = 0; open < 2; open += 1) {
+      expect((await call(decider, 'GET', `/appeals/${ng.appealId}`)).status).toBe(200);
+    }
+    const rows = await database.db.execute<{
+      action: string;
+      permission_key: string | null;
+      admin_id: string | null;
+    }>(sql`
+      SELECT action, permission_key, admin_id::text AS admin_id FROM admin_audit_log
+       WHERE target_id = ${ng.userId} ORDER BY id`);
+    expect([...rows]).toEqual([
+      { action: 'member.view', permission_key: 'appeals.decide', admin_id: decider.adminId },
+      { action: 'member.view', permission_key: 'appeals.decide', admin_id: decider.adminId },
+    ]);
+    // The appeal is not the target: the member is.
+    expect(await auditOf(ng.appealId)).toEqual([]);
   });
 
   test('claim: never the original decider; it makes and claims the appeal case', async () => {
@@ -691,7 +728,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
           caption: 'The chat',
           media: {
             media_id: media.id,
-            url: `https://signed.example.test/originals/u/${one.userId}/${media.id}`,
+            url: `https://evidence.example.test/originals/u/${one.userId}/${media.id}`,
           },
         },
         { caption: 'Later', media: { media_id: pending.id, url: null, url_expires_at: null } },

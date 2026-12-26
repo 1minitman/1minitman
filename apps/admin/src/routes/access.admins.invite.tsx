@@ -1,4 +1,11 @@
-import { Button, Field, Notice, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  TextInput,
+  useGroupError,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -97,6 +104,8 @@ function InviteForm() {
   const { sent, add } = useSent();
   const [draft, setDraft] = useState<InviteDraft>(EMPTY);
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const [refusal, setRefusal] = useState<string>();
   // Each chosen role's permissions, for the scopes it allows.
   const details = useQueries({ queries: draft.roleIds.map((roleId) => roleQuery(roleId)) });
@@ -118,6 +127,8 @@ function InviteForm() {
     const found = errors.find((error) => error.field === field && error.roleId === roleId);
     return tried && found ? t(found.message) : undefined;
   };
+  // P-1079 (TRX-855): the roles error is tied to the roles group, as well as its hint.
+  const rolesError = useGroupError(errorOf('roles'));
   const update = (patch: Partial<InviteDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const setLimit = (roleId: string, patch: Partial<GrantLimit>) =>
     setDraft((current) => ({
@@ -144,7 +155,11 @@ function InviteForm() {
   const submit = () => {
     setTried(true);
     setRefusal(undefined);
-    if (done || errors.length > 0 || write.isPending) return;
+    if (done || write.isPending) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { op: 'invite', body: inviteBody(draft) },
       {
@@ -159,9 +174,10 @@ function InviteForm() {
   };
 
   return (
-    <div className="flex max-w-2xl flex-col gap-4" data-testid="invite.form">
+    <div ref={summaryScope} className="flex max-w-2xl flex-col gap-4" data-testid="invite.form">
       {tried && errors.length > 0 ? (
         <ErrorSummary
+          focused
           errors={errors.map((error) => ({
             id: fieldId(error),
             message: error.roleId
@@ -231,7 +247,10 @@ function InviteForm() {
       <fieldset
         id={FIELD_ID.roles}
         className="flex flex-col gap-2"
-        aria-describedby="ai-roles-hint"
+        aria-invalid={rolesError.group['aria-invalid']}
+        aria-describedby={[rolesError.group['aria-describedby'], 'ai-roles-hint']
+          .filter(Boolean)
+          .join(' ')}
         data-testid="invite.roles"
       >
         <legend className="mb-1 text-body-sm font-bold">
@@ -278,7 +297,11 @@ function InviteForm() {
           );
         })}
         {errorOf('roles') ? (
-          <p className="text-body-sm font-bold text-error" data-testid="invite.roles-error">
+          <p
+            id={rolesError.errorId}
+            className="text-body-sm font-bold text-error"
+            data-testid="invite.roles-error"
+          >
             {errorOf('roles')}
           </p>
         ) : null}

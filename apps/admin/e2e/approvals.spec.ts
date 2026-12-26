@@ -250,6 +250,32 @@ test.describe('approvals list', () => {
     expect(listQueries(console).at(-1)?.get('permission_key')).toBe('roles.manage');
   });
 
+  test('at 320 px the filters wrap and the page does not scroll sideways (P-1080 (TRX-856))', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await open(page, '/access/approvals?tab=all');
+    await expect(page.getByTestId('approvals.permission')).toBeVisible();
+    await expect(page.getByTestId('approvals.requester')).toBeVisible();
+    // The shell's <main> scrolls on its own, so content that is too wide never shows as page
+    // scroll: both are measured, and every filter ends inside <main>.
+    const measured = await page.evaluate(() => {
+      const main = document.getElementById('main')!;
+      const right = main.getBoundingClientRect().right;
+      const ends = ['approvals.status', 'approvals.permission', 'approvals.requester'].map(
+        (id) =>
+          document.querySelector(`[data-testid="${id}"]`)!.parentElement!.getBoundingClientRect()
+            .right,
+      );
+      return {
+        page: document.documentElement.scrollWidth <= window.innerWidth,
+        main: main.scrollWidth <= main.clientWidth,
+        inside: ends.every((end) => end <= right),
+      };
+    });
+    expect(measured).toEqual({ page: true, main: true, inside: true });
+  });
+
   test('nothing waiting says so', async ({ page }) => {
     await mockSystem(page);
     const console = await fakeConsoleApi(page, { permissions: ALL });

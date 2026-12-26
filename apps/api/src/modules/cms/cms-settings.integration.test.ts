@@ -352,6 +352,46 @@ describe.skipIf(!url)('MOD-15-API-04: A28 site settings and redirects', () => {
     );
   });
 
+  test('P-1084 (TRX-860): changing the website locales queues a site rebuild, so the built locale set follows', async () => {
+    const queuedFor = async () =>
+      (
+        await database.db.execute<{ trigger: string; status: string }>(sql`
+          SELECT trigger, status FROM cms_publish_runs
+           WHERE started_by = ${editor.adminId}::uuid AND entity_type = 'site_settings'
+             AND entity_id = 'locales'
+           ORDER BY queued_at, id`)
+      ).map((row) => ({ ...row }));
+    const locales = await settingOf('locales');
+    const before = (await queuedFor()).length;
+    const original = locales.value as string[];
+    const changed = original.includes('fr')
+      ? original.filter((code) => code !== 'fr')
+      : [...original, 'fr'];
+    const put = await call(
+      editor,
+      'PUT',
+      '/cms/settings/locales',
+      { value: changed, reason },
+      String(locales.etag),
+    );
+    expect(put.status).toBe(200);
+    const written = await json(put);
+    expect(written.value).toEqual(changed);
+    // Put back as it was: that change is rebuilt too.
+    const back = await call(
+      editor,
+      'PUT',
+      '/cms/settings/locales',
+      { value: original, reason },
+      String(written.etag),
+    );
+    expect(back.status).toBe(200);
+    expect((await queuedFor()).slice(before)).toEqual([
+      { trigger: 'settings', status: 'queued' },
+      { trigger: 'settings', status: 'queued' },
+    ]);
+  });
+
   test('redirects: create, change, delete; allowed hosts only; no chain; a 410 has no target', async () => {
     const path = (s: string) => `/cmss-${run}-${s}`;
     const create = (body: Json) => call(editor, 'POST', '/cms/redirects', { reason, ...body });

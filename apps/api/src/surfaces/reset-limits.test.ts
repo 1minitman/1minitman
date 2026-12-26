@@ -1,0 +1,99 @@
+import { describe, expect, test } from 'bun:test';
+import { createApp, type AppDeps } from '../app';
+import { createTestNotifications } from '../modules/notifications';
+import { createCheckReadiness } from '../modules/system';
+import { createAdminGuards, createMemberGuards, type MemberAuthPorts } from '../platform/auth';
+import { denyAllAdminAuthPorts } from '../platform/auth/admin';
+import { createMemoryIdempotencyStore } from '../platform/idempotency';
+import { createLogger } from '../platform/logger';
+import type { RateLimiter, RateLimitPolicy, RateLimits } from '../platform/rate-limit';
+import { createInMemoryRealtime } from '../platform/realtime';
+import {
+  createMemoryWebhookStore,
+  createWebhookIntake,
+  pendingRowWebhookQueue,
+} from '../platform/webhooks';
+
+// P-1049 (TRX-825; review of #1021): the reset start's caps are mounted by the real member
+// surface, not only by the integration test that mounts the reset routes itself. The app is the
+// real one; the limiter allows everything and notes each policy counted.
+
+const ID = '0190a000-0000-7000-8000-000000000001';
+
+const recording = (counted: string[]): RateLimits => {
+  const limiter: RateLimiter = {
+    consume: (keys) => {
+      counted.push(keys.counter.split(':')[1] ?? '');
+      return Promise.resolve({ outcome: 'allowed', remaining: 1_000_000, retryAfterSeconds: 0 });
+    },
+    lockRemaining: () => Promise.resolve(0),
+  };
+  const policyFor = (key: string): RateLimitPolicy => ({
+    key,
+    scope: 'ip',
+    maxRequests: 1_000_000,
+    windowSeconds: 60,
+    lockoutSeconds: null,
+    algorithm: 'fixed_window',
+    isActive: true,
+  });
+  return { policies: { get: policyFor, reload: () => Promise.resolve(), loaded: true }, limiter };
+};
+
+const memberPorts: MemberAuthPorts = {
+  tokens: { verify: () => Promise.resolve(null) },
+  denyList: { isDenied: () => Promise.resolve(false) },
+  recentAuth: { isRecent: () => Promise.resolve(false) },
+  accountStatus: { statusOf: () => Promise.resolve('active') },
+};
+
+const appWith = (rateLimits: RateLimits) => {
+  const logger = createLogger('error');
+  const deps: AppDeps = {
+    env: {
+      APP_ENV: 'local',
+      APP_VERSION: 'test',
+      CORS_ALLOWED_ORIGINS: [],
+      ORIGIN_SHARED_SECRET: '',
+    },
+    logger,
+    checkReadiness: createCheckReadiness({
+      database: { name: 'database', ping: () => Promise.resolve() },
+      redis: { name: 'redis', ping: () => Promise.resolve() },
+    }),
+    surfaces: {
+      rateLimits,
+      auth: {
+        member: createMemberGuards(memberPorts),
+        admin: createAdminGuards(denyAllAdminAuthPorts()),
+      },
+      idempotency: createMemoryIdempotencyStore(),
+      realtime: createInMemoryRealtime(logger),
+      webhooks: createWebhookIntake({
+        store: createMemoryWebhookStore(),
+        queue: pendingRowWebhookQueue,
+        logger,
+      }),
+      notifications: createTestNotifications().notifications,
+      adminAccess: { readMe: () => Promise.resolve(null) },
+    },
+  };
+  return createApp(deps);
+};
+
+describe('the reset start through the real member surface (P-1049)', () => {
+  test('counts reset.start.ip and reset.start.global', async () => {
+    const counted: string[] = [];
+    const app = appWith(recording(counted));
+    await app.request('/v1/auth/password/reset/start', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'cf-connecting-ip': '198.51.100.9',
+        'idempotency-key': ID,
+      },
+      body: JSON.stringify({ email: 'nobody@example.test' }),
+    });
+    expect(counted).toEqual(expect.arrayContaining(['reset.start.ip', 'reset.start.global']));
+  });
+});

@@ -123,7 +123,7 @@ export default function SafetyBriefing() {
               accessibilityHint={ready ? undefined : t('upgrade.gd3.locked')}
               disabled={!ready}
               onPress={() => setTicked((on) => !on)}
-              className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${ready ? '' : 'opacity-50'}`}
+              className={`min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3 ${ready ? '' : 'opacity-50'}`}
               testID="gd3.tick"
             >
               <Text>{ticked ? '☑' : '☐'}</Text>

@@ -30,5 +30,7 @@
   "intro.voice.theirs": "{name}'s voice note",
   "intro.voice.mine": "Your voice note",
   "intro.voice.processing": "Getting your voice note ready…",
-  "intro.voice.stillProcessing": "Your voice note is still being checked. Try again in a moment."
+  "intro.voice.stillProcessing": "Your voice note is still being checked. Try again in a moment.",
+  "intro.start.body": "Your 1-minute intro with {name} starts once you're both here.",
+  "intro.start.button": "Start the intro"
 }

@@ -4,11 +4,11 @@
 import { enqueueNotification } from '@1minitman/db';
 import { createRecordingSenders, type ConsoleSinkWriter } from '@1minitman/messaging';
 import type { Logger } from '../../platform/logger';
-import type { WebhookIntake } from '../../platform/webhooks';
+import { unconfiguredVendor, type WebhookIntake } from '../../platform/webhooks';
 import type { EmailSender, NotificationOutbox, SmsSender } from './domain/ports';
-import { createResendWebhookVendor } from './infrastructure/resend-webhook';
+import { createResendWebhookVendor, RESEND_WEBHOOK_PATH } from './infrastructure/resend-webhook';
 import { sendersFromEnv, type SenderEnv } from './infrastructure/senders';
-import { createTermiiWebhookVendor } from './infrastructure/termii-webhook';
+import { createTermiiWebhookVendor, TERMII_WEBHOOK_PATH } from './infrastructure/termii-webhook';
 
 export type { EmailSender, NotificationOutbox, SmsSender } from './domain/ports';
 export type { EnqueueNotification, EnqueueResult } from './domain/ports';
@@ -124,8 +124,9 @@ const notificationOutbox: NotificationOutbox = { enqueue: enqueueNotification };
 
 /**
  * Builds the module and registers `/webhooks/resend` and `/webhooks/termii`. A vendor whose
- * signing secret is not set gets no route (404): without the secret nothing can be verified, so
- * nothing is accepted. The names of what is missing are logged once at start, never a value.
+ * signing secret is not set answers 503 `dependency_unavailable` (P-1038, L9): without the secret
+ * nothing can be verified, so nothing is accepted, and the vendor keeps retrying until it is set.
+ * The names of what is missing are logged once at start, never a value.
  */
 export const createNotifications = ({
   env,
@@ -138,11 +139,13 @@ export const createNotifications = ({
   if (env.RESEND_WEBHOOK_SECRET) {
     webhooks.register(createResendWebhookVendor({ secret: env.RESEND_WEBHOOK_SECRET }));
   } else {
+    webhooks.register(unconfiguredVendor('resend', RESEND_WEBHOOK_PATH));
     unset.push('RESEND_WEBHOOK_SECRET');
   }
   if (env.TERMII_SECRET_KEY) {
     webhooks.register(createTermiiWebhookVendor({ secretKey: env.TERMII_SECRET_KEY }));
   } else {
+    webhooks.register(unconfiguredVendor('termii', TERMII_WEBHOOK_PATH));
     unset.push('TERMII_SECRET_KEY');
   }
   if (unset.length > 0 && env.APP_ENV !== 'local') {

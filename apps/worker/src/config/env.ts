@@ -51,6 +51,9 @@ const EnvSchema = z
     // them a queued export ends `failed` (`storage_not_configured`).
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
+    /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
+    R2_EVIDENCE_ACCESS_KEY_ID: optional,
+    R2_EVIDENCE_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
     // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:

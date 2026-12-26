@@ -233,7 +233,9 @@ describe.skipIf(!databaseTestsReady)('meetup.reminders', () => {
             user === who.goer! ? 'America/New_York' : 'UTC',
           ),
           place: 'Synthetic cafe',
-          count: '5',
+          // P-1033 (TRX-809; MOD-12 rule 19): who is going as each one's app counts it. The host
+          // has a block either way with two of the five going, so theirs reads 3; the goer's, 5.
+          count: user === who.host! ? '3' : '5',
         },
         dedupe_key: `meetup_reminder:${ids.E1!}:${user}:n08:${channel}`,
       })),

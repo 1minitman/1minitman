@@ -127,7 +127,8 @@ export const createPrivacyEvidenceProcess = (deps: PrivacyEvidenceProcessDeps) =
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
       const outcome = await processPrivacyEvidence(
         database,
-        storage.targets,
+        // P-1055 (TRX-831): with the evidence token when one is set.
+        storage.evidence ?? storage.targets,
         deps.providers(),
         evidence,
         signal,

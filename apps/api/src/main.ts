@@ -321,7 +321,7 @@ import {
   ESCALATIONS_PAGE_SETTINGS,
   VENUES_PAGE_SETTINGS,
   createMeetups,
-  createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -354,6 +354,7 @@ import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
   createR2Storage,
+  evidenceStorageFor,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
   r2ConfigFromEnv,
@@ -713,22 +714,9 @@ registerBillingWebhooks({ env, webhooks, logger });
 
 // A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
 // only with Twilio's auth token and the API's public URL (the signature covers the full URL);
-// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
-if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
-  webhooks.register(
-    createTwilioSmsWebhookVendor({
-      authToken: env.TWILIO_AUTH_TOKEN,
-      publicApiUrl: env.PUBLIC_API_URL,
-    }),
-  );
-} else if (env.APP_ENV !== 'local') {
-  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
-    missing: [
-      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
-      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
-    ],
-  });
-}
+// otherwise 503 like every unconfigured vendor (P-1038), so nothing unsigned is ever taken. The
+// worker applies the stored replies.
+registerTwilioSmsWebhook({ env, webhooks, logger });
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
@@ -760,6 +748,16 @@ const exportsStorage =
         digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
       })
     : null;
+// P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
+// privacy evidence) is signed with its own token when R2_EVIDENCE_* is set (both or neither, else
+// the API stops here); without it the media token signs it, as before.
+const evidence = evidenceStorageFor(env, exportsStorage, storageSettings.timeoutMs);
+const evidenceStorage = evidence.storage;
+if (exportsStorage && !evidence.ownToken && env.APP_ENV !== 'local') {
+  logger.warn('evidence is signed with the media token: no evidence token set', {
+    missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
+  });
+}
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
@@ -1128,6 +1126,7 @@ const safetyAppeals = createSafetyAppealsModule({
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  ...(evidenceStorage ? { evidenceStorage } : {}),
   lift: mod05Lift({
     signal: accountSignal,
     billing: noopBillingPort,
@@ -1167,7 +1166,8 @@ const safetyCases = createSafetyCasesModule({
 const caseExtras = createCaseExtras(
   adminDatabase,
   caseRestrictions,
-  exportsStorage ?? undefined,
+  // P-1055: the age-check ID links, signed with the evidence token.
+  evidenceStorage ?? undefined,
   storageSettings.linkSeconds,
 );
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
@@ -1176,8 +1176,9 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
-  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
-  ...(exportsStorage ? { storage: exportsStorage } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them;
+  // P-1055: with the evidence token.
+  ...(evidenceStorage ? { storage: evidenceStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -1709,6 +1710,16 @@ const app = createApp({
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
       entitlements: memberEntitlements,
+      // P-1030 (TRX-806): Show active status off removes the live key at once; on restores it.
+      activeStatusSaved: async (memberId, shown) => {
+        try {
+          await presence.activeStatusSaved(memberId, shown);
+        } catch (error) {
+          logger.warn('live presence not updated after a settings change', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
@@ -1936,6 +1947,11 @@ const app = createApp({
       lookup: placeholderNumberLookup(env.APP_ENV),
       pending: redisPendingPhones(redis, redisCommandTimeout),
       tracking: { ensureDraft, markStepDone, readApplicationView },
+      limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+      allowedCountries: async () => {
+        const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
+        return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+      },
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
@@ -2075,7 +2091,8 @@ const app = createApp({
     privacyEvidence: createPrivacyEvidenceService({
       database: adminDatabase,
       config: platformConfig.remoteConfig,
-      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      // P-1055: privacy evidence moves with the evidence token.
+      ...(evidenceStorage ? { storage: evidenceStorage } : {}),
       appEnv: env.APP_ENV,
       logger,
     }),

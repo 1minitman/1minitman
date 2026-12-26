@@ -4823,6 +4823,7 @@ export interface components {
             capacity: number | null;
             join_rule: components["schemas"]["MeetupJoinRule"];
             status: components["schemas"]["MeetupStatus"];
+            /** @description The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033). */
             share_with_trusted: boolean;
             /** Format: date-time */
             invite_expires_at: string | null;
@@ -5240,6 +5241,7 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             reason: string;
+            allow_mass_drop?: boolean;
         };
         AdminJobPage: {
             items: components["schemas"]["AdminJob"][];
@@ -8747,7 +8749,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9072,11 +9074,54 @@ export interface components {
             reason: string;
         };
         AdminReportPage: {
-            items: components["schemas"]["AdminReport"][];
+            items: components["schemas"]["AdminReportListItem"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
+        };
+        /** @description A report as the list shows it: no `reporter` and no `details`; `GET /reports/{id}` answers them. */
+        AdminReportListItem: {
+            /** Format: uuid */
+            id: string;
+            public_ref: string;
+            /** @enum {string} */
+            subject_type: "user" | "message" | "group" | "group_message" | "media" | "call" | "meetup" | "dm_request";
+            /** Format: uuid */
+            subject_id: string | null;
+            reported: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            } | null;
+            /** @enum {string} */
+            context: "chat_actions" | "spec_profile" | "call" | "call_feedback" | "cancel_plan" | "group_info" | "dm_thread" | "meetup_after" | "safety_centre" | "block_sheet" | "delete_account" | "new_sign_in";
+            reason_key: string;
+            human_within_1h: boolean;
+            include_messages: boolean;
+            also_blocked: boolean;
+            /** @enum {string} */
+            status: "open" | "triaged" | "in_review" | "actioned" | "dismissed" | "duplicate";
+            severity: number;
+            /** Format: date-time */
+            sla_due_at: string;
+            overdue: boolean;
+            /** Format: uuid */
+            case_id: string | null;
+            /** Format: uuid */
+            duplicate_of: string | null;
+            resolution_code: string | null;
+            /** Format: date-time */
+            resolved_at: string | null;
+            /** Format: date-time */
+            reporter_notified_at: string | null;
+            evidence_count: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         AdminReport: {
             /** Format: uuid */
@@ -9918,7 +9963,7 @@ export interface components {
         AdminRateLimit: {
             key: string;
             /** @enum {string} */
-            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip";
+            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip" | "country" | "global";
             max_requests: number;
             window_seconds: number;
             lockout_seconds: number | null;
@@ -9926,6 +9971,7 @@ export interface components {
             algorithm: "sliding_window" | "token_bucket" | "fixed_window";
             applies_to: string;
             is_active: boolean;
+            fail_closed: boolean;
             description: string;
             /** Format: uuid */
             approval_id: string | null;
@@ -9938,6 +9984,7 @@ export interface components {
             window_seconds?: number;
             lockout_seconds?: number | null;
             is_active?: boolean;
+            fail_closed?: boolean;
             reason: string;
             /** Format: uuid */
             approver_id?: string;

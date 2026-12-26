@@ -1,3 +1,4 @@
+import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import {
@@ -148,6 +149,31 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('auth.onboarding.purge', (
     });
     await Promise.all([worker.close(), owner.close()]);
   }, LOCK_WAIT_MS);
+
+  test(
+    'P-1058: an account under a legal hold is never purged, by the job or the function',
+    locking(async () => {
+      const holds = holdFixture();
+      try {
+        const held = await account(31);
+        const free = await account(31);
+        await holds.hold('user', held);
+        const outcome = await purgeOnboardingAccounts(worker, { onlyUsers: [held, free] });
+        // The job never offers a held member (no refused call is counted as skipped).
+        expect(outcome).toMatchObject({ purged: 1, skipped: 0 });
+        expect(await exists(held)).toBe(true);
+        expect(await exists(free)).toBe(false);
+        // The function refuses a held member even when called directly.
+        await expect(worker.sql`SELECT purge_onboarding_user(${held})`).rejects.toThrow(
+          'under a legal hold',
+        );
+        expect(await exists(held)).toBe(true);
+      } finally {
+        await holds.cleanup();
+      }
+    }),
+    LOCK_WAIT_MS,
+  );
 
   test(
     'an account in onboarding for 30 days is deleted with no orphan rows; consents stay pseudonymised',

@@ -313,7 +313,9 @@ export const GroupReactionSummarySchema = z
 
 /**
  * A group message (D13). `body` is null once deleted. Messages of a sender in a blocked pair with
- * the caller are never returned (rule 19).
+ * the caller are never returned (rule 19). `sender_nickname` is null for a sender the caller may
+ * not see (hidden, banned, suspended, leaving or deleted; P-1031, TRX-807). It carries no
+ * `safety_flags` or `safety_verdict`: the filter's findings stay staff-side (P-1031).
  */
 export const GroupMessageSchema = z
   .object({

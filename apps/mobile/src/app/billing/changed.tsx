@@ -10,6 +10,7 @@ import { BILLING_KEY, billingCalls, longDate } from '@/lib/billing';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL4 Your plan is changing (MOD-10-MOB-03, P-0899): cancelled (the plan stays until the period
@@ -17,6 +18,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * Choosing what to keep (BL6) comes with MOD-10-MOB-04.
  */
 export default function PlanChanged() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);
