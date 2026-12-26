@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withRemoteConfigForTest } from '@1minitman/db/test-support';
+import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { createRetentionPurge } from '../jobs/retention-purge';
 import {
@@ -31,6 +32,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
   () => {
     let worker: Database;
     const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
+    // P-1063: the frozen copies' bucket.
+    const s3 = startLocalS3();
+    const originals = {
+      endpoint: s3.endpoint,
+      credentials: { ...s3.credentials, region: 'auto' },
+      bucket: 'media-originals',
+    };
     const run = crypto.randomUUID().slice(0, 8);
     const users: string[] = [];
     const reports: string[] = [];
@@ -79,6 +87,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       if (admin) await owner`DELETE FROM admin_users WHERE id = ${admin}::uuid`;
       await owner.end();
       await worker.close();
+      await s3.stop();
     }, LOCK_WAIT_MS);
 
     const member = async () => {
@@ -295,6 +304,37 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         held: 0,
       });
       expect(await exists(kept.evidence)).toBe(true);
+    });
+
+    test('P-1063: a frozen copy is deleted with its row; without a store the row waits; a failed delete keeps both', async () => {
+      const due = await appeal({ status: 'upheld' });
+      const key = `e/frozen/a/${due.id}/${due.evidence}`;
+      await owner`UPDATE appeal_evidence
+                     SET frozen_key = ${key}, frozen_mime = 'image/png', frozen_at = now(),
+                         frozen_state = 'copied'
+                   WHERE id = ${due.evidence}::uuid`;
+      s3.seed('media-originals', key, new TextEncoder().encode('copy'), 'image/png');
+      const copyStored = () => s3.objects.has(`media-originals/${key}`);
+
+      expect(await purge([due.id])).toEqual({ evidence: 0, assetsReleased: 0, held: 0 });
+      expect(await exists(due.evidence)).toBe(true);
+
+      const refusing = {
+        ...originals,
+        fetch: (() =>
+          Promise.resolve(new Response('no', { status: 500 }))) as unknown as typeof fetch,
+      };
+      await expect(purge([due.id], 12, { copies: refusing })).rejects.toThrow();
+      expect(await exists(due.evidence)).toBe(true);
+      expect(copyStored()).toBe(true);
+
+      expect(await purge([due.id], 12, { copies: originals })).toEqual({
+        evidence: 1,
+        assetsReleased: 1,
+        held: 0,
+      });
+      expect(await exists(due.evidence)).toBe(false);
+      expect(copyStored()).toBe(false);
     });
 
     test('the job logs counts only: no appeal, evidence, asset or member id', async () => {

@@ -1,4 +1,15 @@
 import type { ObjectStorage } from '../../../platform/storage/port';
+import type { PhotoVariant } from '../application/photo-variants';
+
+export {
+  PHOTO_VARIANTS,
+  signEach,
+  signedPhoto,
+  signPhotoVariants,
+  type PhotoVariant,
+  type PhotoVariantUrls,
+  type SignedWithVariants,
+} from '../application/photo-variants';
 
 // Short-lived signed GETs for processed media (MOD-04-API-followup-variant-url-signer, P-0407,
 // TRX-219; GAP-MOD05-14). Only renditions in the variants bucket are ever signed, from the keys
@@ -32,7 +43,9 @@ export interface VariantSigner {
   /**
    * The first of `prefer` present in `variants` (default `review`), signed for the member's own
    * reads (the key's lifetime) or the console (at most 5 minutes). Null when none is there (still
-   * processing), or when the entry is not a rendition of this member's media.
+   * processing), or when the entry is not a rendition of this member's media. With `variant`
+   * (P-1106) only `variants.<variant>` is signed, never another rendition: null when the asset has
+   * no such size (processed before the sizes existed).
    */
   sign(input: {
     variants: unknown;
@@ -40,6 +53,7 @@ export interface VariantSigner {
     mediaId: string;
     audience: 'member' | 'admin';
     prefer?: readonly string[];
+    variant?: PhotoVariant;
   }): Promise<SignedVariant | null>;
 }
 
@@ -74,10 +88,10 @@ export const createVariantSigner = ({
   /** `media.variant_url_ttl_seconds`, read per call. */
   ttlSeconds: () => Promise<unknown>;
 }): VariantSigner => ({
-  async sign({ variants, userId, mediaId, audience, prefer = DEFAULT_RENDITIONS }) {
+  async sign({ variants, userId, mediaId, audience, prefer = DEFAULT_RENDITIONS, variant }) {
     if (!variants || typeof variants !== 'object') return null;
     const record = variants as Record<string, unknown>;
-    for (const name of prefer) {
+    for (const name of variant ? [variant] : prefer) {
       const found = variantKeyOf(record[name], userId, mediaId);
       if (!found) continue;
       const link = storage.presignDownload(

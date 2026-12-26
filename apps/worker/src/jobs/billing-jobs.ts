@@ -99,6 +99,8 @@ export const createBillingReconcile = (options: {
         flutterwave: options.flutterwave(),
         revenueCat: options.revenueCat(),
         productionOnly: options.productionOnly,
+        notifier: postgresFailureNotifier(database),
+        logger,
       });
       const waiting = results.filter((r) => r.state === 'not_configured').map((r) => r.provider);
       if (waiting.length > 0) logger.warn('billing.reconcile skipped providers', { waiting });

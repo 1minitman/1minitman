@@ -857,7 +857,7 @@ export interface paths {
         put?: never;
         /**
          * Open a report’s frozen evidence
-         * @description Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.
+         * @description Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A screenshot or reported media item links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one, so it outlives the live asset (P-1063, GAP-MOD09-101); until then, to the live asset.
          */
         post: {
             parameters: {

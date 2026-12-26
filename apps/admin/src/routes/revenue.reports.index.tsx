@@ -119,7 +119,7 @@ function RevenueReports() {
       <Filters search={search} rows={query.data?.rows ?? []} set={set} />
       {search.sandbox ? (
         <div className="mb-4" data-testid="reports.sandbox_notice">
-          <Notice tone="warning" title={t('admin.billing.report_sandbox_on')} />
+          <Notice live tone="warning" title={t('admin.billing.report_sandbox_on')} />
         </div>
       ) : null}
       <nav

@@ -51,8 +51,10 @@ const Receipt = ({ item }: { item: HistoryItem & { invoice_id: string } }) => {
       </Button>
       {reason ? (
         <div data-testid={`payments.receiptProblem.${item.id}`}>
+          {/* P-1080 (TRX-856): the answer to the receipt button; `live` for the info tone. */}
           <Notice
             tone={reason === 'not_rendered' ? 'info' : 'error'}
+            live
             title={
               reason === 'not_rendered'
                 ? t('web.billing.history.receiptPreparing')

@@ -1,5 +1,11 @@
 import { BLURRED_FILE, PLACEHOLDER_BLURRED_JPEG } from './blur';
-import type { FaceMatcher, MediaProviders, Moderator, Transcoder } from './ports';
+import {
+  PHOTO_SIZES,
+  type FaceMatcher,
+  type MediaProviders,
+  type Moderator,
+  type Transcoder,
+} from './ports';
 
 /*
  * PLACEHOLDER providers (GAP-MOD04-15, PLACEHOLDER; the owner's choice is GAP-MOD04-04): deterministic stand-ins until the
@@ -120,8 +126,21 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
       const clean = mime === 'image/jpeg' ? stripJpegMetadata(bytes) : bytes;
       // A JPEG that cannot be read is never stored as if clean (P-1055).
       if (!clean) return Promise.reject(new Error('the upload is not a well-formed JPEG'));
+      const extension = EXTENSIONS[mime] ?? 'bin';
       return Promise.resolve({
-        renditions: [{ name: `original.${EXTENSIONS[mime] ?? 'bin'}`, mime, bytes: clean }],
+        renditions: [{ name: `original.${extension}`, mime, bytes: clean }],
+        // P-1106: the placeholder cannot resize (no decoder in the repo), so a photo's named sizes
+        // are the same cleaned bytes under each name; the sizes become real when the vendor lands
+        // (GAP-MOD04-04, GAP-MOD04-15).
+        sized:
+          kind === 'photo'
+            ? Object.fromEntries(
+                PHOTO_SIZES.map((size) => [
+                  size,
+                  { name: `${size}.${extension}`, mime, bytes: clean },
+                ]),
+              )
+            : null,
         // A fixed grey square, never derived from the upload.
         blurred:
           kind === 'photo'

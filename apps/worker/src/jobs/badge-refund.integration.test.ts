@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -257,6 +259,52 @@ describe.skipIf(!databaseTestsReady)('badge.refund', () => {
       (await refundRefusedBadges(worker, port(), recordingLogger(), { onlyUsers: [user] }))
         .refunded,
     ).toBe(1);
+  });
+
+  // P-1086 (TRX-862; P-1082 #12): the stuck rule, with jobs.stuck_item_hours at its seeded 24.
+  test('unknown_transaction alerts at once, a refund still owed 24 hours after the decision alerts then, once each; a newer failure and a refunded one never do; each is still tried', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const user = await member();
+      const refused = await application(user, await purchase(user));
+      const old = await application(user, await purchase(user));
+      const recent = await application(user, await purchase(user));
+      const paid = await application(user, await purchase(user));
+      await worker.sql`UPDATE badge_applications SET decided_at = now() - interval '25 hours'
+                        WHERE id = ANY(${[old, paid]}::uuid[])`;
+      await worker.sql`UPDATE badge_applications SET decided_at = now() - interval '2 hours'
+                        WHERE id = ANY(${[refused, recent]}::uuid[])`;
+      const real = port();
+      const tried: string[] = [];
+      const refunds: BadgeRefunds = {
+        name: 'mixed',
+        refund: (input) => {
+          tried.push(input.applicationId);
+          if (input.applicationId === refused)
+            return Promise.reject(new BadgePaymentError('unknown_transaction'));
+          if (input.applicationId === paid) return real.refund(input);
+          return Promise.reject(new BadgePaymentError('provider_error'));
+        },
+      };
+      const options = { onlyUsers: [user], notifier: postgresFailureNotifier(worker) };
+      expect(await refundRefusedBadges(worker, refunds, recordingLogger(), options)).toMatchObject({
+        refunded: 1,
+        refused: 1,
+        failed: 2,
+      });
+      expect(await refundRefusedBadges(worker, refunds, recordingLogger(), options)).toMatchObject({
+        refunded: 0,
+        refused: 1,
+        failed: 2,
+      });
+      expect(tried.filter((id) => id === old)).toHaveLength(2);
+      expect(tried.filter((id) => id === refused)).toHaveLength(2);
+      const ids = [refused, old, recent, paid];
+      const alerts = await Promise.all(ids.map((id) => watcher.jobFailed('badge.refund', id)));
+      expect(alerts).toEqual([1, 1, 0, 0]);
+    } finally {
+      await watcher.remove();
+    }
   });
 
   test('the placeholder refuses a transaction that did not succeed, and pretends nowhere else', async () => {

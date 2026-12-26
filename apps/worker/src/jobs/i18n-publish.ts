@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { QuerySql } from '@1minitman/db';
 import { getObjectText, type ObjectTarget } from '@1minitman/storage';
 import { loadEnv, type WorkerEnv } from '../config/env';
@@ -17,7 +18,6 @@ import { notifySuperAdmins } from '../platform/super-admins';
 // it reads `I18N_SNAPSHOT_DIR`.
 
 export const I18N_SNAPSHOT_TYPE = 'translation.snapshot_invalid';
-export const TRANSLATIONS_LINK = '/comms/translations';
 
 /** The only keys a snapshot has (as the API's snapshot store): anything else is refused. */
 const SNAPSHOT_KEY = /^i18n\/(en|pcm|fr)\/v[0-9]{1,9}-[0-9a-f]{16}\.json$/;
@@ -111,7 +111,7 @@ export const checkSnapshots = async (
     await notifySuperAdmins(sql, {
       type: I18N_SNAPSHOT_TYPE,
       title: `${row.locale} v${row.version} ${outcome}`,
-      link: TRANSLATIONS_LINK,
+      link: ADMIN_NOTICE_LINKS.translations(),
       dedupeKey: `${I18N_SNAPSHOT_TYPE}:${row.locale}:${row.version}:${outcome}`,
     });
   }

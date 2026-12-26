@@ -69,6 +69,7 @@ describe('the IP rule check', () => {
     expect(scopeOfPath('/admin/v1')).toBeNull();
     expect(scopeOfPath('/health')).toBeNull();
     expect(scopeOfPath('/ready')).toBeNull();
+    expect(scopeOfPath('/health/worker')).toBeNull();
   });
 
   test('a rule refuses its own scope and all, never the other scope', async () => {

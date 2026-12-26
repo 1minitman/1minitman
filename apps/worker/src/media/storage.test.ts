@@ -10,6 +10,7 @@ const full = {
   R2_SECRET_ACCESS_KEY: 'synthetic-secret',
   R2_BUCKET_QUARANTINE: 'test-quarantine',
   R2_BUCKET_ORIGINALS: 'test-originals',
+  R2_BUCKET_VARIANTS: 'test-variants',
 };
 
 const recordingFetch = (status: number) => {
@@ -32,6 +33,7 @@ describe('mediaStorageFromEnv', () => {
         'R2_SECRET_ACCESS_KEY',
         'R2_BUCKET_QUARANTINE',
         'R2_BUCKET_ORIGINALS',
+        'R2_BUCKET_VARIANTS',
       ],
     });
     const noBuckets = mediaStorageFromEnv({ ...full, R2_BUCKET_ORIGINALS: undefined });

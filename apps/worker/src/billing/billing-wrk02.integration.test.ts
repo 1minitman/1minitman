@@ -5,6 +5,8 @@ import type { ProviderSubscriber } from '@1minitman/billing';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { recordingLogger } from '../platform/test-support';
 import {
   billingReconcile,
@@ -211,10 +213,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       expect(restores.map((r) => r.event_id)).toEqual([reconcileRestoreId(billed, runId)]);
       expect(restores[0]!.payload.event.app_user_id).toBe(billed);
 
-      const [bell] = await owner<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM admin_notifications
+      // One notice, linking to the drift page (P-1105: it linked to `/billing`, no console route).
+      const bell = await owner<{ link: string | null }[]>`
+        SELECT link FROM admin_notifications
          WHERE admin_id = ${admin}::uuid AND type = 'billing.role_drift'`;
-      expect(bell!.n).toBe(1);
+      expect([...bell]).toEqual([{ link: '/revenue/drift' }]);
 
       // Run twice: nothing drifts, nothing more is written.
       expect(await run()).toEqual({ drifted: 0, repaired: 0, resyncs: 0, notified: 0 });
@@ -586,6 +589,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
         SELECT status, error, finished_at IS NOT NULL AS finished FROM reconciliation_runs
          WHERE id = ${(result as { runId: string }).runId}::uuid`;
       expect(run).toMatchObject({ status: 'failed', error: 'TypeError', finished: true });
+    });
+
+    // P-1086 (TRX-862; P-1082 #12): a failed provider-day run is never retried automatically.
+    test('a failed run raises job.failed once by its run id; a completed run never does', async () => {
+      const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+      try {
+        const user = await member();
+        await charge(user, { at: yesterday });
+        const notifier = postgresFailureNotifier(worker);
+        const down = {
+          verifyByReference: async () => {
+            throw new TypeError('down');
+          },
+        };
+        const [failed] = await runBillingReconcile(
+          { database: worker, flutterwave: down, revenueCat: null, productionOnly: true, notifier },
+          { providers: ['flutterwave'], onlyUsers: [user] },
+        );
+        const runId = (failed as { runId: string }).runId;
+        expect(await watcher.jobFailed('billing.reconcile', runId)).toBe(1);
+        // Raised again for the same run (a second pass over the results): still one.
+        await notifier.jobFailed({ job: 'billing.reconcile', jobId: runId, reason: 'item_stuck' });
+        expect(await watcher.jobFailed('billing.reconcile', runId)).toBe(1);
+        const [ok] = await runBillingReconcile(
+          {
+            database: worker,
+            flutterwave: { verifyByReference: async () => null },
+            revenueCat: null,
+            productionOnly: true,
+            notifier,
+          },
+          { providers: ['flutterwave'], onlyUsers: [await member()] },
+        );
+        expect(ok).toMatchObject({ state: 'completed' });
+        expect(await watcher.jobFailed('billing.reconcile', (ok as { runId: string }).runId)).toBe(
+          0,
+        );
+      } finally {
+        await watcher.remove();
+      }
     });
   });
 

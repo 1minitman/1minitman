@@ -1,5 +1,8 @@
 import type { Database } from '@1minitman/db';
 import type { FlutterwaveClient, ProviderSubscriber, RevenueCatClient } from '@1minitman/billing';
+import type { FailureNotifier } from '../platform/failure-notifier';
+import type { Logger } from '../platform/logger';
+import { raiseStuckItems } from '../platform/stuck-items';
 
 // `billing.reconcile` (MOD-10-WRK-02, P-0526; plan §4.2, §8 row 13; [DDR B72]; TRX-313). Daily
 // (`15 2 * * *`, migration 0113): our ledger against each provider for the previous UTC day.
@@ -56,6 +59,12 @@ export interface ReconcileDeps {
   revenueCat: Pick<RevenueCatClient, 'subscriber'> | null;
   /** Production reads production rows only. */
   productionOnly: boolean;
+  /**
+   * P-1086 (TRX-862): `job.failed` for each provider-day run that ends `failed` (never retried
+   * automatically). The job passes the console's notifier; absent, none is written.
+   */
+  notifier?: FailureNotifier;
+  logger?: Logger;
 }
 
 export type ProviderResult =
@@ -299,6 +308,11 @@ export const runBillingReconcile = async (
   const results: ProviderResult[] = [];
   for (const provider of providers) {
     results.push(await reconcileProvider(deps, provider, range, onlyUsers));
+  }
+  // P-1086 (TRX-862; P-1082 #12): a failed run alerts at once, by its run id, once.
+  if (deps.notifier) {
+    const failed = results.flatMap((r) => (r.state === 'failed' ? [r.runId] : []));
+    await raiseStuckItems(deps.notifier, 'billing.reconcile', failed, deps.logger);
   }
   return results;
 };

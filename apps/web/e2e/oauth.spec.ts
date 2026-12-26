@@ -170,8 +170,9 @@ test('Google: its button, the raw nonce to the API, signed in, in cookie mode', 
   });
   expect(call?.headers['x-client-mode']).toBe('web');
   expect(call?.headers['x-csrf']).toBe('1');
-  // The answer carries the account status, so no `GET /v1/me` is needed to land.
-  expect(sent(seen, 'GET /v1/me')).toHaveLength(0);
+  // The answer carries the account status, so the page lands without waiting for `GET /v1/me`;
+  // one is sent afterwards for `users.locale`, which the answer does not carry (P-1090).
+  await expect.poll(() => sent(seen, 'GET /v1/me').length).toBe(1);
 });
 
 test('Apple: the hash of the nonce to Apple, the raw nonce and the name to the API', async ({

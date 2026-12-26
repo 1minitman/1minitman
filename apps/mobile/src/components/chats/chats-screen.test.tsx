@@ -1,9 +1,9 @@
 import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import ChatsScreen from '@/app/(tabs)/chats';
-import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
+import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, rowTime } from '@/lib/chats';
 import {
   chatsCalls,
   type ConversationRow,
@@ -31,10 +31,17 @@ jest.mock('@/lib/requests', () => ({
   ...jest.requireActual('@/lib/requests'),
   requestsCalls: { list: jest.fn() },
 }));
-jest.mock('@/lib/chats', () => ({
-  ...jest.requireActual('@/lib/chats'),
-  chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
-}));
+jest.mock('@/lib/chats', () => {
+  const actual: Record<string, unknown> & {
+    rowTime: (iso: string, now: number, locale: string) => string;
+  } = jest.requireActual('@/lib/chats');
+  return {
+    ...actual,
+    chatsCalls: { conversations: jest.fn(), freshMatches: jest.fn() },
+    // Counted: each chat row calls it once per render (P-1103).
+    rowTime: jest.fn(actual.rowTime),
+  };
+});
 jest.mock('@/lib/thread', () => ({
   ...jest.requireActual('@/lib/thread'),
   threadCalls: { search: jest.fn() },
@@ -392,4 +399,43 @@ test('both lists poll while the socket is down (P-0810), and not while it is ope
   mockPoll = false;
   await open();
   expect(interval(CONVERSATIONS_KEY)).toBe(false);
+});
+
+test("a chat row loads the 256 px avatar, keyed by the photo's media id (P-1104)", async () => {
+  const media = '0190f0f0-0000-7000-8000-0000000000aa';
+  calls.conversations.mockResolvedValue(
+    pageOf([
+      row(1, {
+        other_photo_url: 'https://m.test/o.webp',
+        other_photo_media_id: media,
+        other_photo_variants: { avatar: 'https://m.test/a.webp', card: null, full: null },
+      }),
+    ]),
+  );
+  await open();
+  const photo = await screen.findByTestId(`chats.row.${row(1).conversation_id}.photo`);
+  expect(photo.props.source).toEqual([
+    { uri: 'https://m.test/a.webp', cacheKey: `${media}:avatar` },
+  ]);
+});
+
+test('a new match redraws the fresh-matches strip, not the chat rows (P-1103)', async () => {
+  const rows = Array.from({ length: 30 }, (_, i) =>
+    row(i + 1, {
+      conversation_id: `0190f0f0-0000-7000-8000-0000000c${String(i).padStart(4, '0')}`,
+      other_nickname: `Person ${i + 1}`,
+    }),
+  );
+  calls.conversations.mockResolvedValue(pageOf(rows));
+  await open();
+  await screen.findByText('Person 30');
+  const timed = jest.mocked(rowTime);
+  const before = timed.mock.calls.length;
+  calls.freshMatches.mockResolvedValue({ items: [match(1)], next_cursor: null, has_more: false });
+  await act(async () => mockBus.emit('match.created', {}));
+  await waitFor(() => expect(calls.freshMatches).toHaveBeenCalledTimes(2));
+  for (let i = 0; i < 3; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+  const redrawn = timed.mock.calls.length - before;
+  console.log(`P1103-MEASURE chat rows redrawn on a new match: ${redrawn} of 30`);
+  expect(redrawn).toBe(0);
 });

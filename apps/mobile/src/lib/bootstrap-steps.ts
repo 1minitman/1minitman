@@ -26,7 +26,8 @@ export const sessionStep: BootstrapStep = {
 };
 
 /**
- * Every start-up step, in the order it runs. The list is written here, in code, on purpose: a
+ * Every start-up step. They run side by side (P-1101); this order decides which failure is shown
+ * when more than one fails (after a blocking OB1 state, which always wins). The list is written here, in code, on purpose: a
  * step added at run time could arrive after the splash had already finished and be skipped
  * without anyone noticing. A module adds its step by importing it into this array.
  *

@@ -1,3 +1,4 @@
+import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -377,6 +378,33 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     expect(await rowOf(old)).toBeNull();
     await purge();
     expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+  });
+
+  test('P-1058: under a legal hold the file still goes at link expiry, but the 30-day-old row stays', async () => {
+    const holds = holdFixture();
+    try {
+      const held = await member();
+      const free = await member();
+      await holds.hold('user', held);
+      const expiring = await exportRow(held, 'requested', 2);
+      for (let i = 0; i < 5 && (await rowOf(expiring))!.status !== 'ready'; i += 1) await build();
+      expect(await rowOf(expiring)).toMatchObject({ status: 'ready' });
+      await owner`UPDATE data_export_requests SET ready_at = now() - interval '8 days',
+                    link_expires_at = now() - interval '1 day' WHERE id = ${expiring}::uuid`;
+      const heldOld = await exportRow(held, 'failed', 31);
+      const freeOld = await exportRow(free, 'failed', 31);
+      await createExportsPurge({ storage: exportsStorage, appEnv: 'test' }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+      // The link is a security control: the archive goes even under a hold (coordinator ruling).
+      expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+      expect(await getObjectBytes(target('exports'), memberExportKey(expiring))).toBeNull();
+      expect(await rowOf(heldOld)).not.toBeNull();
+      expect(await rowOf(freeOld)).toBeNull();
+    } finally {
+      await holds.cleanup();
+    }
   });
 
   // ---- the orphan sweep (P-0709, TRX-487; GAP-MOD16-50; coordinator rulings of 20 Dec 2026) -----

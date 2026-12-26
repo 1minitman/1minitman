@@ -59,8 +59,9 @@ export const Dialog = ({
           onInteractOutside={dismissOnOutsideClick ? undefined : (event) => event.preventDefault()}
           // Radix warns when no description is given; an undefined value opts out explicitly.
           {...(description ? {} : { 'aria-describedby': undefined })}
+          // P-1080 (TRX-856): `border-strong`, as `border` matches `raised` in the dark theme.
           className={cn(
-            'fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-sm border bg-raised p-6 shadow-sheet',
+            'fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-sm border border-border-strong bg-raised p-6 shadow-sheet',
             className,
           )}
           {...rest}

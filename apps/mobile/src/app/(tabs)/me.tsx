@@ -11,7 +11,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
-import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 
@@ -38,7 +38,7 @@ export default function MyProfile() {
   const t = useTranslate();
   const router = useRouter();
   const online = useIsOnline();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
 
   const header = (

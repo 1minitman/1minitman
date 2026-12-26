@@ -75,7 +75,7 @@ export const ResetStart = ({ email: initial = '', notice, go }: ResetStartProps)
     >
       {shown ? (
         <div data-testid="resetStart.message">
-          <Notice tone={online ? 'error' : 'warning'} title={shown} />
+          <Notice tone={online ? 'error' : 'warning'} live title={shown} />
         </div>
       ) : null}
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">

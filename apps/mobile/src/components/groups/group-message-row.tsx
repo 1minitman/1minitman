@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Text } from '@1minitman/ui-native';
 import { Pressable, View } from 'react-native';
 import { messageText } from '@/components/chat/message-row';
@@ -20,7 +21,7 @@ export const groupMessageText = (t: ReturnType<typeof useTranslate>, item: Group
  * marked) and the time. A server message is a centred line. Long press (or the screen reader's
  * action) opens the message actions; a deleted message has none. The row reads as one item.
  */
-export const GroupMessageRow = ({
+const GroupMessageRowView = ({
   item,
   mine,
   senderName,
@@ -124,3 +125,6 @@ export const GroupMessageRow = ({
     </View>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+export const GroupMessageRow = memo(GroupMessageRowView);

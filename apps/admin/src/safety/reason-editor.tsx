@@ -127,7 +127,7 @@ export function ReasonForm({
     >
       {stale ? (
         <div data-testid="reason.stale">
-          <Notice tone="warning" title={t('admin.sanctions.reason_stale')}>
+          <Notice live tone="warning" title={t('admin.sanctions.reason_stale')}>
             <Button variant="secondary" size="compact" type="button" onClick={onReload}>
               {t('admin.sanctions.load_latest')}
             </Button>
@@ -290,6 +290,7 @@ export function ReasonForm({
       {confirming ? (
         <div data-testid="reason.confirm_last">
           <Notice
+            live
             tone="warning"
             title={t('admin.sanctions.last_title', { category: categoryLabel(stored!.category) })}
           >

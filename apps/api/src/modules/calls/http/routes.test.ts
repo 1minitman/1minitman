@@ -4,9 +4,15 @@ import { requestContext } from '../../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../../platform/http/problem';
 import { createRouter, type Router } from '../../../platform/http/router';
 import { createLogger } from '../../../platform/logger';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+  type RateLimits,
+} from '../../../platform/rate-limit';
 import type { FlagCaller } from '../../platform-config';
 import type { Call, CallService } from '../application/ports';
-import { CALLS_FLAG, mountCallRoutes } from './routes';
+import { CALLS_FLAG, CALLS_USER_POLICY, mountCallRoutes } from './routes';
 
 // MOD-08-API-11 (P-0475, TRX-270): the calls contract stub.
 
@@ -81,13 +87,22 @@ const recordingService = () => {
   return { calls, service };
 };
 
-const appWith = (flags: ReturnType<typeof flagsAt>, calls?: CallService) => {
+const appWith = (
+  flags: ReturnType<typeof flagsAt>,
+  calls?: CallService,
+  rateLimits?: RateLimits,
+) => {
   const app = createRouter();
   app.use('*', requestContext(createLogger('error')));
   app.onError(errorHandler);
   app.notFound(notFoundHandler);
   const v1 = createRouter().basePath('/v1') as Router;
-  mountCallRoutes(v1, { guards: createMemberGuards(ports), flags, ...(calls ? { calls } : {}) });
+  mountCallRoutes(v1, {
+    guards: createMemberGuards(ports),
+    flags,
+    ...(calls ? { calls } : {}),
+    ...(rateLimits ? { rateLimits } : {}),
+  });
   app.route('/', v1);
   return app;
 };
@@ -200,5 +215,41 @@ describe('calls routes (MOD-08-API-11)', () => {
       expect((await post(app, path, body)).status).toBe(422);
     }
     expect(calls).toHaveLength(5);
+  });
+
+  test('calls.user (P-1051): starts up to the limit reach the service, one over is 429; other routes are not counted', async () => {
+    const policies = createPolicyStore(
+      staticPolicySource([
+        {
+          key: CALLS_USER_POLICY,
+          scope: 'account',
+          maxRequests: 2,
+          windowSeconds: 3600,
+          lockoutSeconds: null,
+          algorithm: 'sliding_window',
+          isActive: true,
+          failClosed: true,
+        },
+      ]),
+    );
+    await policies.reload();
+    const { calls, service } = recordingService();
+    const app = appWith(flagsAt(true), service, {
+      policies,
+      limiter: createMemoryRateLimiter(),
+    });
+    const starts = [];
+    for (let i = 0; i < 3; i += 1) {
+      starts.push(
+        (await post(app, `/conversations/${CONVERSATION}/calls`, { kind: 'audio' })).status,
+      );
+    }
+    expect(starts).toEqual([200, 200, 429]);
+    expect((await post(app, `/calls/${CALL}/end`)).status).toBe(200);
+    expect(calls).toEqual([
+      `start ${MEMBER} ${CONVERSATION} audio`,
+      `start ${MEMBER} ${CONVERSATION} audio`,
+      `end ${MEMBER} ${CALL}`,
+    ]);
   });
 });

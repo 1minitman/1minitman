@@ -83,8 +83,14 @@ test('resync refetches; a sanction refetches the standing and entitlements', asy
   const client = new QueryClient();
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   await show(socket, client);
+  client.setQueryData(['chats', 'conversations'], []);
+  client.setQueryData(['me', 'settings'], {});
+  client.setQueryData(['discovery', 'deck', 'for-you'], []);
   await act(async () => socket.bus.emit('resync', undefined));
-  expect(invalidate).toHaveBeenCalledWith();
+  // P-1102: the socket's reads, not the member's settings or the deck.
+  expect(client.getQueryState(['chats', 'conversations'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['me', 'settings'])?.isInvalidated).toBe(false);
+  expect(client.getQueryState(['discovery', 'deck', 'for-you'])?.isInvalidated).toBe(false);
   invalidate.mockClear();
   await act(async () => socket.bus.emit('account.restricted', { status: 'restricted' }));
   expect(invalidate.mock.calls).toEqual([

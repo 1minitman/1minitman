@@ -234,6 +234,29 @@ describe('DataTable', () => {
     expect(screen.queryByText('Abuja')).toBeNull();
   });
 
+  it('gives a keyboard-focused column in the chooser the focus ring (P-1080 (TRX-856))', async () => {
+    const user = userEvent.setup();
+    render(<Table />);
+    screen.getByRole('button', { name: 'Columns' }).focus();
+    await user.keyboard('{Enter}');
+    const items = screen.getAllByRole('menuitemcheckbox');
+    for (const item of items) {
+      // The highlight fill alone is under 3:1; the 2 px ring in the focus colour is drawn
+      // inside the item on keyboard focus.
+      expect(item).toHaveClass('focus-visible:inset-ring-2', 'focus-visible:inset-ring-fg');
+    }
+    expect(screen.getByRole('menu')).toHaveClass('border-border-strong');
+    await user.keyboard('{ArrowDown}');
+    expect(items).toContain(document.activeElement);
+  });
+
+  it('names the table by its caption without a redundant caption role (P-1080 (TRX-856))', () => {
+    render(<Table />);
+    const caption = screen.getByText('Members in Nigeria who joined since 1 Aug');
+    expect(caption.tagName).toBe('CAPTION');
+    expect(caption).not.toHaveAttribute('role');
+  });
+
   it('pages by cursor with Previous and Next, off at either end', async () => {
     const user = userEvent.setup();
     const onNext = vi.fn();

@@ -1,6 +1,9 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { VariantSigner } from '../../member-profile/infrastructure/variant-signer';
+import {
+  signPhotoVariants,
+  type VariantSigner,
+} from '../../member-profile/infrastructure/variant-signer';
 import type { CardPhotoSigner, SpecConsent } from '../application/shared-ports';
 
 // The cards' shared adapters (MOD-07-API-02's wiring follow-up, P-0618; TRX-403): the photo signer
@@ -11,7 +14,9 @@ import type { CardPhotoSigner, SpecConsent } from '../application/shared-ports';
 /**
  * A card's photo: the processed rendition of `mediaId`, signed for a member to read. Null when the
  * asset is not an active, approved, shown photo of `userId`, when nothing is processed yet, or
- * without storage (`signer` absent, as in an environment with no buckets).
+ * without storage (`signer` absent, as in an environment with no buckets). With `variant` (P-1106)
+ * the same checks, then only that named size is signed: null when the asset has none.
+ * `signWithVariants` makes the one check and signs the main and all three sizes from it.
  *
  * Callers pass only a photo their own reader returned under the viewer's row security
  * (`media_assets_shown_read`, `visibleToViewer`). The port carries no viewer, so the variants are
@@ -26,9 +31,9 @@ import type { CardPhotoSigner, SpecConsent } from '../application/shared-ports';
 export const variantCardPhotoSigner = (
   database: Database,
   signer: VariantSigner | undefined,
-): CardPhotoSigner => ({
-  async sign({ userId, mediaId }) {
-    if (!signer) return null;
+): CardPhotoSigner => {
+  /** The asset's `variants` when it is a shown, approved, active photo of `userId`; one query. */
+  const shownVariants = async (userId: string, mediaId: string) => {
     const [row] = (await withMemberTx(database, userId, (tx) =>
       tx.execute(sql`
         SELECT a.variants FROM media_assets a
@@ -41,16 +46,37 @@ export const variantCardPhotoSigner = (
                             WHERE pa.media_id = a.id AND pa.user_id = a.user_id
                               AND pa.moderation_status = 'approved' AND pa.removed_at IS NULL))`),
     )) as unknown as { variants: unknown }[];
-    if (!row) return null;
-    const signed = await signer.sign({
-      variants: row.variants,
-      userId,
-      mediaId,
-      audience: 'member',
-    });
-    return signed ? { url: signed.url, expiresAt: signed.expires_at } : null;
-  },
-});
+    return row ?? null;
+  };
+  return {
+    async sign({ userId, mediaId, variant }) {
+      if (!signer) return null;
+      const row = await shownVariants(userId, mediaId);
+      if (!row) return null;
+      const signed = await signer.sign({
+        variants: row.variants,
+        userId,
+        mediaId,
+        audience: 'member',
+        ...(variant ? { variant } : {}),
+      });
+      return signed ? { url: signed.url, expiresAt: signed.expires_at } : null;
+    },
+    // P-1106: one shown/approved check, then the main and the three sizes signed in memory.
+    async signWithVariants({ userId, mediaId }) {
+      if (!signer) return null;
+      const row = await shownVariants(userId, mediaId);
+      if (!row) return null;
+      const input = { variants: row.variants, userId, mediaId, audience: 'member' as const };
+      const main = await signer.sign(input);
+      if (!main) return null;
+      const variants = await signPhotoVariants(
+        async (variant) => (await signer.sign({ ...input, variant }))?.url ?? null,
+      );
+      return { main: { url: main.url, expiresAt: main.expires_at }, variants };
+    },
+  };
+};
 
 /**
  * Consent for sensitive option sets, as the guarded database already applies it. The readers take

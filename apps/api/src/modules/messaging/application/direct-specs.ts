@@ -1,6 +1,7 @@
 import { DM_SPAM_WEIGHTS_KEY, readDmSpamWeights, type FieldCode } from '@1minitman/contracts';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
+import { signedPhoto } from '../../member-profile/application/photo-variants';
 import type { CursorCodec } from '../../../platform/pagination';
 import type { Logger } from '../../../platform/logger';
 import type { AbuseRuleEvaluator } from '../../member-identity';
@@ -19,7 +20,7 @@ import {
 } from '../domain/direct-specs';
 import { charCount } from '../domain/send';
 import { FILTER_MIN_SCORE_KEY, filterMinScore, isFiltered, spamScore } from '../domain/spam-score';
-import type { ChatSigner } from './chat-ports';
+import { signChatPhoto, type ChatSigner } from './chat-ports';
 import type { DirectSpecStore } from './direct-spec-ports';
 import { scrubbed } from './scrub';
 import type { PublishToUser } from './send-ports';
@@ -199,6 +200,10 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
       const page = rows.slice(0, size);
       const items = [];
       for (const row of page) {
+        // P-1106: the sender's main photo with its media id and named sizes.
+        const photo = await signedPhoto(row.sender.mainPhotoMediaId, (mediaId) =>
+          signChatPhoto(deps.signer, row.sender.userId, mediaId),
+        );
         items.push({
           id: row.id,
           conversation_id: row.conversationId,
@@ -216,12 +221,9 @@ export const createDirectSpecs = (deps: DirectSpecsDeps) => {
             nickname: row.sender.nickname,
             age: row.sender.age,
             is_verified: row.sender.isVerified,
-            photo_url: row.sender.mainPhotoMediaId
-              ? await deps.signer.photo({
-                  userId: row.sender.userId,
-                  mediaId: row.sender.mainPhotoMediaId,
-                })
-              : null,
+            photo_url: photo.url,
+            photo_media_id: photo.mediaId,
+            photo_variants: photo.variants,
             distance_band: null,
             shared_specs: [],
             active_now: false,

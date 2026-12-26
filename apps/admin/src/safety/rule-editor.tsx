@@ -135,7 +135,7 @@ export function RuleForm({
     >
       {stale ? (
         <div data-testid="rule.stale">
-          <Notice tone="warning" title={t('admin.rules.stale')}>
+          <Notice live tone="warning" title={t('admin.rules.stale')}>
             <Button variant="secondary" size="compact" type="button" onClick={onReload}>
               {t('admin.rules.load_latest')}
             </Button>

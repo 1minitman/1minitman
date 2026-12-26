@@ -1,6 +1,6 @@
 /** Port: something the service depends on and can ask "are you there?". */
 export interface DependencyProbe {
-  readonly name: 'database' | 'redis';
+  readonly name: 'database' | 'redis' | 'migrations' | 'worker';
   /** Resolves when the dependency answers; rejects otherwise. */
   ping(): Promise<void>;
   /**

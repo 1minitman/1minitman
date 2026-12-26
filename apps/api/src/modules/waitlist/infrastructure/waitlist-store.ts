@@ -73,7 +73,11 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
       value: string;
     }[];
     if (!row || (deps.appEnv === 'production' && row.status !== 'published')) {
-      throw new ProblemError('dependency_unavailable', { detail: 'The waitlist is not open yet.' });
+      throw new ProblemError(
+        'dependency_unavailable',
+        { detail: 'The waitlist is not open yet.' },
+        { expected: true },
+      );
     }
     return row.value;
   };
