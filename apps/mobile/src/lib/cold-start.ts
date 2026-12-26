@@ -30,7 +30,10 @@ export const takePendingLink = (): string | null => {
 /** The route as an in-app href: its path and its own params, in order. */
 export const hrefOf = (pathname: string, params: Record<string, string | string[] | undefined>) => {
   const query = new URLSearchParams();
+  // The route's own segments (`/chat/[id]`'s id) are in the path already (reviewer, #1039).
+  const segments = new Set(pathname.split('/').filter(Boolean));
   for (const [key, value] of Object.entries(params)) {
+    if (typeof value === 'string' && segments.has(value)) continue;
     if (typeof value === 'string') query.append(key, value);
     else if (Array.isArray(value)) value.forEach((item) => query.append(key, item));
   }

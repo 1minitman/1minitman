@@ -23,7 +23,7 @@ import {
   reportSubjectOf,
   SCREENSHOT_WAITS_MS,
   type ReportCreated,
-  handedSheet,
+  useHandedSheet,
 } from '@/lib/safety';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
@@ -71,7 +71,7 @@ export default function Report() {
   const context = reportContextOf(params.context);
   // From the screen that opened H3, never from the link (P-1045): a link says "this member"
   // and ticks nothing.
-  const handed = handedSheet(userId);
+  const handed = useHandedSheet(userId);
   const name = handed?.name?.trim() || null;
   const fromChat = context !== null && CHAT_CONTEXTS.includes(context);
 

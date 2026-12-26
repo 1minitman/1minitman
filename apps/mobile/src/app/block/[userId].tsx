@@ -12,7 +12,7 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
-import { handOffSheet, handedSheet } from '@/lib/safety';
+import { handOffSheet, useHandedSheet } from '@/lib/safety';
 
 /**
  * H4 Block (MOD-09-MOB-01, P-0747, TRX-524; plan §7 row 2): a sheet. Confirm ("Block {name}",
@@ -32,7 +32,7 @@ export default function BlockSheet() {
   const surface = blockSurfaceOf(params.surface);
   const userId = typeof params.userId === 'string' ? params.userId : null;
   // From the screen that opened H4, never from the link (P-1045): a link says "this member".
-  const name = handedSheet(userId)?.name?.trim() || null;
+  const name = useHandedSheet(userId)?.name?.trim() || null;
   const [block, setBlock] = useState<Block | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
   const [busy, setBusy] = useState(false);

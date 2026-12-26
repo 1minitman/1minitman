@@ -27,6 +27,8 @@ test('the route as an href: its path and its own params', () => {
   expect(hrefOf('/spec/abc', { tab: 'likes' })).toBe('/spec/abc?tab=likes');
   expect(hrefOf('/billing', {})).toBe('/billing');
   expect(hrefOf('/x', { a: ['1', '2'], b: undefined })).toBe('/x?a=1&a=2');
+  // The route's own segment param is in the path already (reviewer, #1039).
+  expect(hrefOf('/chat/c1', { id: 'c1', from: 'n1' })).toBe('/chat/c1?from=n1');
 });
 
 test('a signed-out device may show the entry, the language list, sign-in and set-up only', () => {

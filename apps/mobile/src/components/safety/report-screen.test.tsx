@@ -361,3 +361,19 @@ test('from a link: its name and alsoBlock are ignored; neutral wording, nothing 
   await toDetails();
   expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(false);
 });
+
+test('a hand-off is used once: a later link for the same member ticks nothing (reviewer, #1039)', async () => {
+  clearBlockedHere();
+  handOffSheet(USER, { name: 'Tunde', alsoBlock: true });
+  mockParams = { userId: USER, context: 'block_sheet' };
+  await show();
+  await toDetails();
+  expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(true);
+  await screen.unmount();
+  // The same member, from a link later in the launch.
+  mockParams = { userId: USER, context: 'block_sheet', alsoBlock: '1', name: 'Tunde' };
+  await show();
+  expect(screen.getByText('Report this person')).toBeOnTheScreen();
+  await toDetails();
+  expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(false);
+});
