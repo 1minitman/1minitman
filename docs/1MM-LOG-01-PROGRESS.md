@@ -24,11 +24,11 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 
 | Module                                                                                                                   | State           | Since       | Last entry | Open gaps |
 | ------------------------------------------------------------------------------------------------------------------------ | --------------- | ----------- | ---------- | --------- |
-| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-1067     | 4         |
+| [MOD-00 Foundations and platform runtime](execution/1MM-EXE-MOD-00-FOUNDATIONS.md)                                       | Mobile          | 11 Dec 2026 | P-1071     | 4         |
 | [MOD-01 Admin access and governance](execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)                            | Admin           | 11 Dec 2026 | P-1065     | 0         |
 | [MOD-02 Platform configuration, catalogues and localisation](execution/1MM-EXE-MOD-02-PLATFORM-CONFIG-AND-CATALOGUES.md) | Web             | 13 Dec 2026 | P-1065     | 3         |
 | [MOD-03 Member identity and authentication](execution/1MM-EXE-MOD-03-MEMBER-IDENTITY-AND-AUTH.md)                        | Mobile          | 11 Dec 2026 | P-1069     | 1         |
-| [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | API gate passed | 17 Dec 2026 | P-1025     | 6         |
+| [MOD-04 Profile, media and prompts](execution/1MM-EXE-MOD-04-PROFILE-MEDIA-AND-PROMPTS.md)                               | API gate passed | 17 Dec 2026 | P-1052     | 6         |
 | [MOD-05 Member administration](execution/1MM-EXE-MOD-05-MEMBER-ADMINISTRATION.md)                                        | API gate passed | 18 Dec 2026 | P-1069     | 2         |
 | [MOD-06 Black Badge verification](execution/1MM-EXE-MOD-06-BLACK-BADGE-VERIFICATION.md)                                  | API in progress | 13 Dec 2026 | P-1026     | 14        |
 | [MOD-07 Discovery, reactions, matching and Spotlight](execution/1MM-EXE-MOD-07-DISCOVERY-AND-MATCHING.md)                | API gate passed | 18 Dec 2026 | P-1068     | 4         |
@@ -43,7 +43,7 @@ States: Not started → API in progress → API gate passed → Admin → Web �
 | [MOD-16 Legal, privacy and data operations](execution/1MM-EXE-MOD-16-LEGAL-PRIVACY-AND-DATA-OPERATIONS.md)               | API in progress | 15 Dec 2026 | P-1059     | 9         |
 | [MOD-17 Network and security operations](execution/1MM-EXE-MOD-17-NETWORK-AND-SECURITY-OPERATIONS.md)                    | API in progress | 15 Dec 2026 | P-1003     | 4         |
 | [MOD-18 Analytics, overview and research](execution/1MM-EXE-MOD-18-ANALYTICS-OVERVIEW-AND-RESEARCH.md)                   | API in progress | 10 Dec 2026 | P-1065     | 9         |
-| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-1069     | 5         |
+| [MOD-19 Hardening, end-to-end verification and launch](execution/1MM-EXE-MOD-19-HARDENING-AND-LAUNCH.md)                 | Not started     | 24 Nov 2026 | P-1071     | 5         |
 
 <!-- board:end -->
 
