@@ -213,7 +213,8 @@ export function RoleBuilder({
                   }))}
                 />
               ) : unchanged && tried ? (
-                <Notice tone="warning" title={t('admin.builder.unchanged')} />
+                // P-1080 (TRX-856): shown by Send, so `live` (not a live region by default).
+                <Notice tone="warning" live title={t('admin.builder.unchanged')} />
               ) : null}
             </div>
           </div>

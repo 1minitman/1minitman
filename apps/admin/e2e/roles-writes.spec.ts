@@ -157,8 +157,11 @@ test.describe('role builder', () => {
     await expect(page.getByTestId('builder.key')).toHaveAttribute('readonly', '');
     await reason(page).fill('Night shift cover');
     await page.getByTestId('builder.send').click();
+    // P-1080 (TRX-856): shown by Send, so it is announced as a status.
     await expect(
-      page.getByText('Nothing has changed yet. Change something before sending.'),
+      page
+        .getByRole('status')
+        .filter({ hasText: 'Nothing has changed yet. Change something before sending.' }),
     ).toBeVisible();
 
     await page.getByTestId('builder.name').fill('Lagos nights');

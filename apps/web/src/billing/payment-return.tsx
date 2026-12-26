@@ -67,10 +67,12 @@ export const PaymentReturn = ({ search, home }: { search: string; home: () => vo
           <span>{t('web.billing.return.confirming')}</span>
         </div>
       ) : null}
+      {/* P-1080 (TRX-856): slow, paid and not found replace "Confirming…" when a check answers,
+          so each is `live` (a Notice is not a live region by default). */}
       {state.kind === 'slow' ? (
         <>
           <div data-testid="return.slow">
-            <Notice tone="info" title={t('web.billing.return.slow')} />
+            <Notice tone="info" live title={t('web.billing.return.slow')} />
           </div>
           <Button
             variant="secondary"
@@ -85,6 +87,7 @@ export const PaymentReturn = ({ search, home }: { search: string; home: () => vo
         <div data-testid="return.paid">
           <Notice
             tone="success"
+            live
             title={
               purchase === 'badge'
                 ? t('web.billing.return.paid')
@@ -100,7 +103,7 @@ export const PaymentReturn = ({ search, home }: { search: string; home: () => vo
       ) : null}
       {state.kind === 'notFound' ? (
         <div data-testid="return.notFound">
-          <Notice tone="warning" title={t('web.billing.return.notFound')} />
+          <Notice tone="warning" live title={t('web.billing.return.notFound')} />
         </div>
       ) : null}
       {state.kind === 'error' ? (
