@@ -204,6 +204,31 @@ describe.skipIf(!ready)('migration 0321: the low-row abuse limits', () => {
                VALUES (${role!.id}::uuid, 'jobs.read')`;
       await tx`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
                VALUES (${admin!.id}::uuid, ${role!.id}::uuid, 'global')`;
+      // Three active admins who must get nothing: one whose role lacks jobs.read, one whose
+      // jobs.read role was revoked, one whose jobs.read role has expired.
+      const other = async (label: string) =>
+        (
+          await tx<{ id: string }[]>`
+            INSERT INTO admin_users (email, full_name, display_name, status, password_hash, password_set_at)
+            VALUES (${`o0321-${label}-${crypto.randomUUID()}@example.invalid`}, 'Synthetic Other',
+                    'Synthetic', 'active', 'synthetic-not-a-real-hash', now())
+            RETURNING id::text`
+        )[0]!.id;
+      const [plainRole] = await tx<{ id: string }[]>`
+        INSERT INTO admin_roles (key, name, description)
+        VALUES ('t_smscap_plain', 'Test 0321 plain', 'no jobs.read') RETURNING id::text`;
+      await tx`INSERT INTO admin_role_permissions (role_id, permission_key)
+               VALUES (${plainRole!.id}::uuid, 'audit.read')`;
+      const plain = await other('plain');
+      const revoked = await other('revoked');
+      const expired = await other('expired');
+      await tx`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+               VALUES (${plain}::uuid, ${plainRole!.id}::uuid, 'global')`;
+      await tx`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, revoked_at)
+               VALUES (${revoked}::uuid, ${role!.id}::uuid, 'global', now())`;
+      await tx`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind, granted_at, expires_at)
+               VALUES (${expired}::uuid, ${role!.id}::uuid, 'global',
+                       now() - interval '2 days', now() - interval '1 day')`;
       await tx.unsafe('SET LOCAL ROLE app_api');
       const raise = async (policy: string, subject: string, at: string) =>
         (
@@ -224,7 +249,18 @@ describe.skipIf(!ready)('migration 0321: the low-row abuse limits', () => {
                p.prosecdef AS definer
           FROM pg_proc p
          WHERE p.oid = 'raise_sms_cap_alert(text, text, timestamptz)'::regprocedure`;
-      return { first, again, nextWindow, country, notices: [...notices], grants };
+      const [others] = await tx<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM admin_notifications
+         WHERE admin_id IN (${plain}::uuid, ${revoked}::uuid, ${expired}::uuid)`;
+      return {
+        first,
+        again,
+        nextWindow,
+        country,
+        notices: [...notices],
+        grants,
+        others: others!.n,
+      };
     });
     expect(out.first).toBeGreaterThanOrEqual(1);
     expect(out.again).toBe(0);
@@ -239,6 +275,8 @@ describe.skipIf(!ready)('migration 0321: the low-row abuse limits', () => {
       true,
     );
     expect(out.grants).toEqual({ api: true, worker: false, definer: true });
+    // No notice for an admin without jobs.read, or whose jobs.read role is revoked or expired.
+    expect(out.others).toBe(0);
   });
 
   test('raise_sms_cap_alert refuses another policy or a malformed subject', async () => {
