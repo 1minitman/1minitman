@@ -16,7 +16,7 @@ import {
   useToast,
 } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { SentNotices, useSent } from '../access/rbac-ui';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
@@ -222,6 +222,7 @@ export function MemberActions({
     (item) => item !== 'resolve_duplicate' || onResolveDuplicate !== undefined,
   );
   const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const [action, setAction] = useState<DialogAction | undefined>();
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [busy, setBusy] = useState(false);
@@ -571,6 +572,7 @@ export function MemberActions({
         size="compact"
         aria-expanded={open}
         aria-controls="member-actions-list"
+        ref={toggle}
         onClick={() => setOpen((current) => !current)}
         data-testid="member_actions.open"
       >
@@ -588,6 +590,9 @@ export function MemberActions({
                 size="compact"
                 onClick={() => {
                   setOpen(false);
+                  // P-1079 (TRX-855): the list closes with this item, so the Actions button is
+                  // the opener the action's dialog gives focus back to when it closes.
+                  toggle.current?.focus();
                   if (item === 'resolve_duplicate') {
                     onResolveDuplicate?.();
                     return;

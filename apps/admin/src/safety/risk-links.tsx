@@ -7,6 +7,7 @@ import {
   StatusBadge,
   TextInput,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -238,9 +239,14 @@ function ReviewPanel({
   const [stale, setStale] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { scopeRef, focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setTried(true);
-    if (!reasonOk(reason)) return;
+    if (!reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.reviewLink(link, status, reason.trim());
     if (outcome.kind === 'done') onDone(outcome.value);
     else if (outcome.kind === 'stale') setStale(true);
@@ -251,6 +257,7 @@ function ReviewPanel({
 
   return (
     <section
+      ref={scopeRef}
       className="mt-6 max-w-2xl rounded border border-border p-4"
       aria-labelledby="links-review-title"
       data-testid="links.review_panel"
