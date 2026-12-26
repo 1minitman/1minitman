@@ -1,4 +1,5 @@
 import type { RedisClient } from 'bun';
+import { liveValue, type LiveNumber } from '../settings/live-settings';
 import { toSeconds, type RateLimitDecision, type RateLimiter } from './rate-limiter';
 
 /**
@@ -7,6 +8,8 @@ import { toSeconds, type RateLimitDecision, type RateLimiter } from './rate-limi
  * would hang the request instead of reaching the fail-open or fail-closed rule (DEC-002). The
  * value is a **Recommendation** to move into `remote_config` with the other timeouts
  * (GAP-STD16-02), the same as the session denylist's.
+ * P-1006 (TRX-782): main.ts passes the live `vendors.redis.command_timeout_ms` (migration 0297),
+ * read at each command; this stays the coded default.
  */
 export const RATE_LIMITER_TIMEOUT_MS = 100;
 
@@ -73,16 +76,18 @@ end
 return {0, 0, retry}
 `;
 
-const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, what: string): Promise<T> => {
+const withTimeout = async <T>(
+  work: Promise<T>,
+  timeoutMs: LiveNumber,
+  what: string,
+): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${what} timed out after ${timeoutMs} ms`)),
-          timeoutMs,
-        );
+        timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms);
       }),
     ]);
   } finally {
@@ -92,7 +97,7 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number, what: string)
 
 export const createRedisRateLimiter = (
   redis: RedisClient,
-  timeoutMs: number = RATE_LIMITER_TIMEOUT_MS,
+  timeoutMs: LiveNumber = RATE_LIMITER_TIMEOUT_MS,
 ): RateLimiter => ({
   async consume(keys, rule) {
     const reply = (await withTimeout(

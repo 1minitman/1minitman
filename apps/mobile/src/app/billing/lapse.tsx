@@ -2,7 +2,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
-import { Image, Linking, Pressable, ScrollView, View } from 'react-native';
+import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
@@ -26,6 +26,8 @@ import {
 import { useIsOnline } from '@/lib/network';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 type Kept = { media: string[]; conversations: string[] };
 
@@ -49,6 +51,8 @@ const dateOf = (iso: string, locale: string) =>
  * unknown). BL1, BL4 and BL5 link here while a lapse is coming.
  */
 export default function LapseChoices() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -208,7 +212,7 @@ export default function LapseChoices() {
             >
               <Text>{checked ? '☑' : '☐'}</Text>
               {slot.url && slot.kind === 'photo' ? (
-                <Image source={{ uri: slot.url }} className="h-12 w-12 rounded" />
+                <RemoteImage uri={slot.url} className="h-12 w-12 rounded" />
               ) : null}
               <Text className="flex-1">
                 {slot.is_main ? `${name} · ${t('billing.lapse.mainKept')}` : name}

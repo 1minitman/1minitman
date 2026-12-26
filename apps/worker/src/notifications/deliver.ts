@@ -203,6 +203,8 @@ interface Row {
   created_at: string;
   recipient_hash: Uint8Array | null;
   collapse_key: string | null;
+  /** The member the row is about (P-1033, migration 0300), copied to the inbox row. */
+  actor_user_id: string | null;
   dedupe_key: string | null;
   /** The template's throttle (GAP-MOD11-01); null for content written for a broadcast. */
   throttle: Throttle | null;
@@ -239,7 +241,7 @@ const claim = (
                    WHERE rt.category_key = c.key AND rt.is_active
                      AND 'email'::notif_channel_t = ANY (rt.required_channels))) AS unsubscribable,
                n.provider, n.status::text AS status, n.created_at::text AS created_at,
-               n.recipient_hash, n.collapse_key, n.dedupe_key, t.throttle
+               n.recipient_hash, n.collapse_key, n.dedupe_key, n.actor_user_id::text AS actor_user_id, t.throttle
           FROM notifications n
           LEFT JOIN notification_templates t ON t.code = n.template_code
           LEFT JOIN broadcast_campaigns b ON b.id = n.broadcast_id
@@ -948,7 +950,8 @@ const deliverPush = async (
  * In-app: the D16 row, which the client renders from the template's keys and the params
  * [SQL `inbox_items`]. No sealed param is copied into it. In-app is never held by a throttle:
  * `group_key` carries the batch window or the collapse key instead, so D16 can group the rows
- * (TRX-192 (1)). `actor_user_id` is left to the enqueuing modules.
+ * (TRX-192 (1)). `actor_user_id` is the row's own (P-1033, TRX-809): a block deletes the inbox
+ * rows about the blocked member by it.
  */
 const deliverInApp = async (
   tx: Tx,
@@ -960,9 +963,10 @@ const deliverInApp = async (
     Object.entries(row.params).filter(([name]) => !sealed.has(name)),
   );
   await tx.execute(sql`
-    INSERT INTO inbox_items (user_id, template_code, params, deep_link, group_key)
+    INSERT INTO inbox_items (user_id, template_code, params, deep_link, group_key, actor_user_id)
     VALUES (${row.user_id}, ${row.template_code}, ${JSON.stringify(params)}::jsonb, ${row.deep_link},
-            ${groupKeyOf(row.throttle, row.template_code, row.collapse_key, new Date(row.created_at))})`);
+            ${groupKeyOf(row.throttle, row.template_code, row.collapse_key, new Date(row.created_at))},
+            ${row.actor_user_id}::uuid)`);
   await finish(tx, row, { status: 'sent', error: null, sent: { provider: null, id: null } });
   return done({ kind: 'sent' }, row.user_id);
 };

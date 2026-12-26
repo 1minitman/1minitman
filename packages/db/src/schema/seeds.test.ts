@@ -142,8 +142,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // is public.
     // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
     // 0293 (TRX-781, P-1005) adds eight vendor timeout keys (vendors.*.timeout_ms), none public,
-    // all set.
-    expect(row).toEqual({ all: 260, public: 65, notSet: 19 });
+    // all set. 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and
+    // publish_timeout_ms (1000), neither public, both set.
+    // 0305 (TRX-813, P-1037) adds webhooks.retention_days, not public, set (180).
+    expect(row).toEqual({ all: 263, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -184,10 +186,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 33 policies', async () => {
+  test('rate_limit_policies: the 34 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
-    // adds `privacy.request`.
+    // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`; 0304 (P-1038, TRX-814)
+    // adds `webhooks.inbound`.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -208,6 +211,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'login.account',
       'login.ip',
       'media.upload',
+      'member.location',
       'messages.daily',
       'messages.user',
       'otp.phone_start.ip',
@@ -226,6 +230,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'signup.device',
       'signup.ip',
       'trusted_contacts.add',
+      'webhooks.inbound',
     ]);
   });
 
@@ -270,13 +275,13 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `cms.media.process` and `site.rebuild` by 0152 (TRX-058), and
     // `contact.route_submissions` by 0198 (TRX-424), `reports.urgent_notify` by 0202 (TRX-432),
     // and `abuse.auto_restrict` by 0214 (TRX-460), and `privacy_evidence.process` by 0222
-    // (TRX-536).
+    // (TRX-536), and `webhooks.scrub` by 0305 (TRX-813; destructive, so not runnable now).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(88);
+    expect(jobs).toHaveLength(89);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

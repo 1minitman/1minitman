@@ -25,6 +25,11 @@ export interface AttemptDeps {
   context: Omit<JobContext, 'signal'>;
   reporter: ErrorReporter;
   notifier: FailureNotifier;
+  /**
+   * Run before each handler: reads the settings a run uses (P-1006: the Redis publish timeout).
+   * It must never throw.
+   */
+  beforeRun?: (context: Omit<JobContext, 'signal'>) => Promise<void>;
 }
 
 /** A payload that does not match the job's schema. Never retried. */
@@ -109,6 +114,7 @@ export const runAttempt = async (
 
   const started = performance.now();
   try {
+    await deps.beforeRun?.(deps.context);
     await job.handle(payload, { ...deps.context, signal: attempt.signal });
   } catch (error) {
     return fail(error, 'handler');

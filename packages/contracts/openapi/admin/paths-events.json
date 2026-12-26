@@ -460,7 +460,8 @@
             "$ref": "#/components/schemas/MeetupStatus"
           },
           "share_with_trusted": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033)."
           },
           "invite_expires_at": {
             "type": [

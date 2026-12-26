@@ -955,6 +955,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
@@ -1729,4 +1730,8 @@ export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Route
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
-  mountWebhookRoutes(createRouter().basePath(WEBHOOKS_BASE_PATH) as Router, deps.webhooks);
+  mountWebhookRoutes(
+    createRouter().basePath(WEBHOOKS_BASE_PATH) as Router,
+    deps.webhooks,
+    deps.rateLimits,
+  );

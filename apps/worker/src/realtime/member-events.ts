@@ -1,5 +1,6 @@
 import { RedisClient } from 'bun';
 import { userChannel } from '../notifications/inbox-signal';
+import { publishTimeoutMs, timeoutValue, type PublishTimeout } from '../platform/redis-timeouts';
 
 // Member socket frames published by worker jobs after their writes commit (MOD-08-WRK-01, -03;
 // TRX-242; coordinator 12 Dec 2026): `{type, data}` on `ch:user:{user_id}`, the channel every API
@@ -27,7 +28,10 @@ export interface MemberEvents {
   close(): void;
 }
 
-const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be a getter (`vendors.redis.publish_timeout_ms`), read at each
+// command.
+const withTimeout = async <T>(work: Promise<T>, timeout: PublishTimeout): Promise<T> => {
+  const ms = timeoutValue(timeout);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -43,7 +47,7 @@ const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
 
 export const createMemberEvents = (
   redis: MemberEventRedis,
-  timeoutMs: number = MEMBER_EVENT_TIMEOUT_MS,
+  timeoutMs: PublishTimeout = MEMBER_EVENT_TIMEOUT_MS,
 ): MemberEvents => ({
   async publish(frames) {
     let failed = 0;
@@ -65,11 +69,14 @@ export const createMemberEvents = (
   close: () => redis.close(),
 });
 
-/** From `REDIS_URL`, or null without it (local runs): no frame is sent; clients refetch. */
+/**
+ * From `REDIS_URL`, or null without it (local runs): no frame is sent; clients refetch. The
+ * timeout is the key last read by the runner (P-1006).
+ */
 export const memberEventsFromEnv = (
   env: Record<string, string | undefined>,
   connect: (url: string) => MemberEventRedis = (url) => new RedisClient(url),
 ): MemberEvents | null => {
   const url = env.REDIS_URL?.trim();
-  return url ? createMemberEvents(connect(url)) : null;
+  return url ? createMemberEvents(connect(url), publishTimeoutMs) : null;
 };

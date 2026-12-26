@@ -245,6 +245,15 @@ describe('the group message routes', () => {
     });
   });
 
+  test('P-1031 (TRX-807): a warned post answers no safety_flags or safety_verdict (filter internals stay staff-side)', async () => {
+    const fresh = appWith({}, { abuse: 'warned' });
+    const [status, body] = await call(fresh.app, 'POST', `/groups/${G}/messages`, post);
+    expect(status).toBe(201);
+    expect((fresh.sentWith[0] as { safetyFlags: string[] }).safetyFlags).toEqual(['money']);
+    expect(Object.keys(body.message as object)).not.toContain('safety_flags');
+    expect(Object.keys(body.message as object)).not.toContain('safety_verdict');
+  });
+
   test('rules 10 and 12: a post refused: the post rule and the entitlement (rule 10), the limits, the abuse rules (rule 12) and each definer refusal', async () => {
     const refusals = await Promise.all(
       (
