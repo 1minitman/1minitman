@@ -93,6 +93,34 @@ describe.skipIf(!ready)('migration 0326: PUBLIC executes none of our functions (
     expect(trigger?.table).toBeTruthy();
   });
 
+  test("0326's own grant block restores every grant (without roles.sql)", async () => {
+    // Deploys run db:roles after db:migrate (deploy.yml), which repeats these grants; this proves the
+    // migration alone is enough: take the grants away, run 0326, and check them back.
+    const result = await owner
+      .begin(async (tx) => {
+        for (const login of ['app_api', 'app_admin_api', 'app_worker', 'app_readonly']) {
+          for (const fn of HELPERS) {
+            await tx.unsafe(`REVOKE EXECUTE ON FUNCTION ${fn} FROM ${login}`);
+          }
+        }
+        const stripped = await can(tx, 'app_api', 'uuid_v7(timestamp with time zone)');
+        await tx.unsafe(MIGRATION);
+        const missing: string[] = [];
+        for (const fn of HELPERS) {
+          for (const login of ['app_api', 'app_admin_api', 'app_worker']) {
+            if (!(await can(tx, login, fn))) missing.push(`${login} ${fn}`);
+          }
+        }
+        for (const fn of READONLY) {
+          if (!(await can(tx, 'app_readonly', fn))) missing.push(`app_readonly ${fn}`);
+        }
+        throw Object.assign(new Error('rollback'), { result: { stripped, missing } });
+      })
+      .catch((error: unknown) => (error as { result?: unknown }).result);
+    // Positive control: the grant was really gone before 0326 ran.
+    expect(result).toEqual({ stripped: false, missing: [] });
+  });
+
   test('a second run changes nothing', async () => {
     const state = (tx: Tx) => tx<{ sig: string; acl: string | null }[]>`
       SELECT p.oid::regprocedure::text AS sig, p.proacl::text AS acl
