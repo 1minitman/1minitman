@@ -36,7 +36,7 @@ import {
 } from '../lib/case-decide';
 import { t, type MessageKey } from '../lib/i18n';
 import { LIMITS } from '../lib/rbac';
-import { useCaseDecide } from './case-decide';
+import { useCaseDecide, type DecideRefused } from './case-decide';
 import { caseMacrosQuery, caseReasonsQuery } from './case-queries';
 
 // A14's decide panel (MOD-09-ADM-01b, P-0789): on the reviewer's own claimed case only. The
@@ -56,6 +56,8 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   const [showErrors, setShowErrors] = useState(false);
   // A new confirmation each time it opens: its reason field starts empty.
   const [round, setRound] = useState(0);
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
+  const [refused, setRefused] = useState<DecideRefused>({});
   const { decide, busy } = useCaseDecide(item.id);
 
   if (reasonsQuery.isPending) return <Loading />;
@@ -78,8 +80,10 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   const problems = draftProblems(draft, reasons);
   const shown = (problem: (typeof problems)[number]) => showErrors && problems.includes(problem);
   // Anything the ladder judges changed: decide says again whether it leaves the ladder.
-  const set = (patch: Partial<DecideDraft>) =>
+  const set = (patch: Partial<DecideDraft>) => {
+    setRefused({});
     setDraft((current) => ({ ...current, ...patch, needsOffLadder: false, offLadderReason: '' }));
+  };
   const decision = draft.decision;
 
   const send = async (adminReason: string) => {
@@ -87,7 +91,16 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       setShowErrors(true);
       return;
     }
+    setRefused({});
     const outcome = await decide(decideBody(draft, reasons, adminReason));
+    if (typeof outcome === 'object') {
+      // P-1021 (X8): a refused reason stays in the dialog with what was typed; a refused length,
+      // scope or reason code is on the page, so the dialog closes onto it, the form kept.
+      setRefused(outcome.invalid);
+      const onPage = Object.keys(outcome.invalid).some((field) => field !== 'reason');
+      if (onPage) setConfirming(false);
+      return;
+    }
     if (outcome === 'off_ladder') {
       setDraft((current) => ({ ...current, needsOffLadder: true }));
       setShowErrors(false);
@@ -193,7 +206,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
               ? t('admin.case_decide.choose_reason')
               : shown('no_member_message')
                 ? t('admin.case_decide.no_member_message')
-                : undefined
+                : refused.reason_code
           }
         >
           {(control) => (
@@ -229,7 +242,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
             label={t('admin.case_decide.duration')}
             requirement={t('admin.common.optional')}
             hint={t('admin.case_decide.duration_hint')}
-            error={shown('duration') ? t('admin.case_decide.duration_invalid') : undefined}
+            error={shown('duration') ? t('admin.case_decide.duration_invalid') : refused.duration}
           >
             {(control) => (
               <TextInput
@@ -247,6 +260,11 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         <fieldset className="mt-3" data-testid="case_decide.scope">
           <legend className="text-body-sm font-bold">{t('admin.case_decide.scope')}</legend>
           <p className="text-body-sm text-fg-2">{t('admin.case_decide.scope_hint')}</p>
+          {refused.scope ? (
+            <p className="text-body-sm font-bold text-error" data-testid="case_decide.scope_error">
+              {refused.scope}
+            </p>
+          ) : null}
           {RESTRICTION_SCOPES.map((scope) => (
             <label key={scope} className="flex items-center gap-1 text-body-sm">
               <Checkbox
@@ -297,6 +315,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
               return;
             }
             setShowErrors(false);
+            setRefused((current) => ({ ...current, reason: undefined }));
             setRound((n) => n + 1);
             setConfirming(true);
           }}
@@ -355,6 +374,15 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
               })}
             </Notice>
           </div>
+        ) : null}
+        {refused.reason ? (
+          <p
+            role="alert"
+            className="mb-3 text-body-sm font-bold text-error"
+            data-testid="case_decide.reason_refused"
+          >
+            {refused.reason}
+          </p>
         ) : null}
         {draft.needsOffLadder ? (
           <div data-testid="case_decide.off_ladder_block">

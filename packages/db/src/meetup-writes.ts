@@ -37,7 +37,6 @@ export type MeetupRefusal =
   | 'time_in_past'
   | 'ends_before_start'
   | 'not_found'
-  | 'blocked'
   | 'permission'
   | 'restricted'
   | 'verification_required'
@@ -66,7 +65,6 @@ const REFUSALS: Record<string, Record<string, MeetupRefusal>> = {
   },
   P0002: { 'not found': 'not_found' },
   '42501': {
-    blocked: 'blocked',
     permission: 'permission',
     restricted: 'restricted',
     'verification required': 'verification_required',

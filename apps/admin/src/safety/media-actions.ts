@@ -5,7 +5,7 @@ import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { createActionKey } from '../lib/idempotency';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
 
 // A13's writes (MOD-04-ADM-01, P-0891; rules 16–21): claim and release a media's cases, decide
 // one media, decide several, decide a prompt answer. Each carries an Idempotency-Key and goes
@@ -18,7 +18,13 @@ export type ModerationRefusal =
 
 export type ModerationOutcome =
   | { kind: 'done' }
-  | { kind: 'refused'; why: ModerationRefusal; paths: string[] }
+  | {
+      kind: 'refused';
+      why: ModerationRefusal;
+      paths: string[];
+      /** P-1021 (C2): a 422's fields with their codes, for a dialog that says them under each. */
+      problem: ApiProblem;
+    }
   | { kind: 'kept' }
   | { kind: 'cancelled' };
 
@@ -59,6 +65,7 @@ export const useModerationActions = () => {
           kind: 'refused',
           why: problem.reason as ModerationRefusal,
           paths: problem.errors.map((item) => item.path),
+          problem,
         };
       }
       toast.show({ tone: 'error', message: problemMessage(problem) });

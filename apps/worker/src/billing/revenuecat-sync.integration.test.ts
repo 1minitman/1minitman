@@ -10,7 +10,9 @@ import type {
   RevenueCatClient,
 } from '@1minitman/billing';
 import { RevenueCatQueryError, RevenueCatUnavailableError } from '@1minitman/billing';
-import { syncRevenueCatEvents } from './revenuecat-sync';
+import { REFUND_BEFORE_CHARGE, syncRevenueCatEvents } from './revenuecat-sync';
+import { retryFailedWebhooks } from './webhooks-retry';
+import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import {
   createBillingSync,
   revenueCatFromProcess,
@@ -108,11 +110,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     refundedAt: null,
     ...extra,
   });
-  const run = (ids: string[], client: RevenueCatClient = revenueCat) =>
+  const run = (
+    ids: string[],
+    client: RevenueCatClient = revenueCat,
+    deployment: 'sandbox' | 'production' = 'sandbox',
+  ) =>
     syncRevenueCatEvents(
       {
         database: worker,
         revenueCat: client,
+        deployment,
         logger,
         notify: (m) => {
           notified.push(m);
@@ -123,7 +130,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     );
   const eventRow = async (id: string) =>
     (
-      await worker.sql<{ status: string; attempts: number; log: { error: string }[] }[]>`
+      await worker.sql<
+        { status: string; attempts: number; log: { at?: string; error: string }[] }[]
+      >`
         SELECT status, attempts, attempt_log AS log FROM webhook_events WHERE id = ${id}::uuid`
     )[0]!;
   const state = async (user: string) => {
@@ -155,6 +164,48 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
       history: history.map((h) => h.event),
     };
   };
+
+  test('P-1036: in production a sandbox purchase is recorded and grants nothing; a store purchase grants', async () => {
+    const tester = await member();
+    provider.set(tester, { subscriptions: { [PREMIUM]: sub({ sandbox: true }) }, purchases: {} });
+    const testFlight = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: tester,
+      product_id: PREMIUM,
+      transaction_id: `tx-${tester}-1`,
+      original_transaction_id: `otx-${tester}`,
+    });
+    expect(await run([testFlight], revenueCat, 'production')).toMatchObject({ processed: 1 });
+    const recorded = await state(tester);
+    expect(recorded.sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(recorded.grants).toEqual([]);
+    expect(recorded.plan).toBe('free');
+    const buyer = await member();
+    provider.set(buyer, { subscriptions: { [PREMIUM]: sub({ sandbox: false }) }, purchases: {} });
+    const bought = await stored({
+      type: 'INITIAL_PURCHASE',
+      app_user_id: buyer,
+      product_id: PREMIUM,
+      transaction_id: `tx-${buyer}-1`,
+      original_transaction_id: `otx-${buyer}`,
+    });
+    expect(await run([bought], revenueCat, 'production')).toMatchObject({ processed: 1 });
+    expect((await state(buyer)).grants).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+  });
+
+  test('P-1036: a signed vendor body naming a hand-off as its source is refused for good', async () => {
+    const user = await member();
+    const forged = await stored({ type: 'RENEWAL', app_user_id: user, product_id: PREMIUM });
+    await worker.sql`
+      UPDATE webhook_events SET payload = payload || '{"source": "trial_start"}'::jsonb
+       WHERE id = ${forged}::uuid`;
+    expect(await run([forged])).toMatchObject({ processed: 0, failed: 1 });
+    expect(await eventRow(forged)).toMatchObject({ status: 'failed' });
+    expect((await eventRow(forged)).log.at(-1)).toMatchObject({ error: 'forged_source' });
+    expect((await state(user)).grants).toEqual([]);
+  });
 
   test('rule 3: a purchase is applied once, after the re-query; a replay changes nothing', async () => {
     const user = await member();
@@ -623,6 +674,156 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect((await state(user)).grants).toEqual([]);
   });
 
+  /** `webhooks.retry` for these events, at a time past any backoff (or at `at`). */
+  const alerts: JobFailure[] = [];
+  const notifier: FailureNotifier = {
+    jobFailed: (failure) => (alerts.push(failure), Promise.resolve({ notified: 1 })),
+  };
+  const retry = (ids: string[], at = new Date(Date.now() + 30 * 86_400_000)) =>
+    retryFailedWebhooks({ database: worker, notifier }, { onlyEvents: ids, now: () => at });
+
+  test('P-1039 L5: a refund before its charge is kept, and applies once the charge is recorded', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    // The store already says refunded: access follows it at once.
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      purchases: {},
+    });
+    const refund = await stored({ type: 'REFUND', ...base, transaction_id: `rb-${user}` });
+    expect(await run([refund])).toEqual({ processed: 0, failed: 1, waiting: false });
+    const kept = await eventRow(refund);
+    expect({ status: kept.status, attempts: kept.attempts }).toEqual({
+      status: 'failed',
+      attempts: 1,
+    });
+    // Kept for webhooks.retry: no permanent mark.
+    expect(kept.log.at(-1)).toEqual({ at: expect.any(String), error: REFUND_BEFORE_CHARGE });
+    let now = await state(user);
+    expect(now.sub?.status).toBe('refunded');
+    expect(now.money).toEqual([]);
+    expect(notified).toContain(user);
+
+    // The charge arrives and is recorded as paid.
+    const charge = await stored({
+      type: 'INITIAL_PURCHASE',
+      ...base,
+      transaction_id: `rb-${user}`,
+    });
+    expect(await run([charge])).toMatchObject({ processed: 1 });
+    expect((await state(user)).money).toEqual([
+      { kind: 'purchase', status: 'succeeded', cents: 250, env: 'sandbox' },
+    ]);
+
+    // webhooks.retry puts the refund back; this time it applies.
+    expect(await retry([refund])).toMatchObject({ requeued: 1, exhausted: 0 });
+    expect(await run([refund])).toEqual({ processed: 1, failed: 0, waiting: false });
+    now = await state(user);
+    expect(now.money).toEqual([
+      { kind: 'purchase', status: 'refunded', cents: 250, env: 'sandbox' },
+    ]);
+    expect(now.grants.every((g) => !g.live)).toBe(true);
+    expect((await eventRow(refund)).status).toBe('processed');
+    const [row] = await worker.sql`
+      SELECT status, reason::text AS reason FROM refunds
+       WHERE provider_refund_id = ${`revenuecat:${refund}`}`;
+    expect({ ...row }).toEqual({ status: 'succeeded', reason: 'store_refund' });
+    // The refund's history row is written once, not again on its retry.
+    expect(now.history.filter((h) => h === 'refunded')).toHaveLength(1);
+  });
+
+  test('P-1039 L5: a second refund of a charge already refunded is processed, not kept', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `rr-${user}` })]);
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ refundedAt: '2026-12-13T00:00:00Z' }) },
+      purchases: {},
+    });
+    await run([await stored({ type: 'REFUND', ...base, transaction_id: `rr-${user}` })]);
+    const again = await stored({ type: 'REFUND', ...base, transaction_id: `rr-${user}` });
+    expect(await run([again])).toEqual({ processed: 1, failed: 0, waiting: false });
+    expect((await state(user)).money).toEqual([
+      { kind: 'purchase', status: 'refunded', cents: 250, env: 'sandbox' },
+    ]);
+  });
+
+  test('P-1039 L6: a pause event read after the resume leaves the member unpaused', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `p-${user}` })]);
+    // While the record says paused, the pause applies and access stops.
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ autoResumeAt: '2027-01-20T00:00:00Z' }) },
+      purchases: {},
+    });
+    const paused = await stored({ type: 'SUBSCRIPTION_PAUSED', ...base });
+    expect(await run([paused])).toMatchObject({ processed: 1 });
+    expect((await state(user)).sub?.status).toBe('paused');
+    expect((await state(user)).plan).toBe('free');
+    // Resumed at the store; a stale pause event is processed after it.
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    await run([await stored({ type: 'RENEWAL', ...base, transaction_id: `p2-${user}` })]);
+    const stale = await stored({ type: 'SUBSCRIPTION_PAUSED', ...base });
+    expect(await run([stale])).toMatchObject({ processed: 1 });
+    const now = await state(user);
+    expect(now.sub?.status).toBe('active');
+    expect(now.plan).toBe('premium');
+    expect(now.grants.filter((g) => g.live)).toEqual([
+      { plan: 'premium', source: 'subscription', live: true },
+    ]);
+  });
+
+  test('P-1039 L10: a failed entitlement signal is retried; one that still fails is logged and counted', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, { subscriptions: { [PREMIUM]: sub() }, purchases: {} });
+    const lines = recordingLogger();
+    const signals: string[] = [];
+    const withSignal = (ids: string[], failures: number) => {
+      let left = failures;
+      return syncRevenueCatEvents(
+        {
+          database: worker,
+          revenueCat,
+          logger: lines,
+          notify: (m) => {
+            signals.push(m);
+            if (left > 0) {
+              left -= 1;
+              return Promise.reject(new Error('redis down'));
+            }
+            return Promise.resolve();
+          },
+        },
+        { onlyEvents: ids, now: () => NOW },
+      );
+    };
+    // One failure: the retry sends it.
+    const first = await stored({ type: 'INITIAL_PURCHASE', ...base, transaction_id: `n-${user}` });
+    expect(await withSignal([first], 1)).toEqual({ processed: 1, failed: 0, waiting: false });
+    expect(signals).toEqual([user, user]);
+    // Both tries fail: logged with the event's id only, and counted.
+    signals.length = 0;
+    const second = await stored({ type: 'RENEWAL', ...base, transaction_id: `n2-${user}` });
+    expect(await withSignal([second], 2)).toEqual({
+      processed: 1,
+      failed: 0,
+      waiting: false,
+      notifyFailed: 1,
+    });
+    expect(signals).toEqual([user, user]);
+    const line = lines.lines.find(
+      (l) => l.message === 'billing.sync could not signal an entitlement change',
+    );
+    expect(line).toMatchObject({ level: 'error', fields: { event: second, error: 'Error' } });
+    expect(JSON.stringify(lines.lines)).not.toContain(user);
+    // The change itself stands.
+    expect((await eventRow(second)).status).toBe('processed');
+  });
+
   /** The member API's restore row (P-0511): `restore:<member>:<hour>`, verified by construction. */
   const restoreRow = async (user: string, eventId = `restore:${user}:${Date.now()}`) => {
     const [row] = await worker.sql<{ id: string }[]>`
@@ -657,6 +858,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync for RevenueC
     expect(after.money).toEqual([]);
     expect(notified).toEqual([user]);
     expect((await eventRow(id)).status).toBe('processed');
+  });
+
+  test('P-1036: in production a restore of a sandbox subscription refreshes the row and grants nothing', async () => {
+    const user = await member();
+    const base = { app_user_id: user, product_id: PREMIUM, original_transaction_id: `otx-${user}` };
+    provider.set(user, {
+      subscriptions: { [PREMIUM]: sub({ expiresAt: '2026-12-10T00:00:00Z', sandbox: true }) },
+      purchases: {},
+    });
+    await run([await stored({ type: 'EXPIRATION', ...base })], revenueCat, 'production');
+    provider.set(user, { subscriptions: { [PREMIUM]: sub({ sandbox: true }) }, purchases: {} });
+    const id = await restoreRow(user);
+    expect(await run([id], revenueCat, 'production')).toMatchObject({ processed: 1 });
+    const after = await state(user);
+    expect(after.sub).toMatchObject({ status: 'active', plan: 'premium' });
+    expect(after.grants.filter((g) => g.live)).toEqual([]);
+    expect(after.plan).toBe('free');
   });
 
   const customers = async (user: string) =>

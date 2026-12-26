@@ -1,4 +1,5 @@
 import type { RedisClient } from 'bun';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { ServedSet } from '../application/served-set';
 
 // `feed:served:{member_id}:{local_day}` [DD §14] (MOD-07 plan §3.1): a Redis set of the member
@@ -12,13 +13,15 @@ export const SERVED_TIMEOUT_MS = 100;
 export const servedKey = (memberId: string, localDay: string) =>
   `feed:served:${memberId}:${localDay}`;
 
-const within = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const within = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('served set timed out')), timeoutMs);
+        timer = setTimeout(() => reject(new Error('served set timed out')), ms);
       }),
     ]);
   } finally {
@@ -29,7 +32,7 @@ const within = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
 /** `prefix` is for tests on the shared development Redis; production uses none. */
 export const redisServedSet = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: number = SERVED_TIMEOUT_MS,
+  timeoutMs: LiveNumber = SERVED_TIMEOUT_MS,
   prefix = '',
 ): ServedSet => ({
   async has(memberId, targetId, localDay) {

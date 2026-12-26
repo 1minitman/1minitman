@@ -15,7 +15,8 @@ export interface ShareViewRow {
   venueArea: string | null;
   venueLatitude: number;
   venueLongitude: number;
-  matchFirstName: string | null;
+  /** The partner's `profiles.nickname` (0299); never a legal first name (P-1030). */
+  matchNickname: string | null;
   matchVerified: boolean | null;
   alerted: boolean;
   memberPhone: string | null;
@@ -37,7 +38,8 @@ export const sharePageView = (r: ShareViewRow) => ({
     area: r.venueArea,
     location: { latitude: r.venueLatitude, longitude: r.venueLongitude },
   },
-  match: { first_name: r.matchFirstName, verified: r.matchVerified },
+  // P-1030: `first_name` is kept in the contract and always null.
+  match: { nickname: r.matchNickname, first_name: null, verified: r.matchVerified },
   member_phone: r.memberPhone,
   coarse_area:
     r.coarseLatitude === null || r.coarseLongitude === null

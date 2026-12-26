@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactNative from 'react-native';
 import { sendCode } from '@/lib/sign-up/calls';
 import { useSignUpStore } from '@/stores/sign-up';
@@ -113,6 +113,25 @@ describe('E1 · Your email', () => {
         "That's a lot of tries. Wait 30 seconds and try again.",
       ),
     );
+  });
+
+  it('a cooldown draws its countdown and holds Continue until it ends (P-1012)', async () => {
+    jest.useFakeTimers({ now: Date.parse('2026-12-25T12:00:00.000Z') });
+    send.mockRejectedValueOnce(
+      refused('cooldown', { status: 409, until: '2026-12-25T12:00:20.000Z' }),
+    );
+    await render(<EmailScreen />);
+    await type('ada@example.com');
+    await press();
+    await waitFor(() =>
+      expect(screen.getByTestId('signUpEmail.wait.timer')).toHaveTextContent('0:20'),
+    );
+    expect(screen.getByTestId('signUpEmail.continue')).toBeDisabled();
+    await act(async () => {
+      jest.advanceTimersByTime(20_000);
+    });
+    expect(screen.getByTestId('signUpEmail.continue')).toBeEnabled();
+    jest.useRealTimers();
   });
 
   it('keeps the address when the member comes back from E2', async () => {

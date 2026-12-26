@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { create } from 'zustand';
-import { toAppError, type AppError } from './errors';
+import { toAppError, type AppError, waitEndsAt } from './errors';
 import { uuidv7 } from './id';
 import { useNetworkStore } from './network';
 import { reportError } from './sentry';
@@ -281,12 +281,10 @@ export const createOutbox = ({
             continue;
           }
           if (error.status === 429) {
-            // TODO(P-1012): use the shared Retry-After helper.
-            const wait =
-              error.retryAfterSeconds !== null && error.retryAfterSeconds > 0
-                ? error.retryAfterSeconds * 1000
-                : OUTBOX_RATE_LIMIT_WAIT_MS;
-            const notBefore = now() + wait;
+            // The answer's Retry-After (P-1012), or the outbox's own wait when it gives none.
+            const at = now();
+            const until = waitEndsAt(error, at);
+            const notBefore = until !== null && until > at ? until : at + OUTBOX_RATE_LIMIT_WAIT_MS;
             update({ ...item, notBefore });
             passOver(item, notBefore);
             continue;

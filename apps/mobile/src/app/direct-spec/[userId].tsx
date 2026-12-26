@@ -8,9 +8,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { discoveryCalls } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, fieldErrorText, messageOr, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
@@ -92,8 +92,9 @@ export default function DirectSpecScreen() {
       else if (error.reason === 'not_found') setStop({ kind: 'unavailable' });
       else if (error.reason === 'entitlement') setStop({ kind: 'notGold' });
       else {
-        // The same note again keeps its key; an edited note is a new Direct Spec.
-        setRefused(messageOr(t, messageKeyFor(error), 'error.internal'));
+        // The same note again keeps its key; an edited note is a new Direct Spec. A 422 on the
+        // note says what is wrong with it (P-1012, X2).
+        setRefused(fieldErrorText(t, error, 'note', t('d11.noteLabel')) ?? errorText(t, error));
       }
     } finally {
       setSending(false);

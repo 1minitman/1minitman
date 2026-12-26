@@ -250,7 +250,6 @@ describe('the meet-up routes', () => {
       ['ends_before_start', 422, 'validation'],
       ['invalid', 422, 'validation'],
       ['not_found', 404, 'not_found'],
-      ['blocked', 403, 'blocked'],
       ['permission', 403, 'permission'],
       ['restricted', 403, 'restricted'],
       ['verification_required', 403, 'verification_required'],
@@ -280,7 +279,7 @@ describe('the meet-up routes', () => {
   test('a refused write answers its problem and reads nothing after it', async () => {
     let reads = 0;
     const { store } = fake({
-      create: () => Promise.resolve(no('blocked')),
+      create: () => Promise.resolve(no('permission')),
       respond: () => Promise.resolve(no('expired')),
       propose: () => Promise.resolve(no('time_in_past')),
       cancel: () => Promise.resolve(no('not_open')),

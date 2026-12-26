@@ -6,10 +6,10 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { UndoToast } from '@/components/undo-toast';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
 
@@ -37,8 +37,7 @@ export default function BlockSheet() {
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
 
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown) => setError(errorText(t, toAppError(thrown)));
 
   const confirm = async () => {
     if (!userId || !surface || sending.current) return;

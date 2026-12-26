@@ -8,7 +8,7 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { PreferenceSection } from '@/components/filters/preference-section';
 import { Stepper } from '@/components/filters/stepper';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import {
   AGE_MAX,
   AGE_MIN,
@@ -29,7 +29,7 @@ import {
 } from '@/lib/filters';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 
@@ -88,7 +88,7 @@ export default function PartnerPreferences() {
       setSavedNote(t('p3.saved'));
       void queryClient.invalidateQueries({ queryKey: ['discovery'] });
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setError(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
@@ -110,9 +110,7 @@ export default function PartnerPreferences() {
         <View className="gap-3 px-4">
           {saved.error ? (
             <>
-              <ErrorText testID="p3.loadError">
-                {messageOr(t, messageKeyFor(toAppError(saved.error)), 'error.internal')}
-              </ErrorText>
+              <ErrorText testID="p3.loadError">{errorText(t, toAppError(saved.error))}</ErrorText>
               <Button
                 label={t('common.retry')}
                 variant="secondary"

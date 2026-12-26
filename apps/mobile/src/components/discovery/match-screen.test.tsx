@@ -319,4 +319,20 @@ describe('D5 It’s a match', () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(screen.getByTestId('match.skipIntro')).toBeEnabled();
   });
+
+  it('409 already_decided on Skip (P-1028, TRX-804, M16): the match is read again; Skip and Start go', async () => {
+    match.mockResolvedValueOnce(VIEW({ intro_session_id: SID, intro_status: 'live' }));
+    match.mockResolvedValue(VIEW({ intro_session_id: SID, intro_status: 'decided' }));
+    entitlements.mockResolvedValue(plan(true));
+    skip.mockRejectedValue(problem('already_decided', 409));
+    await open();
+    await fireEvent.press(await screen.findByTestId('match.skipIntro'));
+    expect(await screen.findByTestId('match.skipFailed')).toHaveTextContent(
+      /already made your choice/,
+    );
+    await waitFor(() => expect(screen.queryByTestId('match.skipIntro')).toBeNull());
+    expect(screen.queryByTestId('match.startIntro')).toBeNull();
+    expect(match).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('match.keepBrowsing')).toBeOnTheScreen();
+  });
 });

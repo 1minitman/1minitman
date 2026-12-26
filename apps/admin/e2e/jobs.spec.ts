@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
+import { GOOD_CODE, fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { FAILED_RUN_ID, answerJobs } from './support/ops';
 import { mockSystem } from './support/shell';
@@ -88,6 +88,37 @@ test.describe('jobs (A31j)', () => {
     await expect(page.getByTestId('jobs.requested')).toContainText('billing.sync retry requested');
     const sent = console.state.calls.filter((call) => call.path.endsWith('/retry'));
     expect(sent.map((call) => call.path)).toEqual([`/admin/v1/jobs/runs/${FAILED_RUN_ID}/retry`]);
+  });
+
+  test('P-1021: C3 a job needing parameters, or one off, says so; a run that cannot be retried says so', async ({
+    page,
+  }) => {
+    const console = await open(page);
+    const toast = page.getByRole('region', { name: 'Notifications' });
+    console.answer('POST /admin/v1/jobs/{name}/run', () =>
+      problem(422, 'validation', { cause: 'params_required' }),
+    );
+    await page.getByRole('button', { name: 'Run now stats.refresh' }).click();
+    await dialog(page).getByLabel('Reason').fill(REASON);
+    await dialog(page).getByRole('button', { name: 'Run now' }).click();
+    await expect(toast).toContainText(
+      'This job needs parameters, which this page can’t give. Ask an engineer to run it.',
+    );
+
+    console.answer('POST /admin/v1/jobs/{name}/run', () => problem(409, 'illegal_state'));
+    await dialog(page).getByRole('button', { name: 'Run now' }).click();
+    await expect(toast).toContainText(
+      'This job can’t be run now: it’s turned off, or it isn’t a job that runs on demand.',
+    );
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+
+    console.answer('POST /admin/v1/jobs/runs/{id}/retry', () => problem(409, 'illegal_state'));
+    await page.getByRole('button', { name: 'Retry billing.sync' }).click();
+    await dialog(page).getByLabel('Reason').fill(REASON);
+    await dialog(page).getByRole('button', { name: 'Retry' }).click();
+    await expect(toast).toContainText(
+      'This run can’t be retried: the job is turned off or doesn’t run on demand, or its runs aren’t retried here.',
+    );
   });
 
   test('without jobs.run the table has no actions', async ({ page }) => {

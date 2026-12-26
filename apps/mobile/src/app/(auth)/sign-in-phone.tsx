@@ -7,9 +7,10 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { AuthIcon } from '@/components/auth/auth-icon';
 import { ErrorText } from '@/components/feedback';
 import { recoveryCalls, toE164 } from '@/lib/auth/recovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -30,11 +31,13 @@ export default function SignInPhone() {
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const wait = useRetryWait();
   const label = t('auth.phone.number');
 
   const send = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setFailure(null);
+    store.clearSignInNotice();
     const e164 = toE164(number);
     if (!e164) {
       setFieldError(fillMessage(t('error.field.invalid_format'), { label }));
@@ -46,7 +49,12 @@ export default function SignInPhone() {
       store.phoneCodeSent(e164, await recoveryCalls.startPhone(e164));
       router.push('/verify-code');
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      // P-1012: a 422 on the number shows on the field (X2); a 429 holds Send code (X1).
+      const error = toAppError(thrown);
+      const onField = fieldErrorText(t, error, 'e164', label);
+      if (onField) setFieldError(onField);
+      else setFailure(errorText(t, error));
+      wait.holdFor(error);
     } finally {
       setBusy(false);
     }
@@ -80,9 +88,10 @@ export default function SignInPhone() {
             testID="signInPhone.number"
           />
         </View>
-        {failure ? (
+        {failure || store.signInNotice ? (
           <View className="mt-4">
-            <ErrorText testID="signInPhone.error">{failure}</ErrorText>
+            {/* P-1028 (TRX-804) M5: why a phone sign-in started again here, until the next try. */}
+            <ErrorText testID="signInPhone.error">{failure ?? store.signInNotice ?? ''}</ErrorText>
           </View>
         ) : null}
 
@@ -97,7 +106,7 @@ export default function SignInPhone() {
           <Button
             label={t('auth.reset.sendCode')}
             testID="signInPhone.sendCode"
-            disabled={busy || !number.trim()}
+            disabled={busy || wait.waiting || !number.trim()}
             onPress={() => void send()}
           />
           <Button

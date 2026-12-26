@@ -118,6 +118,46 @@ export const ADMIN_PROBLEM_WORDING: Readonly<Record<string, MessageKey>> = {
   window_closed: 'admin.common.problem_window_closed',
 };
 
+/** The field codes whose sentence names a bound, which a field error does not carry. */
+const BOUND_CODES: ReadonlySet<FieldCode> = new Set(['too_short', 'too_long', 'out_of_range']);
+
+/**
+ * P-1021 (X8): the sentence for one field a 422 `validation` refused, by its code only (STD-13:
+ * never the API's English), with the field's own name. A field with no known code, or one whose
+ * sentence needs a bound the error does not give, reads as not in the right format.
+ */
+export const fieldErrorText = (code: FieldCode | undefined, label: string): string =>
+  t(
+    `error.field.${code === undefined || BOUND_CODES.has(code) ? 'invalid_format' : code}` as MessageKey,
+    { label },
+  );
+
+/**
+ * P-1021 (X8): the fields a 422 `validation` refused, each as its sentence, keyed by the form's
+ * own field. `paths` maps an API path to the form's field; a path the form has no field for is
+ * left out, so an empty answer means the screen still says the problem in its own way.
+ */
+export const fieldErrorsOf = <TField extends string>(
+  problem: ApiProblem,
+  paths: Readonly<Partial<Record<string, TField>>>,
+  labelOf: (field: TField) => string,
+): Partial<Record<TField, string>> => {
+  const found: Partial<Record<TField, string>> = {};
+  if (problem.reason !== 'validation') return found;
+  for (const error of problem.errors) {
+    // A path inside a list or object (`platforms.0`) belongs to its field.
+    const field = paths[error.path] ?? paths[error.path.split('.')[0] ?? ''];
+    if (field !== undefined && found[field] === undefined) {
+      found[field] = fieldErrorText(error.code, labelOf(field));
+    }
+  }
+  return found;
+};
+
+/** True when a `fieldErrorsOf` answer placed at least one field. */
+export const anyFieldError = (found: Partial<Record<string, string>>): boolean =>
+  Object.values(found).some((text) => text !== undefined);
+
 /** The catalogue sentence for a refusal the screen has no wording of its own for. */
 export const problemMessage = (problem: ApiProblem): string => {
   const { reason } = problem;

@@ -5,9 +5,9 @@ import { useRouter } from 'expo-router';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
 import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
@@ -70,9 +70,7 @@ export default function MyProfile() {
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D14">
         {header}
         <View className="mt-6 gap-3">
-          <ErrorText testID="me.error">
-            {messageOr(t, messageKeyFor(toAppError(me.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="me.error">{errorText(t, toAppError(me.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

@@ -146,6 +146,40 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  test('P-1019 (0296): approving a banned or suspended member is refused as across a block; a restricted or deletion-pending one is approved; a decline is unchanged', async () => {
+    const host = await person();
+    const ask = await group(host, { joinRule: 'ask' });
+    const w = postgresGroupsMembershipWriter(database);
+    const outcome = async (status: string) => {
+      const who = await person();
+      await w.join(who, ask);
+      await owner`
+        UPDATE users SET status = ${status}::account_status_t, first_name = coalesce(first_name, 'Synthetic'),
+               deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
+                                             THEN now() + interval '14 days' END
+         WHERE id = ${who}`;
+      const decided = await w.decide(host, ask, who, true);
+      return decided.ok ? decided.value.status : result(decided);
+    };
+    expect({
+      banned: await outcome('banned'),
+      suspended: await outcome('suspended'),
+      restricted: await outcome('restricted'),
+      deletionPending: await outcome('deletion_pending'),
+    }).toEqual({
+      banned: 'not found',
+      suspended: 'not found',
+      restricted: 'active',
+      deletionPending: 'active',
+    });
+    // A decline is not a reach: a banned member's request is still declined.
+    const declinedBanned = await person();
+    await w.join(declinedBanned, ask);
+    await owner`UPDATE users SET status = 'banned', first_name = coalesce(first_name, 'Synthetic') WHERE id = ${declinedBanned}`;
+    const declined = await w.decide(host, ask, declinedBanned, false);
+    expect(declined.ok && declined.value.status).toBe('removed');
+  });
+
   test('approve (count + 1, N32), decline (removed; may ask again), and the managers only', async () => {
     const host = await person();
     const ask = await group(host, { joinRule: 'ask' });
@@ -260,7 +294,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
-  test('refusals: blocked owner (not found, as the read), review, Black Badge, invite only, banned, paused, full', async () => {
+  test('refusals: a group the read hides is not found (blocked owner, review; invite-only and paused to an outsider, P-1018); Black Badge, banned, full; an invitee and a former member keep their answers', async () => {
     const host = await person();
     const [pub, review, invite, paused, tiny] = [
       await group(host),
@@ -269,12 +303,20 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       await group(host, { status: 'paused' }),
       await group(host, { max: 2 }),
     ];
-    const [me, basic, banned, late] = [
+    const [me, basic, banned, late, invitee, former] = [
       await person(),
       await person('BASIC'),
       await person(),
       await person(),
+      await person(),
+      await person(),
     ];
+    // P-1018: the read shows the invite-only group to its invitee and the paused one to a former
+    // member, so they keep the reasons; an outsider is told nothing.
+    await owner`INSERT INTO group_invites (group_id, inviter_id, invitee_id) VALUES (${invite}, ${host}, ${invitee})`;
+    await owner`
+      INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+      VALUES (${paused}, ${former}, 'member', 'left', now())`;
     await owner`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${host}, ${me}, 'group')`;
     await owner`
       INSERT INTO group_members (group_id, user_id, role, status, joined_at)
@@ -287,17 +329,21 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       review: result(await w.join(late, review)),
       badge: result(await w.join(basic, pub)),
       invite: result(await w.join(late, invite)),
+      invitee: result(await w.join(invitee, invite)),
       banned: result(await w.join(banned, pub)),
       paused: result(await w.join(late, paused)),
+      formerPaused: result(await w.join(former, paused)),
       full: result(await w.join(late, tiny)),
       missing: result(await w.join(late, crypto.randomUUID())),
     }).toEqual({
       blocked: 'not found',
       review: 'not found',
       badge: 'badge required',
-      invite: 'invite only',
+      invite: 'not found',
+      invitee: 'invite only',
       banned: 'banned',
-      paused: 'group paused',
+      paused: 'not found',
+      formerPaused: 'group paused',
       full: 'group full',
       missing: 'not found',
     });

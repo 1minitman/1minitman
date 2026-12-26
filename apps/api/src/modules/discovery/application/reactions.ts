@@ -199,7 +199,7 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
           templateCode: 'N03',
           recipient: { kind: 'member', userId },
           params: {
-            name: await store.firstName(tx, otherId),
+            name: await store.nickname(tx, otherId),
             hours: made.window.hoursLeft,
             match_id: made.matchId,
           },
@@ -356,7 +356,8 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
           upsell: BLACK_BADGE_UPSELL,
         });
       case 'blocked_pair':
-        throw new ProblemError('blocked');
+        // P-1017 (MOD-09 rule 12): a blocked pair, either way, is answered as an unknown target.
+        throw new ProblemError('not_found');
       case 'self_reaction':
         throw selfReaction();
       case 'unknown_target':

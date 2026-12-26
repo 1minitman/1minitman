@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { ADMIN_ID, fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import { mockSystem } from './support/shell';
@@ -229,6 +229,25 @@ test.describe('support inbox (A27)', () => {
     expect(patches[0]?.idempotencyKey).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
+  });
+
+  test('P-1021: X8 (i) an assignee the API does not allow is said on the assignee select', async ({
+    page,
+  }) => {
+    const console = await open(page, `/support/inbox/${TICKET}`);
+    console.answer(`PATCH /admin/v1/support/tickets/${TICKET}`, () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'assigned_admin_id', code: 'not_allowed', message: 'English' }],
+      }),
+    );
+    await page.getByTestId('support.set_assignee').selectOption(ADMIN_ID);
+    await page.getByTestId('support.save').click();
+    await expect(page.getByTestId('support.set_assignee')).toHaveAccessibleDescription(
+      /That choice for Assignee isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('support.set_assignee')).toHaveValue(ADMIN_ID);
+    // Said on the field, not as a toast.
+    await expect(page.getByText('Some details need fixing')).toHaveCount(0);
   });
 
   test('merge (rule 9): a whole id of another ticket, confirmed; then the ticket says where it went', async ({

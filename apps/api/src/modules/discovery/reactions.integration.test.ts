@@ -238,9 +238,13 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
 
   test('a mutual Like is a match: the answer, match.created to both, N03 to both', async () => {
     const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('SUPER')]);
+    // P-1030 (H5): a legal first name distinct from the nickname; N03 carries the nickname only.
     await worker.db.execute(sql`
       UPDATE users SET first_name = CASE WHEN id = ${a}::uuid THEN 'Ada' ELSE 'Bisi' END
        WHERE id IN (${a}::uuid, ${b}::uuid)`);
+    await worker.db.execute(sql`
+      UPDATE profiles SET nickname = CASE WHEN user_id = ${a}::uuid THEN 'Starfish' ELSE 'Moonbeam' END
+       WHERE user_id IN (${a}::uuid, ${b}::uuid)`);
     await serve(a, b);
     await serve(b, a);
     const reactions = service();
@@ -261,9 +265,14 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     }
     const n03 = outboxKeys.n03(answer.match!.id);
     expect(await outboxOf(a)).toEqual([`N03 ${n03}:in_app`, `N03 ${n03}:push`]);
-    // N03's copy arguments: the other member's first name and the intro window's hours.
-    expect(await n03Params(a)).toEqual([{ name: 'Bisi', hours: 24, match_id: answer.match!.id }]);
-    expect(await n03Params(b)).toEqual([{ name: 'Ada', hours: 24, match_id: answer.match!.id }]);
+    // N03's copy arguments: the other member's nickname and the intro window's hours.
+    expect(await n03Params(a)).toEqual([
+      { name: 'Moonbeam', hours: 24, match_id: answer.match!.id },
+    ]);
+    expect(await n03Params(b)).toEqual([
+      { name: 'Starfish', hours: 24, match_id: answer.match!.id },
+    ]);
+    expect(JSON.stringify([await n03Params(a), await n03Params(b)])).not.toMatch(/Ada|Bisi/);
     // b had a's N01 before the match.
     expect((await outboxOf(b)).filter((row) => row.startsWith('N03'))).toEqual([
       `N03 ${n03}:in_app`,
@@ -457,14 +466,27 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     expect(await outboxOf(b)).toEqual(outbox);
   });
 
-  test('blocked either way is 403 blocked; self is 422 self; an unknown target is 404', async () => {
-    const [a, b] = await Promise.all([newMember('ACTIVE'), newMember('ACTIVE')]);
+  test('blocked either way answers exactly as an unknown target, 404 (P-1017, MOD-09 rule 12); self is 422 self', async () => {
+    const [a, b, c, d] = await Promise.all([
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+      newMember('ACTIVE'),
+    ]);
     await worker.db.execute(
-      sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${b}::uuid, ${a}::uuid, 'spec_profile')`,
+      sql`INSERT INTO blocks (blocker_id, blocked_id, surface)
+          VALUES (${b}::uuid, ${a}::uuid, 'spec_profile'), (${a}::uuid, ${c}::uuid, 'spec_profile')`,
     );
     const ghost = randomUUID();
-    await serve(a, b, a, ghost);
-    expect(await problemOf(react(service(), a, b, 'like'))).toEqual({ code: 'blocked' });
+    await serve(a, b, a, ghost, c, d);
+    const unknown = await problemOf(react(service(), a, ghost, 'pass'));
+    expect(unknown).toEqual({ code: 'not_found' });
+    // Blocked by the target, and blocking the target: the unknown target's answer, byte for byte.
+    expect(await problemOf(react(service(), a, b, 'like'))).toEqual(unknown);
+    expect(await problemOf(react(service(), a, c, 'like'))).toEqual(unknown);
+    // The positive control: a served, unblocked target is reacted to.
+    await react(service(), a, d, 'pass');
+    expect(await reactionRow(a, d)).toBeDefined();
     expect(await problemOf(react(service(), a, a, 'like'))).toMatchObject({
       code: 'validation',
       errors: [{ path: 'target_id', code: 'self' }],

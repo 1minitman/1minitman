@@ -14,12 +14,14 @@ import { LoadFailed, Loading, SentNotices, type SentRequest } from '../access/rb
 import { formatDayTime } from '../auth/format';
 import {
   draftFromRule,
+  hasPattern,
   isPending,
   type AbuseRule,
   type AbuseRuleHits,
   type RuleDraft,
 } from '../lib/abuse-rules';
 import { t } from '../lib/i18n';
+import type { ApiProblem } from '../lib/problem';
 import { dataTableLabels } from '../lib/labels';
 import { RuleDryRun, RuleForm, RulePending } from '../safety/rule-editor';
 import { ruleActionLabel, ruleKindLabel } from '../safety/rule-labels';
@@ -108,8 +110,15 @@ function RuleBody({
   onSent: (request: SentRequest) => void;
 }) {
   const { holds } = useHolds();
-  const [draft, setDraft] = useState<RuleDraft>(() => draftFromRule(rule));
+  const [draft, setDraftState] = useState<RuleDraft>(() => draftFromRule(rule));
+  // P-1021 (X8 (k)): the dry run's refusal of the pattern, under the pattern until the draft changes.
+  const [tried, setTried] = useState<ApiProblem>();
+  const setDraft = (next: RuleDraft) => {
+    setTried(undefined);
+    setDraftState(next);
+  };
   const canManage = holds('abuse_rules.manage');
+  const showsPattern = !isPending(rule) && canManage && hasPattern(draft.kind);
   return (
     <>
       <RuleDetails rule={rule} />
@@ -124,6 +133,7 @@ function RuleBody({
               onDraft={setDraft}
               onReload={onReload}
               onSent={onSent}
+              tried={tried}
             />
           </Panel>
         ) : (
@@ -131,7 +141,17 @@ function RuleBody({
             {t('admin.rules.read_only')}
           </p>
         )}
-        <RuleDryRun rule={rule} draft={draft} />
+        <RuleDryRun
+          rule={rule}
+          draft={draft}
+          onRefused={(problem) => {
+            if (!showsPattern || !problem.errors.some((error) => error.path === 'pattern')) {
+              return false;
+            }
+            setTried(problem);
+            return true;
+          }}
+        />
       </div>
       <RuleHits rule={rule} canOpenMembers={holds('users.read')} />
     </>
