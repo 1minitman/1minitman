@@ -5,17 +5,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // P-0951: every key the register lists has English in the bundle, and waits on one of the copy
 // gaps the coordinator ruled (P-1016 adds GAP-MOD02-10, the console's own wording;
 // P-1056 adds A35's fail-closed words to it; P-1083 adds GAP-MOD10-120, the invoice PDF's wording;
-// P-1090 adds GAP-MOD10-121, the billing web app's own wording).
+// P-1084 adds GAP-MOD15-35, the website's own wording).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('121 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(121);
+  test('123 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(123);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 4 billing web labels', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 6 website labels', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -25,7 +25,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD02-15': 30,
       'GAP-MOD02-10': 30,
       'GAP-MOD10-120': 18,
-      'GAP-MOD10-121': 4,
+      'GAP-MOD15-35': 6,
     });
   });
 });
