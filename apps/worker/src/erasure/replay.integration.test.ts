@@ -3,7 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import type { ExportStorage } from '../exports/settings';
-import { ErasureRefusedError, runErasure } from '../jobs/erasure-run';
+import { ErasureRefusedError, erasureStorage, runErasure } from '../jobs/erasure-run';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
 import {
@@ -318,5 +318,51 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     expect(quiet.lines.some((line) => line.message.includes('without a valid signature'))).toBe(
       true,
     );
+  });
+
+  test('review of #1030: during a rotation an entry signed with the previous key still replays', async () => {
+    const OLD = 'd'.repeat(40);
+    const NEW = 'e'.repeat(40);
+    const oldKeyed: ErasureLogStorage = logOk.ok ? { ...logOk, hmacKey: OLD } : logOk;
+    const rotating: ErasureLogStorage = logOk.ok
+      ? { ...logOk, hmacKey: NEW, hmacPreviousKey: OLD }
+      : logOk;
+    const a = await dueMember();
+    expect(
+      (
+        await runErasure(
+          worker,
+          { media, exports: exportsOk, log: oldKeyed },
+          { onlyIds: [a.deletionId] },
+        )
+      ).executed,
+    ).toBe(1);
+    await restoreUser(a.userId);
+    await owner`UPDATE account_deletions
+                   SET status = 'scheduled', executed_at = NULL, erasure_logged_at = NULL
+                 WHERE id = ${a.deletionId}::uuid`;
+    const counts = await replayErasures(worker, deps({ log: () => rotating }), {
+      logger: recordingLogger(),
+      since: DUMP,
+    });
+    expect(counts.replayed).toBe(1);
+    expect((await userOf(a.userId))!.status).toBe('deleted');
+  });
+
+  test('review of #1030: a hosted worker without the key warns that its entries are unsigned', () => {
+    const logger = recordingLogger();
+    erasureStorage(
+      { media: () => media, exports: () => exportsOk, log: () => logOk },
+      'staging',
+      logger,
+    );
+    expect(logger.lines.some((line) => line.message.includes('entries are unsigned'))).toBe(true);
+    const local = recordingLogger();
+    erasureStorage(
+      { media: () => media, exports: () => exportsOk, log: () => logOk },
+      'local',
+      local,
+    );
+    expect(local.lines.some((line) => line.message.includes('entries are unsigned'))).toBe(false);
   });
 });

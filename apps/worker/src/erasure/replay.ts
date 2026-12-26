@@ -185,7 +185,13 @@ export const replayErasures = async (
   let badSignature = 0;
   const trusted = key
     ? entries.filter((entry) => {
-        const signature = entrySignature(entry, key);
+        // During a rotation an entry signed with the replaced key still counts (DB-05 §13.3).
+        const previous = storage.log.ok ? storage.log.hmacPreviousKey : undefined;
+        const current = entrySignature(entry, key);
+        const signature =
+          current !== 'valid' && previous && entrySignature(entry, previous) === 'valid'
+            ? 'valid'
+            : current;
         if (signature === 'absent') unsigned += 1;
         if (signature === 'invalid') badSignature += 1;
         return signature === 'valid';

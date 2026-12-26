@@ -27,7 +27,14 @@ export interface ErasureLogEntry {
 export type EntrySignature = 'valid' | 'invalid' | 'absent';
 
 export type ErasureLogStorage =
-  { ok: true; target: ObjectTarget; hmacKey?: string } | { ok: false; missing: string[] };
+  | {
+      ok: true;
+      target: ObjectTarget;
+      hmacKey?: string;
+      /** During a key rotation: the replaced key, still accepted by the replay (never used to sign). */
+      hmacPreviousKey?: string;
+    }
+  | { ok: false; missing: string[] };
 
 /** The bytes an entry's signature covers: the three fields, in order, `|`-joined. */
 const signedText = (entry: ErasureLogEntry) =>
@@ -174,6 +181,7 @@ type LogEnv = Partial<
     | 'R2_BACKUPS_ACCESS_KEY_ID'
     | 'R2_BACKUPS_SECRET_ACCESS_KEY'
     | 'ERASURE_LOG_HMAC_KEY'
+    | 'ERASURE_LOG_HMAC_KEY_PREVIOUS'
   >
 >;
 
@@ -206,6 +214,9 @@ export const erasureLogTarget = (env: LogEnv): ErasureLogStorage => {
       bucket: bucket!,
     },
     ...(env.ERASURE_LOG_HMAC_KEY ? { hmacKey: env.ERASURE_LOG_HMAC_KEY } : {}),
+    ...(env.ERASURE_LOG_HMAC_KEY_PREVIOUS
+      ? { hmacPreviousKey: env.ERASURE_LOG_HMAC_KEY_PREVIOUS }
+      : {}),
   };
 };
 

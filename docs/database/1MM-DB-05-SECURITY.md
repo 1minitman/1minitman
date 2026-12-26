@@ -665,7 +665,13 @@ Residual risks, both owner items:
   written before the key was set are unsigned: after setting it, re-sign them by clearing the
   mark (`UPDATE account_deletions SET erasure_logged_at = NULL WHERE status = 'executed'`), and the
   next `erasure.run` writes each one again, signed. Until the key is set, the replay relies on
-  `--since` and the dry run.
+  `--since` and the dry run, and the worker warns on every run that its entries are unsigned.
+- Rotating the key: set the new key as `ERASURE_LOG_HMAC_KEY` and the old one as
+  `ERASURE_LOG_HMAC_KEY_PREVIOUS` (accepted by the replay, never used to sign), re-sign the entries
+  by clearing the mark as above, and remove the old key only once every entry is re-signed and no
+  restore is under way. The key and the `backups` token sit in the same worker environment, so
+  whoever can read that environment can still sign an entry; the key guards against a leaked or
+  misused bucket token, not a compromised worker.
 
 ## 14. Checklist for a change that touches roles, grants or policies
 

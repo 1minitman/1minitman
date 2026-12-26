@@ -42,6 +42,10 @@ const EnvSchema = z
     ERASURE_LOG_HMAC_KEY: optional.refine((v) => v === undefined || v.length >= 32, {
       message: 'ERASURE_LOG_HMAC_KEY needs at least 32 characters when set',
     }),
+    /** During a rotation, the replaced key: still accepted by the replay, never used to sign. */
+    ERASURE_LOG_HMAC_KEY_PREVIOUS: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'ERASURE_LOG_HMAC_KEY_PREVIOUS needs at least 32 characters when set',
+    }),
     // ---- exports.admin.build and exports.admin.purge (MOD-01-WRK-02, TRX-118): the console
     // exports bucket, with the media token the API signs download links with. Optional: without
     // them a queued export ends `failed` (`storage_not_configured`).
