@@ -37,8 +37,8 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
   // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + webhooks.scrub from 0305
-  // (TRX-813); the database test checks the rows.
-  expect(names).toHaveLength(89);
+  // (TRX-813) + evidence.freeze from 0316 (TRX-839); the database test checks the rows.
+  expect(names).toHaveLength(90);
 });
 
 test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
