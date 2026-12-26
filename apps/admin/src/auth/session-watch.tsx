@@ -33,7 +33,7 @@ const SESSION_REVOKED = 'session.revoked';
 
 const timeLeft = (minutes: number) => {
   if (minutes <= 0) return t('admin.idle.under_minute');
-  return minutes === 1 ? t('admin.idle.one_minute') : t('admin.idle.minutes', { minutes });
+  return t('admin.idle.minutes', { minutes });
 };
 
 export const SessionWatch = () => {

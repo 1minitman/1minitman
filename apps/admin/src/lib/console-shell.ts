@@ -17,7 +17,7 @@ export const relativeTime = (iso: string, now: number = Date.now()): string => {
   if (elapsed < HOUR) return t('admin.time.minutes_ago', { count: Math.floor(elapsed / MINUTE) });
   if (elapsed < DAY) return t('admin.time.hours_ago', { count: Math.floor(elapsed / HOUR) });
   const days = Math.floor(elapsed / DAY);
-  return days === 1 ? t('admin.time.day_ago') : t('admin.time.days_ago', { count: days });
+  return t('admin.time.days_ago', { count: days });
 };
 
 /** Priority 1 is high: the "Urgent" mark and the banner ([SQL] `admin_notifications`). */

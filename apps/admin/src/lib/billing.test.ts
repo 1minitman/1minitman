@@ -97,6 +97,10 @@ describe('money', () => {
 
   it('the local charge for reference: two decimals and the currency, or nothing', () => {
     expect(chargedText(1560000, 'NGN')).toBe('NGN 15,600.00');
+    // P-1094 (survey A-3): each currency's own exponent, not a blanket 100.
+    expect(chargedText(1200, 'JPY')).toBe('JPY 1,200');
+    expect(chargedText(1250, 'KWD')).toBe('KWD 1.250');
+    expect(chargedText(999, 'XXQ')).toBe('XXQ 9.99');
     expect(chargedText(null, 'NGN')).toBeNull();
     expect(chargedText(500, null)).toBeNull();
   });

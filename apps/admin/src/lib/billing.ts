@@ -181,16 +181,33 @@ export const usdWords = (cents: number) => {
 };
 
 /**
- * The local charge as the provider took it, for reference only (never summed): the amount in the
- * currency's minor units shown with two decimals, and its code.
+ * How many decimal places `currency` has (ISO 4217: JPY 0, NGN 2, KWD 3), from the engine's own
+ * currency data; an unknown code is taken as 2 (P-1094, survey A-3).
  */
-export const chargedText = (minor: number | null, currency: string | null) =>
-  minor === null || currency === null
-    ? null
-    : `${currency} ${(minor / 100).toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`;
+export const minorDigits = (currency: string): number => {
+  try {
+    return (
+      new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
+        .maximumFractionDigits ?? 2
+    );
+  } catch {
+    return 2;
+  }
+};
+
+/**
+ * The local charge as the provider took it, for reference only (never summed): the amount in the
+ * currency's minor units, scaled by that currency's own exponent and shown with its decimals
+ * ("JPY 1,200", "NGN 4,500.00", "KWD 1.250"), and its code.
+ */
+export const chargedText = (minor: number | null, currency: string | null) => {
+  if (minor === null || currency === null) return null;
+  const digits = minorDigits(currency);
+  return `${currency} ${(minor / 10 ** digits).toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
+};
 
 /** "billedVia decides every action": the stores bill these, so our server changes nothing. */
 export const isStoreBilled = (provider: string) =>
