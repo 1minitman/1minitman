@@ -94,7 +94,7 @@ describe.skipIf(!ready)('admin access schema (migration 0009) and seed', () => {
       // The console search's length of migration 0290 (P-1008, GAP-MOD00-82): narrow only.
       'admin.search_query_min_chars': 2,
       'admin.search_query_max_chars': 100,
-      // P-1043 (TRX-819): a console export link's own life, migration 0312.
+      // P-1043 (TRX-819): a console export link's own life, migration 0322.
       'admin.export_link_ttl_minutes': 60,
     };
     expect(Object.keys(byKey).sort()).toEqual(Object.keys(expected).sort());

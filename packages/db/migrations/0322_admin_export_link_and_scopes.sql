@@ -1,4 +1,4 @@
--- 0312 · P-1043 (TRX-819; P-1040 survey of admin access to member data): a console export's link
+-- 0322 · P-1043 (TRX-819; P-1040 survey of admin access to member data): a console export's link
 -- gets a short life of its own, the newsletter export needs a fresh step-up, and the case and
 -- report permissions are no longer held in a city scope. Phase: expand; data only.
 --

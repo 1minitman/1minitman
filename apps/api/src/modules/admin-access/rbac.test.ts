@@ -481,7 +481,7 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
     });
     expect((await grant('country', 'NG')).ok).toBe(true);
     // Ruling (ii): users.read still allows city, so a mixed role's city grant is accepted, as
-    // migration 0312's guard keeps one.
+    // migration 0322's guard keeps one.
     const mixed = await role('safetymixed', ['users.read', 'cases.read', 'reports.read']);
     expect(
       (

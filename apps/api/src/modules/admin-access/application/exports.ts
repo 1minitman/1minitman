@@ -112,7 +112,7 @@ export interface ExportsRepository {
 /** Signs a GET of an object in the `exports` bucket for `seconds`. */
 export type ExportLinkSigner = (key: string, seconds: number) => { url: string };
 
-/** P-1043 (TRX-819): `admin.export_link_ttl_minutes`'s seeded value and bounds (migration 0312). */
+/** P-1043 (TRX-819): `admin.export_link_ttl_minutes`'s seeded value and bounds (migration 0322). */
 export const EXPORT_LINK_TTL_MINUTES = { fallback: 60, min: 5, max: 60 } as const;
 
 /**

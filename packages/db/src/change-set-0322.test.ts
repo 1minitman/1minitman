@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0312_admin_export_link_and_scopes.sql (P-1043, TRX-819; P-1040 survey): the
+// Proves migration 0322_admin_export_link_and_scopes.sql (P-1043, TRX-819; P-1040 survey): the
 // console export link's own life key, the newsletter export's step-up, and the case and report
 // permissions held in no city scope, with the guard that stops the file while a live city grant
 // of a role whose every permission loses city exists (ruling (ii)), and names each city grant of
@@ -25,7 +25,7 @@ const owner = postgres(url ?? '', {
 const run = crypto.randomUUID().slice(0, 8);
 const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
 
-const FILE = join(import.meta.dir, '..', 'migrations', '0312_admin_export_link_and_scopes.sql');
+const FILE = join(import.meta.dir, '..', 'migrations', '0322_admin_export_link_and_scopes.sql');
 const CASE_AND_REPORT = [
   'cases.assign',
   'cases.claim',
@@ -39,7 +39,7 @@ const guardBlock = (): string => {
   const text = readFileSync(FILE, 'utf8');
   const start = text.indexOf('DO $$');
   const end = text.indexOf('END $$;', start);
-  if (start < 0 || end < 0) throw new Error('0312 has no DO block');
+  if (start < 0 || end < 0) throw new Error('0322 has no DO block');
   return text.slice(start, end + 'END $$;'.length);
 };
 
@@ -82,7 +82,7 @@ afterAll(async () => {
 });
 
 describe.skipIf(!ready)(
-  '0312 · export link life, newsletter step-up, no city scope on cases and reports (P-1043)',
+  '0322 · export link life, newsletter step-up, no city scope on cases and reports (P-1043)',
   () => {
     test('admin.export_link_ttl_minutes 60 (5 to 60 minutes), not public, in the admin group', async () => {
       const rows = await owner<Record<string, unknown>[]>`
@@ -140,7 +140,7 @@ describe.skipIf(!ready)(
           const roleKey = `p_${key}_${letters}`;
           const [made] = await tx<{ id: string }[]>`
             INSERT INTO admin_roles (key, name, description)
-            VALUES (${roleKey}, ${`Test ${key}`}, 'A role made by the 0312 test')
+            VALUES (${roleKey}, ${`Test ${key}`}, 'A role made by the 0322 test')
             RETURNING id`;
           for (const permission of permissions) {
             await tx`INSERT INTO admin_role_permissions (role_id, permission_key)

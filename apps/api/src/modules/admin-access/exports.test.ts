@@ -427,7 +427,7 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
       .select({ expiresAt: adminExports.expiresAt })
       .from(adminExports)
       .where(eq(adminExports.id, id));
-    // The file has two hours left; the link gets the seeded 60 minutes (migration 0312).
+    // The file has two hours left; the link gets the seeded 60 minutes (migration 0322).
     const life = new Date(link.expires_at).getTime() - before;
     expect(life).toBeGreaterThanOrEqual(HOUR_MS - 1_000);
     expect(life).toBeLessThan(HOUR_MS + 5_000);
