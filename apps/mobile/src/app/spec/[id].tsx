@@ -33,6 +33,7 @@ import { useDeckStore } from '@/stores/deck';
 import { handOffSheet } from '@/lib/safety';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
+import { photoCacheKey, photoUri } from '@/lib/photo';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -145,7 +146,14 @@ export default function SpecProfileScreen() {
   }
 
   const profile = spec.data;
-  const photos = profile.photo_urls;
+  // P-1104: each photo at the card size, cached by its media id, else its own URL.
+  const photos = profile.photo_urls.map((url, index) => {
+    const sized = profile.photo_variants_list?.[index];
+    return {
+      url: photoUri(url, sized, 'card') ?? url,
+      cacheKey: photoCacheKey(sized?.media_id, sized, 'card'),
+    };
+  });
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D4">
       <View className="flex-row items-center justify-between px-4">
@@ -170,7 +178,7 @@ export default function SpecProfileScreen() {
               }
               testID="spec.photos"
             >
-              {photos.map((url, index) => {
+              {photos.map(({ url, cacheKey }, index) => {
                 const label = fillMessage(t('spec.photo.label'), {
                   position: index + 1,
                   count: photos.length,
@@ -183,6 +191,7 @@ export default function SpecProfileScreen() {
                   <RemoteImage
                     key={url}
                     uri={url}
+                    {...(cacheKey ? { cacheKey } : {})}
                     accessibilityLabel={label}
                     style={size}
                     testID={`spec.photo.${index}`}

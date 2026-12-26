@@ -466,6 +466,25 @@ describe('D4 a spec profile', () => {
     expect(node?.props.animationType).toBe('fade');
   });
 
+  it('shows each photo at the card size, keyed by its media id; the URL when there is no size (P-1104)', async () => {
+    const media = '0190f0f0-0000-7000-8000-0000000000aa';
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      photo_variants_list: [
+        { media_id: media, avatar: null, card: 'https://m.test/1-card.webp', full: null },
+        { media_id: media.replace('aa', 'ab'), avatar: null, card: null, full: null },
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0').props.source).toEqual([
+      { uri: 'https://m.test/1-card.webp', cacheKey: `${media}:card` },
+    ]);
+    expect(screen.getByTestId('spec.photo.1').props.source).toEqual([
+      { uri: PROFILE.photo_urls[1], cacheKey: `${media.replace('aa', 'ab')}:original` },
+    ]);
+  });
+
   it('loads the photo shown and its neighbours only, never all at once (P-1103)', async () => {
     const urls = [1, 2, 3, 4].map((n) => `https://media.example.test/${n}.webp`);
     calls.spec.mockResolvedValue({ ...PROFILE, photo_urls: urls });

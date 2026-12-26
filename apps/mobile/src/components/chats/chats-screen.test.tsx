@@ -401,6 +401,24 @@ test('both lists poll while the socket is down (P-0810), and not while it is ope
   expect(interval(CONVERSATIONS_KEY)).toBe(false);
 });
 
+test("a chat row loads the 256 px avatar, keyed by the photo's media id (P-1104)", async () => {
+  const media = '0190f0f0-0000-7000-8000-0000000000aa';
+  calls.conversations.mockResolvedValue(
+    pageOf([
+      row(1, {
+        other_photo_url: 'https://m.test/o.webp',
+        other_photo_media_id: media,
+        other_photo_variants: { avatar: 'https://m.test/a.webp', card: null, full: null },
+      }),
+    ]),
+  );
+  await open();
+  const photo = await screen.findByTestId(`chats.row.${row(1).conversation_id}.photo`);
+  expect(photo.props.source).toEqual([
+    { uri: 'https://m.test/a.webp', cacheKey: `${media}:avatar` },
+  ]);
+});
+
 test('a new match redraws the fresh-matches strip, not the chat rows (P-1103)', async () => {
   const rows = Array.from({ length: 30 }, (_, i) =>
     row(i + 1, {

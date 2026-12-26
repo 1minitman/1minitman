@@ -26,6 +26,7 @@ import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { armIntro } from '@/lib/use-intro-session';
 import { RemoteImage } from '@/components/remote-image';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
+import { avatarOf } from '@/lib/photo';
 
 /**
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
@@ -174,9 +175,9 @@ export default function MatchScreen() {
         {t(maybe ? 'maybe.title' : 'match.title')}
       </Text>
       <View className="items-center gap-2">
-        {other.photo_url ? (
+        {avatarOf(other) ? (
           <RemoteImage
-            uri={other.photo_url}
+            {...avatarOf(other)!}
             className="h-28 w-28 rounded-full"
             testID="match.photo"
             // Decorative: the name is the next line (1MM-STD-03 section 7.4 rule 3).
