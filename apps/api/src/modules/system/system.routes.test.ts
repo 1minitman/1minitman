@@ -89,7 +89,7 @@ describe('GET /health/worker (P-1087)', () => {
     expect(unread.status).toBe(503);
     expect(await unread.json()).toEqual({
       status: 'down',
-      detail: 'heartbeat not read: worker heartbeat read timed out after 1000 ms',
+      detail: 'heartbeat not read',
     });
   });
 

@@ -4,7 +4,8 @@ import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { alertChannelsFromEnv, type Fetch } from './channels';
 import {
-  ALERT_CURSOR_KEY,
+  ALERT_MAX_ATTEMPTS,
+  alertCursorKey,
   deliverAlerts,
   type AlertChannel,
   type AlertEvent,
@@ -34,7 +35,7 @@ const JOB_LINK = `/jobs/test-p1087-${RUN}`;
 const SENTINEL_TITLE = 'SENTINEL-TITLE-AAAA';
 const SENTINEL_BODY = 'SENTINEL-BODY-BBBB';
 
-/** Redis as the pass uses it: GET, SET (with NX and EX), DEL. */
+/** Redis as the pass uses it: GET, SET (with NX and EX), DEL, INCR, EXPIRE. */
 const memoryRedis = () => {
   const store = new Map<string, string>();
   const redis: AlertRedis = {
@@ -42,6 +43,12 @@ const memoryRedis = () => {
       const [key = '', value = '', ...options] = args;
       if (command === 'GET') return Promise.resolve(store.get(key) ?? null);
       if (command === 'DEL') return Promise.resolve(store.delete(key) ? 1 : 0);
+      if (command === 'EXPIRE') return Promise.resolve(store.has(key) ? 1 : 0);
+      if (command === 'INCR') {
+        const next = Number(store.get(key) ?? '0') + 1;
+        store.set(key, String(next));
+        return Promise.resolve(next);
+      }
       if (command === 'SET') {
         if (options.includes('NX') && store.has(key)) return Promise.resolve(null);
         store.set(key, value);
@@ -108,13 +115,14 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
       SELECT a::uuid, ${b.type}, ${b.priority}, ${SENTINEL_TITLE}, ${SENTINEL_BODY},
              ${b.link ?? null}, ${b.key}
         FROM unnest(${admins}::text[]) AS a`;
-  /** The cursor just before this transaction's bells. */
+  /** A channel cursor just before this transaction's bells (they share its start). */
   const cursorBefore = async (tx: QuerySql) => {
     const [row] = await tx<{ micros: string }[]>`
       SELECT ((extract(epoch FROM now()) * 1000000)::bigint - 1)::text AS micros`;
-    return row!.micros;
+    return `${row!.micros}:ffffffff-ffff-ffff-ffff-ffffffffffff`;
   };
-  const pass = (tx: QuerySql, redis: AlertRedis, channels: AlertChannel[]) =>
+  const cursorMicros = (value: string | undefined) => BigInt((value ?? '0:').split(':')[0]!);
+  const pass = (tx: QuerySql, redis: AlertRedis, channels: AlertChannel[], batchSize?: number) =>
     deliverAlerts({
       sql: tx,
       redis,
@@ -124,6 +132,7 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
       logger: recordingLogger(),
       redisTimeoutMs: 1000,
       settleMs: 0,
+      ...(batchSize === undefined ? {} : { batchSize }),
     });
 
   test('the first start sets the cursor to now and sends none of the backlog', async () => {
@@ -133,7 +142,9 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
       const { channel, sent } = recordingChannel('email');
       const first = await pass(tx, redis, [channel]);
       expect(first).toMatchObject({ started: true, sent: 0 });
-      expect(store.get(ALERT_CURSOR_KEY)).toBe(String(BigInt(await cursorBefore(tx)) + 1n));
+      expect(cursorMicros(store.get(alertCursorKey('email')))).toBe(
+        cursorMicros(await cursorBefore(tx)) + 1n,
+      );
       // The bells of that instant are not after the cursor: never sent.
       await pass(tx, redis, [channel]);
       expect(sent.filter(({ event }) => mine(event))).toEqual([]);
@@ -151,7 +162,7 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
         link: JOB_LINK,
       });
       const { store, redis } = memoryRedis();
-      store.set(ALERT_CURSOR_KEY, await cursorBefore(tx));
+      store.set(alertCursorKey('email'), await cursorBefore(tx));
       const { channel, sent } = recordingChannel('email');
       await pass(tx, redis, [channel]);
       const events = sent.filter(({ event }) => mine(event)).map(({ event }) => event);
@@ -185,7 +196,8 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
         { fetcher, resendFetch, timeoutMs: 1000 },
       );
       const { store, redis } = memoryRedis();
-      store.set(ALERT_CURSOR_KEY, await cursorBefore(tx));
+      store.set(alertCursorKey('email'), await cursorBefore(tx));
+      store.set(alertCursorKey('chat'), await cursorBefore(tx));
       await pass(tx, redis, channels);
       const email = bodies.email.filter((body) => body.includes(TYPE.high));
       const chat = bodies.chat.filter((body) => body.includes(TYPE.high));
@@ -203,19 +215,21 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
     });
   });
 
-  test('a failed send is retried next pass, without losing it or sending the other channel twice', async () => {
+  test('a failed send is retried next pass on its channel only, without losing it or sending twice', async () => {
     await rolledBack(async (tx, admins) => {
       await bells(tx, admins, { type: TYPE.high, priority: 1, key: `k-${RUN}` });
       const { store, redis } = memoryRedis();
       const start = await cursorBefore(tx);
-      store.set(ALERT_CURSOR_KEY, start);
+      store.set(alertCursorKey('email'), start);
+      store.set(alertCursorKey('chat'), start);
       const email = recordingChannel('email');
       const chat = recordingChannel('chat');
       chat.channel.fail = true;
       const first = await pass(tx, redis, [email.channel, chat.channel]);
       expect(first.failed).toBeGreaterThanOrEqual(1);
-      // The cursor did not pass the failed event.
-      expect(BigInt(store.get(ALERT_CURSOR_KEY)!)).toBeLessThanOrEqual(BigInt(start));
+      // The chat cursor did not pass the failed event; the e-mail cursor moved on regardless.
+      expect(store.get(alertCursorKey('chat'))).toBe(start);
+      expect(cursorMicros(store.get(alertCursorKey('email')))).toBeGreaterThan(cursorMicros(start));
       chat.channel.fail = false;
       await pass(tx, redis, [email.channel, chat.channel]);
       await pass(tx, redis, [email.channel, chat.channel]);
@@ -223,21 +237,64 @@ describe.skipIf(!databaseTestsReady)('external alerts on PostgreSQL (P-1087)', (
         list.filter(({ event }) => event.type === TYPE.high).length;
       expect(count(email.sent)).toBe(1);
       expect(count(chat.sent)).toBe(1);
-      expect(BigInt(store.get(ALERT_CURSOR_KEY)!)).toBeGreaterThan(BigInt(start));
+      expect(cursorMicros(store.get(alertCursorKey('chat')))).toBeGreaterThan(cursorMicros(start));
     });
   });
 
-  test('with no channel set, a pass sends nothing and still moves the cursor', async () => {
+  test('review of #1054: a channel that always fails gives up after the attempts and never holds up the other channel, past a batch', async () => {
+    await rolledBack(async (tx, admins) => {
+      for (const n of [1, 2, 3]) {
+        await bells(tx, admins, { type: TYPE.high, priority: 1, key: `k-${RUN}-${n}` });
+      }
+      const { store, redis } = memoryRedis();
+      const start = await cursorBefore(tx);
+      store.set(alertCursorKey('email'), start);
+      store.set(alertCursorKey('chat'), start);
+      const email = recordingChannel('email');
+      const chat = recordingChannel('chat');
+      chat.channel.fail = true;
+      // Batch 2 against nine rows (three events of three admins): more rows than a batch.
+      let abandoned = 0;
+      for (let n = 0; n < ALERT_MAX_ATTEMPTS * 4; n += 1) {
+        abandoned += (await pass(tx, redis, [email.channel, chat.channel], 2)).abandoned;
+      }
+      const mineSent = email.sent.filter(({ event }) => event.type === TYPE.high);
+      expect(mineSent.map(({ event }) => event.id).sort()).toHaveLength(3);
+      expect(new Set(mineSent.map(({ event }) => event.id)).size).toBe(3);
+      expect(abandoned).toBeGreaterThanOrEqual(3);
+      expect(chat.sent).toEqual([]);
+      // Both cursors are past this transaction's rows: the dead channel no longer pins anything.
+      expect(cursorMicros(store.get(alertCursorKey('chat')))).toBeGreaterThan(cursorMicros(start));
+      // And an abandoned event is not tried again.
+      const failedBefore = (await pass(tx, redis, [email.channel, chat.channel], 2)).failed;
+      expect(failedBefore).toBe(0);
+    });
+  });
+
+  test('review of #1054: one transaction of more rows than a batch (one instant) is read in full', async () => {
+    await rolledBack(async (tx, admins) => {
+      for (const n of [1, 2, 3, 4]) {
+        await bells(tx, admins, { type: TYPE.high, priority: 1, key: `k-${RUN}-i${n}` });
+      }
+      const { store, redis } = memoryRedis();
+      store.set(alertCursorKey('email'), await cursorBefore(tx));
+      const email = recordingChannel('email');
+      for (let n = 0; n < 8; n += 1) await pass(tx, redis, [email.channel], 2);
+      const ids = email.sent
+        .filter(({ event }) => event.type === TYPE.high)
+        .map(({ event }) => event.id);
+      expect(new Set(ids).size).toBe(4);
+      expect(ids).toHaveLength(4);
+    });
+  });
+
+  test('with no channel set, a pass reads nothing and writes nothing', async () => {
     await rolledBack(async (tx, admins) => {
       await bells(tx, admins, { type: TYPE.high, priority: 1, key: `k-${RUN}` });
       const { store, redis } = memoryRedis();
-      const start = await cursorBefore(tx);
-      store.set(ALERT_CURSOR_KEY, start);
       const outcome = await pass(tx, redis, []);
-      expect(outcome).toMatchObject({ started: false, sent: 0, failed: 0 });
-      expect(outcome.events).toBeGreaterThanOrEqual(1);
-      expect(BigInt(store.get(ALERT_CURSOR_KEY)!)).toBeGreaterThan(BigInt(start));
-      expect([...store.keys()].filter((key) => key.startsWith('alerts:sent:'))).toEqual([]);
+      expect(outcome).toMatchObject({ started: false, events: 0, sent: 0, failed: 0 });
+      expect([...store.keys()]).toEqual([]);
     });
   });
 });

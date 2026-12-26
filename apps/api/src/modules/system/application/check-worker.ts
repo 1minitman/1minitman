@@ -16,11 +16,9 @@ export const createCheckWorker =
     let raw: string | null;
     try {
       raw = await read();
-    } catch (error) {
-      return {
-        status: 'down',
-        detail: `heartbeat not read: ${error instanceof Error ? error.message : 'unreachable'}`,
-      };
+    } catch {
+      // A fixed label: the route is public, so no store error text leaves it (review of #1054).
+      return { status: 'down', detail: 'heartbeat not read' };
     }
     if (raw === null) return { status: 'down', detail: 'no heartbeat' };
     let parsed: unknown;
