@@ -24,7 +24,7 @@ import {
   type LapseChoice,
 } from '@/lib/lapse';
 import { useIsOnline } from '@/lib/network';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import { usePreferencesStore } from '@/stores/preferences';
 import { RemoteImage } from '@/components/remote-image';
 import { useCaptureProtection } from '@/lib/capture-protection';
@@ -60,7 +60,7 @@ export default function LapseChoices() {
   const online = useIsOnline() !== false;
   const select = useHaptic('selection');
   const view = useQuery({ queryKey: LAPSE_KEY, queryFn: lapseCalls.view });
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   // "Renew instead" (P-0934): where the plan is billed, as BL1's manage link (https only).
   const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
   const renewUrl = manageUrl(

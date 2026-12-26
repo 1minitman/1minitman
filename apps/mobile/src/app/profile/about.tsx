@@ -13,7 +13,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { dayOf, profileCalls, type Profile, type ProfilePatch } from '@/lib/profile';
-import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { charCount, NICKNAME_MAX } from '@/lib/sign-up/rules';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
@@ -45,7 +45,7 @@ export default function AboutYou() {
   const queryClient = useQueryClient();
   const online = useIsOnline();
   const locale = usePreferencesStore((state) => state.locale);
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const profile = me.data?.profile ?? null;
   // Untouched, the form is the profile read; the first edit takes a copy (and a reload drops it).
   const [edited, setDraft] = useState<Draft | null>(null);

@@ -13,7 +13,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { slotsOf, type SlotKind } from '@/lib/profile';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import { flowOf, useUpgradeFlow } from '@/lib/upgrade-flow';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { useCaptureProtection } from '@/lib/capture-protection';
@@ -43,7 +43,7 @@ export default function UpgradeMedia() {
   const online = useIsOnline() !== false;
   const plan = flowOf(useLocalSearchParams<{ plan?: string }>().plan) ?? 'premium';
   const flow = useUpgradeFlow('media');
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const adding = useMediaUpload(() => void queryClient.invalidateQueries({ queryKey: ME_KEY }));
   const screen = plan === 'gold' ? 'GD4' : 'P4';
 

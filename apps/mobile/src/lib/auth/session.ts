@@ -17,6 +17,7 @@ import { outbox } from '../outbox';
 import { REQUEST_POLICY } from '../policy';
 import { SECURE_KEYS, secureStore } from '../storage/secure';
 import { createRefresher, type AccessToken } from './refresh';
+import { noteFreshMe } from './restored-me';
 
 /** What the session client needs from the outside; the app's are below, tests pass their own. */
 export interface SessionDeps {
@@ -188,6 +189,28 @@ export const unsignedApi = createMemberClient({
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+/**
+ * `GET /v1/me` with a fresh access token (restore and sign-in); the answer also goes to the query
+ * cache through `noteFreshMe` (P-1101), so no screen asks for it again a moment later.
+ */
+export const readMe = async (accessToken: string, signal?: AbortSignal): Promise<SessionMember> => {
+  const { data } = await unsignedApi.GET('/v1/me', {
+    headers: bearer(accessToken),
+    ...(signal ? { signal } : {}),
+  });
+  const me = parseResponse(MeSchema, data);
+  // P-1101: the tabs' unread badge reads the same answer instead of fetching it again.
+  noteFreshMe(me);
+  return {
+    id: me.id,
+    status: me.status,
+    onboarding_step: me.onboarding_step,
+    onboarding_completed_at: me.onboarding_completed_at,
+    locale: me.locale,
+    first_name: me.first_name,
+  };
+};
+
 export const session = createSessionClient({
   readRefreshToken: () => secureStore.get(SECURE_KEYS.refreshToken),
   saveRefreshToken: (token) => secureStore.set(SECURE_KEYS.refreshToken, token),
@@ -198,21 +221,7 @@ export const session = createSessionClient({
     if (!data) throw clientError('bad_response');
     return parseResponse(TokenPairSchema, data);
   },
-  fetchMe: async (accessToken, signal) => {
-    const { data } = await unsignedApi.GET('/v1/me', {
-      headers: bearer(accessToken),
-      ...(signal ? { signal } : {}),
-    });
-    const me = parseResponse(MeSchema, data);
-    return {
-      id: me.id,
-      status: me.status,
-      onboarding_step: me.onboarding_step,
-      onboarding_completed_at: me.onboarding_completed_at,
-      locale: me.locale,
-      first_name: me.first_name,
-    };
-  },
+  fetchMe: readMe,
   logout: async (accessToken) => {
     await unsignedApi.POST('/v1/auth/logout', { headers: bearer(accessToken) });
   },

@@ -10,7 +10,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import {
   INVISIBLE_ENTITLEMENT,
   noteLength,
@@ -33,7 +33,7 @@ export default function Status() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const select = useHaptic('selection');
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const [presence, setPresence] = useState<Presence | null>(null);
   const [draft, setDraft] = useState<string | null>(null);

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { badgeText, BADGE_EVENTS, chatsCount, useUnread } from './badges';
 import { createEventBus } from './realtime/event-bus';
-import { settingsCalls } from './settings';
+import { FRESH_ME_MS, settingsCalls } from './settings';
 
 // The tab badges' counts (P-0945): what a badge says, and /me read again on the socket's events.
 const mockBus = createEventBus();
@@ -76,4 +76,17 @@ test('once unmounted, an event touches nothing (the listeners are removed)', asy
   await unmount();
   for (const event of BADGE_EVENTS) await act(async () => mockBus.emit(event, {}));
   expect(invalidate).not.toHaveBeenCalled();
+});
+
+test('the /v1/me the session just read is used, not fetched again, while it is fresh (P-1101)', async () => {
+  me.mockResolvedValue({ unread: unread({ chats: 99 }) } as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['me'], { unread: unread() }, { updatedAt: Date.now() });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = await renderHook(() => useUnread(), { wrapper });
+  expect(result.current).toEqual(unread());
+  expect(me).not.toHaveBeenCalled();
+  expect(FRESH_ME_MS).toBe(30_000);
 });
