@@ -18,8 +18,7 @@ import type { Transcriber } from './transcriber';
 // handler's guard without calling the vendor. The asset is this run's own: every assertion is
 // about its key, since the suites share one queue database.
 
-// P-1053: the handler hashes the recording before the vendor is called; since P-1054 it is the
-// `review` rendition in the variants bucket, against the SHA-256 recorded with it.
+// P-1053: the handler hashes the recording in quarantine before the vendor is called.
 const s3 = startLocalS3();
 const RECORDING = new TextEncoder().encode('OggSdedup');
 const target = {
@@ -53,22 +52,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         VALUES (${`dedupe.${run}@example.test`}, 'Synthetic', 'active', 10, 'en')
         RETURNING id::text AS id`;
       member = user!.id;
-      const review = `u/${member}/${run}/original.ogg`;
-      s3.seed('media-variants', review, RECORDING, 'audio/ogg');
-      const variants = {
-        review: {
-          key: review,
-          mime: 'audio/ogg',
-          bytes: RECORDING.length,
-          sha256: sha256Hex(RECORDING),
-        },
-      };
+      s3.seed('media-quarantine', `u/${member}/${run}/voice`, RECORDING, 'audio/ogg');
       const [asset] = await owner<{ id: string }[]>`
         INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
-                                  moderation_status, sha256, variants)
+                                  moderation_status, sha256)
         VALUES (${member}::uuid, 'chat_voice', ${`u/${member}/${run}/voice`}, 'audio/ogg',
                 ${RECORDING.length}, 4000, 'active', 'approved',
-                decode(${sha256Hex(RECORDING)}, 'hex'), ${JSON.stringify(variants)}::text::jsonb)
+                decode(${sha256Hex(RECORDING)}, 'hex'))
         RETURNING id::text AS id`;
       media = asset!.id;
       boss = new PgBoss({
