@@ -512,12 +512,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     const [reason] = await owner<
       { key: string }[]
     >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
-    const reportAbout = async (mediaId: string, frozen: string | null) => {
+    const reportAbout = async (mediaId: string, frozen: string | null | 'no evidence') => {
       const [report] = await owner<{ id: string }[]>`
         INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity, sla_due_at)
         VALUES (${member}::uuid, 'media', ${mediaId}::uuid, 'spec_profile', ${reason!.key}, 3,
                 now() + interval '1 day')
         RETURNING id::text AS id`;
+      if (frozen === 'no evidence') return;
       await owner`
         INSERT INTO report_evidence (report_id, kind, media_id, frozen_state, frozen_at)
         VALUES (${report!.id}::uuid, 'media', ${mediaId}::uuid, ${frozen},
@@ -527,9 +528,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     await reportAbout(settled.id, 'source_missing');
     // Not yet frozen: the evidence still needs the live asset.
     await reportAbout(unsettled.id, null);
+    // Two reports about one media: B's evidence of it is frozen, but A has no evidence row, so A
+    // still holds it (B's frozen copy releases only B's own hold).
+    const crossed = await flagged();
+    await reportAbout(crossed.id, 'no evidence');
+    await reportAbout(crossed.id, 'source_missing');
     await purge();
     expect(await exists(settled.id)).toBe(false);
     expect(await exists(unsettled.id)).toBe(true);
+    expect(await exists(crossed.id)).toBe(true);
   });
 
   test('the raw sweep never selects a held upload: a full batch of held ones does not stop it reaching an unheld one (P-1054)', async () => {
