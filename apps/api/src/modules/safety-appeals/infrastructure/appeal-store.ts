@@ -513,10 +513,14 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           // would leave it for a ban that stands. Until the unban carries it, a ban overturn that
           // owes paid days is refused, and the rollback withdraws the approval request too.
           if (days > 0) {
-            throw new ProblemError('dependency_unavailable', {
-              detail:
-                'Paid days owed for an overturned ban are credited when the unban runs; that is not available yet.',
-            });
+            throw new ProblemError(
+              'dependency_unavailable',
+              {
+                detail:
+                  'Paid days owed for an overturned ban are credited when the unban runs; that is not available yet.',
+              },
+              { expected: true },
+            );
           }
           // Rule 25: a ban's overturn goes through the unban approval; the appeal waits for it.
           await tx.execute(sql`

@@ -11,9 +11,13 @@ import type { CreditPort, LiftPort } from '../application/ports';
 export const unavailableLift: LiftPort = {
   lift() {
     return Promise.reject(
-      new ProblemError('dependency_unavailable', {
-        detail: 'Lifting a sanction from an appeal is not available yet.',
-      }),
+      new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'Lifting a sanction from an appeal is not available yet.',
+        },
+        { expected: true },
+      ),
     );
   },
 };
@@ -40,9 +44,13 @@ export const pendingCredits: CreditPort = {
   },
   credit() {
     return Promise.reject(
-      new ProblemError('dependency_unavailable', {
-        detail: 'Paid days owed for this sanction cannot be credited yet.',
-      }),
+      new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'Paid days owed for this sanction cannot be credited yet.',
+        },
+        { expected: true },
+      ),
     );
   },
 };

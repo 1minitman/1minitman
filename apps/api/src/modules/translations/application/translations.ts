@@ -252,9 +252,13 @@ export const createTranslations = (deps: {
       // Refused before anything is read or recorded (GAP-MOD02-17).
       if (!snapshots.durable) {
         return Promise.reject(
-          new ProblemError('dependency_unavailable', {
-            detail: 'translations cannot be published here until the snapshot bucket exists',
-          }),
+          new ProblemError(
+            'dependency_unavailable',
+            {
+              detail: 'translations cannot be published here until the snapshot bucket exists',
+            },
+            { expected: true },
+          ),
         );
       }
       return repository.publish(context, adminId, locale, async (previous, rows) => {

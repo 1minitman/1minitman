@@ -312,9 +312,13 @@ export const createAdminPrivacyRequestStore = (
         );
         const days = Number(sla?.value);
         if (!Number.isInteger(days) || days < 1) {
-          throw new ProblemError('dependency_unavailable', {
-            detail: `privacy.sla_days.${input.kind} is not set`,
-          });
+          throw new ProblemError(
+            'dependency_unavailable',
+            {
+              detail: `privacy.sla_days.${input.kind} is not set`,
+            },
+            { expected: true },
+          );
         }
         const [made] = await rows(
           tx,
