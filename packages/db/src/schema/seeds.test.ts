@@ -147,7 +147,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0310 (TRX-829, P-1053) adds retention.age_check_id_days, not public, set to 365.
     // 0318 (TRX-830, P-1054) adds media.moderation_purge_days, media.face_no_match_purge_days,
     // media.process.max_attempts and media.process.retry_minutes, none public, all set.
-    expect(row).toEqual({ all: 267, public: 65, notSet: 19 });
+    // 0319 (TRX-846, P-1070) adds retention.story_withdrawn_media_hours, set (24), and
+    // retention.cms_archived_media_days, not set (counsel), neither public.
+    expect(row).toEqual({ all: 269, public: 65, notSet: 20 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

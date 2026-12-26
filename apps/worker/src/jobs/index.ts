@@ -75,6 +75,7 @@ import {
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { ageCheckIdRetentionPart } from '../retention/age-check-ids';
+import { cmsArchivedMediaPart } from '../retention/cms-media';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
@@ -145,6 +146,13 @@ export const retentionParts: RetentionPart[] = [
   // MOD-12-WRK-01 (P-0765): deleted groups after 30 days, invites after 90 ([DD §7]).
   deletedGroupsRetentionPart(),
   groupInvitesRetentionPart(),
+  // P-1070 (TRX-846): CMS media, a withdrawn story's photos after
+  // retention.story_withdrawn_media_hours (24) and other archived items after
+  // retention.cms_archived_media_days (unset until counsel sets it).
+  cmsArchivedMediaPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
 
 /**
