@@ -788,6 +788,20 @@ GRANT INSERT (at, request_id, route_key, method, status, latency_ms, ip_prefix, 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;
+-- P-1092 (TRX-868, migration 0326): no function of ours is executable by PUBLIC. The invoker
+-- helpers are granted to the app logins that reach them (defaults, row policies, a view, checks,
+-- app code); trigger functions need no grant (firing never checks EXECUTE).
+GRANT EXECUTE ON FUNCTION
+  admin_audit_row_hash(bytea, jsonb), admin_consume_recovery_code(uuid, bytea, inet),
+  admin_issue_recovery_codes(uuid, bytea[]), age_years(date, date), app_current_user_id(),
+  app_env(), compute_member_role(uuid, timestamptz), config_int(text, integer),
+  content_run_schedule(), content_workflow_tables(), daily_spec_cap(member_role_t),
+  has_legal_hold(text, uuid), jsonb_has_secret_keys(jsonb), monthly_partition_retention(text),
+  offer_end_expired(), offer_issue_code(uuid), security_incident_ref(bigint),
+  site_path(text, text, text), uuid_v7(timestamptz)
+  TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION app_current_user_id(), app_env(), compute_member_role(uuid, timestamptz)
+  TO app_readonly;
 
 -- ---------------------------------------------------------------- backups (read-only, all schemas)
 -- pg_dump reads every table, the migration ledger included, in every schema but the queue's
