@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { DEFAULT_TIME_ZONE, formatMediumDate, formattingLocale, formatUsd, LOCALES } from './index';
+import en from './locales/en';
+import {
+  DEFAULT_TIME_ZONE,
+  formatMediumDate,
+  formatMessage,
+  formattingLocale,
+  formatUsd,
+  LOCALES,
+  PLURAL_LOCALE,
+} from './index';
 
 // P-1083 (TRX-859): 1MM-STD-17 §6 for text rendered on the server.
 describe('formatting by 1MM-STD-17 §6 (P-1083)', () => {
@@ -38,5 +47,57 @@ describe('formatting by 1MM-STD-17 §6 (P-1083)', () => {
       '-$1.67',
     ]);
     expect(() => formatUsd(1.5)).toThrow();
+  });
+});
+
+// P-1085 (TRX-861): plurals.
+const MEMBERS = '{count, plural, one {# member} other {# members}}';
+
+test('plurals use the bare language, never a region (Hermes has no Intl.Locale)', () => {
+  expect(Object.values(PLURAL_LOCALE).every((tag) => !tag.includes('-'))).toBe(true);
+  expect(PLURAL_LOCALE.pcm).toBe('en');
+});
+
+describe('formatMessage (GAP-STD17-01)', () => {
+  test('plurals follow the language: English 1 is singular, French 0 is too', () => {
+    expect(formatMessage('en', MEMBERS, { count: 1 })).toBe('1 member');
+    expect(formatMessage('en', MEMBERS, { count: 0 })).toBe('0 members');
+    expect(formatMessage('en', MEMBERS, { count: 2 })).toBe('2 members');
+    expect(formatMessage('fr', MEMBERS, { count: 0 })).toBe('0 member');
+    expect(formatMessage('pcm', MEMBERS, { count: 1 })).toBe('1 member');
+  });
+
+  test('plain {name} messages fill as before, apostrophes untouched', () => {
+    expect(formatMessage('en', "{name}'s {thing}", { name: 'Amaka', thing: 'spec' })).toBe(
+      "Amaka's spec",
+    );
+  });
+
+  test('a missing value is left as written, plain or plural, never thrown', () => {
+    expect(formatMessage('en', 'Hi {name}', {})).toBe('Hi {name}');
+    expect(formatMessage('en', `${MEMBERS} in {group}`, {})).toContain('{group}');
+  });
+
+  test('a message that will not parse falls back to the plain fill', () => {
+    expect(formatMessage('en', '{count, plural, one {# x}', { count: 1 })).toBe(
+      '{count, plural, one {# x}',
+    );
+  });
+
+  test('every English ICU message parses and formats at 0, 1 and 2 in each language', () => {
+    const icu = Object.entries(en as Record<string, string>).filter(([, message]) =>
+      /\{\s*\w+\s*,\s*(plural|select)/.test(message),
+    );
+    expect(icu.length).toBeGreaterThan(0);
+    for (const [key, message] of icu) {
+      const names = [...message.matchAll(/\{\s*(\w+)\s*[,}]/g)].map((m) => m[1] as string);
+      for (const count of [0, 1, 2]) {
+        const values = Object.fromEntries(names.map((name) => [name, count]));
+        for (const locale of ['en', 'fr', 'pcm'] as const) {
+          const out = formatMessage(locale, message, values);
+          expect({ key, out }).toEqual({ key, out: expect.not.stringContaining('plural,') });
+        }
+      }
+    }
   });
 });

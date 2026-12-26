@@ -11,7 +11,7 @@ import { BILLING_KEY, BILLING_WEB_APP_KEY, billingCalls, manageUrl } from '@/lib
 import { CONVERSATIONS_KEY, chatsCalls, everyConversation } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
+import { fillMessage, dateLocale } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import {
@@ -32,7 +32,7 @@ import { useCaptureProtection } from '@/lib/capture-protection';
 type Kept = { media: string[]; conversations: string[] };
 
 const dateOf = (iso: string, locale: string) =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -153,8 +153,8 @@ export default function LapseChoices() {
   ) => (
     <Text variant="body-sm" muted={limit === null || n <= limit} testID={testID}>
       {limit === null
-        ? fillMessage(t(`billing.lapse.count.${key}.any`), { count: n })
-        : fillMessage(t(`billing.lapse.count.${key}`), { count: n, max: limit })}
+        ? fillMessage(t(`billing.lapse.tally.${key}.any`), { count: n })
+        : fillMessage(t(`billing.lapse.tally.${key}`), { count: n, max: limit })}
     </Text>
   );
 

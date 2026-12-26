@@ -261,7 +261,7 @@ export const PendingRow = ({
         ) : null}
         {pending.images?.length ? (
           <Text className="text-inverse-fg" testID={`chat.pending.photos.${pending.clientMsgId}`}>
-            {fillMessage(t('chat.image.count'), { count: pending.images.length })}
+            {fillMessage(t('chat.image.countLabel'), { count: pending.images.length })}
           </Text>
         ) : null}
         {pending.body ? <Text className="text-inverse-fg">{pending.body}</Text> : null}

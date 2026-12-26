@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, translate, type MessageKey } from '@1minitman/i18n';
+import { DEFAULT_LOCALE, formatMessage, translate, type MessageKey } from '@1minitman/i18n';
 
 /**
  * Catalogue text for the web app. English until the language setting is built (1MM-STD-17).
@@ -6,8 +6,8 @@ import { DEFAULT_LOCALE, translate, type MessageKey } from '@1minitman/i18n';
  * (`GET /v1/i18n/{locale}`, admin-managed) is laid over it by `catalogue.ts` (MOD-02-WEB-03):
  * a published string wins over the bundled one.
  *
- * `{name}` placeholders are filled from `values`. The catalogue has no plural rules yet
- * (GAP-STD17-01), so a counted message has `.one` and `.other` keys: see `counted`.
+ * `{name}` placeholders and ICU plurals are filled from `values` (P-1085, GAP-STD17-01); some
+ * counted messages still have `.one` and `.other` keys: see `counted`.
  */
 let published: Readonly<Record<string, string>> = {};
 
@@ -16,12 +16,9 @@ export const setPublished = (strings: Readonly<Record<string, string>>) => {
   published = strings;
 };
 
+// P-1085 (GAP-STD17-01): ICU plurals as well as `{name}` places; a place with no value stays.
 const fill = (message: string, values?: Record<string, string | number>) =>
-  values
-    ? message.replace(/\{(\w+)\}/g, (placeholder, name: string) =>
-        name in values ? String(values[name]) : placeholder,
-      )
-    : message;
+  values ? formatMessage(DEFAULT_LOCALE, message, values) : message;
 
 export const t = (key: MessageKey, values?: Record<string, string | number>): string =>
   fill(published[key] ?? translate(DEFAULT_LOCALE, key), values);
@@ -36,11 +33,17 @@ export const lookup = (key: string, values?: Record<string, string | number>) =>
   return message === undefined ? undefined : fill(message, values);
 };
 
-/** The `.one` or `.other` form of `base` for `count`, in English. */
+/**
+ * A counted message. A key folded into one ICU plural (P-1085) is used as it is; the others still
+ * have `.one` and `.other` forms, picked here in English until P-1093 folds them too.
+ */
 export const counted = (
   base: string,
   count: number,
   values: Record<string, string | number> = {},
-): string => t(`${base}.${count === 1 ? 'one' : 'other'}` as MessageKey, values);
+): string =>
+  (translate(DEFAULT_LOCALE, base as MessageKey) as string | undefined) !== undefined
+    ? t(base as MessageKey, values)
+    : t(`${base}.${count === 1 ? 'one' : 'other'}` as MessageKey, values);
 
 export type { MessageKey };

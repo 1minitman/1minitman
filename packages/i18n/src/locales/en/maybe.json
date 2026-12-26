@@ -2,8 +2,7 @@
   "maybe.title": "You're both a little curious",
   "maybe.later": "Later · your intro waits {hours} h {minutes} min",
   "maybe.oneSidedTitle": "Someone is curious",
-  "maybe.curious.one": "{count} person is a little curious about you",
-  "maybe.curious.other": "{count} people are a little curious about you",
+  "maybe.curious": "{count, plural, one {# person is} other {# people are}} a little curious about you",
   "maybe.none": "No one new is curious right now.",
   "maybe.seeWho": "With the Black Badge, you'll see who.",
   "maybe.seeInLikes": "See in Likes"

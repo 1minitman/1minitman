@@ -1,5 +1,7 @@
 import {
+  argumentNames,
   createTranslator,
+  isWellFormed,
   LOCALES,
   translate,
   type Locale,
@@ -48,10 +50,10 @@ export const useCatalogueStore = create<CatalogueState>()((set) => ({
     set((state) => ({ overlays: { ...state.overlays, [locale]: overlay } })),
 }));
 
-const PLACEHOLDER = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
-const placeholdersOf = (text: string) => [...text.matchAll(PLACEHOLDER)].map((m) => m[1]).sort();
-const samePlaceholders = (a: string, b: string) =>
-  placeholdersOf(a).join('\u0000') === placeholdersOf(b).join('\u0000');
+// P-1085 (GAP-STD17-01): ICU arguments count as values too, so a published plural can stand in
+// for a bundled one, as long as it parses and names the same values.
+const sameArguments = (a: string, b: string) =>
+  argumentNames(a).join('\u0000') === argumentNames(b).join('\u0000');
 
 /** The published strings that may stand in for the bundle's. */
 export const usableStrings = (locale: Locale, strings: Record<string, string>) => {
@@ -59,7 +61,7 @@ export const usableStrings = (locale: Locale, strings: Record<string, string>) =
   for (const [key, value] of Object.entries(strings)) {
     const bundled = translate(locale, key as MessageKey) as string | undefined;
     if (typeof bundled !== 'string' || !value.trim()) continue;
-    if (samePlaceholders(bundled, value)) usable[key] = value;
+    if (isWellFormed(value) && sameArguments(bundled, value)) usable[key] = value;
   }
   return usable;
 };

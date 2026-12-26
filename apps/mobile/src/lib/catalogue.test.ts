@@ -47,6 +47,21 @@ describe('which published strings are used (P-0714)', () => {
     });
   });
 
+  test('a published ICU plural stands in when it parses and names the same values (P-1085)', () => {
+    expect(
+      usableStrings('en', {
+        // Same value, well formed: used.
+        'groups.memberCount': '{count, plural, one {# person here} other {# people here}}',
+        // Names another value: kept from the bundle.
+        'settings.devices': '{n, plural, one {# device} other {# devices}}',
+        // Does not parse: kept from the bundle.
+        'likesFilter.applyCount': 'Show {count, plural, one {# person}',
+      }),
+    ).toEqual({
+      'groups.memberCount': '{count, plural, one {# person here} other {# people here}}',
+    });
+  });
+
   test('the overlay wins over the bundle; the bundle answers the rest', () => {
     const t = createOverlayTranslator('en', {
       version: 4,

@@ -105,7 +105,7 @@ export const RequestCard = ({
         accessibilityLabel={[
           fillMessage(t('requests.nameAge'), { name, age: request.sender.age }),
           request.note,
-          fillMessage(t('requests.daysLeft'), { days }),
+          fillMessage(t('requests.daysLeftCount'), { days }),
         ].join(', ')}
         disabled={!onOpen}
         onPress={onOpen}
@@ -124,7 +124,7 @@ export const RequestCard = ({
             {request.note}
           </Text>
           <Text variant="caption" muted>
-            {fillMessage(t('requests.daysLeft'), { days })}
+            {fillMessage(t('requests.daysLeftCount'), { days })}
           </Text>
         </View>
       </Pressable>

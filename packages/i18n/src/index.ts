@@ -27,6 +27,8 @@ export const translate = (locale: Locale, key: MessageKey): string =>
 
 export const createTranslator = (locale: Locale) => (key: MessageKey) => translate(locale, key);
 
+export { argumentNames, formatMessage, isWellFormed, PLURAL_LOCALE } from './format';
+
 export {
   ARGUMENT_COPY,
   DISCREET_COPY,

@@ -274,7 +274,9 @@ export default function SpecsScreen() {
         <View className="gap-2" testID="deck.openingSoon">
           <Text variant="h3">{t('deck.openingSoon.title')}</Text>
           <Text muted>
-            {fillMessage(t('deck.openingSoon.body'), { count: data.opening_soon.waitlist_count })}
+            {fillMessage(t('deck.openingSoon.waiting'), {
+              count: data.opening_soon.waitlist_count,
+            })}
           </Text>
         </View>
       );
@@ -286,22 +288,12 @@ export default function SpecsScreen() {
       return (
         <View className="gap-2" testID="deck.scarcity">
           <Text variant="h3" testID="deck.scarcity.left">
-            {fillMessage(
-              t(scarcity.specs_left === 1 ? 'deck.scarcity.left.one' : 'deck.scarcity.left.other'),
-              {
-                count: scarcity.specs_left,
-              },
-            )}
+            {fillMessage(t('deck.scarcity.left'), {
+              count: scarcity.specs_left,
+            })}
           </Text>
           <Text muted testID="deck.scarcity.joined">
-            {fillMessage(
-              t(
-                scarcity.joined_this_week === 1
-                  ? 'deck.scarcity.joined.one'
-                  : 'deck.scarcity.joined.other',
-              ),
-              { count: scarcity.joined_this_week, city },
-            )}
+            {fillMessage(t('deck.scarcity.joined'), { count: scarcity.joined_this_week, city })}
           </Text>
           {/* D1·F pre-set to the suggested distance (P-0732, GAP-MOD07-44). */}
           {scarcity.suggested_distance_km ? (

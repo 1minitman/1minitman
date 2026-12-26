@@ -44,10 +44,7 @@ export default function Locked() {
 
   // The title names the whole pause, as the board's "15 minutes"; the ring counts it down.
   const minutes = Math.max(1, Math.round(total / 60_000));
-  const title = fillMessage(
-    t(minutes === 1 ? 'auth.locked.title.one' : 'auth.locked.title.other'),
-    { minutes },
-  );
+  const title = fillMessage(t('auth.locked.title'), { minutes });
 
   return (
     <SafeAreaView className="flex-1 bg-bg px-4 pb-4" testID="locked">

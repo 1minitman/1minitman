@@ -229,7 +229,7 @@ export default function GroupsScreen() {
 const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
   const t = useTranslate();
   const router = useRouter();
-  const members = fillMessage(t('groups.members'), { count: group.member_count });
+  const members = fillMessage(t('groups.memberCount'), { count: group.member_count });
   const unread = mine && group.my && group.my.unread_count > 0 ? group.my.unread_count : 0;
   const pending = group.my?.status === 'pending_approval';
   const label = [

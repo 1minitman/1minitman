@@ -37,12 +37,9 @@ export const NetworkBanner = () => {
       ? null
       : banner.sent === 0
         ? t('offline.banner.backOnline')
-        : fillMessage(
-            t(banner.sent === 1 ? 'offline.banner.sent.one' : 'offline.banner.sent.other'),
-            {
-              count: banner.sent,
-            },
-          );
+        : fillMessage(t('offline.banner.sent'), {
+            count: banner.sent,
+          });
   const shown = message !== null && !onEntry;
 
   // Android reads a live region by itself; iOS has none, so the change is announced there.

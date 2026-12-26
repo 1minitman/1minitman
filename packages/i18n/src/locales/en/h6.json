@@ -9,7 +9,7 @@
   "h6.appeal.count": "{count} / {max}",
   "h6.appeal.send": "Send appeal",
   "h6.appeal.cancel": "Cancel",
-  "h6.appeal.sent": "Appeal sent. Your reference is {ref}. We'll reply within {hours} hours.",
+  "h6.appeal.sentWithin": "Appeal sent. Your reference is {ref}. We'll reply within {hours, plural, one {# hour} other {# hours}}.",
   "h6.appeal.status.submitted": "We've received your appeal (reference {ref}). We'll reply within {hours} hours.",
   "h6.appeal.status.in_review": "We're reviewing your appeal (reference {ref}).",
   "h6.appeal.status.upheld": "We reviewed your appeal (reference {ref}) and the decision stands.",

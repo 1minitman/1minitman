@@ -129,6 +129,25 @@ export const PLACEHOLDER_COPY = {
   'invoice.subtotal': 'GAP-MOD10-120',
   'invoice.title': 'GAP-MOD10-120',
   'invoice.total': 'GAP-MOD10-120',
+  // GAP-STD17-05: 17 (P-1085, the singular forms of member-facing counts, ours: "1 member",
+  // "1 day"; the plural wording is the existing copy)
+  'as1.cleared.creditDays': 'GAP-STD17-05',
+  'as1.side.sentWithin': 'GAP-STD17-05',
+  'billing.lapse.tally.photos': 'GAP-STD17-05',
+  'billing.lapse.tally.photos.any': 'GAP-STD17-05',
+  'billing.lapse.tally.clips': 'GAP-STD17-05',
+  'billing.lapse.tally.clips.any': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations.any': 'GAP-STD17-05',
+  'billing.trial.offerDays': 'GAP-STD17-05',
+  'chat.image.countLabel': 'GAP-STD17-05',
+  'deck.openingSoon.waiting': 'GAP-STD17-05',
+  'filters.count.aboutSpecs': 'GAP-STD17-05',
+  'groups.memberCount': 'GAP-STD17-05',
+  'h6.appeal.sentWithin': 'GAP-STD17-05',
+  'likesFilter.applyCount': 'GAP-STD17-05',
+  'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
+  'requests.daysLeftCount': 'GAP-STD17-05',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -137,6 +156,8 @@ export type PlaceholderGap =
   | 'GAP-MOD09-94'
   | 'GAP-MOD09-47'
   | 'GAP-MOD02-15'
+  // P-1085: plural forms of member-facing counts, raised by api-coordinator on 26 Dec 2026.
+  | 'GAP-STD17-05'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
