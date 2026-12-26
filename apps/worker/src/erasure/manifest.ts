@@ -1219,8 +1219,6 @@ export const ERASURE_EXCEPTIONS: Readonly<Record<string, string>> = {
     "The staff audit log is kept for 7 years (DB-06 row 14) and cannot be changed after it is written. A record of a staff action on the member's account can quote what changed.",
   admin_approvals:
     "A staff change request that needed a second approver is kept with the audit log. It can quote the change made to the member's account.",
-  webhook_events:
-    'Messages from the payment and app stores are kept as proof of what they told us, for the period their own retention sets. They can name the account or the payer.',
   appeal_evidence:
     "An appeal's evidence and its caption are kept for 12 months after the decision (DB-06 row 8), as proof of what was decided and why, then deleted.",
   safety_escalation_updates:
