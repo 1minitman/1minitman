@@ -368,10 +368,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
         RETURNING id::text AS id`;
       return row!.id;
     };
-    const write = async (address: string) => {
+    const write = async (address: string, retention: string | null = '30 days') => {
       const [row] = await owner<{ id: string }[]>`
         INSERT INTO contact_submissions (kind, name, email, message, retention_until)
-        VALUES ('support', 'Synthetic', ${address}::citext, 'Synthetic message', now() + interval '30 days')
+        VALUES ('support', 'Synthetic', ${address}::citext, 'Synthetic message',
+                now() + ${retention}::interval)
         RETURNING id::text AS id`;
       return row!.id;
     };
@@ -380,6 +381,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       newsletter: await subscribe(` ${email.toUpperCase()} `),
       waitlist: await join(email),
       contact: await write(email.toUpperCase()),
+      // One with no retention date yet (review of #1027): brought due too.
+      undated: await write(email, null),
     };
     const theirs = {
       newsletter: await subscribe(someone),
@@ -408,14 +411,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
             SELECT retention_until <= now() AS due FROM contact_submissions WHERE id = ${id}::uuid`
         )[0]!.due;
       // contact.retention deletes a due submission with its attachments (its own tests).
-      expect({ mine: await due(mine.contact), theirs: await due(theirs.contact) }).toEqual({
-        mine: true,
-        theirs: false,
-      });
+      expect({
+        mine: await due(mine.contact),
+        undated: await due(mine.undated),
+        theirs: await due(theirs.contact),
+      }).toEqual({ mine: true, undated: true, theirs: false });
     } finally {
       await owner`DELETE FROM newsletter_subscribers WHERE id = ANY(${[mine.newsletter, theirs.newsletter]}::uuid[])`;
       await owner`DELETE FROM waitlist_entries WHERE id = ANY(${[mine.waitlist, theirs.waitlist]}::uuid[])`;
-      await owner`DELETE FROM contact_submissions WHERE id = ANY(${[mine.contact, theirs.contact]}::uuid[])`;
+      await owner`DELETE FROM contact_submissions WHERE id = ANY(${[mine.contact, mine.undated, theirs.contact]}::uuid[])`;
     }
   });
 

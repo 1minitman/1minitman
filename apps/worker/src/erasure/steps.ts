@@ -89,13 +89,6 @@ export interface StepCounts {
 }
 
 /**
- * The tombstone (DB-06 §6.3; GAP-DB06-01 is open, so this is the proposal `erasure.run` refuses to
- * run in production): status `deleted`, `deleted_at`, the identifying columns overwritten or nulled.
- * The address is a reserved `.invalid` one per member, so the unique e-mail index (live rows only)
- * and the lower-case check both hold. Written first, so the steps below that act only on a
- * tombstone (erase_member_entitlements, the 0105 report rule) see it; it is one transaction.
- */
-/**
  * P-1059 (TRX-835; P-1057 E1): the member's data held by their address, not their id. Read
  * before the tombstone overwrites the address, in the same transaction.
  *   * Website newsletter subscriptions and waitlist entries are deleted by the address hash
@@ -126,11 +119,19 @@ const byAddress = async (tx: Tx, member: string) => {
   const contact = await rowsOf<unknown>(
     tx,
     sql`UPDATE contact_submissions SET retention_until = now() - interval '1 second'
-         WHERE email = ${user.email} AND retention_until > now() RETURNING 1`,
+         WHERE email = ${user.email} AND (retention_until IS NULL OR retention_until > now())
+         RETURNING 1`,
   );
   return { newsletter: newsletter.length, waitlist: waitlist.length, contact: contact.length };
 };
 
+/**
+ * The tombstone (DB-06 §6.3; GAP-DB06-01 is open, so this is the proposal `erasure.run` refuses to
+ * run in production): status `deleted`, `deleted_at`, the identifying columns overwritten or nulled.
+ * The address is a reserved `.invalid` one per member, so the unique e-mail index (live rows only)
+ * and the lower-case check both hold. Written first, so the steps below that act only on a
+ * tombstone (erase_member_entitlements, the 0105 report rule) see it; it is one transaction.
+ */
 const tombstone = (tx: Tx, member: string) =>
   tx.execute(sql`
     UPDATE users SET status = 'deleted', deleted_at = now(), deletion_scheduled_for = NULL,
