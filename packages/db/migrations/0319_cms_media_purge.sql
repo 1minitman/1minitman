@@ -20,7 +20,9 @@
 --    * retention.cms_archived_media_days = unset (JSON null; 30..3650 days), set by counsel: until
 --      then the general cohort is never purged.
 -- 2. media_library_live_uses(uuid): true while the working row of a live item (published, or with
---    a live snapshot) or a live snapshot (the content_revisions row its live_revision_id names)
+--    a live snapshot, or approved or scheduled to go live: content_run_schedule() publishes without
+--    the API validator's rule 6, review of #1045) or a live snapshot (the content_revisions row its
+--    live_revision_id names)
 --    names the item. Built from media.expiry's USES (apps/worker/src/jobs/media-expiry.ts; blocks,
 --    pages and their sections, articles, stories, press items, Open Graph and hero images), with
 --    investor documents (file_id, attachment_ids) and journal author photos added. STABLE,
@@ -57,28 +59,28 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
   SELECT
     -- The working row of a live item: published, or with a live snapshot (B2).
     EXISTS (SELECT 1 FROM site_blocks x
-             WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+             WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                AND x.content::text LIKE '%' || p_id::text || '%')
     OR EXISTS (SELECT 1 FROM site_pages x JOIN site_page_sections s ON s.page_id = x.id
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND s.inline_content::text LIKE '%' || p_id::text || '%')
     OR EXISTS (SELECT 1 FROM journal_articles x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND x.body::text LIKE '%' || p_id::text || '%')
     OR EXISTS (SELECT 1 FROM stories x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND (x.image_id = p_id OR p_id = ANY (x.photo_ids)))
     OR EXISTS (SELECT 1 FROM press_items x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND (x.logo_id = p_id OR x.file_id = p_id OR p_id = ANY (x.attachment_ids)))
     OR EXISTS (SELECT 1 FROM site_pages x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND x.og_image_id = p_id)
     OR EXISTS (SELECT 1 FROM journal_articles x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND (x.hero_image_id = p_id OR x.seo ->> 'og_image' = p_id::text))
     OR EXISTS (SELECT 1 FROM investor_documents x
-                WHERE (x.status = 'published' OR x.live_revision_id IS NOT NULL)
+                WHERE (x.status IN ('published', 'approved', 'scheduled') OR x.live_revision_id IS NOT NULL)
                   AND (x.file_id = p_id OR p_id = ANY (x.attachment_ids)))
     -- An author's photo shows wherever the author does: any author row keeps it.
     OR EXISTS (SELECT 1 FROM journal_authors a WHERE a.photo_id = p_id)

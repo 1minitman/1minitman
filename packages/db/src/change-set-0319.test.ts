@@ -50,14 +50,24 @@ const item = async (tx: Tx) => {
 };
 let n = 0;
 /** A block whose working row holds `content`; live (published) or a draft; its live snapshot. */
-const block = async (tx: Tx, content: object, status: 'published' | 'draft', live?: object) => {
+const block = async (
+  tx: Tx,
+  content: object,
+  status: 'published' | 'draft' | 'approved' | 'scheduled',
+  live?: object,
+  approvedBy?: string,
+) => {
   n += 1;
   const revision = live ? randomUUID() : null;
+  // Approved and scheduled rows name their approver; a scheduled one its publish time (the
+  // workflow CHECKs of the baseline).
   const [row] = await tx<{ id: string }[]>`
-    INSERT INTO site_blocks (key, locale, kind, content, status, published_at, live_revision_id)
+    INSERT INTO site_blocks (key, locale, kind, content, status, published_at, live_revision_id,
+                             approved_by, publish_at)
     VALUES (${`p1070_${run}_${n}`}, 'en', 'rich_text', ${JSON.stringify(content)}::text::jsonb,
             ${status}::content_status_t, ${status === 'published' ? new Date().toISOString() : null}::timestamptz,
-            ${revision}::uuid)
+            ${revision}::uuid, ${approvedBy ?? null}::uuid,
+            ${status === 'scheduled' ? new Date(Date.now() + 86_400_000).toISOString() : null}::timestamptz)
     RETURNING id::text AS id`;
   if (live) {
     await tx`
@@ -112,9 +122,11 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
     ]);
   });
 
-  test('media_library_live_uses(): true for a live working row and for a live snapshot; false for a draft-only, an unused or an archived-only item', async () => {
+  test('media_library_live_uses(): true for a live working row, a live snapshot, and an approved or scheduled item (review of #1045); false for a draft-only, an unused or an archived-only item', async () => {
     const seen = await rolledBack(async (tx) => {
-      const [workingRow, snapshot, draftOnly, unused, investor, author] = [
+      const [workingRow, snapshot, draftOnly, unused, investor, author, approved, scheduled] = [
+        await item(tx),
+        await item(tx),
         await item(tx),
         await item(tx),
         await item(tx),
@@ -126,6 +138,13 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
       // The draft no longer names it; the published snapshot still does.
       await block(tx, { image: 'none' }, 'draft', { content: { image: snapshot } });
       await block(tx, { image: draftOnly }, 'draft');
+      // About to go live: content_run_schedule() publishes without the validator's rule 6.
+      const [admin] = await tx<{ id: string }[]>`
+        INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+        VALUES (${`p1070.${run}@example.invalid`}, 'Synthetic Admin', 'approver', 'active', 'not-a-real-hash')
+        RETURNING id::text AS id`;
+      await block(tx, { image: approved }, 'approved', undefined, admin!.id);
+      await block(tx, { image: scheduled }, 'scheduled', undefined, admin!.id);
       await tx`
         INSERT INTO investor_documents (title, kind, file_id, status, published_at, slug)
         VALUES ('Synthetic', 'update', ${investor}::uuid, 'published', now(), ${`p1070-${run}`})`;
@@ -139,6 +158,8 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
         unused: await uses(tx, unused),
         investor: await uses(tx, investor),
         author: await uses(tx, author),
+        approved: await uses(tx, approved),
+        scheduled: await uses(tx, scheduled),
       };
     });
     expect(seen).toEqual({
@@ -148,6 +169,8 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
       unused: false,
       investor: true,
       author: true,
+      approved: true,
+      scheduled: true,
     });
   });
 
