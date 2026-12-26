@@ -71,7 +71,8 @@ describe.skipIf(!ready)('migration 0324 on PostgreSQL', () => {
       const left = await owner<{ key: string }[]>`
         SELECT key FROM i18n_strings WHERE key = ANY(${[...retired, ...live, keep]}) AND locale = 'en'
         ORDER BY key`;
-      expect(left.map((row) => row.key)).toEqual([...live, keep].sort());
+      // Sorted here, not by the database, whose collation orders keys differently.
+      expect(left.map((row) => row.key).sort()).toEqual([...live, keep].sort());
     } finally {
       if (seeded.length > 0) await owner`DELETE FROM i18n_strings WHERE key = ANY(${seeded})`;
     }
