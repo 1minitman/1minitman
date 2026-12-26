@@ -4,10 +4,10 @@ import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import { wordArray } from '../../review-queue/infrastructure/case-claims';
 import { queueReportReviewedNotice } from '../../safety-cases';
 import { signEvidenceOriginal, type VariantSigner } from '../../member-profile';
-import { linkHeaders } from '../../../platform/storage/link-headers';
 import {
   clampDownloadSeconds,
   DEFAULT_DOWNLOAD_URL_SECONDS,
@@ -17,6 +17,7 @@ import type { RemoteConfigReader } from '../../platform-config';
 import type {
   ReportActor,
   ReportEvidenceView,
+  ReportListItem,
   ReportView,
   SafetyReports,
 } from '../application/ports';
@@ -169,17 +170,16 @@ const memberRef = (
     ? null
     : { user_id: id, nickname: erased ? null : nickname, country, erased: erased === true };
 
-export const reportView = (row: ReportRow): ReportView => ({
+/**
+ * A row of the list: no reporter and no `details` (P-1042 (TRX-818); P-1040 F1, MOD-09 rule 1).
+ * The reporter's identity and their free text are shown only by the detail, whose open is audited
+ * (`member.view`), so a `reports.read` holder never gets them in bulk.
+ */
+export const reportListItem = (row: ReportRow): ReportListItem => ({
   id: row.id,
   public_ref: row.public_ref,
   subject_type: row.subject_type as ReportView['subject_type'],
   subject_id: row.subject_id,
-  reporter: memberRef(
-    row.reporter_id,
-    row.reporter_nickname,
-    row.reporter_country,
-    row.reporter_erased,
-  ),
   reported: memberRef(
     row.reported_user_id,
     row.reported_nickname,
@@ -189,7 +189,6 @@ export const reportView = (row: ReportRow): ReportView => ({
   context: row.context as ReportView['context'],
   reason_key: row.reason_key,
   human_within_1h: row.human_within_1h === true,
-  details: row.details,
   include_messages: row.include_messages,
   also_blocked: row.also_blocked,
   status: row.status as ReportView['status'],
@@ -204,6 +203,18 @@ export const reportView = (row: ReportRow): ReportView => ({
   evidence_count: row.evidence_count,
   created_at: row.created_at,
   updated_at: row.updated_at,
+});
+
+/** The report as the detail and the writes show it: the list's row, the reporter and `details`. */
+export const reportView = (row: ReportRow): ReportView => ({
+  ...reportListItem(row),
+  reporter: memberRef(
+    row.reporter_id,
+    row.reporter_nickname,
+    row.reporter_country,
+    row.reporter_erased,
+  ),
+  details: row.details,
 });
 
 /** The report if the actor may see it (rule 15), else 404; `lock` takes the row (writes). */
@@ -256,8 +267,7 @@ export interface ReportStoreDeps {
   signer?: VariantSigner;
   /**
    * The object store for screenshots (P-0760, TRX-537): kind `evidence`, which `media.process`
-   * cleans into `originals` with no renditions, so they are signed there; and for every frozen
-   * copy (P-1063), also in `originals`. The evidence token's store (main.ts). Absent: no URL.
+   * cleans into `originals` with no renditions, so they are signed there. Absent: no URL.
    */
   storage?: Pick<ObjectStorage, 'presignDownload'>;
 }
@@ -285,13 +295,21 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
          ${page.where ? sql`AND ${page.where}` : sql``}
        ORDER BY ${sql.join(page.orderBy, sql`, `)}
        LIMIT ${page.fetch}`);
-    return page.toResponse([...rows], reportView);
+    return page.toResponse([...rows], reportListItem);
   },
 
   async get(actor, reportId) {
-    // A read: no audit row, as the list writes none (rule 16 audits the evidence, not the report).
-    const row = await deps.database.db.transaction((tx) => reportInScope(tx, actor, reportId));
-    return { report: reportView(row), version: row.updated_at };
+    // P-1042 (TRX-818; P-1040 R1, STD-11 THR-55): the detail shows the reporter, the reported
+    // member and the reporter's own words, so each open writes one `member.view` row per member
+    // shown, in the read's transaction, as the case detail does (rule 16 still audits the
+    // evidence on its own). A report naming no member writes none.
+    return withAuditedAdminTx(deps.database, actor.context, async (tx, audit) => {
+      const row = await reportInScope(tx, actor, reportId);
+      for (const member of new Set([row.reporter_id, row.reported_user_id])) {
+        if (member) await recordMemberView(audit, member);
+      }
+      return { report: reportView(row), version: row.updated_at };
+    });
   },
 
   async triage(actor, reportId, input, expected) {
@@ -469,14 +487,10 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         media_status: string | null;
         storage_key: string | null;
         mime_type: string | null;
-        frozen_state: string | null;
-        frozen_key: string | null;
-        frozen_mime: string | null;
         created_at: string;
       }>(sql`
         SELECT e.id, e.kind, e.media_id, e.snapshot, m.user_id AS media_user_id, m.variants,
                m.kind::text AS media_kind, m.storage_key, m.mime_type,
-               e.frozen_state, e.frozen_key, e.frozen_mime,
                CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS media_status,
                ${iso(sql`e.created_at`)} AS created_at
           FROM report_evidence e
@@ -502,24 +516,7 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
           item.kind === 'message_snapshot' || item.kind === 'group_message_snapshot';
         const mediaKind = item.kind === 'screenshot' || item.kind === 'media';
         let media: ReportEvidenceView['items'][number]['media'] = null;
-        // P-1063 (GAP-MOD09-101): the frozen copy first, signed in `originals` with the evidence
-        // store at the same life, answering with the type it was copied as; it outlives the live
-        // asset, whose id may be gone (null) by then.
-        const frozen =
-          mediaKind && item.frozen_state === 'copied' && item.frozen_key && deps.storage
-            ? deps.storage.presignDownload(
-                { bucket: 'originals', key: item.frozen_key },
-                { expiresInSeconds: seconds, ...linkHeaders(item.frozen_mime) },
-              )
-            : null;
-        if (frozen) {
-          media = {
-            media_id: item.media_id,
-            url: frozen.url,
-            url_expires_at: frozen.expiresAt.toISOString(),
-            frozen: true,
-          };
-        } else if (mediaKind && item.media_id) {
+        if (mediaKind && item.media_id) {
           // A screenshot is the reporter's own `evidence` upload: its clean copy is in
           // `originals` (P-0760); a reported photo or clip is signed from its renditions.
           const signed =
@@ -550,7 +547,6 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
             media_id: item.media_id,
             url: signed?.url ?? null,
             url_expires_at: signed?.expires_at ?? null,
-            frozen: false,
           };
         }
         view.items.push({

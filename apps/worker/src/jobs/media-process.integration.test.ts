@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { sha256Hex } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import { sql } from 'drizzle-orm';
 import type { MediaProviders, TranscodeResult } from '../media/ports';
@@ -10,7 +11,7 @@ import { pollMediaPipeline } from '../media/poller';
 import type { MediaStorage } from '../media/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { createMediaProcess, renditionKey } from './media-process';
+import { createMediaProcess, HASH_MISMATCH_LABEL, renditionKey } from './media-process';
 
 describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04-WRK-01)', () => {
   let worker: Database;
@@ -67,11 +68,12 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     kind: 'photo' | 'clip' | 'voice_prompt' | 'voice_intro' | 'chat_voice' | 'chat_image',
     position = 1,
   ) => {
+    // With the SHA-256 complete checked (P-1053: the job hashes the upload against it).
     const [asset] = await worker.db.execute<{ id: string }>(sql`
-      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+      INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, sha256)
       VALUES (${memberId}::uuid, ${kind}::media_kind_t, ${`tmp/${run}/${crypto.randomUUID()}`},
               ${kind === 'photo' || kind === 'chat_image' ? 'image/jpeg' : kind === 'clip' ? 'video/mp4' : 'audio/mp4'},
-              ${JPEG.length}, 'processing')
+              ${JPEG.length}, 'processing', decode(${sha256Hex(JPEG)}, 'hex'))
       RETURNING id::text AS id`);
     const id = asset!.id;
     const key = `u/${memberId}/${id}`;
@@ -472,6 +474,68 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     expect(Object.keys((await asset(id)).variants as object)).toEqual(['review']);
   });
 
+  // P-1053 (TRX-829): the upload is hashed again before the transcoder; a file swapped in
+  // quarantine after complete (or an asset with no recorded hash) is refused as an invalid upload.
+  test('P-1053: a file replaced in quarantine after complete is refused before the transcoder: deleted, rejected, slot removed', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    const key = `u/${member}/${id}`;
+    s3.seed('media-quarantine', key, STRIPPED, 'image/jpeg');
+    let transcoded = 0;
+    const counting = providers();
+    const spy: MediaProviders = {
+      ...counting,
+      transcoder: {
+        process: (input) => {
+          transcoded += 1;
+          return counting.transcoder.process(input);
+        },
+      },
+    };
+    const logger = recordingLogger();
+    await createMediaProcess({ storage, providers: () => spy }).handle(
+      { media_id: id },
+      { database: worker, logger },
+    );
+    const [labels] = await worker.db.execute<{ labels: unknown }>(
+      sql`SELECT moderation_labels AS labels FROM media_assets WHERE id = ${id}::uuid`,
+    );
+    expect({
+      transcoded,
+      quarantine: s3.objects.has(`media-quarantine/${key}`),
+      variants: [...s3.objects.keys()].filter((k) => k.startsWith(`media-variants/u/${member}/`)),
+      asset: await asset(id),
+      labels: labels!.labels,
+      logged: logger.lines.map((line) => [line.message, line.fields]),
+      leaked: JSON.stringify(logger.lines).includes(key),
+    }).toMatchObject({
+      transcoded: 0,
+      quarantine: false,
+      variants: [],
+      asset: { status: 'rejected', slotted: false, variants: {} },
+      labels: HASH_MISMATCH_LABEL,
+      // Ids only: never the key or a hash.
+      logged: [
+        [
+          'media refused: not the file that was checked',
+          { media_id: id, outcome: 'hash_mismatch' },
+        ],
+      ],
+      leaked: false,
+    });
+    // A repeat finds nothing waiting.
+    await runJob(id, providers());
+    expect((await asset(id)).status).toBe('rejected');
+  });
+
+  test('P-1053: an asset with no recorded hash is refused, never processed', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'voice_prompt');
+    await worker.db.execute(sql`UPDATE media_assets SET sha256 = NULL WHERE id = ${id}::uuid`);
+    await runJob(id, providers());
+    expect(await asset(id)).toMatchObject({ status: 'rejected', variants: {} });
+  });
+
   test('without storage settings or the upload, the job fails and leaves the asset waiting', async () => {
     const member = await newMember();
     const id = await upload(member, 'photo');
@@ -495,9 +559,9 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       file: { mime: string; bytes: Uint8Array } = { mime: 'image/jpeg', bytes: JPEG },
     ) => {
       const [row] = await worker.db.execute<{ id: string }>(sql`
-        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, sha256)
         VALUES (${memberId}::uuid, 'evidence', ${`tmp/${run}/${crypto.randomUUID()}`},
-                ${file.mime}, ${file.bytes.length}, 'processing')
+                ${file.mime}, ${file.bytes.length}, 'processing', decode(${sha256Hex(file.bytes)}, 'hex'))
         RETURNING id::text AS id`);
       const id = row!.id;
       const key = `u/${memberId}/${id}`;
@@ -533,6 +597,30 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       await runJob(plain.id, providers());
       expect((await asset(plain.id)).status).toBe('active');
       expect(s3.objects.has(`media-originals/${plain.key}`)).toBe(true);
+    });
+
+    test('merge of #1024 and #1031: the recorded hash is checked before the document, so a replaced file is a hash mismatch, never examined', async () => {
+      const member = await newMember(false);
+      const pdf = (catalog: string) => ({
+        mime: 'application/pdf',
+        bytes: new TextEncoder().encode(
+          `%PDF-1.7\n1 0 obj << /Type /Catalog ${catalog} >> endobj\n%%EOF\n`,
+        ),
+      });
+      // `complete` recorded a plain PDF's hash; an acting one is put in its place afterwards.
+      const { id, key } = await evidence(member, true, pdf(''));
+      const acting = pdf('/OpenAction 2 0 R');
+      s3.seed('media-quarantine', key, acting.bytes, acting.mime);
+      const logger = recordingLogger();
+      await createMediaProcess({ storage, providers: () => providers() }).handle(
+        { media_id: id },
+        { database: worker, logger },
+      );
+      const processed = logger.lines.find((line) => line.message === 'media processed');
+      expect(processed?.fields).toMatchObject({ media_id: id, outcome: 'hash_mismatch' });
+      expect(processed?.fields).not.toHaveProperty('problem');
+      expect((await asset(id)).status).toBe('rejected');
+      expect(s3.objects.has(`media-originals/${key}`)).toBe(false);
     });
 
     test('P-1055 (review of #1024): with an evidence token, evidence is read and written only through the evidence targets', async () => {
@@ -608,6 +696,18 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
         status: (await asset(id)).status,
         original: s3.objects.get(`media-originals/${key}`)?.body,
       }).toEqual({ status: 'active', original: STRIPPED });
+    });
+
+    test('P-1053: an ID replaced in quarantine after complete is refused: never cleaned into originals', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member);
+      s3.seed('media-quarantine', key, STRIPPED, 'image/jpeg');
+      await runJob(id, providers());
+      expect({
+        original: s3.objects.has(`media-originals/${key}`),
+        quarantine: s3.objects.has(`media-quarantine/${key}`),
+        status: (await asset(id)).status,
+      }).toEqual({ original: false, quarantine: false, status: 'rejected' });
     });
 
     test('in neither quarantine nor originals: the job fails and the asset keeps waiting', async () => {

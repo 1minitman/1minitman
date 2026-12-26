@@ -15,6 +15,7 @@ import {
   webhooksRetry,
 } from './billing-jobs';
 import { waitlistNotifyLaunch } from './waitlist-notify-launch';
+import { webhooksScrub } from './webhooks-scrub';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
@@ -38,7 +39,6 @@ import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
-import { evidenceFreeze } from './evidence-freeze';
 import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
@@ -47,6 +47,7 @@ import { createExportBuild } from './export-build';
 import { deletionRemind } from './deletion-remind';
 import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
+import { erasureLogFromProcess } from '../erasure/log';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
 import { createI18nPublishCheck, snapshotSourceForRun } from './i18n-publish';
@@ -75,6 +76,7 @@ import {
 } from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
+import { ageCheckIdRetentionPart } from '../retention/age-check-ids';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
@@ -125,12 +127,10 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
-  // P-1063: each row's frozen copy goes with it (the evidence token's originals).
-  reportEvidenceRetentionPart({
-    storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
-  }),
-  appealEvidenceRetentionPart({
+  reportEvidenceRetentionPart(),
+  appealEvidenceRetentionPart(),
+  // P-1053 (TRX-829): an age check's ID, retention.age_check_id_days (365) after the decision.
+  ageCheckIdRetentionPart({
     storage: mediaStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
   }),
@@ -218,6 +218,8 @@ export const jobs: JobDefinition[] = [
   billingGrace,
   billingTrialReminder,
   webhooksRetry,
+  // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
+  webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
   // MOD-10-WRK-02 (P-0526, TRX-313): reconciliation, role drift, the lapse purge, the GD3
@@ -253,8 +255,6 @@ export const jobs: JobDefinition[] = [
   authOnboardingPurge,
   // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
   evidencePurge,
-  // P-1063 (TRX-839; GAP-MOD09-101): report and appeal evidence frozen into copies of their own.
-  evidenceFreeze,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
@@ -270,6 +270,8 @@ export const jobs: JobDefinition[] = [
   createErasureRun({
     media: mediaStorageFromProcess,
     exports: exportStorageFromProcess,
+    // P-1060 (TRX-836): the erasure log in the backups bucket, read at run time.
+    log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
   }),

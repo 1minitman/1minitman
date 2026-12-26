@@ -36,8 +36,8 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // 0125 (TRX-308) + web_uploads.scan from 0138 (TRX-322; 0164, TRX-352, finds it there) +
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
-  // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + evidence.freeze from 0316
-  // (TRX-839); the database test checks the rows.
+  // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + webhooks.scrub from 0305
+  // (TRX-813); the database test checks the rows.
   expect(names).toHaveLength(89);
 });
 
@@ -47,6 +47,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['notifications.unsubscribe_tokens', 'MOD-11'],
     ['report-evidence', 'MOD-09'],
     ['appeal-evidence', 'MOD-09'],
+    // P-1053 (TRX-829): the age-check ID, 12 months after the decision (DB-06).
+    ['age-check-ids', 'MOD-09'],
     ['auth.records', 'MOD-03'],
     ['notifications.history', 'MOD-11'],
     ['support.closed', 'MOD-14'],
