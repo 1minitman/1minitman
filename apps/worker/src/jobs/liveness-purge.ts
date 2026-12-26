@@ -1,6 +1,13 @@
 import type { Database } from '@1minitman/db';
+import { readWholeSetting } from '../config/settings';
+import {
+  jobFailedKey,
+  postgresFailureNotifier,
+  type FailureNotifier,
+} from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
 import {
   placeholderLivenessVendor,
   type LivenessVendorDeletion,
@@ -15,6 +22,8 @@ export const LIVENESS_VIDEO_MAX_DAYS = 30;
 
 /** Sessions considered per page; each one is settled on its own. */
 export const LIVENESS_PURGE_BATCH = 100;
+
+export const LIVENESS_PURGE_JOB = 'liveness.purge';
 
 export interface LivenessPurgeOutcome {
   deleted: number;
@@ -40,18 +49,65 @@ interface DueSession {
  * "Already gone" at the vendor counts as deleted, and the UPDATE sets the time only while it is
  * still empty, so a retry or a second worker changes nothing.
  */
+export interface LivenessPurgeOptions {
+  signal?: AbortSignal;
+  /** Tests only: consider these members' sessions and no others (the suites share a database). */
+  onlyUsers?: readonly string[];
+  /** P-1086: `job.failed` for a stuck video; absent, none is written (the job passes it). */
+  notifier?: FailureNotifier;
+}
+
 export const purgeLivenessVideos = async (
   database: Database,
   vendor: LivenessVendorDeletion,
   logger: Logger,
-  {
-    signal,
-    onlyUsers,
-  }: {
-    signal?: AbortSignal;
-    /** Tests only: consider these members' sessions and no others (the suites share a database). */
-    onlyUsers?: readonly string[];
-  } = {},
+  options: LivenessPurgeOptions = {},
+): Promise<LivenessPurgeOutcome> => {
+  const outcome = await purgePass(database, vendor, logger, options);
+  if (options.notifier) await alertStuckVideos(database, options.notifier, logger, options);
+  return outcome;
+};
+
+/**
+ * P-1086 (TRX-862; P-1082 #12): a video still not deleted `jobs.stuck_item_hours` after it became
+ * due (its application decided, or the session 30 days old, whichever came first) raises
+ * `job.failed` by the session's id, once. The session is still tried on every run.
+ */
+const alertStuckVideos = async (
+  database: Database,
+  notifier: FailureNotifier,
+  logger: Logger,
+  { onlyUsers }: LivenessPurgeOptions,
+) => {
+  const hours = await readWholeSetting(database, STUCK_ITEM_HOURS);
+  const scope = onlyUsers ? [...onlyUsers] : null;
+  const stuck = await database.sql<{ id: string }[]>`
+    SELECT s.id::text AS id
+      FROM liveness_sessions s
+      LEFT JOIN badge_applications a ON a.id = s.badge_application_id
+     WHERE s.video_deleted_at IS NULL
+       AND LEAST(s.created_at + make_interval(days => ${LIVENESS_VIDEO_MAX_DAYS}::int),
+                 CASE WHEN a.status IN ('approved', 'not_approved', 'withdrawn')
+                      THEN COALESCE(a.decided_at, a.updated_at) END)
+           <= now() - make_interval(hours => ${hours}::int)
+       ${scope ? database.sql`AND s.user_id = ANY(${scope}::uuid[])` : database.sql``}
+       AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                        WHERE n.dedupe_key = ${jobFailedKey(LIVENESS_PURGE_JOB, '')} || s.id::text)
+     ORDER BY s.created_at, s.id
+     LIMIT ${LIVENESS_PURGE_BATCH}`;
+  await raiseStuckItems(
+    notifier,
+    LIVENESS_PURGE_JOB,
+    stuck.map((row) => row.id),
+    logger,
+  );
+};
+
+const purgePass = async (
+  database: Database,
+  vendor: LivenessVendorDeletion,
+  logger: Logger,
+  { signal, onlyUsers }: LivenessPurgeOptions,
 ): Promise<LivenessPurgeOutcome> => {
   const scope = onlyUsers ? [...onlyUsers] : null;
   const outcome: LivenessPurgeOutcome = { deleted: 0, failed: 0, stopped: null };
@@ -102,14 +158,12 @@ export const purgeLivenessVideos = async (
 
 export const createLivenessPurge = (options: { vendor: () => LivenessVendorDeletion }) =>
   defineJob({
-    name: 'liveness.purge',
+    name: LIVENESS_PURGE_JOB,
     async handle(_payload, { database, logger, signal }) {
-      const outcome = await purgeLivenessVideos(
-        database,
-        options.vendor(),
-        logger,
-        signal ? { signal } : {},
-      );
+      const outcome = await purgeLivenessVideos(database, options.vendor(), logger, {
+        ...(signal ? { signal } : {}),
+        notifier: postgresFailureNotifier(database),
+      });
       logger.info('liveness.purge finished', { ...outcome });
     },
   });

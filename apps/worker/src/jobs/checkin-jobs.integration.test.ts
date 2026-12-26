@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, locked, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import {
@@ -513,5 +515,76 @@ describe.skipIf(!databaseTestsReady)('the check-in jobs', () => {
       SELECT contacts_notified_at IS NOT NULL AS notified FROM safety_escalations
        WHERE user_id = ${first.b}::uuid AND kind = 'missed_checkin'`);
     expect(b!.notified).toBe(false);
+  });
+
+  // ---- P-1086 (TRX-862; P-1082 #2; coordinator ruling, 26 Dec 2026) ----
+
+  test('a check-in that cannot be escalated alerts once, by its id, across several runs; it is still tried on every run, and escalates once the cause is fixed', async () => {
+    const date = await acceptedDate(-30);
+    const stranger = await user();
+    // A check-in of someone who is not part of the meet-up: raise_escalation refuses it.
+    const [bad] = await db.db.execute<{ id: string }>(sql`
+      INSERT INTO safety_checkins (meetup_id, user_id, due_at, respond_by)
+      VALUES (${date.meetup}::uuid, ${stranger}::uuid, ${at(-60)}::timestamptz, ${at(-45)}::timestamptz)
+      RETURNING id::text AS id`);
+    const watcher = await testAdminHolding(db.sql, ['jobs.read', 'safety.escalations']);
+    try {
+      const options = {
+        logger: recordingLogger(),
+        now: NOW,
+        onlyIds: [bad!.id],
+        notifier: postgresFailureNotifier(db),
+      };
+      // Three runs: each tries the check-in again (failed: 1), and it stays live.
+      for (let n = 0; n < 3; n += 1) {
+        expect(await escalateMissedCheckins(db, options)).toMatchObject({
+          escalated: 0,
+          failed: 1,
+        });
+        expect(await state([bad!.id])).toEqual([{ status: 'scheduled', alerted: false }]);
+      }
+      // One job.failed and one desk notice, however many runs failed.
+      expect(await watcher.jobFailed('checkin.escalate', bad!.id)).toBe(1);
+      const desk = await watcher.notices(`safety.checkin_not_escalated:${bad!.id}`);
+      expect(desk).toEqual([
+        {
+          type: 'safety.checkin_not_escalated',
+          priority: 1,
+          title: `Missed check-in not escalated: meet-up ${date.meetup}`,
+          link: '/safety/escalations',
+        },
+      ]);
+      // Rule 28: ids only, never the member's name or e-mail.
+      expect(JSON.stringify(desk)).not.toMatch(/Synthetic|example\.test/);
+      // The cause fixed (the member now takes part in the meet-up): the next run escalates it.
+      await db.db.execute(sql`
+        INSERT INTO meetup_rsvps (meetup_id, user_id, status)
+        VALUES (${date.meetup}::uuid, ${stranger}::uuid, 'going')`);
+      expect(await escalateMissedCheckins(db, options)).toMatchObject({ escalated: 1, failed: 0 });
+      expect(await state([bad!.id])).toEqual([{ status: 'alerted', alerted: true }]);
+      expect(await watcher.jobFailed('checkin.escalate', bad!.id)).toBe(1);
+    } finally {
+      await watcher.remove();
+    }
+  });
+
+  test('a check-in that escalates raises no job.failed and no desk alert', async () => {
+    const date = await acceptedDate(-30);
+    const watcher = await testAdminHolding(db.sql, ['jobs.read', 'safety.escalations']);
+    try {
+      const outcome = await escalateMissedCheckins(db, {
+        logger: recordingLogger(),
+        now: NOW,
+        onlyIds: date.checkins,
+        notifier: postgresFailureNotifier(db),
+      });
+      expect(outcome).toMatchObject({ escalated: 2, failed: 0 });
+      for (const id of date.checkins) {
+        expect(await watcher.jobFailed('checkin.escalate', id)).toBe(0);
+        expect(await watcher.notices(`safety.checkin_not_escalated:${id}`)).toEqual([]);
+      }
+    } finally {
+      await watcher.remove();
+    }
   });
 });

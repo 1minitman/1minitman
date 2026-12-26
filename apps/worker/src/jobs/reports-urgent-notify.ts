@@ -2,8 +2,15 @@ import { EventTypeSchema, TimestampSchema } from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting, type WholeSetting } from '../config/settings';
+import {
+  jobFailedKey,
+  postgresFailureNotifier,
+  type FailureNotifier,
+} from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems } from '../platform/stuck-items';
 import { ADMIN_EVENT_TIMEOUT_MS, adminChannel } from '../realtime/admin-events';
 
 // MOD-09 rule 2 (P-0651, TRX-432): `reports.urgent_notify`, every minute (migration 0202). A report
@@ -25,6 +32,17 @@ export const URGENT_REPORT_EVENT = 'report.urgent';
 export const URGENT_REPORT_BATCH = 100;
 /** The permission whose holders are told. Production passes this and nothing else. */
 export const URGENT_REPORT_PERMISSION = 'cases.read';
+
+/**
+ * P-1086 (TRX-862; coordinator ruling, 26 Dec 2026): an urgent report no admin could be told of for
+ * this long raises `job.failed` once (`reports.unbelled_alert_minutes`, migration 0320).
+ */
+export const UNBELLED_ALERT_MINUTES: WholeSetting = {
+  key: 'reports.unbelled_alert_minutes',
+  fallback: 15,
+  min: 1,
+  max: 1440,
+};
 
 export const urgentReportDedupeKey = (reportId: string) => `urgent-report:${reportId}`;
 export const urgentReportLink = (caseId: string | null) =>
@@ -74,6 +92,8 @@ export interface UrgentNotifyOptions {
    * shared database. The job's wiring (`createReportsUrgentNotify`) cannot pass it.
    */
   permission?: string;
+  /** P-1086: `job.failed` for a report left unbelled; absent, none is written (the job passes it). */
+  notifier?: FailureNotifier;
 }
 
 const within = async <T>(work: Promise<T>, ms: number): Promise<T> => {
@@ -186,6 +206,25 @@ export const notifyUrgentReports = async (
     }
     if (belled.fetched < limit) break;
   }
+  // P-1086 (TRX-862; P-1082 #12): a report nobody could be told of, older than
+  // `reports.unbelled_alert_minutes`, raises `job.failed` by the report's id, once. It is still
+  // taken again on every run.
+  if (options.notifier && skipped.length > 0) {
+    const minutes = await readWholeSetting(database, UNBELLED_ALERT_MINUTES);
+    const stuck = await database.sql<{ id: string }[]>`
+      SELECT r.id::text AS id FROM reports r
+       WHERE r.id = ANY(${uuids(skipped)}::uuid[])
+         AND r.created_at <= now() - make_interval(mins => ${minutes}::int)
+         AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                          WHERE n.dedupe_key = ${jobFailedKey(REPORTS_URGENT_NOTIFY_JOB, '')} || r.id::text)
+       ORDER BY r.created_at, r.id`;
+    await raiseStuckItems(
+      options.notifier,
+      REPORTS_URGENT_NOTIFY_JOB,
+      stuck.map((row) => row.id),
+      options.logger,
+    );
+  }
   return outcome;
 };
 
@@ -207,7 +246,11 @@ export const createReportsUrgentNotify = (deps: {
     async handle(_payload, { database, logger }) {
       const redis = deps.redis();
       try {
-        const outcome = await notifyUrgentReports(database, redis, { ...deps.run, logger });
+        const outcome = await notifyUrgentReports(database, redis, {
+          ...deps.run,
+          logger,
+          notifier: postgresFailureNotifier(database),
+        });
         logger.info('urgent reports notified', { ...outcome });
       } finally {
         redis?.close();

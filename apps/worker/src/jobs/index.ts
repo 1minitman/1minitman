@@ -28,6 +28,7 @@ import { safetyLocationPurge } from './safety-location-purge';
 import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
+import { safetyEscalationsUnacked } from './safety-escalations-unacked';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -243,6 +244,8 @@ export const jobs: JobDefinition[] = [
   // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
   checkinDue,
   checkinEscalate,
+  // P-1086 (TRX-862): an escalation unacknowledged after safety.ack_alert_minutes alerts the desk.
+  safetyEscalationsUnacked,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

@@ -3,10 +3,12 @@ import type { Database } from '@1minitman/db';
 /**
  * Why a job ended without completing; `run_failed`: the job completed but what it ran failed, as a
  * `site.publish` build that was rolled back (P-0853, TRX-627); `permanent_refusal`: a webhook event
- * its consumer refused for good, which no retry can pass (P-1038, TRX-814).
+ * its consumer refused for good, which no retry can pass (P-1038, TRX-814); `item_stuck`: the job
+ * completes, but one item it works on has kept failing past its job's stuck rule (P-1086,
+ * TRX-862; the id is the item's).
  */
 export type JobFailureReason =
-  'retries_exhausted' | 'invalid_payload' | 'run_failed' | 'permanent_refusal';
+  'retries_exhausted' | 'invalid_payload' | 'run_failed' | 'permanent_refusal' | 'item_stuck';
 
 export interface JobFailure {
   job: string;
@@ -31,6 +33,9 @@ export interface FailureNotifier {
 export const JOB_FAILED_PERMISSION = 'jobs.read';
 export const JOB_FAILED_TYPE = 'job.failed';
 
+/** The dedupe key of one `job.failed`: one notification per job and id, however often raised. */
+export const jobFailedKey = (job: string, jobId: string) => `${JOB_FAILED_TYPE}:${job}:${jobId}`;
+
 /**
  * Writes one `admin_notifications` row per active admin who holds `jobs.read` through a role
  * that is not archived, revoked or expired. The title is the job name (an identifier, not copy);
@@ -38,7 +43,7 @@ export const JOB_FAILED_TYPE = 'job.failed';
  */
 export const postgresFailureNotifier = (database: Database): FailureNotifier => ({
   async jobFailed({ job, jobId }) {
-    const dedupeKey = `${JOB_FAILED_TYPE}:${job}:${jobId}`;
+    const dedupeKey = jobFailedKey(job, jobId);
     const rows = await database.sql<{ admin_id: string }[]>`
       INSERT INTO admin_notifications (admin_id, type, title, dedupe_key)
       SELECT DISTINCT u.id, ${JOB_FAILED_TYPE}, ${job}, ${dedupeKey}

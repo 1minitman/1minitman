@@ -1043,6 +1043,15 @@ export const REMOTE_CONFIG_KEYS = {
     group: 'notifications',
     seededEmpty: true,
   },
+  'erasure.alert_after_attempts': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'attempts',
+    min: 1,
+    max: 50,
+    group: 'privacy',
+  },
   'evidence.viewer_idle_minutes': {
     valueType: 'int',
     isPublic: false,
@@ -1285,6 +1294,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 1,
     max: 30,
     group: 'cms',
+  },
+  'jobs.stuck_item_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 1,
+    max: 720,
+    group: 'platform',
   },
   'lapse.hide_extras_days': {
     valueType: 'int',
@@ -1871,6 +1889,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 5,
     group: 'safety',
   },
+  'reports.unbelled_alert_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 1,
+    max: 1440,
+    group: 'safety',
+  },
   'retention.report_evidence_months': {
     valueType: 'int',
     isPublic: false,
@@ -1887,6 +1914,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'members',
     min: 1,
     max: 100,
+    group: 'safety',
+  },
+  'safety.ack_alert_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 1,
+    max: 60,
     group: 'safety',
   },
   'safety.ack_target_minutes': {
