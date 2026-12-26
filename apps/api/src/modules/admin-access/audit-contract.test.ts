@@ -1617,7 +1617,12 @@ const READ_AUDITS: Record<string, Row> = {
     writes: [[]],
     proof: `${SANCTIONS} › sanction options (P-0695): the reasons with their allowed actions, the durations and the ladder suggestion; not audited`,
   },
-  'GET /admin/v1/members/{id}/media': quietTab,
+  // P-1042 (TRX-818): the media and data-requests tabs write member.tab.view too.
+  'GET /admin/v1/members/{id}/media': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: `${M360} › P-1042: the media tab writes exactly one member.tab.view (STD-11 THR-55); out of scope none`,
+  },
   'GET /admin/v1/members/{id}/prompts': quietTab,
   'GET /admin/v1/members/{id}/verification': quietTab,
   'GET /admin/v1/members/{id}/consents': quietTab,
@@ -1636,7 +1641,11 @@ const READ_AUDITS: Record<string, Row> = {
   'GET /admin/v1/members/{id}/connections': quietTabB,
   'GET /admin/v1/members/{id}/notifications': quietTabB,
   'GET /admin/v1/members/{id}/support': quietTabB,
-  'GET /admin/v1/members/{id}/data-requests': quietTabB,
+  'GET /admin/v1/members/{id}/data-requests': {
+    module: 'MOD-05',
+    writes: [[], ['member.tab.view']],
+    proof: `${M360B} › P-1042: data requests write exactly one member.tab.view; the privacy.requests detail needs a fresh step-up`,
+  },
   'GET /admin/v1/members/{id}/timeline': quietTabB,
 };
 
@@ -1661,6 +1670,50 @@ const BILLING_READ_AUDITS: Record<string, Row> = {
     writes: [[], ['billing.webhook.view']],
     proof: BILLING_DETAIL_PROOF,
   },
+};
+
+/**
+ * P-1042 (TRX-818; survey P-1040, THR-55): the reads outside Member 360 that show a member's case,
+ * report, appeal, escalation, dispute, media or member-filtered billing write `member.view` naming
+ * each member shown; a refusal or an unknown id writes none. Each row names a plain test; the proofs
+ * are checked whatever the module.
+ */
+const SAFETY_REPORTS = '../safety-reports/safety-reports.integration.test.ts › ';
+const memberView = (module: Row['module'], proof: string): Row => ({
+  module,
+  writes: [[], ['member.view']],
+  proof,
+});
+const BILLING_LIST_PROOF = `${BILLING}P-1042: billing lists filtered by user_id write member.view naming the member`;
+const MEMBER_VIEW_READ_AUDITS: Record<string, Row> = {
+  'GET /admin/v1/cases/{id}': memberView(
+    'MOD-09',
+    '../safety-cases/safety-cases.integration.test.ts › the list filters and the detail: member.view is written for the subject',
+  ),
+  'GET /admin/v1/reports/{id}': memberView(
+    'MOD-09',
+    `${SAFETY_REPORTS}P-1042 (TRX-818) M4: each detail open writes member.view for the reporter and the reported member; a 404 writes none`,
+  ),
+  'GET /admin/v1/appeals/{id}': memberView(
+    'MOD-09',
+    '../safety-appeals/safety-appeals.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member; the list and a 404 write none',
+  ),
+  'GET /admin/v1/escalations/{id}': memberView(
+    'MOD-13',
+    '../meetups/escalations.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member and the other member of a date; the queue and a 404 write none',
+  ),
+  'GET /admin/v1/billing/disputes/{id}': memberView(
+    'MOD-10',
+    '../billing/disputes.integration.test.ts › P-1042: opening a dispute or building its pack writes member.view for the member',
+  ),
+  'GET /admin/v1/billing/subscriptions': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/billing/transactions': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/billing/invoices': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/trials': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/media/{id}': memberView(
+    'MOD-11',
+    '../media-moderation/moderation.integration.test.ts › detail: the media, its cases, a preview of the reviewed rendition; 404 out of scope',
+  ),
 };
 
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
@@ -1779,6 +1832,27 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     }
   });
 
+  test('P-1042: every member.view read is a GET in the OpenAPI document and names a plain test', async () => {
+    const doc = buildOpenApiDocument(testAppDeps(), 'admin');
+    const problems: string[] = [];
+    for (const [read, row] of Object.entries(MEMBER_VIEW_READ_AUDITS)) {
+      const path = read.slice('GET '.length);
+      if (!(doc.paths?.[path] as Record<string, unknown> | undefined)?.get)
+        problems.push(`${read}: no GET`);
+      for (const proof of [row.proof].flat()) {
+        const [file, name] = proof.split(' › ');
+        if (!file?.endsWith('.test.ts') || !name || !(await testTitles(file)).has(name))
+          problems.push(`${read}: no test(${JSON.stringify(name)}) in ${file}`);
+      }
+    }
+    // Positive control: every row is read, and a title that is not there is not found.
+    expect(Object.keys(MEMBER_VIEW_READ_AUDITS).length).toBe(10);
+    expect((await testTitles('../billing/disputes.integration.test.ts')).has('no such test')).toBe(
+      false,
+    );
+    expect(problems).toEqual([]);
+  });
+
   test("each of MOD-01's rows names its proofs as plain, non-skipped tests", async () => {
     const problems: string[] = [];
     for (const [write, row] of [
@@ -1815,6 +1889,7 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
       ...Object.entries(AUDIT_CONTRACT),
       ...Object.entries(READ_AUDITS),
       ...Object.entries(BILLING_READ_AUDITS),
+      ...Object.entries(MEMBER_VIEW_READ_AUDITS),
     ]) {
       for (const set of row.writes) expect({ write, set }).toEqual({ write, set: [...set].sort() });
       const keys = row.writes.map((set) => set.join(','));

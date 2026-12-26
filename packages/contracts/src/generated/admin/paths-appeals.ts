@@ -125,7 +125,7 @@ export interface paths {
         };
         /**
          * One appeal
-         * @description The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).
+         * @description The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).
          */
         get: {
             parameters: {
