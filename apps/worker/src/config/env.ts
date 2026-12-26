@@ -120,6 +120,15 @@ const EnvSchema = z
      * (GAP-MOD11-16). Required in production; elsewhere, without it, the badge rebuilds on read.
      */
     REDIS_URL: optional.pipe(z.url().optional()),
+    // External alerts (P-1087, TRX-863, TRX-097): the console notifications of priority 1, and
+    // `job.failed` and the safety alerts, go to the on-call alias and the team chat, never with
+    // their title or body. Each unset channel is off; outside local the worker warns at startup.
+    /** The on-call e-mail alias. Sent through Resend (RESEND_API_KEY). */
+    ALERTS_EMAIL_TO: optional.pipe(z.email().optional()),
+    /** `Name <address@domain>` of the alerts; EMAIL_FROM when unset. */
+    ALERTS_EMAIL_FROM: optional,
+    /** A team chat's incoming webhook: a JSON `{ "text": … }` POST. A secret: never logged. */
+    ALERTS_CHAT_WEBHOOK_URL: optional.pipe(z.url().optional()),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -174,6 +183,13 @@ const EnvSchema = z
               ? 'PUBLIC_SITE_URL'
               : 'PUBLIC_API_URL',
         ],
+        message: 'must use https outside local',
+      });
+    }
+    if (env.APP_ENV !== 'local' && env.ALERTS_CHAT_WEBHOOK_URL?.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALERTS_CHAT_WEBHOOK_URL'],
         message: 'must use https outside local',
       });
     }

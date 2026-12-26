@@ -18,6 +18,7 @@
     "grant-probe": "bun --env-file=../../.env.development src/cli/grant-probe.ts",
     "server-facts": "bun --env-file=../../.env.development src/cli/server-facts.ts",
     "config-keys": "bun --env-file=../../.env.development src/cli/config-keys.ts",
+    "migrations-manifest": "bun src/cli/migrations-manifest.ts",
     "seed:legal-drafts": "bun --env-file=../../.env.development src/cli/seed-legal-drafts.ts",
     "pull": "bun --env-file=../../.env.development --bun drizzle-kit pull && node scripts/post-pull.mjs",
     "typecheck": "tsc --noEmit",

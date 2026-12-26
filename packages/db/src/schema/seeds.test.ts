@@ -147,7 +147,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0305 (TRX-813, P-1037) adds webhooks.retention_days, not public, set (180).
     // 0307 (TRX-825, P-1049) adds sms.allowed_countries, not public, set (the launch markets).
     // 0308 (TRX-826, P-1050) adds login.wrong_password_delay_ms, not public, set (2000).
-    expect(row).toEqual({ all: 265, public: 65, notSet: 19 });
+    // 0323 (TRX-863, P-1087) adds vendor.down_threshold, not public, set (3).
+    expect(row).toEqual({ all: 266, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

@@ -87,6 +87,7 @@ describe.skipIf(!ready)('the IP rule check on PostgreSQL (MOD-17-API-02)', () =>
     expect(await refusal('/v1/config', net(70))).toBe('ip_blocked');
     expect(await refusal('/health', net(70))).toBeNull();
     expect(await refusal('/ready', net(70))).toBeNull();
+    expect(await refusal('/health/worker', net(70))).toBeNull();
     expect(await refusal('/admin/v1/me', net(70))).not.toBe('ip_blocked');
     await deny(`198.18.${octet}.96/28`, 'admin');
     expect(await refusal('/v1/config', net(100))).toBeNull();

@@ -337,7 +337,15 @@ import {
   postgresAdminEventsStore,
   escalationReassigner,
 } from './modules/meetups';
-import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
+import {
+  createCheckReadiness,
+  createCheckWorker,
+  migrationsProbe,
+  postgresProbe,
+  redisProbe,
+  workerHeartbeatReader,
+  workerProbe,
+} from './modules/system';
 import { BODY_LIMIT_SETTINGS, MAX_BODY_BYTES } from './platform/body-limit';
 import { createLiveSettings, remoteConfigRead } from './platform/settings';
 import {
@@ -1423,6 +1431,8 @@ registerMessagingSocketEvents(gateway, {
   localeOf: postgresLocaleOf(database),
 });
 
+// P-1087 (TRX-863): the worker's Redis heartbeat, for GET /health/worker and /ready.
+const checkWorker = createCheckWorker(workerHeartbeatReader(redis, redisCommandTimeout));
 const app = createApp({
   env,
   logger,
@@ -1433,7 +1443,12 @@ const app = createApp({
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
     redis: redisProbe(redis, redisCommandTimeout),
+    // P-1087 (TRX-863): the newest migration the code knows is applied.
+    migrations: migrationsProbe(database),
+    // For information only: never changes /ready's status or code.
+    worker: workerProbe(checkWorker),
   }),
+  checkWorker,
   surfaces: {
     rateLimits,
     auth: {

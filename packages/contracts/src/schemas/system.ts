@@ -21,11 +21,52 @@ export const DependencyCheckSchema = z.object({
   detail: z.string().optional(),
 });
 
-/** Readiness: the dependencies this instance needs to serve traffic. */
+/**
+ * Readiness: the dependencies this instance needs to serve traffic. `migrations` is `down` while
+ * the newest migration the code knows is not applied (P-1087, TRX-863; a database ahead of the
+ * code passes). `worker` is the worker's heartbeat, for information only: it never changes the
+ * status or the code, so the API and the deploy smoke never depend on the worker.
+ */
 export const ReadinessSchema = z
   .object({
     status: z.enum(['ready', 'degraded']),
-    checks: z.object({ database: DependencyCheckSchema, redis: DependencyCheckSchema }),
+    checks: z.object({
+      database: DependencyCheckSchema,
+      redis: DependencyCheckSchema,
+      migrations: DependencyCheckSchema,
+      worker: DependencyCheckSchema.optional(),
+    }),
   })
   .meta({ id: 'Readiness' });
 export type Readiness = z.infer<typeof ReadinessSchema>;
+
+/**
+ * The worker's heartbeat (P-1087, TRX-863): every `WORKER_HEARTBEAT_INTERVAL_MS` the worker sets
+ * `WORKER_HEARTBEAT_KEY` in the API's Redis to this value, expiring after
+ * `WORKER_HEARTBEAT_STALE_SECONDS`; older than that, or missing, the worker is down.
+ */
+export const WorkerHeartbeatSchema = z.object({
+  /** When the worker wrote it (ISO 8601). */
+  at: z.iso.datetime(),
+  /** The worker's `APP_VERSION`. */
+  version: z.string().max(64),
+});
+export type WorkerHeartbeat = z.infer<typeof WorkerHeartbeatSchema>;
+export const WORKER_HEARTBEAT_KEY = 'worker:heartbeat';
+export const WORKER_HEARTBEAT_INTERVAL_MS = 30_000;
+export const WORKER_HEARTBEAT_STALE_SECONDS = 90;
+
+/** `GET /health/worker`: the worker's heartbeat, for the uptime monitor (MOD-00-OPS-06). */
+export const WorkerHealthSchema = z
+  .object({
+    status: z.enum(['up', 'down']),
+    /** When the newest heartbeat was written; absent when there is none. */
+    at: z.string().optional(),
+    /** Its age in whole seconds. */
+    age_seconds: z.number().int().optional(),
+    /** The worker's version from that heartbeat. */
+    version: z.string().optional(),
+    detail: z.string().optional(),
+  })
+  .meta({ id: 'WorkerHealth' });
+export type WorkerHealth = z.infer<typeof WorkerHealthSchema>;

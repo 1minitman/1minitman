@@ -2177,6 +2177,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'chat',
   },
+  'vendor.down_threshold': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'probes',
+    min: 1,
+    max: 60,
+    group: 'vendors',
+  },
   'vendor.otp_failover_threshold': {
     valueType: 'int',
     isPublic: false,

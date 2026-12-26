@@ -14,7 +14,7 @@ import { createMemoryWebhookStore, createWebhookIntake, pendingRowWebhookQueue }
 
 type Probe = Parameters<typeof createCheckReadiness>[0]['database'];
 
-const okProbe = (name: 'database' | 'redis'): Probe => ({
+const okProbe = (name: 'database' | 'redis' | 'migrations'): Probe => ({
   name,
   ping: () => Promise.resolve(),
 });
@@ -33,7 +33,11 @@ export const testAppDeps = (
       ORIGIN_SHARED_SECRET: '',
     },
     logger,
-    checkReadiness: createCheckReadiness({ database, redis: okProbe('redis') }),
+    checkReadiness: createCheckReadiness({
+      database,
+      redis: okProbe('redis'),
+      migrations: okProbe('migrations'),
+    }),
     surfaces: {
       rateLimits: {
         policies: createPolicyStore(staticPolicySource([])),

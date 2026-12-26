@@ -106,6 +106,9 @@ REVOKE ALL ON v_abuse_rules_admin FROM app_api, app_worker;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON v_abuse_rules_admin FROM app_admin_api;
 -- The migration ledger belongs to the migration role alone.
 REVOKE ALL ON schema_migrations FROM app_api, app_admin_api, app_worker;
+-- P-1087 (TRX-863; migration 0323): the member API's readiness asks, through this definer only,
+-- whether the newest migration its code knows is applied.
+GRANT EXECUTE ON FUNCTION migration_applied(text) TO app_api;
 -- Remote config (migration 0095, TRX-271, GAP-DB05-08): keys come from migrations; only the
 -- console changes a value, through the approval path; the member API and the worker read the
 -- columns they use. A table REVOKE also takes back column grants of earlier runs.

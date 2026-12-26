@@ -1,15 +1,26 @@
-import { otpFailoverState, type FailoverState, type QuerySql } from '@1minitman/db';
+import {
+  otpFailoverState,
+  readVendorDownThreshold,
+  vendorOutage,
+  type FailoverState,
+  type QuerySql,
+} from '@1minitman/db';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { notifySuperAdmins } from '../platform/super-admins';
 
 // `vendor.health` (MOD-02-WRK-01, [TR §11], TRX-153): every minute, probe each vendor that has a
 // `probe_url`, write one `vendor_health_checks` row per probe, and tell the super admins when the
-// OTP SMS failover turns on or off (GAP-MOD02-32, GAP-MOD02-33).
+// OTP SMS failover turns on or off (GAP-MOD02-32, GAP-MOD02-33), and when a probed vendor goes
+// down or recovers (P-1087, TRX-863).
 
 /** A probe that has not answered after this long failed (GAP-MOD02-32: fixed, not a key). */
 export const PROBE_TIMEOUT_MS = 5_000;
 export const VENDOR_FAILOVER_TYPE = 'vendor.failover';
+/** `vendor.down_threshold` failed probes in a row (P-1087): priority 1, once per outage. */
+export const VENDOR_DOWN_TYPE = 'vendor.down';
+/** The first good probe after an outage (P-1087): priority 2, once per outage. */
+export const VENDOR_RECOVERED_TYPE = 'vendor.recovered';
 export const VENDORS_LINK = '/platform/vendors';
 
 /** What a probe stores: no body, header or address, ever. */
@@ -64,6 +75,10 @@ export interface VendorHealthOutcome {
   /** Set when this run turned the failover on or off. */
   changed: 'on' | 'off' | null;
   notified: number;
+  /** Vendors whose `vendor.down` this run wrote (P-1087). */
+  down: string[];
+  /** Vendors whose `vendor.recovered` this run wrote (P-1087). */
+  recovered: string[];
 }
 
 const switched = (before: FailoverState, after: FailoverState): 'on' | 'off' | null => {
@@ -102,7 +117,9 @@ export const checkVendors = async (
       ...(await probe(fetcher, url, timeoutMs === undefined ? {} : { timeoutMs })),
     })),
   );
-  if (signal?.aborted) return { probed: 0, failed: 0, changed: null, notified: 0 };
+  if (signal?.aborted) {
+    return { probed: 0, failed: 0, changed: null, notified: 0, down: [], recovered: [] };
+  }
   if (results.length > 0) {
     await sql`
       INSERT INTO vendor_health_checks ${sql(
@@ -126,14 +143,59 @@ export const checkVendors = async (
       dedupeKey: `${VENDOR_FAILOVER_TYPE}:${changed}:${streak ?? 'none'}`,
     });
   }
+  const outages = await notifyOutages(
+    sql,
+    results.map((result) => result.vendor),
+  );
   const failed = results.filter((result) => !result.ok);
   logger.info('vendor probes', {
     probed: results.length,
     failed: failed.map((result) => `${result.vendor}:${result.detail}`),
     failover: after.failing,
     ...(changed ? { changed, notified } : {}),
+    ...(outages.down.length > 0 ? { down: outages.down } : {}),
+    ...(outages.recovered.length > 0 ? { recovered: outages.recovered } : {}),
   });
-  return { probed: results.length, failed: failed.length, changed, notified };
+  return { probed: results.length, failed: failed.length, changed, notified, ...outages };
+};
+
+/**
+ * P-1087 (TRX-863): each probed vendor's two newest runs of equal outcomes. A run of
+ * `vendor.down_threshold` failed probes or more raises `vendor.down` (priority 1); the first good
+ * probe after such a run raises `vendor.recovered` (priority 2). The dedupe keys name the outage's
+ * first probe, so each is written once per outage, however many runs see it. Returns the vendors
+ * whose notice this run wrote (to at least one super admin).
+ */
+export const notifyOutages = async (
+  sql: QuerySql,
+  vendors: readonly string[],
+): Promise<{ down: string[]; recovered: string[] }> => {
+  const told = { down: [] as string[], recovered: [] as string[] };
+  if (vendors.length === 0) return told;
+  const threshold = await readVendorDownThreshold(sql);
+  for (const vendor of vendors) {
+    const outage = await vendorOutage(sql, vendor, threshold);
+    if (outage.downSince !== null) {
+      const written = await notifySuperAdmins(sql, {
+        type: VENDOR_DOWN_TYPE,
+        title: vendor,
+        link: VENDORS_LINK,
+        dedupeKey: `${VENDOR_DOWN_TYPE}:${vendor}:${outage.downSince}`,
+      });
+      if (written > 0) told.down.push(vendor);
+    }
+    if (outage.recoveredFrom !== null) {
+      const written = await notifySuperAdmins(sql, {
+        type: VENDOR_RECOVERED_TYPE,
+        title: vendor,
+        link: VENDORS_LINK,
+        dedupeKey: `${VENDOR_RECOVERED_TYPE}:${vendor}:${outage.recoveredFrom}`,
+        priority: 2,
+      });
+      if (written > 0) told.recovered.push(vendor);
+    }
+  }
+  return told;
 };
 
 export const createVendorHealth = ({ fetcher }: { fetcher: Fetch }) =>

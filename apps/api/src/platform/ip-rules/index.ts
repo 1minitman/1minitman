@@ -143,7 +143,7 @@ export const createIpRuleCheck = ({
 
 /** The scope a path is checked under; null for the admin surface and the system routes. */
 export const scopeOfPath = (path: string): 'api' | 'webhooks' | null => {
-  if (path === '/health' || path === '/ready') return null;
+  if (path === '/health' || path === '/ready' || path === '/health/worker') return null;
   if (path === '/admin/v1' || path.startsWith('/admin/v1/')) return null;
   if (path === '/webhooks' || path.startsWith('/webhooks/')) return 'webhooks';
   return 'api';

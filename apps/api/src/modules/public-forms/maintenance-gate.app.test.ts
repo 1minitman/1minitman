@@ -33,7 +33,11 @@ const app = () =>
       ORIGIN_SHARED_SECRET: '',
     },
     logger: createLogger('error'),
-    checkReadiness: createCheckReadiness({ database: ok, redis: { ...ok, name: 'redis' } }),
+    checkReadiness: createCheckReadiness({
+      database: ok,
+      redis: { ...ok, name: 'redis' },
+      migrations: { ...ok, name: 'migrations' },
+    }),
     surfaces: {
       rateLimits: {
         policies: createPolicyStore(staticPolicySource([])),

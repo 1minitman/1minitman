@@ -80,6 +80,7 @@ const startInstance = async (options: { now?: () => number } = {}) => {
     checkReadiness: createCheckReadiness({
       database: { name: 'database', ping: () => Promise.resolve() },
       redis: { name: 'redis', ping: () => Promise.resolve() },
+      migrations: { name: 'migrations', ping: () => Promise.resolve() },
     }),
     surfaces: {
       rateLimits: {
