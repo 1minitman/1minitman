@@ -997,6 +997,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMeetupsRoutes(router, {
       guards: deps.auth.member,
       idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
     // MOD-13-API-05: LG4's trusted contacts.

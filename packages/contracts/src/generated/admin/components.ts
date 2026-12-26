@@ -9970,6 +9970,7 @@ export interface components {
             algorithm: "sliding_window" | "token_bucket" | "fixed_window";
             applies_to: string;
             is_active: boolean;
+            fail_closed: boolean;
             description: string;
             /** Format: uuid */
             approval_id: string | null;
@@ -9982,6 +9983,7 @@ export interface components {
             window_seconds?: number;
             lockout_seconds?: number | null;
             is_active?: boolean;
+            fail_closed?: boolean;
             reason: string;
             /** Format: uuid */
             approver_id?: string;

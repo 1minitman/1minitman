@@ -22,15 +22,20 @@ export interface RateLimitPolicy {
   lockoutSeconds: number | null;
   algorithm: RateLimitAlgorithm;
   isActive: boolean;
+  /** P-1050 (TRX-826; 0308): `fail_closed`, set on the caps of paid sends. Absent reads false. */
+  failClosed?: boolean;
 }
 
 /**
  * DEC-002 (owner, 26 Nov 2026): when Redis cannot answer, the lockout policies fail closed and
  * every other policy fails open. The lockout policies are the rows that carry `lockout_seconds`
  * (MOD-00 plan section 4.3 rule 5); in the seed these are exactly the four DEC-002 names:
- * `otp.verify.sms`, `otp.verify.email`, `login.account` and `admin.login`.
+ * `otp.verify.sms`, `otp.verify.email`, `login.account` and `admin.login`. P-1050 (TRX-826):
+ * `login.account` became `login.account_ip`, and a row with `fail_closed` (the caps of paid
+ * sends: SMS and e-mail codes, phone starts, resets, sign-ups) fails closed as well.
  */
-export const failsClosed = (policy: RateLimitPolicy) => policy.lockoutSeconds !== null;
+export const failsClosed = (policy: RateLimitPolicy) =>
+  policy.lockoutSeconds !== null || policy.failClosed === true;
 
 /** Port: where the policies are read from. Production reads PostgreSQL. */
 export interface PolicySource {

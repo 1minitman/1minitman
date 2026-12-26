@@ -1295,6 +1295,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'login.wrong_password_delay_ms': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'ms',
+    min: 0,
+    max: 30000,
+    group: 'platform',
+  },
   'markets.beta_requires_invite': {
     valueType: 'bool',
     isPublic: true,

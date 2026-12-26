@@ -17,6 +17,7 @@ export const postgresPolicySource = (database: Database): PolicySource => ({
         lockoutSeconds: rateLimitPolicies.lockoutSeconds,
         algorithm: rateLimitPolicies.algorithm,
         isActive: rateLimitPolicies.isActive,
+        failClosed: rateLimitPolicies.failClosed,
       })
       .from(rateLimitPolicies),
 });
