@@ -131,6 +131,52 @@ describe.skipIf(!ready)('partitions.retain', () => {
     LOCK_WAIT_MS,
   );
 
+  test(
+    'P-1058: rows past retention go daily, the default partition included; fresh rows and held tables stay',
+    locking(async () => {
+      const marker = `p1058-${crypto.randomUUID()}`;
+      const row = (daysAgo: number, tag: string) => owner`
+      INSERT INTO api_request_samples (at, request_id, route_key, method, status, latency_ms)
+      VALUES (now() - make_interval(days => ${daysAgo}), ${`${marker}-${tag}`}, 'GET /t', 'GET', 200, 1)`;
+      // 15 days: past the 14-day retention; 400 days: a month with no partition (the default one).
+      await row(15, 'past');
+      await row(400, 'default');
+      await row(1, 'fresh');
+      const inDefault = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM api_request_samples_default
+       WHERE request_id = ${`${marker}-default`}`;
+      expect(inDefault[0]!.n).toBe(1);
+      // The job runs the row purge for every table (here as it runs each day).
+      const logger = recordingLogger();
+      await partitionsRetain.handle({}, { database: worker, logger });
+      const samples = logger.lines.find(
+        (line) =>
+          line.message === 'partitions retained' &&
+          line.fields?.['table'] === 'api_request_samples',
+      );
+      expect(Number(samples?.fields?.['rows_purged'] ?? 0)).toBeGreaterThanOrEqual(2);
+      const left = await owner<{ request_id: string }[]>`
+      SELECT request_id FROM api_request_samples WHERE request_id LIKE ${`${marker}-%`}
+       ORDER BY request_id`;
+      expect(left.map((r) => r.request_id)).toEqual([`${marker}-fresh`]);
+      // A table with no age-based retention is left alone.
+      const [held] = await worker.sql<{ rows: string }[]>`
+      SELECT purge_expired_partition_rows('messages')::text AS rows`;
+      expect(held!.rows).toBe('0');
+      await owner`DELETE FROM api_request_samples WHERE request_id LIKE ${`${marker}-%`}`;
+    }),
+    LOCK_WAIT_MS,
+  );
+
+  test('P-1058: partitions.retain runs daily, and the purge refuses a batch out of range', async () => {
+    const [job] = await owner<{ cron: string }[]>`
+      SELECT cron FROM worker_jobs WHERE name = 'partitions.retain'`;
+    expect(job!.cron).toBe('5 4 * * *');
+    await expect(
+      worker.sql`SELECT purge_expired_partition_rows('api_request_samples', 0)`,
+    ).rejects.toThrow('out of range');
+  });
+
   test('the function refuses the current month, a future month and a day that is not the first', async () => {
     const refused = (month: string, table = 'api_request_samples') =>
       expect(

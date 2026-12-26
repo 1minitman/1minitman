@@ -18,6 +18,10 @@ export const partitionsRetain = defineJob({
   async handle(_payload, { database, logger, signal }) {
     for (const table of PARTITIONED_TABLES) {
       if (signal?.aborted) return;
+      // P-1058 (TRX-834): the rows past retention first, the default partition included, so a
+      // table keeps to its period between the whole-month drops below (daily since 0313).
+      const [purged] = await database.sql<{ rows: string }[]>`
+        SELECT purge_expired_partition_rows(${table})::text AS rows`;
       const months = await database.sql<{ month: string }[]>`
         SELECT to_char(to_date(substring(c.relname FROM '_p([0-9]{6})$'), 'YYYYMM'), 'YYYY-MM-DD') AS month
           FROM pg_inherits i
@@ -36,7 +40,12 @@ export const partitionsRetain = defineJob({
         if (outcome === 'dropped') dropped.push(month.slice(0, 7));
         if (outcome === 'held') break; // the whole table is held; no need to offer more months
       }
-      logger.info('partitions retained', { table, ...counts, dropped });
+      logger.info('partitions retained', {
+        table,
+        ...counts,
+        dropped,
+        rows_purged: Number(purged?.rows ?? 0),
+      });
     }
   },
 });

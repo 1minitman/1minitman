@@ -198,6 +198,9 @@ export const createExportsPurge = (deps: ExportsPurgeDeps) =>
         const old = (await database.db.execute(sql`
           SELECT id::text AS id, storage_key FROM data_export_requests
            WHERE requested_at < ${cutoff.toISOString()}::timestamptz
+             -- P-1058 (TRX-834; ruling): a member under a legal hold keeps the request row; the
+             -- archive itself still goes at link expiry (step 1), as a link is a security control.
+             AND NOT has_legal_hold('user', user_id)
            ORDER BY requested_at, id
            LIMIT ${MEMBER_EXPORT_PURGE_BATCH}`)) as unknown as {
           id: string;
@@ -207,7 +210,8 @@ export const createExportsPurge = (deps: ExportsPurgeDeps) =>
           if (row.storage_key) await remove(row.storage_key);
           await withWorkerTx(database, (tx) =>
             tx.execute(sql`
-              DELETE FROM data_export_requests WHERE id = ${row.id}::uuid AND requested_at < ${cutoff.toISOString()}::timestamptz`),
+              DELETE FROM data_export_requests WHERE id = ${row.id}::uuid AND requested_at < ${cutoff.toISOString()}::timestamptz
+                 AND NOT has_legal_hold('user', user_id)`),
           );
           deleted += 1;
         }

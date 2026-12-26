@@ -16,8 +16,8 @@ import {
  * does: each application is claimed in its own transaction (FOR UPDATE SKIP LOCKED); its CV goes
  * first (each upload's object, then its `web_uploads` row), then the application. A failed object
  * delete rolls the claim back and the next run retries. One audit row per run that deleted
- * something, counts only; the log holds counts only. Legal holds cannot name an application
- * (`legal_holds.scope_kind`), so none is checked.
+ * something, counts only; the log holds counts only. P-1058 (TRX-834, migration 0313): a legal
+ * hold may name an application (`job_application`), and a held one is kept with its CV.
  */
 
 export const APPLICATIONS_PURGE_JOB = 'applications.purge';
@@ -47,6 +47,7 @@ export const purgeApplications = async (
     const due = await database.sql<{ id: string }[]>`
       SELECT a.id::text AS id FROM job_applications a
        WHERE a.retention_until < now()
+         AND NOT has_legal_hold('job_application', a.id)
          AND (${scope}::uuid[] IS NULL OR a.id = ANY (${scope}::uuid[]))
        ORDER BY a.retention_until, a.id
        LIMIT ${batchSize}`;
@@ -58,6 +59,7 @@ export const purgeApplications = async (
         const [row] = await tx<{ id: string }[]>`
           SELECT a.id FROM job_applications a
            WHERE a.id = ${id}::uuid AND a.retention_until < now()
+             AND NOT has_legal_hold('job_application', a.id)
            FOR UPDATE SKIP LOCKED`;
         if (!row) return null;
         const files = await tx<{ storage_key: string }[]>`
