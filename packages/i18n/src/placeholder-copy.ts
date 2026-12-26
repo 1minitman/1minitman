@@ -31,8 +31,9 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
   'admin.common.problem_verification_required': 'GAP-MOD02-10',
   'admin.common.problem_window_closed': 'GAP-MOD02-10',
-  // GAP-MOD10-15: 25
+  // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
+  'compare.discovery_incognito': 'GAP-MOD10-15',
   'compare.chat_full': 'GAP-MOD10-15',
   'compare.chat_message_effects': 'GAP-MOD10-15',
   'compare.chat_open_conversations': 'GAP-MOD10-15',

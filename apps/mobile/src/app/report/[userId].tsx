@@ -27,6 +27,7 @@ import {
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { forgetMember } from '@/lib/forget-member';
 
 type Step = 'reason' | 'details' | 'sent';
 
@@ -134,7 +135,11 @@ export default function Report() {
       setSent(made);
       setStep('sent');
       // An also-block hides the pair at once: every list read again.
-      if (alsoBlock && !aboutGroup) void queryClient.invalidateQueries();
+      if (alsoBlock && !aboutGroup) {
+        // Nothing of theirs stays cached (P-1044).
+        forgetMember(queryClient, [userId]);
+        void queryClient.invalidateQueries();
+      }
     } catch (thrown) {
       failed();
       setError(

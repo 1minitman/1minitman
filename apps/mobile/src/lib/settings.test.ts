@@ -56,6 +56,9 @@ const SETTINGS = {
   show_plan_ring: true,
   send_read_receipts: true,
   locale: 'en',
+  // P-1034 (TRX-810): D17's profile switches.
+  show_distance: true,
+  incognito: false,
   // #372's field (TRX-196): the answer parses with it once that merges, and is ignored before.
   coach_tips_done_at: null,
 };

@@ -2,9 +2,11 @@ import type { Database } from '@1minitman/db';
 
 /**
  * Why a job ended without completing; `run_failed`: the job completed but what it ran failed, as a
- * `site.publish` build that was rolled back (P-0853, TRX-627).
+ * `site.publish` build that was rolled back (P-0853, TRX-627); `permanent_refusal`: a webhook event
+ * its consumer refused for good, which no retry can pass (P-1038, TRX-814).
  */
-export type JobFailureReason = 'retries_exhausted' | 'invalid_payload' | 'run_failed';
+export type JobFailureReason =
+  'retries_exhausted' | 'invalid_payload' | 'run_failed' | 'permanent_refusal';
 
 export interface JobFailure {
   job: string;

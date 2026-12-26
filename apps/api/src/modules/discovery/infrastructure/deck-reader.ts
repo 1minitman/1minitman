@@ -70,7 +70,15 @@ export const postgresDeckReader = (
              ids.map((id) => sql`${id}::uuid`),
              sql`, `,
            )})
-             AND ${visibleToViewer(viewerId, 'p')}`),
+             AND ${visibleToViewer(viewerId, 'p')}
+             -- P-1034 (TRX-810): a member who turned Incognito on since the cache was built, and
+             -- has no live Like or Somewhat to the viewer, is no longer a card (rule 14).
+             AND NOT (p.incognito AND incognito_entitled(u.role)
+                      AND NOT EXISTS (SELECT 1 FROM reactions r
+                                       WHERE r.actor_id = p.user_id
+                                         AND r.target_id = ${viewerId}::uuid
+                                         AND r.kind IN ('like', 'somewhat')
+                                         AND r.undone_at IS NULL))`),
       );
       return rows.map((row): CardRow => ({
         userId: String(row.user_id),

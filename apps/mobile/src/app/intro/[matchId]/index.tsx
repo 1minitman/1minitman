@@ -30,6 +30,7 @@ import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
 const length = (text: string) => Array.from(text.trim()).length;
@@ -48,6 +49,7 @@ export default function IntroScreen() {
   const router = useRouter();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
   const { match, session, sessionId } = useIntroSession(matchId);
+  useLeaveIfBlocked(match.data?.other.user_id);
   const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
   const still = useReduceMotion();
   const warn = useHaptic('double-soft');

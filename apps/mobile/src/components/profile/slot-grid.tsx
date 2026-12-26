@@ -1,10 +1,11 @@
 import { Text } from '@1minitman/ui-native';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useTranslate } from '@/lib/i18n';
 import { slotBadge, type SlotKind } from '@/lib/profile';
 import type { Me } from '@/lib/settings';
+import { RemoteImage } from '@/components/remote-image';
 
 type MediaSlot = Me['media'][number];
 
@@ -85,7 +86,7 @@ export const SlotGrid = ({
             style={{ width: TILE_W, height: TILE_H, opacity: lifted === index ? 0.6 : 1 }}
           >
             {slot.url ? (
-              <Image source={{ uri: slot.url }} style={{ width: TILE_W, height: TILE_H }} />
+              <RemoteImage uri={slot.url} style={{ width: TILE_W, height: TILE_H }} />
             ) : null}
             {badge ? (
               <View
