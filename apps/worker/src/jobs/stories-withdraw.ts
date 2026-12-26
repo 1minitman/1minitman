@@ -27,10 +27,17 @@ export interface StoriesWithdrawOptions {
   onlyIds?: readonly string[];
 }
 
-/** A story due: a partner withdrew, or it is marked withdrawn and still not archived. */
-const DUE = sql`s.status <> 'archived' AND (
-    s.consent_status = 'withdrawn'
-    OR EXISTS (SELECT 1 FROM story_consents c WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))`;
+/**
+ * A story due: a partner withdrew, or it is marked withdrawn, and the story is still not archived
+ * and marked withdrawn, or one of its photos is still in use. P-1054 (M10): a story archived before
+ * the withdrawal (by an editor, or by erasure, which archives the story but not its photos) is due
+ * until its photos are archived too.
+ */
+const DUE = sql`(s.consent_status = 'withdrawn'
+    OR EXISTS (SELECT 1 FROM story_consents c WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))
+  AND (s.status <> 'archived' OR s.consent_status <> 'withdrawn'
+    OR EXISTS (SELECT 1 FROM media_library m
+                WHERE (m.id = s.image_id OR m.id = ANY (s.photo_ids)) AND m.archived_at IS NULL))`;
 
 /** Archives a withdrawn story's photos in the media library (P-1054, M10); answers how many. */
 export const archiveStoryPhotos = async (
@@ -102,6 +109,8 @@ export const withdrawStories = async (
           counted.unpublished += 1;
         }
       }
+      // Already archived and withdrawn (erasure, or an earlier run): only the photos are left.
+      for (const story of rows.filter((r) => !r.open)) await archiveStoryPhotos(tx, story.id);
       return counted;
     });
     outcome.stories += done.stories;

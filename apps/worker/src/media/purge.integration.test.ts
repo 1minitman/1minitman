@@ -6,6 +6,7 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import {
   mediaRetentionPart,
+  PURGE_BATCH,
   runMediaPurge,
   softDeleteDays,
   uploadTtlSeconds,
@@ -501,6 +502,51 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     }
     expect(await exists(decided.id)).toBe(false);
     await owner`DELETE FROM moderation_cases WHERE source_id IN (${inReview.id}::uuid, ${decided.id}::uuid)`;
+  });
+
+  test('the raw sweep never selects a held upload: a full batch of held ones does not stop it reaching an unheld one (P-1054)', async () => {
+    // The release re-checks the hold, so only the sweep's own selection shows here: a held member's
+    // raw uploads, a full batch of them and the oldest due, must not fill the batch and end the sweep.
+    const [m] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`purge.rawbatch.${run}@example.test`}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`purge.rawbatch.${run}@example.com`}, 'Test Admin', 'rawbatch', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    try {
+      await owner`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('user', ${m!.id}::uuid, 'Synthetic hold', ${a!.id}::uuid,
+                now() + interval '30 days', 'pending_approval')`;
+      const held: { id: string; key: string }[] = [];
+      for (let i = 0; i < PURGE_BATCH; i += 1) {
+        held.push(
+          await asset({
+            user: m!.id,
+            kind: 'voice_prompt',
+            status: 'active',
+            rawKept: true,
+            createdHoursAgo: 24 * 3650 + i,
+          }),
+        );
+      }
+      const unheld = await asset({ kind: 'voice_prompt', status: 'active', rawKept: true });
+      await purge();
+      expect(has('media-quarantine', unheld.key)).toBe(false);
+      const [after] = await owner<{ raw_deleted: boolean }[]>`
+        SELECT raw_deleted_at IS NOT NULL AS raw_deleted FROM media_assets WHERE id = ${unheld.id}::uuid`;
+      expect(after!.raw_deleted).toBe(true);
+      const [kept] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM media_assets
+         WHERE user_id = ${m!.id}::uuid AND raw_deleted_at IS NULL`;
+      expect(kept!.n).toBe(PURGE_BATCH);
+      for (const h of held) expect(has('media-quarantine', h.key)).toBe(true);
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${m!.id}::uuid`;
+      await owner`DELETE FROM users WHERE id = ${m!.id}::uuid`;
+      await owner`DELETE FROM admin_users WHERE id = ${a!.id}::uuid`;
+    }
   });
 
   test('the raw sweep deletes leftover raw uploads and skips held assets', async () => {
