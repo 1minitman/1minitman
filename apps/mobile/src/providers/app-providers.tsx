@@ -3,6 +3,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { onFreshMe } from '@/lib/auth/restored-me';
 import { session } from '@/lib/auth/session';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { useSessionStore } from '@/stores/session';
@@ -15,6 +16,7 @@ import { registerLocaleSender } from '@/lib/language';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
 import { watchReconnect } from '@/lib/reconnect';
+import { ME_KEY } from '@/lib/settings';
 import { clearLocalData } from '@/lib/sign-out';
 import { registerStatusSender } from '@/lib/status';
 import { registerSupportSender } from '@/lib/support';
@@ -50,6 +52,12 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     session.onSessionEnded(() => clearLocalData(queryClient));
   }, [queryClient]);
+
+  // P-1101: the `/v1/me` the session read at start-up goes into the cache the badges read.
+  useEffect(
+    () => onFreshMe((me, at) => queryClient.setQueryData(ME_KEY, me, { updatedAt: at })),
+    [queryClient],
+  );
 
   useEffect(() => {
     const stopNetwork = watchNetwork();

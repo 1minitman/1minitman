@@ -13,7 +13,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import {
   SEARCH_MIN,
   mediaKey,
@@ -60,7 +60,9 @@ export default function ChatDetailsScreen() {
   const online = useIsOnline();
   const warn = useHaptic('warning');
   const { id } = useLocalSearchParams<{ id: string }>();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
+  const me =
+    useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS }).data?.id ??
+    null;
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
   const { thread, participant, closed, other, matchId } = useThread(id, me);
