@@ -107,6 +107,77 @@ describe('ConfirmDialog', () => {
     expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
   });
 
+  // P-1079 (TRX-855): a menu item that closes its list before the dialog opens leaves `<body>`
+  // focused; that is not an opener to go back to.
+  it('moves focus to the main region when the opener was gone before it opened', async () => {
+    const user = userEvent.setup();
+    const FromMenu = () => {
+      const [open, setOpen] = useState(false);
+      const [menu, setMenu] = useState(true);
+      return (
+        <main>
+          {menu ? (
+            <Button
+              onClick={() => {
+                setMenu(false);
+                setOpen(true);
+              }}
+            >
+              Restrict
+            </Button>
+          ) : null}
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Restrict this member?"
+            description="They lose the scopes chosen."
+            labels={{ confirm: 'Restrict', cancel: 'Cancel' }}
+            onConfirm={() => setOpen(false)}
+          />
+        </main>
+      );
+    };
+    render(<FromMenu />);
+    await user.click(screen.getByRole('button', { name: 'Restrict' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+    expect(document.body).not.toHaveFocus();
+  });
+
+  // P-1079 (TRX-855): the opener is still there when the dialog closes, then the page reads its
+  // data again and the opener's row goes.
+  it('moves focus to the main region when the opener goes just after it closes', async () => {
+    const user = userEvent.setup();
+    const RemovedLater = () => {
+      const [open, setOpen] = useState(false);
+      const [present, setPresent] = useState(true);
+      return (
+        <main>
+          {present ? <Button onClick={() => setOpen(true)}>Remove Laptop</Button> : null}
+          <ConfirmDialog
+            open={open}
+            onOpenChange={setOpen}
+            title="Remove Laptop?"
+            description="You can no longer sign in with it."
+            labels={{ confirm: 'Remove', cancel: 'Cancel' }}
+            onConfirm={() => {
+              setOpen(false);
+              window.setTimeout(() => setPresent(false), 20);
+            }}
+          />
+        </main>
+      );
+    };
+    render(<RemovedLater />);
+    await user.click(screen.getByRole('button', { name: 'Remove Laptop' }));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Remove Laptop' })).toHaveFocus(),
+    );
+    await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
+  });
+
   it('refuses a missing or too short reason, then sends the trimmed reason', async () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();

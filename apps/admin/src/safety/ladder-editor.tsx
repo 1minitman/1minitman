@@ -1,5 +1,13 @@
 import { RESTRICTION_SCOPES } from '@1minitman/contracts';
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState } from 'react';
 import type { SentRequest } from '../access/rbac-ui';
 import { t } from '../lib/i18n';
@@ -67,10 +75,15 @@ export function LadderEditor({
   const setSteps = (category: SanctionCategory, steps: StepDraft[]) =>
     setCategory(category, { steps });
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setShown(true);
     setServer(undefined);
-    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) return;
+    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.changeLadder(ladder, draft, reason);
     if (outcome.kind === 'sent') {
       setReason('');
