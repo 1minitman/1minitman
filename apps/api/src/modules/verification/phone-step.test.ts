@@ -401,7 +401,11 @@ describe('routes', () => {
     recentAuth: { isRecent: () => Promise.resolve(false) },
     accountStatus: { statusOf: () => Promise.resolve('active') },
   };
-  const appWith = (phone?: ReturnType<typeof harness>['step'], logger = createLogger('error')) => {
+  const appWith = (
+    phone?: ReturnType<typeof harness>['step'],
+    logger = createLogger('error'),
+    limits: RateLimitPolicy[] = LIMITS,
+  ) => {
     const app = createRouter();
     app.use('*', requestContext(logger));
     app.onError(errorHandler);
@@ -411,7 +415,7 @@ describe('routes', () => {
       guards: createMemberGuards(ports),
       rateLimits: {
         policies: {
-          get: (key: string) => LIMITS.find((policy) => policy.key === key),
+          get: (key: string) => limits.find((policy) => policy.key === key),
           reload: () => Promise.resolve(),
           loaded: true,
         },
@@ -422,10 +426,20 @@ describe('routes', () => {
     app.route('/', v1);
     return app;
   };
-  const post = (app: ReturnType<typeof appWith>, path: string, body: unknown, token = 'good') =>
+  const post = (
+    app: ReturnType<typeof appWith>,
+    path: string,
+    body: unknown,
+    token = 'good',
+    ip = '198.51.100.1',
+  ) =>
     app.request(`/v1/verification/phone/${path}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'cf-connecting-ip': ip,
+      },
       body: JSON.stringify(body),
     });
 
@@ -455,6 +469,20 @@ describe('routes', () => {
     const third = await post(app, 'start', body);
     expect(third.status).toBe(429);
     expect(calls.filter((call) => call.startsWith('issue'))).toHaveLength(2);
+  });
+
+  test('P-1049: the start is capped per address (verify_phone.ip); another address goes on', async () => {
+    const { step, calls } = harness();
+    const limits = LIMITS.map((p) =>
+      p.key === 'verify_phone.ip' ? { ...p, maxRequests: 2 } : { ...p, maxRequests: 100 },
+    );
+    const app = appWith(step, createLogger('error'), limits);
+    const body = { e164: E164, channel: 'sms' };
+    expect((await post(app, 'start', body)).status).toBe(200);
+    expect((await post(app, 'start', body)).status).toBe(200);
+    expect((await post(app, 'start', body)).status).toBe(429);
+    expect((await post(app, 'start', body, 'good', '198.51.100.2')).status).toBe(200);
+    expect(calls.filter((call) => call.startsWith('issue'))).toHaveLength(3);
   });
 
   test('MOD-06 rule 24: a log scan at debug level over the phone step finds no code', async () => {
