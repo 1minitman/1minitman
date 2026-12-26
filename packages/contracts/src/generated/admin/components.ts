@@ -5241,6 +5241,7 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             reason: string;
+            allow_mass_drop?: boolean;
         };
         AdminJobPage: {
             items: components["schemas"]["AdminJob"][];
