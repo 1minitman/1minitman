@@ -1,6 +1,6 @@
 import { Button } from '@1minitman/ui-web';
 import { useState } from 'react';
-import { counted, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { clock, minutesUntil } from '../lib/sign-in';
 import { Frame } from './frame';
 import type { Step } from './steps';
@@ -18,7 +18,7 @@ export const Locked = ({ until, go }: { until: string; go: (step: Step) => void 
   const left = new Date(until).getTime() - now;
   return (
     <Frame
-      title={counted('auth.locked.title', minutes, { minutes })}
+      title={t('auth.locked.title', { minutes })}
       lead={t('auth.locked.body')}
       step="locked"
       data-testid="locked"

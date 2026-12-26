@@ -4,6 +4,7 @@
 // and the history rows, so this file only words and formats them. Both are shown whatever
 // `payments.flutterwave_web` says: the flag gates payment actions only (coordinator, 23 Dec 2026).
 
+import { DEFAULT_LOCALE, formattingLocale } from '@1minitman/i18n';
 import type { MessageKey } from './i18n';
 
 /** The banners of `GET /v1/me/billing` (`BillingBanner`). */
@@ -46,9 +47,12 @@ export const isHttpsUrl = (value: string | null | undefined): value is string =>
   }
 };
 
-/** "23 Dec 2026", as the web app writes dates (en-GB, the member's own time zone). */
+/**
+ * "23 Dec 2026", as the web app writes dates: the STD-17 section 6 map (P-1093, survey W-7), in
+ * the member's own time zone.
+ */
 export const dayOf = (iso: string, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-GB', {
+  new Intl.DateTimeFormat(formattingLocale(DEFAULT_LOCALE), {
     day: 'numeric',
     month: 'short',
     year: 'numeric',

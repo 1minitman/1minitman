@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createDeviceId, DEVICE_ID_KEY, type StorageLike } from './device-id';
-import { counted, t } from './i18n';
+import { t } from './i18n';
 import { ApiError, call, problemMessage, problemOf, toProblem } from './problem';
 import {
   channelLabel,
@@ -57,8 +57,8 @@ describe('copy from the boards (GAP-MOD03-82)', () => {
   });
 
   test('X1 counted title, and a value that is not given stays as written', () => {
-    expect(counted('auth.locked.title', 15, { minutes: 15 })).toBe('Let’s pause for 15 minutes');
-    expect(counted('auth.locked.title', 1, { minutes: 1 })).toBe('Let’s pause for 1 minute');
+    expect(t('auth.locked.title', { minutes: 15 })).toBe('Let’s pause for 15 minutes');
+    expect(t('auth.locked.title', { minutes: 1 })).toBe('Let’s pause for 1 minute');
     expect(t('auth.enterCode.resendIn', {})).toBe('Resend code in {time}');
   });
 });

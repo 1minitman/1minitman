@@ -57,7 +57,8 @@ describe('which state a window gives the web app (plan §6, rules 11 and 12)', (
   });
 
   test('the end time reads as OB1 shows it, in the reader’s zone', () => {
-    expect(windowTime('2026-12-11T01:30:00.000Z', 'Africa/Lagos')).toMatch(/^02:30 /);
+    // P-1093 (survey W-6): Nigerian English names Lagos time WAT, as the copy says.
+    expect(windowTime('2026-12-11T01:30:00.000Z', 'Africa/Lagos')).toBe('02:30 WAT');
     expect(windowTime('2026-12-11T01:30:00.000Z', 'UTC')).toBe('01:30 UTC');
   });
 });

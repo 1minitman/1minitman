@@ -1,4 +1,4 @@
-import { counted, t } from './i18n';
+import { t } from './i18n';
 import { problemMessage, type ApiProblem } from './problem';
 
 /**
@@ -39,7 +39,7 @@ export const codeSentText = (
   now: number,
 ) => {
   const minutes = minutesUntil(expiresAt, now);
-  return counted(channel === 'sms' ? 'auth.enterCode.sentSms' : 'auth.enterCode.sent', minutes, {
+  return t(channel === 'sms' ? 'auth.enterCode.sentSms' : 'auth.enterCode.sent', {
     destination,
     minutes,
   });
@@ -54,7 +54,7 @@ export const signInMessage = (problem: ApiProblem) =>
 /** The words for a refused code (L3); the board's count of tries is for a text message. */
 export const codeMessage = (problem: ApiProblem, channel: CodeChannel) =>
   problem.reason === 'code_wrong' && channel === 'sms' && problem.triesLeft !== undefined
-    ? counted('auth.enterCode.wrongSms', problem.triesLeft, { count: problem.triesLeft })
+    ? t('auth.enterCode.wrongSms', { count: problem.triesLeft })
     : problemMessage(problem);
 
 /**
