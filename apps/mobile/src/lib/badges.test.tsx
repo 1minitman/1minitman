@@ -90,3 +90,18 @@ test('the /v1/me the session just read is used, not fetched again, while it is f
   expect(me).not.toHaveBeenCalled();
   expect(FRESH_ME_MS).toBe(30_000);
 });
+
+test('an event reads /v1/me again and leaves the reads under it alone (P-1102)', async () => {
+  me.mockResolvedValue({ unread: unread() } as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['me', 'settings'], { kept: true });
+  client.setQueryData(['me', 'entitlements'], { kept: true });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const { result } = await renderHook(() => useUnread(), { wrapper });
+  await waitFor(() => expect(result.current).toEqual(unread()));
+  for (const event of BADGE_EVENTS) await act(async () => mockBus.emit(event, {}));
+  expect(client.getQueryState(['me', 'settings'])?.isInvalidated).toBe(false);
+  expect(client.getQueryState(['me', 'entitlements'])?.isInvalidated).toBe(false);
+});
