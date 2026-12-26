@@ -554,7 +554,7 @@ export default function GroupRoomScreen() {
                   key={emoji}
                   accessibilityRole="button"
                   accessibilityLabel={fillMessage(t('chat.reactWith'), { emoji })}
-                  className="rounded-full bg-surface px-3 py-2"
+                  className="min-h-touch justify-center rounded-full bg-surface px-3 py-2"
                   testID={`group.react.${emoji}`}
                   onPress={() => react(actionsFor, emoji)}
                 >

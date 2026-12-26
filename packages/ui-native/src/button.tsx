@@ -15,7 +15,10 @@ const SURFACE = {
   ghost: '',
 } as const;
 
-/** 48 px high, 4 px radius, monochrome. The label is the accessible name. */
+/**
+ * At least 48 px high, 4 px radius, monochrome. The label is the accessible name. It grows with
+ * the system text size and wraps rather than clip (P-1075; 1MM-STD-03 section 7.1: buttons grow).
+ */
 export const Button = ({
   label,
   variant = 'primary',
@@ -28,12 +31,15 @@ export const Button = ({
     accessibilityLabel={label}
     accessibilityState={{ disabled: Boolean(disabled) }}
     disabled={disabled}
-    className={`h-12 min-w-touch items-center justify-center rounded-sm px-5 active:opacity-80 ${
+    className={`min-h-12 min-w-touch items-center justify-center rounded-sm px-5 py-3 active:opacity-80 ${
       SURFACE[variant]
     } ${disabled ? 'opacity-50' : ''} ${className}`}
     {...props}
   >
-    <Text variant="title" className={variant === 'primary' ? 'text-inverse-fg' : 'text-fg'}>
+    <Text
+      variant="title"
+      className={`text-center ${variant === 'primary' ? 'text-inverse-fg' : 'text-fg'}`}
+    >
       {label}
     </Text>
   </Pressable>

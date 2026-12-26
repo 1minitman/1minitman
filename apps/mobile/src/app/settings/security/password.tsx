@@ -111,6 +111,7 @@ export default function ChangePassword() {
             <Pressable
               accessibilityRole="link"
               testID="changePassword.forgot"
+              className="min-h-touch justify-center"
               onPress={() => router.push(forgot as Href)}
             >
               <Text variant="body-sm" className="font-title text-fg-2 underline">
