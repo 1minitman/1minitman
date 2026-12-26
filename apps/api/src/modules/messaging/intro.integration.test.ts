@@ -194,6 +194,10 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     const decided = await intro();
     await admin.db.execute(sql`
       UPDATE intro_sessions SET status = 'decided', outcome = 'moved_on' WHERE id = ${decided.id}::uuid`);
+    // The mover (P-1032: the member who had not chosen reads it as expired, decision tests).
+    await admin.db.execute(sql`
+      INSERT INTO intro_decisions (intro_session_id, user_id, decision)
+      VALUES (${decided.id}::uuid, ${decided.a}::uuid, 'move_on')`);
     expect(await refusal(service().open(decided.a, decided.id))).toBe('already_decided');
     const restricted = await intro();
     await admin.db.execute(sql`

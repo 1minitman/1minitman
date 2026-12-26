@@ -626,6 +626,29 @@ describe.skipIf(!memberUrl || !ownerUrl)('group invites through the member login
     });
   });
 
+  // P-1069 (TRX-845; P-1068 survey): accept_group_invite() takes the group row lock before the
+  // cap (0149:195, 221), the same lock as a join. Two invitees accepting at once for the last seat.
+  test('the seat cap under a race: two invitees accept at once with one seat left; one joins, the other is group full, the count never passes the cap (P-1069)', async () => {
+    const host = await person();
+    const last = await group(host, { max: 3 });
+    const [filler, a, b] = [await person(), await person(), await person()];
+    await join(last, filler);
+    for (const who of [a, b]) await matched(host, who);
+    const s = postgresGroupsInvitesStore(database);
+    const sent = await s.send(host, last, [a, b]);
+    if (!sent.ok) throw new Error(`invites refused: ${sent.refusal}`);
+    const [toA, toB] = [a, b].map((who) => sent.value.find((r) => r.userId === who)!.invite!.id);
+    const outcomes = await Promise.all([s.accept(a, toA!), s.accept(b, toB!)]);
+    expect({
+      outcomes: outcomes.map(result).sort(),
+      count: await count(last),
+      active: (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM group_members WHERE group_id = ${last} AND status = 'active'`
+      )[0]!.n,
+    }).toEqual({ outcomes: ['group full', 'ok'], count: 3, active: 3 });
+  });
+
   test("accept and decline edges: a plain member's invite never brings back a member a manager removed since (GAP-MOD12-33); accepting while active keeps the count; someone else's invite is not found; an expired one is not pending", async () => {
     const host = await person();
     const pub = await group(host);
