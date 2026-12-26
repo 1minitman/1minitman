@@ -1,4 +1,4 @@
-import { Button, Field, Notice, cn } from '@1minitman/ui-web';
+import { Button, Field, Notice, cn, useInvalidSubmit } from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { Check, Circle, X } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -77,6 +77,8 @@ export const NewPasswordForm = ({
   const [fieldError, setFieldError] = useState<string>();
   const [breached, setBreached] = useState(false);
   const [formError, setFormError] = useState<string>();
+  // P-1080 (TRX-856): a password the API refuses moves focus to the field and its message.
+  const { focusInvalid } = useInvalidSubmit();
   const rulesId = useId();
   const passwordKey = useActionKey();
   const fresh = useStepUpRun();
@@ -118,7 +120,9 @@ export const NewPasswordForm = ({
         setFieldError(t('admin.enrol.password_not_allowed', { word: BRAND_WORD }));
       } else {
         setFormError(problemMessage(problem));
+        return;
       }
+      focusInvalid();
     },
   });
 
