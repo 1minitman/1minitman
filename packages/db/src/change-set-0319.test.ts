@@ -145,6 +145,15 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
         RETURNING id::text AS id`;
       await block(tx, { image: approved }, 'approved', undefined, admin!.id);
       await block(tx, { image: scheduled }, 'scheduled', undefined, admin!.id);
+      // A story scheduled to go live, with no live snapshot: its image and photos are in use
+      // (review of #1045: the stories working-row clause).
+      const [storyImage, storyPhoto] = [await item(tx), await item(tx)];
+      await tx`
+        INSERT INTO stories (slug, locale, title, body_md, status, image_id, photo_ids, consent_scopes,
+                             approved_by, publish_at)
+        VALUES (${`p1070-story-${run}`}, 'en', 'Synthetic', 'Body', 'scheduled', ${storyImage}::uuid,
+                ${`{${storyPhoto}}`}::uuid[], '{text,photos}', ${admin!.id}::uuid,
+                now() + interval '1 day')`;
       await tx`
         INSERT INTO investor_documents (title, kind, file_id, status, published_at, slug)
         VALUES ('Synthetic', 'update', ${investor}::uuid, 'published', now(), ${`p1070-${run}`})`;
@@ -160,6 +169,8 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
         author: await uses(tx, author),
         approved: await uses(tx, approved),
         scheduled: await uses(tx, scheduled),
+        storyImage: await uses(tx, storyImage),
+        storyPhoto: await uses(tx, storyPhoto),
       };
     });
     expect(seen).toEqual({
@@ -171,6 +182,8 @@ describe.skipIf(!ready)('0319 · the CMS media purge (P-1070)', () => {
       author: true,
       approved: true,
       scheduled: true,
+      storyImage: true,
+      storyPhoto: true,
     });
   });
 
