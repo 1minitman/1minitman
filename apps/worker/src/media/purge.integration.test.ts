@@ -504,6 +504,34 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     await owner`DELETE FROM moderation_cases WHERE source_id IN (${inReview.id}::uuid, ${decided.id}::uuid)`;
   });
 
+  test("a report about the media stops holding it once that report's evidence of it is frozen (P-1054 with P-1063)", async () => {
+    const flagged = () =>
+      asset({ status: 'rejected', purgeReason: 'moderation_rejected', purgeInDays: -1 });
+    const settled = await flagged();
+    const unsettled = await flagged();
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    const reportAbout = async (mediaId: string, frozen: string | null) => {
+      const [report] = await owner<{ id: string }[]>`
+        INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity, sla_due_at)
+        VALUES (${member}::uuid, 'media', ${mediaId}::uuid, 'spec_profile', ${reason!.key}, 3,
+                now() + interval '1 day')
+        RETURNING id::text AS id`;
+      await owner`
+        INSERT INTO report_evidence (report_id, kind, media_id, frozen_state, frozen_at)
+        VALUES (${report!.id}::uuid, 'media', ${mediaId}::uuid, ${frozen},
+                ${frozen === null ? null : new Date().toISOString()}::timestamptz)`;
+    };
+    // Settled by evidence.freeze ('source_missing' counts as settled, as 'copied' does).
+    await reportAbout(settled.id, 'source_missing');
+    // Not yet frozen: the evidence still needs the live asset.
+    await reportAbout(unsettled.id, null);
+    await purge();
+    expect(await exists(settled.id)).toBe(false);
+    expect(await exists(unsettled.id)).toBe(true);
+  });
+
   test('the raw sweep never selects a held upload: a full batch of held ones does not stop it reaching an unheld one (P-1054)', async () => {
     // The release re-checks the hold, so only the sweep's own selection shows here: a held member's
     // raw uploads, a full batch of them and the oldest due, must not fill the batch and end the sweep.
