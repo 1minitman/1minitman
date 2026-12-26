@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { probe, probeTarget, type Fetch } from './vendor-health';
+import {
+  pingRedis,
+  probe,
+  probeRedisFromEnv,
+  probeTarget,
+  type Fetch,
+  type ProbeRedis,
+} from './vendor-health';
 
 const answering =
   (status: number): Fetch =>
@@ -92,5 +99,69 @@ describe('probe', () => {
       latencyMs: 42,
       detail: 'network',
     });
+  });
+});
+
+describe('pingRedis (P-1096)', () => {
+  const redis = (answer: () => Promise<unknown>): ProbeRedis & { sent: string[][] } => {
+    const sent: string[][] = [];
+    return {
+      sent,
+      send: (command, args) => {
+        sent.push([command, ...args]);
+        return answer();
+      },
+      close: () => undefined,
+    };
+  };
+
+  test('PONG is ok, detail pong; one PING and nothing else', async () => {
+    const client = redis(() => Promise.resolve('PONG'));
+    expect(await pingRedis(client, { now: clock() })).toEqual({
+      ok: true,
+      latencyMs: 42,
+      detail: 'pong',
+    });
+    expect(client.sent).toEqual([['PING']]);
+  });
+
+  test('no answer within the time limit is a timeout, not ok', async () => {
+    const hanging = redis(() => new Promise(() => undefined));
+    const started = performance.now();
+    expect(await pingRedis(hanging, { timeoutMs: 20 })).toMatchObject({
+      ok: false,
+      detail: 'timeout',
+    });
+    // Positive control for the limit: an answer within it is not a timeout.
+    const slow = redis(() => Bun.sleep(5).then(() => 'PONG'));
+    expect(await pingRedis(slow, { timeoutMs: 1_000 })).toMatchObject({ ok: true, detail: 'pong' });
+    expect(performance.now() - started).toBeLessThan(1_000);
+  });
+
+  test('a refusal is error, and its text is never kept; an answer other than PONG is error', async () => {
+    const refused = redis(() =>
+      Promise.reject(new Error('connect ECONNREFUSED redis://user:secret@10.0.0.9:6379')),
+    );
+    const result = await pingRedis(refused, { now: clock() });
+    expect(result).toEqual({ ok: false, latencyMs: 42, detail: 'error' });
+    expect(JSON.stringify(result)).not.toContain('ECONNREFUSED');
+    expect(await pingRedis(redis(() => Promise.resolve('LOADING')))).toMatchObject({
+      ok: false,
+      detail: 'error',
+    });
+  });
+});
+
+describe('probeRedisFromEnv (P-1096)', () => {
+  test('a client from REDIS_URL; none without it', () => {
+    const urls: string[] = [];
+    const connect = (url: string): ProbeRedis => {
+      urls.push(url);
+      return { send: () => Promise.resolve('PONG'), close: () => undefined };
+    };
+    expect(probeRedisFromEnv({ REDIS_URL: 'redis://localhost:6379' }, connect)).not.toBeNull();
+    expect(probeRedisFromEnv({}, connect)).toBeNull();
+    expect(probeRedisFromEnv({ REDIS_URL: '  ' }, connect)).toBeNull();
+    expect(urls).toEqual(['redis://localhost:6379']);
   });
 });
