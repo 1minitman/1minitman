@@ -57,7 +57,7 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A34: 'analytics',
 };
 
-/** P-1043 (TRX-819): the life of one console export link (migration 0322). */
+/** P-1043 (TRX-819): the life of one console export link (migration 0329). */
 export const EXPORT_LINK_TTL_KEY = 'admin.export_link_ttl_minutes';
 
 /** The export went between the permission read and the lock. */
