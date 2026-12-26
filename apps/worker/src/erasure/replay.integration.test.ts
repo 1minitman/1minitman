@@ -14,7 +14,7 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { listErasureLog, type ErasureLogStorage } from './log';
+import { listErasureLog, writeErasureLogEntry, type ErasureLogStorage } from './log';
 import { replayErasures, type ReplayDeps } from './replay';
 
 // The erasure replay after a restore (P-1060, TRX-836; 1MM-DB-06 §10.2), on PostgreSQL as
@@ -94,6 +94,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
         SELECT status::text AS status, first_name FROM users WHERE id = ${userId}::uuid`
     ).map((r) => ({ ...r }))[0];
 
+  /** The restored dump's time: before every erasure these tests make (review of #1028). */
+  const DUMP = new Date(Date.now() - 60 * 60 * 1000);
   const purged: string[] = [];
   const fakePurge = defineJob({
     name: 'test.replay.purge',
@@ -131,7 +133,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     expect((await userOf(a.userId))!.status).toBe('active');
 
     const logger = recordingLogger();
-    const first = await replayErasures(worker, deps(), { logger });
+    const first = await replayErasures(worker, deps(), { logger, since: DUMP });
     expect(first).toEqual({
       logged: 2,
       malformed: 0,
@@ -141,6 +143,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
       failed: 0,
       purgesRun: 1,
       purgesFailed: 0,
+      beforeDump: 0,
+      wouldReplay: 0,
     });
     expect(purged).toHaveLength(1);
     expect(await userOf(a.userId)).toEqual({ status: 'deleted', first_name: 'Erased' });
@@ -161,7 +165,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     ).toBe(0);
 
     // Idempotent: both members are tombstones now; only the purges run again.
-    const second = await replayErasures(worker, deps(), { logger });
+    const second = await replayErasures(worker, deps(), { logger, since: DUMP });
     expect(second).toEqual({
       logged: 2,
       malformed: 0,
@@ -171,6 +175,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
       failed: 0,
       purgesRun: 1,
       purgesFailed: 0,
+      beforeDump: 0,
+      wouldReplay: 0,
     });
     expect(await userOf(b)).toEqual({ status: 'active', first_name: 'Synthetic' });
   });
@@ -186,6 +192,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     const before = purged.length;
     const counts = await replayErasures(worker, deps({ purges: [failing, fakePurge] }), {
       logger: quiet,
+      since: DUMP,
     });
     expect(counts).toMatchObject({ purgesRun: 1, purgesFailed: 1, failed: 1 });
     expect(purged.length).toBe(before + 1);
@@ -195,13 +202,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
   test('refused in production while erasure is gated, and anywhere without the erasure log', async () => {
     const quiet = recordingLogger();
     await expect(
-      replayErasures(worker, deps({ appEnv: () => 'production' }), { logger: quiet }),
+      replayErasures(worker, deps({ appEnv: () => 'production' }), { logger: quiet, since: DUMP }),
     ).rejects.toBeInstanceOf(ErasureRefusedError);
     await expect(
       replayErasures(
         worker,
         deps({ log: () => ({ ok: false, missing: ['R2_BACKUPS_ACCESS_KEY_ID'] }) }),
-        { logger: quiet },
+        { logger: quiet, since: DUMP },
       ),
     ).rejects.toThrow('replay needs the erasure log: set R2_BACKUPS_ACCESS_KEY_ID');
     await expect(
@@ -211,8 +218,51 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
           appEnv: () => 'staging',
           log: () => ({ ok: false, missing: ['R2_BACKUPS_ACCESS_KEY_ID'] }),
         }),
-        { logger: quiet },
+        { logger: quiet, since: DUMP },
       ),
     ).rejects.toThrow('erasure.run is not configured: set R2_BACKUPS_ACCESS_KEY_ID');
+  });
+
+  test('review of #1028: a dry run counts and changes nothing; the real run then erases', async () => {
+    const a = await dueMember();
+    const storage = { media, exports: exportsOk, log: logOk };
+    expect((await runErasure(worker, storage, { onlyIds: [a.deletionId] })).executed).toBe(1);
+    await restoreUser(a.userId);
+    await owner`UPDATE account_deletions
+                   SET status = 'scheduled', executed_at = NULL, erasure_logged_at = NULL
+                 WHERE id = ${a.deletionId}::uuid`;
+    const before = purged.length;
+    const dry = await replayErasures(worker, deps(), {
+      logger: recordingLogger(),
+      since: DUMP,
+      dryRun: true,
+    });
+    expect(dry).toMatchObject({ wouldReplay: 1, replayed: 0, purgesRun: 0, failed: 0 });
+    expect((await userOf(a.userId))!.status).toBe('active');
+    expect(purged.length).toBe(before);
+    const real = await replayErasures(worker, deps(), { logger: recordingLogger(), since: DUMP });
+    expect(real).toMatchObject({ replayed: 1, wouldReplay: 0, failed: 0 });
+    expect((await userOf(a.userId))!.status).toBe('deleted');
+  });
+
+  test('review of #1028: an entry from before the dump naming a live member is refused, never acted on', async () => {
+    const live = await member();
+    // As anyone holding the backups token could write: a made-up deletion, dated before the dump.
+    await writeErasureLogEntry(logOk.target, {
+      deletion_id: crypto.randomUUID(),
+      user_id: live,
+      executed_at: new Date(DUMP.getTime() - 60_000).toISOString(),
+    });
+    const quiet = recordingLogger();
+    const counts = await replayErasures(worker, deps(), { logger: quiet, since: DUMP });
+    expect(counts).toMatchObject({ beforeDump: 1, replayed: 0 });
+    expect(counts.failed).toBeGreaterThanOrEqual(1);
+    expect(await userOf(live)).toEqual({ status: 'active', first_name: 'Synthetic' });
+    expect(
+      await owner`SELECT 1 FROM account_deletions WHERE user_id = ${live}::uuid`.then(
+        (r) => r.length,
+      ),
+    ).toBe(0);
+    expect(quiet.lines.some((line) => line.message.includes('before the dump'))).toBe(true);
   });
 });

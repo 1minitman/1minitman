@@ -73,6 +73,14 @@ export interface ReplayCounts {
   purgesRun: number;
   /** Purges that threw (also counted in `failed`). */
   purgesFailed: number;
+  /**
+   * Entries executed before the dump for a member this database holds live (review of #1028):
+   * the dump should already hold them erased, so the entry is suspect and never acted on. Also
+   * counted in `failed`.
+   */
+  beforeDump: number;
+  /** With `dryRun`: the members a real run would erase again. */
+  wouldReplay: number;
 }
 
 interface DeletionRow {
@@ -136,8 +144,25 @@ const ensureDue = (database: Database, entry: ErasureLogEntry) =>
 export const replayErasures = async (
   database: Database,
   deps: ReplayDeps,
-  { logger, signal }: { logger: Logger; signal?: AbortSignal },
+  {
+    logger,
+    signal,
+    since,
+    dryRun = false,
+  }: {
+    logger: Logger;
+    signal?: AbortSignal;
+    /**
+     * When the restored dump was taken (review of #1028). Only erasures executed after it are
+     * replayed; an earlier entry for a live member is refused, as anyone holding the backups token
+     * could have written it.
+     */
+    since: Date;
+    /** Count only: nothing is scheduled, erased or purged. Run first (DB-05 §13.3). */
+    dryRun?: boolean;
+  },
 ): Promise<ReplayCounts> => {
+  if (Number.isNaN(since.getTime())) throw new Error('replay needs the dump time (since)');
   const appEnv = deps.appEnv() ?? '';
   const refusals = productionRefusals(appEnv);
   if (refusals.length > 0) throw new ErasureRefusedError(refusals);
@@ -158,6 +183,8 @@ export const replayErasures = async (
     failed: 0,
     purgesRun: 0,
     purgesFailed: 0,
+    beforeDump: 0,
+    wouldReplay: 0,
   };
 
   const due: string[] = [];
@@ -169,6 +196,18 @@ export const replayErasures = async (
     }[];
     if (!user || user.status === 'deleted') {
       counts.alreadyErased += 1;
+      continue;
+    }
+    if (new Date(entry.executed_at).getTime() < since.getTime()) {
+      counts.beforeDump += 1;
+      counts.failed += 1;
+      logger.error('replay: an entry from before the dump names a live member; not acted on', {
+        deletion: entry.deletion_id,
+      });
+      continue;
+    }
+    if (dryRun) {
+      counts.wouldReplay += 1;
       continue;
     }
     try {
@@ -202,6 +241,7 @@ export const replayErasures = async (
       run.failed + run.held + (onlyIds.length - run.executed - run.held - run.failed);
   }
 
+  if (dryRun) return counts;
   for (const job of deps.purges) {
     if (signal?.aborted) break;
     try {

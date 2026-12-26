@@ -26,10 +26,24 @@ import { createLogger } from '../platform/logger';
 
 const env = process.env;
 const usage = (problem: string): never => {
-  console.error(`usage: RESTORE_DATABASE_URL=... bun src/cli/replay-erasures.ts\n${problem}`);
+  console.error(
+    `usage: RESTORE_DATABASE_URL=... bun src/cli/replay-erasures.ts --since <dump time> [--dry-run]\n${problem}`,
+  );
   process.exit(2);
 };
-if (process.argv.length > 2) usage(`unknown arguments: ${process.argv.slice(2).join(' ')}`);
+// --since <ISO time of the restored dump> (required) and --dry-run (review of #1028).
+const args = process.argv.slice(2);
+let sinceText: string | undefined;
+let dryRun = false;
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === '--since') sinceText = args[(i += 1)];
+  else if (args[i] === '--dry-run') dryRun = true;
+  else usage(`unknown argument: ${args[i]}`);
+}
+const since = new Date(sinceText ?? '');
+if (!sinceText || Number.isNaN(since.getTime())) {
+  usage('missing or unreadable --since <the restored dump time, ISO 8601>');
+}
 const missing = ['RESTORE_DATABASE_URL', 'APP_ENV'].filter((name) => !env[name]?.trim());
 if (missing.length > 0) usage(`missing settings: ${missing.join(', ')}`);
 const log = erasureLogFromProcess();
@@ -52,7 +66,7 @@ try {
       appEnv: () => env.APP_ENV,
       purges: purgeJobsFrom(jobs),
     },
-    { logger: createLogger('warn', { service: 'replay-erasures' }) },
+    { logger: createLogger('warn', { service: 'replay-erasures' }), since, dryRun },
   );
   console.log(JSON.stringify(counts));
   process.exitCode = counts.failed === 0 ? 0 : 1;

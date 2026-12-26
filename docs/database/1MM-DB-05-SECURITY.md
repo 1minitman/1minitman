@@ -633,12 +633,22 @@ on the next run.
 
 1. Choose the dump. Restore it into an EMPTY database in an isolated environment with
    `apps/worker/src/cli/restore-dump.ts` (section 13.1 item 3).
-2. Before the database serves traffic, run `apps/worker/src/cli/replay-erasures.ts` against it
-   (`RESTORE_DATABASE_URL`, `APP_ENV` and the `backups` bucket settings). It erases again every
-   logged member who is not a tombstone, then runs every purge once. Legal holds still apply.
-3. Check the counts it prints. `failed` must be 0. A held erasure counts as failed: confirm the
+2. Note the dump's time (its key in the bucket says the day; the dump job's log, the minute).
+3. Run `apps/worker/src/cli/replay-erasures.ts --since <the dump's time> --dry-run` against it
+   (`RESTORE_DATABASE_URL`, `APP_ENV` and the `backups` bucket settings). It changes nothing and
+   prints what a real run would do: `wouldReplay`, the members it would erase again. Check that
+   number is plausible for the time since the dump, and that `beforeDump` is 0 (see below).
+4. Before the database serves traffic, run the same command without `--dry-run`. It erases again
+   every member logged after the dump who is not a tombstone, then runs every purge once. Legal
+   holds still apply.
+5. Check the counts it prints. `failed` must be 0. A held erasure counts as failed: confirm the
    hold is live before the database serves traffic.
-4. Record the restore as an incident or drill entry (section 13.1 item 4), with the counts.
+6. Record the restore as an incident or drill entry (section 13.1 item 4), with the counts.
+
+`--since` is required. An entry dated before the dump for a member the restored database holds
+live is never acted on: the dump would already hold that member erased, so the entry is suspect
+(anyone with the `backups` token can write to the bucket). It is counted in `beforeDump` and in
+`failed`, and needs a person to look before the database serves traffic.
 
 The replay is safe to run twice: a second run finds every logged member a tombstone.
 
@@ -648,6 +658,9 @@ Residual risks, both owner items:
   so about 400 days is proposed. The rule is set on the bucket (OPS-01).
 - A token for the log alone. An R2 token is scoped to a bucket, not to a prefix, so the log uses
   the `backups` token. A separate bucket with its own token would narrow that access.
+- Signed entries. Anyone holding the `backups` token could write an entry that names a member. The
+  `--since` check and the dry run limit what such an entry can do; signing each entry with a key
+  the worker holds (HMAC), checked by the replay, would rule it out.
 
 ## 14. Checklist for a change that touches roles, grants or policies
 
