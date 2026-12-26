@@ -38,7 +38,10 @@ const policy = (key: string, change: Record<string, unknown> = {}) => ({
   ...change,
 });
 
-/** Three policies, A to Z: one changed through a request, one off. */
+/**
+ * Three policies, A to Z: one changed through a request that refuses when the limiter is down
+ * (P-1056), one off.
+ */
 export const rateLimits = () => [
   policy('otp.send.sms', {
     max_requests: 4,
@@ -47,6 +50,7 @@ export const rateLimits = () => [
     applies_to: 'POST /v1/test/send',
     approval_id: RATE_LIMIT_APPROVAL,
     updated_by: OTHER_ADMIN_ID,
+    fail_closed: true,
   }),
   policy('otp.verify.sms'),
   policy('signin.password', {

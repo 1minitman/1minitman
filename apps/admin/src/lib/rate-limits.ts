@@ -4,8 +4,9 @@ import { t, type MessageKey } from './i18n';
 import { LIMITS } from './rbac';
 
 // The A31f rate limits (MOD-02-ADM-02a): pure helpers. A policy's limit, window and lockout
-// change through a request a second admin approves (GAP-MOD02-26); key, scope, method and the
-// routes it covers stay fixed. The on-off switch stays read-only until a board shows it
+// change through a request a second admin approves (GAP-MOD02-26), and so does what happens when
+// the limiter cannot answer (`fail_closed`, P-1056); key, scope, method and the routes it covers
+// stay fixed. The on-off switch stays read-only until a board shows it
 // (GAP-MOD02-65), and hit counts are MOD-17's (GAP-MOD02-63).
 
 export type RateLimit = z.infer<typeof AdminRateLimitSchema>;
@@ -82,13 +83,19 @@ export const limitText = (maxRequests: number, windowSeconds: number): string =>
 export const lockoutText = (seconds: number | null) =>
   seconds === null ? t('admin.rate_limits.lockout_none') : durationText(seconds);
 
+/** What happens to a request when the limiter is down (P-1056): refused, or let through. */
+export const ifDownText = (failClosed: boolean) =>
+  t(failClosed ? 'admin.rate_limits.if_down_refuse' : 'admin.rate_limits.if_down_allow');
+
 // ---- The editor ------------------------------------------------------------------------------
 
-export type RateLimitField = 'max_requests' | 'window_seconds' | 'lockout_seconds' | 'reason';
+export type RateLimitField =
+  'max_requests' | 'window_seconds' | 'lockout_seconds' | 'fail_closed' | 'reason';
 export interface RateLimitDraft {
   max_requests: string;
   window_seconds: string;
   lockout_seconds: string;
+  fail_closed: boolean;
   reason: string;
 }
 
@@ -96,6 +103,7 @@ export const rateLimitDraft = (row: RateLimit): RateLimitDraft => ({
   max_requests: String(row.max_requests),
   window_seconds: String(row.window_seconds),
   lockout_seconds: row.lockout_seconds === null ? '' : String(row.lockout_seconds),
+  fail_closed: row.fail_closed,
   reason: '',
 });
 
@@ -127,11 +135,15 @@ export const secondsHint = (text: string, now: number | null): string => {
     : t('admin.rate_limits.hint_changed', { value: shown, now: lockoutText(now) });
 };
 
+type Settings = Pick<
+  RateLimit,
+  'max_requests' | 'window_seconds' | 'lockout_seconds' | 'fail_closed'
+>;
+
 /** The fields to send: only what changed. Empty when nothing did. */
 export const rateLimitChanges = (row: RateLimit, draft: RateLimitDraft) => {
   const values = draftValues(draft);
-  const changes: Partial<Pick<RateLimit, 'max_requests' | 'window_seconds' | 'lockout_seconds'>> =
-    {};
+  const changes: Partial<Settings> = {};
   if (values.max_requests !== null && values.max_requests !== row.max_requests) {
     changes.max_requests = values.max_requests;
   }
@@ -142,6 +154,7 @@ export const rateLimitChanges = (row: RateLimit, draft: RateLimitDraft) => {
   if (lockoutValid && values.lockout_seconds !== row.lockout_seconds) {
     changes.lockout_seconds = values.lockout_seconds;
   }
+  if (draft.fail_closed !== row.fail_closed) changes.fail_closed = draft.fail_closed;
   return changes;
 };
 
@@ -175,18 +188,17 @@ export const rateLimitBody = (row: RateLimit, draft: RateLimitDraft): RateLimitP
   reason: draft.reason.trim(),
 });
 
-type Numbers = Pick<RateLimit, 'max_requests' | 'window_seconds' | 'lockout_seconds'>;
-
-/** The numbers of one side of a request's payload; anything else, or a wrong type, is dropped. */
-const numbersOf = (side: unknown): Partial<Numbers> => {
+/** The settings of one side of a request's payload; anything else, or a wrong type, is dropped. */
+const settingsOf = (side: unknown): Partial<Settings> => {
   if (typeof side !== 'object' || side === null) return {};
   const record = side as Record<string, unknown>;
-  const out: Partial<Numbers> = {};
+  const out: Partial<Settings> = {};
   if (typeof record.max_requests === 'number') out.max_requests = record.max_requests;
   if (typeof record.window_seconds === 'number') out.window_seconds = record.window_seconds;
   if (typeof record.lockout_seconds === 'number' || record.lockout_seconds === null) {
     out.lockout_seconds = record.lockout_seconds;
   }
+  if (typeof record.fail_closed === 'boolean') out.fail_closed = record.fail_closed;
   return out;
 };
 
@@ -194,10 +206,10 @@ const numbersOf = (side: unknown): Partial<Numbers> => {
  * A waiting request's change in words, as the board's notice: "3 per 10 min to 3 per 15 min".
  * The payload (`{before, after}`) holds only the fields that change; the rest come from the row.
  */
-export const requestChangeText = (row: Numbers, payload: unknown): string => {
+export const requestChangeText = (row: Settings, payload: unknown): string => {
   const sides = (payload ?? {}) as { before?: unknown; after?: unknown };
-  const before = { ...row, ...numbersOf(sides.before) };
-  const after = { ...row, ...numbersOf(sides.after) };
+  const before = { ...row, ...settingsOf(sides.before) };
+  const after = { ...row, ...settingsOf(sides.after) };
   const parts: string[] = [];
   const from = limitText(before.max_requests, before.window_seconds);
   const to = limitText(after.max_requests, after.window_seconds);
@@ -207,6 +219,14 @@ export const requestChangeText = (row: Numbers, payload: unknown): string => {
       t('admin.rate_limits.change_lockout', {
         from: lockoutText(before.lockout_seconds),
         to: lockoutText(after.lockout_seconds),
+      }),
+    );
+  }
+  if (before.fail_closed !== after.fail_closed) {
+    parts.push(
+      t('admin.rate_limits.change_if_down', {
+        from: ifDownText(before.fail_closed),
+        to: ifDownText(after.fail_closed),
       }),
     );
   }

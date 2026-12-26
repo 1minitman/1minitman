@@ -5,7 +5,8 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 25 (P-1016, the console's own wording for API refusals; English only)
+  // GAP-MOD02-10: 30 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // fail-closed switch; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -31,6 +32,11 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
   'admin.common.problem_verification_required': 'GAP-MOD02-10',
   'admin.common.problem_window_closed': 'GAP-MOD02-10',
+  'admin.rate_limits.change_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.column_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.error_unchanged': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_allow': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_refuse': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',

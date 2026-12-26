@@ -4,6 +4,7 @@ import {
   algorithmLabel,
   draftValues,
   durationText,
+  ifDownText,
   limitText,
   lockoutText,
   rateLimitBody,
@@ -43,6 +44,10 @@ describe('labels', () => {
     expect(algorithmLabel('sliding_window')).toBe('Sliding window');
     expect(algorithmLabel('token_bucket')).toBe('Token bucket');
   });
+  test('what happens when the limiter is down (P-1056)', () => {
+    expect(ifDownText(true)).toBe('Refuse requests');
+    expect(ifDownText(false)).toBe('Let requests through');
+  });
 });
 
 describe('limitText and durationText (GAP-MOD02-66)', () => {
@@ -72,8 +77,10 @@ describe('the editor', () => {
       max_requests: '3',
       window_seconds: '600',
       lockout_seconds: '1800',
+      fail_closed: false,
       reason: '',
     });
+    expect(rateLimitDraft(row({ fail_closed: true })).fail_closed).toBe(true);
     expect(rateLimitDraft(row({ lockout_seconds: null })).lockout_seconds).toBe('');
   });
 
@@ -101,6 +108,19 @@ describe('the editor', () => {
     const none = row({ lockout_seconds: null });
     expect(rateLimitChanges(none, rateLimitDraft(none))).toEqual({});
     expect(rateLimitChanges(none, rateLimitDraft(row()))).toEqual({ lockout_seconds: 1_800 });
+  });
+
+  test('sends fail_closed only when it changed (P-1056)', () => {
+    const draft = { ...rateLimitDraft(row()), fail_closed: true, reason: REASON };
+    const body = rateLimitBody(row(), draft);
+    expect(body).toEqual({ fail_closed: true, reason: REASON });
+    expect(AdminRateLimitPatchSchema.safeParse(body).success).toBe(true);
+    const closed = row({ fail_closed: true });
+    expect(rateLimitChanges(closed, rateLimitDraft(closed))).toEqual({});
+    expect(rateLimitChanges(closed, { ...rateLimitDraft(closed), fail_closed: false })).toEqual({
+      fail_closed: false,
+    });
+    expect(rateLimitErrors(row(), draft)).toEqual([]);
   });
 
   test('refuses bad numbers, a short reason and no change', () => {
@@ -148,10 +168,25 @@ describe('requestChangeText', () => {
         after: { max_requests: 4, lockout_seconds: 60 },
       }),
     ).toBe('3 per 10 min to 4 per 10 min · lockout None to 1 min');
+    expect(
+      requestChangeText(row(), {
+        before: { fail_closed: false },
+        after: { fail_closed: true },
+      }),
+    ).toBe('if the limiter is down, Let requests through to Refuse requests');
+    expect(
+      requestChangeText(row({ fail_closed: true }), {
+        before: { max_requests: 3, fail_closed: true },
+        after: { max_requests: 5, fail_closed: false },
+      }),
+    ).toBe(
+      '3 per 10 min to 5 per 10 min · if the limiter is down, Refuse requests to Let requests through',
+    );
   });
   test('ignores what it cannot read', () => {
     expect(requestChangeText(row(), null)).toBe('');
     expect(requestChangeText(row(), { before: 'x', after: { max_requests: '9' } })).toBe('');
     expect(requestChangeText(row(), { after: { is_active: false } })).toBe('');
+    expect(requestChangeText(row(), { after: { fail_closed: 'yes' } })).toBe('');
   });
 });
