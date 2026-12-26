@@ -122,6 +122,9 @@ describe('welcome screens A1–A4', () => {
     await render(<WelcomeFrame step={2} links={NONE} />);
     const current = screen.getByTestId('welcome.dot.2');
     expect(current.props.accessibilityLabel).toBe('Screen 2 of 4');
+    // P-1075: each dot is a 44 pt target.
+    expect(current.props.className).toContain('min-w-touch');
+    expect(current.props.className).toContain('min-h-touch');
     expect(current.props.accessibilityState).toEqual({ selected: true });
     await fireEvent.press(current);
     expect(mockPush).not.toHaveBeenCalled();

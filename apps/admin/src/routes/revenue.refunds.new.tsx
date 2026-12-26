@@ -1,9 +1,18 @@
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useGroupError,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
 import { useHolds } from '../access/rbac-queries';
-import { LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
+import { ErrorSummary, LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
 import { isStepUpCancelled } from '../auth/step-up';
 import { usd, type AdminTransactionDetail } from '../lib/billing';
 import { t, type MessageKey } from '../lib/i18n';
@@ -143,12 +152,33 @@ function RefundForm({
   const ok = !errors.amount && !errors.reason && !errors.access && !errors.note;
   const shownError = (key: keyof typeof errors) =>
     shown && errors[key] ? { error: t(errors[key]) } : {};
+  // P-1079 (TRX-855): a refused send lists what to fix and moves focus to that list, and the
+  // plan choice's error is tied to its group, so the refusal is never silent.
+  const { focusInvalid } = useInvalidSubmit();
+  const accessError = shown && errors.access ? t(errors.access) : undefined;
+  const accessGroup = useGroupError(accessError);
+  const summary = shown
+    ? (
+        [
+          ['amount', 'refund-amount'],
+          ['reason', 'refund-reason'],
+          ['access', 'refund-access'],
+          ['note', 'refund-note'],
+        ] as const
+      ).flatMap(([key, id]) => {
+        const error = errors[key];
+        return error ? [{ id, message: t(error) }] : [];
+      })
+    : [];
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setShown(true);
     setFailure(undefined);
-    if (!ok || refundReason === '') return;
+    if (!ok || refundReason === '') {
+      focusInvalid();
+      return;
+    }
     void request
       .run({
         transaction_id: tx.id,
@@ -206,6 +236,7 @@ function RefundForm({
         {t('admin.billing.refund_four_eyes')}
       </p>
       <form noValidate onSubmit={submit} className="grid max-w-xl gap-4" data-testid="refund.form">
+        <ErrorSummary errors={summary} focused />
         <Field
           id="refund-amount"
           label={t('admin.billing.refund_amount')}
@@ -246,14 +277,16 @@ function RefundForm({
           )}
         </Field>
         {subscription ? (
-          <fieldset className="grid gap-2" data-testid="refund.access">
+          <fieldset className="grid gap-2" {...accessGroup.group} data-testid="refund.access">
             <legend className="mb-1 text-body-sm font-bold">
               {t('admin.billing.refund_access')}
             </legend>
-            {(['revoke_now', 'keep_until_period_end'] as const).map((value) => (
+            {(['revoke_now', 'keep_until_period_end'] as const).map((value, index) => (
               <label key={value} className="inline-flex min-h-11 items-center gap-2 text-body-sm">
                 <input
                   type="radio"
+                  // The error summary links to the first choice.
+                  id={index === 0 ? 'refund-access' : undefined}
                   name="refund-access"
                   value={value}
                   checked={access === value}
@@ -264,8 +297,10 @@ function RefundForm({
                 {t(`admin.billing.refund_access_${value}` as MessageKey)}
               </label>
             ))}
-            {shown && errors.access ? (
-              <p className="text-body-sm text-error">{t(errors.access)}</p>
+            {accessError ? (
+              <p id={accessGroup.errorId} className="text-body-sm text-error">
+                {accessError}
+              </p>
             ) : null}
           </fieldset>
         ) : null}

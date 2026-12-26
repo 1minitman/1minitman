@@ -31,6 +31,8 @@ export const passwordResetStartRoute = createRoute({
   ...common,
   method: 'post',
   path: '/auth/password/reset/start',
+  // P-1049 (TRX-825): capped per address and in total (reset.start.global too).
+  [RATE_LIMIT_POLICY_EXTENSION]: 'reset.start.ip',
   summary: 'Send a reset code',
   description:
     'Emails a 6-digit code when the address has an account that may reset. The answer and its ' +

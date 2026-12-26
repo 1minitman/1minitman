@@ -355,7 +355,7 @@ export const adminReportListRoute = createRoute({
   path: '/reports',
   summary: 'Reports',
   description:
-    'Report-centric list; `public_ref` finds one report. Frozen evidence is not here: it opens only through the evidence route.',
+    'Report-centric list; `public_ref` finds one report. A row carries no `reporter` and no `details` (P-1042, MOD-09 rule 1): the detail answers them. Frozen evidence is not here: it opens only through the evidence route.',
   request: { query: AdminReportListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -369,7 +369,7 @@ export const adminReportGetRoute = createRoute({
   path: '/reports/{id}',
   summary: 'One report',
   description:
-    'The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
+    'The report by id, for a link to one report (P-0653), with the reporter and their `details`, which the list leaves out. Each open writes one `member.view` audit row per member shown (the reporter and the reported member; P-1042). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),
@@ -544,7 +544,7 @@ export const adminAppealGetRoute = createRoute({
   path: '/appeals/{id}',
   summary: 'One appeal',
   description:
-    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).',
+    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),

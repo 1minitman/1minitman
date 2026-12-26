@@ -3,7 +3,7 @@ import { ProblemError } from '../../../platform/errors';
 import { problemResponse } from '../../../platform/http/problem';
 import type { Router } from '../../../platform/http/router';
 import type { Logger } from '../../../platform/logger';
-import { verifyRedirectBatch } from '../domain/signature';
+import { redirectBatchHash, verifyRedirectBatch } from '../domain/signature';
 import type { RedirectCountStore } from '../infrastructure/redirect-count-store';
 
 // `POST /public/v1/redirect-events` (MOD-15-API-10, P-0852; TRX-626, TRX-639; GAP-MOD15-13).
@@ -44,7 +44,13 @@ export const mountRedirectEventsRoutes = (router: Router, deps: RedirectEventsRo
   router.openapi(redirectEventsRoute, async (c) => {
     if (!deps.store) throw new ProblemError('dependency_unavailable');
     const { rows } = c.req.valid('json');
-    const written = await deps.store.record(rows);
+    // P-1038 (L4): the signed material again (Hono keeps the bytes read above), so a replay of
+    // this batch inside the window is answered as the first was and counted once.
+    const batchHash = redirectBatchHash(
+      c.req.header('x-edge-timestamp') ?? '',
+      new Uint8Array(await c.req.arrayBuffer()),
+    );
+    const written = await deps.store.record(rows, { batchHash });
     if (written === 'invalid') {
       throw new ProblemError('validation', {
         errors: [
@@ -56,7 +62,12 @@ export const mountRedirectEventsRoutes = (router: Router, deps: RedirectEventsRo
         ],
       });
     }
-    deps.logger?.info('redirect counts recorded', { rows: written });
+    if (written === 'duplicate') {
+      // The same success as the first time: the edge has nothing to do differently.
+      deps.logger?.info('redirect batch already counted', { rows: 0 });
+    } else {
+      deps.logger?.info('redirect counts recorded', { rows: written });
+    }
     c.header('Cache-Control', 'no-store');
     return c.body(null, 204);
   });

@@ -134,13 +134,15 @@ export const createWebhookIntake = ({ store, queue, logger }: WebhookIntakeDeps)
         // there is no row to store (event_id is NOT NULL, GAP-MOD00-30).
         // A store failure is logged by record() and the answer stays 401: the request is refused
         // for its signature, whatever the database does.
+        // P-1038 (TRX-814, L1): the row keeps what the health board counts (provider, event id
+        // and type, when) and never the unverified body: anyone can post one, so it is `{}`.
         const stored = parsed
           ? await record({
               provider: vendor.provider,
               eventId: parsed.eventId,
               eventType: parsed.eventType,
               signatureValid: false,
-              payload: parsed.payload,
+              payload: {},
               status: 'ignored',
             }).catch(() => null)
           : null;

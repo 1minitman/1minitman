@@ -21,7 +21,7 @@ import {
   memberLabel,
   normaliseRef,
   reportSearch,
-  type AdminReport,
+  type AdminReportListItem,
   type ReportSearch,
 } from '../lib/reports';
 import { PriorityValue, priorityOption } from '../review-queue/priority-value';
@@ -67,7 +67,7 @@ function Reports() {
     update(next);
   };
 
-  const columns: DataTableColumn<AdminReport>[] = [
+  const columns: DataTableColumn<AdminReportListItem>[] = [
     {
       id: 'ref',
       header: t('admin.reports.column_ref'),
@@ -279,7 +279,7 @@ function Reports() {
               </Link>
             </Button>
           )}
-          labels={dataTableLabels<AdminReport>(PAGE_SIZE)}
+          labels={dataTableLabels<AdminReportListItem>(PAGE_SIZE)}
           data-testid="reports.table"
           {...(page && (page.next_cursor || cursors.length > 0)
             ? {

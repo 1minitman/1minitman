@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import type { ReactElement } from 'react';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 import { Linking } from 'react-native';
 import BillingHub from '@/app/billing';
 import CancelPlan from '@/app/billing/cancel';
@@ -38,6 +39,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('expo-screen-capture', () => ({
+  usePreventScreenCapture: jest.fn(),
+  enableAppSwitcherProtectionAsync: jest.fn(() => Promise.resolve()),
+  disableAppSwitcherProtectionAsync: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('@/lib/lapse', () => ({
   ...jest.requireActual('@/lib/lapse'),
@@ -563,5 +569,20 @@ describe('BL1 on hold opens the store only over https (P-1011)', () => {
     expect(screen.getByTestId('bl1.notice.on_hold')).toBeOnTheScreen();
     expect(screen.queryByTestId('bl1.notice.action')).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
+  });
+});
+
+describe('payment screens are protected from capture (P-1044, STD-12 section 3.4)', () => {
+  it.each([
+    ['BL1', () => <BillingHub />],
+    ['BL2', () => <BillingHistory />],
+    ['BL3', () => <CancelPlan />],
+    ['BL4', () => <PlanChanged />],
+    ['BL5', () => <Grace />],
+    ['BL7', () => <Trial />],
+  ] as const)('%s', async (_name, ui) => {
+    jest.mocked(usePreventScreenCapture).mockClear();
+    await show(ui());
+    expect(usePreventScreenCapture).toHaveBeenCalledWith(expect.stringMatching(/^payment:/));
   });
 });

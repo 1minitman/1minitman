@@ -98,7 +98,7 @@ describe('D14 My profile', () => {
   it('shows the photo in its ring, the nickname, the tier and the strength with what is missing', async () => {
     await withQueries();
     expect(await screen.findByText('Ada')).toBeOnTheScreen();
-    expect(screen.getByTestId('me.photo').props.source).toEqual({ uri: PHOTO.url });
+    expect(screen.getByTestId('me.photo').props.source).toEqual([{ uri: PHOTO.url }]);
     expect(screen.getByText('Premium')).toBeOnTheScreen();
     expect(screen.getByText('Profile strength 60%')).toBeOnTheScreen();
     expect(screen.getByTestId('me.strength.bar').props.style).toMatchObject({ width: '60%' });

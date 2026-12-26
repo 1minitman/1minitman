@@ -19,6 +19,8 @@
   "admin.rate_limits.scope_phone": "Phone number",
   "admin.rate_limits.scope_email": "Email address",
   "admin.rate_limits.scope_account_ip": "Account + IP",
+  "admin.rate_limits.scope_country": "Destination country",
+  "admin.rate_limits.scope_global": "Everyone (one shared count)",
   "admin.rate_limits.method_sliding_window": "Sliding window",
   "admin.rate_limits.method_token_bucket": "Token bucket",
   "admin.rate_limits.method_fixed_window": "Fixed window",

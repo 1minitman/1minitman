@@ -8,11 +8,13 @@ import {
   Select,
   TextArea,
   TextInput,
+  useGroupError,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { LoadFailed, Loading } from '../access/rbac-ui';
+import { ErrorSummary, LoadFailed, Loading } from '../access/rbac-ui';
 import {
   APPROVAL_DECISIONS,
   decideBody,
@@ -59,6 +61,11 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
   const [refused, setRefused] = useState<DecideRefused>({});
   const { decide, busy } = useCaseDecide(item.id);
+  // P-1079 (TRX-855): a refused Decide lists what to fix and moves focus to that list; a refused
+  // confirmation moves focus to its own field to fix. The scope's error is tied to its group.
+  const { scopeRef: pageScope, focusInvalid: focusPageInvalid } = useInvalidSubmit<HTMLElement>();
+  const { focusInvalid: focusDialogInvalid } = useInvalidSubmit();
+  const scopeError = useGroupError(refused.scope);
 
   if (reasonsQuery.isPending) return <Loading />;
   if (reasonsQuery.isError) {
@@ -85,10 +92,33 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
     setDraft((current) => ({ ...current, ...patch, needsOffLadder: false, offLadderReason: '' }));
   };
   const decision = draft.decision;
+  const reasonCodeError = shown('reason_code')
+    ? t('admin.case_decide.choose_reason')
+    : shown('no_member_message')
+      ? t('admin.case_decide.no_member_message')
+      : undefined;
+  const summary = [
+    ...(shown('decision')
+      ? [{ id: 'case-decide-decision', message: t('admin.case_decide.choose_decision') }]
+      : []),
+    ...(reasonCodeError ? [{ id: 'case-decide-reason-code', message: reasonCodeError }] : []),
+    ...(shown('duration')
+      ? [{ id: 'case-decide-duration', message: t('admin.case_decide.duration_invalid') }]
+      : []),
+    ...(shown('note')
+      ? [
+          {
+            id: 'case-decide-note',
+            message: t('admin.case_decide.note_too_long', { max: NOTE_MAX }),
+          },
+        ]
+      : []),
+  ];
 
   const send = async (adminReason: string) => {
     if (problems.length > 0) {
       setShowErrors(true);
+      focusDialogInvalid();
       return;
     }
     setRefused({});
@@ -115,6 +145,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
 
   return (
     <section
+      ref={pageScope}
       aria-labelledby="case-decide-heading"
       className="mt-4 rounded-md border border-border p-4"
       data-testid="case_decide.panel"
@@ -122,6 +153,9 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       <h2 id="case-decide-heading" className="mb-3 text-heading-sm">
         {t('admin.case_decide.heading')}
       </h2>
+      <div className={summary.length > 0 ? 'mb-3' : undefined}>
+        <ErrorSummary errors={summary} focused />
+      </div>
       {suggested ? (
         <div className="mb-3">
           <Button
@@ -165,6 +199,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       />
       <div className="grid gap-3 md:grid-cols-2">
         <Field
+          id="case-decide-decision"
           label={t('admin.case_decide.decision')}
           requirement={t('admin.common.required')}
           required
@@ -197,17 +232,12 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
           )}
         </Field>
         <Field
+          id="case-decide-reason-code"
           label={t('admin.case_decide.reason_code')}
           requirement={t('admin.common.required')}
           required
           hint={decision === '' ? t('admin.case_decide.reason_code_hint') : undefined}
-          error={
-            shown('reason_code')
-              ? t('admin.case_decide.choose_reason')
-              : shown('no_member_message')
-                ? t('admin.case_decide.no_member_message')
-                : refused.reason_code
-          }
+          error={reasonCodeError ?? refused.reason_code}
         >
           {(control) => (
             <Select
@@ -239,6 +269,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       {decision !== '' && TIMED_DECISIONS.has(decision) ? (
         <div className="mt-3 max-w-xs">
           <Field
+            id="case-decide-duration"
             label={t('admin.case_decide.duration')}
             requirement={t('admin.common.optional')}
             hint={t('admin.case_decide.duration_hint')}
@@ -257,11 +288,15 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         </div>
       ) : null}
       {decision === 'restrict' ? (
-        <fieldset className="mt-3" data-testid="case_decide.scope">
+        <fieldset className="mt-3" {...scopeError.group} data-testid="case_decide.scope">
           <legend className="text-body-sm font-bold">{t('admin.case_decide.scope')}</legend>
           <p className="text-body-sm text-fg-2">{t('admin.case_decide.scope_hint')}</p>
           {refused.scope ? (
-            <p className="text-body-sm font-bold text-error" data-testid="case_decide.scope_error">
+            <p
+              id={scopeError.errorId}
+              className="text-body-sm font-bold text-error"
+              data-testid="case_decide.scope_error"
+            >
               {refused.scope}
             </p>
           ) : null}
@@ -285,6 +320,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       ) : null}
       <div className="mt-3">
         <Field
+          id="case-decide-note"
           label={t('admin.case_decide.note')}
           requirement={t('admin.common.optional')}
           hint={t('admin.case_decide.note_hint')}
@@ -312,6 +348,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
             const blocking = problems.filter((problem) => problem !== 'off_ladder');
             if (blocking.length > 0) {
               setShowErrors(true);
+              focusPageInvalid();
               return;
             }
             setShowErrors(false);

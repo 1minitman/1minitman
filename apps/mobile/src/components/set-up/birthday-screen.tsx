@@ -118,6 +118,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.day')}
               placeholder={t('auth.setUp.birthday.dayPlaceholder')}
+              hint={t('auth.setUp.birthday.dayPlaceholder')}
               value={fields.day}
               onChangeText={edit('day', 2)}
               keyboardType="number-pad"
@@ -132,6 +133,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.month')}
               placeholder={t('auth.setUp.birthday.monthPlaceholder')}
+              hint={t('auth.setUp.birthday.monthPlaceholder')}
               value={fields.month}
               onChangeText={edit('month', 2)}
               keyboardType="number-pad"
@@ -146,6 +148,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
             <TextField
               label={t('auth.setUp.birthday.year')}
               placeholder={t('auth.setUp.birthday.yearPlaceholder')}
+              hint={t('auth.setUp.birthday.yearPlaceholder')}
               value={fields.year}
               onChangeText={edit('year', 4)}
               keyboardType="number-pad"
