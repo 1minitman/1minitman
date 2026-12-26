@@ -37,6 +37,8 @@ describe('labels', () => {
   test('every scope and method has words', () => {
     expect(scopeLabel('account_ip')).toBe('Account + IP');
     expect(scopeLabel('phone')).toBe('Phone number');
+    expect(scopeLabel('country')).toBe('Destination country');
+    expect(scopeLabel('global')).toBe('Everyone (one shared count)');
     expect(algorithmLabel('sliding_window')).toBe('Sliding window');
     expect(algorithmLabel('token_bucket')).toBe('Token bucket');
   });

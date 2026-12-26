@@ -26,6 +26,9 @@ const SCOPE_LABEL: Record<Scope, MessageKey> = {
   phone: 'admin.rate_limits.scope_phone',
   email: 'admin.rate_limits.scope_email',
   account_ip: 'admin.rate_limits.scope_account_ip',
+  // P-1049 (TRX-825): the paid sends' country and total caps.
+  country: 'admin.rate_limits.scope_country',
+  global: 'admin.rate_limits.scope_global',
 };
 const ALGORITHM_LABEL: Record<Algorithm, MessageKey> = {
   sliding_window: 'admin.rate_limits.method_sliding_window',

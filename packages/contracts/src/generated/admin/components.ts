@@ -9962,7 +9962,7 @@ export interface components {
         AdminRateLimit: {
             key: string;
             /** @enum {string} */
-            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip";
+            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip" | "country" | "global";
             max_requests: number;
             window_seconds: number;
             lockout_seconds: number | null;

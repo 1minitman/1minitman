@@ -303,6 +303,14 @@ describe('resolveSubject', () => {
     expect(await contextFor('phone')).toBeUndefined();
   });
 
+  test('P-1049: country is the code named, upper-cased; global is one counter for every caller', async () => {
+    expect(await contextFor('country', 'ng')).toBe('NG');
+    expect(await contextFor('country', ' NG ')).toBe('NG');
+    expect(await contextFor('country')).toBeUndefined();
+    expect(await contextFor('global')).toBe('all');
+    expect(await contextFor('global', 'ignored', { member: 'm1' })).toBe('all');
+  });
+
   test('the address the edge verified wins over a client-sent cf-connecting-ip', async () => {
     let seen: string | undefined;
     const app = createRouter();

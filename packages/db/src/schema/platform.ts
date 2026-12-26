@@ -56,7 +56,9 @@ export const featureFlags = pgTable('feature_flags', {
  */
 export const rateLimitPolicies = pgTable('rate_limit_policies', {
   key: text().primaryKey(),
-  scope: text().$type<'ip' | 'device' | 'account' | 'phone' | 'email' | 'account_ip'>().notNull(),
+  scope: text()
+    .$type<'ip' | 'device' | 'account' | 'phone' | 'email' | 'account_ip' | 'country' | 'global'>()
+    .notNull(),
   maxRequests: integer('max_requests').notNull(),
   windowSeconds: integer('window_seconds').notNull(),
   lockoutSeconds: integer('lockout_seconds'),

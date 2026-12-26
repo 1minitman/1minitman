@@ -93,6 +93,13 @@ const SEEDED: [string, string, number, number, number | null][] = [
   // Migration 0193 (P-0610): the member e-mail unsubscribe, per link and per address.
   ['public.unsubscribe.token', 'account', 10, 60, null],
   ['public.unsubscribe.ip', 'ip', 600, 3600, null],
+  // Migration 0307 (P-1049, TRX-825): the phone step's start, paid sends, the reset start.
+  ['verify_phone.account', 'account', 3, 86400, null],
+  ['verify_phone.ip', 'ip', 10, 3600, null],
+  ['sms.country', 'country', 200, 86400, null],
+  ['sms.global', 'global', 1000, 86400, null],
+  ['reset.start.ip', 'ip', 10, 3600, null],
+  ['reset.start.global', 'global', 500, 3600, null],
   // Migration 0215 (P-0731, GAP-MOD07-44): the discovery pool count, saved and draft.
   ['discovery.count', 'account', 30, 60, null],
   // Migration 0301 (P-1032, TRX-808): location saves.

@@ -78,6 +78,11 @@ export const resolveSubject = (
     case 'phone':
     case 'email':
       return supplied === undefined ? undefined : sha256(supplied);
+    // P-1049 (TRX-825): the country a route names (an ISO code, kept as it is), and one counter.
+    case 'country':
+      return supplied === undefined ? undefined : supplied.toUpperCase();
+    case 'global':
+      return 'all';
   }
 };
 
