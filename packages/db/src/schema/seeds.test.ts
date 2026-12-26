@@ -152,7 +152,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // media.process.max_attempts and media.process.retry_minutes, none public, all set.
     // 0319 (TRX-846, P-1070) adds retention.story_withdrawn_media_hours, set (24), and
     // retention.cms_archived_media_days, not set (counsel), neither public.
-    expect(row).toEqual({ all: 272, public: 65, notSet: 20 });
+    // 0320 (TRX-862, P-1086) adds safety.ack_alert_minutes (5), erasure.alert_after_attempts (3),
+    // jobs.stuck_item_hours (24) and reports.unbelled_alert_minutes (15), none public, all set.
+    expect(row).toEqual({ all: 276, public: 65, notSet: 20 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -327,14 +329,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `cms.media.process` and `site.rebuild` by 0152 (TRX-058), and
     // `contact.route_submissions` by 0198 (TRX-424), `reports.urgent_notify` by 0202 (TRX-432),
     // and `abuse.auto_restrict` by 0214 (TRX-460), and `privacy_evidence.process` by 0222
-    // (TRX-536), `webhooks.scrub` by 0305 (TRX-813; destructive, so not runnable now), and
-    // `evidence.freeze` by 0316 (TRX-839).
+    // (TRX-536), `webhooks.scrub` by 0305 (TRX-813; destructive, so not runnable now),
+    // `evidence.freeze` by 0316 (TRX-839), and `safety.escalations_unacked` by 0320 (TRX-862).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(90);
+    expect(jobs).toHaveLength(91);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 

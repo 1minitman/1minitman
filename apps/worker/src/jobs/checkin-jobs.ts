@@ -6,8 +6,10 @@ import {
   type Database,
 } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems } from '../platform/stuck-items';
 import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 
 // MOD-13-WRK-02 (P-0564; MOD-13 plan §4.2, rules 9–11; TRX-349): `checkin.due` and
@@ -32,6 +34,9 @@ export const CHECKIN_DUE_TEMPLATE = 'N25';
 /** The console permission whose holders work A15 (ADM A15). */
 export const ESCALATION_PERMISSION = 'safety.escalations';
 export const ESCALATION_NOTICE_TYPE = 'safety.escalation_created';
+/** P-1086 (TRX-862): a missed check-in that could not be escalated, told to the desk at once. */
+export const CHECKIN_NOT_ESCALATED_TYPE = 'safety.checkin_not_escalated';
+export const CHECKIN_ESCALATE_JOB = 'checkin.escalate';
 
 export interface CheckinJobOptions {
   logger: Logger;
@@ -42,6 +47,11 @@ export interface CheckinJobOptions {
   batchSize?: number;
   /** `escalation.created` after each batch commits (P-0587); null or absent: none is sent. */
   events?: Pick<AdminEvents, 'escalationCreated'> | null;
+  /**
+   * P-1086 (TRX-862): `job.failed` for a check-in that could not be escalated. The job passes the
+   * console's notifier; absent, no alert is written (the failure is still logged).
+   */
+  notifier?: FailureNotifier | null;
 }
 
 const scopeOf = (options: CheckinJobOptions): SQL =>
@@ -110,6 +120,8 @@ export const escalateMissedCheckins = async (
   // one; it never fails the batch (review of #555: one bad row must not hold every other alert).
   const failedIds: string[] = [];
   for (;;) {
+    // The rows that failed in this batch, alerted once the batch has committed.
+    const failedNow: { id: string; meetup_id: string }[] = [];
     // Escalations this batch created; announced once it has committed (an event never names a
     // rolled-back escalation). A savepoint that fails takes its id back out.
     const createdIds: string[] = [];
@@ -184,6 +196,7 @@ export const escalateMissedCheckins = async (
           escalated += 1;
         } catch (error) {
           failedIds.push(row.id);
+          failedNow.push({ id: row.id, meetup_id: row.meetup_id });
           createdIds.splice(rowCreatedFrom);
           // The check-in id only: never a phone, a name or a location (rule 28).
           options.logger.error('missed check-in not escalated', {
@@ -195,9 +208,60 @@ export const escalateMissedCheckins = async (
       return rows.length;
     });
     await announceCreated(database, options, createdIds);
+    await alertNotEscalated(database, options, failedNow);
     if (batch < (options.batchSize ?? CHECKIN_BATCH_SIZE)) break;
   }
   return { escalated, noticed, contacted, failed: failedIds.length };
+};
+
+/**
+ * P-1086 (TRX-862; P-1082 survey #2; coordinator ruling, 26 Dec 2026): a missed check-in that could
+ * not be escalated alerts at once, once per check-in, however many runs fail on it: `job.failed`
+ * with the check-in's id (dedupe `job.failed:checkin.escalate:<checkin id>`) to the jobs.read
+ * holders, and a priority-1 `safety.checkin_not_escalated` notice to every active holder of
+ * `safety.escalations` (dedupe per check-in), titled with the meet-up's id only (rule 28: no name,
+ * phone or place; a meet-up has no public reference). The check-in stays live and is tried again on
+ * every run until it escalates or closes; only the alert is once. A failure to alert is logged by
+ * id and never fails the run.
+ */
+const alertNotEscalated = async (
+  database: Database,
+  options: CheckinJobOptions,
+  failed: readonly { id: string; meetup_id: string }[],
+): Promise<void> => {
+  if (failed.length === 0) return;
+  if (options.notifier) {
+    await raiseStuckItems(
+      options.notifier,
+      CHECKIN_ESCALATE_JOB,
+      failed.map((row) => row.id),
+      options.logger,
+    );
+  }
+  for (const row of failed) {
+    try {
+      await withWorkerTx(database, (tx) =>
+        tx.execute(sql`
+          INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
+          SELECT DISTINCT u.id, ${CHECKIN_NOT_ESCALATED_TYPE}, 1,
+                 ${`Missed check-in not escalated: meet-up ${row.meetup_id}`},
+                 '/safety/escalations', ${`${CHECKIN_NOT_ESCALATED_TYPE}:${row.id}`}
+            FROM admin_users u
+            JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
+                                    AND (ur.expires_at IS NULL OR ur.expires_at > now())
+            JOIN admin_roles r ON r.id = ur.role_id AND r.archived_at IS NULL
+            JOIN admin_role_permissions rp ON rp.role_id = r.id
+                                          AND rp.permission_key = ${ESCALATION_PERMISSION}
+           WHERE u.status = 'active'
+          ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`),
+      );
+    } catch (error) {
+      options.logger.error('missed check-in desk notice not written', {
+        checkin_id: row.id,
+        error: error instanceof Error ? error.name : 'unknown',
+      });
+    }
+  }
 };
 
 /**
@@ -244,11 +308,16 @@ export const createCheckinEscalate = (
   } = {},
 ) =>
   defineJob({
-    name: 'checkin.escalate',
+    name: CHECKIN_ESCALATE_JOB,
     async handle(_payload, { database, logger }) {
       const events = (deps.events ?? adminEventsFromProcess)();
       try {
-        const outcome = await escalateMissedCheckins(database, { ...deps.run, logger, events });
+        const outcome = await escalateMissedCheckins(database, {
+          ...deps.run,
+          logger,
+          events,
+          notifier: postgresFailureNotifier(database),
+        });
         logger.info('missed check-ins escalated', { ...outcome });
       } finally {
         events?.close();
