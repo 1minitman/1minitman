@@ -58,6 +58,8 @@ export const passwordResetVerifyRoute = createRoute({
   ...common,
   method: 'post',
   path: '/auth/password/reset/verify',
+  // P-1051 (TRX-827): code checks per caller address, besides the wrong codes per address.
+  [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.ip',
   summary: 'Check a reset code',
   description: 'Spends the code and answers a single-use reset token.',
   request: body(PasswordResetVerifySchema),
@@ -67,6 +69,7 @@ export const passwordResetVerifyRoute = createRoute({
       'code_wrong',
       'code_expired',
       'locked',
+      'rate_limited',
       'dependency_unavailable',
     ),
     200: { description: 'The reset token.', content: json(PasswordResetTokenSchema) },

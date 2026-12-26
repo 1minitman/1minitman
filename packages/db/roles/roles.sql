@@ -443,6 +443,9 @@ GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
   app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
+-- P-1051 (TRX-827, migration 0321): the ops notice when a paid-text cap is reached; app_api still
+-- holds nothing on admin_notifications.
+GRANT EXECUTE ON FUNCTION raise_sms_cap_alert(text, text, timestamptz) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 -- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a

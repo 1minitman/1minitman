@@ -5,6 +5,7 @@ import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-lim
 import { detailsOf } from './sign-in-routes';
 import { answerTokens, clientKindOf, webMode, type WebSessionOptions } from './web-session';
 import type { EmailSignup } from '../application/email-signup';
+import { OTP_VERIFY_IP_POLICY } from '../domain/otp';
 
 /** What the sign-up routes need; without `signup` both answer 503. */
 export interface SignupRoutesDeps {
@@ -37,6 +38,8 @@ export const mountSignupRoutes = (router: Router, deps: SignupRoutesDeps): Route
     return c.json({ resend_at: iso(sent.resendAt), expires_at: iso(sent.expiresAt) }, 202);
   });
 
+  // P-1051 (TRX-827): code checks per address, beside the per-address count of wrong codes.
+  router.use(emailVerifyRoute.getRoutingPath(), rateLimit(deps.rateLimits, OTP_VERIFY_IP_POLICY));
   router.openapi(emailVerifyRoute, async (c) => {
     const web = webMode(c, deps.web);
     if (!deps.signup) throw new ProblemError('dependency_unavailable');

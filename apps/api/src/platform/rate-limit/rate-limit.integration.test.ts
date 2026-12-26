@@ -112,6 +112,17 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['events.user', 'account', 600, 60, null],
   ['support.messages', 'account', 30, 60, null],
   ['feedback.send', 'account', 10, 3600, null],
+  // Migration 0321 (P-1051, TRX-827): code checks per address, call starts, story partner mails,
+  // and each website form's own cap beside public.forms.
+  ['otp.verify.ip', 'ip', 50, 900, null],
+  ['calls.user', 'account', 20, 3600, null],
+  ['stories.partner_mail', 'ip', 3, 86400, null],
+  ['public.forms.contact', 'ip', 6, 3600, null],
+  ['public.forms.investor_contact', 'ip', 3, 3600, null],
+  ['public.forms.careers_apply', 'ip', 4, 3600, null],
+  ['public.forms.story_submission', 'ip', 3, 3600, null],
+  ['public.forms.newsletter', 'ip', 3, 3600, null],
+  ['public.forms.waitlist', 'ip', 3, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
@@ -136,16 +147,24 @@ describe.skipIf(!ready)('policies from PostgreSQL', () => {
         .sort(),
     ).toEqual([
       'admin.login',
+      'calls.user',
       'login.account_ip',
       'otp.send',
       'otp.send.email',
       'otp.verify.email',
       'otp.verify.sms',
+      'public.forms.careers_apply',
+      'public.forms.contact',
+      'public.forms.investor_contact',
+      'public.forms.newsletter',
+      'public.forms.story_submission',
+      'public.forms.waitlist',
       'reset.start.global',
       'reset.start.ip',
       'signup.ip',
       'sms.country',
       'sms.global',
+      'stories.partner_mail',
       'verify_phone.account',
       'verify_phone.ip',
     ]);

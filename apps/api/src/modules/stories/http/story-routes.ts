@@ -5,7 +5,7 @@ import {
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { ipPrefix } from '../../../platform/observability';
-import { clientIp } from '../../../platform/rate-limit';
+import { clientIp, enforceRateLimit } from '../../../platform/rate-limit';
 import { publicFormPipeline, publicTokenPipeline, type PublicFormDeps } from '../../public-forms';
 import { decoyReference, type StoryStore } from '../infrastructure/story-store';
 
@@ -16,6 +16,12 @@ import { decoyReference, type StoryStore } from '../infrastructure/story-store';
 // migration 0261's definers.
 
 export const STORY_FORM = 'story_submission';
+
+/**
+ * P-1051 (TRX-827): story shares per caller address a day. Each share mails both partners, at
+ * addresses the sender typed, so it is counted once the share is valid, before anything is sent.
+ */
+export const STORY_PARTNER_MAIL_POLICY = 'stories.partner_mail';
 
 export interface StoryRouteDeps {
   forms: PublicFormDeps;
@@ -36,7 +42,10 @@ export const mountStoryRoutes = (router: Router, deps: StoryRouteDeps) => {
 
   router.openapi(publicStorySubmissionRoute, async (c) => {
     const body = c.req.valid('json');
-    const { reference } = await store().share(
+    const stories = store();
+    const refused = await enforceRateLimit(c, deps.forms.rateLimits, STORY_PARTNER_MAIL_POLICY);
+    if (refused) return refused as never;
+    const { reference } = await stories.share(
       {
         partner1Name: body.partner1_name,
         partner1Email: body.partner1_email,

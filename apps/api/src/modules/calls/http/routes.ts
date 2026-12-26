@@ -10,11 +10,18 @@ import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import { clientPlatform, type FlagReader } from '../../platform-config';
 import type { CallService } from '../application/ports';
 
 /** The kill switch for calls (MOD-02 seed, off; MOD-08 plan §3.4, [OD-20]). */
 export const CALLS_FLAG = 'calls.enabled';
+
+/**
+ * P-1051 (TRX-827): call starts per member (`calls.user`). Each start rings the other member and
+ * opens a paid call room, so the cap fails closed.
+ */
+export const CALLS_USER_POLICY = 'calls.user';
 
 /** The calls routes' paths, in Hono's form, for the guards that run before validation. */
 export const CALL_PATHS = [
@@ -30,6 +37,8 @@ export interface CallRoutesDeps {
   guards: MemberGuards;
   flags: Pick<FlagReader, 'isOn'>;
   calls?: CallService;
+  /** `calls.user` on the start; absent (unit tests of the stub), uncounted. */
+  rateLimits?: RateLimits;
 }
 
 /**
@@ -64,6 +73,10 @@ const service = (deps: CallRoutesDeps): CallService => {
 export const mountCallRoutes = (router: Router, deps: CallRoutesDeps): Router => {
   for (const path of CALL_PATHS) {
     router.on('POST', path, deps.guards.requireMember());
+    // The start is counted before the flag, as every limited route counts before its work.
+    if (path === CALL_PATHS[0] && deps.rateLimits) {
+      router.on('POST', path, rateLimit(deps.rateLimits, CALLS_USER_POLICY));
+    }
     router.on('POST', path, callsGate(deps.flags));
   }
   router.openapi(callStartRoute, async (c) => {

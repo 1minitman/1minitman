@@ -9,4 +9,10 @@ export type {
   CallService,
   CallStartRequest,
 } from './application/ports';
-export { CALL_PATHS, CALLS_FLAG, mountCallRoutes, type CallRoutesDeps } from './http/routes';
+export {
+  CALL_PATHS,
+  CALLS_FLAG,
+  CALLS_USER_POLICY,
+  mountCallRoutes,
+  type CallRoutesDeps,
+} from './http/routes';

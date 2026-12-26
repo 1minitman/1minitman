@@ -189,13 +189,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 44 policies', async () => {
+  test('rate_limit_policies: the 54 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
     // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`; 0304 (P-1038, TRX-814)
     // adds `webhooks.inbound`; 0307 (P-1049, TRX-825) adds the phone step's, the paid sends'
     // and the reset start's six; 0308 (P-1050, TRX-826) the three counted without a row and the
-    // per-address sign-in pause.
+    // per-address sign-in pause; 0321 (P-1051, TRX-827) the code checks per address, call starts,
+    // story partner mails and six per-form caps (54).
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -208,6 +209,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'billing.reads',
       'billing.restore',
       'billing.trial',
+      'calls.user',
       'chat.actions',
       'chat.typing',
       'discovery.count',
@@ -226,9 +228,16 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'otp.send',
       'otp.send.email',
       'otp.verify.email',
+      'otp.verify.ip',
       'otp.verify.sms',
       'privacy.request',
       'public.forms',
+      'public.forms.careers_apply',
+      'public.forms.contact',
+      'public.forms.investor_contact',
+      'public.forms.newsletter',
+      'public.forms.story_submission',
+      'public.forms.waitlist',
       'public.unsubscribe.ip',
       'public.unsubscribe.token',
       'reactions.user',
@@ -241,6 +250,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'signup.ip',
       'sms.country',
       'sms.global',
+      'stories.partner_mail',
       'support.messages',
       'trusted_contacts.add',
       'verify_phone.account',
@@ -254,14 +264,24 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
       .where(sql`${rateLimitPolicies.failClosed}`);
+    // 0321 (P-1051, TRX-827) adds call starts, story partner mails and the per-form caps of the
+    // forms that mail the address typed in them.
     expect(await keysOf(closed)).toEqual([
+      'calls.user',
       'otp.send',
       'otp.send.email',
+      'public.forms.careers_apply',
+      'public.forms.contact',
+      'public.forms.investor_contact',
+      'public.forms.newsletter',
+      'public.forms.story_submission',
+      'public.forms.waitlist',
       'reset.start.global',
       'reset.start.ip',
       'signup.ip',
       'sms.country',
       'sms.global',
+      'stories.partner_mail',
       'verify_phone.account',
       'verify_phone.ip',
     ]);
