@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { headObject, putObject } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
+import { erasureLogKey, listErasureLog, type ErasureLogStorage } from '../erasure/log';
 import type { ExportStorage } from '../exports/settings';
 import type { MediaStorage } from '../media/settings';
 import {
@@ -52,6 +53,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
   };
   const exportsOk: ExportStorage = { ok: true, target: target('exports') };
   const storage = { media, exports: exportsOk };
+  const logOk: ErasureLogStorage = { ok: true, target: target('backups') };
   const run = crypto.randomUUID().slice(0, 8);
   const users: string[] = [];
   const groups: string[] = [];
@@ -672,6 +674,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
       createErasureRun({
         media: () => (configured ? media : { ok: false, missing: ['R2_BUCKET_ORIGINALS'] }),
         exports: () => (configured ? exportsOk : { ok: false, missing: ['R2_BUCKET_EXPORTS'] }),
+        log: () => (configured ? logOk : { ok: false, missing: ['R2_BACKUPS_ACCESS_KEY_ID'] }),
         appEnv: () => appEnv,
       });
     const aborted = AbortSignal.abort();
@@ -684,9 +687,69 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     ).rejects.toBeInstanceOf(ErasureRefusedError);
     await expect(
       job('staging', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
-    ).rejects.toThrow('erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS');
+    ).rejects.toThrow(
+      'erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS, R2_BACKUPS_ACCESS_KEY_ID',
+    );
     // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
     await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted });
     expect(quiet.lines.some((line) => line.message.includes('objects skipped'))).toBe(true);
+  });
+
+  // P-1060 (TRX-836; 1MM-DB-06 §10.2): the erasure log outside the database.
+  const loggedAt = async (id: string) =>
+    (
+      await owner<{ logged: boolean }[]>`
+        SELECT erasure_logged_at IS NOT NULL AS logged FROM account_deletions WHERE id = ${id}::uuid`
+    )[0]!.logged;
+  const logEntriesFor = async (deletionId: string) =>
+    (await listErasureLog(logOk.target)).entries.filter((e) => e.deletion_id === deletionId);
+
+  test('P-1060: an executed erasure writes one log object, ids and time only, and sets erasure_logged_at', async () => {
+    const { userId, deletionId } = await dueMember();
+    const counts = await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(counts.executed).toBe(1);
+    expect(await loggedAt(deletionId)).toBe(true);
+    const entries = await logEntriesFor(deletionId);
+    expect(entries).toHaveLength(1);
+    const [entry] = entries;
+    expect(Object.keys(entry!).sort()).toEqual(['deletion_id', 'executed_at', 'user_id']);
+    expect(entry!.user_id).toBe(userId);
+    const [row] = await owner<{ executed_at: Date }[]>`
+      SELECT executed_at FROM account_deletions WHERE id = ${deletionId}::uuid`;
+    expect(entry!.executed_at).toBe(row!.executed_at.toISOString());
+    expect(await headObject(logOk.target, erasureLogKey(entry!))).not.toBeNull();
+
+    // A second run writes nothing more.
+    await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(await logEntriesFor(deletionId)).toHaveLength(1);
+  });
+
+  test('P-1060: a failed log write keeps the erasure, leaves erasure_logged_at NULL, and the next run writes it', async () => {
+    const { userId, deletionId } = await dueMember();
+    const unreachable: ErasureLogStorage = {
+      ok: true,
+      target: { ...target('backups'), endpoint: 'http://127.0.0.1:9' },
+    };
+    const logger = recordingLogger();
+    const counts = await runErasure(
+      worker,
+      { ...storage, log: unreachable },
+      { onlyIds: [deletionId], logger },
+    );
+    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 0, exports: 0 });
+    expect(await deletionRow(deletionId)).toEqual(
+      expect.objectContaining({ status: 'executed', executed: true }),
+    );
+    expect(await loggedAt(deletionId)).toBe(false);
+    const failure = logger.lines.find((line) => line.message.includes('erasure log write failed'));
+    expect(failure).toBeDefined();
+    expect(JSON.stringify(failure)).not.toContain(userId);
+    expect(await logEntriesFor(deletionId)).toHaveLength(0);
+
+    // The next run catches up before it looks for due deletions.
+    const next = await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(next.executed).toBe(0);
+    expect(await loggedAt(deletionId)).toBe(true);
+    expect(await logEntriesFor(deletionId)).toHaveLength(1);
   });
 });
