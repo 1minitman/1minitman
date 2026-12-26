@@ -11,6 +11,7 @@ import { useTranslate } from '@/lib/i18n';
 import { realtime } from '@/lib/realtime/realtime';
 import { REQUEST_EVENTS, REQUESTS_KEY } from '@/lib/requests';
 import { useRequestsList } from '@/lib/use-requests';
+import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 /**
@@ -88,23 +89,25 @@ export default function RequestScreen() {
           label={fillMessage(t('chat.block'), { name })}
           variant="secondary"
           testID="h8.block"
-          onPress={() =>
+          onPress={() => {
+            handOffSheet(request.sender.user_id, { name });
             router.push({
               pathname: '/block/[userId]',
-              params: { userId: request.sender.user_id, surface: 'dm_thread', name },
-            })
-          }
+              params: { userId: request.sender.user_id, surface: 'dm_thread' },
+            });
+          }}
         />
         <Button
           label={fillMessage(t('chat.report'), { name })}
           variant="secondary"
           testID="h8.report"
-          onPress={() =>
+          onPress={() => {
+            handOffSheet(request.sender.user_id, { name });
             router.push({
               pathname: '/report/[userId]',
-              params: { userId: request.sender.user_id, context: 'dm_thread', name },
-            })
-          }
+              params: { userId: request.sender.user_id, context: 'dm_thread' },
+            });
+          }}
         />
       </>,
     );

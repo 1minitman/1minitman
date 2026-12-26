@@ -48,7 +48,7 @@ export default function IntroScreen() {
   const t = useTranslate();
   const router = useRouter();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  const { match, session, sessionId } = useIntroSession(matchId);
+  const { match, session, sessionId, needsTap, start } = useIntroSession(matchId);
   useLeaveIfBlocked(match.data?.other.user_id);
   const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
   const still = useReduceMotion();
@@ -159,6 +159,18 @@ export default function IntroScreen() {
         <Text muted testID="intro.unavailable">
           {t('intro.unavailable')}
         </Text>
+        {leave}
+      </>,
+    );
+  }
+  // Reached by a link (P-1045): nothing opens the intro until the member taps Start.
+  if (match.data && needsTap) {
+    return frame(
+      <>
+        <Text className="text-center" testID="intro.start.body">
+          {fillMessage(t('intro.start.body'), { name: match.data.other.nickname })}
+        </Text>
+        <Button label={t('intro.start.button')} testID="intro.start" onPress={start} />
         {leave}
       </>,
     );

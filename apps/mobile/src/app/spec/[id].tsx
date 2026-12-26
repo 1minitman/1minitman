@@ -23,6 +23,7 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
+import { handOffSheet } from '@/lib/safety';
 import { RemoteImage } from '@/components/remote-image';
 
 /**
@@ -256,13 +257,10 @@ export default function SpecProfileScreen() {
               testID="spec.block"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/block/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    surface: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, surface: 'spec_profile' },
                 });
               }}
             />
@@ -272,13 +270,10 @@ export default function SpecProfileScreen() {
               testID="spec.report"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/report/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    context: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, context: 'spec_profile' },
                 });
               }}
             />

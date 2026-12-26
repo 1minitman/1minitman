@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import IntroScreen from '@/app/intro/[matchId]/index';
+import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
@@ -126,6 +127,9 @@ const open = async () => {
 };
 
 beforeEach(() => {
+  // Opened from D5 (the member's tap arms it, P-1045); a link is tested on its own below.
+  clearArmedIntros();
+  armIntro('0190f0f0-0000-7000-8000-0000000000a9');
   jest.clearAllMocks();
   mockBus.clear();
   mockFocus.effect = null;
@@ -424,4 +428,18 @@ describe('MF2 voice notes (P-0863)', () => {
     expect(calls.sendVoice).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('intro.voice.error')).toBeOnTheScreen();
   });
+});
+
+test('from a link: nothing opens the intro until the member taps Start (P-1045)', async () => {
+  clearArmedIntros();
+  await open();
+  expect(screen.getByTestId('intro.start.body')).toHaveTextContent(/starts once you're both here/);
+  expect(calls.open).not.toHaveBeenCalled();
+  // Focus (the first one is the opening's own, so twice) does not open it either.
+  await act(() => mockFocus.effect?.());
+  await act(() => mockFocus.effect?.());
+  expect(calls.open).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('intro.start'));
+  await flush();
+  expect(calls.open).toHaveBeenCalledTimes(1);
 });

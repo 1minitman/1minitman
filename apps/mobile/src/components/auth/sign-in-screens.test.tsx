@@ -13,6 +13,7 @@ import { signInCalls } from '@/lib/auth/sign-in';
 import { AppError } from '@/lib/errors';
 import { useSessionStore } from '@/stores/session';
 import { useSignInStore } from '@/stores/sign-in';
+import { keepPendingLink, resetColdStartForTest } from '@/lib/cold-start';
 
 // MOD-03-MOB-06: L1, L1·E, X1, L2, L3 and L4 against a stand-in API and router. The words are
 // the catalogue's (boards M-L1, M-L1E, M-X1, M-L2, M-L3, M-L4).
@@ -368,6 +369,26 @@ describe('L4 welcome back', () => {
       jest.advanceTimersByTime(SIGNED_IN_HOLD_MS);
     });
     expect(mockRouter.replace).toHaveBeenCalledWith('/specs');
+  });
+
+  it('a link that started the app before the sign-in continues there (P-1045)', async () => {
+    jest.useFakeTimers();
+    useSessionStore.getState().setMember({
+      id: 'm1',
+      status: 'active',
+      onboarding_step: 10,
+      onboarding_completed_at: null,
+      locale: 'en',
+      first_name: 'Ada',
+    });
+    useSignInStore.getState().signedIn(false);
+    keepPendingLink('/billing/grace');
+    await render(<SignedIn />);
+    await act(async () => {
+      jest.advanceTimersByTime(SIGNED_IN_HOLD_MS);
+    });
+    expect(mockRouter.replace).toHaveBeenCalledWith('/billing/grace');
+    resetColdStartForTest();
   });
 
   it('no notice for a known device; "Welcome back" without a name', async () => {
