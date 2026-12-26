@@ -30,6 +30,7 @@ import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
 const length = (text: string) => Array.from(text.trim()).length;
@@ -47,7 +48,8 @@ export default function IntroScreen() {
   const t = useTranslate();
   const router = useRouter();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  const { match, session, sessionId, needsTap, start } = useIntroSession(matchId);
+  const { match, session, sessionId } = useIntroSession(matchId);
+  useLeaveIfBlocked(match.data?.other.user_id);
   const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
   const still = useReduceMotion();
   const warn = useHaptic('double-soft');
@@ -157,18 +159,6 @@ export default function IntroScreen() {
         <Text muted testID="intro.unavailable">
           {t('intro.unavailable')}
         </Text>
-        {leave}
-      </>,
-    );
-  }
-  // Reached by a link (P-1045): nothing opens the intro until the member taps Start.
-  if (match.data && needsTap) {
-    return frame(
-      <>
-        <Text className="text-center" testID="intro.start.body">
-          {fillMessage(t('intro.start.body'), { name: match.data.other.nickname })}
-        </Text>
-        <Button label={t('intro.start.button')} testID="intro.start" onPress={start} />
         {leave}
       </>,
     );
