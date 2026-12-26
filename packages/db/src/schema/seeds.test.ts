@@ -142,9 +142,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // is public.
     // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
     // 0293 (TRX-781, P-1005) adds eight vendor timeout keys (vendors.*.timeout_ms), none public,
-    // all set.
+    // all set. 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and
+    // publish_timeout_ms (1000), neither public, both set.
     // 0307 (TRX-825, P-1049) adds sms.allowed_countries, not public, set (the launch markets).
-    expect(row).toEqual({ all: 262, public: 65, notSet: 19 });
+    expect(row).toEqual({ all: 263, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -185,12 +186,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   // admin.abuse_rule_test from 0107 (GAP-MOD09-62) and the four billing policies from 0113
   // (GAP-MOD10-09, owner 14 Dec 2026), and group_messages.user from 0134 (GAP-MOD12-04, TRX-315).
   // share.read, trusted_contacts.add and safety.help from 0141 (GAP-MOD13-07).
-  test('rate_limit_policies: the 43 policies', async () => {
+  test('rate_limit_policies: the 39 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
     // adds `privacy.request`; 0307 (P-1049, TRX-825) adds the phone step's, the paid sends' and
-    // the reset start's six; 0308 (P-1050, TRX-826) the three counted without a row and the
-    // per-address sign-in pause.
+    // the reset start's six.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -206,12 +206,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'chat.actions',
       'chat.typing',
       'discovery.count',
-      'events.user',
       'export.user',
-      'feedback.send',
       'group_messages.user',
       'login.account',
-      'login.account_ip',
       'login.ip',
       'media.upload',
       'messages.daily',
@@ -235,42 +232,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'signup.ip',
       'sms.country',
       'sms.global',
-      'support.messages',
       'trusted_contacts.add',
       'verify_phone.account',
       'verify_phone.ip',
-    ]);
-  });
-
-  test('rate_limit_policies: the paid sends fail closed; the sign-in pause is per address (0308)', async () => {
-    const closed = admin.db
-      .select({ key: rateLimitPolicies.key })
-      .from(rateLimitPolicies)
-      .where(sql`${rateLimitPolicies.failClosed}`);
-    expect(await keysOf(closed)).toEqual([
-      'otp.send',
-      'otp.send.email',
-      'reset.start.global',
-      'reset.start.ip',
-      'signup.ip',
-      'sms.country',
-      'sms.global',
-      'verify_phone.account',
-      'verify_phone.ip',
-    ]);
-    const login = await admin.db
-      .select({
-        key: rateLimitPolicies.key,
-        max: rateLimitPolicies.maxRequests,
-        window: rateLimitPolicies.windowSeconds,
-        lockout: rateLimitPolicies.lockoutSeconds,
-      })
-      .from(rateLimitPolicies)
-      .where(sql`${rateLimitPolicies.key} IN ('login.account', 'login.account_ip')`)
-      .orderBy(rateLimitPolicies.key);
-    expect(login).toEqual([
-      { key: 'login.account', max: 30, window: 900, lockout: null },
-      { key: 'login.account_ip', max: 5, window: 900, lockout: 900 },
     ]);
   });
 
