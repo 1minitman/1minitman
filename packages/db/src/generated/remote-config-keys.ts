@@ -2348,6 +2348,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 3600,
     group: 'forms',
   },
+  'webhooks.retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 30,
+    max: 3650,
+    group: 'billing',
+  },
   'webhooks.retry_backoff_seconds': {
     valueType: 'int',
     isPublic: false,

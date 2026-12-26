@@ -665,6 +665,17 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counselSigned: false,
   },
   {
+    // P-1037 (TRX-813; coordinator, 25 Dec 2026): no column refers to the member, so the payloads
+    // are matched instead (scrub_member_webhook_events, migration 0305).
+    table: 'webhook_events',
+    columns: [],
+    action: 'anonymise',
+    note: "anonymise: the payload of the member's rows is emptied, the row kept (dedupe, counts). Matched by the member id in our bodies (RevenueCat app_user_id, every hand-off's member_id), the member's subscription events and Flutterwave references, the member's e-mail (Flutterwave customer, Resend recipient) and the member's trusted contacts' numbers (Twilio replies); first in erasure, before the e-mail is anonymised and the contacts are deleted. A row still received (a hand-off not yet applied, erasure's own cancel) is left to webhooks.scrub",
+    source: 'TRX-813 (P-1037)',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
     table: 'trusted_contacts',
     columns: ['user_id'],
     action: 'delete',
@@ -1208,8 +1219,6 @@ export const ERASURE_EXCEPTIONS: Readonly<Record<string, string>> = {
     "The staff audit log is kept for 7 years (DB-06 row 14) and cannot be changed after it is written. A record of a staff action on the member's account can quote what changed.",
   admin_approvals:
     "A staff change request that needed a second approver is kept with the audit log. It can quote the change made to the member's account.",
-  webhook_events:
-    'Messages from the payment and app stores are kept as proof of what they told us, for the period their own retention sets. They can name the account or the payer.',
   appeal_evidence:
     "An appeal's evidence and its caption are kept for 12 months after the decision (DB-06 row 8), as proof of what was decided and why, then deleted.",
   safety_escalation_updates:
