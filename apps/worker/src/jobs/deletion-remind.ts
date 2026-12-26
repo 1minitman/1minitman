@@ -1,4 +1,5 @@
 import { enqueueNotification, withWorkerTx, type Database } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
 
@@ -16,21 +17,28 @@ export const DELETION_REMIND_DAYS = 7;
 const remindOne = (database: Database, id: string) =>
   withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
-      SELECT user_id::text AS user_id, scheduled_for FROM account_deletions
-       WHERE id = ${id}::uuid AND status = 'scheduled' AND reminder_sent_at IS NULL
-         FOR UPDATE SKIP LOCKED`)) as unknown as {
+      SELECT d.user_id::text AS user_id, d.scheduled_for, u.locale::text AS locale,
+             coalesce(p.timezone, 'Africa/Lagos') AS tz
+        FROM account_deletions d
+        JOIN users u ON u.id = d.user_id
+        LEFT JOIN profiles p ON p.user_id = d.user_id
+       WHERE d.id = ${id}::uuid AND d.status = 'scheduled' AND d.reminder_sent_at IS NULL
+         FOR UPDATE OF d SKIP LOCKED`)) as unknown as {
       user_id: string;
       scheduled_for: string | Date;
+      locale: string;
+      tz: string;
     }[];
     if (!row) return false;
     const scheduledFor = new Date(row.scheduled_for);
     // N20 "Deletion requested" (+ day 7): the same template and argument as the API's day-0 notice
     // (member-deletion-store.ts), with its own deduplication key. Literal code and params, so the
-    // TRX-176 scan reads the call.
+    // TRX-176 scan reads the call. The date is a medium date in the member's locale and zone
+    // (1MM-STD-17 §6; P-1083), not an instant.
     await enqueueNotification(tx, {
       templateCode: 'N20',
       recipient: { kind: 'member', userId: row.user_id },
-      params: { date: scheduledFor.toISOString() },
+      params: { date: formatMediumDate(scheduledFor, row.locale, row.tz) },
       dedupeKey: `n20:${row.user_id}:${scheduledFor.getTime()}:day7`,
     });
     await tx.execute(

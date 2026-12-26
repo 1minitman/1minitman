@@ -1,5 +1,6 @@
 import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { maskEmail } from '@1minitman/contracts';
+import { formatMediumDate } from '@1minitman/i18n';
 import { sql, type SQL } from 'drizzle-orm';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
@@ -186,7 +187,7 @@ const scheduleDeletion = async (
 ): Promise<{ id: string; scheduled: boolean }> => {
   const [member] = await rows(
     tx,
-    sql`SELECT status::text AS status FROM users
+    sql`SELECT status::text AS status, locale::text AS locale FROM users
          WHERE id = ${memberId}::uuid AND deleted_at IS NULL FOR UPDATE`,
   );
   if (!member) return stop('illegal_state', 'The member is already erased.');
@@ -220,11 +221,17 @@ const scheduleDeletion = async (
      WHERE user_id = ${memberId}::uuid AND NOT is_hidden`);
   await endSessions(tx, memberId, sessions);
   const scheduledFor = new Date(made!.scheduled_for as string | Date);
-  // N20 "Deletion requested", as the member path queues it (rule 15): its one argument is the date.
+  // N20 "Deletion requested", as the member path queues it (rule 15): its one argument is the date,
+  // a medium date in the member's locale and zone (1MM-STD-17 §6; P-1083).
+  const [zone] = await rows(
+    tx,
+    sql`SELECT coalesce((SELECT timezone FROM profiles WHERE user_id = ${memberId}::uuid),
+                        'Africa/Lagos') AS tz`,
+  );
   await enqueueNotification(tx, {
     templateCode: 'N20',
     recipient: { kind: 'member', userId: memberId },
-    params: { date: scheduledFor.toISOString() },
+    params: { date: formatMediumDate(scheduledFor, member.locale as string, zone!.tz as string) },
     dedupeKey: `n20:${memberId}:${scheduledFor.getTime()}`,
   });
   return { id: made!.id as string, scheduled: true };

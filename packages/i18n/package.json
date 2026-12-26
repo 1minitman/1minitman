@@ -6,7 +6,8 @@
   "description": "Locales (en, pcm, fr) and message catalogues shared by the app, website and API.",
   "exports": {
     ".": "./src/index.ts",
-    "./files": "./src/files.ts"
+    "./files": "./src/files.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

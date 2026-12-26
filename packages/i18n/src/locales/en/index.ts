@@ -107,6 +107,7 @@ import ns_h6 from './h6.json';
 import ns_help from './help.json';
 import ns_ind from './ind.json';
 import ns_intro from './intro.json';
+import ns_invoice from './invoice.json';
 import ns_journal from './journal.json';
 import ns_lang from './lang.json';
 import ns_likes from './likes.json';
@@ -310,6 +311,7 @@ const en = {
   ...ns_help,
   ...ns_ind,
   ...ns_intro,
+  ...ns_invoice,
   ...ns_journal,
   ...ns_lang,
   ...ns_likes,
