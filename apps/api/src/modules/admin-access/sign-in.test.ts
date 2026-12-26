@@ -68,6 +68,13 @@ const BOUND_MS = 15;
  * on a loaded runner the bound widens with the noise that run measured, never below BOUND_MS.
  */
 const NOISE_MADS = 3;
+/**
+ * P-1100 (review): the most the bound may widen to. A run whose noise asks for more cannot rule a
+ * leak of that size out, so it is measured again (MEASURE_TRIES in all) and, if still too noisy,
+ * fails as too noisy rather than passing.
+ */
+const MAX_BOUND_MS = 40;
+const MEASURE_TRIES = 3;
 /** P-1100: the median absolute deviation of `xs` around their median. */
 const madOf = (xs: number[]) => {
   const sorted = [...xs].sort((x, y) => x - y);
@@ -85,8 +92,11 @@ const leakIn = (gaps: number[]) => {
   const sorted = [...gaps].sort((x, y) => x - y);
   const gap = sorted[Math.floor(sorted.length / 2)]!;
   const sameSide = Math.max(gaps.filter((g) => g > 0).length, gaps.filter((g) => g < 0).length);
-  const boundMs = Math.max(BOUND_MS, NOISE_MADS * madOf(gaps));
-  return { leak: Math.abs(gap) >= boundMs && sameSide >= SAME_SIDE, gap, sameSide, boundMs };
+  const wanted = Math.max(BOUND_MS, NOISE_MADS * madOf(gaps));
+  const tooNoisy = wanted > MAX_BOUND_MS;
+  const boundMs = Math.min(wanted, MAX_BOUND_MS);
+  const leak = Math.abs(gap) >= boundMs && sameSide >= SAME_SIDE;
+  return { leak, tooNoisy, gap, sameSide, boundMs };
 };
 /**
  * The time one password step may take in a test: the floor, or the argon2 check when that is
@@ -406,38 +416,50 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     };
     const unknownMs: number[] = [];
     const wrongMs: number[] = [];
-    const restGaps: number[] = [];
     // The server makes the dummy hash at start-up (`main.ts`), before any request; so does this,
     // or the first unknown e-mail would pay for making it (P-0914).
     await dummyPasswordHash();
     type Problem = Record<string, unknown>;
     let first: { a: Problem; b: Problem } = { a: {}, b: {} };
+    let restGaps: number[] = [];
+    let measured = leakIn([0]);
+    let tries = 0;
     try {
       // Each round times one request of each path back to back, and which goes first alternates,
       // so drift on a shared runner and any first-of-round cost fall on both alike.
-      for (let i = 0; i < ROUNDS; i++) {
-        const unknownCall = () => timed(`nobody.${i}.${run}@1minit.com`);
-        const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
-        const unknownFirst = i % 2 === 0;
-        const one = await (unknownFirst ? unknownCall() : wrongCall());
-        const two = await (unknownFirst ? wrongCall() : unknownCall());
-        const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
-        expect(unknown.res.status).toBe(401);
-        expect(wrong.res.status).toBe(401);
-        // Rule 8's hard proof, whatever the clock says: the same hash work on both paths,
-        // exactly one hash checked each, with the same argon2 cost (the dummy hash is made with
-        // the real parameters). An unknown e-mail that skipped the dummy check fails here.
-        expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
-        expect(unknown.params).toStartWith('$argon2id$');
-        expect(unknown.params).toBe(wrong.params);
-        unknownMs.push(unknown.ms);
-        wrongMs.push(wrong.ms);
-        restGaps.push(unknown.restMs - wrong.restMs);
-        if (i === 0)
-          first = {
-            a: (await unknown.res.json()) as Problem,
-            b: (await wrong.res.json()) as Problem,
-          };
+      const measureRounds = async (attempt: number) => {
+        const gaps: number[] = [];
+        for (let i = 0; i < ROUNDS; i++) {
+          const unknownCall = () => timed(`nobody.${attempt}.${i}.${run}@1minit.com`);
+          const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
+          const unknownFirst = i % 2 === 0;
+          const one = await (unknownFirst ? unknownCall() : wrongCall());
+          const two = await (unknownFirst ? wrongCall() : unknownCall());
+          const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
+          expect(unknown.res.status).toBe(401);
+          expect(wrong.res.status).toBe(401);
+          // Rule 8's hard proof, whatever the clock says: the same hash work on both paths,
+          // exactly one hash checked each, with the same argon2 cost (the dummy hash is made with
+          // the real parameters). An unknown e-mail that skipped the dummy check fails here.
+          expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
+          expect(unknown.params).toStartWith('$argon2id$');
+          expect(unknown.params).toBe(wrong.params);
+          unknownMs.push(unknown.ms);
+          wrongMs.push(wrong.ms);
+          gaps.push(unknown.restMs - wrong.restMs);
+          if (attempt === 0 && i === 0)
+            first = {
+              a: (await unknown.res.json()) as Problem,
+              b: (await wrong.res.json()) as Problem,
+            };
+        }
+        return gaps;
+      };
+      // P-1100 (review): a run too noisy to bound a leak at MAX_BOUND_MS is measured again.
+      for (; tries < MEASURE_TRIES; tries++) {
+        restGaps = await measureRounds(tries);
+        measured = leakIn(restGaps);
+        if (!measured.tooNoisy) break;
       }
     } finally {
       sleepSpy.mockRestore();
@@ -472,20 +494,37 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     // median within 4.5 ms. A fixed 15 ms bound did not widen with the noise of a slower machine,
     // so the bound is now BOUND_MS or three of the rounds' own median absolute deviations, as
     // `leakIn` says.
-    const measured = leakIn(restGaps);
+    // The bound is BOUND_MS or three median absolute deviations, at most MAX_BOUND_MS: a run that
+    // stays noisier than that after MEASURE_TRIES fails as too noisy to rule a leak out.
     expect({
       leak: measured.leak,
+      tooNoisy: measured.tooNoisy,
+      tries: tries + (measured.tooNoisy ? 0 : 1),
       gap: Math.round(measured.gap),
       sameSide: measured.sameSide,
       boundMs: Math.round(measured.boundMs),
-    }).toMatchObject({ leak: false });
+    }).toMatchObject({ leak: false, tooNoisy: false });
     // Positive control, on this run's own rounds: one path doing extra work outside the hash moves
     // every round's gap the same way. The same rounds with twice the bound added to each must count
     // as a leak, so the bound this run chose still catches a real one. (An unknown e-mail that
     // skipped the dummy hash fails earlier, at the exact count of one argon2 check per path.)
     const shifted = leakIn(restGaps.map((g) => g + 2 * measured.boundMs));
     expect(shifted.leak).toBe(true);
-  }, 90_000);
+  }, 150_000);
+
+  test('the rule 8 leak test never passes a large same-side gap, however noisy the rounds (P-1100)', () => {
+    // A noisy runner (rounds spread by about ±60 ms, so three MADs ask for more than MAX_BOUND_MS)
+    // with a real 50 ms leak on one path: never a pass. It is too noisy to judge, or a leak.
+    const spread = [-60, 55, -45, 60, -50, 40, -35, 58, -42, 30, -25, 48, -55, 20, -15];
+    const leaking = leakIn(spread.map((g) => g + 50));
+    expect(leaking.tooNoisy || leaking.leak).toBe(true);
+    // Moderate noise (within the ceiling) and the same 50 ms leak: a leak.
+    const moderate = [-8, 6, -4, 9, -7, 5, -3, 8, -6, 4, -2, 7, -5, 3, -1];
+    expect(leakIn(moderate.map((g) => g + 50))).toMatchObject({ leak: true, tooNoisy: false });
+    // The same moderate rounds without a leak pass, and an all-zero run sits at BOUND_MS.
+    expect(leakIn(moderate)).toMatchObject({ leak: false, tooNoisy: false });
+    expect(leakIn(Array.from({ length: ROUNDS }, () => 0)).boundMs).toBe(BOUND_MS);
+  });
 
   test('password, then TOTP: a session that reads GET /me; attempts and audit written (rules 9, 12)', async () => {
     const admin = await makeAdmin('happy');
