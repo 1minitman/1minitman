@@ -2215,13 +2215,14 @@ export interface components {
             reason: string;
         };
         AdminCasePage: {
-            items: components["schemas"]["AdminCase"][];
+            items: components["schemas"]["AdminCaseListItem"][];
             next_cursor: string | null;
             prev_cursor: string | null;
             has_more: boolean;
             count_estimate?: number;
         };
-        AdminCase: {
+        /** @description A case as the queue shows it: no `subject.country` and no `dispute`; `GET /cases/{id}` answers them. */
+        AdminCaseListItem: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -2233,13 +2234,6 @@ export interface components {
             /** Format: date-time */
             sla_due_at: string;
             overdue: boolean;
-            subject: {
-                /** Format: uuid */
-                user_id: string | null;
-                nickname: string | null;
-                country: string | null;
-                erased: boolean;
-            };
             source_table: string;
             /** Format: uuid */
             source_id: string;
@@ -2247,18 +2241,6 @@ export interface components {
                 public_ref: string;
                 reason_key: string;
                 severity: number;
-            } | null;
-            dispute: {
-                /** Format: uuid */
-                dispute_id: string;
-                provider_dispute_id: string;
-                /** Format: uuid */
-                transaction_id: string;
-                amount_usd_cents: number;
-                /** @enum {string} */
-                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
-                /** Format: date-time */
-                closed_at: string | null;
             } | null;
             suggestion: {
                 /** @enum {string} */
@@ -2285,6 +2267,12 @@ export interface components {
             pending_approval_id: string | null;
             /** Format: date-time */
             created_at: string;
+            subject: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                erased: boolean;
+            };
         };
         AdminCaseReasonList: {
             items: components["schemas"]["AdminCaseReason"][];
@@ -2403,6 +2391,71 @@ export interface components {
             }[];
             watching: boolean;
             age_check: components["schemas"]["AdminAgeCheck"];
+        };
+        AdminCase: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "report" | "badge_review" | "media_review" | "face_mismatch_review" | "group_review" | "appeal" | "restriction_review" | "safety_escalation" | "abuse_rule_hit" | "payment_risk";
+            /** @enum {string} */
+            status: "queued" | "claimed" | "awaiting_member" | "decided" | "closed";
+            priority: number;
+            country: string | null;
+            /** Format: date-time */
+            sla_due_at: string;
+            overdue: boolean;
+            subject: {
+                /** Format: uuid */
+                user_id: string | null;
+                nickname: string | null;
+                country: string | null;
+                erased: boolean;
+            };
+            source_table: string;
+            /** Format: uuid */
+            source_id: string;
+            report: {
+                public_ref: string;
+                reason_key: string;
+                severity: number;
+            } | null;
+            dispute: {
+                /** Format: uuid */
+                dispute_id: string;
+                provider_dispute_id: string;
+                /** Format: uuid */
+                transaction_id: string;
+                amount_usd_cents: number;
+                /** @enum {string} */
+                status: "needs_response" | "under_review" | "won" | "lost" | "closed";
+                /** Format: date-time */
+                closed_at: string | null;
+            } | null;
+            suggestion: {
+                /** @enum {string} */
+                action: "restrict";
+                /** @enum {string} */
+                source: "chargeback";
+                /** @enum {string} */
+                reason_code: "chargeback";
+            } | null;
+            claimed_by: {
+                /** Format: uuid */
+                admin_id: string;
+                display_name: string;
+            } | null;
+            /** Format: date-time */
+            claimed_at: string | null;
+            /** @enum {string|null} */
+            decision: "warn" | "hide_content" | "remove_content" | "approve_media" | "reject_media" | "restrict" | "lift_restriction" | "suspend" | "unsuspend" | "ban" | "unban" | "approve_badge" | "badge_needs_fix" | "reject_badge" | "approve_group" | "remove_group" | "dismiss" | "escalate" | "refund" | "credit_days" | "request_age_check" | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            escalated_at: string | null;
+            /** Format: uuid */
+            pending_approval_id: string | null;
+            /** Format: date-time */
+            created_at: string;
         };
         AdminCaseClaimNext: {
             /** @enum {string} */
