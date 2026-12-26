@@ -1425,7 +1425,8 @@
             "$ref": "#/components/schemas/MeetupStatus"
           },
           "share_with_trusted": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033)."
           },
           "invite_expires_at": {
             "type": [
@@ -1631,14 +1632,16 @@
             "$ref": "#/components/schemas/RsvpStatus"
           },
           "added_to_calendar": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether this member added the date to their calendar. Always false for the other person's RSVP (P-1033)."
           },
           "responded_at": {
             "type": [
               "string",
               "null"
             ],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When this member answered. Always null for the other person's RSVP (P-1033)."
           }
         },
         "required": [

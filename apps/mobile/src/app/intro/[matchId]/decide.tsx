@@ -38,7 +38,11 @@ export default function DecideScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  const { match, session, sessionId } = useIntroSession(matchId);
+  const { match, session, sessionId, needsTap } = useIntroSession(matchId);
+  // Reached by a link before the intro was opened here (P-1045): D6, which waits for the tap.
+  useEffect(() => {
+    if (needsTap) router.replace(`/intro/${matchId}`);
+  }, [needsTap, matchId, router]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [notice, setNotice] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);

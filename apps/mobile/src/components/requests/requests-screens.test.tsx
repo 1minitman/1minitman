@@ -378,13 +378,13 @@ describe('H8 one request', () => {
     await fireEvent.press(screen.getByTestId('h8.block'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: SENDER, surface: 'dm_thread', name: 'Bisi' },
+      params: { userId: SENDER, surface: 'dm_thread' },
     });
     // Report the sender from the request (P-0879): H3 from dm_thread, about the person.
     await fireEvent.press(screen.getByTestId('h8.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: SENDER, context: 'dm_thread', name: 'Bisi' },
+      params: { userId: SENDER, context: 'dm_thread' },
     });
   });
 

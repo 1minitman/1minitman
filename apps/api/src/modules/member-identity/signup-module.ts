@@ -86,6 +86,8 @@ export const createEmailSignupModule = (deps: EmailSignupModuleDeps) => {
 export interface OnboardingModuleDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1022); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   breach: BreachCheck;
   outbox: NotificationOutbox;
   logger: Logger;
@@ -98,7 +100,7 @@ export const createOnboardingModule = (deps: OnboardingModuleDeps) => {
     store: postgresOnboardingStore(deps.database, deps.outbox),
     abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     newPassword: (raw) => checkNewPassword({ config, breach: deps.breach }, raw),
-    cleanup: redisSessionCleanup(deps.redis),
+    cleanup: redisSessionCleanup(deps.redis, deps.redisTimeoutMs),
     logger: deps.logger,
   });
 };

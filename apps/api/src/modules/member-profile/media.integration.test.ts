@@ -319,12 +319,17 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const url = new URL(grant.url);
         expect(url.origin).toBe(local.endpoint);
         expect(url.pathname).toBe(`/${QUARANTINE}/u/${member}/${grant.media_id}`);
+        // P-1053: create-only (If-None-Match signed and returned); 0310 set the seeded life to 300.
         expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe(
-          'content-length;content-type;host',
+          'content-length;content-type;host;if-none-match',
         );
-        expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
-        expect(grant.headers).toEqual({ 'Content-Type': 'image/jpeg', 'Content-Length': '1000' });
-        expect(grant.expires_at).toBe(new Date(START.getTime() + 600_000).toISOString());
+        expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+        expect(grant.headers).toEqual({
+          'Content-Type': 'image/jpeg',
+          'If-None-Match': '*',
+          'Content-Length': '1000',
+        });
+        expect(grant.expires_at).toBe(new Date(START.getTime() + 300_000).toISOString());
         expect(await assetRow(grant.media_id)).toMatchObject({
           status: 'quarantine',
           storage_key: `u/${member}/${grant.media_id}`,
@@ -357,7 +362,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const again = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect(again.media_id).toBe(first.media_id);
         expect(again.url).not.toBe(first.url);
-        expect(again.expires_at).toBe(new Date(clock.getTime() + 600_000).toISOString());
+        expect(again.expires_at).toBe(new Date(clock.getTime() + 300_000).toISOString());
         // A changed declaration of the same file is taken over by the open upload.
         const png = (await (
           await askUrl(member, { mime_type: 'image/png' }, body)
@@ -847,7 +852,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
             cause: done.status === 200 ? null : (await json(done)).cause,
             asset: (await assetRow(grant.media_id)).status,
             // A refused upload is discarded from quarantine, as a size or hash mismatch is.
-            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
+            // P-1055 (TRX-831): evidence is keyed under its own prefix, `e/<user>/<media>`.
+            inQuarantine: local.objects.has(`${QUARANTINE}/e/${member}/${grant.media_id}`),
+            key: (await assetRow(grant.media_id)).storage_key,
           };
         };
         const seen: Record<string, unknown> = {};
@@ -862,12 +869,19 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         // A PDF sent as a JPEG, and a JPEG sent as a PDF.
         seen.pdfAsJpeg = await send('image/jpeg', signedBody('application/pdf', 2000, 50));
         seen.jpegAsPdf = await send('application/pdf', signedBody('image/jpeg', 2000, 51));
-        const ok = { status: 200, cause: null, asset: 'processing', inQuarantine: true };
+        const ok = {
+          status: 200,
+          cause: null,
+          asset: 'processing',
+          inQuarantine: true,
+          key: expect.stringMatching(new RegExp(`^e/${member}/`)),
+        };
         const refused = {
           status: 409,
           cause: 'type_mismatch',
           asset: 'quarantine',
           inQuarantine: false,
+          key: expect.stringMatching(new RegExp(`^e/${member}/`)),
         };
         expect(seen).toEqual({
           'image/jpeg': ok,

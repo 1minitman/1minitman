@@ -223,7 +223,7 @@ export default function Filters() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: on }}
                   onPress={() => (on ? undefined : edit({ show_me: value }))}
-                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                   testID={`filters.showMe.${value}`}
                 >
                   <Text className={on ? 'text-inverse-fg' : 'text-fg'}>
@@ -254,7 +254,7 @@ export default function Filters() {
                         : [...draft.intentions, value],
                     })
                   }
-                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                   testID={`filters.intention.${value}`}
                 >
                   <Text className={on ? 'text-inverse-fg' : 'text-fg'}>
@@ -295,8 +295,11 @@ export default function Filters() {
             {t('filters.offline')}
           </Text>
         ) : null}
-        <View className="gap-1" accessibilityLiveRegion="polite">
-          <Text testID="filters.count">{countLine(shown)}</Text>
+        <View className="gap-1">
+          {/* P-1076: the live region is on the line itself, which says it on iOS too. */}
+          <Text accessibilityLiveRegion="polite" testID="filters.count">
+            {countLine(shown)}
+          </Text>
           {live.state === 'stale' && shown ? (
             <Text variant="caption" muted testID="filters.count.stale">
               {t('filters.count.stale')}

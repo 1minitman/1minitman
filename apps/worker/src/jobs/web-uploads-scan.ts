@@ -2,6 +2,7 @@ import type { Database } from '@1minitman/db';
 import { createHash } from 'node:crypto';
 import { stripJpegMetadata } from '../media/placeholders';
 import { defineJob } from '../platform/job';
+import { documentProblem } from '../media/document-check';
 import { matchesDeclaredType } from '../web-uploads/magic-bytes';
 import type { UploadScanner } from '../web-uploads/scanner';
 import {
@@ -72,7 +73,12 @@ export const scanUpload = (
     const options = signal ? { signal } : {};
     const bytes = await store.get(row.storage_key, options);
     if (!bytes) return 'missing';
-    if (!matchesDeclaredType(bytes, row.mime_type)) {
+    // P-1055 (TRX-831): a PDF or DOCX that carries anything that runs, acts, fetches or embeds
+    // (or that the check cannot read through) is refused as not a clean file of its type.
+    if (
+      !matchesDeclaredType(bytes, row.mime_type) ||
+      documentProblem(row.mime_type, bytes) !== null
+    ) {
       await tx`UPDATE web_uploads SET scan_status = 'rejected_type', scanned_at = now()
                 WHERE id = ${id}::uuid`;
       return 'rejected_type';
@@ -92,6 +98,12 @@ export const scanUpload = (
     // The stored object is what staff will open: its size and SHA-256 are recorded with the clean
     // mark, after any rewrite (GAP-MOD14-40; coordinator, 15 Dec 2026).
     const stored = strip ? stripJpegMetadata(bytes) : bytes;
+    // P-1055 (TRX-831): a JPEG whose segments cannot be read is refused, never kept unstripped.
+    if (!stored) {
+      await tx`UPDATE web_uploads SET scan_status = 'rejected_type', scanned_at = now()
+                WHERE id = ${id}::uuid`;
+      return 'rejected_type';
+    }
     if (strip) await store.put(row.storage_key, stored, row.mime_type, options);
     const sha256 = createHash('sha256').update(stored).digest();
     await tx`UPDATE web_uploads

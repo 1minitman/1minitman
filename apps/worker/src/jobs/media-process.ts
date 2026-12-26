@@ -1,3 +1,4 @@
+import { documentProblem, type DocumentProblem } from '../media/document-check';
 import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
 import {
   recomputeProfileStrength,
@@ -27,6 +28,12 @@ import { defineJob } from '../platform/job';
  * here as `{ media_id }`. One attempt: read the upload from quarantine, re-encode it (metadata
  * stripped), store the renditions, match the face, moderate, and record where it ends. An asset that
  * is no longer waiting for processing is left alone, so a repeat is a no-op.
+ *
+ * P-1053 (TRX-829): the upload is hashed again before anything reads it (the transcoder, the face
+ * match, moderation) and must be the file `complete` checked, `media_assets.sha256`. A file that is
+ * not (replaced in quarantine after the check, or no hash recorded) is refused as an invalid upload
+ * is: deleted from quarantine, the asset `rejected` (labelled `integrity: hash_mismatch`) and its
+ * slot removed. The log carries the asset's id only.
  */
 
 /** An asset the pipeline still has to process: `processing` with a pending face match or moderation. */
@@ -39,6 +46,8 @@ interface AssetRow {
   kind: CleanedKind;
   mime_type: string;
   storage_key: string;
+  /** `media_assets.sha256` as hex: the hash `complete` checked; null when none was recorded. */
+  sha256: string | null;
 }
 
 /** The kinds this job handles; the poller sends no other (P-0804). */
@@ -60,7 +69,8 @@ const FACE_MATCHED = new Set<string>(['photo', 'clip']);
 const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow | null> => {
   const [row] = await withWorkerTx(database, (tx) =>
     tx.execute<Record<string, unknown>>(sql`
-      SELECT id::text AS id, user_id::text AS user_id, kind::text AS kind, mime_type, storage_key
+      SELECT id::text AS id, user_id::text AS user_id, kind::text AS kind, mime_type, storage_key,
+             encode(sha256, 'hex') AS sha256
         FROM media_assets WHERE id = ${mediaId}::uuid AND ${UNPROCESSED}`),
   );
   if (!row || !PROCESSED_KINDS.has(String(row.kind))) return null;
@@ -119,6 +129,40 @@ const storeRendition = async (
   );
 };
 
+/** The label a refused upload carries in `moderation_labels` (P-1053). */
+export const HASH_MISMATCH_LABEL = { integrity: 'hash_mismatch' } as const;
+
+/** The bytes are the file `complete` checked: their SHA-256 is the recorded one (P-1053). */
+export const matchesRecordedHash = (bytes: Uint8Array, recorded: string | null): boolean =>
+  recorded !== null && sha256Hex(bytes) === recorded;
+
+/**
+ * Refuses an upload whose bytes are not the file `complete` checked (P-1053): the quarantine object
+ * is deleted (it is not the member's verified file), then, if the asset still waits, it turns
+ * `rejected` with {@link HASH_MISMATCH_LABEL}, loses its slot and the profile strength is
+ * recomputed, as for a rejected upload. Answers whether this attempt rejected it.
+ */
+export const refuseMismatch = async (
+  database: Database,
+  quarantine: ObjectTarget,
+  asset: { id: string; user_id: string; storage_key: string },
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  await deleteObject(quarantine, asset.storage_key, signal ? { signal } : {});
+  return withWorkerTx(database, async (tx) => {
+    const rejected = await tx.execute(sql`
+      UPDATE media_assets
+         SET status = 'rejected',
+             moderation_labels = moderation_labels || ${JSON.stringify(HASH_MISMATCH_LABEL)}::jsonb
+       WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}
+      RETURNING id`);
+    if (rejected.length === 0) return false;
+    await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
+    await recomputeProfileStrength(tx, asset.user_id, await strengthPlanOfRole(tx, asset.user_id));
+    return true;
+  });
+};
+
 /**
  * Evidence (an ID for an age check, an appeal's screenshot; P-0503, TRX-292, GAP-MOD09-61): the
  * upload is cleaned (metadata stripped), the clean copy stored in `originals` at its
@@ -127,16 +171,53 @@ const storeRendition = async (
  * `age_checks.view_document` or the appeal's evidence permission. A retry that finds the raw upload
  * gone but the clean copy stored only finishes the status change.
  */
+/**
+ * How evidence was settled (P-1053 and P-1055, merged in #1024): the recorded hash is checked
+ * first, so only the bytes `complete` verified are examined; then the document check.
+ */
+export type EvidenceOutcome =
+  | { outcome: 'evidence' }
+  | { outcome: 'hash_mismatch' }
+  | { outcome: 'evidence_refused'; problem: DocumentProblem };
+
 export const processEvidence = async (
   database: Database,
   targets: { quarantine: ObjectTarget; originals: ObjectTarget },
   providers: MediaProviders,
-  asset: { id: string; kind: CleanedKind; mime_type: string; storage_key: string },
+  asset: {
+    id: string;
+    user_id: string;
+    kind: CleanedKind;
+    mime_type: string;
+    storage_key: string;
+    sha256: string | null;
+  },
   signal?: AbortSignal,
-): Promise<void> => {
+): Promise<EvidenceOutcome> => {
   const options = signal ? { signal } : {};
   const upload = await getObjectBytes(targets.quarantine, asset.storage_key, options);
   if (upload) {
+    // P-1053: only the file `complete` checked is examined, cleaned and kept.
+    if (!matchesRecordedHash(upload, asset.sha256)) {
+      await refuseMismatch(database, targets.quarantine, asset, signal);
+      return { outcome: 'hash_mismatch' };
+    }
+    // P-1055 (TRX-831; GAP-MOD04-43): evidence a person will open carries nothing that runs, acts
+    // or embeds. A PDF that does (or that cannot be read through) is rejected and its raw upload
+    // deleted at once; nothing of it reaches `originals`.
+    const problem = documentProblem(asset.mime_type, upload);
+    if (problem) {
+      // The status first (review of #1024): if the delete then fails, a retry finds the asset
+      // settled and leaves it; the raw upload goes with the rejected media's purge.
+      await withWorkerTx(database, (tx) =>
+        tx.execute(sql`
+          UPDATE media_assets
+             SET status = 'rejected', face_match = 'not_required', moderation_status = 'rejected'
+           WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
+      );
+      await deleteObject(targets.quarantine, asset.storage_key, options);
+      return { outcome: 'evidence_refused', problem };
+    }
     const cleaned = await providers.transcoder.process({
       kind: 'evidence',
       mime: asset.mime_type,
@@ -155,6 +236,7 @@ export const processEvidence = async (
          SET status = 'active', face_match = 'not_required'
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
   );
+  return { outcome: 'evidence' };
 };
 
 export interface MediaProcessDeps {
@@ -174,11 +256,18 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
       const providers = deps.providers();
       if (asset.kind === 'evidence') {
-        await processEvidence(database, storage.targets, providers, asset, signal);
+        // P-1055: with the evidence token when one is set.
+        const done = await processEvidence(
+          database,
+          storage.evidence ?? storage.targets,
+          providers,
+          asset,
+          signal,
+        );
         logger.info('media processed', {
           media_id: asset.id,
           kind: asset.kind,
-          outcome: 'evidence',
+          ...done,
         });
         return;
       }
@@ -189,6 +278,15 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
         signal ? { signal } : {},
       );
       if (!upload) throw new Error('the upload is not in quarantine');
+      // P-1053: before the transcoder or any check, the bytes must be the file complete checked.
+      if (!matchesRecordedHash(upload, asset.sha256)) {
+        await refuseMismatch(database, storage.targets.quarantine, asset, signal);
+        logger.warn('media refused: not the file that was checked', {
+          media_id: asset.id,
+          outcome: 'hash_mismatch',
+        });
+        return;
+      }
       const transcoded = await providers.transcoder.process({
         kind: asset.kind,
         mime: asset.mime_type,

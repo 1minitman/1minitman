@@ -55,9 +55,10 @@ export interface PresignedUpload {
   method: 'PUT';
   url: string;
   /**
-   * Headers the uploader sends unchanged. `Content-Length` is signed too but is not listed: the
-   * HTTP client sets it from the body (browsers refuse to let code set it), and a body of any other
-   * size fails the signature.
+   * Headers the uploader sends unchanged: `Content-Type`, and `If-None-Match: *` (P-1053), which is
+   * signed so the store refuses a PUT once the object exists (412): a completed upload cannot be
+   * replaced. `Content-Length` is signed too but is not listed: the HTTP client sets it from the
+   * body (browsers refuse to let code set it), and a body of any other size fails the signature.
    */
   headers: Record<string, string>;
   bytes: number;
@@ -94,7 +95,10 @@ export type ObjectDigest =
   | { outcome: 'too_large' };
 
 export interface ObjectStorage {
-  /** A URL that accepts one PUT of exactly the declared type and size into quarantine. */
+  /**
+   * A URL that accepts one PUT of exactly the declared type and size into quarantine, and only
+   * while no object is at the key (`If-None-Match: *`, signed; P-1053).
+   */
   presignUpload(
     declaration: UploadDeclaration,
     options?: { expiresInSeconds?: number },

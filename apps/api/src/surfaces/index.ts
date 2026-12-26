@@ -896,7 +896,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
-    mountResetRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, { ...deps.memberIdentity, rateLimits: deps.rateLimits });
     mountAccountRoutes(router, {
       ...deps.memberIdentity,
       guards: deps.auth.member,
@@ -955,6 +955,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
@@ -996,6 +997,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMeetupsRoutes(router, {
       guards: deps.auth.member,
       idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
     // MOD-13-API-05: LG4's trusted contacts.
@@ -1058,6 +1060,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
     });
     mountBadgeRoutes(router, {
@@ -1729,4 +1732,8 @@ export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Route
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
-  mountWebhookRoutes(createRouter().basePath(WEBHOOKS_BASE_PATH) as Router, deps.webhooks);
+  mountWebhookRoutes(
+    createRouter().basePath(WEBHOOKS_BASE_PATH) as Router,
+    deps.webhooks,
+    deps.rateLimits,
+  );

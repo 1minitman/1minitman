@@ -148,6 +148,9 @@ export const UserMenu = ({ me, onShortcuts, onSignOut }: UserMenuProps) => {
             data-testid="shell.user.shortcuts"
             onClick={() => {
               close();
+              // P-1079 (TRX-855): this item goes with the panel, so the menu button is the opener
+              // the shortcuts dialog gives focus back to when it closes.
+              button.current?.focus();
               onShortcuts();
             }}
           >

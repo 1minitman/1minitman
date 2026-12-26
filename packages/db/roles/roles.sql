@@ -40,6 +40,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 
 -- Append-only ledgers: nobody edits or deletes history.
 REVOKE UPDATE, DELETE ON admin_audit_log, consent_records, moderation_actions FROM app_api, app_admin_api, app_worker;
+-- P-1042 (TRX-818, migration 0306): the audit chain's run log is the worker's to write
+-- (audit.verify_chain); the admin API reads it and stamps `incident_id` when an incident links a
+-- run (MOD-17 rule 14).
+REVOKE INSERT, UPDATE, DELETE ON admin_audit_chain_runs FROM app_admin_api;
+GRANT UPDATE (incident_id) ON admin_audit_chain_runs TO app_admin_api;
 REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_admin_api, app_worker;
 -- Evidence (migration 0097, TRX-273, 1MM-DB-05): frozen copies. The member API only adds them, to
 -- its own report or appeal (RLS), and reads none back, so it inserts app-made ids without
@@ -423,6 +428,10 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 -- erasure.run deletes a tombstoned member's grants and role history (P-0697, migration 0209).
 GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
+-- P-1037 (TRX-813, migration 0305): webhooks.scrub empties old and unverified webhook bodies, and
+-- erasure.run a member's.
+GRANT EXECUTE ON FUNCTION scrub_webhook_events(integer, integer) TO app_worker;
+GRANT EXECUTE ON FUNCTION scrub_member_webhook_events(uuid) TO app_worker;
 -- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
 GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
 -- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
@@ -575,6 +584,8 @@ GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
 -- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
 GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
+-- P-1038 (TRX-814, migration 0304): a redirect batch counted once, in the same transaction.
+GRANT EXECUTE ON FUNCTION claim_redirect_batch(sha256_hash) TO app_api;
 -- P-0859 (TRX-633, migration 0260): a website job application, member API only (the route runs the
 -- public form pipeline first; careers_jobs and job_applications stay out of app_api's reach, 0155).
 GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
@@ -693,6 +704,11 @@ GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, 
 -- only that definer calls it.
 -- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
 GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
+-- Migration 0303 (P-1034, TRX-810): D17's Incognito and distance switches. The member writes the two
+-- profiles columns only through set_profile_privacy() (SECURITY DEFINER; the column UPDATE stays
+-- withheld above); incognito_entitled() is read by the member API's spec-profile and deck reads.
+GRANT EXECUTE ON FUNCTION set_profile_privacy(uuid, boolean, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION incognito_entitled(member_role_t) TO app_api;
 
 -- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
 -- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
@@ -896,6 +912,9 @@ GRANT SELECT (id) ON analytics_events TO app_api;
 -- (rule 16), and nothing else needs it.
 REVOKE ALL ON stats_view_refreshes FROM app_api;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON stats_view_refreshes FROM app_admin_api, app_worker;
+-- P-1038 (TRX-814; migration 0304): the hashes of counted edge redirect batches. Only
+-- claim_redirect_batch() reads or writes them, as their owner; no app login needs the table.
+REVOKE ALL ON redirect_event_batches FROM app_api, app_admin_api, app_worker;
 
 -- P-0959 (TRX-734, GAP-MOD18-23; migration 0267) · The member API's login holds no privilege on
 -- an object without row security unless it uses it: these 29 tables and views are read and written
@@ -949,6 +968,10 @@ REVOKE INSERT ON moderation_actions
 REVOKE UPDATE ON international_countries, lapse_choices, partner_preference_languages,
                 partner_preference_options, partner_preference_sections
   FROM app_api;
+-- P-1055 (TRX-831; migration 0311): the contact form's attach is the member API's only write to
+-- web_uploads, so it holds UPDATE on those two columns only (never scan_status).
+REVOKE UPDATE ON web_uploads FROM app_api;
+GRANT UPDATE (attached_to_type, attached_to_id) ON web_uploads TO app_api;
 
 -- P-0976 (TRX-751, GAP-MOD00-99; migration 0280) · The member API's login holds exactly the sequence
 -- privileges it uses: the blanket grant above gives USAGE and SELECT on every sequence; it keeps

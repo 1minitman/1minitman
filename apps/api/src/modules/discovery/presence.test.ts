@@ -10,6 +10,7 @@ import { createRouter } from '../../platform/http/router';
 import { createLogger, type Logger } from '../../platform/logger';
 import {
   createPresenceWriter,
+  HIDDEN,
   INVISIBLE_ENTITLEMENT,
   isActiveNow,
   mountStatusRoutes,
@@ -19,6 +20,7 @@ import {
   type LivePresenceStore,
   type MemberStatusService,
   type Presence,
+  type SavedPreference,
 } from './index';
 
 // Live presence (P-0437; TRX-238): the heartbeat writer against fakes, and the status route's
@@ -31,8 +33,8 @@ const resolver = (invisible: boolean): EntitlementResolver => ({
 });
 
 /** A live store in memory: `live` holds the key, `cache` the preference copy, `calls` the log. */
-const memoryLive = (start: { live?: Presence; cache?: Presence } = {}) => {
-  const state: { live: Presence | null; cache: Presence | null; calls: unknown[] } = {
+const memoryLive = (start: { live?: Presence; cache?: SavedPreference } = {}) => {
+  const state: { live: Presence | null; cache: SavedPreference | null; calls: unknown[] } = {
     live: start.live ?? null,
     cache: start.cache ?? null,
     calls: [],
@@ -54,11 +56,16 @@ const memoryLive = (start: { live?: Presence; cache?: Presence } = {}) => {
       state.cache = presence;
       return Promise.resolve();
     },
+    forgetPreference: () => {
+      state.calls.push(['forget']);
+      state.cache = null;
+      return Promise.resolve();
+    },
   };
   return { state, store };
 };
 
-const source = (stored: Presence | null, reads: string[] = []) => ({
+const source = (stored: SavedPreference | null, reads: string[] = []) => ({
   presencePreference: (id: string) => {
     reads.push(id);
     return Promise.resolve(stored);
@@ -139,6 +146,61 @@ describe('the presence writer', () => {
       ['cache', 'dnd'],
       ['put', 'dnd', true],
     ]);
+  });
+
+  test('P-1030: Show active status off is Invisible for everyone: no key on a heartbeat, with or without the entitlement', async () => {
+    for (const invisible of [false, true]) {
+      const { state, store } = memoryLive({ live: 'online' });
+      await createPresenceWriter({
+        live: store,
+        preferences: source(HIDDEN),
+        entitlements: resolver(invisible),
+      }).heartbeat(MEMBER);
+      expect(state.live).toBeNull();
+      expect(state.cache).toBe(HIDDEN);
+    }
+  });
+
+  test('P-1030: a status saved while Show active status is off writes no key and keeps the member hidden', async () => {
+    for (const start of [{ cache: HIDDEN }, {}] as const) {
+      const { state, store } = memoryLive({ live: 'online', ...start });
+      await createPresenceWriter({
+        live: store,
+        preferences: source(HIDDEN),
+        entitlements: resolver(false),
+      }).saved(MEMBER, 'online');
+      expect(state.live).toBeNull();
+      expect(state.calls).toEqual([['drop']]);
+    }
+  });
+
+  test('P-1030: turning Show active status off clears the copy and drops the key; on, the saved presence is written at once', async () => {
+    const off = memoryLive({ live: 'online', cache: 'online' });
+    await createPresenceWriter({
+      live: off.store,
+      preferences: source(HIDDEN),
+      entitlements: resolver(false),
+    }).activeStatusSaved(MEMBER, false);
+    expect(off.state.live).toBeNull();
+    expect(off.state.cache).toBeNull();
+    expect(off.state.calls).toEqual([['forget'], ['drop']]);
+    // On again, with no socket key left: the member is in the app now, so it is written.
+    const on = memoryLive({ cache: HIDDEN });
+    await createPresenceWriter({
+      live: on.store,
+      preferences: source('dnd'),
+      entitlements: resolver(false),
+    }).activeStatusSaved(MEMBER, true);
+    expect(on.state.live).toBe('dnd');
+    expect(on.state.calls).toEqual([['forget'], ['cache', 'dnd'], ['put', 'dnd', false]]);
+    // On again for a Gold member whose saved choice is Invisible: still no key.
+    const gold = memoryLive({ cache: HIDDEN });
+    await createPresenceWriter({
+      live: gold.store,
+      preferences: source('invisible'),
+      entitlements: resolver(true),
+    }).activeStatusSaved(MEMBER, true);
+    expect(gold.state.live).toBeNull();
   });
 
   test('the lifetimes are the contract: the live key 120 s (the socket TTL, [DD §14]), the copy a day', () => {

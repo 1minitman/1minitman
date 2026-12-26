@@ -17,6 +17,9 @@ interface Row {
   status: string;
   intro_session_id: string | null;
   intro_status: string | null;
+  intro_outcome: string | null;
+  /** Whether the member's own intro decision is Move on (`intro_decisions_own_read`). */
+  moved_on_by_me: boolean;
   decide_by: string | null;
   intro_expires_at: string;
   created_at: string;
@@ -40,6 +43,10 @@ const matchRows = (memberId: string, matches: SQL, order: SQL) => sql`
       FROM (${matches}) m)
   SELECT m.id::text AS id, m.kind::text AS kind, m.status::text AS status,
          i.id::text AS intro_session_id, i.status::text AS intro_status, i.decide_by,
+         i.outcome AS intro_outcome,
+         EXISTS (SELECT 1 FROM intro_decisions d
+                  WHERE d.intro_session_id = i.id AND d.user_id = ${memberId}::uuid
+                    AND d.decision = 'move_on') AS moved_on_by_me,
          m.intro_expires_at, m.created_at,
          m.other::text AS other_id, p.nickname,
          date_part('year', age(current_date, p.birth_date))::int AS age, u.is_verified,
@@ -52,10 +59,13 @@ const matchRows = (memberId: string, matches: SQL, order: SQL) => sql`
          -- Migration 0123 (TRX-306): consent-gated keys only on this live full match, under
          -- both consents, while my answer is older than the match.
          shared_spec_keys(${memberId}::uuid, m.other, m.id) AS shared,
-         p.presence_pref = 'invisible' AS invisible
+         -- P-1030: never "active now" for an invisible member, nor one whose D17 "Show active
+         -- status" is off (the presence writer keeps no key for them either).
+         (p.presence_pref = 'invisible' OR NOT coalesce(os.show_active_status, true)) AS invisible
     FROM m
     JOIN profiles p ON p.user_id = m.other
     JOIN users u ON u.id = m.other
+    LEFT JOIN user_settings os ON os.user_id = m.other
     LEFT JOIN profiles v ON v.user_id = ${memberId}::uuid
     LEFT JOIN intro_sessions i ON i.match_id = m.id
    ${order}`;
@@ -63,14 +73,26 @@ const matchRows = (memberId: string, matches: SQL, order: SQL) => sql`
 const iso = (value: string | null): string | null =>
   value === null ? null : new Date(value).toISOString();
 
+/**
+ * P-1032 (TRX-808; coordinator ruling, 25 Dec 2026): a match ended by a Move on reads, for every
+ * member but the one who moved on (including one who chose Keep first), as an intro that expired
+ * (`intro_expired`, the intro `expired`), as `intro.expire` leaves one; the mover still reads
+ * `moved_on`. The stored rows are left as they are.
+ */
+const movedOnHidden = (row: Row): boolean =>
+  row.status === 'moved_on' &&
+  row.intro_status === 'decided' &&
+  row.intro_outcome === 'moved_on' &&
+  !row.moved_on_by_me;
+
 const toMatchRow = (row: Row): MatchRow => ({
   id: row.id,
   kind: row.kind,
-  status: row.status,
+  status: movedOnHidden(row) ? 'intro_expired' : row.status,
   introSessionId: row.intro_session_id,
   introExpiresAt: new Date(row.intro_expires_at).toISOString(),
   createdAt: new Date(row.created_at).toISOString(),
-  introStatus: row.intro_status,
+  introStatus: movedOnHidden(row) ? 'expired' : row.intro_status,
   decideBy: iso(row.decide_by),
   other: {
     userId: row.other_id,
@@ -102,8 +124,11 @@ export const postgresMatchReader = (database: Database): MatchReader => {
           tx,
           matchRows(
             memberId,
+            // P-1030 (H2, H3): a live match only. Expired, moved on, unmatched, blocked or closed
+            // answers as an unknown id does (404), so a blocked status is never shown.
             sql`SELECT * FROM matches
-                 WHERE id = ${matchId}::uuid AND ${memberId}::uuid IN (user_a, user_b)`,
+                 WHERE id = ${matchId}::uuid AND ${memberId}::uuid IN (user_a, user_b)
+                   AND status = 'active'`,
             sql``,
           ),
         );

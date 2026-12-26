@@ -44,8 +44,8 @@ export interface ReactionStore {
    * maybe upgraded later, whose expiry is kept, rule 7).
    */
   introWindow(tx: Tx, matchId: string): Promise<{ expiresAt: Date; hoursLeft: number }>;
-  /** `users.first_name` (N03's `{name}`: "the match's first name", migration 0034). */
-  firstName(tx: Tx, memberId: string): Promise<string>;
+  /** `profiles.nickname` (N03's `{name}`; P-1030: never the legal first name, migration 0299). */
+  nickname(tx: Tx, memberId: string): Promise<string>;
   /** A boolean entitlement of the member's role (`v_member_entitlements`). */
   hasEntitlement(tx: Tx, memberId: string, key: string): Promise<boolean>;
 }

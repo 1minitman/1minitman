@@ -14,6 +14,7 @@ import {
   argon2CodeHasher,
   createPolicyCounter,
   createRedisResendCooldown,
+  createRedisWrongPasswordThrottle,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
 import {
@@ -55,7 +56,14 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
       counter,
       hasher: argon2CodeHasher,
     }),
-    lockout: createLockoutService({ store, counter }),
+    lockout: createLockoutService({
+      store,
+      counter,
+      throttle: createRedisWrongPasswordThrottle(deps.redis),
+      ...(config.wrongPasswordDelayMs
+        ? { wrongPasswordDelayMs: () => config.wrongPasswordDelayMs!() }
+        : {}),
+    }),
     newPassword: (raw: string) => checkNewPassword({ config, breach: deps.breach }, raw),
     integrity: (input: Parameters<IntegrityVerifier['verify']>[0]) =>
       checkIntegrity(deps.integrity, deps.logger, input),
@@ -297,7 +305,7 @@ export {
 } from './http/sign-in-methods-routes';
 
 // The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
-export { entitlementCacheKey } from './infrastructure/onboarding-store';
+export { entitlementCacheKey, redisSessionCleanup } from './infrastructure/onboarding-store';
 // MOD-06-API-03: the badge phone step matches a challenge to the number it was sent to.
 export { destinationHash } from './domain/otp';
 export type { OtpService } from './application/otp-service';

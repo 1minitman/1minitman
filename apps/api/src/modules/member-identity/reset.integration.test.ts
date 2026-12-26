@@ -7,6 +7,7 @@ import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
 import {
+  createMemoryRateLimiter,
   createPolicyStore,
   createRedisRateLimiter,
   postgresPolicySource,
@@ -91,6 +92,8 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     overrides: Partial<PasswordResetDeps> = {},
     wired = true,
     web?: WebSessionOptions,
+    // P-1049: the start's caps, as the member surface mounts them (or a store of the test's own).
+    limited: boolean | RateLimits = false,
   ) => {
     const core = coreOf();
     const config = createCredentialConfig(database);
@@ -109,7 +112,11 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountResetRoutes(v1, { ...(wired ? { reset } : {}), ...(web ? { web } : {}) });
+    mountResetRoutes(v1, {
+      ...(wired ? { reset } : {}),
+      ...(web ? { web } : {}),
+      ...(limited === true ? { rateLimits } : limited ? { rateLimits: limited } : {}),
+    });
     app.route('/', v1);
     return app;
   };
@@ -322,6 +329,54 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     expect(Math.abs(median(differences))).toBeLessThan(Math.max(50, typical / 6));
   }, 60_000);
 
+  test('P-1049: the start is capped per address (reset.start.ip, 10 an hour); another address goes on', async () => {
+    const capped = appWith({}, true, undefined, true);
+    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 20}`;
+    const from = { 'cf-connecting-ip': ip };
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      statuses.push(
+        (await post('start', { email: `nobody.${i}.${ip}@example.test` }, capped, from)).status,
+      );
+    }
+    expect(statuses.slice(0, 10).every((status) => status === 202)).toBe(true);
+    expect(statuses[10]).toBe(429);
+    const other = { 'cf-connecting-ip': `203.0.113.${Math.floor(Math.random() * 200) + 20}` };
+    expect(
+      (await post('start', { email: `nobody.other.${ip}@example.test` }, capped, other)).status,
+    ).toBe(202);
+  });
+
+  test('P-1049: the start has one ceiling for every caller (reset.start.global); a third address is refused', async () => {
+    // The seeded ceiling is 500 an hour; the same policy at 2, through the same routes.
+    const policy = (key: string, scope: 'ip' | 'global', maxRequests: number) =>
+      ({
+        key,
+        scope,
+        maxRequests,
+        windowSeconds: 3600,
+        lockoutSeconds: null,
+        algorithm: 'fixed_window',
+        isActive: true,
+      }) as const;
+    const limits = [policy('reset.start.ip', 'ip', 100), policy('reset.start.global', 'global', 2)];
+    const ceiling: RateLimits = {
+      policies: {
+        get: (key: string) => limits.find((p) => p.key === key),
+        reload: () => Promise.resolve(),
+        loaded: true,
+      },
+      limiter: createMemoryRateLimiter(),
+    };
+    const capped = appWith({}, true, undefined, ceiling);
+    const statuses: number[] = [];
+    for (const last of [21, 22, 23]) {
+      const from = { 'cf-connecting-ip': `203.0.113.${last}` };
+      statuses.push((await post('start', { email: address() }, capped, from)).status);
+    }
+    expect(statuses).toEqual([202, 202, 429]);
+  });
+
   test('verify: a wrong code says so alike for an account and for nobody; a right one gives a token once', async () => {
     const { email } = await member();
     const nobody = address();
@@ -531,6 +586,37 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
       (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
     ).toBe(200);
   });
+
+  // P-1022 (TRX-798): a reset token read or spend that times out refuses the reset (fail closed).
+  for (const hang of ['get', 'send'] as const) {
+    test(`complete: a reset token ${hang === 'get' ? 'read' : 'spend'} that times out refuses the reset and changes nothing`, async () => {
+      const { email, id } = await member();
+      const token = await tokenFor(email);
+      const silent = () => new Promise<never>(() => {});
+      const slow = {
+        set: redis.set.bind(redis),
+        get: hang === 'get' ? silent : redis.get.bind(redis),
+        send: hang === 'send' ? silent : redis.send.bind(redis),
+      } as Pick<RedisClient, 'set' | 'get' | 'send'>;
+      const endedBefore = ended.length;
+      const res = await post(
+        'complete',
+        { reset_token: token, new_password: NEW_PASSWORD },
+        appWith({ tokens: createRedisResetTokens(slow, 20) }),
+      );
+      expect(res.status).toBe(500);
+      // A read that times out stops before any session ends.
+      if (hang === 'get') expect(ended.length).toBe(endedBefore);
+      const [credential] = await database.db.execute<{ hash: string }>(sql`
+        SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+      expect(credential!.hash).toBe('$argon2id$synthetic-old');
+      expect((await resetsFor(email))[0]?.completed).toBe(false);
+      // The token was never spent, so it still works once Redis answers.
+      expect(
+        (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+      ).toBe(200);
+    });
+  }
 
   test('unwired: no code email or no session ports answer 503 for every address alike', async () => {
     const { email } = await member();

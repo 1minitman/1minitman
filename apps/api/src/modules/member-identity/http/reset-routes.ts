@@ -7,13 +7,15 @@ import type { Context } from 'hono';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
-import { clientIp } from '../../../platform/rate-limit';
+import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PasswordReset } from '../application/password-reset';
 import { answerTokens, clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the reset service (no database or Redis), every route answers 503. */
 export interface ResetRoutesDeps {
   reset?: PasswordReset;
+  /** P-1049 (TRX-825): the start's per-address and total caps; absent (unit tests), uncapped. */
+  rateLimits?: RateLimits;
   /** The web app's cookie session: in web mode the new session's refresh token is a cookie. */
   web?: WebSessionOptions;
 }
@@ -31,6 +33,14 @@ const ipOf = (c: Context<AppEnv>) => {
 
 /** `POST /v1/auth/password/reset/{start,verify,complete}` (MOD-03-API-05, R1-R4). */
 export const mountResetRoutes = (router: Router, deps: ResetRoutesDeps): Router => {
+  if (deps.rateLimits) {
+    router.on(
+      'POST',
+      '/auth/password/reset/start',
+      rateLimit(deps.rateLimits, 'reset.start.ip'),
+      rateLimit(deps.rateLimits, 'reset.start.global'),
+    );
+  }
   router.openapi(passwordResetStartRoute, async (c) => {
     const started = await need(deps).start({ email: c.req.valid('json').email, ip: ipOf(c) });
     return c.json(

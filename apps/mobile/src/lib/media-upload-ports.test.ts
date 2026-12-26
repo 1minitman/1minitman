@@ -94,6 +94,18 @@ describe('xhrPut', () => {
     expect(sent).toEqual([2]);
   });
 
+  // P-1053 (TRX-829): the presign is create-only; every returned header, If-None-Match included,
+  // is sent, and a 412 (the file landed on an earlier attempt) is not a failure.
+  test('P-1053: every returned header is sent, If-None-Match included; a 412 resolves', async () => {
+    const headers = { 'Content-Type': 'image/jpeg', 'If-None-Match': '*', 'Content-Length': '4' };
+    const done = xhrPut(UPLOAD.url, headers, body, () => {});
+    const request = FakeXhr.last;
+    expect(request.headers).toEqual({ 'Content-Type': 'image/jpeg', 'If-None-Match': '*' });
+    request.status = 412;
+    request.onload!();
+    await expect(done).resolves.toBeUndefined();
+  });
+
   test('a 5xx or a dropped connection may be tried again; a 4xx or unreadable may not', async () => {
     const ends = async (finish: (request: FakeXhr) => void) => {
       const done = xhrPut(UPLOAD.url, {}, body, () => {});

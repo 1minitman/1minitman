@@ -27,6 +27,11 @@ import type { Logger } from '../platform/logger';
  * 5, then 20 minutes; after the third it gives up and raises one `job.failed` alert. An admin
  * re-queues it (`POST /admin/v1/cms/media/{id}/reprocess`). With no storage configured the job
  * does nothing and counts nothing. Copying renditions to the website's CDN is MOD-15-OPS-01's.
+ *
+ * P-1053 (TRX-829): before anything else the file is hashed again and must be the one the API's
+ * complete check recorded (`media_library.sha256`), as `privacy_evidence.process` does: a file
+ * replaced in quarantine since, or an item with no recorded hash, is `hash_mismatch` and, like a
+ * wrong signature, is never retried.
  */
 
 export const CMS_MEDIA_PROCESS_JOB = 'cms.media.process';
@@ -50,6 +55,7 @@ export const BACKOFF_SETTINGS = {
 /** Why an attempt failed: `media_library.last_error` (0255's CHECK: lower case and `_`). */
 export type ProcessError =
   | 'object_missing'
+  | 'hash_mismatch'
   | 'signature_mismatch'
   | 'provider_unavailable'
   | 'transcode_failed'
@@ -60,6 +66,8 @@ interface Item {
   kind: string;
   mime_type: string;
   storage_key: string;
+  /** The SHA-256 (hex) the API's complete check recorded; null when none was. */
+  sha256: string | null;
   processing_attempts: number;
 }
 
@@ -107,6 +115,7 @@ const processOne = async (
     throw new Failed('storage_failed');
   }
   if (!bytes) throw new Failed('object_missing');
+  if (item.sha256 === null || sha256Hex(bytes) !== item.sha256) throw new Failed('hash_mismatch');
   if (!RENDERED.has(item.kind)) {
     if (!signatureMatches(item.mime_type, bytes)) throw new Failed('signature_mismatch');
     return { renditions: [], width: null, height: null };
@@ -177,7 +186,7 @@ export const createCmsMediaProcess = (deps: CmsMediaProcessDeps) => {
                  next_attempt_at = now() + make_interval(mins => CASE m.processing_attempts
                    WHEN 0 THEN ${firstWait}::int ELSE ${secondWait}::int END)
             FROM due WHERE m.id = due.id
-          RETURNING m.id::text AS id, m.kind, m.mime_type, m.storage_key,
+          RETURNING m.id::text AS id, m.kind, m.mime_type, m.storage_key, m.sha256,
                     m.processing_attempts`)) as unknown as Item[],
       );
       const providers = deps.providers();
@@ -211,8 +220,11 @@ const failed = async (
   item: Item,
   code: ProcessError,
 ) => {
-  // A file that is not what it claims never becomes so: no retry.
-  const last = code === 'signature_mismatch' || item.processing_attempts >= MAX_ATTEMPTS;
+  // A file that is not what it claims, or not the file that was checked, never becomes so: no retry.
+  const last =
+    code === 'signature_mismatch' ||
+    code === 'hash_mismatch' ||
+    item.processing_attempts >= MAX_ATTEMPTS;
   await database.db.execute(sql`
     UPDATE media_library
        SET last_error = ${code},
