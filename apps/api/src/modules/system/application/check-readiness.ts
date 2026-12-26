@@ -17,7 +17,11 @@ const check = async (probe: DependencyProbe): Promise<DependencyStatus> => {
         timer = setTimeout(() => reject(new Error(`timed out after ${TIMEOUT_MS} ms`)), TIMEOUT_MS);
       }),
     ]);
-    return { status: 'up', latency_ms: Math.round(performance.now() - started) };
+    const latency = Math.round(performance.now() - started);
+    const slowAfter = probe.slowAfterMs?.();
+    return slowAfter !== undefined && latency > slowAfter
+      ? { status: 'up', latency_ms: latency, detail: `slower than ${slowAfter} ms` }
+      : { status: 'up', latency_ms: latency };
   } catch (error) {
     return { status: 'down', detail: error instanceof Error ? error.message : 'unreachable' };
   } finally {

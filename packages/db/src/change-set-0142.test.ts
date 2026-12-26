@@ -76,6 +76,10 @@ const world = async (tx: Tx, over: { dateEndsHoursAgo?: number } = {}) => {
     await person('Emeka'),
     await person('Funmi'),
   ];
+  // P-1030 (0299): LG5 names the match by nickname, never by the legal first name.
+  await tx`
+    INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+    VALUES (${B}, 'Bee', DATE '1995-01-01', 'woman', 'men', 'long_term')`;
   const [admin] = await tx<{ id: string }[]>`
     INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
     VALUES (${`mra.${run}.${n}@1minit.com`}, 'Synthetic Desk', 'Desk', 'active', 'not-a-real-hash')
@@ -382,7 +386,7 @@ describe.skipIf(!ready)('migration 0142: meet-up row-level security and the LG5 
       venue_area: 'Lekki',
       venue_longitude: 3.4219,
       venue_latitude: 6.4281,
-      match_first_name: 'Bola',
+      match_nickname: 'Bee',
       match_verified: true,
       alerted: false,
       member_phone: null,

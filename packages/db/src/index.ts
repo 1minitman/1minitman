@@ -30,6 +30,8 @@ export type {
 } from './outbox';
 export { enqueueNotification, UnknownTemplateError } from './notification-outbox';
 export type { EnqueueNotification, EnqueueResult } from './notification-outbox';
+// P-1033 (TRX-809): the templates about another member, which carry an `actor`.
+export { ACTOR_TEMPLATES, NAMED_NON_ACTOR_TEMPLATES } from './notification-actors';
 // MOD-16-API-05c (P-0704): the retention registry, from 1MM-DB-06 §5, read by A36 and the worker.
 export { RETENTION_REGISTRY, type RetentionRule } from './retention-registry';
 export {

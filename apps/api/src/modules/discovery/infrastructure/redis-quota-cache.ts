@@ -1,4 +1,5 @@
 import type { RedisClient } from 'bun';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { QuotaCache, QuotaSnapshot } from '../application/spec-quota';
 
 // `quota:specs:{member_id}:{local_day}` [DD §14] (MOD-07 plan §3.1): the fast path of the
@@ -29,13 +30,15 @@ end
 redis.call('EXPIREAT', KEYS[1], ARGV[3])
 return 1`;
 
-const within = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const within = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('quota cache timed out')), timeoutMs);
+        timer = setTimeout(() => reject(new Error('quota cache timed out')), ms);
       }),
     ]);
   } finally {
@@ -52,7 +55,7 @@ const count = (value: unknown): number | null => {
 /** `prefix` is for tests on the shared development Redis; production uses none. */
 export const redisQuotaCache = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: number = QUOTA_TIMEOUT_MS,
+  timeoutMs: LiveNumber = QUOTA_TIMEOUT_MS,
   prefix = '',
 ): QuotaCache => ({
   async get(memberId, localDay) {

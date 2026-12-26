@@ -7,6 +7,7 @@ import {
 } from '@1minitman/entitlements';
 import type { RedisClient } from 'bun';
 import { sql, type SQL } from 'drizzle-orm';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 // The member's own account (MOD-03-API-08; GAP-MOD03-22, TRX-144): `GET /v1/me`, settings,
 // sessions and the entitlement source. Every query names the member from the verified token.
@@ -250,7 +251,9 @@ export const postgresEntitlementSource = (database: Database): EntitlementSource
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */
 export const ENTITLEMENT_CACHE_TIMEOUT_MS = 100;
 
-const timed = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const timed = async <T>(promise: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -270,7 +273,7 @@ const timed = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
 /** `ent:{user_id}` in Redis. */
 export const redisEntitlementCache = (
   redis: Pick<RedisClient, 'get' | 'set'>,
-  timeoutMs = ENTITLEMENT_CACHE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = ENTITLEMENT_CACHE_TIMEOUT_MS,
 ): EntitlementCache => ({
   get: (key) => timed(redis.get(key), timeoutMs),
   set: async (key, value, seconds) => {

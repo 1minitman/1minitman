@@ -2,6 +2,8 @@ import { LAST_ACTIVE_BUCKETS, type DeckCandidate } from '../domain/deck';
 import type { DeckCache, DeckTab, PresenceReader } from '../application/deck-ports';
 import { isActiveNow } from '../application/presence';
 import type { Presence } from '../domain/status';
+import { flooredTimeout } from '../../../platform/redis-timeouts';
+import type { LiveNumber } from '../../../platform/settings';
 
 // Redis side of the deck (MOD-07-API-02; [DD §14]): `feed:{user_id}:{tab}` holds the ranked
 // candidates for 15 minutes; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
@@ -19,7 +21,11 @@ export interface DeckRedis {
   exists(key: string): Promise<boolean | number>;
 }
 
-const timed = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each
+// command. This site's own 300 ms stays a floor (coordinator ruling Q2(ii)): the shared key can
+// lower it no further.
+const timed = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = flooredTimeout(timeoutMs, DECK_REDIS_TIMEOUT_MS);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -50,7 +56,10 @@ const isCandidate = (value: unknown): value is DeckCandidate => {
  * A list that does not parse is treated as absent: the deck is rebuilt, never served from junk (a
  * list cached before P-0621, with timestamps and kilometres, is rebuilt so).
  */
-export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_MS): DeckCache => ({
+export const redisDeckCache = (
+  redis: DeckRedis,
+  timeoutMs: LiveNumber = DECK_REDIS_TIMEOUT_MS,
+): DeckCache => ({
   async get(memberId, tab) {
     const raw = await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs);
     if (!raw) return null;
@@ -81,7 +90,7 @@ export const redisDeckCache = (redis: DeckRedis, timeoutMs = DECK_REDIS_TIMEOUT_
  */
 export const redisPresence = (
   redis: DeckRedis,
-  timeoutMs = DECK_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = DECK_REDIS_TIMEOUT_MS,
 ): PresenceReader => ({
   async present(ids) {
     const present = new Set<string>();

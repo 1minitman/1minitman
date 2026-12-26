@@ -42,6 +42,11 @@ export interface EnqueueNotification {
    * Default: the member's own locale (`users.locale`). Required for someone who is not a member.
    */
   locale?: AppLocale;
+  /**
+   * The member the notification is about (P-1033, TRX-809): every template that names or concerns
+   * another member passes them, so a block between the two clears it (`block_member`, 0300).
+   */
+  actor?: string;
 }
 
 export interface EnqueueResult {
@@ -132,6 +137,7 @@ export const enqueueNotification = async (
     params: input.params,
     collapseKey: input.collapseKey,
     scheduledFor: input.scheduledFor,
+    actorUserId: input.actor,
   };
   const rows: OutboxNotification[] = channels.map((channel) => {
     const dedupeKey = input.dedupeKey === undefined ? undefined : `${input.dedupeKey}:${channel}`;
