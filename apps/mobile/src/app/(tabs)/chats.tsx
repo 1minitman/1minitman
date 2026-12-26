@@ -30,6 +30,7 @@ import { SEARCH_MIN, searchKey, threadCalls, type SearchHit } from '@/lib/thread
 import { usePreferencesStore } from '@/stores/preferences';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { avatar, avatarOf } from '@/lib/photo';
 
 /**
  * D8 Chats with ES3 (MOD-08-MOB-01, P-0811). The fresh matches row (`GET /v1/matches`, with the
@@ -315,8 +316,8 @@ const FreshTile = ({ match, now }: { match: FreshMatch; now: number }) => {
       testID={`chats.fresh.${match.id}`}
     >
       <View className="h-16 w-16 overflow-hidden rounded-full bg-border">
-        {match.other.photo_url ? (
-          <RemoteImage uri={match.other.photo_url} className="h-full w-full" />
+        {avatarOf(match.other) ? (
+          <RemoteImage {...avatarOf(match.other)!} className="h-full w-full" />
         ) : null}
       </View>
       <Text variant="caption" numberOfLines={1}>
@@ -379,6 +380,8 @@ const ChatRowView = ({
   now: number;
   locale: string;
 }) => {
+  // P-1104: the 256 px avatar size, cached by the photo's media id.
+  const rowAvatar = avatar(row.other_photo_url, row.other_photo_variants, row.other_photo_media_id);
   const t = useTranslate();
   const router = useRouter();
   const name = row.other_nickname ?? t('chats.hiddenMember');
@@ -401,8 +404,12 @@ const ChatRowView = ({
       testID={`chats.row.${row.conversation_id}`}
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
-        {row.other_photo_url ? (
-          <RemoteImage uri={row.other_photo_url} className="h-full w-full" />
+        {rowAvatar ? (
+          <RemoteImage
+            {...rowAvatar}
+            className="h-full w-full"
+            testID={`chats.row.${row.conversation_id}.photo`}
+          />
         ) : null}
       </View>
       <View className="flex-1 gap-0.5">
