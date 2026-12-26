@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import type { MessageKey } from '@1minitman/i18n';
 import { withTestString } from '@1minitman/i18n/testing';
 import { invoiceLines, pdfText, renderInvoicePdf, type InvoiceDocument } from './invoice-pdf';
 import { memberLocale, planName } from './member-copy';
@@ -8,7 +9,7 @@ import { memberLocale, planName } from './member-copy';
 // so the first real translation cannot be ignored without a test failing.
 
 const undo: (() => void)[] = [];
-const withFrench = (key: string, text: string) => undo.push(withTestString('fr', key, text));
+const withFrench = (key: MessageKey, text: string) => undo.push(withTestString('fr', key, text));
 afterEach(() => {
   for (const restore of undo.splice(0)) restore();
 });
