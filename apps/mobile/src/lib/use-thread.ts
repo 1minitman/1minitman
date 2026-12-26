@@ -21,6 +21,7 @@ import {
   withWatermark,
   type ThreadData,
 } from './thread';
+import { forgetMember } from './forget-member';
 
 /** How long the other member's typing line stays without a new `typing` frame (the server's 6 s). */
 export const TYPING_SHOWN_MS = 6_000;
@@ -80,6 +81,9 @@ export const useThread = (conversationId: string, me: string | null) => {
         const parsed = ConversationClosedDataSchema.safeParse(raw);
         if (!parsed.success || !mine(parsed.data)) return;
         setClosed(parsed.data.reason);
+        // The chat is removed (MOD-09 rule 9, P-1044): its messages and media leave the cache,
+        // whatever closed it; the screen shows only that it ended.
+        forgetMember(queryClient, [parsed.data.conversation_id]);
         void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
       }),
       bus.on('typing', (raw) => {
