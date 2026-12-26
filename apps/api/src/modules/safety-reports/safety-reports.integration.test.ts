@@ -17,7 +17,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import { adminScopes, createAdminAccess, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
-import { adminReportGetRoute } from '@1minitman/contracts/routes';
+import { adminReportGetRoute, adminReportListRoute } from '@1minitman/contracts/routes';
 import { expectContract } from '../../surfaces/contract-response.test-support';
 import { postgresSafetyReports, reportQueueCounts, type SafetyReports } from './index';
 import {
@@ -357,7 +357,7 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     expect(all.overdue).toBeGreaterThanOrEqual(1);
   });
 
-  test('one report by id (P-0653): the list’s item and its version; out of scope or unknown is 404; nothing audited', async () => {
+  test('one report by id (P-0653): the list’s item with the reporter and details, and its version; out of scope or unknown is 404', async () => {
     const ng = await report({ country: 'NG' });
     const theirs = await report({ claimedBy: other.adminId });
     const route = adminReportGetRoute;
@@ -367,7 +367,12 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       (await json(await call(global, 'GET', `/reports?public_ref=${await refOf(ng.id)}`)))
         .items as Json[]
     )[0]!;
-    expect(one).toEqual(listed);
+    // P-1042 (TRX-818): the list leaves the reporter and their words out; the detail has them.
+    expect(one).toEqual({
+      ...listed,
+      reporter: expect.objectContaining({ user_id: ng.reporter }),
+      details: 'Synthetic details',
+    });
     // The ETag is the version a triage asks for.
     const etag = got.headers.get('etag')!;
     expect(
@@ -387,6 +392,39 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     await expectContract(route, await call(global, 'GET', '/reports/not-a-uuid'), 422);
     expect((await auditOf(theirs.id)).length).toBe(0);
     expect((await auditOf(ng.id)).map((row) => row.action)).toEqual(['report.triage']);
+  });
+
+  test('P-1042 (TRX-818) M3: a list row carries no reporter and no details', async () => {
+    const ng = await report({ country: 'NG' });
+    const res = await call(global, 'GET', `/reports?public_ref=${await refOf(ng.id)}`);
+    const page = (await expectContract(adminReportListRoute, res, 200)) as Json;
+    const [row] = page.items as Json[];
+    expect(row!.id).toBe(ng.id);
+    expect(row).not.toHaveProperty('reporter');
+    expect(row).not.toHaveProperty('details');
+    expect(JSON.stringify(page)).not.toContain('Synthetic details');
+    expect(JSON.stringify(page)).not.toContain(ng.reporter);
+    expect(row!.reported).toEqual(expect.objectContaining({ user_id: ng.reported }));
+    // A list writes no audit row.
+    expect((await auditOf(ng.reporter)).length).toBe(0);
+  });
+
+  test('P-1042 (TRX-818) M4: each detail open writes member.view for the reporter and the reported member; a 404 writes none', async () => {
+    const ng = await report({ country: 'NG' });
+    await expectContract(adminReportGetRoute, await call(ghana, 'GET', `/reports/${ng.id}`), 404);
+    expect((await auditOf(ng.reporter)).length).toBe(0);
+    expect((await auditOf(ng.reported)).length).toBe(0);
+    for (let open = 0; open < 2; open += 1) {
+      expect((await call(global, 'GET', `/reports/${ng.id}`)).status).toBe(200);
+    }
+    for (const member of [ng.reporter, ng.reported]) {
+      expect([...(await auditOf(member))]).toEqual([
+        { action: 'member.view', reason: null, permission_key: 'reports.read' },
+        { action: 'member.view', reason: null, permission_key: 'reports.read' },
+      ]);
+    }
+    // The report itself is not the target: the members are.
+    expect((await auditOf(ng.id)).length).toBe(0);
   });
 
   test('rule 15: a queue reviewer sees unclaimed reports and their own claims, not another’s', async () => {

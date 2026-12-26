@@ -366,6 +366,19 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(await service.poolSize(me)).toBe(3);
     });
 
+    test('P-1032: the count never searches below 2 km, saved or draft: at a stored 1 km a member 1.5 km away counts, one 3 km away does not', async () => {
+      held = {};
+      const me = await seeker();
+      const near = prefs({ age_min: 25, age_max: 35, max_distance_km: 1 });
+      await service.savePreferences(me, near);
+      await person({ birthDate: '1996-06-01', offsetM: 1_500 }); // inside the 2 km floor
+      await person({ birthDate: '1996-06-01', offsetM: 3_000 }); // outside it
+      expect(await service.poolSize(me)).toBe(1);
+      expect(await service.poolSize(me, near)).toBe(1);
+      // The saved value is kept as the member chose it.
+      expect((await service.preferences(me)).max_distance_km).toBe(1);
+    });
+
     test('each filter alone excludes an otherwise perfect candidate, with and without row-level security (TRX-202)', async () => {
       held = {};
       const me = await seeker();

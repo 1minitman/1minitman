@@ -9,7 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Image, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -23,6 +23,9 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { armIntro } from '@/lib/use-intro-session';
+import { RemoteImage } from '@/components/remote-image';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 /**
  * D5 It's a match (MOD-07-MOB-07, P-0677), opened from D1 when a reaction completes a match.
@@ -49,6 +52,7 @@ export default function MatchScreen() {
     queryKey: ['discovery', 'match', id],
     queryFn: () => discoveryCalls.match(id),
   });
+  useLeaveIfBlocked(match.data?.other.user_id);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
@@ -160,8 +164,8 @@ export default function MatchScreen() {
       </Text>
       <View className="items-center gap-2">
         {other.photo_url ? (
-          <Image
-            source={{ uri: other.photo_url }}
+          <RemoteImage
+            uri={other.photo_url}
             className="h-28 w-28 rounded-full"
             testID="match.photo"
           />
@@ -188,7 +192,11 @@ export default function MatchScreen() {
             <Button
               label={t('match.startIntro')}
               testID="match.startIntro"
-              onPress={() => router.push(`/intro/${match.data.id}`)}
+              onPress={() => {
+                // The member's tap opens the intro (P-1045): D6 reads it without asking again.
+                armIntro(match.data.id);
+                router.push(`/intro/${match.data.id}`);
+              }}
             />
           ) : null}
           {canSkip ? (

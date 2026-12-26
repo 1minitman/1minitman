@@ -184,8 +184,20 @@ Dispositions are recorded in [1MM-LOG-03](../1MM-LOG-03-TECHNICAL-REFERENCE-EXTE
 [1MM-LOG-04](../1MM-LOG-04-OPEN-DECISIONS-AND-FOLLOW-UPS.md) (owner decisions and repository
 follow-ups).
 
-None. The pull-request template does not yet ask for the progress-log entry; that is raised with
-the other template changes as GAP-STD08-01 in [1MM-STD-08](1MM-STD-08-CONTRIBUTING.md).
+| Gap id       | Type | Where found                                        | What is missing or conflicting                                                                                                                                                                                           | Proposed resolution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Blocks              |
+| ------------ | ---- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| GAP-STD07-01 | REPO | P-1066 (records sweep of LOG-03 §2.1, 26 Dec 2026) | 139 entries name a TRX id and leave its LOG-03 §2.1 row to "the next records sweep", but give no row text, so a sweep cannot add the row without composing it (listed below, with the entry and the agent that wrote it) | Each owning agent writes its own rows, handed out by the coordinator; a sweep never reconstructs a row (coordinator, 26 Dec 2026). From now on an entry that defers a TRX row carries the row itself · web-bill-portal's 22 rows written, and TRX-597 and TRX-603 retired (P-1067) · website-agent's 28 rows written (P-1071) · admin-client-agent's 4 rows written; TRX-707 moved to P-0932 (P-1073) **Status:** closed by P-1066, P-1067, P-1071, P-1072 and P-1073 once this stack lands (coordinator, 26 Dec 2026) | None (records only) |
+
+The rows owed under GAP-STD07-01, by the agent whose entry defers them (`TRX-nnn (P-entry)`).
+Not owed: TRX-503 (P-0727 records it as unused) and TRX-616 (reserved for a follow-up, P-0842,
+never written), both retired and never reused (coordinator, 26 Dec 2026; rows in LOG-03 §2.1); TRX-813 and TRX-814 (P-1037 and P-1038, not merged; their own pull requests carry
+the rows); TRX-707 (P-0889 only cites it; it is P-0932's, `web-bill`, not yet written, whose own entry carries the row):
+
+- None: P-1072 (26 Dec 2026) wrote `mobile-agent`'s 82 rows, TRX-692 from P-0917, which defines it (the
+  list had named P-0915, which only cites it). Every owner's rows are written; the gap is closed (status above).
+
+The pull-request template does not yet ask for the progress-log entry; that is raised with the
+other template changes as GAP-STD08-01 in [1MM-STD-08](1MM-STD-08-CONTRIBUTING.md).
 
 ## Change log
 

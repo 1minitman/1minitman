@@ -52,6 +52,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('the share page on PostgreSQL', () => {
 
   test('accepted with sharing on: the minted link shows the date and counts the view; an older link is a 404', async () => {
     const [a, b] = [await person('Ada'), await person('Bola')];
+    // P-1030: the page names the match by nickname, never by the legal first name.
+    await owner`
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+      VALUES (${b}::uuid, 'Bee', DATE '1995-01-01', 'woman', 'men', 'long_term')`;
     const [low, high] = a < b ? [a, b] : [b, a];
     const [chat] = await owner<{ id: string }[]>`
       INSERT INTO conversations (kind, user_a, user_b, state)
@@ -89,7 +93,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('the share page on PostgreSQL', () => {
       kind: 'date_shared',
       meetup: { title: 'Coffee' },
       venue: { area: 'Lekki' },
-      match: { first_name: 'Bola', verified: true },
+      match: { nickname: 'Bee', first_name: null, verified: true },
       member_phone: null,
       coarse_area: null,
     });

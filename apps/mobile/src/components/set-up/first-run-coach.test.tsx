@@ -26,6 +26,9 @@ const settings = (done: string | null) => ({
   show_plan_ring: true,
   send_read_receipts: true,
   locale: 'en',
+  // P-1034 (TRX-810): D17's profile switches.
+  show_distance: true,
+  incognito: false,
   coach_tips_done_at: done,
 });
 const json = (status: number, body: unknown) =>

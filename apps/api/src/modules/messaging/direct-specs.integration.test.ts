@@ -1,8 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
-import { postgresDirectSpecStore } from './index';
+import { ProblemError } from '../../platform/errors';
+import { createLogger } from '../../platform/logger';
+import { createDirectSpecs, nullChatSigner, postgresDirectSpecStore, requestsCodec } from './index';
 import { RECENT_ANSWER_DAYS } from './domain/spam-score';
 
 // MOD-08-API-08 (P-0452) on PostgreSQL: the Direct Spec store as the member, under 0071's
@@ -251,6 +254,59 @@ describe.skipIf(!memberUrl || !adminUrl)(
       });
       // The seeded threshold (migration 0226).
       expect(await store().config('dm_request.filter_min_score')).toBe(0.7);
+    });
+
+    test('P-1032: a Direct Spec to an Incognito member who has not liked the sender answers 404, as to a hidden one; once they like the sender it goes', async () => {
+      const published: string[] = [];
+      const service = createDirectSpecs({
+        store: store(),
+        entitlements: {
+          resolve: () =>
+            Promise.resolve({
+              entitlements: {
+                'direct_specs.per_week': null,
+                'chat.full': true,
+                'chat.open_conversations': null,
+              },
+            }),
+        } as unknown as EntitlementResolver,
+        abuse: { evaluate: () => Promise.resolve({ matches: [], blocked: false }) },
+        signer: nullChatSigner,
+        codec: requestsCodec(),
+        publish: (userId) => {
+          published.push(userId);
+          return Promise.resolve();
+        },
+        logger: createLogger('error'),
+      });
+      const answer = (sender: string, target: string) =>
+        service.send(sender, { target_id: target, note: 'Hello there' }, 'en').then(
+          () => 'sent',
+          (error: unknown) => (error instanceof ProblemError ? error.code : String(error)),
+        );
+      const sender = await newMember();
+      const incognito = await newMember();
+      const hidden = await newMember();
+      const restricted = await newMember();
+      await admin.db.execute(sql`
+        UPDATE profiles SET incognito = (user_id = ${incognito}::uuid),
+                            is_hidden = (user_id = ${hidden}::uuid)
+         WHERE user_id IN (${incognito}::uuid, ${hidden}::uuid)`);
+      await admin.db.execute(sql`
+        INSERT INTO account_restrictions (user_id, kind, scope, source, reason_code)
+        VALUES (${restricted}::uuid, 'restricted', '{discovery}', 'moderator', 'test')`);
+      expect({
+        incognito: await answer(sender, incognito),
+        hidden: await answer(sender, hidden),
+        restricted: await answer(sender, restricted),
+      }).toEqual({ incognito: 'not_found', hidden: 'not_found', restricted: 'not_found' });
+      expect(published).toEqual([]);
+      // A live Like of the sender's makes the Incognito member reachable (TRX-040).
+      await admin.db.execute(sql`
+        INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+        VALUES (${incognito}::uuid, ${sender}::uuid, 'like', ${crypto.randomUUID()}::uuid)`);
+      expect(await answer(sender, incognito)).toBe('sent');
+      expect(published).toEqual([incognito]);
     });
   },
 );

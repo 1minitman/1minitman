@@ -380,8 +380,13 @@ describe('D9 sending', () => {
     await screen.unmount();
     await open();
     expect(screen.getByTestId('d9-msg')).toBeOnTheScreen();
+    client.setQueryData(['discovery', 'spec', CID], { kept: false });
+    client.setQueryData(['unrelated'], { kept: true });
     await emit('conversation.closed', { conversation_id: CID, reason: 'blocked' });
     expect(screen.getByTestId('chat.closed')).toHaveTextContent('This chat has ended.');
+    // The chat is removed (P-1044, MOD-09 rule 9): what is cached under it goes, the rest stays.
+    expect(client.getQueryCache().find({ queryKey: ['discovery', 'spec', CID] })).toBeUndefined();
+    expect(client.getQueryData(['unrelated'])).toEqual({ kept: true });
   });
 
   it('read-only shows the reason; without chat.full the Black Badge line replaces the composer', async () => {
@@ -682,13 +687,13 @@ describe('D9 options', () => {
     await fireEvent.press(screen.getByTestId('chat.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: OTHER, context: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, context: 'chat_actions' },
     });
     await fireEvent.press(screen.getByTestId('chat.options'));
     await fireEvent.press(screen.getByTestId('chat.block'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: OTHER, surface: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, surface: 'chat_actions' },
     });
   });
 
@@ -729,7 +734,7 @@ describe('D9 options', () => {
     await fireEvent.press(screen.getByTestId('chat.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: TUNDE, context: 'chat_actions', name: 'Tunde' },
+      params: { userId: TUNDE, context: 'chat_actions' },
     });
   });
 
@@ -894,9 +899,9 @@ describe('D9 photos (P-0817)', () => {
       `chat.photo.${photo(0, null).id}`,
       `chat.photo.none.${photo(1, null).id}`,
     ]);
-    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.source).toEqual({
-      uri: 'https://media.example.test/a.jpg',
-    });
+    expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.source).toEqual([
+      { uri: 'https://media.example.test/a.jpg' },
+    ]);
     expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.accessibilityLabel).toBe(
       'Photo 1 of 2',
     );
@@ -922,7 +927,7 @@ describe('D9 photos (P-0817)', () => {
     await fireEvent.press(screen.getByTestId(`chat.photo.load.${photo(0, null).id}`));
     const image = screen.getByTestId(`chat.photo.${photo(0, null).id}`);
     const reads = calls.page.mock.calls.length;
-    await act(async () => image.props.onError());
+    await act(async () => image.props.onError({ nativeEvent: { error: 'failed' } }));
     await flush();
     expect(calls.page.mock.calls.length).toBeGreaterThan(reads);
   });
