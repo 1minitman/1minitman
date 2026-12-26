@@ -7,10 +7,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { rowTime } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { useIsOnline } from '@/lib/network';
 import { outbox, useOutboxStore, type OutboxItem } from '@/lib/outbox';
@@ -181,9 +181,7 @@ export default function SupportChat() {
         ) : null}
         {loadError ? (
           <View className="gap-2 px-4 py-2">
-            <ErrorText testID="h1b.error">
-              {messageOr(t, messageKeyFor(toAppError(loadError)), 'error.internal')}
-            </ErrorText>
+            <ErrorText testID="h1b.error">{errorText(t, toAppError(loadError))}</ErrorText>
             <Button
               label={t('common.retry')}
               variant="secondary"
@@ -238,7 +236,7 @@ export default function SupportChat() {
             }
             if ('refused' in row) {
               const why = row.refused.error
-                ? messageOr(t, messageKeyFor(row.refused.error), 'error.internal')
+                ? errorText(t, row.refused.error)
                 : t('help.chat.failed');
               return (
                 <View className="items-end px-4 py-1" testID={`h1b.refused.${row.refused.id}`}>

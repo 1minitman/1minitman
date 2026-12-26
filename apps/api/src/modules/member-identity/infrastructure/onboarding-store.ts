@@ -2,6 +2,8 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { sessionDenyKey } from '../../../platform/auth';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import type { LiveNumber } from '../../../platform/settings';
 import type { NotificationOutbox } from '../../notifications';
 import type {
   OnboardingDraft,
@@ -178,11 +180,27 @@ export const postgresOnboardingStore = (
 });
 
 /** The deny key ends a session at once; the entitlement key is rebuilt on the next read. */
-export const redisSessionCleanup = (redis: RedisClient): SessionCleanup => ({
+/**
+ * P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. A timeout
+ * rejects as a Redis failure does; the under-18 removal has already deleted the account by then,
+ * and the member guard reads the status on every request, so the session stops either way.
+ */
+export const redisSessionCleanup = (
+  redis: Pick<RedisClient, 'set' | 'del'>,
+  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+): SessionCleanup => ({
   async denySession(sessionId) {
-    await redis.set(sessionDenyKey(sessionId), '1', 'EX', DENY_SECONDS);
+    await withTimeout(
+      redis.set(sessionDenyKey(sessionId), '1', 'EX', DENY_SECONDS),
+      timeoutMs,
+      'session deny write',
+    );
   },
   async clearEntitlements(memberId) {
-    await redis.del(entitlementCacheKey(memberId));
+    await withTimeout(
+      redis.del(entitlementCacheKey(memberId)),
+      timeoutMs,
+      'entitlement cache clear',
+    );
   },
 });

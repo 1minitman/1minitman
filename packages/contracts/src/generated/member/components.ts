@@ -911,6 +911,7 @@ export interface components {
             meetup_id: string | null;
             /** @enum {string} */
             safety_verdict: "clean" | "warned";
+            /** @description Always empty, for the sender and the receiver alike (P-1032, TRX-808): the filter’s rule keys are its internals. The receiver’s warning is `safety_verdict` `warned`. */
             safety_flags: string[];
             attachments: components["schemas"]["MessageAttachment"][];
             reactions: components["schemas"]["MessageReaction"][];
@@ -2521,6 +2522,7 @@ export interface components {
             capacity: number | null;
             join_rule: components["schemas"]["MeetupJoinRule"];
             status: components["schemas"]["MeetupStatus"];
+            /** @description The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033). */
             share_with_trusted: boolean;
             /** Format: date-time */
             invite_expires_at: string | null;
@@ -2567,8 +2569,12 @@ export interface components {
             /** Format: uuid */
             user_id: string;
             status: components["schemas"]["RsvpStatus"];
+            /** @description Whether this member added the date to their calendar. Always false for the other person's RSVP (P-1033). */
             added_to_calendar: boolean;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When this member answered. Always null for the other person's RSVP (P-1033).
+             */
             responded_at: string | null;
         };
         /** @enum {string} */

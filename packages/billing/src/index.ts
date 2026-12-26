@@ -47,6 +47,7 @@ export {
 export {
   eventOf,
   LIVE_STATUSES,
+  pausedOf,
   statusOf,
   transactionKindOf,
   type PreviousSubscription,

@@ -2,7 +2,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { SpecClip } from '@/components/discovery/spec-clip';
@@ -15,14 +15,15 @@ import {
   type ReactionSurface,
   type ReactionKind,
 } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -80,7 +81,7 @@ export default function SpecProfileScreen() {
       if (outcome.sent && outcome.result.match) router.replace(`/match/${outcome.result.match.id}`);
       else router.back();
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
@@ -94,7 +95,7 @@ export default function SpecProfileScreen() {
       done(spec.data.user_id);
       router.back();
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     }
   };
 
@@ -114,7 +115,7 @@ export default function SpecProfileScreen() {
                 ? t('spec.verifyToSee')
                 : error.reason === 'not_found'
                   ? t('spec.notFound')
-                  : messageOr(t, messageKeyFor(error), 'error.internal')}
+                  : errorText(t, error)}
             </Text>
           </View>
         )}
@@ -148,9 +149,9 @@ export default function SpecProfileScreen() {
               testID="spec.photos"
             >
               {photos.map((url, index) => (
-                <Image
+                <RemoteImage
                   key={url}
-                  source={{ uri: url }}
+                  uri={url}
                   accessibilityLabel={fillMessage(t('spec.photo'), {
                     position: index + 1,
                     count: photos.length,

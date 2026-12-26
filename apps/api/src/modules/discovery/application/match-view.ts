@@ -37,13 +37,17 @@ export interface MatchRow {
     mainPhotoMediaId: string | null;
     distanceKm: number | null;
     sharedSpecs: string[];
+    /** Invisible, or (P-1030) their `show_active_status` is off: never "active now". */
     invisible: boolean;
   };
 }
 
 export interface MatchReader {
   role(memberId: string): Promise<string | null>;
-  /** The match when the member is one of its two people and the other's profile is readable. */
+  /**
+   * The match when it is `active`, the member is one of its two people and the other's profile is
+   * readable (P-1030: any other status reads as an unknown id).
+   */
   match(memberId: string, matchId: string): Promise<MatchRow | null>;
   /** Rule 21: `seen_by_a_at` or `seen_by_b_at`, whichever is the member's, the first time. */
   markSeen(memberId: string, matchId: string): Promise<void>;

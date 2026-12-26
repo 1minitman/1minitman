@@ -9,11 +9,11 @@ import { z } from 'zod';
 import { ErrorText } from '@/components/feedback';
 import { refusalText } from '@/components/profile/upload-status';
 import { useConfig } from '@/lib/config';
-import { isAppError, messageKeyFor, toAppError } from '@/lib/errors';
+import { isAppError, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { uuidv7 } from '@/lib/id';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   CHAT_CONTEXTS,
@@ -27,6 +27,7 @@ import {
 import { useMediaUpload } from '@/lib/use-media-upload';
 import { REPORT_DETAILS_MAX, REPORT_SCREENSHOTS_MAX } from '@1minitman/contracts';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { forgetMember } from '@/lib/forget-member';
 
 type Step = 'reason' | 'details' | 'sent';
 
@@ -134,7 +135,11 @@ export default function Report() {
       setSent(made);
       setStep('sent');
       // An also-block hides the pair at once: every list read again.
-      if (alsoBlock && !aboutGroup) void queryClient.invalidateQueries();
+      if (alsoBlock && !aboutGroup) {
+        // Nothing of theirs stays cached (P-1044).
+        forgetMember(queryClient, [userId]);
+        void queryClient.invalidateQueries();
+      }
     } catch (thrown) {
       failed();
       setError(
@@ -142,7 +147,7 @@ export default function Report() {
           ? t('h3.limit')
           : isAppError(thrown) && thrown.reason === 'media_not_ready'
             ? t('h3.shots.pending')
-            : messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'),
+            : errorText(t, toAppError(thrown)),
       );
     } finally {
       sending.current = false;
@@ -210,7 +215,7 @@ export default function Report() {
               ) : reasons.error ? (
                 <View className="gap-2">
                   <ErrorText testID="h3.reasons.error">
-                    {messageOr(t, messageKeyFor(toAppError(reasons.error)), 'error.internal')}
+                    {errorText(t, toAppError(reasons.error))}
                   </ErrorText>
                   <Button
                     label={t('common.retry')}
@@ -309,7 +314,7 @@ export default function Report() {
                   <ErrorText testID="h3.shots.error">
                     {shot.state.phase === 'refused'
                       ? refusalText(t, shot.state.refusal)
-                      : messageOr(t, messageKeyFor(shot.state.error), 'error.internal')}
+                      : errorText(t, shot.state.error)}
                   </ErrorText>
                 ) : null}
                 {shots.length < shotsMax ? (

@@ -22,6 +22,11 @@ interface SignInState {
   recovery: { started: ResetStarted | null; token: ResetToken | null };
   /** Why the reset started again at R1 (a spent token), shown there once. */
   recoveryNotice: string | null;
+  /**
+   * Why the sign-in started again at L1 or P1 (a spent or expired pending or link token, or an
+   * expired code), shown there once (P-1028 (TRX-804) M5).
+   */
+  signInNotice: string | null;
   /** S2: the account a provider's e-mail belongs to, to prove before linking (MOD-03-MOB-04). */
   providerLink: { provider: Provider; link: LinkRequired } | null;
   /** S1·E: the provider whose login no account uses. */
@@ -39,6 +44,9 @@ interface SignInState {
   /** The token was spent or ran out: back to R1 with the reason. */
   resetEnded: (notice: string) => void;
   clearRecoveryNotice: () => void;
+  /** The pending, link or phone sign-in can no longer finish: back to L1 or P1 with the reason. */
+  signInEnded: (notice: string) => void;
+  clearSignInNotice: () => void;
   linkProvider: (provider: Provider, link: LinkRequired) => void;
   providerNotLinked: (provider: Provider) => void;
   locked: (until: string) => void;
@@ -55,6 +63,7 @@ const initial = {
   phone: null,
   recovery: noRecovery,
   recoveryNotice: null,
+  signInNotice: null,
   providerLink: null,
   notLinked: null,
   lockedUntil: null,
@@ -74,6 +83,9 @@ export const useSignInStore = create<SignInState>()((set) => ({
   resetVerified: (token) => set((state) => ({ recovery: { ...state.recovery, token } })),
   resetEnded: (recoveryNotice) => set({ recovery: noRecovery, recoveryNotice }),
   clearRecoveryNotice: () => set({ recoveryNotice: null }),
+  signInEnded: (signInNotice) =>
+    set({ signInNotice, pending: null, sent: null, phone: null, providerLink: null }),
+  clearSignInNotice: () => set({ signInNotice: null }),
   linkProvider: (provider, link) => set({ providerLink: { provider, link }, notLinked: null }),
   providerNotLinked: (provider) => set({ notLinked: provider, providerLink: null }),
   locked: (lockedUntil) => set({ lockedUntil, pending: null, sent: null, phone: null }),
@@ -88,6 +100,7 @@ export const useSignInStore = create<SignInState>()((set) => ({
       providerLink: null,
       notLinked: null,
       lockedUntil: null,
+      signInNotice: null,
     }),
   reset: () => set({ ...initial }),
 }));

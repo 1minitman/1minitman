@@ -5,9 +5,9 @@ import { Linking, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
 import { refusalText } from '@/components/profile/upload-status';
 import { useConfigStore } from '@/lib/config';
-import { isAppError, messageKeyFor, toAppError } from '@/lib/errors';
+import { isAppError, toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { limitsFromConfig, uploadMedia, type UploadState } from '@/lib/media-upload';
 import { uploadPorts } from '@/lib/media-upload-ports';
 import { saveVoiceAnswer, type PromptPosition } from '@/lib/prompts';
@@ -69,7 +69,7 @@ export const VoiceAnswer = ({
         return;
       }
       if (last.phase === 'failed') {
-        setError(messageOr(t, messageKeyFor(last.error), 'error.internal'));
+        setError(errorText(t, last.error));
         return;
       }
       if (last.phase !== 'done') return;
@@ -79,7 +79,7 @@ export const VoiceAnswer = ({
       setError(
         isAppError(thrown) && thrown.reason === 'media_not_ready'
           ? t('pm8.voice.pending')
-          : messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'),
+          : errorText(t, toAppError(thrown)),
       );
     } finally {
       setSaving(false);

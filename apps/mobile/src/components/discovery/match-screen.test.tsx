@@ -15,6 +15,8 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => ({ id: '0190f0f0-0000-7000-8000-0000000000a9' }),
+  // P-1044: D5 leaves once its member is blocked here (lib/use-leave-if-blocked.test.tsx).
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockHaptic = jest.fn();
@@ -115,9 +117,9 @@ describe('D5 It’s a match', () => {
     expect(match).toHaveBeenCalledWith('0190f0f0-0000-7000-8000-0000000000a9');
     expect(screen.getByTestId('match.mark')).toBeOnTheScreen();
     expect(screen.getByText('Amaka, 27')).toBeOnTheScreen();
-    expect(screen.getByTestId('match.photo').props.source).toEqual({
-      uri: 'https://media.example.test/amaka.webp',
-    });
+    expect(screen.getByTestId('match.photo').props.source).toEqual([
+      { uri: 'https://media.example.test/amaka.webp' },
+    ]);
     expect(screen.getByTestId('match.countdown')).toHaveTextContent(
       'Your intro is open for 23 h 41 min.',
     );
@@ -318,5 +320,21 @@ describe('D5 It’s a match', () => {
     expect(await screen.findByTestId('match.skipFailed')).toBeOnTheScreen();
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(screen.getByTestId('match.skipIntro')).toBeEnabled();
+  });
+
+  it('409 already_decided on Skip (P-1028, TRX-804, M16): the match is read again; Skip and Start go', async () => {
+    match.mockResolvedValueOnce(VIEW({ intro_session_id: SID, intro_status: 'live' }));
+    match.mockResolvedValue(VIEW({ intro_session_id: SID, intro_status: 'decided' }));
+    entitlements.mockResolvedValue(plan(true));
+    skip.mockRejectedValue(problem('already_decided', 409));
+    await open();
+    await fireEvent.press(await screen.findByTestId('match.skipIntro'));
+    expect(await screen.findByTestId('match.skipFailed')).toHaveTextContent(
+      /already made your choice/,
+    );
+    await waitFor(() => expect(screen.queryByTestId('match.skipIntro')).toBeNull());
+    expect(screen.queryByTestId('match.startIntro')).toBeNull();
+    expect(match).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('match.keepBrowsing')).toBeOnTheScreen();
   });
 });

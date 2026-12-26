@@ -1,8 +1,8 @@
 import { Button } from '@1minitman/ui-native';
 import { View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
 
 /**
  * A billing read that failed (P-1011, M18): the reason and Retry, as the hub (BL1) shows it. A
@@ -21,9 +21,7 @@ export const BillingReadError = ({
   const t = useTranslate();
   return (
     <View className="gap-2" testID={testID}>
-      <ErrorText testID={`${testID}.message`}>
-        {messageOr(t, messageKeyFor(toAppError(error)), 'error.internal')}
-      </ErrorText>
+      <ErrorText testID={`${testID}.message`}>{errorText(t, toAppError(error))}</ErrorText>
       <Button
         label={t('common.retry')}
         variant="secondary"

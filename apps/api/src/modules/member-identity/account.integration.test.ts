@@ -438,6 +438,35 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       );
     });
 
+    test('P-1030: a save that changes show_active_status runs the after-save step once, after the commit; an unchanged or absent one never', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const seen: unknown[] = [];
+      const withHook = appWith({
+        ...fullDeps(),
+        activeStatusSaved: async (memberId, shown) => {
+          // After the commit: the saved value is already what another connection reads.
+          const [row] = await admin.db.execute<{ shown: boolean }>(sql`
+            SELECT show_active_status AS shown FROM user_settings WHERE user_id = ${memberId}::uuid`);
+          seen.push([memberId, shown, row?.shown]);
+        },
+      });
+      const put = (body: unknown) => call(pair, 'PUT', '/me/settings', body, withHook);
+      expect((await put({ theme: 'dark' })).status).toBe(200);
+      expect((await put({ show_active_status: true })).status).toBe(200);
+      expect(seen).toEqual([]);
+      const off = await put({ show_active_status: false });
+      expect(off.status).toBe(200);
+      expect((await json(off)).show_active_status).toBe(false);
+      expect(seen).toEqual([[id, false, false]]);
+      expect((await put({ show_active_status: false, data_saver: true })).status).toBe(200);
+      expect((await put({ show_active_status: true })).status).toBe(200);
+      expect(seen).toEqual([
+        [id, false, false],
+        [id, true, true],
+      ]);
+    });
+
     test("settings: C8's coach is recorded once, by the server's clock, and never cleared (TRX-196)", async () => {
       const id = await newMember();
       const pair = await signIn(id);

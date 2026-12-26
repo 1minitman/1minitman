@@ -6,6 +6,7 @@ import {
 } from '@1minitman/contracts';
 import type { SanctionAccountStatus as AccountStatus } from '@1minitman/db';
 import { RedisClient } from 'bun';
+import { publishTimeoutMs, timeoutValue, type PublishTimeout } from '../platform/redis-timeouts';
 
 // The worker's copy of the API's AccountSignal (MOD-05-API-07, #391; MOD-05-WRK-01, TRX-217): when
 // `restrictions.expire` lifts a sanction, the member's open clients learn at once. The cached
@@ -45,7 +46,14 @@ export interface WorkerAccountSignal {
   close(): void;
 }
 
-const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
+// P-1006, TRX-782: the timeout may be a getter (`vendors.redis.publish_timeout_ms`), read at each
+// command.
+const withTimeout = async <T>(
+  work: Promise<T>,
+  timeout: PublishTimeout,
+  what: string,
+): Promise<T> => {
+  const ms = timeoutValue(timeout);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -61,7 +69,7 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promi
 
 export const createWorkerAccountSignal = (
   redis: AccountSignalRedis,
-  timeoutMs: number = ACCOUNT_SIGNAL_TIMEOUT_MS,
+  timeoutMs: PublishTimeout = ACCOUNT_SIGNAL_TIMEOUT_MS,
 ): WorkerAccountSignal => ({
   async changed(userId, status) {
     await withTimeout(redis.del(entitlementCacheKey(userId)), timeoutMs, 'entitlements clear');
@@ -79,13 +87,16 @@ export const createWorkerAccountSignal = (
   close: () => redis.close(),
 });
 
-/** From `REDIS_URL`, or null without it (local runs): the lift is committed, no event is sent. */
+/**
+ * From `REDIS_URL`, or null without it (local runs): the lift is committed, no event is sent.
+ * The timeout is the key last read by the runner (P-1006).
+ */
 export const accountSignalFromEnv = (
   env: Record<string, string | undefined>,
   connect: (url: string) => AccountSignalRedis = (url) => new RedisClient(url),
 ): WorkerAccountSignal | null => {
   const url = env.REDIS_URL?.trim();
-  return url ? createWorkerAccountSignal(connect(url)) : null;
+  return url ? createWorkerAccountSignal(connect(url), publishTimeoutMs) : null;
 };
 
 export const accountSignalFromProcess = () => accountSignalFromEnv(process.env);

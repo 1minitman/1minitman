@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { RedisClient } from 'bun';
 import type { PendingSignIn, SignInState } from '../application/sign-in-ports';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 export type { PendingSignIn, SignInState };
@@ -73,7 +74,7 @@ const voided = (pending: StoredPending, mark: string | null): boolean =>
   mark !== null && (pending.begunAt ?? 0) <= Number(mark);
 
 /** The time on the Redis server, in ms since the epoch: `TIME` answers seconds and microseconds. */
-const redisTime = async (redis: RedisClient): Promise<number> => {
+const redisTime = async (redis: Pick<RedisClient, 'send'>): Promise<number> => {
   const answer: unknown = await redis.send('TIME', []);
   const [seconds, micros] = Array.isArray(answer) ? answer.map(Number) : [];
   if (!Number.isFinite(seconds) || !Number.isFinite(micros)) {
@@ -88,10 +89,21 @@ const redisTime = async (redis: RedisClient): Promise<number> => {
  * `admin.pending_signin_seconds`, lower-only, 60 to 300).
  */
 export const createRedisSignInState = (
-  redis: RedisClient,
+  client: RedisClient,
   clock?: () => number,
-  options: { pendingSeconds?: LiveNumber } = {},
+  options: { pendingSeconds?: LiveNumber; timeoutMs?: LiveNumber } = {},
 ): SignInState => {
+  // P-1022 (TRX-798): every command, `TIME` included, has the live
+  // `vendors.redis.command_timeout_ms`. A timeout rejects as a Redis failure does, so a pending
+  // sign-in is never read as present, a TOTP step never counts as claimed and no turn is granted:
+  // the sign-in is refused, never let through.
+  const timeoutMs = options.timeoutMs ?? REALTIME_REDIS_TIMEOUT_MS;
+  const redis = {
+    send: (command: string, args: string[]): Promise<unknown> =>
+      withTimeout(client.send(command, args), timeoutMs, `admin sign-in ${command}`),
+    get: (key: string) => withTimeout(client.get(key), timeoutMs, 'admin sign-in GET'),
+    del: (key: string) => withTimeout(client.del(key), timeoutMs, 'admin sign-in DEL'),
+  };
   const now = (): Promise<number> => (clock ? Promise.resolve(clock()) : redisTime(redis));
   const pendingLife = () => String(liveValue(options.pendingSeconds ?? PENDING_SIGNIN_SECONDS));
   return {

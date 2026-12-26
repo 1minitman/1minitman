@@ -6,12 +6,13 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { UndoToast } from '@/components/undo-toast';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
+import { forgetMember } from '@/lib/forget-member';
 
 /**
  * H4 Block (MOD-09-MOB-01, P-0747, TRX-524; plan §7 row 2): a sheet. Confirm ("Block {name}",
@@ -37,8 +38,7 @@ export default function BlockSheet() {
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
 
-  const say = (thrown: unknown) =>
-    setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+  const say = (thrown: unknown) => setError(errorText(t, toAppError(thrown)));
 
   const confirm = async () => {
     if (!userId || !surface || sending.current) return;
@@ -51,7 +51,9 @@ export default function BlockSheet() {
       noteBlocked(userId);
       setBlock(made);
       setUndoOpen(true);
-      // The pair stop seeing each other at once: every list read again.
+      // The pair stop seeing each other at once: nothing of theirs stays cached (P-1044), and
+      // every list is read again.
+      forgetMember(queryClient, [userId]);
       void queryClient.invalidateQueries();
     } catch (thrown) {
       say(thrown);

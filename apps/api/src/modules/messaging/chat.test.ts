@@ -128,7 +128,6 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
           effectKey: null,
           meetupId: null,
           safetyVerdict: 'clean',
-          safetyFlags: [],
           createdAt: T,
           cursorKey: K,
           deletedAt: T,

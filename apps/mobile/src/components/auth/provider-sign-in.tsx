@@ -11,9 +11,10 @@ import {
 } from '@/lib/auth/oauth';
 import { providerTokens } from '@/lib/auth/provider-tokens';
 import { session } from '@/lib/auth/session';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSignInStore } from '@/stores/sign-in';
 
@@ -34,8 +35,11 @@ export const useProviderSignIn = ({
   const [pending, setPending] = useState<Provider | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const attempt = useRef(0);
+  // P-1012 (X1): a 429 holds the provider buttons until its wait is over.
+  const wait = useRetryWait();
 
   const start = async (provider: Provider, intent: 'sign_in' | 'sign_up' = 'sign_in') => {
+    if (wait.waiting) return;
     const mine = ++attempt.current;
     const current = () => attempt.current === mine;
     setFailure(null);
@@ -67,7 +71,11 @@ export const useProviderSignIn = ({
         router.replace(begun ? '/signed-in' : '/');
       }
     } catch (thrown) {
-      if (current()) setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      if (current()) {
+        const error = toAppError(thrown);
+        wait.holdFor(error);
+        setFailure(errorText(t, error));
+      }
     } finally {
       if (current()) setPending(null);
     }
@@ -78,7 +86,7 @@ export const useProviderSignIn = ({
     setPending(null);
   };
 
-  return { pending, failure, start, cancel };
+  return { pending, failure, start, cancel, waiting: wait.waiting };
 };
 
 /** The menu drawer's scrim opacity (D3), so every sheet dims alike. */

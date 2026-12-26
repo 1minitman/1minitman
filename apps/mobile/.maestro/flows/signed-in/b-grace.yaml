@@ -1,0 +1,18 @@
+# P-0997 (TRX-772): BL5 in its grace period, day 4 of 7 (the runner writes it: --billing grace).
+appId: ${APP_ID}
+name: BL5 · payment did not go through
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://billing/grace
+- extendedWaitUntil:
+    visible:
+      id: 'bl5.four'
+    timeout: 15000
+- takeScreenshot: b-grace

@@ -4823,6 +4823,7 @@ export interface components {
             capacity: number | null;
             join_rule: components["schemas"]["MeetupJoinRule"];
             status: components["schemas"]["MeetupStatus"];
+            /** @description The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033). */
             share_with_trusted: boolean;
             /** Format: date-time */
             invite_expires_at: string | null;

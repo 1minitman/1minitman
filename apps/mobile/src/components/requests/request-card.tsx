@@ -2,14 +2,15 @@ import { Button, Text } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Alert, Image, Pressable, View } from 'react-native';
+import { Alert, Pressable, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * Accept and Decline for one request (H7 and H8). Accept opens the conversation (D9), or first shows
@@ -43,10 +44,7 @@ export const useAnswerRequest = () => {
       if (error.reason === 'not_pending' || error.status === 404) refresh();
       setFailed({
         id: request.id,
-        text:
-          error.reason === 'not_pending'
-            ? t('requests.answered')
-            : messageOr(t, messageKeyFor(error), 'error.internal'),
+        text: error.reason === 'not_pending' ? t('requests.answered') : errorText(t, error),
       });
     } finally {
       setBusy(null);
@@ -115,7 +113,7 @@ export const RequestCard = ({
       >
         <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
           {request.sender.photo_url ? (
-            <Image source={{ uri: request.sender.photo_url }} className="h-full w-full" />
+            <RemoteImage uri={request.sender.photo_url} className="h-full w-full" />
           ) : null}
         </View>
         <View className="flex-1 gap-0.5">

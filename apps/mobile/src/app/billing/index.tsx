@@ -23,11 +23,12 @@ import {
   type MemberBilling,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 type Notice = { text: string; action: string | null; onPress: (() => void) | null };
 
@@ -43,6 +44,8 @@ type Notice = { text: string; action: string | null; onPress: (() => void) | nul
  * Restore purchases waits for the store SDK. From D17's Plan row; read again on focus.
  */
 export default function PlanAndBilling() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);
@@ -99,9 +102,7 @@ export default function PlanAndBilling() {
     if (!billing.data) {
       return (
         <View className="gap-2">
-          <ErrorText testID="billing.error">
-            {messageOr(t, messageKeyFor(toAppError(billing.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="billing.error">{errorText(t, toAppError(billing.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

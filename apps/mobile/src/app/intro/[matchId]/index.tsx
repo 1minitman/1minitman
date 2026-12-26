@@ -7,10 +7,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CountdownRing } from '@/components/intro/countdown-ring';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import {
   INTRO_TEXT_MAX_DEFAULT,
   INTRO_VOICE_MAX_DEFAULT,
@@ -29,6 +30,7 @@ import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
 const length = (text: string) => Array.from(text.trim()).length;
@@ -47,12 +49,15 @@ export default function IntroScreen() {
   const router = useRouter();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
   const { match, session, sessionId } = useIntroSession(matchId);
+  useLeaveIfBlocked(match.data?.other.user_id);
   const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
   const still = useReduceMotion();
   const warn = useHaptic('double-soft');
   const queryClient = useQueryClient();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // P-1012 (X1): a 429 holds Send until its wait is over.
+  const wait = useRetryWait();
   const [voiceMode, setVoiceMode] = useState(false);
   const mounted = useRef(true);
   useEffect(
@@ -126,7 +131,7 @@ export default function IntroScreen() {
         ? t('intro.badge')
         : reason === 'not_found'
           ? t('intro.unavailable')
-          : messageOr(t, messageKeyFor(toAppError(failure)), 'error.internal');
+          : errorText(t, toAppError(failure));
     return frame(
       <>
         <ErrorText testID="intro.error">{message}</ErrorText>
@@ -169,9 +174,20 @@ export default function IntroScreen() {
   const name = match.data.other.nickname;
   const { mine, theirs } = introMessages(data, match.data.other.user_id);
 
+  // A refused send that says the session moved on is read again: `already_sent`, and 409
+  // `conversation_not_live` (P-1028 (TRX-804) M16), whose new state takes the composer away (the
+  // match too, as a block or an ended match also answers it).
+  const reread = (error: AppError) => {
+    if (error.reason === 'already_sent') void refetch();
+    if (error.reason === 'conversation_not_live') {
+      void refetch();
+      void match.refetch();
+    }
+  };
+
   const send = async () => {
     const body = text.trim();
-    if (!body || sending || length(body) > textMax) return;
+    if (!body || sending || wait.waiting || length(body) > textMax) return;
     setSending(true);
     setSendError(null);
     try {
@@ -181,8 +197,11 @@ export default function IntroScreen() {
       );
       setText('');
     } catch (thrown) {
-      setSendError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
-      if (toAppError(thrown).reason === 'already_sent') void refetch();
+      // A 422 on the message says what is wrong with it (P-1012, X2).
+      const error = toAppError(thrown);
+      wait.holdFor(error);
+      setSendError(fieldErrorText(t, error, 'body', t('intro.message')) ?? errorText(t, error));
+      reread(error);
     } finally {
       setSending(false);
     }
@@ -208,8 +227,8 @@ export default function IntroScreen() {
           const wait = MEDIA_WAITS_MS[attempt];
           if (!mayBeProcessing(error)) {
             setVoiceLine(null);
-            setSendError(messageOr(t, messageKeyFor(error), 'error.internal'));
-            if (error.reason === 'already_sent') void refetch();
+            setSendError(errorText(t, error));
+            reread(error);
             return;
           }
           if (wait === undefined) {
@@ -337,7 +356,7 @@ export default function IntroScreen() {
           <Button
             label={t('intro.send')}
             testID="intro.send"
-            disabled={sending || tooLong || length(text) === 0}
+            disabled={sending || wait.waiting || tooLong || length(text) === 0}
             onPress={() => void send()}
           />
           <Button

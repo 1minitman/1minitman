@@ -26,7 +26,20 @@ export class CatalogueMismatchError extends Error {
  * are pg-boss defaults: no source gives numbers and `worker_jobs` has no column for them
  * (GAP-MOD00-32).
  */
-export const RETRY_POLICY = { retryBackoff: true } as const;
+/**
+ * P-1059 (TRX-835; P-1057 E2): how long pg-boss keeps a job's payload (which can name a member),
+ * set here rather than left to pg-boss's defaults so it cannot quietly grow. A finished job
+ * (completed, failed or cancelled) is deleted 7 days after it finished; a job never started is
+ * kept at most 14 days. Erasure relies on these bounds (ERASURE_EXCEPTIONS, `pgboss.job`).
+ */
+export const QUEUE_DELETE_AFTER_SECONDS = 7 * 24 * 60 * 60;
+export const QUEUE_RETENTION_SECONDS = 14 * 24 * 60 * 60;
+
+export const RETRY_POLICY = {
+  retryBackoff: true,
+  deleteAfterSeconds: QUEUE_DELETE_AFTER_SECONDS,
+  retentionSeconds: QUEUE_RETENTION_SECONDS,
+} as const;
 
 /** The queue options of one job: the retry policy, and its own expiry when it sets one. */
 export const queuePolicy = (job: Pick<JobDefinition, 'expireInSeconds'>) =>

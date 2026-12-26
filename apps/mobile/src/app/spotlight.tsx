@@ -6,9 +6,9 @@ import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { SPOTLIGHT_KEY, spotlightCalls, turnState, type SpotlightView } from '@/lib/spotlight';
 import { useFlag } from '@/stores/flags';
@@ -43,7 +43,7 @@ export default function Spotlight() {
       );
     } catch (thrown) {
       if (before) queryClient.setQueryData(SPOTLIGHT_KEY, before);
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setSaving(false);
     }
@@ -68,7 +68,7 @@ export default function Spotlight() {
           <ErrorText testID="mf6.error">
             {reason === 'feature_disabled'
               ? t('spotlight.unavailable')
-              : messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
+              : errorText(t, toAppError(view.error))}
           </ErrorText>
           {reason === 'feature_disabled' ? null : (
             <Button

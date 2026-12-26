@@ -7,9 +7,9 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { newPasswordRefusal, recoveryCalls, resetTokenEnded } from '@/lib/auth/recovery';
 import { session } from '@/lib/auth/session';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -71,7 +71,7 @@ export default function NewPassword() {
         // The minimum is not known here, so the generic validation wording is shown (as E5).
         setPasswordError(t('error.validation'));
       } else {
-        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        setFailure(errorText(t, error));
       }
     } finally {
       setBusy(false);

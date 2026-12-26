@@ -903,6 +903,9 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       INSERT INTO notification_preferences (user_id, category_key, channel, enabled)
       VALUES (${memberId}, 'likes', 'email', false)`;
     const id = await memberRow('N98', 'in_app', { count: 2, secret_enc: 'c2VhbGVk' });
+    // P-1033 (TRX-809): the row's actor (here the member themself, the one fixture at hand) is
+    // copied to the inbox row, which a block deletes by it.
+    await owner`UPDATE notifications SET actor_user_id = ${memberId} WHERE id = ${id}`;
     expect(await deliver(deps().deps)).toEqual({
       id,
       templateCode: 'N98',
@@ -910,9 +913,14 @@ describe.skipIf(!ready)('notifications.deliver', () => {
       outcome: { kind: 'sent' },
       inboxOf: memberId,
     });
-    const items = await owner<{ template_code: string; params: unknown; deep_link: string }[]>`
-      SELECT template_code, params, deep_link FROM inbox_items WHERE user_id = ${memberId}`;
-    expect([...items]).toEqual([{ template_code: 'N98', params: { count: 2 }, deep_link: 'D16' }]);
+    const items = await owner<
+      { template_code: string; params: unknown; deep_link: string; actor: string | null }[]
+    >`
+      SELECT template_code, params, deep_link, actor_user_id::text AS actor
+        FROM inbox_items WHERE user_id = ${memberId}`;
+    expect([...items]).toEqual([
+      { template_code: 'N98', params: { count: 2 }, deep_link: 'D16', actor: memberId },
+    ]);
     expect(await state(id)).toMatchObject({
       status: 'sent',
       attempts: 1,

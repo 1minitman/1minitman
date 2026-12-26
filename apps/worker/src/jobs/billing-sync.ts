@@ -1,6 +1,6 @@
 import { RedisClient } from 'bun';
 import { readVendorTimeoutSql } from '@1minitman/db';
-import type { EntitlementSignalRedis } from '@1minitman/entitlements';
+import { createEntitlementSignal, type EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
   createFlutterwaveChargebacks,
   createFlutterwaveClient,
@@ -16,7 +16,6 @@ import {
   type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
-import { createWorkerEntitlementSignal } from '../entitlements/signal';
 import { defineJob } from '../platform/job';
 
 /** The Redis the signal needs, closed when the run ends. */
@@ -37,6 +36,19 @@ export interface VendorTimeouts {
   /** `vendors.flutterwave.timeout_ms`, the same. */
   flutterwaveMs: number;
 }
+
+/**
+ * P-1039 (TRX-815): the entitlement signal of `billing.sync`. Unlike the other jobs' it rejects
+ * on failure, so `billing.sync` retries it once, then logs it with the event's id and counts it
+ * (`notifyFailed`): never dropped unseen.
+ */
+export const billingSyncSignal = (redis: EntitlementSignalRedis) =>
+  createEntitlementSignal({
+    redis,
+    onError: (_member, error) => {
+      throw error;
+    },
+  });
 
 export const createBillingSync = (options: {
   /** Each client is built when a run starts, with the vendor timeouts read then (P-1005). */
@@ -70,7 +82,7 @@ export const createBillingSync = (options: {
       const redis = options.redis();
       const flutterwave = options.flutterwave?.(timeouts) ?? {};
       try {
-        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const entitlements = redis ? billingSyncSignal(redis) : null;
         const outcome = await syncRevenueCatEvents(
           {
             database,

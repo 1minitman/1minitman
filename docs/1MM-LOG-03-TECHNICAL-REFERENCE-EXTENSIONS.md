@@ -1335,7 +1335,7 @@ Every gap of type `TR` or `SCHEMA` raised in the documents, with the extension t
 | GAP-STD12-02 | TRX-014 (Applied); TRX-099 (Decided 26 Nov 2026)                                                            |
 | GAP-STD12-03 | TRX-052 (Applied)                                                                                           |
 | GAP-STD12-04 | TRX-093 (Decided 26 Nov 2026)                                                                               |
-| GAP-STD12-06 | TRX-011 (Applied)                                                                                           |
+| GAP-STD12-06 | Open (P-1059: no post-restore replay or erasure log existed; TRX-836, P-1060, builds both)                  |
 | GAP-STD12-07 | TRX-095 (Decided 26 Nov 2026)                                                                               |
 | GAP-STD13-01 | TRX-031 (Applied)                                                                                           |
 | GAP-STD13-06 | TRX-031 (Applied)                                                                                           |
