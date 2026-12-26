@@ -398,7 +398,7 @@ function AuditLog() {
       />
       {refusal ? (
         <div data-testid="audit.range-refused">
-          <Notice tone="warning" title={refusal}>
+          <Notice live tone="warning" title={refusal}>
             {t('admin.audit.range_refused_body')}
           </Notice>
         </div>

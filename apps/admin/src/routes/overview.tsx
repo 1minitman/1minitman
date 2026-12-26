@@ -7,6 +7,10 @@ import { PageHeader } from '../shell/page-header';
 
 export const Route = createFileRoute('/overview')({ component: Overview });
 
+// P-1080 (TRX-856): the status lines ("Running · v0.1.0 · staging") wrap on a 320 px screen
+// instead of making the page scroll sideways (WCAG 1.4.10).
+const WRAP = 'whitespace-normal';
+
 function Overview() {
   const health = useQuery(healthQuery);
   const ready = useQuery(readinessQuery);
@@ -28,11 +32,13 @@ function Overview() {
               value: (
                 <span data-testid="overview.status.api">
                   {health.isPending ? (
-                    <StatusBadge>{t('admin.overview.checking')}</StatusBadge>
+                    <StatusBadge className={WRAP}>{t('admin.overview.checking')}</StatusBadge>
                   ) : health.isError ? (
-                    <StatusBadge tone="error">{t('admin.overview.unreachable')}</StatusBadge>
+                    <StatusBadge tone="error" className={WRAP}>
+                      {t('admin.overview.unreachable')}
+                    </StatusBadge>
                   ) : (
-                    <StatusBadge tone="success">
+                    <StatusBadge tone="success" className={WRAP}>
                       {t('admin.overview.running', {
                         version: health.data.version,
                         environment: health.data.environment,
@@ -71,12 +77,14 @@ function Overview() {
 }
 
 function Dependency({ status, latency }: { status?: 'up' | 'down'; latency?: number }) {
-  if (!status) return <StatusBadge>{t('admin.overview.unknown')}</StatusBadge>;
+  if (!status) return <StatusBadge className={WRAP}>{t('admin.overview.unknown')}</StatusBadge>;
   return status === 'up' ? (
-    <StatusBadge tone="success">
+    <StatusBadge tone="success" className={WRAP}>
       {latency === undefined ? t('admin.overview.up') : t('admin.overview.up_latency', { latency })}
     </StatusBadge>
   ) : (
-    <StatusBadge tone="error">{t('admin.overview.down')}</StatusBadge>
+    <StatusBadge tone="error" className={WRAP}>
+      {t('admin.overview.down')}
+    </StatusBadge>
   );
 }

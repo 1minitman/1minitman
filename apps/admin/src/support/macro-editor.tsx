@@ -199,7 +199,7 @@ export function MacroEditor({
       </h2>
       {stale ? (
         <div className="mb-3" data-testid="macros.stale">
-          <Notice tone="warning" title={t('admin.macros.stale')}>
+          <Notice live tone="warning" title={t('admin.macros.stale')}>
             <Button variant="secondary" size="compact" onClick={() => void onReload()}>
               {t('admin.macros.load_latest')}
             </Button>

@@ -323,7 +323,7 @@ function CategoryEditor({
       </h2>
       {stale ? (
         <div className="mb-3" data-testid="help.stale">
-          <Notice tone="warning" title={t('admin.help.stale')}>
+          <Notice live tone="warning" title={t('admin.help.stale')}>
             <Button variant="secondary" size="compact" onClick={() => void onReload()}>
               {t('admin.help.load_latest')}
             </Button>

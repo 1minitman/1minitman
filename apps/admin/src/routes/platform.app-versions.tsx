@@ -10,6 +10,7 @@ import {
   TextInput,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { StepUpGate } from '../auth/step-up-gate';
@@ -362,6 +363,8 @@ function NewRule({
   const toast = useToast();
   const [draft, setDraft] = useState<VersionDraft>(() => versionDraft(platform, current[platform]));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const errors = versionErrors(draft);
   const asked = previewQuery(draft);
   const preview = useQuery({
@@ -382,7 +385,10 @@ function NewRule({
   const save = () => {
     setTried(true);
     setServer({});
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     create.mutate(versionBody(draft), {
       onSuccess: ({ version }) => {
         toast.show({
@@ -402,6 +408,7 @@ function NewRule({
         const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
         if (anyFieldError(fields)) {
           setServer(fields);
+          focusInvalid();
           return;
         }
         toast.show({ tone: 'error', message: problemMessage(problem) });
@@ -438,6 +445,7 @@ function NewRule({
     >
       <div className="flex flex-col gap-4">
         <ErrorSummary
+          focused
           errors={
             tried && errors.length > 0
               ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
