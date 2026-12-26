@@ -10,10 +10,10 @@ import { ErrorText } from '@/components/feedback';
 import { BILLING_KEY, BILLING_WEB_APP_KEY, billingCalls, manageUrl } from '@/lib/billing';
 import { CONVERSATIONS_KEY, chatsCalls, everyConversation } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import {
   LAPSE_KEY,
   keepableMedia,
@@ -95,9 +95,7 @@ export default function LapseChoices() {
         </Text>
       ) : (
         <View className="gap-2">
-          <ErrorText testID="bl6.error">
-            {messageOr(t, messageKeyFor(toAppError(view.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="bl6.error">{errorText(t, toAppError(view.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -110,9 +108,7 @@ export default function LapseChoices() {
   }
   if (!view.data || !me.data) {
     return frame(
-      <ErrorText testID="bl6.error">
-        {messageOr(t, messageKeyFor(toAppError(me.error ?? chats.error)), 'error.internal')}
-      </ErrorText>,
+      <ErrorText testID="bl6.error">{errorText(t, toAppError(me.error ?? chats.error))}</ErrorText>,
     );
   }
 
@@ -120,9 +116,7 @@ export default function LapseChoices() {
   if (!chats.data) {
     return frame(
       <View className="gap-2">
-        <ErrorText testID="bl6.chats.error">
-          {messageOr(t, messageKeyFor(toAppError(chats.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="bl6.chats.error">{errorText(t, toAppError(chats.error))}</ErrorText>
         <Button
           label={t('common.retry')}
           variant="secondary"
@@ -169,7 +163,7 @@ export default function LapseChoices() {
       setSaved(answer);
       void queryClient.invalidateQueries({ queryKey: LAPSE_KEY });
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setFailure(errorText(t, toAppError(thrown)));
     } finally {
       setSaving(false);
     }

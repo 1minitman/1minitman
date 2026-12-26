@@ -1,0 +1,37 @@
+# P-0997 (TRX-772): what a Gold member has been sent, each written by the runner's fixtures
+# (--plan gold --incoming-somewhat --request --spotlight --international): MF1 with one "somewhat",
+# H7 with a pending Direct Spec, MF6 during a live Spotlight turn, and GD2 listing GH.
+appId: ${APP_ID}
+name: MF1, H7, MF6, GD2 · a Gold member's received states
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://maybe
+- extendedWaitUntil:
+    visible:
+      id: 'maybe.count'
+    timeout: 15000
+- openLink: oneminitman://messages/requests
+- extendedWaitUntil:
+    visible:
+      id: 'requests.list.pending'
+    timeout: 15000
+- openLink: oneminitman://spotlight
+- extendedWaitUntil:
+    visible:
+      id: 'mf6.live'
+    timeout: 15000
+- openLink: oneminitman://upgrade/international
+# The country list comes from GET /config, which the app refreshes every 60 s and HTTP caches
+# for 60 s more: GH shows within two minutes of the runner opening it.
+- extendedWaitUntil:
+    visible:
+      id: 'gd2.country.GH'
+    timeout: 150000
+- takeScreenshot: b-received

@@ -29,9 +29,10 @@ tags:
           optional: true
       - waitForAnimationToEnd:
           timeout: 5000
-# L4 says so briefly, then the member is on D1.
+# L4 says so briefly, then the member is on D1 (or where their account status sends them:
+# P-0997's suspended member passes LANDING_ID=screen.H6).
 - extendedWaitUntil:
     visible:
-      id: 'screen.D1'
+      id: ${LANDING_ID || 'screen.D1'}
     timeout: 30000
 - takeScreenshot: auth-signed-in

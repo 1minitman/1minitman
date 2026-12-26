@@ -144,7 +144,7 @@ test('the defaults are synthetic, and the two members must differ', async () => 
   expect(out).toEqual([]);
   const bad = capture();
   expect(await runDevFixtures(['--billing', 'expired'], LOCAL_SOURCE, bad.io)).toBe(2);
-  expect(bad.err.join('\n')).toContain('--billing takes active or cancelled');
+  expect(bad.err.join('\n')).toContain('--billing takes active, cancelled, grace or trialing');
   // P-0973's options: bounded counts, a tag for the candidates, photos or pending media.
   for (const [argv, message] of [
     [['--photos', '7'], '--photos takes 2..6'],

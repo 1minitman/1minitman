@@ -1,6 +1,7 @@
 import type { Database, Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import type { BreachCheck } from '../../platform/passwords/breach';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import type { IntegrityVerifier } from './application/credential-ports';
@@ -34,6 +35,8 @@ import { postgresDeviceBans } from './infrastructure/device-bans';
 export interface CredentialCoreDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   rateLimits: RateLimits;
   breach: BreachCheck;
   integrity: IntegrityVerifier;
@@ -47,7 +50,7 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
   return {
     otp: createOtpService({
       store,
-      cooldown: createRedisResendCooldown(deps.redis),
+      cooldown: createRedisResendCooldown(deps.redis, deps.redisTimeoutMs),
       config,
       counter,
       hasher: argon2CodeHasher,
@@ -151,6 +154,8 @@ export type SignInModule = MemberSignIn & {
 export const createSignInModule = (deps: {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   core: CredentialCore;
   sessions: SessionTokensType;
   logger: Logger;
@@ -165,6 +170,7 @@ export const createSignInModule = (deps: {
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
     ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+    timeoutMs: deps.redisTimeoutMs,
   });
   const service = createMemberSignIn({
     database: deps.database,

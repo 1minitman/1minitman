@@ -23,10 +23,10 @@ import {
   type MemberBilling,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
 
 type Notice = { text: string; action: string | null; onPress: (() => void) | null };
@@ -99,9 +99,7 @@ export default function PlanAndBilling() {
     if (!billing.data) {
       return (
         <View className="gap-2">
-          <ErrorText testID="billing.error">
-            {messageOr(t, messageKeyFor(toAppError(billing.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="billing.error">{errorText(t, toAppError(billing.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

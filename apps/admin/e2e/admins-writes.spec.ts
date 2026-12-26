@@ -464,6 +464,62 @@ test.describe('unlock', () => {
   });
 });
 
+test.describe('P-1021 (X8): a 422 keeps the dialog open', () => {
+  const refusedReason = problem(422, 'validation', {
+    errors: [{ path: 'reason', code: 'contact_details', message: 'English' }],
+  });
+  for (const [op, id, label] of [
+    ['suspend', OTHER_ADMIN_ID, 'Reason'],
+    ['deactivate', OTHER_ADMIN_ID, 'Reason'],
+    ['reset_mfa', OTHER_ADMIN_ID, 'How you checked who they are'],
+    ['unlock', OTHER_ADMIN_ID, 'Reason'],
+    ['resend', INVITED_ID, 'Reason'],
+  ] as [AdminWriteOp, string, string][]) {
+    test(`P-1021: X8 (b) ${op}: a refused reason is said in the dialog, which keeps it`, async ({
+      page,
+    }) => {
+      await open(page, detailPath(id), {}, { refuse: { [op]: refusedReason } });
+      const dialog = await act(page, op);
+      await expect(page.getByTestId('admin.reason_refused')).toHaveText(
+        `Remove contact details from ${label}.`,
+      );
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('textbox', { name: /Reason|How you checked/ })).toHaveValue(
+        REASON,
+      );
+      await expect(page.getByTestId('rbac.sent')).toHaveCount(0);
+    });
+  }
+
+  test('P-1021: X8 (b) change names: a refused name is said under it, the dialog kept', async ({
+    page,
+  }) => {
+    await open(
+      page,
+      detailPath(OTHER_ADMIN_ID),
+      {},
+      {
+        refuse: {
+          update: problem(422, 'validation', {
+            errors: [{ path: 'display_name', code: 'reserved', message: 'English' }],
+          }),
+        },
+      },
+    );
+    await page.getByTestId('admin.action.update').click();
+    const dialog = page.getByRole('alertdialog');
+    await page.getByTestId('admin.names.display').fill('Admin');
+    await dialog.getByRole('textbox', { name: 'Reason' }).fill(REASON);
+    await dialog.getByRole('button', { name: 'Send for approval' }).click();
+    await expect(page.getByTestId('admin.names.display')).toHaveAccessibleDescription(
+      /That Display name isn.t available\. Try another\./,
+    );
+    await expect(dialog).toBeVisible();
+    await expect(page.getByTestId('admin.names.display')).toHaveValue('Admin');
+    await expect(dialog.getByRole('textbox', { name: 'Reason' })).toHaveValue(REASON);
+  });
+});
+
 test.describe('accessibility', () => {
   for (const theme of ['light', 'dark'] as const) {
     test(`the invite page and an action dialog have no violations in the ${theme} theme`, async ({

@@ -150,6 +150,28 @@ test.describe('maintenance (A31e)', () => {
     expect(console.sent('POST /admin/v1/config/maintenance')).toEqual([]);
   });
 
+  test('P-1021: X8 (d) a field the API refuses is said under it, and the form keeps what was typed', async ({
+    page,
+  }) => {
+    const console = await open(page, '/platform/maintenance', {}, { requests: [] });
+    console.answer('POST /admin/v1/config/maintenance', () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'message_key', code: 'not_allowed', message: 'English' }],
+      }),
+    );
+    await form(page).getByLabel('Starts').fill('2027-01-11T23:00');
+    await form(page).getByLabel('Banner text').fill('maint.db_upgrade');
+    await form(page).getByLabel('Reason').fill(REASON);
+    await form(page).getByRole('button', { name: 'Send for approval' }).click();
+    await expect(form(page).getByLabel('Banner text')).toHaveAccessibleDescription(
+      /That choice for Banner text isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('rbac.error-summary')).toContainText('Banner text');
+    await expect(form(page).getByLabel('Banner text')).toHaveValue('maint.db_upgrade');
+    await expect(form(page).getByLabel('Reason')).toHaveValue(REASON);
+    await expect(page.getByTestId('rbac.sent')).toHaveCount(0);
+  });
+
   test('ends the live window now with a reason, after "Confirm it\'s you"', async ({ page }) => {
     const console = await open(page);
     console.state.recentlyVerified = false;

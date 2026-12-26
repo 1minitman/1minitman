@@ -2,10 +2,10 @@ import { Button, Notice, StatusBadge, VoiceNote } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { formatDayTime } from '../auth/format';
-import { t } from '../lib/i18n';
+import { t, type MessageKey } from '../lib/i18n';
 import { voiceNoteLabels } from '../lib/labels';
 import { labelTexts, type PromptItem, type RejectReason } from '../lib/media-moderation';
-import { problemOf } from '../lib/problem';
+import { anyFieldError, fieldErrorsOf, problemOf } from '../lib/problem';
 import { MediaDecisionDialog } from './media-decision-dialog';
 import type { useModerationActions } from './media-actions';
 import { mediaDetailQuery } from './media-queries';
@@ -46,6 +46,17 @@ function PromptVoice({ mediaId }: { mediaId: string }) {
   );
 }
 
+// P-1021 (C2): the decide body's fields the dialog shows, and each field's name.
+type DialogField = 'reason' | 'code';
+const DIALOG_FIELDS: Readonly<Record<string, DialogField>> = {
+  reason: 'reason',
+  reason_code: 'code',
+};
+const DIALOG_LABEL: Record<DialogField, MessageKey> = {
+  reason: 'admin.media.reason',
+  code: 'admin.media.reason_code',
+};
+
 export function PromptRow({
   item,
   reasons,
@@ -60,10 +71,21 @@ export function PromptRow({
   const [open, setOpen] = useState<'approve' | 'remove' | null>(null);
   const [listening, setListening] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  // P-1021 (C2): the dialog's fields the API refused (422), said under each; the dialog stays open.
+  const [invalid, setInvalid] = useState<{ reason?: string; code?: string }>({});
   const labels = labelTexts(item.moderation_labels);
   const member = item.member.nickname ?? t('admin.media.no_nickname');
   const send = async (decision: 'approve' | 'remove', reason: string, code?: string) => {
+    setInvalid({});
     const outcome = await actions.decidePrompt(item.answer_id, decision, reason, code);
+    const fields =
+      outcome.kind === 'refused' && outcome.why === 'validation'
+        ? fieldErrorsOf(outcome.problem, DIALOG_FIELDS, (field) => t(DIALOG_LABEL[field]))
+        : {};
+    if (anyFieldError(fields)) {
+      setInvalid(fields);
+      return;
+    }
     if (outcome.kind === 'done') {
       setOpen(null);
       setRefused(null);
@@ -161,7 +183,12 @@ export function PromptRow({
         confirmLabel={t('admin.media.approve')}
         busy={actions.busy}
         onConfirm={(reason) => void send('approve', reason)}
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          setInvalid({});
+          setOpen(null);
+        }}
+        refused={invalid}
+        onEdit={() => setInvalid({})}
         testId="prompt.approve_dialog"
       />
       <MediaDecisionDialog
@@ -173,7 +200,12 @@ export function PromptRow({
         busy={actions.busy}
         notice={<Notice tone="warning" title={t('admin.media.prompt_remove_warning')} />}
         onConfirm={(reason, code) => void send('remove', reason, code)}
-        onClose={() => setOpen(null)}
+        onClose={() => {
+          setInvalid({});
+          setOpen(null);
+        }}
+        refused={invalid}
+        onEdit={() => setInvalid({})}
         testId="prompt.remove_dialog"
       />
     </li>

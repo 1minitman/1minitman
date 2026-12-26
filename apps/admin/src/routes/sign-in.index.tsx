@@ -5,7 +5,7 @@ import { useState, type FormEvent } from 'react';
 import { AuthFrame } from '../auth/auth-frame';
 import { formatClock } from '../auth/format';
 import { PasswordInput } from '../auth/password-input';
-import { usePause } from '../auth/use-pause';
+import { rateLimitEnd, usePause } from '../auth/use-pause';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf, type ApiProblem } from '../lib/problem';
@@ -122,6 +122,8 @@ function SignIn() {
       setMessage(messageFor(problem));
       setPassword('');
       if (problem.reason === 'locked' && problem.until) setLockedUntil(problem.until);
+      // P-1021 (C6): too many tries pauses the form too, for as long as the API says.
+      if (problem.reason === 'rate_limited') setLockedUntil(rateLimitEnd(problem));
     },
   });
 

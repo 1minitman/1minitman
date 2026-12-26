@@ -19,7 +19,7 @@ const SANCTION_CATEGORIES = [
 // at version 7, or as seeded (only `minor` has a step, GAP-MOD09-13) when told to; its PUT is 202
 // with an approval request, 412 unless If-Match is the version quoted. The reason codes are a few
 // of the seeded rows plus a retired one; POST is 202 or 409 for a code in use; PATCH is 202, 412
-// unless If-Match is the row's etag quoted, and 422 `illegal_state` when told a macro uses it.
+// unless If-Match is the row's etag quoted, and 409 `illegal_state` when told a macro uses it.
 
 export const LADDER_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-b20000000001';
 export const REASON_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-b20000000002';
@@ -129,7 +129,7 @@ export const answerSafetySanctions = (console: FakeConsole, options: { seeded?: 
       if (fake.calls.at(-1)?.ifMatch !== `"${item.etag}"`) {
         return problem(412, 'precondition_failed');
       }
-      if (state.macroUsesIt) return problem(422, 'illegal_state');
+      if (state.macroUsesIt) return problem(409, 'illegal_state');
       return accepted(REASON_APPROVAL);
     });
   }

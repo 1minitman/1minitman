@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
@@ -179,6 +179,65 @@ test.describe('deciding a case (A14, P-0789)', () => {
         reason: 'Spam in groups and new chats',
       },
     ]);
+  });
+
+  test('P-1021: X8 (h) a refused length, scope and reason code are said on the panel, the form kept', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    console.answer(DECIDE, () =>
+      problem(422, 'validation', {
+        errors: [
+          { path: 'duration_hours', code: 'out_of_range', message: 'English' },
+          { path: 'scope', code: 'not_allowed', message: 'English' },
+          { path: 'reason_code', code: 'not_allowed', message: 'English' },
+        ],
+      }),
+    );
+    await page.getByTestId('case_decide.decision').selectOption('restrict');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.duration').fill('24');
+    await page.getByTestId('case_decide.scope-group_posts').check();
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Spam in groups');
+    await dialog(page).getByRole('button', { name: 'Restrict' }).click();
+    // The fields are on the page: the dialog closes onto them.
+    await expect(dialog(page)).toHaveCount(0);
+    await expect(page.getByTestId('case_decide.duration')).toHaveAccessibleDescription(
+      /Check Length in hours: it isn.t in the right format\./,
+    );
+    await expect(page.getByTestId('case_decide.scope_error')).toHaveText(
+      /That choice for What the member cannot do isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('case_decide.reason_code')).toHaveAccessibleDescription(
+      /That choice for Reason code isn.t available\. Pick another\./,
+    );
+    await expect(page.getByTestId('case_decide.duration')).toHaveValue('24');
+    await expect(page.getByTestId('case_decide.reason_code')).toHaveValue('harassment');
+    await expect(page.getByTestId('case_decide.scope-group_posts')).toBeChecked();
+    expect(console.sent(DECIDE)).toHaveLength(1);
+  });
+
+  test('P-1021: X8 (h) a refused reviewer reason keeps the dialog open with what was typed', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    console.answer(DECIDE, () =>
+      problem(422, 'validation', {
+        errors: [{ path: 'reason', code: 'contact_details', message: 'English' }],
+      }),
+    );
+    await page.getByTestId('case_decide.decision').selectOption('restrict');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.scope-group_posts').check();
+    await page.getByTestId('case_decide.open').click();
+    await adminReason(page).fill('Call me on 0803 555 0100');
+    await dialog(page).getByRole('button', { name: 'Restrict' }).click();
+    await expect(dialog(page).getByTestId('case_decide.reason_refused')).toHaveText(
+      'Remove contact details from Your reason.',
+    );
+    await expect(adminReason(page)).toHaveValue('Call me on 0803 555 0100');
+    expect(console.sent(DECIDE)).toHaveLength(1);
   });
 
   test('a ban goes to a second admin: 202, the case stays claimed and says it is waiting', async ({

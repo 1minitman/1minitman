@@ -31,7 +31,7 @@ import {
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import { dataTableLabels } from '../lib/labels';
-import { call, problemMessage, problemOf } from '../lib/problem';
+import { anyFieldError, call, fieldErrorsOf, problemMessage, problemOf } from '../lib/problem';
 import { PageHeader } from '../shell/page-header';
 import { helpCategoriesQuery } from '../support/help-queries';
 import { supportCrumbs } from '../support/support-ui';
@@ -176,6 +176,24 @@ const FIELD_ERROR: Record<CategoryField, MessageKey> = {
   reason: 'admin.help.error_reason',
 };
 
+// P-1021 (X8): the API's body fields, by the form field each is typed in, and each field's name.
+const SERVER_FIELDS: Readonly<Record<string, CategoryField>> = {
+  key: 'key',
+  title_key: 'titleKey',
+  icon: 'icon',
+  deep_link: 'deepLink',
+  sort: 'sort',
+  reason: 'reason',
+};
+const FIELD_LABEL: Record<CategoryField, MessageKey> = {
+  key: 'admin.help.category_key',
+  titleKey: 'admin.help.category_title_key',
+  icon: 'admin.help.category_icon',
+  deepLink: 'admin.help.category_deep_link',
+  sort: 'admin.help.category_sort',
+  reason: 'admin.help.reason',
+};
+
 function CategoryEditor({
   category,
   onSaved,
@@ -198,20 +216,26 @@ function CategoryEditor({
   const [duplicate, setDuplicate] = useState(false);
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
+  // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
+  const [server, setServer] = useState<Partial<Record<CategoryField, string>>>({});
   const patch = category ? categoryPatch(category, form) : null;
   const unchanged = category !== undefined && patch === null;
-  const set = (next: Partial<CategoryForm>) => setForm((current) => ({ ...current, ...next }));
+  const set = (next: Partial<CategoryForm>) => {
+    setServer({});
+    setForm((current) => ({ ...current, ...next }));
+  };
   const errorOf = (field: CategoryField) =>
     field === 'key' && duplicate
       ? t('admin.help.error_duplicate_key')
       : shown.includes(field) && categoryErrors(form).includes(field)
         ? t(FIELD_ERROR[field])
-        : undefined;
+        : server[field];
 
   const save = async () => {
     const errors = categoryErrors(form);
     setShown(errors);
     setDuplicate(false);
+    setServer({});
     if (errors.length > 0 || unchanged) return;
     setBusy(true);
     try {
@@ -242,8 +266,11 @@ function CategoryEditor({
     } catch (error) {
       if (!isStepUpCancelled(error)) {
         const problem = problemOf(error);
+        // P-1021 (X8): a refused field is said under it, and the form keeps what was typed.
+        const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
         if (problem.reason === 'precondition_failed') setStale(true);
         else if (problem.reason === 'duplicate') setDuplicate(true);
+        else if (anyFieldError(fields)) setServer(fields);
         else toast.show({ tone: 'error', message: problemMessage(problem) });
       }
     } finally {

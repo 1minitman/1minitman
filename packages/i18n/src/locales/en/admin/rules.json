@@ -102,6 +102,7 @@
   "admin.rules.test_run": "Try it",
   "admin.rules.test_draft_invalid": "Fix the form above before trying it.",
   "admin.rules.test_limited": "You’ve tried too many samples. Wait a minute and try again.",
+  "admin.rules.test_pattern_refused": "The pattern was refused. The reason is under the pattern.",
   "admin.rules.test_rule": "This rule",
   "admin.rules.test_rule_set": "All live rules",
   "admin.rules.test_matched": "Rules that matched",

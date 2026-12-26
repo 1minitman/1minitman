@@ -14,6 +14,7 @@ import {
   searchTypeLabel,
 } from '../lib/console-shell';
 import { t } from '../lib/i18n';
+import { problemOf } from '../lib/problem';
 import { searchQuery } from './console-queries';
 
 // The global search (admin spec A04, board A-A04b): a field in the top bar, "/" to reach it, and
@@ -181,7 +182,7 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
           <SearchState
             state={state}
             pending={term.state === 'ready' && (results.isPending || settled !== raw)}
-            failed={results.isError && state === 'ready'}
+            failed={results.isError && state === 'ready' ? searchFailure(results.error) : undefined}
             empty={term.state === 'ready' && results.isSuccess && options.length === 0}
             query={term.state === 'ready' ? term.q : ''}
           />
@@ -198,6 +199,17 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
   );
 });
 
+/**
+ * Why the search failed. P-1021 (C7): too many searches (429) says how long to wait, as the API
+ * gives it, rather than that search is unavailable.
+ */
+const searchFailure = (error: unknown) => {
+  const problem = problemOf(error);
+  return problem.status === 429
+    ? t('admin.search.limited', { seconds: problem.retryAfterSeconds ?? 1 })
+    : t('admin.search.error');
+};
+
 const SearchState = ({
   state,
   pending,
@@ -207,7 +219,8 @@ const SearchState = ({
 }: {
   state: SearchState;
   pending: boolean;
-  failed: boolean;
+  /** The sentence for a failed search; none while it has not failed. */
+  failed: string | undefined;
   empty: boolean;
   query: string;
 }) => {
@@ -231,7 +244,7 @@ const SearchState = ({
   if (failed)
     return (
       <p className={line} role="alert">
-        {t('admin.search.error')}
+        {failed}
       </p>
     );
   if (empty)

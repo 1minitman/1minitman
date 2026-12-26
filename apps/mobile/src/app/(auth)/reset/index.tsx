@@ -6,9 +6,11 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { AuthIcon } from '@/components/auth/auth-icon';
 import { ErrorText } from '@/components/feedback';
+import { WaitBox } from '@/components/wait-box';
 import { recoveryCalls } from '@/lib/auth/recovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
@@ -24,10 +26,13 @@ export default function ResetStart() {
   const [email, setEmail] = useState(store.email);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // P-1012 (X3): a pause's or cooldown's countdown, or a 429's wait, holds Send code.
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
   const notice = store.recoveryNotice;
 
   const send = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setBusy(true);
     setFailure(null);
     store.clearRecoveryNotice();
@@ -35,7 +40,10 @@ export default function ResetStart() {
       store.resetStarted(email.trim(), await recoveryCalls.startReset(email));
       router.push('/reset/code');
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      const error = toAppError(thrown);
+      const held = wait.holdFor(error);
+      setCountdown(held && error.until !== null);
+      setFailure(errorText(t, error));
     } finally {
       setBusy(false);
     }
@@ -69,7 +77,11 @@ export default function ResetStart() {
         </View>
         {message ? (
           <View className="mt-4">
-            <ErrorText testID="reset.error">{message}</ErrorText>
+            {countdown && wait.waiting && failure ? (
+              <WaitBox message={failure} secondsLeft={wait.secondsLeft} testID="reset.wait" />
+            ) : (
+              <ErrorText testID="reset.error">{message}</ErrorText>
+            )}
           </View>
         ) : null}
 
@@ -78,7 +90,7 @@ export default function ResetStart() {
           <Button
             label={t('auth.reset.sendCode')}
             testID="reset.sendCode"
-            disabled={busy || !email.trim()}
+            disabled={busy || wait.waiting || !email.trim()}
             onPress={() => void send()}
           />
           <Button

@@ -5,7 +5,7 @@ import type { z } from 'zod';
 import { useSessionStore } from '@/stores/session';
 import { appInfo } from './app-info';
 import { env } from './env';
-import { AppError, clientError, errorFromResponse, isAppError } from './errors';
+import { AppError, clientError, errorFromResponse, isAppError, STANDING_REFUSALS } from './errors';
 import { REQUEST_POLICY } from './policy';
 
 // Named by GAP-MOD00-39 (b); the API's request metrics read them.
@@ -26,6 +26,12 @@ export interface ApiFetchOptions {
   /** When the current access token stops working, in epoch milliseconds; null when unknown. */
   accessTokenExpiresAt?: () => number | null;
   now?: () => number;
+  /**
+   * Told of a refusal that says the account itself changed mid-session (`STANDING_REFUSALS`:
+   * suspended or banned, deletion pending), so the member is read again and the guards route
+   * (P-1012, X4). The refusal still reaches the caller.
+   */
+  onStandingRefusal?: (error: AppError) => void;
 }
 
 /** An access token this close to its end is refreshed before the call, not after a `401`. */
@@ -122,6 +128,20 @@ const sendWith =
  * the refusal when the session has ended.
  */
 export const createApiFetch = (options: ApiFetchOptions) => {
+  const call = signedFetch(options);
+  return async (input: Request): Promise<Response> => {
+    try {
+      return await call(input);
+    } catch (thrown) {
+      if (isAppError(thrown) && STANDING_REFUSALS.has(thrown.reason)) {
+        options.onStandingRefusal?.(thrown);
+      }
+      throw thrown;
+    }
+  };
+};
+
+const signedFetch = (options: ApiFetchOptions) => {
   const send = sendWith(options);
   return async (input: Request): Promise<Response> => {
     let token = options.accessToken();
@@ -149,6 +169,13 @@ export const createApiFetch = (options: ApiFetchOptions) => {
 
 let refreshHandler: (() => Promise<string | null>) | null = null;
 
+let standingHandler: ((error: AppError) => void) | null = null;
+
+/** The auth client (`lib/auth/session`) says what a mid-session standing refusal does (X4). */
+export const setStandingRefusalHandler = (handler: ((error: AppError) => void) | null) => {
+  standingHandler = handler;
+};
+
 /** The auth client (`lib/auth/session`) says how an access token is renewed. */
 export const setAccessTokenRefresh = (handler: (() => Promise<string | null>) | null) => {
   refreshHandler = handler;
@@ -165,6 +192,7 @@ export const api = createMemberClient({
     accessToken: () => useSessionStore.getState().accessToken,
     accessTokenExpiresAt: () => useSessionStore.getState().accessTokenExpiresAt,
     refresh: () => (refreshHandler ? refreshHandler() : Promise.resolve(null)),
+    onStandingRefusal: (error) => standingHandler?.(error),
   }),
 });
 

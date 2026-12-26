@@ -13,7 +13,14 @@ import {
 } from '../lib/billing-actions';
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
-import { ApiError, call, problemMessage, problemOf } from '../lib/problem';
+import {
+  ApiError,
+  anyFieldError,
+  call,
+  fieldErrorsOf,
+  problemMessage,
+  problemOf,
+} from '../lib/problem';
 import { LIMITS } from '../lib/rbac';
 
 // A19's actions on a web subscription (MOD-10-ADM-01, P-0912; TRX-687): cancel at the period end,
@@ -46,6 +53,15 @@ const EXPLAIN: Record<SubscriptionAction, MessageKey> = {
   change: 'admin.billing.sub_change_explain',
 };
 
+// P-1021 (X8): the dialog's fields the API may refuse (422 `validation`), with their names.
+type DialogField = 'reason' | 'plan';
+type Refused = Partial<Record<DialogField, string>>;
+const FIELD_LABEL: Record<DialogField, MessageKey> = {
+  reason: 'admin.billing.reason',
+  plan: 'admin.billing.sub_change_to',
+};
+const SERVER_FIELDS = { reason: 'reason', plan: 'plan' } as const;
+
 const reasonOk = (reason: string) => {
   const length = reason.trim().length;
   return length >= LIMITS.reason.min && length <= LIMITS.reason.max;
@@ -56,10 +72,12 @@ const useSubscriptionAction = (subscriptionId: string) => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<Refused>({});
   const key = useActionKey();
 
   const run = async (action: SubscriptionAction, reason: string, plan?: string) => {
     setBusy(true);
+    setRefused({});
     try {
       await stepUp.run(
         () =>
@@ -116,7 +134,16 @@ const useSubscriptionAction = (subscriptionId: string) => {
         toast.show({ tone: 'error', message: t('admin.billing.no_answer') });
         return 'unanswered' as const;
       }
-      toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });
+      const problem = problemOf(error);
+      // P-1021 (X8): a refused reason or plan is said under it; the dialog stays open with both.
+      const fields = fieldErrorsOf<DialogField>(problem, SERVER_FIELDS, (field) =>
+        t(FIELD_LABEL[field]),
+      );
+      if (anyFieldError(fields)) {
+        setRefused(fields);
+        return 'invalid' as const;
+      }
+      toast.show({ tone: 'error', message: problemMessage(problem) });
       return 'refused' as const;
     } finally {
       await queryClient.invalidateQueries({
@@ -126,19 +153,24 @@ const useSubscriptionAction = (subscriptionId: string) => {
     }
   };
 
-  return { run, busy };
+  return { run, busy, refused, clearRefused: () => setRefused({}) };
 };
 
 function ActionDialog({
   action,
   targets,
   busy,
+  refused,
+  onEdit,
   onConfirm,
   onClose,
 }: {
   action: SubscriptionAction;
   targets: AdminPlan[];
   busy: boolean;
+  /** P-1021 (X8): the fields the API refused, until one is changed. */
+  refused: Refused;
+  onEdit: () => void;
   onConfirm: (reason: string, plan?: string) => void;
   onClose: () => void;
 }) {
@@ -179,12 +211,15 @@ function ActionDialog({
       </div>
       {action === 'change' ? (
         <div className="mb-3">
-          <Field label={t('admin.billing.sub_change_to')} required>
+          <Field label={t('admin.billing.sub_change_to')} required error={refused.plan}>
             {(control) => (
               <Select
                 {...control}
                 value={plan}
-                onChange={(event) => setPlan(event.target.value)}
+                onChange={(event) => {
+                  onEdit();
+                  setPlan(event.target.value);
+                }}
                 data-testid="billing.sub_plan"
               >
                 {targets.map((target) => (
@@ -201,7 +236,7 @@ function ActionDialog({
         label={t('admin.billing.reason')}
         required
         hint={t('admin.billing.reason_hint')}
-        error={shown && !reasonOk(reason) ? t('admin.billing.reason_error') : undefined}
+        error={shown && !reasonOk(reason) ? t('admin.billing.reason_error') : refused.reason}
       >
         {(control) => (
           <TextArea
@@ -209,7 +244,10 @@ function ActionDialog({
             rows={2}
             value={reason}
             maxLength={LIMITS.reason.max}
-            onChange={(event) => setReason(event.target.value)}
+            onChange={(event) => {
+              onEdit();
+              setReason(event.target.value);
+            }}
             data-testid="billing.sub_reason"
           />
         )}
@@ -223,7 +261,7 @@ export function SubscriptionActions({ subscription }: { subscription: AdminSubsc
   const { holds } = useHolds();
   const allowed = holds('billing.subscriptions') && subscription.provider === 'flutterwave';
   const plans = useQuery({ ...plansQuery(), enabled: allowed });
-  const { run, busy } = useSubscriptionAction(subscription.id);
+  const { run, busy, refused, clearRefused } = useSubscriptionAction(subscription.id);
   const [open, setOpen] = useState<SubscriptionAction | null>(null);
   if (!allowed) return null;
   const actions = subscriptionActions(subscription, plans.data?.items, new Date());
@@ -251,7 +289,12 @@ export function SubscriptionActions({ subscription }: { subscription: AdminSubsc
           action={open}
           targets={targets}
           busy={busy}
-          onClose={() => setOpen(null)}
+          refused={refused}
+          onEdit={clearRefused}
+          onClose={() => {
+            clearRefused();
+            setOpen(null);
+          }}
           onConfirm={(reason, plan) => {
             void run(open, reason, plan).then((outcome) => {
               if (outcome === 'done' || outcome === 'refused') setOpen(null);
