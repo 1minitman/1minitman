@@ -33,7 +33,7 @@ export const createEvidenceFreeze = (deps: EvidenceFreezeDeps) =>
         ...deps.run,
         ...(signal ? { signal } : {}),
       });
-      if (counts.copied + counts.sourceMissing + counts.failed > 0) {
+      if (counts.copied + counts.sourceMissing + counts.alreadyFrozen + counts.failed > 0) {
         logger.info('evidence.freeze finished', { ...counts });
       }
       if (counts.failed > 0) {

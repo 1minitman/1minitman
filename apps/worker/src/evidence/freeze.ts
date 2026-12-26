@@ -1,5 +1,11 @@
 import type { Database } from '@1minitman/db';
-import { getObjectBytes, putObject, sha256Hex, type ObjectTarget } from '@1minitman/storage';
+import {
+  deleteObject,
+  getObjectBytes,
+  putObject,
+  sha256Hex,
+  type ObjectTarget,
+} from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import { REVIEW_RENDITION } from '../jobs/media-process';
 import type { MediaStorage, MediaTargets } from '../media/settings';
@@ -17,8 +23,10 @@ import type { MediaStorage, MediaTargets } from '../media/settings';
 // the key, the type, the time and `copied`. A source gone (no object, no `review` rendition, no
 // asset row) records `source_missing`, never retried. An asset still being processed
 // (`quarantine`, `processing`) is left for a later run. Idempotent: a row is taken only while
-// `frozen_state` is null, and the update re-checks it, so a second run (or two at once) changes
-// nothing; the same key is written with the same bytes. A storage failure leaves the row for the
+// `frozen_state` is null, and the update re-checks it (`AND frozen_state IS NULL`), so a second run
+// (or two at once, or erasure's freeze beside the job's) changes nothing: the run that finds the
+// row already frozen counts it `alreadyFrozen`, never failed; its copy has the same key and bytes
+// as the winner's, or, when the winner recorded `source_missing`, is deleted again. A storage failure leaves the row for the
 // next run and is counted. Logs and errors carry counts only, never ids, keys or content.
 
 /** Rows read per query; the run goes on, by id, until a short page or the signal. */
@@ -35,6 +43,8 @@ export const frozenKey = (table: FreezeTable, parentId: string, evidenceId: stri
 export interface FreezeCounts {
   copied: number;
   sourceMissing: number;
+  /** Rows another run froze between this run's read and its update: nothing to do, not a failure. */
+  alreadyFrozen: number;
   /** Storage failures: the row stays unfrozen for the next run. */
   failed: number;
 }
@@ -51,7 +61,8 @@ export interface FreezeOptions {
   callTimeoutMs?: number;
 }
 
-interface Candidate {
+/** An evidence row as the run reads it (exported for the race test). */
+export interface FreezeCandidate {
   id: string;
   parent_id: string;
   asset_id: string | null;
@@ -88,11 +99,11 @@ const candidates = (
        AND (${memberId}::uuid IS NULL OR m.user_id = ${memberId}::uuid)
        AND (${scope}::uuid[] IS NULL OR e.id = ANY (${scope}::uuid[]))
      ORDER BY e.id
-     LIMIT ${size}`) as unknown as Promise<Candidate[]>;
+     LIMIT ${size}`) as unknown as Promise<FreezeCandidate[]>;
 
 /** Where the row's bytes are, or null when the asset has none to copy. */
 const sourceOf = (
-  row: Candidate,
+  row: FreezeCandidate,
   storage: { targets: MediaTargets; evidence: Pick<MediaTargets, 'originals'> },
 ): { target: ObjectTarget; key: string; mime: string } | null => {
   if (!row.asset_id) return null;
@@ -121,27 +132,34 @@ const sourceOf = (
   };
 };
 
-const record = (
+/**
+ * Records the freeze, only while the row is still unfrozen. Answers false when another run froze
+ * it first (the trigger would refuse a second freeze, so the re-check is what keeps the race quiet).
+ */
+const record = async (
   database: Database,
   table: FreezeTable,
   id: string,
   copy: { key: string; mime: string } | null,
-) =>
-  database.db.execute(sql`
+): Promise<boolean> => {
+  const rows = (await database.db.execute(sql`
     UPDATE ${sql.identifier(table)}
        SET frozen_key = ${copy?.key ?? null}, frozen_mime = ${copy?.mime ?? null},
            frozen_at = now(), frozen_state = ${copy ? 'copied' : 'source_missing'}
-     WHERE id = ${id}::uuid AND frozen_state IS NULL`);
+     WHERE id = ${id}::uuid AND frozen_state IS NULL
+     RETURNING id`)) as unknown as unknown[];
+  return rows.length > 0;
+};
 
-/** One row: copy the file, then record it. Answers the outcome. */
-const freezeOne = async (
+/** One row: copy the file, then record it. Answers the outcome (exported for the race test). */
+export const freezeRow = async (
   database: Database,
   table: FreezeTable,
-  row: Candidate,
+  row: FreezeCandidate,
   storage: { targets: MediaTargets; evidence: Pick<MediaTargets, 'originals'> },
   timeoutMs: number,
   signal?: AbortSignal,
-): Promise<'copied' | 'sourceMissing'> => {
+): Promise<'copied' | 'sourceMissing' | 'alreadyFrozen'> => {
   const source = sourceOf(row, storage);
   const bound = () => {
     const timeout = AbortSignal.timeout(timeoutMs);
@@ -149,8 +167,7 @@ const freezeOne = async (
   };
   const bytes = source ? await getObjectBytes(source.target, source.key, bound()) : null;
   if (!source || !bytes) {
-    await record(database, table, row.id, null);
-    return 'sourceMissing';
+    return (await record(database, table, row.id, null)) ? 'sourceMissing' : 'alreadyFrozen';
   }
   const key = frozenKey(table, row.parent_id, row.id);
   await putObject(
@@ -163,8 +180,15 @@ const freezeOne = async (
     },
     bound(),
   );
-  await record(database, table, row.id, { key, mime: source.mime });
-  return 'copied';
+  if (await record(database, table, row.id, { key, mime: source.mime })) return 'copied';
+  // Lost the race. The winner's copy, if any, has this very key: delete only when the row does not
+  // name it (the winner found the source gone), so no unreferenced copy is left.
+  const [winner] = (await database.db.execute(sql`
+    SELECT frozen_key FROM ${sql.identifier(table)} WHERE id = ${row.id}::uuid`)) as unknown as {
+    frozen_key: string | null;
+  }[];
+  if (winner?.frozen_key !== key) await deleteObject(storage.evidence.originals, key, bound());
+  return 'alreadyFrozen';
 };
 
 /**
@@ -183,7 +207,7 @@ export const freezeEvidence = async (
   }: FreezeOptions = {},
 ): Promise<FreezeCounts> => {
   const stores = { targets: storage.targets, evidence: storage.evidence ?? storage.targets };
-  const counts: FreezeCounts = { copied: 0, sourceMissing: 0, failed: 0 };
+  const counts: FreezeCounts = { copied: 0, sourceMissing: 0, alreadyFrozen: 0, failed: 0 };
   const scope = uuidLiteral(onlyIds);
   for (const table of ['report_evidence', 'appeal_evidence'] as const) {
     let after = '00000000-0000-0000-0000-000000000000';
@@ -194,7 +218,7 @@ export const freezeEvidence = async (
         if (signal?.aborted) return counts;
         after = row.id;
         try {
-          counts[await freezeOne(database, table, row, stores, callTimeoutMs, signal)] += 1;
+          counts[await freezeRow(database, table, row, stores, callTimeoutMs, signal)] += 1;
         } catch {
           counts.failed += 1;
         }

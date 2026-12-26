@@ -13,7 +13,7 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { freezeEvidence, frozenKey } from './freeze';
+import { freezeEvidence, freezeRow, frozenKey, type FreezeCandidate } from './freeze';
 
 // evidence.freeze on PostgreSQL with an S3 double, as app_worker (P-1063; TRX-839; GAP-MOD09-101;
 // migration 0316). Fixtures are written by the owner login (app_worker may not insert evidence);
@@ -198,7 +198,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     const counts = await freezeEvidence(worker, storage, {
       onlyIds: [mediaRow, shotRow, appeal.id],
     });
-    expect(counts).toEqual({ copied: 3, sourceMissing: 0, failed: 0 });
+    expect(counts).toEqual({ copied: 3, sourceMissing: 0, alreadyFrozen: 0, failed: 0 });
 
     const mediaKey = frozenKey('report_evidence', reportId, mediaRow);
     expect(mediaKey).toBe(`e/frozen/r/${reportId}/${mediaRow}`);
@@ -244,7 +244,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     evidenceCalls.length = 0;
     expect(
       await freezeEvidence(worker, storage, { onlyIds: [mediaRow, shotRow, appeal.id] }),
-    ).toEqual({ copied: 0, sourceMissing: 0, failed: 0 });
+    ).toEqual({ copied: 0, sourceMissing: 0, alreadyFrozen: 0, failed: 0 });
     expect(evidenceCalls).toEqual([]);
   });
 
@@ -277,6 +277,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     expect(await freezeEvidence(worker, storage, { onlyIds: scope })).toEqual({
       copied: 0,
       sourceMissing: 3,
+      alreadyFrozen: 0,
       failed: 0,
     });
     for (const id of [noObject, noRendition, noCopy]) {
@@ -291,6 +292,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     expect(await freezeEvidence(worker, storage, { onlyIds: scope })).toEqual({
       copied: 0,
       sourceMissing: 0,
+      alreadyFrozen: 0,
       failed: 0,
     });
   });
@@ -312,6 +314,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     expect(await freezeEvidence(worker, broken, { onlyIds: [row] })).toEqual({
       copied: 0,
       sourceMissing: 0,
+      alreadyFrozen: 0,
       failed: 1,
     });
     expect((await frozenOf('report_evidence', row)).frozen_state).toBeNull();
@@ -327,8 +330,69 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('evidence.freeze', () => {
     expect(await freezeEvidence(worker, storage, { onlyIds: [row] })).toEqual({
       copied: 1,
       sourceMissing: 0,
+      alreadyFrozen: 0,
       failed: 0,
     });
+  });
+
+  test('a run that finds the row frozen by another (erasure beside the job) is a no-op, not a failure', async () => {
+    const reporter = await member();
+    const reported = await member();
+    const reportId = await report(reporter, reported);
+    const image = await photo(reported);
+    const row = await reportEvidence(reportId, 'media', image.id);
+    // The row as both runs read it, before either recorded its freeze.
+    const stale: FreezeCandidate = {
+      id: row,
+      parent_id: reportId,
+      asset_id: image.id,
+      asset_kind: 'photo',
+      storage_key: `u/${reported}/${image.id}`,
+      mime_type: 'image/jpeg',
+      variants: { review: { key: image.key, mime: 'image/webp' } },
+    };
+    const stores = { targets: storage.targets, evidence: storage.evidence! };
+    expect(await freezeEvidence(worker, storage, { onlyIds: [row] })).toEqual({
+      copied: 1,
+      sourceMissing: 0,
+      alreadyFrozen: 0,
+      failed: 0,
+    });
+    const won = await frozenOf('report_evidence', row);
+    const key = frozenKey('report_evidence', reportId, row);
+    expect(won.frozen_key).toBe(key);
+    // The loser's update matches nothing: no error, the winner's record and copy unchanged.
+    expect(await freezeRow(worker, 'report_evidence', stale, stores, 5_000)).toBe('alreadyFrozen');
+    expect(await frozenOf('report_evidence', row)).toEqual(won);
+    expect(new TextDecoder().decode(stored(key)!.body)).toBe('the reported photo');
+
+    // A winner that found the source gone: the loser's copy is deleted again.
+    const second = await photo(reported);
+    const gone = await reportEvidence(reportId, 'media', second.id);
+    await owner`UPDATE report_evidence SET frozen_state = 'source_missing', frozen_at = now()
+                 WHERE id = ${gone}::uuid`;
+    const goneKey = frozenKey('report_evidence', reportId, gone);
+    expect(
+      await freezeRow(
+        worker,
+        'report_evidence',
+        { ...stale, id: gone, asset_id: second.id, variants: { review: { key: second.key } } },
+        stores,
+        5_000,
+      ),
+    ).toBe('alreadyFrozen');
+    expect(stored(goneKey)).toBeUndefined();
+    expect((await frozenOf('report_evidence', gone)).frozen_state).toBe('source_missing');
+
+    // Two runs at once: one copy recorded, nothing failed.
+    const third = await reportEvidence(reportId, 'media', (await photo(reported)).id);
+    const both = await Promise.all([
+      freezeEvidence(worker, storage, { onlyIds: [third] }),
+      freezeEvidence(worker, storage, { onlyIds: [third] }),
+    ]);
+    expect(both.map((c) => c.failed)).toEqual([0, 0]);
+    expect(both.reduce((sum, c) => sum + c.copied, 0)).toBe(1);
+    expect((await frozenOf('report_evidence', third)).frozen_state).toBe('copied');
   });
 
   test('the row changes only by its freeze: once, and the frozen columns only', async () => {
