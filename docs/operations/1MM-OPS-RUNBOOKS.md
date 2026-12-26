@@ -52,27 +52,29 @@ DEC-045).
 
 Each row has its own section in section 3.
 
-| Type                            | Priority | Who gets it                                                            | Raised by                                                                       | Section |
-| ------------------------------- | -------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------- |
-| `job.failed`                    | 2        | Holders of `jobs.read`                                                 | Any worker job (`apps/worker/src/platform/attempt.ts`); `webhooks.retry`        | 3.1     |
-| `chain.broken`                  | 1        | Holders of `audit.read`                                                | `audit.verify_chain` (`apps/worker/src/jobs/audit-verify-chain.ts`)             | 3.2     |
-| `vendor.failover`               | 1        | Super admins                                                           | `vendor.health` (`apps/worker/src/jobs/vendor-health.ts`)                       | 3.3     |
-| `translation.snapshot_invalid`  | 1        | Super admins                                                           | `i18n.publish` (`apps/worker/src/jobs/i18n-publish.ts`)                         | 3.4     |
-| `security.alert` (sign-in)      | 1        | The admin concerned and global holders of `admins.manage`              | Admin sign-in (`apps/api/.../admin-access/infrastructure/alerts-repository.ts`) | 3.5     |
-| `security.alert` (detection)    | 1        | Holders of `network.respond`                                           | `security.detect` (`apps/worker/src/jobs/security-detect.ts`)                   | 3.6     |
-| `breakglass.activated`          | 1        | Super admins                                                           | Break-glass open (`packages/db/src/break-glass.ts`)                             | 3.7     |
-| `breakglass.closed`             | 1        | Super admins                                                           | Break-glass close or expiry (`packages/db/src/break-glass.ts`)                  | 3.8     |
-| `config.flag.kill`              | 1        | Super admins                                                           | Kill switch (`apps/api/.../platform-config/.../config-admin-repository.ts`)     | 3.9     |
-| Config change (type = action)   | 1        | Super admins                                                           | An approved config change (`apps/api/.../platform-config/.../config-news.ts`)   | 3.10    |
-| `report.urgent`                 | 1        | Holders of `cases.read` whose scope covers the case                    | `reports.urgent_notify` (`apps/worker/src/jobs/reports-urgent-notify.ts`)       | 3.11    |
-| `safety.escalation_created`     | 1        | Holders of `safety.escalations`                                        | `checkin.escalate`; `POST /v1/safety/help`                                      | 3.12    |
-| `safety.contact_unreached`      | 1        | Holders of `safety.escalations`                                        | Trusted-contact sender (`apps/worker/src/notifications/trusted-contacts.ts`)    | 3.13    |
-| `billing.dispute_due`           | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)            | 3.14    |
-| `billing.chargeback_unmatched`  | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)            | 3.15    |
-| `billing.role_drift`            | 2        | Holders of `billing.read`                                              | `entitlements.reconcile` (`apps/worker/src/billing/entitlements-reconcile.ts`)  | 3.16    |
-| `privacy.request_created`       | 2        | Holders of `privacy.requests`                                          | A new request from the app or web form (migration 0212)                         | 3.17    |
-| `privacy.legal_hold_review_due` | 2        | The requester and holders of `privacy.legal_holds`                     | `holds.review` (`apps/worker/src/jobs/holds-review.ts`)                         | 3.18    |
-| `cms.media_expired`             | 2        | The item's last editor; with none active, holders of `content.publish` | `media.expiry` (`apps/worker/src/platform/failure-notifier.ts`)                 | 3.19    |
+| Type                               | Priority | Who gets it                                                            | Raised by                                                                           | Section |
+| ---------------------------------- | -------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------- |
+| `job.failed`                       | 2        | Holders of `jobs.read`                                                 | Any worker job (`apps/worker/src/platform/attempt.ts`); `webhooks.retry`            | 3.1     |
+| `chain.broken`                     | 1        | Holders of `audit.read`                                                | `audit.verify_chain` (`apps/worker/src/jobs/audit-verify-chain.ts`)                 | 3.2     |
+| `vendor.failover`                  | 1        | Super admins                                                           | `vendor.health` (`apps/worker/src/jobs/vendor-health.ts`)                           | 3.3     |
+| `translation.snapshot_invalid`     | 1        | Super admins                                                           | `i18n.publish` (`apps/worker/src/jobs/i18n-publish.ts`)                             | 3.4     |
+| `security.alert` (sign-in)         | 1        | The admin concerned and global holders of `admins.manage`              | Admin sign-in (`apps/api/.../admin-access/infrastructure/alerts-repository.ts`)     | 3.5     |
+| `security.alert` (detection)       | 1        | Holders of `network.respond`                                           | `security.detect` (`apps/worker/src/jobs/security-detect.ts`)                       | 3.6     |
+| `breakglass.activated`             | 1        | Super admins                                                           | Break-glass open (`packages/db/src/break-glass.ts`)                                 | 3.7     |
+| `breakglass.closed`                | 1        | Super admins                                                           | Break-glass close or expiry (`packages/db/src/break-glass.ts`)                      | 3.8     |
+| `config.flag.kill`                 | 1        | Super admins                                                           | Kill switch (`apps/api/.../platform-config/.../config-admin-repository.ts`)         | 3.9     |
+| Config change (type = action)      | 1        | Super admins                                                           | An approved config change (`apps/api/.../platform-config/.../config-news.ts`)       | 3.10    |
+| `report.urgent`                    | 1        | Holders of `cases.read` whose scope covers the case                    | `reports.urgent_notify` (`apps/worker/src/jobs/reports-urgent-notify.ts`)           | 3.11    |
+| `safety.escalation_created`        | 1        | Holders of `safety.escalations`                                        | `checkin.escalate`; `POST /v1/safety/help`                                          | 3.12    |
+| `safety.contact_unreached`         | 1        | Holders of `safety.escalations`                                        | Trusted-contact sender (`apps/worker/src/notifications/trusted-contacts.ts`)        | 3.13    |
+| `safety.escalation_unacknowledged` | 1        | Holders of `safety.escalations`                                        | `safety.escalations_unacked` (`apps/worker/src/jobs/safety-escalations-unacked.ts`) | 3.20    |
+| `safety.checkin_not_escalated`     | 1        | Holders of `safety.escalations`                                        | `checkin.escalate` (`apps/worker/src/jobs/checkin-jobs.ts`)                         | 3.21    |
+| `billing.dispute_due`              | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)                | 3.14    |
+| `billing.chargeback_unmatched`     | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)                | 3.15    |
+| `billing.role_drift`               | 2        | Holders of `billing.read`                                              | `entitlements.reconcile` (`apps/worker/src/billing/entitlements-reconcile.ts`)      | 3.16    |
+| `privacy.request_created`          | 2        | Holders of `privacy.requests`                                          | A new request from the app or web form (migration 0212)                             | 3.17    |
+| `privacy.legal_hold_review_due`    | 2        | The requester and holders of `privacy.legal_holds`                     | `holds.review` (`apps/worker/src/jobs/holds-review.ts`)                             | 3.18    |
+| `cms.media_expired`                | 2        | The item's last editor; with none active, holders of `content.publish` | `media.expiry` (`apps/worker/src/platform/failure-notifier.ts`)                     | 3.19    |
 
 "Super admins" means every active admin with a live global `super_admin` grant, never a
 break-glass account or grant (`superAdminRecipientsSql`, `packages/db/src/break-glass.ts`).
@@ -330,6 +332,30 @@ checks, resolve or escalate, and how to confirm it is over.
 | Resolve or escalate | Replace the file and publish the item again. Owner to confirm until the CMS screens exist.                                       |
 | Confirm it is over  | The item is live again with a file whose licence is current.                                                                     |
 
+### 3.20 `safety.escalation_unacknowledged`
+
+| Row                 | What to do                                                                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority            | 1 (banner). Title: "Unacknowledged escalation" and its SE reference only, never a name, phone or place; link `/safety/escalations/:id` (`apps/worker/src/jobs/safety-escalations-unacked.ts`).                       |
+| Who gets it         | Every active holder of `safety.escalations`. One notice per escalation; a later run adds none.                                                                                                                       |
+| What raised it      | `safety.escalations_unacked`, every minute: an escalation still open and not acknowledged `safety.ack_alert_minutes` (5) after it was raised (migration 0320; [TR §14]; MOD-13-OPS-01).                              |
+| What it means       | A member may be in danger and nobody on the safety desk has taken the escalation (section 3.12).                                                                                                                     |
+| First checks        | The safety desk, A15, is not built yet (MOD-13-ADM-01, MOD-13-ADM-02); the link opens no console page on `develop`. Until then: `GET /admin/v1/escalations/{id}` (`packages/contracts/src/routes/admin-meetups.ts`). |
+| Resolve or escalate | Acknowledge it: `POST /admin/v1/escalations/{id}/acknowledge` (`admin-meetups.ts`), then follow section 3.12. Who answers when no desk holder is on shift: owner to confirm (the on-call rota, DEC-045).             |
+| Confirm it is over  | The escalation is acknowledged, resolved or closed as a false alarm; no further notice comes for it.                                                                                                                 |
+
+### 3.21 `safety.checkin_not_escalated`
+
+| Row                 | What to do                                                                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority            | 1 (banner). Title: the meet-up's id only (a meet-up has no public reference; never a name, phone or place); link `/safety/escalations` (`apps/worker/src/jobs/checkin-jobs.ts`).             |
+| Who gets it         | Every active holder of `safety.escalations`, once per check-in. The same failure also raises `job.failed` for `checkin.escalate` to holders of `jobs.read` (section 3.1).                    |
+| What raised it      | `checkin.escalate`: a missed check-in that could not be escalated (the escalation's write failed). The check-in stays live and is tried again on every run; only the alert is once (P-1086). |
+| What it means       | A member missed a check-in and the system could not raise the escalation that should follow (section 3.12), so nobody has been told through the usual path.                                  |
+| First checks        | `GET /admin/v1/escalations` for an escalation of that meet-up (A15 is not built yet, MOD-13-ADM-01); A31 `/platform/jobs` for the `checkin.escalate` failure and its error (section 4.1).    |
+| Resolve or escalate | Treat the meet-up as a missed check-in by hand until the escalation exists: owner to confirm the manual steps (the incident playbooks, section 8). Fix the job's failure as in section 4.    |
+| Confirm it is over  | An escalation for the meet-up exists, or the check-in closed; `checkin.escalate` runs without failing.                                                                                       |
+
 ## 4. Failed jobs: reading, retrying and re-running
 
 ### 4.1 Reading the failed job
@@ -475,9 +501,10 @@ These are pointers only. None is written yet.
 
 ## 9. Alerts still to come
 
-Each of these tasks adds its own alert section to section 3, in the same shape: P-1086 (#1049),
-P-1087 (#1054), P-1096, P-1089 (SLO and checks, migration 0328) and P-1099 (badge SLA,
-notification failure rate, webhook signature spike, latency).
+Each of these tasks adds its own alert section to section 3, in the same shape: P-1087 (#1054),
+P-1096, P-1089 (SLO and checks, migration 0328) and P-1099 (badge SLA, notification failure rate,
+webhook signature spike, latency). P-1086 (#1049) is in: sections 3.20 and 3.21; its other checks
+raise `job.failed` (section 3.1).
 
 ## 10. How to add an alert
 
@@ -511,6 +538,7 @@ When your task makes the code raise a new `admin_notifications` type:
 
 ## Change log
 
-| Version | Date        | Change                                                                                |
-| ------- | ----------- | ------------------------------------------------------------------------------------- |
-| v0.1    | 26 Dec 2026 | First version: the alerts on `develop` and the standing procedures (P-1098, TRX-872). |
+| Version | Date        | Change                                                                                         |
+| ------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| v0.1    | 26 Dec 2026 | First version: the alerts on `develop` and the standing procedures (P-1098, TRX-872).          |
+| v0.2    | 26 Dec 2026 | Sections 3.20 and 3.21: the alerts P-1086 (#1049) added, at the merge with `develop` (P-1098). |
