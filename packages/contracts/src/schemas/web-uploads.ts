@@ -32,7 +32,7 @@ export const WebUploadSchema = z
     url: z.string().meta({ description: 'Accepts one PUT of exactly the declared type and size.' }),
     headers: z.record(z.string(), z.string()).meta({
       description:
-        'Headers the PUT must send unchanged (the declared `Content-Type`); an addition to the plan (P-0562).',
+        'Headers the PUT must send unchanged (the declared `Content-Type`, and `If-None-Match: *`, which makes the URL create-only: a second PUT is refused with 412, P-1053); an addition to the plan (P-0562).',
     }),
     expires_at: z.iso
       .datetime()

@@ -78,7 +78,7 @@ export const OtpInput = ({
         editable={editable}
         autoFocus={autoFocus}
         caretHidden
-        className="absolute inset-0 text-transparent opacity-0"
+        className="absolute inset-0 text-transparent opacity-[0.02]"
         testID={testID}
       />
     </Pressable>

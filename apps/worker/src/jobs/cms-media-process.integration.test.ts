@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { sha256Hex } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { placeholderProviders } from '../media/placeholders';
@@ -60,11 +61,12 @@ describe.skipIf(!ready)('cms.media.process on PostgreSQL and S3 (P-0857)', () =>
   const item = async (kind: string, mime: string, name: string, file: Uint8Array | null) => {
     const id = crypto.randomUUID();
     const key = `cms/${id}/${name}`;
+    // With the SHA-256 the API's complete check recorded (P-1053: the job hashes against it).
     await owner`
       INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
-                                 licence_ref, status)
+                                 licence_ref, status, sha256)
       VALUES (${id}::uuid, ${key}, ${kind}, ${mime}, ${file?.length ?? 1}, 'alt.synthetic', 'owned',
-              'LOG-1', 'ready')`;
+              'LOG-1', 'ready', ${file ? sha256Hex(file) : null})`;
     made.push(id);
     if (file) s3.seed('media-quarantine', key, file, mime);
     return id;
@@ -126,6 +128,30 @@ describe.skipIf(!ready)('cms.media.process on PostgreSQL and S3 (P-0857)', () =>
     expect(alerts).toEqual([
       { job: 'cms.media.process', jobId: expect.stringContaining(fake), reason: 'run_failed' },
     ]);
+  });
+
+  // P-1053 (TRX-829): only the file the API's complete check hashed is processed.
+  test('P-1053: a file replaced in quarantine after complete is hash_mismatch: not processed, nothing rendered, given up at once with one alert', async () => {
+    const image = await item('image', 'image/jpeg', 'swap.jpg', JPEG);
+    const pdf = await item('document', 'application/pdf', 'swap.pdf', PDF);
+    s3.seed('media-quarantine', `cms/${image}/swap.jpg`, STRIPPED, 'image/jpeg');
+    s3.seed(
+      'media-quarantine',
+      `cms/${pdf}/swap.pdf`,
+      new TextEncoder().encode('%PDF-swapped'),
+      'application/pdf',
+    );
+    const alerts = await run([image, pdf]);
+    for (const id of [image, pdf]) {
+      expect(await state(id)).toMatchObject({
+        processed: false,
+        attempts: MAX_ATTEMPTS,
+        last_error: 'hash_mismatch',
+        renditions: [],
+      });
+    }
+    expect(s3.objects.has(`media-variants/${cmsRenditionKey(image, 'original.jpg')}`)).toBe(false);
+    expect(alerts).toHaveLength(2);
   });
 
   test('the two waits are cms.media.retry_first_minutes and _second_minutes, read when the run starts (P-1008)', async () => {

@@ -2,7 +2,7 @@ import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/u
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CountdownRing } from '@/components/intro/countdown-ring';
@@ -94,9 +94,16 @@ export default function IntroScreen() {
     if (left <= RING_WARN_S && left > 0 && !warned.current) {
       warned.current = true;
       warn();
+      // P-1076 (1MM-STD-03 section 7.4 rule 5): the timer's turning points are said, politely.
+      AccessibilityInfo.announceForAccessibility(
+        fillMessage(t('intro.timeLeft'), { time: clock(left) }),
+      );
     }
-    if (left === 0) void refetch();
-  }, [left, warn, refetch]);
+    if (left === 0) {
+      AccessibilityInfo.announceForAccessibility(t('intro.timeUp'));
+      void refetch();
+    }
+  }, [left, warn, refetch, t]);
   // Ended: MF3 takes over.
   useEffect(() => {
     if (data?.status === 'ended') router.replace(`/intro/${matchId}/decide`);
@@ -301,7 +308,7 @@ export default function IntroScreen() {
           </Text>
         </View>
       )}
-      <View className="w-full gap-2" accessibilityLiveRegion="polite">
+      <View className="w-full gap-2">
         <Text muted>{fillMessage(t('intro.theirs'), { name })}</Text>
         {theirs?.kind === 'voice' ? (
           <VoicePlayer
@@ -311,7 +318,7 @@ export default function IntroScreen() {
             testID="intro.theirVoice"
           />
         ) : (
-          <Text testID="intro.theirMessage">
+          <Text accessibilityLiveRegion="polite" testID="intro.theirMessage">
             {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
           </Text>
         )}

@@ -1,4 +1,5 @@
 import { withWorkerTx } from '@1minitman/db';
+import { getObjectBytes } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AbuseRule } from '../media/abuse-rules';
@@ -6,11 +7,21 @@ import type { MediaStorage } from '../media/settings';
 import type { Transcriber } from '../media/transcriber';
 import { decideTranscript, type PromptModeration } from '../media/transcript-moderation';
 import { defineJob } from '../platform/job';
+import { HASH_MISMATCH_LABEL, matchesRecordedHash } from './media-process';
 
 export const MEDIA_TRANSCRIBE_JOB = 'media.transcribe' as const;
 
 /** The marker an attempt without a transcript leaves, so the poller does not send it again. */
 export const TRANSCRIPTION_UNAVAILABLE = { transcription: 'unavailable' } as const;
+
+/**
+ * P-1053 (TRX-829): the marks a recording whose quarantine object is not the file `complete`
+ * checked leaves: no transcript (the answer waits for a person) and why.
+ */
+export const TRANSCRIPTION_REFUSED = {
+  ...TRANSCRIPTION_UNAVAILABLE,
+  ...HASH_MISMATCH_LABEL,
+} as const;
 
 /**
  * The voice kinds transcribed: voice prompts (TRX-207), and since P-0804 intro voice notes and
@@ -45,6 +56,8 @@ interface VoiceRow {
   status: string;
   deleted: boolean;
   storage_key: string;
+  /** `media_assets.sha256` as hex (P-1053). */
+  sha256: string | null;
   mime_type: string;
   duration_ms: number | null;
   locale: string;
@@ -68,6 +81,12 @@ interface VoiceRow {
  * the row lock of that UPDATE: the second finds the transcript set and writes nothing, so the hits
  * need no unique key of their own. An asset that is gone, deleted, not a voice prompt or not active is
  * skipped. Without storage settings it is skipped in `local` and fails elsewhere.
+ *
+ * P-1053 (TRX-829): the transcriber reads the recording from quarantine, so the object is hashed
+ * first and must be the file `complete` checked (`media_assets.sha256`). One that is not (or an
+ * asset with no recorded hash) is never sent to the vendor: the asset is marked
+ * {@link TRANSCRIPTION_REFUSED}, so the poller stops sending it and its answer waits for a person.
+ * The log carries the asset's id only. A recording missing from quarantine fails the attempt.
  */
 export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
   defineJob({
@@ -77,7 +96,7 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
       const [row] = (await database.db.execute(sql`
         SELECT m.id::text AS id, m.user_id::text AS user_id, m.kind::text AS kind,
                m.status::text AS status, m.deleted_at IS NOT NULL AS deleted, m.storage_key,
-               m.mime_type, m.duration_ms, u.locale::text AS locale,
+               encode(m.sha256, 'hex') AS sha256, m.mime_type, m.duration_ms, u.locale::text AS locale,
                m.transcript IS NOT NULL AS has_transcript,
                pa.id::text AS answer_id, pa.moderation_status::text AS answer_status
           FROM media_assets m
@@ -106,6 +125,22 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
           return;
         }
         throw new Error(`media.transcribe is not configured: set ${storage.missing.join(', ')}`);
+      }
+      const recording = await getObjectBytes(
+        storage.targets.quarantine,
+        row.storage_key,
+        signal ? { signal } : {},
+      );
+      if (!recording) throw new Error('the recording is not in quarantine');
+      if (!matchesRecordedHash(recording, row.sha256)) {
+        await database.db.execute(sql`
+          UPDATE media_assets
+             SET moderation_labels = moderation_labels || ${JSON.stringify(TRANSCRIPTION_REFUSED)}::jsonb
+           WHERE id = ${row.id}::uuid`);
+        logger.warn('media.transcribe refused: not the file that was checked', {
+          media_id: row.id,
+        });
+        return;
       }
       const result = await deps.transcriber.transcribe({
         // The upload stays in quarantine; `media.process` writes renditions to variants only.

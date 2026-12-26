@@ -75,6 +75,7 @@ import {
 } from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
+import { ageCheckIdRetentionPart } from '../retention/age-check-ids';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
@@ -127,6 +128,11 @@ export const retentionParts: RetentionPart[] = [
   unsubscribeTokensRetentionPart(),
   reportEvidenceRetentionPart(),
   appealEvidenceRetentionPart(),
+  // P-1053 (TRX-829): an age check's ID, retention.age_check_id_days (365) after the decision.
+  ageCheckIdRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
   authRecordsRetentionPart(),
   notificationHistoryRetentionPart(),

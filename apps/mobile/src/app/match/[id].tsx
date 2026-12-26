@@ -9,7 +9,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { View, AccessibilityInfo } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -70,6 +70,17 @@ export default function MatchScreen() {
   });
   const soundsOn = settings.data?.sounds_enabled === true;
   // The chime plays once per screen, not again when the settings or reduce motion change.
+  // P-1076 (1MM-STD-03 section 7.4 rule 5): the match is announced once, on both platforms.
+  const announced = useRef(false);
+  const maybeKind = match.data?.kind === 'maybe';
+  const matched = match.data?.other;
+  useEffect(() => {
+    if (!matched || announced.current) return;
+    announced.current = true;
+    AccessibilityInfo.announceForAccessibility(
+      `${t(maybeKind ? 'maybe.title' : 'match.title')} ${matched.nickname}, ${matched.age}`,
+    );
+  }, [matched, maybeKind, t]);
   const chimed = useRef(false);
   useEffect(() => {
     if (!ready || !soundsOn || chimed.current) return;
@@ -168,6 +179,9 @@ export default function MatchScreen() {
             uri={other.photo_url}
             className="h-28 w-28 rounded-full"
             testID="match.photo"
+            // Decorative: the name is the next line (1MM-STD-03 section 7.4 rule 3).
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
           />
         ) : null}
         <Text variant="h3">{`${other.nickname}, ${other.age}`}</Text>

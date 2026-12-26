@@ -47,6 +47,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['notifications.unsubscribe_tokens', 'MOD-11'],
     ['report-evidence', 'MOD-09'],
     ['appeal-evidence', 'MOD-09'],
+    // P-1053 (TRX-829): the age-check ID, 12 months after the decision (DB-06).
+    ['age-check-ids', 'MOD-09'],
     ['auth.records', 'MOD-03'],
     ['notifications.history', 'MOD-11'],
     ['support.closed', 'MOD-14'],

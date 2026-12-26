@@ -14,6 +14,7 @@ import {
   type ObjectStorage,
 } from './port';
 import {
+  CREATE_ONLY_HEADER,
   objectPath,
   presignUrl,
   SIGV4_MAX_EXPIRES_SECONDS,
@@ -118,11 +119,17 @@ export const createR2Storage = (config: R2StorageConfig): ObjectStorage => {
           'content-type': declaration.contentType,
           'content-length': String(declaration.bytes),
         },
+        // P-1053 (TRX-829): create-only, so a completed upload cannot be replaced through the URL
+        // while it lives (412 once the object exists). Every upload surface signs here.
+        createOnly: true,
       });
       return {
         method: 'PUT',
         url,
-        headers: { 'Content-Type': declaration.contentType },
+        headers: {
+          'Content-Type': declaration.contentType,
+          [CREATE_ONLY_HEADER.name]: CREATE_ONLY_HEADER.value,
+        },
         bytes: declaration.bytes,
         expiresAt: new Date(issuedAt.getTime() + expiresInSeconds * 1000),
       };
