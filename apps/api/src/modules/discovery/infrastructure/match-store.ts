@@ -52,10 +52,13 @@ const matchRows = (memberId: string, matches: SQL, order: SQL) => sql`
          -- Migration 0123 (TRX-306): consent-gated keys only on this live full match, under
          -- both consents, while my answer is older than the match.
          shared_spec_keys(${memberId}::uuid, m.other, m.id) AS shared,
-         p.presence_pref = 'invisible' AS invisible
+         -- P-1030: never "active now" for an invisible member, nor one whose D17 "Show active
+         -- status" is off (the presence writer keeps no key for them either).
+         (p.presence_pref = 'invisible' OR NOT coalesce(os.show_active_status, true)) AS invisible
     FROM m
     JOIN profiles p ON p.user_id = m.other
     JOIN users u ON u.id = m.other
+    LEFT JOIN user_settings os ON os.user_id = m.other
     LEFT JOIN profiles v ON v.user_id = ${memberId}::uuid
     LEFT JOIN intro_sessions i ON i.match_id = m.id
    ${order}`;
@@ -102,8 +105,11 @@ export const postgresMatchReader = (database: Database): MatchReader => {
           tx,
           matchRows(
             memberId,
+            // P-1030 (H2, H3): a live match only. Expired, moved on, unmatched, blocked or closed
+            // answers as an unknown id does (404), so a blocked status is never shown.
             sql`SELECT * FROM matches
-                 WHERE id = ${matchId}::uuid AND ${memberId}::uuid IN (user_a, user_b)`,
+                 WHERE id = ${matchId}::uuid AND ${memberId}::uuid IN (user_a, user_b)
+                   AND status = 'active'`,
             sql``,
           ),
         );

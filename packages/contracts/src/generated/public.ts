@@ -3731,6 +3731,7 @@ export interface components {
                 location: components["schemas"]["VenuePoint"];
             };
             match: {
+                nickname: string | null;
                 first_name: string | null;
                 verified: boolean | null;
             };

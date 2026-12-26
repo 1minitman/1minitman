@@ -198,7 +198,7 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
           templateCode: 'N03',
           recipient: { kind: 'member', userId },
           params: {
-            name: await store.firstName(tx, otherId),
+            name: await store.nickname(tx, otherId),
             hours: made.window.hoursLeft,
             match_id: made.matchId,
           },
