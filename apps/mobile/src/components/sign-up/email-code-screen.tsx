@@ -8,7 +8,7 @@ import { linkFor as authLinkFor } from '@/lib/auth/links';
 import { linkFor as signInLinkFor } from '@/lib/auth/sign-in-links';
 import { session } from '@/lib/auth/session';
 import { toAppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
+import { fillMessage, EMAIL_MARK } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { sendCode, tokenPairOf, verifyCode } from '@/lib/sign-up/calls';
@@ -67,11 +67,11 @@ const useNow = (): number => {
 /** The body with the address in bold; the lifetime is the API's (`expires_at`). */
 const Body = ({ sent }: { sent: SentCode }) => {
   const t = useTranslate();
-  const message = fillMessage(
-    t(sent.minutes === 1 ? 'auth.signUp.code.body.one' : 'auth.signUp.code.body.other'),
-    { minutes: sent.minutes },
-  );
-  const [before, after = ''] = message.split('{email}');
+  const message = fillMessage(t('auth.signUp.code.body'), {
+    minutes: sent.minutes,
+    email: EMAIL_MARK,
+  });
+  const [before, after = ''] = message.split(EMAIL_MARK);
   return (
     <>
       {before}
@@ -172,14 +172,7 @@ const EmailCode = ({ sent }: { sent: SentCode }) => {
     status?.kind === 'wrong'
       ? status.triesLeft === null
         ? t('error.code_wrong')
-        : fillMessage(
-            t(
-              status.triesLeft === 1
-                ? 'auth.signUp.code.wrong.one'
-                : 'auth.signUp.code.wrong.other',
-            ),
-            { count: status.triesLeft },
-          )
+        : fillMessage(t('auth.signUp.code.wrong'), { count: status.triesLeft })
       : null;
 
   return (

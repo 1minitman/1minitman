@@ -133,7 +133,7 @@ export default function Suspended() {
           {appeal ? (
             <Text testID="h6.appeal.status">
               {sent
-                ? fillMessage(t('h6.appeal.sent'), {
+                ? fillMessage(t('h6.appeal.sentWithin'), {
                     ref: sent.public_ref,
                     hours: data.appeal_reply_hours,
                   })

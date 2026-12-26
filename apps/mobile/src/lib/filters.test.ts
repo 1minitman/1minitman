@@ -48,7 +48,7 @@ test('read, save the whole document, and count a draft in the body', async () =>
 
 test('the count is worded as approximate: about N, 999+, fewer than 5, none', () => {
   expect(countWording({ count: 25, more: false, few: false })).toEqual({
-    key: 'filters.count.about',
+    key: 'filters.count.aboutSpecs',
     count: 25,
   });
   expect(countWording({ count: 999, more: true, few: false })).toEqual({

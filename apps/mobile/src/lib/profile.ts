@@ -11,6 +11,7 @@ import {
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { Me } from './settings';
+import { dateLocale } from '@/lib/format';
 
 /**
  * D14 My profile (MOD-04-MOB-01, P-0663): what the screen derives from `GET /v1/me`. The member,
@@ -218,7 +219,7 @@ export const orderOf = (photos: readonly MediaSlot[], clips: readonly MediaSlot[
 
 /** A day as the member reads it, e.g. "9 January" (PM1's next nickname change). */
 export const dayOf = (iso: string, locale: string): string =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     timeZone: 'UTC',

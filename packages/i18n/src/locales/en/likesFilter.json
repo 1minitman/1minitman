@@ -9,6 +9,6 @@
   "likesFilter.sort.specs": "Most shared specs",
   "likesFilter.show": "Show",
   "likesFilter.verified": "Everyone here is verified.",
-  "likesFilter.apply": "Show {count} people",
+  "likesFilter.applyCount": "Show {count, plural, one {# person} other {# people}}",
   "likesFilter.reset": "Reset"
 }

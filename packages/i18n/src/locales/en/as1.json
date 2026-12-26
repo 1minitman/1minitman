@@ -11,8 +11,8 @@
   "as1.scope.spotlight": "Appear in Spotlight",
   "as1.side.title": "Tell us your side · optional",
   "as1.side.send": "Send to the review team",
-  "as1.side.sent": "Sent. Your reference is {ref}. We'll reply within {hours} hours.",
+  "as1.side.sentWithin": "Sent. Your reference is {ref}. We'll reply within {hours, plural, one {# hour} other {# hours}}.",
   "as1.cleared.body": "The review is over and your account is back to normal.",
-  "as1.cleared.credit": "We've added {days} days back to your plan.",
+  "as1.cleared.creditDays": "We've added {days, plural, one {# day} other {# days}} back to your plan.",
   "as1.banner": "Your account is under review. Tap to see what this means."
 }

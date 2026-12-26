@@ -175,14 +175,7 @@ export default function Settings() {
                 label={t('settings.security')}
                 value={
                   sessions.data
-                    ? fillMessage(
-                        t(
-                          sessions.data.length === 1
-                            ? 'settings.devices.one'
-                            : 'settings.devices.other',
-                        ),
-                        { count: sessions.data.length },
-                      )
+                    ? fillMessage(t('settings.devices'), { count: sessions.data.length })
                     : ''
                 }
                 onPress={open('security')}

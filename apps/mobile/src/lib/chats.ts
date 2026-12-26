@@ -2,6 +2,7 @@ import { ConversationsPageSchema, MatchesPageSchema } from '@1minitman/contracts
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import { isAppError } from './errors';
+import { dateLocale } from './format';
 
 /**
  * D8 Chats and ES3 (MOD-08-MOB-01, P-0811): the conversations (newest message first) and the
@@ -104,11 +105,11 @@ export const hoursLeft = (expiresAt: string | null, now: number): number | null 
 
 /**
  * A row's time: the time of day today, the weekday this past week, else the date (the member's
- * locale; `en` reads as en-GB, as elsewhere in the app).
+ * locale; `en` and `pcm` read as en-NG, as elsewhere in the app).
  */
 export const rowTime = (iso: string, now: number, locale: string): string => {
   const at = new Date(iso);
-  const tag = locale === 'en' ? 'en-GB' : locale;
+  const tag = dateLocale(locale);
   const today = new Date(now);
   const sameDay =
     at.getFullYear() === today.getFullYear() &&

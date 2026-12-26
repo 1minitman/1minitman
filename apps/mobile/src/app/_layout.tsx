@@ -1,4 +1,6 @@
 import '../global.css';
+// P-1085: plural rules before any screen formats a count (Hermes has none of its own).
+import '@/lib/intl-polyfills';
 
 import { duration } from '@1minitman/tokens';
 import { useReduceMotion } from '@1minitman/ui-native';

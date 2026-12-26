@@ -1,3 +1,5 @@
+import { dateLocale } from '@/lib/format';
+
 /**
  * C1 · Your birthday (MOD-03-MOB-05): what the three fields make, and the age the member will
  * appear as. The API decides the gate (`birth_date` under 18 on the day, UTC: 403
@@ -60,7 +62,7 @@ export const parseBirth = (fields: BirthFields, today: Date): Birth | null => {
  * British English (day before month, as the C1 board writes it), not Intl's default en-US.
  */
 export const birthLabel = (birth: Birth, locale: string): string =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

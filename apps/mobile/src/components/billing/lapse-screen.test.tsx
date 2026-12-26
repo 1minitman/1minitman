@@ -93,7 +93,7 @@ describe('BL6 what to keep', () => {
     expect(checked(`bl6.media.${slot(3).media_id}`)).toBe(false);
     expect(checked(`bl6.media.${slot(4).media_id}`)).toBe(true);
     expect(screen.getByTestId('bl6.count.photos')).toHaveTextContent('2 of 2 photos');
-    expect(screen.getByTestId('bl6.count.clips')).toHaveTextContent('1 of 1 clips');
+    expect(screen.getByTestId('bl6.count.clips')).toHaveTextContent('1 of 1 clip');
     expect(screen.getByTestId('bl6.count.conversations')).toHaveTextContent('2 of 2 chats');
     expect(checked(`bl6.conversation.${chat(3).conversation_id}`)).toBe(false);
   });

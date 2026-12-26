@@ -1,3 +1,4 @@
+import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import {
   api,
@@ -56,6 +57,14 @@ describe('createApiFetch', () => {
     expect(sent().headers.get('X-Client-Platform')).toBe('ios');
     expect(sent().headers.get('X-Client-Version')).toBe('1.2.3');
     expect(sent().headers.get('Authorization')).toBeNull();
+  });
+
+  it("sends the member's app language, which the API's message rules read (P-1085, M-15)", async () => {
+    usePreferencesStore.getState().setLocale('pcm');
+    const { apiFetch, sent } = setUp(async () => json(200, {}));
+    await apiFetch(request());
+    expect(sent().headers.get('Accept-Language')).toBe('pcm');
+    usePreferencesStore.getState().setLocale('en');
   });
 
   it('signs the request when a member is signed in', async () => {

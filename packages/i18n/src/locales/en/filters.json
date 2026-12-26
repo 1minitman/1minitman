@@ -16,7 +16,7 @@
   "filters.problem.age_range": "\"Age from\" must be at most \"Age to\".",
   "filters.problem.no_intention": "Pick at least one thing you're looking for.",
   "filters.offline": "You need a connection to save your filters.",
-  "filters.count.about": "About {count} specs match",
+  "filters.count.aboutSpecs": "About {count, plural, one {# spec matches} other {# specs match}}",
   "filters.count.more": "{count}+ specs match",
   "filters.count.few": "Fewer than 5 specs match",
   "filters.count.none": "No specs match these filters",
