@@ -244,9 +244,13 @@ export const createCmsMediaService = (deps: CmsMediaDeps): CmsMediaService => {
   const { database } = deps;
   const storage = (): ObjectStorage => {
     if (!deps.storage) {
-      throw new ProblemError('dependency_unavailable', {
-        detail: 'Media uploads are off: object storage is not set.',
-      });
+      throw new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'Media uploads are off: object storage is not set.',
+        },
+        { expected: true },
+      );
     }
     return deps.storage;
   };
@@ -259,9 +263,13 @@ export const createCmsMediaService = (deps: CmsMediaDeps): CmsMediaService => {
       deps.config.get('media.upload.url_ttl_seconds'),
     ]);
     if (types === null || types === undefined || sizes === null || sizes === undefined) {
-      throw new ProblemError('dependency_unavailable', {
-        detail: 'media library upload limits are not set',
-      });
+      throw new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'media library upload limits are not set',
+        },
+        { expected: true },
+      );
     }
     const own = cmsKindLimits(types, sizes, kind);
     if (!own) {

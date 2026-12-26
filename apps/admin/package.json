@@ -17,9 +17,11 @@
   "dependencies": {
     "@1minitman/contracts": "workspace:*",
     "@1minitman/i18n": "workspace:*",
+    "@1minitman/redaction": "workspace:*",
     "@1minitman/ui-web": "workspace:*",
     "@formatjs/icu-messageformat-parser": "3.5.23",
     "@hookform/resolvers": "catalog:",
+    "@sentry/react": "11.16.0",
     "@simplewebauthn/browser": "14.0.0",
     "@tanstack/react-query": "catalog:",
     "@tanstack/react-router": "^1.170.46",

@@ -155,7 +155,8 @@ describe('problem responses', () => {
   test('an unhandled error is internal, logged, and leaks nothing', async () => {
     errorLines.length = 0;
     const res = await send('/boom');
-    expect(errorLines).toEqual(['unhandled error']);
+    // P-1088: errorHandler's redacted line, then the request's own line at error (STD-13 §7.3).
+    expect(errorLines).toEqual(['unhandled error', 'request']);
     expect(res.status).toBe(500);
     const body = await problemOf(res);
     expect(body.reason).toBe('internal');

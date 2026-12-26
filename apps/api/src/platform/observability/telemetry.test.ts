@@ -159,4 +159,26 @@ describe('Sentry in the API with an in-memory transport', () => {
       expect(raw).not.toContain(secret);
     }
   });
+
+  // P-1088: a handled 5xx carries its reason as a tag and groups by `[reason, route]`.
+  test('a handled 5xx carries the reason tag and the [reason, route] fingerprint', async () => {
+    const before = sent.items().length;
+    telemetry.captureException(
+      new Error('dependency_unavailable: Dependency unavailable'),
+      { request_id: 'req-456', route: '/v1/guard', reason: 'dependency_unavailable' },
+      { fingerprint: ['dependency_unavailable', '/v1/guard'] },
+    );
+    expect(await telemetry.flush(2_000)).toBe(true);
+    const event = sent
+      .items()
+      .slice(before)
+      .find((item) => 'exception' in item) as
+      { tags: Record<string, unknown>; fingerprint?: string[] } | undefined;
+    expect(event?.tags).toMatchObject({
+      request_id: 'req-456',
+      route: '/v1/guard',
+      reason: 'dependency_unavailable',
+    });
+    expect(event?.fingerprint).toEqual(['dependency_unavailable', '/v1/guard']);
+  });
 });

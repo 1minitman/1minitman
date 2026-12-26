@@ -106,8 +106,10 @@ export const refuseTokens = (
   c: Context<AppEnv>,
   web: WebSessionOptions | undefined,
   code: ProblemCode,
+  /** Log-only ids (the reused session of `token_reuse`); never in the body. */
+  fields?: Record<string, string>,
 ): Response => {
-  const res = problemResponse(c, code);
+  const res = problemResponse(c, code, {}, fields ? { fields } : {});
   if (web) res.headers.append('Set-Cookie', clearedRefreshCookie(web.appEnv));
   return res;
 };

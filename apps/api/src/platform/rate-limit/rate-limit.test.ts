@@ -245,6 +245,11 @@ describe('Redis unreachable (DEC-002)', () => {
     const app = appWith(await rateLimitsWith([policy()], down), 'test.ip', { logger });
     expect((await app.request('/', from('1.1.1.1'))).status).toBe(200);
     expect(lines.some((l) => l.level === 'warn' && l.fields?.policy === 'test.ip')).toBe(true);
+    // P-1088: the outcome the log pipeline counts.
+    expect(lines.find((l) => l.fields?.policy === 'test.ip')?.fields).toMatchObject({
+      outcome: 'unavailable',
+      fails: 'open',
+    });
   });
 
   test('a lockout policy fails closed: 503 dependency_unavailable and an error log', async () => {
@@ -256,6 +261,10 @@ describe('Redis unreachable (DEC-002)', () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ reason: 'dependency_unavailable' });
     expect(lines.some((l) => l.level === 'error' && l.fields?.policy === 'test.ip')).toBe(true);
+    expect(lines.find((l) => l.fields?.policy === 'test.ip')?.fields).toMatchObject({
+      outcome: 'unavailable',
+      fails: 'closed',
+    });
   });
 
   test('failsClosed follows lockout_seconds', () => {

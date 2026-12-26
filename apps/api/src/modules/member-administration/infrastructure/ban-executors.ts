@@ -80,9 +80,13 @@ export interface CaseLinkPort {
 }
 
 const linkMissing = () =>
-  new ProblemError('dependency_unavailable', {
-    detail: 'This request belongs to a case or an appeal, which this server cannot finish.',
-  });
+  new ProblemError(
+    'dependency_unavailable',
+    {
+      detail: 'This request belongs to a case or an appeal, which this server cannot finish.',
+    },
+    { expected: true },
+  );
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const uuidOr = (value: unknown): string | undefined | null =>

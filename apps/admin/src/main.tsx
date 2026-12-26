@@ -4,10 +4,15 @@ import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { onSessionRedirect } from './lib/api';
+import { env } from './lib/env';
 import { forgetSessionData } from './lib/session';
+import { initTelemetry } from './lib/telemetry';
 import { routeTree } from './routeTree.gen';
 import './styles.css';
 
+// P-1088: error reporting first, so an error while the console starts is reported too. Without
+// `VITE_ADMIN_SENTRY_DSN` nothing is loaded.
+initTelemetry({ dsn: env.sentryDsn, environment: env.appEnv, release: env.release });
 initTheme();
 initDensity();
 
