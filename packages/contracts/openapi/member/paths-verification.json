@@ -329,9 +329,9 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": "otp.send",
+        "x-rate-limit-policy": "verify_phone.account",
         "summary": "Send the phone code (B1)",
-        "description": "One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).",
+        "description": "One account per number, checked at confirm once the code proved the number (P-1049: the start answers the same for a number another account holds). VoIP numbers are refused (`validation`, field code `voip_blocked`), and so are numbers of a country outside `sms.allowed_countries` (`validation`, field code `not_allowed`), before anything is counted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -395,11 +395,10 @@
             }
           },
           "409": {
-            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
             "x-problem-codes": [
               "onboarding_incomplete",
-              "deletion_state",
-              "number_in_use"
+              "deletion_state"
             ],
             "content": {
               "application/problem+json": {

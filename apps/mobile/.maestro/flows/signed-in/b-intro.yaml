@@ -12,6 +12,13 @@ tags:
       id: 'screen.D1'
     timeout: 90000
 - openLink: oneminitman://intro/${MATCH_ID}
+# P-1045: a link never opens the intro; the member's tap on Start does.
+- extendedWaitUntil:
+    visible:
+      id: 'intro.start'
+    timeout: 20000
+- tapOn:
+    id: 'intro.start'
 - extendedWaitUntil:
     visible:
       id: 'intro.clock'

@@ -1,7 +1,9 @@
 import { PairMark, Text, useThemeColor } from '@1minitman/ui-native';
-import { Pressable, View } from 'react-native';
+import type { ComponentRef } from 'react';
+import { Pressable, View, type Text as NativeText } from 'react-native';
 import Svg, { Line, Polyline } from 'react-native-svg';
 import { useTranslate } from '@/lib/i18n';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 export interface AuthHeaderProps {
   /** Null on screens with no way back (X1). */
@@ -19,6 +21,8 @@ export interface AuthHeaderProps {
 export const AuthHeader = ({ onBack, title, close = false }: AuthHeaderProps) => {
   const t = useTranslate();
   const fg = useThemeColor('fg');
+  // P-1076: a new screen's title takes the screen reader's focus.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>(Boolean(title));
   return (
     <View className="h-11 flex-row items-center justify-between">
       {onBack ? (
@@ -44,7 +48,12 @@ export const AuthHeader = ({ onBack, title, close = false }: AuthHeaderProps) =>
         <View className="w-11" />
       )}
       {title !== undefined ? (
-        <Text variant="title" accessibilityRole="header" className="flex-1 text-center">
+        <Text
+          ref={titleRef}
+          variant="title"
+          accessibilityRole="header"
+          className="flex-1 text-center"
+        >
           {title}
         </Text>
       ) : (

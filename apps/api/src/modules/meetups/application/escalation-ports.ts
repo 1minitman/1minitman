@@ -25,6 +25,11 @@ export interface EscalationActor {
   adminId: string;
   /** The admin's scopes of `safety.escalations`. */
   scopes: Scope[];
+  /**
+   * A number reveal only (P-1042 (TRX-818)): the admin's scopes of `users.pii.read`, which must
+   * cover the member as well. Absent, a number is never revealed (404).
+   */
+  piiScopes?: Scope[];
 }
 
 /** What a desk write answers: the row as the queue shows it, and its country (event scope). */

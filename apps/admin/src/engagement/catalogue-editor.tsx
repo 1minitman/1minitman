@@ -8,6 +8,7 @@ import {
   TextInput,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -183,6 +184,8 @@ export function CatalogueEditor({
   }));
   const [labelTouched, setLabelTouched] = useState(false);
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const [stale, setStale] = useState(false);
   const appLocale = read?.item.kind === 'languages' && read.item.row.is_app_locale;
   const [refusal, setRefusal] = useState<string>();
@@ -240,6 +243,7 @@ export function CatalogueEditor({
     const fields = fieldErrorsOf(problem, API_PATHS, (field) => t(FIELD_LABEL(kind, field)));
     if (anyFieldError(fields)) {
       setServer(fields);
+      focusInvalid();
       return;
     }
     toast.show({ tone: 'error', message: problemMessage(problem) });
@@ -249,7 +253,10 @@ export function CatalogueEditor({
     setTried(true);
     setRefusal(undefined);
     setServer({});
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     const name = nameOf(form.labelKey, kind === 'languages' ? form.nativeName : form.key);
     if (!read) {
       const sorts = rows.flatMap((row) =>
@@ -298,7 +305,11 @@ export function CatalogueEditor({
   };
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6" data-testid="catalogues.editor">
+    <div
+      ref={summaryScope}
+      className="flex max-w-3xl flex-col gap-6"
+      data-testid="catalogues.editor"
+    >
       <SentNotices sent={sent} />
       {appLocale ? (
         // P-1016 (A8): the API refuses every catalogue change to an app language (409, TRX-027):
@@ -344,7 +355,7 @@ export function CatalogueEditor({
           <Notice tone="error" title={refusal} />
         </div>
       ) : null}
-      <ErrorSummary errors={summary} />
+      <ErrorSummary errors={summary} focused />
 
       {read ? (
         <div className="flex flex-col gap-1">

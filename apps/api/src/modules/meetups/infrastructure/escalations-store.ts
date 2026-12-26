@@ -11,6 +11,7 @@ import {
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { scopeAllows, withAuditedAdminTx } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import type {
   AdminEscalation,
   AdminEscalationDetail,
@@ -149,8 +150,11 @@ export const postgresEscalationsStore = (
       };
     }),
 
+  // P-1042 (TRX-818; P-1040 R1, STD-11 THR-55): the detail shows the member, the other member
+  // of a date and the member's trusted contacts, so each open writes `member.view` for the member
+  // and for the other member, in the read's transaction, as the case detail does.
   detail: (actor, id) =>
-    database.db.transaction(async (tx) => {
+    withAuditedAdminTx(database, actor.context, async (tx, audit) => {
       const row = await loadRow(tx, actor, id, false);
       const timeline = (await tx.execute(sql`
         SELECT id::text AS id, admin_id::text AS admin_id, kind, contact_method, authority_name,
@@ -269,6 +273,9 @@ export const postgresEscalationsStore = (
         member_phone_last4: cards?.member_phone_last4 ?? null,
         location_available: cards?.location_available === true,
       };
+      for (const member of new Set([row.user_id, cards?.other_id ?? null])) {
+        if (member) await recordMemberView(audit, member);
+      }
       return detail;
     }),
 
@@ -428,6 +435,18 @@ export const postgresEscalationsStore = (
   reveal: (actor, id, input) =>
     withAuditedAdminTx(database, actor.context, async (tx, audit) => {
       const row = await loadRow(tx, actor, id, true);
+      // P-1042 (TRX-818; P-1040 R8): a number needs `users.pii.read` covering the member too (the
+      // route's guard ran that permission with its step-up); outside it, 404 as any scope miss.
+      if (
+        input.kind !== 'coarse_area' &&
+        !scopeAllows(
+          actor.piiScopes ?? [],
+          { country: row.country, city: row.city_id === null ? null : String(row.city_id) },
+          actor.adminId,
+        )
+      ) {
+        throw new ProblemError('not_found');
+      }
       refuseClosed(row);
       let phone: string | null = null;
       let coarseArea: { latitude: number; longitude: number } | null = null;

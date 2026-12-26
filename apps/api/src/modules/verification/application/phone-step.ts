@@ -14,6 +14,16 @@ import type {
 // out through the phone sender; until MOD-11 has a template for it the sender is unwired and both
 // routes answer 503 before anything is looked up or sent (GAP-MOD03-36's precedent).
 
+/** One counted hit of a rate-limit policy for a subject (`checkRateLimit`). */
+export type PhoneStepLimiter = (
+  policy: 'sms.country' | 'sms.global',
+  subject: string,
+) => Promise<
+  | { outcome: 'allowed' | 'skipped' }
+  | { outcome: 'limited' | 'locked'; retryAfterSeconds: number }
+  | { outcome: 'unavailable'; refuse: boolean }
+>;
+
 export interface PhoneStepDeps {
   otp: Pick<OtpService, 'issue' | 'verifyChallenge'>;
   store: PhoneStepStore;
@@ -21,8 +31,28 @@ export interface PhoneStepDeps {
   pending: PendingPhones;
   tracking: BadgeTracking;
   sender?: BadgeCodeSender;
+  /**
+   * P-1049 (TRX-825): the per-country and total caps on paid sends (`sms.country`, `sms.global`),
+   * and the countries a code may go to (`sms.allowed_countries`, seeded from the launch markets).
+   */
+  limit: PhoneStepLimiter;
+  allowedCountries: () => Promise<readonly string[]>;
   now?: () => Date;
 }
+
+const refuseOverLimit = async (
+  limit: PhoneStepLimiter,
+  policy: 'sms.country' | 'sms.global',
+  subject: string,
+) => {
+  const check = await limit(policy, subject);
+  if (check.outcome === 'limited' || check.outcome === 'locked') {
+    throw new ProblemError('rate_limited', { retry_after_seconds: check.retryAfterSeconds });
+  }
+  if (check.outcome === 'unavailable' && check.refuse) {
+    throw new ProblemError('dependency_unavailable');
+  }
+};
 
 const fieldError = (path: string, code: 'voip_blocked' | 'not_allowed', message: string) =>
   new ProblemError('validation', { errors: [{ path, code, message }] });
@@ -44,15 +74,23 @@ export const createPhoneStep = (deps: PhoneStepDeps) => {
       if (refusedPhoneType(line.type)) {
         throw fieldError('e164', 'voip_blocked', 'VoIP and virtual numbers cannot be used.');
       }
-      const { locale } = await deps.store.inTransaction(memberId, async (tx) => {
-        if (await tx.numberHeldByAnother(input.e164)) throw new ProblemError('number_in_use');
-        if (!(await tx.countryOf(input.e164))) {
+      const allowed = new Set((await deps.allowedCountries()).map((iso) => iso.toUpperCase()));
+      const { locale, country } = await deps.store.inTransaction(memberId, async (tx) => {
+        // P-1049 (M4): a number another account holds is not told here: the answer is the same,
+        // and `number_in_use` comes only at confirm, once the code proved the number is theirs.
+        const country = await tx.countryOf(input.e164);
+        // A country outside `sms.allowed_countries` (or not in the catalogue) is refused before
+        // anything is counted or sent.
+        if (!country || !allowed.has(country.toUpperCase())) {
           throw fieldError('e164', 'not_allowed', 'Numbers from this country are not supported.');
         }
         // Every step saves (rule 4): the first step of an application opens its draft.
         await deps.tracking.ensureDraft(tx.tx, memberId, input.badgeContext);
-        return { locale: await tx.locale() };
+        return { locale: await tx.locale(), country };
       });
+      // P-1049: the country's and the service's daily caps on paid sends, before the code exists.
+      await refuseOverLimit(deps.limit, 'sms.country', country);
+      await refuseOverLimit(deps.limit, 'sms.global', 'all');
       const issued = await deps.otp.issue({
         purpose: 'phone_verify',
         channel: input.channel,

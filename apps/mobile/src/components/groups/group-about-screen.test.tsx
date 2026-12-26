@@ -171,7 +171,6 @@ describe('D13A for a member', () => {
         context: 'group_info',
         subjectType: 'group',
         subjectId: GID,
-        name: 'Lagos Readers',
       },
     });
   });

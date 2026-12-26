@@ -1,4 +1,5 @@
 import { fieldErrorsFromIssues } from '@1minitman/contracts';
+import { ADMIN_PERMISSION_EXTENSION } from '@1minitman/contracts/routes';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { AppEnv } from './context';
 import {
@@ -7,6 +8,7 @@ import {
   refuseInProduction,
   responseCheckMiddleware,
 } from './contract-check';
+import { noteAdminRoutePermission } from '../auth/reason-exempt';
 import { type DeriveContext, deriveResponses } from './derive-responses';
 import { problemResponse } from './problem';
 
@@ -39,8 +41,19 @@ const recording = <R extends ReturnType<typeof newRouter>>(router: R): R => {
  */
 const deriving = <R extends ReturnType<typeof newRouter>>(router: R, ctx: DeriveContext): R => {
   const register = router.openapi.bind(router);
-  router.openapi = ((route, handler, hook) =>
-    register(deriveResponses(route, ctx), handler, hook)) as typeof router.openapi;
+  router.openapi = ((route, handler, hook) => {
+    // P-1042 (TRX-818): the guard's reason check reads the route's documented permission.
+    const permission = (route as { [ADMIN_PERMISSION_EXTENSION]?: unknown })[
+      ADMIN_PERMISSION_EXTENSION
+    ];
+    if (ctx.surface === 'admin' && typeof permission === 'string') {
+      noteAdminRoutePermission(
+        `${route.method.toUpperCase()} ${ctx.basePath ?? ''}${route.path}`,
+        permission,
+      );
+    }
+    return register(deriveResponses(route, ctx), handler, hook);
+  }) as typeof router.openapi;
   const basePath = router.basePath.bind(router);
   router.basePath = ((path: string) =>
     deriving(basePath(path), {

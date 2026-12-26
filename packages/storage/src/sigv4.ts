@@ -133,17 +133,36 @@ export interface PresignInput {
   /** Headers the caller of the URL must send with exactly these values (`content-type`, ...). */
   signedHeaders?: Record<string, string>;
   /**
+   * P-1053 (TRX-829): a PUT that only creates. `If-None-Match: *` is signed in (see
+   * {@link CREATE_ONLY_HEADER}), so the uploader must send it, and the store refuses the PUT with
+   * 412 once an object exists at the key: a completed upload cannot be replaced through the URL
+   * while it still lives.
+   */
+  createOnly?: boolean;
+  /**
    * Query parameters signed into the URL, so they cannot be changed without breaking it: for a GET,
    * `response-content-type` pins the type the store answers with (P-0407, TRX-219).
    */
   signedQuery?: Record<string, string>;
 }
 
+/**
+ * The conditional header of a create-only PUT (P-1053, TRX-829): `If-None-Match: *` makes R2 (and
+ * S3) refuse the write with 412 Precondition Failed when an object already exists at the key.
+ */
+export const CREATE_ONLY_HEADER = { name: 'If-None-Match', value: '*' } as const;
+
 /** A query-string signed URL (the "presigned URL" of the S3 API). */
 export const presignUrl = (credentials: SigningCredentials, input: PresignInput) => {
   const url = new URL(objectPath(input.bucket, input.key), `${input.endpoint}/`);
   const { amzDate, dateStamp } = amzDates(input.now);
-  const headers = { ...input.signedHeaders, host: url.host };
+  const headers: Record<string, string> = {
+    ...input.signedHeaders,
+    ...(input.createOnly
+      ? { [CREATE_ONLY_HEADER.name.toLowerCase()]: CREATE_ONLY_HEADER.value }
+      : {}),
+    host: url.host,
+  };
   const signedHeaderNames = canonicalHeaders(headers).signed;
   const query: Record<string, string> = {
     'X-Amz-Algorithm': SIGV4_ALGORITHM,

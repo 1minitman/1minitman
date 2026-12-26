@@ -6,6 +6,7 @@ import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-da
 import { recordingLogger } from '../platform/test-support';
 import {
   mediaRetentionPart,
+  PURGE_BATCH,
   runMediaPurge,
   softDeleteDays,
   uploadTtlSeconds,
@@ -94,6 +95,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     createdHoursAgo?: number;
     /** Another member than the suite's (the legal hold test). */
     user?: string;
+    /**
+     * P-1054: the raw upload is still marked in quarantine (`raw_deleted_at` null). By default an
+     * asset past quarantine is marked as `media.process` now leaves it, so the raw sweep skips it.
+     */
+    rawKept?: boolean;
+    purgeReason?: string | null;
   }) => {
     n += 1;
     const user = values.user ?? member;
@@ -112,14 +119,17 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
         : new Date(NOW.getTime() + values.purgeInDays * DAY);
     const created = new Date(NOW.getTime() - (values.createdHoursAgo ?? 1) * 60 * 60 * 1000);
     const kind = values.kind ?? 'photo';
+    const status = values.status ?? 'hidden';
+    const rawDeleted = values.rawKept || status === 'quarantine' ? null : created;
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
-                                variants, deleted_at, purge_after, created_at)
+                                variants, deleted_at, purge_after, created_at, raw_deleted_at,
+                                purge_reason)
       VALUES (${user}::uuid, ${kind}::media_kind_t, ${key},
               ${kind === 'voice_prompt' ? 'audio/ogg' : 'image/jpeg'}, 9,
               ${kind === 'voice_prompt' ? 4000 : null},
-              ${values.status ?? 'hidden'}::media_status_t, ${JSON.stringify(variants)}::jsonb,
-              ${deleted}, ${purge}, ${created})
+              ${status}::media_status_t, ${JSON.stringify(variants)}::jsonb,
+              ${deleted}, ${purge}, ${created}, ${rawDeleted}, ${values.purgeReason ?? null})
       RETURNING id::text AS id`;
     s3.seed('media-quarantine', key, bytes, 'image/jpeg');
     s3.seed('media-originals', key, bytes, 'image/jpeg');
@@ -419,9 +429,208 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     expect(Object.keys(counted).sort()).toEqual([
       'abandoned',
       'assets',
+      'flagged',
       'held',
+      'rawUploads',
       'removedAnswers',
       'voiceAnswers',
     ]);
+  });
+
+  // P-1054 (TRX-830): rejected, hidden, unmatched, failed and released media; the wider holds; the
+  // raw upload sweep.
+  test('flagged media is purged after purge_after (objects, variants, row)', async () => {
+    const due = await asset({
+      status: 'rejected',
+      purgeReason: 'moderation_rejected',
+      purgeInDays: -1,
+    });
+    const unmatched = await asset({
+      status: 'processing',
+      purgeReason: 'face_no_match',
+      purgeInDays: -1,
+    });
+    const notYet = await asset({
+      status: 'hidden',
+      purgeReason: 'moderation_hidden',
+      purgeInDays: 5,
+    });
+    const result = await purge();
+    expect(result!.flagged).toBeGreaterThanOrEqual(2);
+    for (const gone of [due, unmatched]) {
+      expect(await exists(gone.id)).toBe(false);
+      expect(has('media-quarantine', gone.key)).toBe(false);
+      expect(has('media-originals', gone.key)).toBe(false);
+      for (const key of gone.variantKeys) expect(has('media-variants', key)).toBe(false);
+    }
+    expect(await exists(notYet.id)).toBe(true);
+    for (const key of notYet.variantKeys) expect(has('media-variants', key)).toBe(true);
+  });
+
+  test('held by an age check, a report on the media or an open case: kept', async () => {
+    const flagged = () =>
+      asset({ status: 'rejected', purgeReason: 'moderation_rejected', purgeInDays: -1 });
+    const ageChecked = await flagged();
+    const reported = await flagged();
+    const inReview = await flagged();
+    const decided = await flagged();
+    await owner`
+      INSERT INTO age_verification_requests (user_id, status, decided_at, media_id, submitted_at)
+      VALUES (${member}::uuid, 'passed', now(), ${ageChecked.id}::uuid, now())`;
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    await owner`
+      INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity, sla_due_at)
+      VALUES (${member}::uuid, 'media', ${reported.id}::uuid, 'spec_profile', ${reason!.key}, 3,
+              now() + interval '1 day')`;
+    await owner`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, sla_due_at)
+      VALUES ('face_mismatch_review', ${member}::uuid, 'media_assets', ${inReview.id}::uuid,
+              now() + interval '1 day')`;
+    // A case already decided holds nothing.
+    await owner`
+      INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, sla_due_at,
+                                    status, decided_at, decision)
+      VALUES ('media_review', ${member}::uuid, 'media_assets', ${decided.id}::uuid,
+              now() + interval '1 day', 'decided', now(), 'reject_media')`;
+    const result = await purge();
+    expect(result!.held).toBeGreaterThanOrEqual(3);
+    for (const kept of [ageChecked, reported, inReview]) {
+      expect(await exists(kept.id)).toBe(true);
+      for (const key of kept.variantKeys) expect(has('media-variants', key)).toBe(true);
+    }
+    expect(await exists(decided.id)).toBe(false);
+    await owner`DELETE FROM moderation_cases WHERE source_id IN (${inReview.id}::uuid, ${decided.id}::uuid)`;
+  });
+
+  test("a report about the media stops holding it once that report's evidence of it is frozen (P-1054 with P-1063)", async () => {
+    const flagged = () =>
+      asset({ status: 'rejected', purgeReason: 'moderation_rejected', purgeInDays: -1 });
+    const settled = await flagged();
+    const unsettled = await flagged();
+    const [reason] = await owner<
+      { key: string }[]
+    >`SELECT key FROM report_reasons ORDER BY key LIMIT 1`;
+    const reportAbout = async (mediaId: string, frozen: string | null | 'no evidence') => {
+      const [report] = await owner<{ id: string }[]>`
+        INSERT INTO reports (reporter_id, subject_type, subject_id, context, reason_key, severity, sla_due_at)
+        VALUES (${member}::uuid, 'media', ${mediaId}::uuid, 'spec_profile', ${reason!.key}, 3,
+                now() + interval '1 day')
+        RETURNING id::text AS id`;
+      if (frozen === 'no evidence') return;
+      await owner`
+        INSERT INTO report_evidence (report_id, kind, media_id, frozen_state, frozen_at)
+        VALUES (${report!.id}::uuid, 'media', ${mediaId}::uuid, ${frozen},
+                ${frozen === null ? null : new Date().toISOString()}::timestamptz)`;
+    };
+    // Settled by evidence.freeze ('source_missing' counts as settled, as 'copied' does).
+    await reportAbout(settled.id, 'source_missing');
+    // Not yet frozen: the evidence still needs the live asset.
+    await reportAbout(unsettled.id, null);
+    // Two reports about one media: B's evidence of it is frozen, but A has no evidence row, so A
+    // still holds it (B's frozen copy releases only B's own hold).
+    const crossed = await flagged();
+    await reportAbout(crossed.id, 'no evidence');
+    await reportAbout(crossed.id, 'source_missing');
+    await purge();
+    expect(await exists(settled.id)).toBe(false);
+    expect(await exists(unsettled.id)).toBe(true);
+    expect(await exists(crossed.id)).toBe(true);
+  });
+
+  test('the raw sweep never selects a held upload: a full batch of held ones does not stop it reaching an unheld one (P-1054)', async () => {
+    // The release re-checks the hold, so only the sweep's own selection shows here: a held member's
+    // raw uploads, a full batch of them and the oldest due, must not fill the batch and end the sweep.
+    const [m] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`purge.rawbatch.${run}@example.test`}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`purge.rawbatch.${run}@example.com`}, 'Test Admin', 'rawbatch', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    try {
+      await owner`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('user', ${m!.id}::uuid, 'Synthetic hold', ${a!.id}::uuid,
+                now() + interval '30 days', 'pending_approval')`;
+      const held: { id: string; key: string }[] = [];
+      for (let i = 0; i < PURGE_BATCH; i += 1) {
+        held.push(
+          await asset({
+            user: m!.id,
+            kind: 'voice_prompt',
+            status: 'active',
+            rawKept: true,
+            createdHoursAgo: 24 * 3650 + i,
+          }),
+        );
+      }
+      const unheld = await asset({ kind: 'voice_prompt', status: 'active', rawKept: true });
+      await purge();
+      expect(has('media-quarantine', unheld.key)).toBe(false);
+      const [after] = await owner<{ raw_deleted: boolean }[]>`
+        SELECT raw_deleted_at IS NOT NULL AS raw_deleted FROM media_assets WHERE id = ${unheld.id}::uuid`;
+      expect(after!.raw_deleted).toBe(true);
+      const [kept] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM media_assets
+         WHERE user_id = ${m!.id}::uuid AND raw_deleted_at IS NULL`;
+      expect(kept!.n).toBe(PURGE_BATCH);
+      for (const h of held) expect(has('media-quarantine', h.key)).toBe(true);
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${m!.id}::uuid`;
+      await owner`DELETE FROM users WHERE id = ${m!.id}::uuid`;
+      await owner`DELETE FROM admin_users WHERE id = ${a!.id}::uuid`;
+    }
+  });
+
+  test('the raw sweep deletes leftover raw uploads and skips held assets', async () => {
+    const rawState = async (id: string) => {
+      const [row] = await owner<{ raw_deleted: boolean }[]>`
+        SELECT raw_deleted_at IS NOT NULL AS raw_deleted FROM media_assets WHERE id = ${id}::uuid`;
+      return row?.raw_deleted;
+    };
+    // Active as a voice prompt: an active photo needs a face match and an approval (baseline CHECK).
+    const settled = await asset({ kind: 'voice_prompt', status: 'active', rawKept: true });
+    const rejected = await asset({ status: 'rejected', rawKept: true });
+    const waiting = await asset({ status: 'processing', rawKept: true });
+    const failed = await asset({ status: 'failed', rawKept: true });
+    const [m] = await owner<{ id: string }[]>`
+      INSERT INTO users (email, first_name, status, onboarding_step)
+      VALUES (${`purge.raw.${run}@example.test`}, 'Synthetic', 'active', 10) RETURNING id::text AS id`;
+    const [a] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`purge.raw.${run}@example.com`}, 'Test Admin', 'raw', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    try {
+      const held = await asset({
+        user: m!.id,
+        kind: 'voice_prompt',
+        status: 'active',
+        rawKept: true,
+      });
+      await owner`
+        INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+        VALUES ('user', ${m!.id}::uuid, 'Synthetic hold', ${a!.id}::uuid,
+                now() + interval '30 days', 'pending_approval')`;
+      const result = await purge();
+      expect(result!.rawUploads).toBeGreaterThanOrEqual(2);
+      for (const gone of [settled, rejected]) {
+        expect(has('media-quarantine', gone.key)).toBe(false);
+        expect(await rawState(gone.id)).toBe(true);
+        // Only the raw upload: the row and its renditions stay.
+        expect(await exists(gone.id)).toBe(true);
+        for (const key of gone.variantKeys) expect(has('media-variants', key)).toBe(true);
+      }
+      // Still waiting for the pipeline (moderation pending), failed (kept for its purge), held.
+      for (const kept of [waiting, failed, held]) {
+        expect(has('media-quarantine', kept.key)).toBe(true);
+        expect(await rawState(kept.id)).toBe(false);
+      }
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE scope_id = ${m!.id}::uuid`;
+      await owner`DELETE FROM users WHERE id = ${m!.id}::uuid`;
+      await owner`DELETE FROM admin_users WHERE id = ${a!.id}::uuid`;
+    }
   });
 });

@@ -23,12 +23,13 @@ import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createAdminGuards } from '../../platform/auth';
 import { testAppDeps } from '../../platform/observability/test-support';
-import { createAdminAccess, type AdminAccess } from '../admin-access';
+import { createAdminAccess, withAuditedAdminTx, type AdminAccess } from '../admin-access';
 import { sessionCookie } from '../admin-access/infrastructure/session-cookie';
 import { createVariantSigner } from '../member-profile';
 import {
   ageOn,
   assertNoUnmaskedPii,
+  AUDITED_TABS,
   createMember360Store,
   createMemberReveals,
   createRevealStore,
@@ -891,12 +892,15 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     const count = async () =>
       (await auditRows(auditor.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).length;
     const before = await count();
-    for (const tab of MEMBER_360_TABS_03A.filter((name) => name !== 'devices')) {
+    // The other 03a tabs that audit nothing; media writes its own row since P-1042 (below).
+    for (const tab of MEMBER_360_TABS_03A.filter((name) => !AUDITED_TABS.includes(name))) {
       expect((await get(auditor, `/members/${nigerian.id}/${tab}`)).status).toBe(200);
     }
     expect(await count()).toBe(before);
     expect((await get(auditor, `/members/${nigerian.id}/devices`)).status).toBe(200);
-    const rows = await auditRows(auditor.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id);
+    const rows = (await auditRows(auditor.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).sort(
+      (x, y) => x.id - y.id,
+    );
     expect(rows.length - before).toBe(1);
     expect(rows.at(-1)).toMatchObject({
       permissionKey: 'users.read',
@@ -908,6 +912,118 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     // Out of scope: no read, no row.
     expect((await get(ghana, `/members/${nigerian.id}/devices`)).status).toBe(404);
     expect(await auditRows(ghana.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).toHaveLength(0);
+  });
+
+  test('P-1042: the media tab writes exactly one member.tab.view (STD-11 THR-55); out of scope none', async () => {
+    const count = async (who: Who) =>
+      (await auditRows(who.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).length;
+    const before = await count(reader);
+    expect((await get(reader, `/members/${nigerian.id}/media`)).status).toBe(200);
+    const rows = (await auditRows(reader.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).sort(
+      (x, y) => x.id - y.id,
+    );
+    expect(rows.length - before).toBe(1);
+    expect(rows.at(-1)).toMatchObject({
+      permissionKey: 'users.read',
+      targetType: 'users',
+      targetId: nigerian.id,
+      before: null,
+      after: { tab: 'media' },
+    });
+    const ghanaBefore = await count(ghana);
+    expect((await get(ghana, `/members/${nigerian.id}/media`)).status).toBe(404);
+    expect(await count(ghana)).toBe(ghanaBefore);
+  });
+
+  test('P-1042: the audit tab and the timeline list the admin actions on the member under every kind that names it', async () => {
+    const one = async (query: ReturnType<typeof sql>) =>
+      ((await database.db.execute(query)) as unknown as { id: string }[])[0]!.id;
+    const ids = {
+      restriction: await one(
+        sql`SELECT id::text AS id FROM account_restrictions WHERE user_id = ${nigerian.id}::uuid LIMIT 1`,
+      ),
+      report: await one(
+        sql`SELECT id::text AS id FROM reports WHERE reported_user_id = ${nigerian.id}::uuid LIMIT 1`,
+      ),
+      case: await one(
+        sql`SELECT id::text AS id FROM moderation_cases WHERE subject_user_id = ${nigerian.id}::uuid LIMIT 1`,
+      ),
+      badge: await one(
+        sql`SELECT id::text AS id FROM badge_applications WHERE user_id = ${nigerian.id}::uuid LIMIT 1`,
+      ),
+      media: await one(
+        sql`SELECT id::text AS id FROM media_assets WHERE user_id = ${nigerian.id}::uuid LIMIT 1`,
+      ),
+      otherMedia: await one(sql`
+        INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                  moderation_status)
+        VALUES (${other.id}::uuid, 'photo', ${`p1042/${run}/other.jpg`}, 'image/jpeg', 1024,
+                'active', 'match', 'approved')
+        RETURNING id::text AS id`),
+    };
+    const stamp = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
+    const action = (name: string) => `test.p${stamp}.${name}`;
+    // Each kind a writer uses, by the id it writes (P-1040 finding 1); then rows that must not show.
+    const named: [string, string, string][] = [
+      [action('user'), 'user', nigerian.id],
+      [action('profile'), 'profile', nigerian.id],
+      [action('restriction'), 'account_restriction', ids.restriction],
+      [action('report'), 'report', ids.report],
+      [action('case'), 'moderation_case', ids.case],
+      [action('badge'), 'badge_application', ids.badge],
+      [action('media'), 'media_asset', ids.media],
+    ];
+    const unnamed: [string, string, string][] = [
+      [action('other.user'), 'user', other.id],
+      [action('other.media'), 'media_asset', ids.otherMedia],
+      // A row id of the member's under a kind that names another table never matches.
+      [action('wrong.kind'), 'group', ids.media],
+    ];
+    await withAuditedAdminTx(
+      database,
+      { actorKind: 'admin', adminId: auditor.adminId, permissionKey: 'users.read' },
+      async (_tx, audit) => {
+        for (const [verb, targetType, targetId] of [...named, ...unnamed]) {
+          await audit({ action: verb, targetType, targetId, before: null, after: null });
+        }
+        // An identifier search that found the member among several (P-1042, R7).
+        await audit({
+          action: 'member.search.identifier',
+          targetType: 'users',
+          after: { kind: 'email', query: 'm***@e***.test', member_ids: [other.id, nigerian.id] },
+          plain: ['kind', 'query', 'member_ids'],
+        });
+      },
+    );
+    const mine = (actions: string[]) => actions.filter((a) => a.startsWith(`test.p${stamp}.`));
+
+    const entries = (
+      (await (await get(auditor, `/members/${nigerian.id}/audit`)).json()) as TabBody
+    ).sections.entries!.items;
+    expect(mine(entries.map((row) => row.action as string)).sort()).toEqual(
+      named.map(([verb]) => verb).sort(),
+    );
+    expect(entries[0]).toMatchObject({ action: 'member.search.identifier' });
+    // The other member's tab lists its own rows, not this member's.
+    const others = (
+      (await (await get(auditor, `/members/${other.id}/audit`)).json()) as TabBody
+    ).sections.entries!.items.map((row) => row.action as string);
+    expect(mine(others).sort()).toEqual([action('other.media'), action('other.user')].sort());
+
+    // The timeline's admin actions are the same rows (audit.read), looks at the member aside.
+    const logged = await database.db
+      .select({ id: adminAuditLog.id, action: adminAuditLog.action })
+      .from(adminAuditLog)
+      .where(eq(adminAuditLog.adminId, auditor.adminId));
+    const idOf = new Map(logged.map((row) => [String(row.id), row.action]));
+    const items = (
+      (await (await get(auditor, `/members/${nigerian.id}/timeline`)).json()) as TabBody
+    ).sections.items!.items;
+    const actions = items
+      .filter((item) => item.kind === 'admin_action')
+      .map((item) => idOf.get((item.ref as { id: string }).id) ?? '');
+    expect(mine(actions).sort()).toEqual(named.map(([verb]) => verb).sort());
+    expect(actions).toContain('member.search.identifier');
   });
 
   test('rule 5: no 03a answer carries a sensitive value, the location, a face template, a liveness reference, a password hash or a whole push token', async () => {

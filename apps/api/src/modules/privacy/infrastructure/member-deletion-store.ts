@@ -5,6 +5,7 @@ import {
   type Database,
   type Tx,
 } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
 import type { KeptStatus, MemberDeletionStore, MemberDeletionTx } from '../application/ports';
 import {
@@ -73,10 +74,15 @@ const deletionTx = (tx: Tx, memberId: string, revoke: RevokeSessions): MemberDel
   async queueNotice(scheduledFor) {
     // N20 "Deletion requested" (day 0; e-mail, [SQL] notification_templates; `deletion.remind`
     // sends day 7, MOD-16-WRK-02): its one argument is the date. One per request. Literal code and params, so the TRX-176 scan reads the call.
+    // The date is a medium date in the member's locale and zone (1MM-STD-17 §6; P-1083).
+    const [member] = await tx.execute<{ locale: string; tz: string }>(sql`
+      SELECT u.locale::text AS locale, coalesce(p.timezone, 'Africa/Lagos') AS tz
+        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+       WHERE u.id = ${memberId}::uuid`);
     await enqueueNotification(tx, {
       templateCode: 'N20',
       recipient: { kind: 'member', userId: memberId },
-      params: { date: scheduledFor.toISOString() },
+      params: { date: formatMediumDate(scheduledFor, member?.locale ?? 'en', member?.tz) },
       dedupeKey: `n20:${memberId}:${scheduledFor.getTime()}`,
     });
   },

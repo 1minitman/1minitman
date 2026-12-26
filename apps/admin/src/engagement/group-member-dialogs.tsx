@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, Select, TextArea } from '@1minitman/ui-web';
+import { Button, Dialog, Field, Select, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
 import { useState } from 'react';
 import { memberLabel, type AdminGroupMember } from '../lib/group-detail';
 import { reasonOk, type AdminGroupRow } from '../lib/groups';
@@ -54,9 +54,12 @@ export function TransferDialog({
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
   const target = admins.find((admin) => admin.user_id === chosen);
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const confirm = () => {
     setShown(true);
     if (target && reasonOk(reason)) onConfirm(target, reason.trim());
+    else focusInvalid();
   };
   return (
     <Dialog
@@ -125,9 +128,12 @@ export function RemoveMemberDialog({
 }) {
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const confirm = () => {
     setShown(true);
     if (reasonOk(reason)) onConfirm(reason.trim());
+    else focusInvalid();
   };
   return (
     <Dialog

@@ -22,6 +22,8 @@ const COOKIE = 'synthetic-session';
 /** A signed-in admin when the request carries the cookie; holds `admins.read` only. */
 const ports: AdminAuthPorts = {
   ...denyAllAdminAuthPorts(),
+  // P-1042: the guard's reason step is proved in reason-check.integration.test.ts.
+  reason: () => Promise.resolve({ allow: true as const }),
   session: (request) =>
     Promise.resolve(
       request.headers.get('cookie')?.includes(COOKIE)

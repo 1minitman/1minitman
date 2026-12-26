@@ -15,6 +15,7 @@ import {
   BLOCK_SURFACES,
   blocks,
   DECISION_REASON_DOMAINS,
+  EVIDENCE_FROZEN_STATES,
   decisionReasons,
   IDENTITY_LINK_REVIEWS,
   IDENTITY_LINK_TYPES,
@@ -128,6 +129,12 @@ describe.skipIf(!ready)('MOD-09 trust-and-safety models on PostgreSQL', () => {
     expect(await checkValues('report_evidence', 'report_evidence_kind_check')).toEqual([
       ...REPORT_EVIDENCE_KINDS,
     ]);
+    // P-1063 (migration 0316): the frozen copy's state, on both evidence tables.
+    for (const table of ['report_evidence', 'appeal_evidence']) {
+      expect(await checkValues(table, `${table}_frozen_state_check`)).toEqual([
+        ...EVIDENCE_FROZEN_STATES,
+      ]);
+    }
     expect(
       await checkValues('age_verification_requests', 'age_verification_requests_status_check'),
     ).toEqual([...AGE_CHECK_STATUSES]);

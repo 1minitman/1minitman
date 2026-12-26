@@ -23,6 +23,9 @@ import {
   placeMemberForTest,
 } from '../member-identity/member-location.test-support';
 
+/** P-1055: a fixed id for fixture keys, so they have the layout media.process writes. */
+const KEYED = '0190a000-0000-7000-8000-0000000000a1';
+
 // MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
 // is synthetic and this run's own (its members, media and cases), removed after; assertions read
 // only those rows.
@@ -176,7 +179,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
               ${audio ? 'audio/ogg' : 'image/jpeg'}, 1000, ${audio ? 5000 : null}, 'processing',
               ${options.faceMatch ?? (audio ? 'not_required' : 'match')}::face_match_t,
               ${options.moderation ?? 'flagged'}::moderation_status_t, ${options.colour ?? false},
-              ${JSON.stringify(options.variants ?? { review: { key: `u/${userId}/x/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
+              ${JSON.stringify(options.variants ?? { review: { key: `u/${userId}/${KEYED}/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
       RETURNING id::text AS id`);
     const mediaId = media!.id;
     if (options.slot) {
@@ -361,13 +364,17 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   test('queue cards carry a 5-minute thumbnail: the smallest kept rendition, never the blurred one (P-0891)', async () => {
     const sized = await waiting({
       variants: {
-        review: { key: 'u/t/sized/review.jpg', mime: 'image/jpeg', bytes: 90_000 },
-        w320: { key: 'u/t/sized/w320.jpg', mime: 'image/jpeg', bytes: 12_000 },
-        blurred: { key: 'u/t/sized/blurred.jpg', mime: 'image/jpeg', bytes: 2_000 },
+        review: { key: `u/${KEYED}/${KEYED}/review.jpg`, mime: 'image/jpeg', bytes: 90_000 },
+        w320: { key: `u/${KEYED}/${KEYED}/w320.jpg`, mime: 'image/jpeg', bytes: 12_000 },
+        blurred: { key: `u/${KEYED}/${KEYED}/blurred.jpg`, mime: 'image/jpeg', bytes: 2_000 },
       },
     });
     const unsized = await waiting();
     const processing = await waiting({ variants: {} });
+    // P-1055 (TRX-831): a key outside the layout media.process writes is never signed.
+    const odd = await waiting({
+      variants: { review: { key: 'u/elsewhere/review.jpg', mime: 'image/jpeg' } },
+    });
     linkSeconds.length = 0;
     const page = await json(await call(global, 'GET', '/media/queue?tab=media&limit=100'));
     // Each thumbnail lives `storage.download_url_seconds` (P-0995).
@@ -376,17 +383,18 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const card = (mediaId: string) =>
       (page.items as Json[]).find((item) => item.media_id === mediaId)!;
     expect(card(sized.mediaId).preview_url).toBe(
-      'https://signed.example.test/variants/u/t/sized/w320.jpg',
+      `https://signed.example.test/variants/u/${KEYED}/${KEYED}/w320.jpg`,
     );
     const expires = Date.parse(card(sized.mediaId).preview_expires_at as string) - Date.now();
     expect(expires).toBeGreaterThan(0);
     expect(expires).toBeLessThanOrEqual(300_000);
     // No stored sizes: the review rendition.
     expect(card(unsized.mediaId).preview_url).toBe(
-      `https://signed.example.test/variants/u/${unsized.userId}/x/original.jpg`,
+      `https://signed.example.test/variants/u/${unsized.userId}/${KEYED}/original.jpg`,
     );
     // Nothing processed yet: no link.
     expect(card(processing.mediaId)).toMatchObject({ preview_url: null, preview_expires_at: null });
+    expect(card(odd.mediaId)).toMatchObject({ preview_url: null, preview_expires_at: null });
   });
 
   test('the prompts tab lists answers waiting for moderation, in scope', async () => {
@@ -407,11 +415,24 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const body = await json(res);
     expect(body).toMatchObject({ media_id: mediaId, member: { user_id: userId, country: 'NG' } });
     expect((body.preview as Json).url).toBe(
-      `https://signed.example.test/variants/u/${userId}/x/original.jpg`,
+      `https://signed.example.test/variants/u/${userId}/${KEYED}/original.jpg`,
     );
     expect(body.cases as Json[]).toHaveLength(1);
+    // P-1042 (TRX-818): opening the item writes member.view for its owner, under media.moderate.
+    const views = async () =>
+      (
+        await database.db.execute<{ action: string; target_type: string; permission_key: string }>(
+          sql`SELECT action, target_type, permission_key FROM admin_audit_log
+               WHERE target_id = ${userId} ORDER BY id`,
+        )
+      ).map((r) => ({ ...r }));
+    const view = { action: 'member.view', target_type: 'users', permission_key: 'media.moderate' };
+    expect(await views()).toEqual([view]);
+    expect(await auditOf(mediaId)).toEqual([]);
     expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
     expect((await call(global, 'GET', `/media/${crypto.randomUUID()}`)).status).toBe(404);
+    // A refusal (out of scope) writes nothing.
+    expect(await views()).toEqual([view]);
   });
 
   test('detail: the media’s newest media.history_max actions, read per request (P-1007)', async () => {
@@ -553,6 +574,56 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const [profile] = await database.db.execute<{ strength: number }>(sql`
       SELECT profile_strength::int AS strength FROM profiles WHERE user_id = ${userId}::uuid`);
     expect(profile!.strength).toBeGreaterThan(0);
+  });
+
+  // P-1054 (TRX-830, M2): the purge a decision schedules or cancels.
+  test('reject and hide schedule a purge; approve cancels it', async () => {
+    const purgeOf = async (mediaId: string) => {
+      const [row] = await database.db.execute<{ reason: string | null; days: number | null }>(sql`
+        SELECT purge_reason AS reason,
+               round(extract(epoch FROM purge_after - now()) / 86400)::int AS days
+          FROM media_assets WHERE id = ${mediaId}::uuid`);
+      return { ...row! };
+    };
+    const rejected = await waiting({ slot: 'hidden' });
+    expect(
+      (
+        await call(global, 'POST', `/media/${rejected.mediaId}/decide`, {
+          decision: 'reject',
+          reason_code: 'nudity',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await purgeOf(rejected.mediaId)).toEqual({ reason: 'moderation_rejected', days: 180 });
+
+    const hidden = await waiting({ moderation: 'approved' });
+    expect(
+      (await call(global, 'POST', `/media/${hidden.mediaId}/decide`, { decision: 'hide', reason }))
+        .status,
+    ).toBe(200);
+    expect(await purgeOf(hidden.mediaId)).toEqual({ reason: 'moderation_hidden', days: 180 });
+
+    // A face the pipeline found not matching was scheduled; the member asked for a review, and a
+    // reviewer finds it does match: the purge is cancelled.
+    const reviewed = await waiting({
+      cases: ['face_mismatch_review'],
+      faceMatch: 'manual_review',
+      moderation: 'approved',
+    });
+    await database.db.execute(sql`
+      UPDATE media_assets SET purge_reason = 'face_no_match', purge_after = now() + interval '30 days'
+       WHERE id = ${reviewed.mediaId}::uuid`);
+    expect(
+      (
+        await call(global, 'POST', `/media/${reviewed.mediaId}/decide`, {
+          decision: 'approve',
+          face_match: 'match',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await purgeOf(reviewed.mediaId)).toEqual({ reason: null, days: null });
   });
 
   test('approve a colour-filtered photo: a readable 409, nothing written', async () => {
@@ -1030,7 +1101,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       kind: 'voice_prompt',
       cases: [],
       moderation: 'pending',
-      variants: { review: { key: 'u/t/voice/review.ogg', mime: 'audio/ogg' } },
+      variants: { review: { key: `u/${KEYED}/${KEYED}/review.ogg`, mime: 'audio/ogg' } },
     });
     const [answer] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
@@ -1053,7 +1124,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       kind: 'voice_prompt',
       cases: ['media_review'],
       moderation: 'flagged',
-      variants: { review: { key: 'u/t/voice/cased.ogg', mime: 'audio/ogg' } },
+      variants: { review: { key: `u/${KEYED}/${KEYED}/cased.ogg`, mime: 'audio/ogg' } },
     });
     await database.db.execute(sql`
       INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,

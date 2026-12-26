@@ -81,7 +81,7 @@ export const NotificationsBell = () => {
           role="dialog"
           aria-label={t('admin.notifications.title')}
           data-testid="shell.bell.panel"
-          className="absolute top-full right-0 z-20 mt-1 w-110 max-w-[calc(100vw-1rem)] rounded-sm border bg-card shadow-menu"
+          className="absolute top-full right-0 z-20 mt-1 w-110 max-w-[calc(100vw-1rem)] rounded-sm border border-border-strong bg-card shadow-menu"
         >
           <div className="flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5">
             <h2 className="text-title">{t('admin.notifications.title')}</h2>

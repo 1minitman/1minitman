@@ -2,6 +2,7 @@ import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import { buildEvidence, type EvidenceKey, type EvidenceSection } from './evidence-pack';
 
 // Disputes (MOD-10-API-08b, P-0520; ADM A20; rule 23; TRX-308). `billing.disputes_sync` copies
@@ -55,6 +56,11 @@ export interface DisputeDecision {
 export interface DisputeStore {
   list(filter: { status?: string; transactionId?: string }): Promise<AdminDispute[]>;
   get(id: string): Promise<AdminDisputeDetail | null>;
+  /**
+   * P-1042 (TRX-818): an admin opening a dispute and its evidence pack. As `get`, and writes
+   * `member.view` for the paying member in the read's transaction; an unknown id writes nothing.
+   */
+  view(context: AuditContext, id: string): Promise<AdminDisputeDetail | null>;
   decide(context: AuditContext, id: string, decision: DisputeDecision): Promise<AdminDispute>;
   /** Builds (or rebuilds) the evidence pack of an open, undecided dispute. */
   buildEvidence(context: AuditContext, id: string): Promise<AdminDisputeDetail>;
@@ -72,6 +78,23 @@ const COLUMNS = sql`
   ${iso(sql`d.evidence_submitted_at`)} AS evidence_submitted_at,
   ${iso(sql`d.closed_at`)} AS closed_at, d.decision, d.decided_by::text AS decided_by,
   ${iso(sql`d.decided_at`)} AS decided_at, ${iso(sql`d.created_at`)} AS created_at`;
+
+const detailOf = async (tx: Tx | Database['db'], id: string) => {
+  const [row] = (await tx.execute(sql`
+    SELECT ${COLUMNS},
+           json_build_object(
+             'kind', t.kind::text, 'status', t.status::text,
+             'amount_usd_cents', t.amount_usd_cents::int, 'product_code', p.code,
+             'occurred_at', ${iso(sql`t.occurred_at`)}) AS transaction,
+           d.evidence_sections AS evidence
+      FROM disputes d JOIN transactions t ON t.id = d.transaction_id
+      JOIN products p ON p.id = t.product_id
+     WHERE d.id = ${id}::uuid`)) as unknown as AdminDisputeDetail[];
+  return row ?? null;
+};
+
+/** A view that found nothing: rolled back, nothing audited, null. */
+class NoDispute extends Error {}
 
 const one = async (tx: Tx | Database['db'], id: string) => {
   const [row] = (await tx.execute(sql`
@@ -91,17 +114,20 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
        LIMIT 100`)) as unknown as AdminDispute[];
   },
   async get(id) {
-    const [row] = (await database.db.execute(sql`
-      SELECT ${COLUMNS},
-             json_build_object(
-               'kind', t.kind::text, 'status', t.status::text,
-               'amount_usd_cents', t.amount_usd_cents::int, 'product_code', p.code,
-               'occurred_at', ${iso(sql`t.occurred_at`)}) AS transaction,
-             d.evidence_sections AS evidence
-        FROM disputes d JOIN transactions t ON t.id = d.transaction_id
-        JOIN products p ON p.id = t.product_id
-       WHERE d.id = ${id}::uuid`)) as unknown as AdminDisputeDetail[];
-    return row ?? null;
+    return detailOf(database.db, id);
+  },
+  async view(context, id) {
+    try {
+      return await withAuditedAdminTx(database, context, async (tx, audit) => {
+        const detail = await detailOf(tx, id);
+        if (!detail) throw new NoDispute();
+        await recordMemberView(audit, detail.user_id);
+        return detail;
+      });
+    } catch (error) {
+      if (error instanceof NoDispute) return null;
+      throw error;
+    }
   },
   async decide(context, id, { action, comment, sections }) {
     const decision = action === 'accept' ? 'accepted' : 'declined';
@@ -153,7 +179,7 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
     });
   },
   async buildEvidence(context, id) {
-    await withAuditedAdminTx(database, context, async (tx, audit) => {
+    return withAuditedAdminTx(database, context, async (tx, audit) => {
       const [held] = (await tx.execute(sql`
         SELECT d.status::text AS status, d.decision, t.id::text AS transaction_id,
                t.user_id::text AS user_id, p.code AS product_code,
@@ -189,7 +215,9 @@ export const postgresDisputeStore = (database: Database): DisputeStore => ({
         after: { recorded: sections.filter((s) => s.recorded).map((s) => s.key) },
         plain: ['recorded'],
       });
+      // P-1042 (TRX-818): the answer shows the pack, so the member is viewed too.
+      await recordMemberView(audit, held.user_id as string);
+      return (await detailOf(tx, id))!;
     });
-    return (await this.get(id))!;
   },
 });

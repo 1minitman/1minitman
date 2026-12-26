@@ -149,6 +149,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/ui-web':
         specifier: workspace:*
         version: link:../../packages/ui-web
@@ -158,6 +161,9 @@ importers:
       '@hookform/resolvers':
         specifier: 'catalog:'
         version: 7.0.10(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.7)
+      '@sentry/react':
+        specifier: 11.16.0
+        version: 11.16.0(react@19.3.0)
       '@simplewebauthn/browser':
         specifier: 14.0.0
         version: 14.0.0

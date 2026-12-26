@@ -208,6 +208,11 @@ describe('D17 settings', () => {
     expect(screen.getByTestId('settings.theme.system').props.accessibilityState).toEqual({
       checked: true,
     });
+    // P-1075: 44 pt targets; the selected segment is outlined, not shown by colour alone.
+    const segment = screen.getByTestId('settings.theme.system').props.className as string;
+    expect(segment).toContain('min-h-touch');
+    expect(segment).toContain('border-border-strong');
+    expect(screen.getByTestId('settings.theme.dark').props.className).not.toContain('border');
   });
 
   it('the e-mail and devices open PM5; the plan and verification open nothing yet', async () => {

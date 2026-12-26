@@ -2,6 +2,7 @@ import {
   REPORT_CONTEXTS,
   REPORT_STATUSES,
   type AdminReportEvidenceSchema,
+  type AdminReportListItemSchema,
   type AdminReportSchema,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
@@ -13,6 +14,8 @@ import { LIMITS } from './rbac';
 // `updated_at` exactly as the API gives it (the report's ETag), quoted.
 
 export type AdminReport = z.infer<typeof AdminReportSchema>;
+/** A list row: no reporter and no `details`, which only the detail shows (P-1042 (TRX-818)). */
+export type AdminReportListItem = z.infer<typeof AdminReportListItemSchema>;
 export type ReportEvidence = z.infer<typeof AdminReportEvidenceSchema>;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 export type ReportContext = (typeof REPORT_CONTEXTS)[number];

@@ -10,6 +10,7 @@ import {
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
+import { useEffect, useState } from 'react';
 
 /**
  * MOD-09's member calls (P-0747, TRX-524). Blocking is instant and silent (rule 9) and online only:
@@ -220,7 +221,41 @@ export const noteUnblocked = (userId: string) => {
   blockedHere.delete(userId);
 };
 export const wasBlockedHere = (userId: string) => blockedHere.has(userId);
+/**
+ * P-1045 (TRX-821; `api-coordinator`, 26 Dec 2026): what H4 and H3 show about the member, handed
+ * over in memory by the screen that opens them, never read from the link. A link can carry any
+ * name and `alsoBlock=1`; the sheet ignores both, says "this member" and ticks nothing, so a
+ * crafted link cannot name one member while blocking or reporting another.
+ */
+export interface SheetHandOff {
+  name: string | null;
+  /** H4's "Block and report": H3 opens with "also block" ticked. */
+  alsoBlock?: boolean;
+}
+const handed = new Map<string, SheetHandOff>();
+export const handOffSheet = (userId: string, info: SheetHandOff) => {
+  handed.set(userId, info);
+};
+export const handedSheet = (userId: string | null): SheetHandOff | null =>
+  userId ? (handed.get(userId) ?? null) : null;
+/**
+ * Used once (reviewer, #1039): the sheet reads it when it opens and forgets it, so a link for
+ * the same member later in the launch finds nothing handed over.
+ */
+export const forgetHandedSheet = (userId: string | null) => {
+  if (userId) handed.delete(userId);
+};
+/** H4 and H3: what was handed over when this sheet opened, then forgotten. */
+export const useHandedSheet = (userId: string | null): SheetHandOff | null => {
+  const [info] = useState(() => handedSheet(userId));
+  useEffect(() => {
+    forgetHandedSheet(userId);
+  }, [userId]);
+  return info;
+};
+
 /** Sign-out: the next member starts with none. */
 export const clearBlockedHere = () => {
   blockedHere.clear();
+  handed.clear();
 };

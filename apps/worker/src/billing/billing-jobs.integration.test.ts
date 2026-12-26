@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
@@ -22,7 +23,8 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 // Midnight UTC yesterday: the grants made below are live now, so the role reads as the plan.
 const T0 = new Date(Math.floor(Date.now() / DAY) * DAY - DAY);
-const isoDate = (at: Date) => at.toISOString().slice(0, 10);
+// P-1083: a day as the notices now carry it, for a member with no profile (`Africa/Lagos`) in `en`.
+const mediumDate = (at: Date) => formatMediumDate(at, 'en', 'Africa/Lagos');
 
 describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () => {
   let worker: Database;
@@ -94,6 +96,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
     return row!.id;
   };
 
+  /** P-1083: the member's locale, and a profile in `timeZone` when one is given. */
+  const localise = async (user: string, locale: string, timeZone?: string) => {
+    await owner`UPDATE users SET locale = ${locale} WHERE id = ${user}::uuid`;
+    if (timeZone) {
+      await worker.sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, timezone)
+        VALUES (${user}, 'Billing', DATE '1995-01-01', 'woman', 'men', 'long_term', ${timeZone})`;
+    }
+  };
+
   const sent = async (user: string, template: string) =>
     (
       await owner<{ key: string; params: Record<string, unknown> }[]>`
@@ -149,8 +161,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(n15[0]!.params).toEqual({
         plan: 'Premium',
         days: 7,
-        date: isoDate(T0),
-        until: isoDate(new Date(T0.getTime() + 7 * DAY)),
+        date: mediumDate(T0),
+        until: mediumDate(new Date(T0.getTime() + 7 * DAY)),
       });
     });
 
@@ -276,6 +288,26 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect((await subState(id)).status).toBe('grace');
       expect(await graceRun([user], day8)).toMatchObject({ lapsed: 1 });
     });
+
+    test('N15 and N17 in the member’s locale and zone: medium dates and the plan from plan.* (P-1083)', async () => {
+      const fr = await member();
+      const en = await member();
+      await localise(fr, 'fr', 'America/New_York');
+      // Grace from 03:00 UTC on 1 Mar to 03:00 UTC on 8 Mar 2027: in New York both are the evening
+      // before; in Lagos (en, no profile) the same days as UTC.
+      const graceEnds = new Date('2027-03-08T03:00:00Z');
+      for (const u of [fr, en]) await subscription(u, { status: 'grace', graceEnds });
+      const day1 = new Date('2027-03-01T04:00:00Z');
+      expect((await graceRun([fr, en], day1)).reminded).toBe(2);
+      expect((await sent(fr, 'N15')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', days: 7, date: '28 févr. 2027', until: '7 mars 2027' },
+      ]);
+      expect((await sent(en, 'N15')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', days: 7, date: '1 Mar 2027', until: '8 Mar 2027' },
+      ]);
+      expect((await graceRun([fr, en], new Date('2027-03-08T04:00:00Z'))).lapsed).toBe(2);
+      expect((await sent(fr, 'N17')).map((n) => n.params)).toEqual([{ plan: 'Premium' }]);
+    });
   });
 
   describe('billing.trial_reminder (rule 12)', () => {
@@ -295,7 +327,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       });
       const n16 = await sent(user, 'N16');
       expect(n16.map((n) => n.params)).toEqual([
-        { plan: 'Premium', amount: '$2.50', date: isoDate(trialEnd), store: 'Google Play' },
+        { plan: 'Premium', amount: '$2.50', date: mediumDate(trialEnd), store: 'Google Play' },
+      ]);
+    });
+
+    test('N16 in the member’s locale and zone: a medium date, the brand price, the store from billing.store.* (P-1083)', async () => {
+      const fr = await member();
+      const en = await member();
+      await localise(fr, 'fr', 'Europe/London');
+      // 23:30 UTC on 10 Jan is the 10th in London and already the 11th in Lagos (en, no profile).
+      const trialEnd = new Date('2027-01-10T23:30:00Z');
+      await subscription(fr, { provider: 'google_play', status: 'trialing', trialEnd });
+      await subscription(en, { provider: 'app_store', status: 'trialing', trialEnd });
+      expect(
+        await runTrialReminders(worker, {
+          onlyUsers: [fr, en],
+          now: () => new Date(trialEnd.getTime() - 2 * HOUR),
+        }),
+      ).toEqual({ reminded: 2 });
+      // fr has no reviewed strings yet, so the plan and store names fall back to English.
+      expect((await sent(fr, 'N16')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', amount: '$2.50', date: '10 janv. 2027', store: 'Google Play' },
+      ]);
+      expect((await sent(en, 'N16')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', amount: '$2.50', date: '11 Jan 2027', store: 'the App Store' },
       ]);
     });
 
@@ -578,7 +633,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         trialEnd: new Date(Date.now() + 23 * HOUR),
       });
       await billingTrialReminder.handle({}, { database: worker, logger });
-      expect((await sent(user, 'N16')).map((n) => n.params.store)).toEqual(['App Store']);
+      expect((await sent(user, 'N16')).map((n) => n.params.store)).toEqual(['the App Store']);
     });
 
     test('webhooks.retry: a due billing event goes back to received', async () => {

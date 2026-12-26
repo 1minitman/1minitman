@@ -3459,7 +3459,7 @@ export interface components {
             upload_id: string;
             /** @description Accepts one PUT of exactly the declared type and size. */
             url: string;
-            /** @description Headers the PUT must send unchanged (the declared `Content-Type`); an addition to the plan (P-0562). */
+            /** @description Headers the PUT must send unchanged (the declared `Content-Type`, and `If-None-Match: *`, which makes the URL create-only: a second PUT is refused with 412, P-1053); an addition to the plan (P-0562). */
             headers: {
                 [key: string]: string;
             };

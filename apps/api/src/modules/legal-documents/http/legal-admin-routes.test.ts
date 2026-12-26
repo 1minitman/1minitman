@@ -94,6 +94,8 @@ const harness = (
     scope: allow,
     ip: allow,
     // `privacy.requests` and `legal.publish` need a fresh step-up ([SQL] seed).
+    // P-1042: the reason check is the guard's own (pipeline-ports); these tests cover the routes.
+    reason: () => Promise.resolve({ allow: true as const }),
     reauth: ({ permission }) =>
       Promise.resolve(
         options.reauth === false &&

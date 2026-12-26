@@ -20,7 +20,11 @@ import type {
   PolicyCounter,
 } from './application/credential-ports';
 import { checkIntegrity } from './application/integrity';
-import { accountSubject, createLockoutService } from './application/lockout-service';
+import {
+  accountIpSubject,
+  accountSubject,
+  createLockoutService,
+} from './application/lockout-service';
 import { createOtpService, type OtpServiceDeps } from './application/otp-service';
 import { checkNewPassword } from './application/passwords';
 import { destinationHash, OTP_MAX_TTL_MINUTES } from './domain/otp';
@@ -29,6 +33,7 @@ import {
   argon2CodeHasher,
   COOLDOWN_TIMEOUT_MS,
   createMemoryResendCooldown,
+  createMemoryWrongPasswordThrottle,
   createPolicyCounter,
   createRedisResendCooldown,
   integrityVerifierFor,
@@ -45,7 +50,9 @@ const SEEDED: RateLimitPolicy[] = [
   ['otp.send', 'phone', 5, 3600, null],
   ['otp.verify.sms', 'phone', 3, 600, 1800],
   ['otp.verify.email', 'email', 5, 600, 900],
-  ['login.account', 'account', 5, 900, 900],
+  // P-1050 (TRX-826; 0308): the pause is per account and address; account-wide only slows.
+  ['login.account_ip', 'account', 5, 900, 900],
+  ['login.account', 'account', 30, 900, null],
   // Migration 0021 (GAP-MOD03-15).
   ['otp.send.email', 'email', 5, 3600, null],
 ].map(([key, scope, maxRequests, windowSeconds, lockoutSeconds]) => ({
@@ -470,19 +477,15 @@ describe('verifying a code (rule 7)', () => {
       },
     ]);
 
-    // While locked: the right code, and a new code, are both 423.
+    // While locked: the right code of that challenge is 423.
     h.advance(100);
     const again = await problemOf(h.otp.verify(smsVerify(issued.code)));
     expect(again.code).toBe('locked');
     expect(secondsUntil(again, h.now())).toBe(1700);
-    expect((await problemOf(h.otp.issue(smsIssue))).code).toBe('locked');
-    expect((await problemOf(h.otp.issue({ ...smsIssue, channel: 'whatsapp' }))).code).toBe(
-      'locked',
-    );
     expect(h.memory.lockouts).toHaveLength(1);
 
-    // After the lock a fresh code can be issued and used.
-    h.advance(1701);
+    // P-1050 (TRX-826): the lock is that code's, not the number's: after the cool-down the owner
+    // gets a fresh code (bounded by otp.send) and it works, so a stranger's guesses lock nobody out.
     const fresh = await h.otp.issue(smsIssue);
     expect(fresh.challengeId).not.toBe(issued.challengeId);
     expect((await h.otp.verify(smsVerify(fresh.code))).id).toBe(fresh.challengeId);
@@ -507,7 +510,9 @@ describe('verifying a code (rule 7)', () => {
         reason: 'wrong_code',
       }),
     ]);
-    expect((await problemOf(h.otp.issue(emailIssue))).code).toBe('locked');
+    // P-1050: a fresh code after the cool-down is not refused by the lock.
+    h.advance(61);
+    expect((await h.otp.issue(emailIssue)).challengeId).toBeTruthy();
   });
 
   test('text that is not six digits counts as a wrong code', async () => {
@@ -570,14 +575,14 @@ describe('verifying a code (rule 7)', () => {
     );
   });
 
-  test('a lock that cannot be read refuses issue and verify (503)', async () => {
+  test('a lock that cannot be read refuses verify (503); issue does not read it (P-1050)', async () => {
     const h = await harness({
       limiter: (clock) => ({
         consume: (keys, rule) => createMemoryRateLimiter(clock).consume(keys, rule),
         lockRemaining: () => Promise.reject(new Error('redis down')),
       }),
     });
-    expect((await problemOf(h.otp.issue(smsIssue))).code).toBe('dependency_unavailable');
+    await h.otp.issue(smsIssue);
     expect((await problemOf(h.otp.verify(smsVerify('111111')))).code).toBe(
       'dependency_unavailable',
     );
@@ -665,7 +670,7 @@ describe('verifying a code by challenge id (API-07, GAP-MOD03-40)', () => {
     expect(h.memory.challenges[0]!.attempts).toBe(0);
   });
 
-  test("the destination's lock holds for every challenge to it, the right code included", async () => {
+  test("a code's lock holds for that code only: another live code to the destination still verifies (P-1050)", async () => {
     const h = await harness();
     const issued = await h.otp.issue(smsIssue);
     // A second live challenge to the same number, its own row never locked.
@@ -688,9 +693,8 @@ describe('verifying a code by challenge id (API-07, GAP-MOD03-40)', () => {
       await problemOf(h.otp.verifyChallenge(byId(issued.challengeId, wrong)));
     }
     expect(other.lockedUntil).toBeNull();
-    const right = await problemOf(h.otp.verifyChallenge(byId(other.id, '111111')));
-    expect(right.code).toBe('locked');
-    expect(other.consumedAt).toBeNull();
+    const right = await h.otp.verifyChallenge(byId(other.id, '111111'));
+    expect(right.id).toBe(other.id);
   });
 });
 
@@ -730,7 +734,7 @@ describe('sign-in lockout (rule 8)', () => {
     expect(h.memory.lockouts).toEqual([
       {
         subjectKind: 'account',
-        subjectHash: accountSubject(EMAIL),
+        subjectHash: accountIpSubject(EMAIL, null),
         userId,
         reason: 'wrong_password',
         lockedUntil: until!,
@@ -745,6 +749,160 @@ describe('sign-in lockout (rule 8)', () => {
     expect(h.memory.lockouts).toHaveLength(1);
     h.advance(601);
     expect(await h.lockout.assertNotLocked(EMAIL)).toBeUndefined();
+  });
+
+  test('P-1050: five wrong passwords from one address pause that address only; the owner elsewhere is not paused', async () => {
+    const h = await harness();
+    for (let i = 0; i < 5; i += 1) await h.lockout.recordWrongPassword(EMAIL, null, '198.51.100.1');
+    expect((await problemOf(h.lockout.assertNotLocked(EMAIL, '198.51.100.1'))).code).toBe('locked');
+    expect(await h.lockout.assertNotLocked(EMAIL, '203.0.113.7')).toBeUndefined();
+  });
+
+  test('P-1050: the pause covers the whole IPv6 /64 the wrong passwords came from', async () => {
+    const h = await harness();
+    for (let i = 0; i < 5; i += 1) {
+      await h.lockout.recordWrongPassword(EMAIL, null, `2001:db8:5:6::${i + 1}`);
+    }
+    expect((await problemOf(h.lockout.assertNotLocked(EMAIL, '2001:db8:5:6:ffff::1'))).code).toBe(
+      'locked',
+    );
+    expect(await h.lockout.assertNotLocked(EMAIL, '2001:db8:5:7::1')).toBeUndefined();
+  });
+
+  test('P-1050: past the account-wide count a wrong password is slowed, never locked', async () => {
+    const h = await harness({
+      policies: SEEDED.map((p) => (p.key === 'login.account' ? { ...p, maxRequests: 2 } : p)),
+    });
+    const slept: number[] = [];
+    const lockout = createLockoutService({
+      store: h.memory.store,
+      counter: h.counter,
+      wrongPasswordDelayMs: () => Promise.resolve(2000),
+      sleep: (ms) => (slept.push(ms), Promise.resolve()),
+      now: () => new Date(h.now()),
+    });
+    // Two addresses, two tries each: four wrong passwords for the account, none paused.
+    for (const ip of ['198.51.100.1', '198.51.100.1', '203.0.113.7', '203.0.113.7']) {
+      expect(await lockout.recordWrongPassword(EMAIL, null, ip)).toBeNull();
+    }
+    expect(slept).toEqual([2000, 2000]);
+    expect(await lockout.assertNotLocked(EMAIL, '192.0.2.9')).toBeUndefined();
+  });
+
+  describe('P-1050: one held answer per account (coordinator, 26 Dec 2026)', () => {
+    const OWNER_IP = '203.0.113.7';
+    const GUESSER_IP = '198.51.100.1';
+    const OTHER_GUESSER_IP = '198.51.100.2';
+    /** A wait the test ends by hand, so a guesser's answer stays held while others arrive. */
+    const setup = async () => {
+      const h = await harness({
+        policies: SEEDED.map((p) => (p.key === 'login.account' ? { ...p, maxRequests: 1 } : p)),
+      });
+      const waits: (() => void)[] = [];
+      const throttle = createMemoryWrongPasswordThrottle(() => h.now());
+      const lockout = createLockoutService({
+        store: h.memory.store,
+        counter: h.counter,
+        throttle,
+        wrongPasswordDelayMs: () => Promise.resolve(2000),
+        sleep: () => new Promise<void>((resolve) => waits.push(resolve)),
+        now: () => new Date(h.now()),
+      });
+      return { h, lockout, waits, throttle };
+    };
+
+    test('a held answer takes the slot; a second guess past the count, while it is held, is 429 at once', async () => {
+      const { lockout, waits } = await setup();
+      // The first wrong password is within the count (1); the second is past it and is held.
+      expect(await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP)).toBeNull();
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(waits).toHaveLength(1);
+      // The same address again: refused before its password is read.
+      const before = await problemOf(lockout.assertNotLocked(EMAIL, GUESSER_IP));
+      expect(before.code).toBe('rate_limited');
+      expect(before.details.retry_after_seconds).toBe(2);
+      // A fresh, unmarked address past the count while the slot is held: its password is checked
+      // (that is how it got here), it is answered 429 at once without waiting, and it is marked, so
+      // its next try is refused before its password is read. Held answers stay one per account.
+      const extra = await problemOf(lockout.recordWrongPassword(EMAIL, null, OTHER_GUESSER_IP));
+      expect(extra.code).toBe('rate_limited');
+      expect(waits).toHaveLength(1);
+      expect((await problemOf(lockout.assertNotLocked(EMAIL, OTHER_GUESSER_IP))).code).toBe(
+        'rate_limited',
+      );
+      waits[0]!();
+      expect(await held).toBeNull();
+    });
+
+    test("a fresh address's password is checked (and a right one signs in) while another address holds the slot", async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(waits).toHaveLength(1);
+      // The owner, from an address with no wrong password past the count, is not refused.
+      expect(await lockout.assertNotLocked(EMAIL, OWNER_IP)).toBeUndefined();
+      waits[0]!();
+      await held;
+    });
+
+    test('once the slot is free, the marked address waits again rather than being refused', async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const first = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      waits[0]!();
+      await first;
+      expect(await lockout.assertNotLocked(EMAIL, GUESSER_IP)).toBeUndefined();
+    });
+
+    test('a throttle that cannot answer slows nobody and refuses nobody: the owner signs in', async () => {
+      const { h } = await setup();
+      // As the Redis adapter answers when Redis fails (credential-core.integration.test.ts):
+      // no slot held, no mark, and a slot that cannot be taken. Failing open means not waiting
+      // (review of #1023): every guess past the count is answered at once, none 429.
+      let slept = 0;
+      const down = createLockoutService({
+        store: h.memory.store,
+        counter: h.counter,
+        throttle: {
+          take: () => Promise.resolve({ kind: 'unavailable' }),
+          release: () => Promise.resolve(),
+          held: () => Promise.resolve(false),
+          mark: () => Promise.resolve(),
+          marked: () => Promise.resolve(false),
+        },
+        wrongPasswordDelayMs: () => Promise.resolve(2000),
+        sleep: () => {
+          slept += 1;
+          return Promise.resolve();
+        },
+        now: () => new Date(h.now()),
+      });
+      // Each guess resolves (a lock may start, which is the policies' answer, not the throttle's);
+      // none is refused 429 and none waits.
+      // login.account is 1 here, so guesses 2 and 3 are past the account-wide count.
+      for (let i = 0; i < 3; i += 1) {
+        await down.recordWrongPassword(EMAIL, null, GUESSER_IP); // a 429 would reject here
+      }
+      expect(slept).toBe(0);
+      expect(await down.assertNotLocked(EMAIL, OWNER_IP)).toBeUndefined();
+      expect(await down.assertNotLocked(EMAIL, GUESSER_IP)).toBeUndefined();
+    });
+
+    test('re-auth (no address) is never answered 429: with the slot busy it goes on at once', async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(await lockout.assertNotLocked(EMAIL)).toBeUndefined();
+      expect(await lockout.recordWrongPassword(EMAIL, null)).toBeNull();
+      expect(waits).toHaveLength(1);
+      waits[0]!();
+      await held;
+    });
   });
 
   test('another account is not paused', async () => {
@@ -981,7 +1139,7 @@ describe('adapters', () => {
       logger,
     );
     expect(await down.lockRemaining('otp.send', 's')).toBe(0);
-    expect((await problemOf(down.lockRemaining('login.account', 's'))).code).toBe(
+    expect((await problemOf(down.lockRemaining('login.account_ip', 's'))).code).toBe(
       'dependency_unavailable',
     );
   });

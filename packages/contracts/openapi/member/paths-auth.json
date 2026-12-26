@@ -145,7 +145,7 @@
           "Member recovery"
         ],
         "security": [],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "reset.start.ip",
         "summary": "Send a reset code",
         "description": "Emails a 6-digit code when the address has an account that may reset. The answer and its timing are the same for every address (rule 4). 503 while the code email is not set up (GAP-MOD03-24), for every address alike.",
         "requestBody": {

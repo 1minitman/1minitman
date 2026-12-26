@@ -1,6 +1,7 @@
 {
   "spec.more": "More",
   "spec.photo": "Photo {position} of {count}",
+  "spec.photo.label": "Photo {position} of {count} of {name}",
   "spec.shared": "You both like",
   "spec.interests": "Interests",
   "spec.hide": "Hide {name}",

@@ -896,7 +896,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
-    mountResetRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, { ...deps.memberIdentity, rateLimits: deps.rateLimits });
     mountAccountRoutes(router, {
       ...deps.memberIdentity,
       guards: deps.auth.member,
@@ -997,6 +997,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMeetupsRoutes(router, {
       guards: deps.auth.member,
       idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
     // MOD-13-API-05: LG4's trusted contacts.
@@ -1059,6 +1060,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
     });
     mountBadgeRoutes(router, {

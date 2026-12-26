@@ -381,14 +381,62 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     });
   });
 
+  // P-1042 (TRX-818): a list filtered to one member is their billing history: each writes one
+  // `member.view` naming that member; an unfiltered list writes none.
+  test('P-1042: billing lists filtered by user_id write member.view naming the member', async () => {
+    const user = await member();
+    const sub = await subscription(user);
+    await payment(user, { subscription: sub });
+    const views = async (who: string) =>
+      (
+        await database.db.execute<{ action: string; target_type: string; permission_key: string }>(
+          sql`SELECT action, target_type, permission_key FROM admin_audit_log
+               WHERE target_id = ${who} AND action = 'member.view' ORDER BY id`,
+        )
+      ).map((r) => ({ ...r }));
+    const row = { action: 'member.view', target_type: 'users', permission_key: 'billing.read' };
+    const lists = [
+      '/billing/subscriptions',
+      '/billing/transactions',
+      '/billing/invoices',
+      '/trials',
+    ];
+    for (const [i, path] of lists.entries()) {
+      const res = await get(finance, `${path}?user_id=${user}`);
+      expect({ path, status: res.status }).toEqual({ path, status: 200 });
+      expect(await views(user)).toEqual(Array.from({ length: i + 1 }, () => row));
+    }
+    // Unfiltered: no member is named, so no row.
+    const count = async () =>
+      (
+        await database.db.execute<{ n: number }>(
+          sql`SELECT count(*)::int AS n FROM admin_audit_log WHERE action = 'member.view'`,
+        )
+      )[0]!.n;
+    const before = await count();
+    for (const path of lists) expect((await get(finance, path)).status).toBe(200);
+    expect(await count()).toBe(before);
+  });
+
   const webhook = async (over: { permanent?: boolean } = {}) => {
     const [row] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status,
                                   attempts, attempt_log)
       VALUES ('revenuecat', ${`ab-${run}-${crypto.randomUUID()}`}, 'RENEWAL', true,
               ${JSON.stringify({
-                event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+                event: {
+                  type: 'RENEWAL',
+                  app_user_id: 'synthetic',
+                  price: 9.75,
+                  original_app_user_id: '$RCAnonymousID:synthetic',
+                  aliases: ['synthetic-alias'],
+                },
                 data: {
+                  tx_ref: 'synthetic-ref',
+                  amount: 9.75,
+                  currency: 'USD',
+                  device_fingerprint: 'synthetic-fingerprint',
+                  ad_id: 'synthetic-ad-id',
                   customer: {
                     email: 'synthetic@example.test',
                     phone_number: '+2340000000',
@@ -411,6 +459,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
                     $gpsAdId: { value: 'gps-synthetic' },
                     $androidId: { value: 'android-synthetic' },
                     $ip: { value: '203.0.113.8' },
+                    $fcmTokens: { value: 'synthetic-push-token' },
+                    $amazonAdId: { value: 'synthetic-amazon-ad-id' },
                   },
                 },
               })}::text::jsonb,
@@ -449,10 +499,23 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     const hook = await get(finance, `/billing/webhooks/${event}`);
     expect(hook.body).toMatchObject({
       webhook: { id: event },
-      // Personal fields are masked; identifiers, types and amounts stay (review of #513).
+      // P-1042 (TRX-818): an allow-list. Known-safe identifiers, types and amounts stay; every
+      // other key, an unknown one included (a device fingerprint, an ad id, push tokens, aliases),
+      // is masked whole.
       payload: {
-        event: { type: 'RENEWAL', app_user_id: 'synthetic', price: 9.75 },
+        event: {
+          type: 'RENEWAL',
+          app_user_id: 'synthetic',
+          price: 9.75,
+          original_app_user_id: '[masked]',
+          aliases: '[masked]',
+        },
         data: {
+          tx_ref: 'synthetic-ref',
+          amount: 9.75,
+          currency: 'USD',
+          device_fingerprint: '[masked]',
+          ad_id: '[masked]',
           customer: { email: '[masked]', phone_number: '[masked]', name: '[masked]' },
           card: {
             first_6digits: '[masked]',
@@ -462,16 +525,8 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
             expiry: '[masked]',
           },
           ip: '[masked]',
-          contacts: [{ email: '[masked]', role: 'billing' }],
-          subscriber_attributes: {
-            $email: '[masked]',
-            $displayName: '[masked]',
-            $idfa: '[masked]',
-            $idfv: '[masked]',
-            $gpsAdId: '[masked]',
-            $androidId: '[masked]',
-            $ip: '[masked]',
-          },
+          contacts: '[masked]',
+          subscriber_attributes: '[masked]',
         },
       },
       attempt_log: [{ error: 'unknown_member' }],

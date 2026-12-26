@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, TextArea } from '@1minitman/ui-web';
+import { Button, Dialog, Field, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
 import { useState } from 'react';
 import { NOTE_MAX, noteOk } from '../lib/billing-ops';
 import { t, type MessageKey } from '../lib/i18n';
@@ -33,6 +33,8 @@ export function OpsDialog({
   const [shown, setShown] = useState(false);
   const needsNote = kind === 'explain';
   const ok = reasonOk(reason) && (!needsNote || noteOk(note));
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   return (
     <Dialog
       open
@@ -54,6 +56,7 @@ export function OpsDialog({
             onClick={() => {
               setShown(true);
               if (ok) onConfirm(reason.trim(), note.trim());
+              else focusInvalid();
             }}
           >
             {t(opsActionLabel(kind))}

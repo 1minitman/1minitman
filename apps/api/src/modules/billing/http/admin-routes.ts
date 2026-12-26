@@ -154,8 +154,12 @@ export const mountAdminBillingRoutes = (router: Router, deps: AdminBillingRoutes
     });
     return c.json({ items } as never, 200);
   });
+  // P-1042 (TRX-818): opening a dispute shows its evidence pack, so it writes `member.view`.
   router.openapi(adminDisputeGetRoute, async (c) => {
-    const dispute = await need(deps.disputes).get(c.req.valid('param').id);
+    const context = auditContextFrom(c as unknown as Context<AppEnv>, {
+      permissionKey: 'billing.read',
+    });
+    const dispute = await need(deps.disputes).view(context, c.req.valid('param').id);
     if (!dispute) throw new ProblemError('not_found');
     return c.json(dispute as never, 200);
   });

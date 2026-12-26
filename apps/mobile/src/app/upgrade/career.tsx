@@ -197,7 +197,7 @@ export default function Career() {
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={industry.label}
                   onPress={() => edit({ industryId: on ? null : industry.id })}
-                  className="min-h-11 flex-row items-center gap-3 rounded border border-border px-3"
+                  className="min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3"
                   testID={`p2.industry.${industry.slug}`}
                 >
                   <Text>{on ? '◉' : '○'}</Text>

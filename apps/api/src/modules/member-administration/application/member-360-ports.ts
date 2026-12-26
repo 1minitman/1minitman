@@ -7,6 +7,7 @@ import type {
   RowRevealRequest,
 } from '@1minitman/contracts';
 import type { AuditContext } from '../../admin-access';
+import type { TabView } from '../domain/member-360';
 
 /*
  * The ports of Member 360 (MOD-05-API-03a; plan §4.1, §4.3 rules 2, 3, 5–7). The routes have
@@ -19,9 +20,18 @@ export type AdminAuditContext = Extract<AuditContext, { actorKind: 'admin' }>;
 
 export type NotFound = { ok: false; code: 'not_found' };
 
+/**
+ * P-1042 (TRX-818): the `TabView` flags whose permission (`VIEW_PERMISSIONS`) passed the admin
+ * guard pipeline for this request, step-up included (`privacy.requests` is `requires_reauth`). The
+ * read still matches the member against that permission's scopes; a flag not listed stays off.
+ */
+export type ClearedViews = readonly (keyof TabView)[];
+
 export interface Member360OverviewInput {
   context: AdminAuditContext;
   memberId: string;
+  /** The view flags the route's guard pipeline cleared (P-1042). */
+  cleared: ClearedViews;
   /** The day ages are counted on; today (UTC) when not given. */
   today?: Date;
 }
@@ -30,6 +40,8 @@ export interface Member360TabInput<T extends Member360Tab = Member360Tab> {
   context: AdminAuditContext;
   memberId: string;
   tab: T;
+  /** The view flags the route's guard pipeline cleared (P-1042). */
+  cleared: ClearedViews;
   /** Only this section; with `cursor`, its next page. */
   section?: Member360Section<T>;
   cursor?: string;
@@ -39,7 +51,7 @@ export interface Member360TabInput<T extends Member360Tab = Member360Tab> {
 export interface Member360Reads {
   /** `GET /members/{id}`: the header and the overview; writes `member.view`. */
   overview(input: Member360OverviewInput): Promise<{ ok: true; value: Member360 } | NotFound>;
-  /** `GET /members/{id}/{tab}`; the devices tab writes `member.tab.view`. */
+  /** `GET /members/{id}/{tab}`; the `AUDITED_TABS` write `member.tab.view`. */
   tab<T extends Member360Tab>(
     input: Member360TabInput<T>,
   ): Promise<{ ok: true; value: Member360TabResponse<T> } | NotFound>;

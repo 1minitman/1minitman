@@ -1,5 +1,13 @@
 import { ABUSE_RULE_SURFACES, APP_LOCALES, RULE_ACTIONS, RULE_KINDS } from '@1minitman/contracts';
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState, type ReactNode } from 'react';
 import { ViewRequest, type SentRequest } from '../access/rbac-ui';
 import {
@@ -94,10 +102,15 @@ export function RuleForm({
   const toggle = <T extends string>(list: readonly T[], value: T) =>
     list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const save = async () => {
     setShown(true);
     setServer(undefined);
-    if (problems.length > 0 || !reasonOk(reason)) return;
+    if (problems.length > 0 || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = isNew
       ? await actions.create(draft, reason)
       : await actions.change(rule, draft, reason);
@@ -122,7 +135,7 @@ export function RuleForm({
     >
       {stale ? (
         <div data-testid="rule.stale">
-          <Notice tone="warning" title={t('admin.rules.stale')}>
+          <Notice live tone="warning" title={t('admin.rules.stale')}>
             <Button variant="secondary" size="compact" type="button" onClick={onReload}>
               {t('admin.rules.load_latest')}
             </Button>
@@ -376,12 +389,17 @@ export function RuleDryRun({
   const [error, setError] = useState<string | undefined>();
   const [shown, setShown] = useState(false);
   const draftReady = draftProblems(draft, false).length === 0;
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
 
   const run = async () => {
     setShown(true);
     setResult(undefined);
     setError(undefined);
-    if (!sampleOk(sample) || !draftReady) return;
+    if (!sampleOk(sample) || !draftReady) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));

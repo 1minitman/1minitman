@@ -887,7 +887,10 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
     const count = async () =>
       (await auditRows(wide.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).length;
     const before = await count();
-    for (const tab of MEMBER_360_TABS_03B.filter((name) => !['billing', 'safety'].includes(name))) {
+    // Data requests writes its own row since P-1042 (below).
+    for (const tab of MEMBER_360_TABS_03B.filter(
+      (name) => !['billing', 'safety', 'data-requests'].includes(name),
+    )) {
       await tabBody(wide, tab);
     }
     expect(await count()).toBe(before);
@@ -969,6 +972,44 @@ describe.skipIf(!url || !ownerUrl)('Member 360 tabs of MOD-05-API-03b on Postgre
       expect(text).not.toContain(seeded.privacyNote);
       assertNoUnmaskedPii(body, subject(nigerian));
     }
+  });
+
+  test('P-1042: data requests write exactly one member.tab.view; the privacy.requests detail needs a fresh step-up', async () => {
+    const stale = await makeAdmin('m360b-stale-privacy', [
+      global(await role('staleprivacy', ['users.read', 'privacy.requests'])),
+    ]);
+    // The session's last factor check is a day old: users.read still opens the tab, the
+    // `requires_reauth` privacy.requests no longer clears its detail (rule 1).
+    const setReauth = (at: Date) =>
+      withAdminTx(database, (tx) =>
+        tx.update(adminSessions).set({ reauthAt: at }).where(eq(adminSessions.id, stale.sessionId)),
+      );
+    await setReauth(new Date(Date.now() - 86_400_000));
+    const count = async () =>
+      (await auditRows(stale.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).length;
+    const before = await count();
+    const { text, body } = await tabBody(stale, 'data-requests');
+    for (const name of ['exports', 'deletions', 'privacy_requests']) {
+      expect({ name, item: body.sections[name]!.items[0] }).toMatchObject({
+        name,
+        item: { detail: null },
+      });
+    }
+    expect(text).not.toContain(seeded.deletionNote);
+    expect(text).not.toContain(seeded.privacyNote);
+    // Stepped up again, the same admin sees the whole rows.
+    await setReauth(new Date());
+    const full = (await tabBody(stale, 'data-requests')).body.sections;
+    expect(full.privacy_requests!.items[0]!.detail).toMatchObject({ notes: seeded.privacyNote });
+    // Each opening writes one row under the tab's own permission, whatever the detail.
+    const rows = (await auditRows(stale.adminId, MEMBER_TAB_VIEW_ACTION, nigerian.id)).sort(
+      (x, y) => x.id - y.id,
+    );
+    expect(rows.length - before).toBe(2);
+    expect(rows.slice(-2).map((row) => [row.permissionKey, row.targetType, row.after])).toEqual([
+      ['users.read', 'users', { tab: 'data-requests' }],
+      ['users.read', 'users', { tab: 'data-requests' }],
+    ]);
   });
 
   test('timeline: typed items newest first, paged, kinds from the provisional list, by permission', async () => {

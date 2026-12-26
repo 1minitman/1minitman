@@ -408,7 +408,8 @@ describe('POST /public/v1/uploads', () => {
       const put = (url: string) =>
         fetch(url, {
           method: 'PUT',
-          headers: { 'Content-Type': 'image/png', 'Content-Length': '4' },
+          // Every header the presign answers, as the site sends them (If-None-Match, P-1053).
+          headers: { ...presigned.headers, 'Content-Length': '4' },
           body: new Uint8Array([1, 2, 3, 4]),
         });
       const forged = await put(withForgedSignature(presigned.url));

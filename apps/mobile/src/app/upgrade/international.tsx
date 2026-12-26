@@ -137,7 +137,7 @@ export default function International() {
                     accessibilityHint={row.selectable ? undefined : t('upgrade.gd2.openingSoon')}
                     disabled={disabled}
                     onPress={() => toggle(row.iso2)}
-                    className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${disabled ? 'opacity-50' : ''}`}
+                    className={`min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3 ${disabled ? 'opacity-50' : ''}`}
                     testID={`gd2.country.${row.iso2}`}
                   >
                     <Text>{on ? '☑' : '☐'}</Text>

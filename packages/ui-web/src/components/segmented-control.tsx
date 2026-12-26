@@ -12,6 +12,10 @@ export interface SegmentedControlProps<TValue extends string> {
   value: TValue;
   onChange: (value: TValue) => void;
   className?: string;
+  /** P-1079 (TRX-855): an error tied to the group, from `useGroupError`. */
+  'aria-invalid'?: true;
+  /** The id of the group's error, from `useGroupError`. */
+  'aria-describedby'?: string;
   'data-testid'?: string;
 }
 

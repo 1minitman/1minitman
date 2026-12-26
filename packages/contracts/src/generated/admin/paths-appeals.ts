@@ -125,7 +125,7 @@ export interface paths {
         };
         /**
          * One appeal
-         * @description The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).
+         * @description The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).
          */
         get: {
             parameters: {
@@ -496,7 +496,7 @@ export interface paths {
         put?: never;
         /**
          * Open an appeal’s screenshots
-         * @description Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`.
+         * @description Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload.
          */
         post: {
             parameters: {

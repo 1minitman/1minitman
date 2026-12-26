@@ -40,6 +40,7 @@ const recordingPorts = (calls: string[], overrides: Partial<AdminAuthPorts> = {}
     scope: allow,
     ip: allow,
     reauth: allow,
+    reason: allow,
   };
   const ports = { ...base, ...overrides };
   return {
@@ -55,6 +56,7 @@ const recordingPorts = (calls: string[], overrides: Partial<AdminAuthPorts> = {}
     scope: record('scope', ports.scope),
     ip: record('ip', ports.ip),
     reauth: record('reauth', ports.reauth),
+    reason: record('reason', ports.reason),
   } satisfies AdminAuthPorts;
 };
 
@@ -120,7 +122,7 @@ describe('requireAdmin pipeline', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual(ADMIN);
     expect(calls).toEqual(['session', ...ADMIN_PIPELINE]);
-    expect(ADMIN_PIPELINE).toEqual(['status', 'permission', 'scope', 'ip', 'reauth']);
+    expect(ADMIN_PIPELINE).toEqual(['status', 'permission', 'scope', 'ip', 'reauth', 'reason']);
   });
 
   test('checks receive the principal, the route permission and the request', async () => {

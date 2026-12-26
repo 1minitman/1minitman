@@ -6,7 +6,12 @@ import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { createActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
-import { normaliseRef, reportEtag, type AdminReport } from '../lib/reports';
+import {
+  normaliseRef,
+  reportEtag,
+  type AdminReport,
+  type AdminReportListItem,
+} from '../lib/reports';
 
 // A14's report writes (MOD-09-ADM-02, P-0791; rule 18): triage, resolve and duplicate, each with
 // the admin's reason and an Idempotency-Key, through step-up when asked. A triage names the
@@ -96,7 +101,7 @@ export const useReportActions = (report: AdminReport) => {
     try {
       const page = (await call(
         api.GET('/admin/v1/reports', { params: { query: { public_ref: ref } as never } }),
-      )) as { items: AdminReport[] };
+      )) as { items: AdminReportListItem[] };
       primaryId = page.items.find((item) => item.public_ref === ref)?.id;
     } catch (error) {
       toast.show({ tone: 'error', message: problemMessage(problemOf(error)) });

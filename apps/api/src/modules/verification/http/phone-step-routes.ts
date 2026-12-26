@@ -2,10 +2,12 @@ import { badgePhoneConfirmRoute, badgePhoneStartRoute } from '@1minitman/contrac
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PhoneStep } from '../application/phone-step';
 
 export interface PhoneStepRoutesDeps {
   guards: MemberGuards;
+  rateLimits: RateLimits;
   /** Absent (no code sender or application tracking yet): both routes answer 503. */
   phone?: PhoneStep;
 }
@@ -13,6 +15,14 @@ export interface PhoneStepRoutesDeps {
 /** `POST /v1/verification/phone/start` and `/confirm`: B1 and B2 (MOD-06-API-03). */
 export const mountPhoneStepRoutes = (router: Router, deps: PhoneStepRoutesDeps): Router => {
   router.use('/verification/phone/*', deps.guards.requireMember());
+  // P-1049 (TRX-825): the start is capped per member and per address, besides the per-number,
+  // per-country and total caps of the send itself.
+  router.on(
+    'POST',
+    '/verification/phone/start',
+    rateLimit(deps.rateLimits, 'verify_phone.account'),
+    rateLimit(deps.rateLimits, 'verify_phone.ip'),
+  );
   const phone = () => {
     if (!deps.phone) throw new ProblemError('dependency_unavailable');
     return deps.phone;

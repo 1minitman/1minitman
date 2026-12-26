@@ -101,6 +101,9 @@ test.describe('invite', () => {
     await page.getByTestId('invite.send').click();
     const summary = page.getByTestId('rbac.error-summary');
     await expect(summary).toContainText('Fields that need fixing: 5');
+    // P-1080 (TRX-856): the summary takes focus and is read once, not also as an alert.
+    await expect(summary).toBeFocused();
+    await expect(summary).not.toHaveAttribute('role', 'alert');
     await expect(summary).toContainText('Work email: enter a valid email address.');
     await expect(summary).toContainText('Roles: choose at least one role.');
     expect(console.sent(ADMIN_WRITES.invite)).toHaveLength(0);

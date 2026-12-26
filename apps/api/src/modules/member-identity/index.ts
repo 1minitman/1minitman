@@ -14,6 +14,7 @@ import {
   argon2CodeHasher,
   createPolicyCounter,
   createRedisResendCooldown,
+  createRedisWrongPasswordThrottle,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
 import {
@@ -55,7 +56,14 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
       counter,
       hasher: argon2CodeHasher,
     }),
-    lockout: createLockoutService({ store, counter }),
+    lockout: createLockoutService({
+      store,
+      counter,
+      throttle: createRedisWrongPasswordThrottle(deps.redis),
+      ...(config.wrongPasswordDelayMs
+        ? { wrongPasswordDelayMs: () => config.wrongPasswordDelayMs!() }
+        : {}),
+    }),
     newPassword: (raw: string) => checkNewPassword({ config, breach: deps.breach }, raw),
     integrity: (input: Parameters<IntegrityVerifier['verify']>[0]) =>
       checkIntegrity(deps.integrity, deps.logger, input),

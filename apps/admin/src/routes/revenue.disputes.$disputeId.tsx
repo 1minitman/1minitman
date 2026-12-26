@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, Notice, TextArea } from '@1minitman/ui-web';
+import { Button, Dialog, Field, Notice, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -199,9 +199,14 @@ function Answer({ item }: { item: AdminDisputeDetail }) {
       else next.delete(key);
       return next;
     });
+  // P-1079 (TRX-855): a refused decline or confirm moves focus to the first field to fix.
+  const { scopeRef: answerScope, focusInvalid: focusAnswer } = useInvalidSubmit<HTMLElement>();
   const decline = () => {
     setShown(true);
-    if (!commentOk(comment) || !reasonOk(reason)) return;
+    if (!commentOk(comment) || !reasonOk(reason)) {
+      focusAnswer();
+      return;
+    }
     void action.run({
       kind: 'decline',
       comment: comment.trim(),
@@ -249,6 +254,7 @@ function Answer({ item }: { item: AdminDisputeDetail }) {
       </section>
 
       <section
+        ref={answerScope}
         aria-labelledby="dispute-answer"
         className="rounded-md border border-border p-4"
         data-testid="dispute.answer"
@@ -392,6 +398,7 @@ function ReasonDialog({
 }) {
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
+  const { focusInvalid } = useInvalidSubmit();
   const label = t(
     kind === 'build' ? 'admin.billing.dispute_build' : 'admin.billing.dispute_accept',
   );
@@ -421,6 +428,7 @@ function ReasonDialog({
             onClick={() => {
               setShown(true);
               if (reasonOk(reason)) onConfirm(reason.trim());
+              else focusInvalid();
             }}
           >
             {label}

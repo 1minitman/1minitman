@@ -189,7 +189,7 @@ export default function Prompts() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
                 onPress={() => setEditing({ ...state, mode, promptId: null })}
-                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                 testID={`pm8.mode.${mode}`}
               >
                 <Text className={on ? 'text-inverse-fg' : 'text-fg'}>{t(`pm8.mode.${mode}`)}</Text>
@@ -213,7 +213,7 @@ export default function Prompts() {
                 select();
                 setEditing({ ...state, promptId: prompt.id });
               }}
-              className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`pm8.prompt.${prompt.key}`}
             >
               <Text className={on ? 'text-inverse-fg' : 'text-fg'}>

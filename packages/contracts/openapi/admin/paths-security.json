@@ -557,7 +557,9 @@
               "account",
               "phone",
               "email",
-              "account_ip"
+              "account_ip",
+              "country",
+              "global"
             ]
           },
           "max_requests": {
@@ -584,6 +586,9 @@
             "type": "string"
           },
           "is_active": {
+            "type": "boolean"
+          },
+          "fail_closed": {
             "type": "boolean"
           },
           "description": {
@@ -616,6 +621,7 @@
           "algorithm",
           "applies_to",
           "is_active",
+          "fail_closed",
           "description",
           "approval_id",
           "updated_by",
@@ -644,6 +650,9 @@
             "maximum": 31536000
           },
           "is_active": {
+            "type": "boolean"
+          },
+          "fail_closed": {
             "type": "boolean"
           },
           "reason": {

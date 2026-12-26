@@ -271,7 +271,7 @@ export default function Settings() {
                         accessibilityState={{ checked: on }}
                         testID={`settings.theme.${theme}`}
                         onPress={() => (on ? undefined : void save({ theme }))}
-                        className={`h-7 justify-center rounded-sm px-2.5 ${on ? 'bg-bg' : ''}`}
+                        className={`min-h-touch justify-center rounded-sm px-2.5 ${on ? 'border border-border-strong bg-bg' : ''}`}
                       >
                         <Text variant="caption" className={on ? 'font-title text-fg' : 'text-fg-2'}>
                           {t(`settings.theme.${theme}`)}

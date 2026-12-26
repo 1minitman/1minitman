@@ -221,7 +221,7 @@
         "x-admin-permission": "appeals.decide",
         "x-rate-limit-policy": null,
         "summary": "One appeal",
-        "description": "The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).",
+        "description": "The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).",
         "parameters": [
           {
             "schema": {
@@ -740,7 +740,7 @@
         "x-admin-permission": "conversations.read_reported",
         "x-rate-limit-policy": null,
         "summary": "Open an appeal’s screenshots",
-        "description": "Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`.",
+        "description": "Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload.",
         "parameters": [
           {
             "schema": {
@@ -1627,7 +1627,10 @@
                   "type": "object",
                   "properties": {
                     "media_id": {
-                      "type": "string",
+                      "type": [
+                        "string",
+                        "null"
+                      ],
                       "format": "uuid"
                     },
                     "url": {
@@ -1642,12 +1645,16 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "frozen": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
                     "media_id",
                     "url",
-                    "url_expires_at"
+                    "url_expires_at",
+                    "frozen"
                   ]
                 }
               },

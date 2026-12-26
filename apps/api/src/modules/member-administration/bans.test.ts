@@ -26,6 +26,8 @@ const reason = 'Synthetic reason for a ban';
 
 const allow: AdminAuthPorts = {
   ...denyAllAdminAuthPorts(),
+  // P-1042: the guard's reason step is proved in reason-check.integration.test.ts.
+  reason: () => Promise.resolve({ allow: true as const }),
   session: () =>
     Promise.resolve({ allow: true, principal: { adminId: ADMIN, sessionId: SESSION } as never }),
   status: () => Promise.resolve({ allow: true }),

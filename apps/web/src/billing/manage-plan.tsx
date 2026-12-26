@@ -156,10 +156,13 @@ export const ManagePlan = () => {
         {t('web.billing.manage.title')}
       </h2>
 
+      {/* P-1080 (TRX-856): kept, cancelled and lowered are the answers to the member's own
+          press, so they are `live` (a Notice is not a live region by default). */}
       {keep.data ? (
         <div data-testid="manage.kept">
           <Notice
             tone="info"
+            live
             title={t('web.billing.manage.kept', { date: dayOf(keep.data.renews_at) })}
           />
         </div>
@@ -208,6 +211,7 @@ export const ManagePlan = () => {
         <div data-testid="manage.cancelled">
           <Notice
             tone="info"
+            live
             title={t('web.billing.manage.cancelled', { date: dayOf(cancel.data.ends_at) })}
           />
         </div>
@@ -217,6 +221,7 @@ export const ManagePlan = () => {
         <div data-testid="manage.lowered">
           <Notice
             tone="info"
+            live
             title={t('web.billing.manage.lowerDone', {
               plan: planName('premium'),
               date: dayOf(lowered.effective_at),

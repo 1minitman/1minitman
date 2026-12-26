@@ -263,15 +263,21 @@ export const createMemberDirectory = (
       return page.toResponse(rows, toItem(now()));
     };
     if (search?.kind !== 'email' && search?.kind !== 'phone') return read(database.db);
-    // Rule 4: the search and its audit row in one transaction; the row holds the masked query only.
+    // Rule 4: the search and its audit row in one transaction; the row holds the masked query,
+    // never the identifier. P-1042 (TRX-818): and the members it found, so a lookup of a known
+    // person can be traced to them (their A10 Audit tab shows it): every id answered in
+    // `after.member_ids`, and the one member as the row's target when exactly one was found.
     return withAuditedAdminTx(database, context, async (tx, audit) => {
+      const page = await read(tx);
+      const found = page.items.map((item) => item.id);
       await audit({
         action: IDENTIFIER_SEARCH_ACTION,
         targetType: 'users',
-        after: { kind: search.kind, query: maskedQuery(input.q!) },
-        plain: ['kind', 'query'],
+        ...(found.length === 1 ? { targetId: found[0] } : {}),
+        after: { kind: search.kind, query: maskedQuery(input.q!), member_ids: found },
+        plain: ['kind', 'query', 'member_ids'],
       });
-      return read(tx);
+      return page;
     });
   },
 

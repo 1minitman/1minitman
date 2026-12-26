@@ -86,6 +86,7 @@ export const APPEAL_EVIDENCE = {
         media_id: '0191a2b3-c4d5-7e6f-8a9b-b80000000002',
         url: 'https://media.example.test/e1.jpg',
         url_expires_at: at(10),
+        frozen: true,
       },
     },
   ],

@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import DecideScreen from '@/app/intro/[matchId]/decide';
+import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
@@ -84,6 +85,9 @@ const invalidated = () =>
   jest.mocked(client.invalidateQueries).mock.calls.map(([filters]) => filters?.queryKey);
 
 beforeEach(() => {
+  // Opened from D5 (the member's tap arms it, P-1045); a link is tested on its own below.
+  clearArmedIntros();
+  armIntro('0190f0f0-0000-7000-8000-0000000000a9');
   jest.clearAllMocks();
   mockBus.clear();
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -208,4 +212,11 @@ test('opening a decided intro (409) says it is over', async () => {
   await open();
   expect(screen.getByTestId('decide.error')).toHaveTextContent(/both made your choice/);
   expect(screen.getByTestId('decide.toChats')).toBeOnTheScreen();
+});
+
+test('from a link, before the intro was opened here: back to D6, which waits for the tap (P-1045)', async () => {
+  clearArmedIntros();
+  await open();
+  expect(calls.open).not.toHaveBeenCalled();
+  expect(mockRouter.replace).toHaveBeenCalledWith('/intro/0190f0f0-0000-7000-8000-0000000000a9');
 });

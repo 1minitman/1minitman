@@ -27,6 +27,8 @@ afterAll(async () => {
 /** The cookie names the admin; every check after the session allows. */
 const ports: AdminAuthPorts = {
   ...denyAllAdminAuthPorts(),
+  // P-1042: the guard's reason step is proved in reason-check.integration.test.ts.
+  reason: () => Promise.resolve({ allow: true as const }),
   session: (request) => {
     const adminId = /mm=(\S+)/.exec(request.headers.get('cookie') ?? '')?.[1];
     return Promise.resolve(

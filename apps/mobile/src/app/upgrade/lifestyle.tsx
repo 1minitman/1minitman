@@ -173,7 +173,7 @@ export default function Lifestyle() {
                           : [...speaking, language.code],
                       )
                     }
-                    className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                    className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                     testID={`p1.language.${language.code}`}
                   >
                     <Text className={on ? 'text-inverse-fg' : 'text-fg'}>

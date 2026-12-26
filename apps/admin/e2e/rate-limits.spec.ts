@@ -51,6 +51,12 @@ test.describe('rate limits (A31f)', () => {
     await expect(table).toContainText('Account + IP');
     await expect(table).toContainText('Off');
     await expect(table).toContainText('POST /v1/test/send');
+    // P-1056: what happens when the limiter is down, per policy.
+    await expect(table).toContainText('If the limiter is down');
+    const send = table.getByRole('row').filter({ hasText: 'otp.send.sms' });
+    await expect(send).toContainText('Refuse requests');
+    const verify = table.getByRole('row').filter({ hasText: 'otp.verify.sms' });
+    await expect(verify).toContainText('Let requests through');
     const waiting = page.getByTestId('rate-limits.pending');
     await expect(waiting).toContainText('otp.verify.sms 3 per 10 min to 3 per 15 min');
     await expect(waiting).toContainText(`Sent by Femi Admin`);
@@ -86,13 +92,39 @@ test.describe('rate limits (A31f)', () => {
     expect(sent[0]?.body).toEqual({ lockout_seconds: null, reason: REASON });
   });
 
+  test('refusing when the limiter is down is a request too (P-1056)', async ({ page }) => {
+    const console = await open(page);
+    await edit(page, 'otp.verify.sms');
+    const ifDown = editor(page).getByLabel('If the limiter is down');
+    await expect(ifDown).toHaveValue('allow');
+    await expect(editor(page)).toContainText('Now Let requests through');
+    await ifDown.selectOption({ label: 'Refuse requests' });
+    await editor(page).getByLabel('Reason').fill(REASON);
+    await editor(page).getByRole('button', { name: 'Send for approval' }).click();
+    await expect(page.getByTestId('rbac.sent')).toBeVisible();
+    const sent = console.state.calls.filter((call) => call.method === 'PATCH');
+    expect(sent.map((call) => call.ifMatch)).toEqual([rateLimitEtag('otp.verify.sms')]);
+    expect(sent[0]?.body).toEqual({ fail_closed: true, reason: REASON });
+  });
+
+  test('a policy that refuses when the limiter is down opens as such (P-1056)', async ({
+    page,
+  }) => {
+    await open(page);
+    await edit(page, 'otp.send.sms');
+    await expect(editor(page).getByLabel('If the limiter is down')).toHaveValue('refuse');
+    await expect(editor(page)).toContainText('Now Refuse requests');
+  });
+
   test('says what to fix before sending anything', async ({ page }) => {
     const console = await open(page);
     await edit(page, 'otp.verify.sms');
     await editor(page).getByRole('button', { name: 'Send for approval' }).click();
     await expect(editor(page)).toContainText('Give a reason of 5 to 2,000 characters');
     await editor(page).getByLabel('Reason').fill(REASON);
-    await expect(editor(page)).toContainText('Change the limit, the window or the lockout first');
+    await expect(editor(page)).toContainText(
+      'Change the limit, the window, the lockout or what happens if the limiter is down first',
+    );
     await editor(page).getByLabel('Max requests').fill('0');
     await expect(editor(page)).toContainText(
       'Enter a whole number of requests from 1 to 1,000,000',

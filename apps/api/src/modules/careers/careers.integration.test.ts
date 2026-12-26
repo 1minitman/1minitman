@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import postgres from 'postgres';
 import { createFieldCipher, localMasterKeySource } from '../../platform/crypto';
 import { ProblemError } from '../../platform/errors';
 import type { ObjectStorage } from '../../platform/storage/port';
+import { createR2Storage } from '../../platform/storage/r2-storage';
+import { startLocalS3 } from '@1minitman/storage/testing';
 import type { AuditContext } from '../admin-access';
 import { postgresApplicationsStore, postgresApplyStore } from '.';
 import { NAME_PARAM_COLUMN, RECIPIENT_COLUMN } from './infrastructure/apply-store';
@@ -31,12 +33,35 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
   const quiet = { warn() {} };
   const signed: unknown[] = [];
+  /** What the fake store holds in quarantine, by key: P-1053 checks it before a CV opens. */
+  const stored = new Map<string, { bytes: number; sha256: string }>();
   const storage = {
     presignDownload: (ref: unknown, options: unknown) => {
       signed.push({ ref, options });
       return { url: 'https://r2.example.test/signed', expiresAt: new Date('2027-01-01T00:00:00Z') };
     },
+    head: (ref: { key: string }) => {
+      const object = stored.get(ref.key);
+      return Promise.resolve(
+        object ? { bytes: object.bytes, contentType: 'application/pdf', etag: '"e"' } : null,
+      );
+    },
+    digest: (ref: { key: string }) => {
+      const object = stored.get(ref.key);
+      return Promise.resolve(
+        object
+          ? {
+              outcome: 'hashed',
+              sha256: object.sha256,
+              bytes: object.bytes,
+              head: new Uint8Array(),
+            }
+          : { outcome: 'missing' },
+      );
+    },
   } as unknown as ObjectStorage;
+  const CV_BYTES = new Uint8Array(1024).fill(0x25);
+  const CV_SHA = createHash('sha256').update(CV_BYTES).digest('hex');
 
   beforeAll(async () => {
     member = createDatabase({ url: memberUrl!, surface: 'member', appEnv: 'local', max: 2 });
@@ -80,13 +105,17 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     return row!.id;
   };
   const cv = async (scan: 'clean' | 'pending' = 'clean') => {
+    // A clean CV has its size and SHA-256 recorded by the scan, and is in the store (P-1053).
+    const key = `web/cv/${crypto.randomUUID()}`;
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO web_uploads (purpose, storage_key, mime_type, bytes, scan_status, scanned_at,
-                               upload_url_expires_at)
-      VALUES ('cv', ${`web/cv/${crypto.randomUUID()}`}, 'application/pdf', 1024, ${scan},
+                               upload_url_expires_at, sha256)
+      VALUES ('cv', ${key}, 'application/pdf', ${CV_BYTES.length}, ${scan},
               ${scan === 'pending' ? null : new Date().toISOString()}::timestamptz,
-              now() + interval '10 minutes')
+              now() + interval '10 minutes',
+              ${scan === 'pending' ? null : Buffer.from(CV_SHA, 'hex')})
       RETURNING id::text AS id`;
+    stored.set(key, { bytes: CV_BYTES.length, sha256: CV_SHA });
     uploads.push(row!.id);
     return row!.id;
   };
@@ -300,6 +329,54 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)('careers on PostgreSQL (P-
     expect(
       await refusal(postgresApplicationsStore(admin, null).openCv(context('no storage'), app!.id)),
     ).toBe('dependency_unavailable:');
+  });
+
+  // P-1053 (TRX-829): the object is checked against the scan's record before each open, through
+  // the real storage port on the local stand-in (a HEAD on the size, then a streamed SHA-256).
+  test('P-1053: a CV whose stored object was swapped since its scan stays closed: nothing signed, nothing audited', async () => {
+    const local = startLocalS3();
+    try {
+      const r2 = createR2Storage({
+        endpoint: local.endpoint,
+        ...local.credentials,
+        buckets: {
+          quarantine: 'media-quarantine',
+          originals: 'media-originals',
+          variants: 'media-variants',
+          exports: 'exports',
+          backups: 'backups',
+        },
+      });
+      const jobId = await job();
+      const cvId = await cv();
+      const { reference } = await applyStore().apply(
+        input(jobId, cvId, `swap.${run}@example.test`),
+        quiet,
+      );
+      const [app] = await owner<{ id: string; key: string }[]>`
+        SELECT a.id::text AS id, u.storage_key AS key FROM job_applications a
+          JOIN web_uploads u ON u.id = a.cv_upload_id WHERE a.reference = ${reference}`;
+      const store = postgresApplicationsStore(admin, r2);
+      const open = () => refusal(store.openCv(context('reviewing the CV'), app!.id));
+      const SWAPPED =
+        'media_not_ready:The stored CV is not the file that was scanned; it stays closed.';
+      // The file the scan passed opens.
+      local.seed('media-quarantine', app!.key, CV_BYTES, 'application/pdf');
+      expect(await open()).toBe('accepted');
+      // Same size, other bytes; another size; gone: each stays closed.
+      local.seed('media-quarantine', app!.key, new Uint8Array(1024).fill(0x41), 'application/pdf');
+      expect(await open()).toBe(SWAPPED);
+      local.seed('media-quarantine', app!.key, new Uint8Array(2048).fill(0x25), 'application/pdf');
+      expect(await open()).toBe(SWAPPED);
+      local.objects.delete(`media-quarantine/${app!.key}`);
+      expect(await open()).toBe(SWAPPED);
+      const [audits] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM admin_audit_log
+         WHERE target_id = ${app!.id} AND action = 'cms.application.cv_open'`;
+      expect(audits!.n).toBe(1);
+    } finally {
+      await local.stop();
+    }
   });
 
   test('no field key: an application is refused (503), as nothing could tell the applicant', async () => {

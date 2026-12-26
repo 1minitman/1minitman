@@ -56,7 +56,9 @@ export const featureFlags = pgTable('feature_flags', {
  */
 export const rateLimitPolicies = pgTable('rate_limit_policies', {
   key: text().primaryKey(),
-  scope: text().$type<'ip' | 'device' | 'account' | 'phone' | 'email' | 'account_ip'>().notNull(),
+  scope: text()
+    .$type<'ip' | 'device' | 'account' | 'phone' | 'email' | 'account_ip' | 'country' | 'global'>()
+    .notNull(),
   maxRequests: integer('max_requests').notNull(),
   windowSeconds: integer('window_seconds').notNull(),
   lockoutSeconds: integer('lockout_seconds'),
@@ -66,6 +68,8 @@ export const rateLimitPolicies = pgTable('rate_limit_policies', {
     .default('sliding_window'),
   appliesTo: text('applies_to').notNull(),
   isActive: boolean('is_active').notNull().default(true),
+  /** P-1050 (TRX-826; 0308): refuse when the limiter cannot answer. */
+  failClosed: boolean('fail_closed').notNull().default(false),
   description: text().notNull(),
   approvalId: uuid('approval_id'),
   updatedBy: uuid('updated_by'),
