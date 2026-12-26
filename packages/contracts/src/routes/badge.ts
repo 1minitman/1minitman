@@ -62,17 +62,21 @@ export const badgeOverviewRoute = createRoute({
 
 export const badgePhoneStartRoute = createRoute({
   ...member,
-  [RATE_LIMIT_POLICY_EXTENSION]: 'otp.send',
+  // P-1049 (TRX-825): capped per member (verify_phone.ip too), and the send per number, per
+  // country and in total (otp.send, sms.country, sms.global).
+  [RATE_LIMIT_POLICY_EXTENSION]: 'verify_phone.account',
   method: 'post',
   path: '/verification/phone/start',
   summary: 'Send the phone code (B1)',
   description:
-    'One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).',
+    'One account per number, checked at confirm once the code proved the number (P-1049: the ' +
+    'start answers the same for a number another account holds). VoIP numbers are refused ' +
+    '(`validation`, field code `voip_blocked`), and so are numbers of a country outside ' +
+    '`sms.allowed_countries` (`validation`, field code `not_allowed`), before anything is counted.',
   request: { body: { content: json(PhoneStartSchema), required: true } },
   responses: {
     ...problemResponses(
       ...memberGuardProblems(),
-      'number_in_use',
       'validation',
       'rate_limited',
       'locked',

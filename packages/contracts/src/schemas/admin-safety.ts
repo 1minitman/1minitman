@@ -313,7 +313,20 @@ export const AdminReportSchema = z
     updated_at: z.iso.datetime(),
   })
   .openapi('AdminReport');
-export const AdminReportPageSchema = cursorPage(AdminReportSchema).openapi('AdminReportPage');
+/**
+ * A row of `GET /reports` (P-1042 (TRX-818); P-1040 F1, MOD-09 rule 1): the report without the
+ * reporter and their free text (`reporter`, `details`), which only the detail answers, where the
+ * open is audited as `member.view`.
+ */
+export const AdminReportListItemSchema = AdminReportSchema.omit({
+  reporter: true,
+  details: true,
+}).openapi('AdminReportListItem', {
+  description:
+    'A report as the list shows it: no `reporter` and no `details`; `GET /reports/{id}` answers them.',
+});
+export const AdminReportPageSchema =
+  cursorPage(AdminReportListItemSchema).openapi('AdminReportPage');
 
 export const AdminReportListQuerySchema = z
   .object({
@@ -366,10 +379,20 @@ const SnapshotMessageSchema = z.object({
   safety_flags: z.array(z.string()),
 });
 const SignedMediaSchema = z.object({
-  media_id: z.uuid(),
-  /** A short-lived signed GET of the processed rendition; the viewer watermarks it. */
+  /**
+   * The asset the evidence was taken from; null once the asset itself is gone (a reported photo
+   * purged after its frozen copy was made, P-1063) and only the frozen copy remains.
+   */
+  media_id: z.uuid().nullable(),
+  /**
+   * A short-lived signed GET; the viewer watermarks it. The evidence's frozen copy when it has one
+   * (`frozen` true; P-1063, GAP-MOD09-101), else the live asset: a processed photo or clip's
+   * rendition, or an evidence upload's clean copy.
+   */
   url: z.string().nullable(),
   url_expires_at: z.iso.datetime().nullable(),
+  /** True when `url` is the evidence's frozen copy, which outlives the live asset (P-1063). */
+  frozen: z.boolean(),
 });
 
 export const AdminEvidenceItemSchema = z

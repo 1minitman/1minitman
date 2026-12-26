@@ -1295,6 +1295,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: null,
     group: 'billing',
   },
+  'login.wrong_password_delay_ms': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'ms',
+    min: 0,
+    max: 30000,
+    group: 'platform',
+  },
   'markets.beta_requires_invite': {
     valueType: 'bool',
     isPublic: true,
@@ -2060,6 +2069,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 500,
     group: 'site',
   },
+  'sms.allowed_countries': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'platform',
+  },
   'spotlight.gold_priority': {
     valueType: 'bool',
     isPublic: true,
@@ -2392,6 +2410,15 @@ export const REMOTE_CONFIG_KEYS = {
     min: 60,
     max: 3600,
     group: 'forms',
+  },
+  'webhooks.retention_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 30,
+    max: 3650,
+    group: 'billing',
   },
   'webhooks.retry_backoff_seconds': {
     valueType: 'int',

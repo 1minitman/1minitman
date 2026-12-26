@@ -72,7 +72,11 @@ export const privacyRequestRefusal = (error: unknown): ProblemError | null => {
       return new ProblemError('privacy_request_open');
     case '55000':
       return messagesOf(error).includes('sla missing')
-        ? new ProblemError('dependency_unavailable', { detail: 'privacy.sla_days is not set' })
+        ? new ProblemError(
+            'dependency_unavailable',
+            { detail: 'privacy.sla_days is not set' },
+            { expected: true },
+          )
         : new ProblemError('deletion_state');
     case '22023':
       return new ProblemError('validation');

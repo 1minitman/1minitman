@@ -2,8 +2,8 @@ import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import {
@@ -28,6 +28,8 @@ import { useRequestsList } from '@/lib/use-requests';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { SEARCH_MIN, searchKey, threadCalls, type SearchHit } from '@/lib/thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 /**
  * D8 Chats with ES3 (MOD-08-MOB-01, P-0811). The fresh matches row (`GET /v1/matches`, with the
@@ -47,6 +49,8 @@ import { usePreferencesStore } from '@/stores/preferences';
 const SEARCH_PAUSE_MS = 300;
 
 export default function ChatsScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
@@ -231,7 +235,7 @@ export default function ChatsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D8">
       <ScrollView contentContainerClassName="grow px-4 pb-8">
-        <Text variant="h2" className="pt-2">
+        <Text ref={titleRef} variant="h2" className="pt-2" accessibilityRole="header">
           {t('chats.title')}
         </Text>
         {online === false && page.data ? (
@@ -312,7 +316,7 @@ const FreshTile = ({ match, now }: { match: FreshMatch; now: number }) => {
     >
       <View className="h-16 w-16 overflow-hidden rounded-full bg-border">
         {match.other.photo_url ? (
-          <Image source={{ uri: match.other.photo_url }} className="h-full w-full" />
+          <RemoteImage uri={match.other.photo_url} className="h-full w-full" />
         ) : null}
       </View>
       <Text variant="caption" numberOfLines={1}>
@@ -390,7 +394,7 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
         {row.other_photo_url ? (
-          <Image source={{ uri: row.other_photo_url }} className="h-full w-full" />
+          <RemoteImage uri={row.other_photo_url} className="h-full w-full" />
         ) : null}
       </View>
       <View className="flex-1 gap-0.5">

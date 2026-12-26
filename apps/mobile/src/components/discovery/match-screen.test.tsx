@@ -15,6 +15,8 @@ const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
 jest.mock('expo-router', () => ({
   useRouter: () => mockRouter,
   useLocalSearchParams: () => ({ id: '0190f0f0-0000-7000-8000-0000000000a9' }),
+  // P-1044: D5 leaves once its member is blocked here (lib/use-leave-if-blocked.test.tsx).
+  useFocusEffect: jest.fn(),
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockHaptic = jest.fn();
@@ -109,15 +111,19 @@ beforeEach(() => {
 
 describe('D5 It’s a match', () => {
   it('shows the pair mark, the member and the intro time left; the success haptic plays once', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
     match.mockResolvedValue(VIEW());
     await open();
     expect(await screen.findByText("It's a match!")).toBeOnTheScreen();
+    // P-1076 (1MM-STD-03 section 7.4 rule 5): the match is said, once.
+    expect(announce).toHaveBeenCalledWith("It's a match! Amaka, 27");
+    expect(announce).toHaveBeenCalledTimes(1);
     expect(match).toHaveBeenCalledWith('0190f0f0-0000-7000-8000-0000000000a9');
     expect(screen.getByTestId('match.mark')).toBeOnTheScreen();
     expect(screen.getByText('Amaka, 27')).toBeOnTheScreen();
-    expect(screen.getByTestId('match.photo').props.source).toEqual({
-      uri: 'https://media.example.test/amaka.webp',
-    });
+    expect(screen.getByTestId('match.photo', { includeHiddenElements: true }).props.source).toEqual(
+      [{ uri: 'https://media.example.test/amaka.webp' }],
+    );
     expect(screen.getByTestId('match.countdown')).toHaveTextContent(
       'Your intro is open for 23 h 41 min.',
     );

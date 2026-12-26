@@ -119,8 +119,8 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     table: 'media_assets',
     columns: ['user_id'],
     action: 'delete',
-    note: 'delete, with R2 objects (originals, variants, quarantine) — except evidence assets still referenced by a report, appeal or age check',
-    source: 'DB-06 §6.2 (media); P-0652/P-0655 release rule',
+    note: 'delete, with R2 objects (originals, variants, quarantine) — except evidence assets still referenced by an appeal or age check, or by report evidence not yet frozen; report and appeal evidence is first frozen into copies of its own (e/frozen/…), which are evidence, kept for the 12-month evidence retention and not erased with the member',
+    source: 'DB-06 §6.2 (media); P-0652/P-0655 release rule; P-1063 (TRX-839) frozen copies',
     counsel: false,
     counselSigned: false,
   },
@@ -665,6 +665,17 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     counselSigned: false,
   },
   {
+    // P-1037 (TRX-813; coordinator, 25 Dec 2026): no column refers to the member, so the payloads
+    // are matched instead (scrub_member_webhook_events, migration 0305).
+    table: 'webhook_events',
+    columns: [],
+    action: 'anonymise',
+    note: "anonymise: the payload of the member's rows is emptied, the row kept (dedupe, counts). Matched by the member id in our bodies (RevenueCat app_user_id, every hand-off's member_id), the member's subscription events and Flutterwave references, the member's e-mail (Flutterwave customer, Resend recipient) and the member's trusted contacts' numbers (Twilio replies); first in erasure, before the e-mail is anonymised and the contacts are deleted. A row still received (a hand-off not yet applied, erasure's own cancel) is left to webhooks.scrub",
+    source: 'TRX-813 (P-1037)',
+    counsel: false,
+    counselSigned: false,
+  },
+  {
     table: 'trusted_contacts',
     columns: ['user_id'],
     action: 'delete',
@@ -677,7 +688,7 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     table: 'reports',
     columns: ['reporter_id'],
     action: 'keep',
-    note: "keep, the member's link detached (TRX-285 keeps reports and evidence after erasure) — note: under the tombstone the key cannot fire; the job nulls it explicitly",
+    note: "keep, the member's link detached (TRX-285 keeps reports and evidence after erasure; P-1063: the evidence's frozen copies stay for its 12-month retention) — note: under the tombstone the key cannot fire; the job nulls it explicitly",
     source: 'TRX-285; 0105',
     counsel: true,
     counselSigned: false,
@@ -722,7 +733,7 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     table: 'appeals',
     columns: ['user_id'],
     action: 'keep',
-    note: 'keep 7 years (its evidence follows P-0655)',
+    note: 'keep 7 years (its evidence, with its frozen copies, follows P-0655)',
     source: 'DB-06 §6.2',
     counsel: true,
     counselSigned: false,
@@ -940,6 +951,16 @@ export const ERASURE_MANIFEST: readonly ErasureManifestRow[] = [
     columns: ['user_id'],
     action: 'delete',
     note: 'delete',
+    source: 'proposal',
+    counsel: false,
+    counselSigned: false,
+  },
+  // P-1033 (TRX-809, migration 0300): the member another member's notification is about.
+  {
+    table: 'notifications',
+    columns: ['actor_user_id'],
+    action: 'detach',
+    note: 'detach',
     source: 'proposal',
     counsel: false,
     counselSigned: false,
@@ -1198,8 +1219,6 @@ export const ERASURE_EXCEPTIONS: Readonly<Record<string, string>> = {
     "The staff audit log is kept for 7 years (DB-06 row 14) and cannot be changed after it is written. A record of a staff action on the member's account can quote what changed.",
   admin_approvals:
     "A staff change request that needed a second approver is kept with the audit log. It can quote the change made to the member's account.",
-  webhook_events:
-    'Messages from the payment and app stores are kept as proof of what they told us, for the period their own retention sets. They can name the account or the payer.',
   appeal_evidence:
     "An appeal's evidence and its caption are kept for 12 months after the decision (DB-06 row 8), as proof of what was decided and why, then deleted.",
   safety_escalation_updates:

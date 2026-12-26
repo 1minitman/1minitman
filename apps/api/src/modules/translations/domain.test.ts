@@ -6,6 +6,7 @@ import { bundleText, importPlan, mergeBundle } from './domain/bundle';
 import {
   catalogueETag,
   matchesIfNoneMatch,
+  MAX_DROPPED_KEYS,
   nextCatalogue,
   serializeCatalogue,
   sha256Hex,
@@ -85,21 +86,42 @@ describe('a saved value (rules 20 and 22)', () => {
 
 describe('the next catalogue (TRX-082)', () => {
   test('reviewed rows apply; a published row the snapshot lacks is added, one it has is kept', () => {
-    const { strings, changed } = nextCatalogue({ a: 'A', b: 'B' }, [
-      { key: 'b', value: 'B2', status: 'reviewed' },
-      { key: 'a', value: 'A-edited-then-reset', status: 'published' },
-      { key: 'c', value: 'C', status: 'published' },
-      { key: 'd', value: 'D', status: 'draft' },
-    ]);
+    const { strings, changed } = nextCatalogue(
+      { a: 'A', b: 'B' },
+      [
+        { key: 'b', value: 'B2', status: 'reviewed' },
+        { key: 'a', value: 'A-edited-then-reset', status: 'published' },
+        { key: 'c', value: 'C', status: 'published' },
+        { key: 'd', value: 'D', status: 'draft' },
+      ],
+      new Set(['a', 'b', 'c', 'd']),
+    );
     expect(strings).toEqual({ a: 'A', b: 'B2', c: 'C' });
     expect(Object.keys(strings)).toEqual(['a', 'b', 'c']);
     expect(changed).toBe(2);
   });
 
   test('nothing new is zero changes', () => {
-    expect(nextCatalogue({ a: 'A' }, [{ key: 'a', value: 'A', status: 'reviewed' }]).changed).toBe(
-      0,
+    expect(
+      nextCatalogue({ a: 'A' }, [{ key: 'a', value: 'A', status: 'reviewed' }], new Set(['a']))
+        .changed,
+    ).toBe(0);
+  });
+
+  test('a key with no row left is dropped and counted; a key edited back to draft stays (P-1095)', () => {
+    const { strings, changed, dropped } = nextCatalogue(
+      { kept: 'K', drafted: 'Live', retired: 'R' },
+      [{ key: 'kept', value: 'K', status: 'published' }],
+      // `drafted` is edited back to draft: it has a row, but not among the publishable ones.
+      new Set(['kept', 'drafted']),
     );
+    expect(strings).toEqual({ drafted: 'Live', kept: 'K' });
+    expect(dropped).toEqual(['retired']);
+    expect(changed).toBe(1);
+  });
+
+  test('the mass-drop threshold is 50 (P-1095)', () => {
+    expect(MAX_DROPPED_KEYS).toBe(50);
   });
 
   test('the file is stable: sorted keys, compact JSON, its hash and tag', () => {

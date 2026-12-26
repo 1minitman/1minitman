@@ -127,6 +127,35 @@ describe.skipIf(!ready)('enqueueNotification() on PostgreSQL', () => {
     ]);
   });
 
+  test('P-1033: the actor is stored on every row, and none when no actor is given', async () => {
+    const [userId, actorId] = await withWorkerTx(worker, async (tx) => {
+      const id = await insertUser(tx, 'en');
+      const actor = await insertUser(tx, 'en');
+      await enqueueNotification(tx, {
+        templateCode: 'N01',
+        recipient: { kind: 'member', userId: id },
+        actor,
+        dedupeKey: 'with-actor',
+      });
+      await enqueueNotification(tx, {
+        templateCode: 'N01',
+        recipient: { kind: 'member', userId: id },
+        dedupeKey: 'no-actor',
+      });
+      return [id, actor];
+    });
+    committedUsers.push(userId!, actorId!);
+    const rows = await worker.sql<{ key: string; actor: string | null }[]>`
+      SELECT dedupe_key AS key, actor_user_id::text AS actor FROM notifications
+       WHERE user_id = ${userId!} ORDER BY dedupe_key`;
+    expect([...rows]).toEqual([
+      { key: 'no-actor:in_app', actor: null },
+      { key: 'no-actor:push', actor: null },
+      { key: 'with-actor:in_app', actor: actorId! },
+      { key: 'with-actor:push', actor: actorId! },
+    ]);
+  });
+
   test('the member API (app_api) enqueues for another member inside withMemberTx', async () => {
     const [actor, target] = await withWorkerTx(worker, async (tx) => [
       await insertUser(tx),

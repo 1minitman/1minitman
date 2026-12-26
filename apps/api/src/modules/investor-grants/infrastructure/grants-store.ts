@@ -95,9 +95,13 @@ export const postgresGrantsStore = (deps: {
 
     async create(context, documentId, input) {
       if (!grantsOpen(deps.appEnv)) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'W09 has placeholder copy; grants wait for the owner’s text (GAP-MOD15-15).',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'W09 has placeholder copy; grants wait for the owner’s text (GAP-MOD15-15).',
+          },
+          { expected: true },
+        );
       }
       const cipher = deps.cipher;
       // Without a field key nothing could be sealed or sent: nothing is granted.

@@ -13,17 +13,31 @@ export interface CatalogueRow {
 }
 
 /**
+ * The most keys one publish may drop without the explicit `allow_mass_drop` (P-1095, TRX-869): a
+ * mass delete of rows by mistake must not silently empty a catalogue.
+ */
+export const MAX_DROPPED_KEYS = 50;
+
+/**
  * The next catalogue: the previous one, plus every `published` row it lacks (rows that arrived
  * by migration or import, never through review), with every `reviewed` row applied over it.
  * A `published` row it already has keeps the snapshot's text: once a published row is edited
  * the row holds the draft, and the live text is the snapshot's until a review (TRX-082).
- * `changed` counts the keys whose text is new or different.
+ * A previous key with no `i18n_strings` row left in the locale (`existingKeys`, any status) is
+ * dropped: the key was retired by a migration (P-1095, TRX-869). A key edited back to draft
+ * still has its row, so it keeps the snapshot's text.
+ * `changed` counts the keys whose text is new, different or dropped; `dropped` names the last.
  */
 export const nextCatalogue = (
   previous: Strings,
   rows: readonly CatalogueRow[],
-): { strings: Strings; changed: number } => {
+  existingKeys: ReadonlySet<string>,
+): { strings: Strings; changed: number; dropped: string[] } => {
+  const dropped = Object.keys(previous)
+    .filter((key) => !existingKeys.has(key))
+    .sort();
   const next: Strings = { ...previous };
+  for (const key of dropped) delete next[key];
   for (const row of rows) {
     if (
       row.status === 'reviewed' ||
@@ -32,9 +46,9 @@ export const nextCatalogue = (
       next[row.key] = row.value;
     }
   }
-  let changed = 0;
+  let changed = dropped.length;
   for (const [key, value] of Object.entries(next)) if (previous[key] !== value) changed += 1;
-  return { strings: sortedStrings(next), changed };
+  return { strings: sortedStrings(next), changed, dropped };
 };
 
 /** Keys in code-unit order, so the same strings always give the same bytes and hash. */

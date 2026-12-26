@@ -1,6 +1,8 @@
 import { enqueueNotification, withWorkerTx, type Database, type Tx } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
 import type { Logger } from '../platform/logger';
+import { planName } from './member-copy';
 
 // `billing.grace` (MOD-10-WRK-01, P-0521; plan §4.2, §4.3 rule 9; TRX-309). A renewal that failed
 // leaves the subscription in `grace` until `grace_ends_at` (`billing.grace_days` of full access,
@@ -65,9 +67,6 @@ export const graceDayOf = (graceEndsAt: Date, graceDays: number, now: Date): num
 export const reminderDayOf = (day: number): number | null =>
   [...REMINDER_DAYS].reverse().find((d) => d <= day) ?? null;
 
-const planName = (plan: string) => (plan === 'gold' ? 'Gold' : 'Premium');
-const isoDate = (at: Date) => at.toISOString().slice(0, 10);
-
 const graceDays = async (database: Database): Promise<number> => {
   const rows = await database.sql<{ value: unknown }[]>`
     SELECT value FROM remote_config WHERE key = 'billing.grace_days'`;
@@ -82,19 +81,26 @@ type GraceRow = {
   provider: string;
   grace_ends_at: string;
   alive: boolean;
+  /** `users.locale` and `profiles.timezone` (default `Africa/Lagos`), for the notice's words. */
+  locale: string;
+  tz: string;
 };
 
-/** One N15, keyed on the subscription, its grace and the day: a second run sends nothing. */
+/**
+ * One N15, keyed on the subscription, its grace and the day: a second run sends nothing. The plan
+ * is named in the member's locale, and both days are medium dates in their locale and zone
+ * (1MM-STD-17 §6; P-1083).
+ */
 const remind = async (tx: Tx, row: GraceRow, day: number, days: number): Promise<boolean> => {
   const ends = new Date(row.grace_ends_at);
   const result = await enqueueNotification(tx, {
     templateCode: 'N15',
     recipient: { kind: 'member', userId: row.user_id },
     params: {
-      plan: planName(row.plan),
+      plan: planName(row.plan, row.locale),
       days,
-      date: isoDate(new Date(ends.getTime() - days * DAY_MS)),
-      until: isoDate(ends),
+      date: formatMediumDate(new Date(ends.getTime() - days * DAY_MS), row.locale, row.tz),
+      until: formatMediumDate(ends, row.locale, row.tz),
     },
     dedupeKey: `n15:${row.id}:${ends.toISOString()}:${day}`,
   });
@@ -111,8 +117,10 @@ const lapseOne = async (
     const [row] = await tx.execute<GraceRow>(sql`
       SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
              s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at,
-             (u.deleted_at IS NULL AND u.status <> 'deleted') AS alive
+             (u.deleted_at IS NULL AND u.status <> 'deleted') AS alive,
+             u.locale::text AS locale, coalesce(p.timezone, 'Africa/Lagos') AS tz
         FROM subscriptions s JOIN users u ON u.id = s.user_id
+        LEFT JOIN profiles p ON p.user_id = s.user_id
        WHERE s.id = ${id}::uuid AND s.status = 'grace' AND s.grace_ends_at <= ${now.toISOString()}::timestamptz
        FOR UPDATE OF s SKIP LOCKED`);
     if (!row) return null;
@@ -137,7 +145,7 @@ const lapseOne = async (
       await enqueueNotification(tx, {
         templateCode: 'N17',
         recipient: { kind: 'member', userId: row.user_id },
-        params: { plan: planName(row.plan) },
+        params: { plan: planName(row.plan, row.locale) },
         dedupeKey: `n17:${id}:${new Date(row.grace_ends_at).toISOString()}`,
       });
     }
@@ -171,8 +179,10 @@ export const runBillingGrace = async (
   for (;;) {
     const page: GraceRow[] = await database.sql<GraceRow[]>`
       SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
-             s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at, true AS alive
+             s.provider::text AS provider, s.grace_ends_at::text AS grace_ends_at, true AS alive,
+             u.locale::text AS locale, coalesce(p.timezone, 'Africa/Lagos') AS tz
         FROM subscriptions s JOIN users u ON u.id = s.user_id
+        LEFT JOIN profiles p ON p.user_id = s.user_id
        WHERE s.status = 'grace' AND s.grace_ends_at > ${now.toISOString()}::timestamptz
          AND u.deleted_at IS NULL AND u.status <> 'deleted' ${scoped}
          AND (${afterAt}::timestamptz IS NULL

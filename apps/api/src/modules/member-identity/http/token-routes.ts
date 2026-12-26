@@ -27,7 +27,12 @@ export const mountTokenRoutes = (router: Router, deps: TokenRoutesDeps): Router 
     const presented = c.req.valid('json').refresh_token ?? presentedCookie(c, web);
     if (presented === undefined) return refuseTokens(c, web, 'unauthenticated') as never;
     const result = await deps.tokens.refresh(presented);
-    if ('refused' in result) return refuseTokens(c, web, result.refused) as never;
+    // P-1088: `token_reuse` names the session it ended (from the token's row, never the request)
+    // on its warn line; the token itself is never logged.
+    if ('refused' in result) {
+      const fields = result.sessionId ? { session_id: result.sessionId } : undefined;
+      return refuseTokens(c, web, result.refused, fields) as never;
+    }
     return c.json(answerTokens(c, web, result), 200);
   });
   return router;

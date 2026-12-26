@@ -1,9 +1,10 @@
 import { Text } from '@1minitman/ui-native';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { ReactionKind, SpecCard } from '@/lib/discovery';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
+import { RemoteImage } from '@/components/remote-image';
 
 /** How far a swipe must travel to count: a deliberate move, not a nudge. */
 export const SWIPE_DISTANCE = 120;
@@ -80,11 +81,7 @@ export const SpecCardView = ({
       >
         <View className="aspect-[3/4] w-full bg-border">
           {card.photo_url ? (
-            <Image
-              source={{ uri: card.photo_url }}
-              className="h-full w-full"
-              testID="deck.card.photo"
-            />
+            <RemoteImage uri={card.photo_url} className="h-full w-full" testID="deck.card.photo" />
           ) : null}
         </View>
         <View className="gap-1 p-3.5">

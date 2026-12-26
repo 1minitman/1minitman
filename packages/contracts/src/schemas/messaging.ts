@@ -349,8 +349,9 @@ export const MessageReactionSchema = z
 
 /**
  * A message as a participant reads it. A deleted message keeps its row with `body` null and
- * `deleted_at` set. `safety_verdict` `warned` with `safety_flags` drives the receiver's D9 warning
- * (rule 14). Member text is rendered as text, never auto-linked (rule 23).
+ * `deleted_at` set. `safety_verdict` `warned` drives the receiver's D9 warning (rule 14);
+ * `safety_flags` is always empty (P-1032). Member text is rendered as text, never auto-linked
+ * (rule 23).
  */
 export const MessageSchema = z
   .object({
@@ -363,7 +364,10 @@ export const MessageSchema = z
     effect_key: EffectKeySchema.nullable(),
     meetup_id: z.uuid().nullable(),
     safety_verdict: z.enum(STORED_SAFETY_VERDICTS),
-    safety_flags: z.array(z.string()),
+    safety_flags: z.array(z.string()).meta({
+      description:
+        'Always empty, for the sender and the receiver alike (P-1032, TRX-808): the filter’s rule keys are its internals. The receiver’s warning is `safety_verdict` `warned`.',
+    }),
     attachments: z.array(MessageAttachmentSchema).max(MESSAGE_ATTACHMENTS_MAX),
     reactions: z.array(MessageReactionSchema),
     created_at: z.iso.datetime(),

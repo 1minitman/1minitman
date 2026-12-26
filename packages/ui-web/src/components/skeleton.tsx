@@ -40,7 +40,12 @@ export interface LoadingRegionProps {
 
 /**
  * Shows `children`, or after 300 ms of loading the matching skeleton (admin spec section 1.5).
- * The region is marked busy from the first moment, so assistive technology knows at once.
+ * The content is marked busy from the first moment, so assistive technology knows at once.
+ *
+ * P-1080 (TRX-856): a live region announces its text, not its name, so the label is also put
+ * in as visually hidden text when the skeleton appears; a load that ends inside 300 ms stays
+ * silent. The busy marker sits on the content, not on the live region, because a busy live
+ * region holds back its announcements.
  */
 export const LoadingRegion = ({
   loading,
@@ -52,8 +57,9 @@ export const LoadingRegion = ({
   const showSkeleton = useDelayed(loading, delayMs);
   if (!loading) return <>{children}</>;
   return (
-    <div role="status" aria-busy="true" aria-label={label}>
-      {showSkeleton ? skeleton : null}
+    <div role="status" aria-label={label}>
+      {showSkeleton ? <span className="sr-only">{label}</span> : null}
+      <div aria-busy="true">{showSkeleton ? skeleton : null}</div>
     </div>
   );
 };

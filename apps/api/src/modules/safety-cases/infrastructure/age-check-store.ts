@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -57,9 +58,13 @@ const dueDays = async (tx: Tx): Promise<number> => {
     SELECT value FROM remote_config WHERE key = ${AGE_CHECK_DUE_DAYS_KEY}`);
   const days = row?.value;
   if (typeof days !== 'number' || !Number.isInteger(days) || days < 1) {
-    throw new ProblemError('dependency_unavailable', {
-      detail: 'The age-check period is not set yet (cases.age_check_due_days).',
-    });
+    throw new ProblemError(
+      'dependency_unavailable',
+      {
+        detail: 'The age-check period is not set yet (cases.age_check_due_days).',
+      },
+      { expected: true },
+    );
   }
   return days;
 };
@@ -74,9 +79,13 @@ const checkReason = async (tx: Tx, input: AgeCheckRequestInput): Promise<void> =
     SELECT code, member_message_key FROM decision_reasons
      WHERE domain = 'age_check' AND is_active`);
   if (reasons.length === 0) {
-    throw new ProblemError('dependency_unavailable', {
-      detail: 'No age-check reason is set up yet (decision_reasons, domain age_check).',
-    });
+    throw new ProblemError(
+      'dependency_unavailable',
+      {
+        detail: 'No age-check reason is set up yet (decision_reasons, domain age_check).',
+      },
+      { expected: true },
+    );
   }
   const reason = reasons.find((row) => row.code === input.reason_code);
   if (!reason) {
@@ -301,13 +310,18 @@ export const openAgeCheckDocument = async (
     });
   }
   if (!storage) {
-    throw new ProblemError('dependency_unavailable', {
-      detail: 'Document links are off: object storage is not set.',
-    });
+    throw new ProblemError(
+      'dependency_unavailable',
+      {
+        detail: 'Document links are off: object storage is not set.',
+      },
+      { expected: true },
+    );
   }
   const link = storage.presignDownload(
     { bucket: 'originals', key: media.key },
-    { expiresInSeconds: linkSeconds, responseContentType: media.mime },
+    // P-1055 (TRX-831): the accepted type, and a PDF saved rather than shown (`linkHeaders`).
+    { expiresInSeconds: linkSeconds, ...linkHeaders(media.mime) },
   );
   return { url: link.url, mime_type: media.mime, expires_at: link.expiresAt.toISOString() };
 };

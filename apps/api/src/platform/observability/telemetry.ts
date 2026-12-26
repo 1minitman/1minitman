@@ -31,6 +31,13 @@ export interface TraceHeaders {
 export interface ErrorTags {
   request_id: string;
   route: string;
+  /** The problem's registry code (P-1088, 1MM-STD-13 section 7.5). */
+  reason?: string;
+}
+
+export interface CaptureOptions {
+  /** Groups the events into one issue (P-1088: `[reason, route]` for a handled 5xx). */
+  fingerprint?: string[];
 }
 
 export interface Telemetry {
@@ -41,7 +48,7 @@ export interface Telemetry {
     handler: (span: RequestSpan) => Promise<T>,
   ): Promise<T>;
   /** Reports an unexpected error with ids only: never a body, header, query or user field. */
-  captureException(error: unknown, tags: ErrorTags): void;
+  captureException(error: unknown, tags: ErrorTags, options?: CaptureOptions): void;
   /** Wraps a postgres.js `sql` so its queries become child spans of the active request span. */
   instrumentSql<T>(sql: T): T;
   /** Sends what is queued before the process exits; resolves false on timeout. */
@@ -146,9 +153,14 @@ export const createSentryTelemetry = (options: SentryTelemetryOptions): Telemetr
             ),
         ),
       ),
-    captureException(error, tags) {
+    captureException(error, tags, captureOptions) {
       Sentry.withScope((scope) => {
-        scope.setTags({ request_id: tags.request_id, route: tags.route });
+        scope.setTags({
+          request_id: tags.request_id,
+          route: tags.route,
+          ...(tags.reason !== undefined ? { reason: tags.reason } : {}),
+        });
+        if (captureOptions?.fingerprint) scope.setFingerprint(captureOptions.fingerprint);
         Sentry.captureException(error);
       });
     },

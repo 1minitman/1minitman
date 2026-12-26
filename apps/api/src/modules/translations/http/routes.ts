@@ -145,11 +145,12 @@ export const mountTranslationAdminRoutes = (
 
   router.on('POST', '/i18n/publish', ...write);
   router.openapi(adminI18nPublishRoute, async (c) => {
-    const { locale, reason } = c.req.valid('json');
+    const { locale, reason, allow_mass_drop } = c.req.valid('json');
     const result = await translations.publish(
       authority(c, reason),
       currentAdmin(c).adminId,
       locale,
+      { allowMassDrop: allow_mass_drop === true },
     );
     return c.json(
       {

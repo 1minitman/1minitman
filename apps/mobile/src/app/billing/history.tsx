@@ -18,6 +18,7 @@ import { toAppError } from '@/lib/errors';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL2 Billing history (MOD-10-MOB-03, P-0899): the member's own ledger, newest first, paged
@@ -26,6 +27,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * the in-app browser. Never a provider reference or more of a card than brand and last four.
  */
 export default function BillingHistory() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);

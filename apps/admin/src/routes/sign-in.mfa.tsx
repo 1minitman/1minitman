@@ -1,4 +1,4 @@
-import { Button, Field, Notice, Select, TextInput } from '@1minitman/ui-web';
+import { Button, Field, Notice, Select, TextInput, useInvalidSubmit } from '@1minitman/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, redirect, useNavigate } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
@@ -51,6 +51,8 @@ function SecondStep() {
   const [code, setCode] = useState('');
   const [recovery, setRecovery] = useState('');
   const [fieldError, setFieldError] = useState<string>();
+  // P-1080 (TRX-856): a refused send moves focus to the first invalid field.
+  const { focusInvalid } = useInvalidSubmit();
   const [message, setMessage] = useState<Message>();
   const [lockedUntil, setLockedUntil] = usePause();
 
@@ -159,7 +161,9 @@ function SecondStep() {
     if (busy || paused) return;
     const digits = code.replace(/\s/g, '');
     if (!/^\d{6}$/.test(digits)) {
-      return setFieldError(t('error.field.invalid_format', { label: t('admin.enrol.code6') }));
+      setFieldError(t('error.field.invalid_format', { label: t('admin.enrol.code6') }));
+      focusInvalid();
+      return;
     }
     setFieldError(undefined);
     setMessage(undefined);
@@ -171,7 +175,9 @@ function SecondStep() {
     if (busy || paused) return;
     const value = recovery.trim();
     if (value === '') {
-      return setFieldError(t('error.field.required', { label: t('admin.auth.recovery_label') }));
+      setFieldError(t('error.field.required', { label: t('admin.auth.recovery_label') }));
+      focusInvalid();
+      return;
     }
     setFieldError(undefined);
     setMessage(undefined);

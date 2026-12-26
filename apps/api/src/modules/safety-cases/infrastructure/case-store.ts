@@ -741,10 +741,14 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
               // P-0680 (TRX-460): a dismissal finds the automatic restriction wrong and lifts it.
               if (await heldAutomaticRestriction(tx, row.id)) {
                 if (!deps.restrictions.releaseAutomatic) {
-                  throw new ProblemError('dependency_unavailable', {
-                    detail:
-                      'This case holds an automatic restriction that cannot be lifted here yet.',
-                  });
+                  throw new ProblemError(
+                    'dependency_unavailable',
+                    {
+                      detail:
+                        'This case holds an automatic restriction that cannot be lifted here yet.',
+                    },
+                    { expected: true },
+                  );
                 }
                 const released = await deps.restrictions.releaseAutomatic(
                   tx,

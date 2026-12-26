@@ -605,6 +605,8 @@ const adminApp = (
     },
     scope: allow,
     ip: allow,
+    // P-1042: the reason check is the guard's own (pipeline-ports); these tests cover the routes.
+    reason: () => Promise.resolve({ allow: true as const }),
     reauth: ({ permission }) =>
       Promise.resolve(
         options.reauth === false

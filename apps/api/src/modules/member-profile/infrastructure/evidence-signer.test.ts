@@ -40,9 +40,49 @@ describe('signEvidenceOriginal', () => {
       url: `https://signed.example.test/originals/u/${USER}/${MEDIA}`,
       expires_at: '2026-12-21T12:05:00.000Z',
     });
+    // P-1055: no type known, so the link saves bytes rather than showing anything.
     expect(calls).toEqual([
-      [{ bucket: 'originals', key: `u/${USER}/${MEDIA}` }, { expiresInSeconds: 300 }],
+      [
+        { bucket: 'originals', key: `u/${USER}/${MEDIA}` },
+        {
+          expiresInSeconds: 300,
+          responseContentType: 'application/octet-stream',
+          responseContentDisposition: 'attachment',
+        },
+      ],
     ]);
+  });
+
+  test('P-1055: evidence under e/ signs; the link answers with the accepted type (a PDF is saved)', () => {
+    const { storage, calls } = recording();
+    expect(
+      signEvidenceOriginal(
+        storage,
+        asset({ storageKey: `e/${USER}/${MEDIA}`, mimeType: 'image/png' }),
+      ),
+    ).not.toBeNull();
+    signEvidenceOriginal(storage, asset({ mimeType: 'application/pdf' }));
+    expect(calls).toEqual([
+      [
+        { bucket: 'originals', key: `e/${USER}/${MEDIA}` },
+        {
+          expiresInSeconds: 300,
+          responseContentType: 'image/png',
+          responseContentDisposition: 'inline',
+        },
+      ],
+      [
+        { bucket: 'originals', key: `u/${USER}/${MEDIA}` },
+        {
+          expiresInSeconds: 300,
+          responseContentType: 'application/pdf',
+          responseContentDisposition: 'attachment',
+        },
+      ],
+    ]);
+    // Another member's e/ key, or e/ for a photo, is not signed.
+    expect(signEvidenceOriginal(storage, asset({ storageKey: `e/${OTHER}/${MEDIA}` }))).toBeNull();
+    expect(signEvidenceOriginal(storage, asset({ storageKey: `x/${USER}/${MEDIA}` }))).toBeNull();
   });
 
   test('null, and nothing signed: not yet processed, rejected, deleted, another kind, or a key that is not the member’s own upload', () => {

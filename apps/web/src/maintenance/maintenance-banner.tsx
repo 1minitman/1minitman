@@ -13,7 +13,8 @@ export const MaintenanceBanner = () => {
   if (maintenance.mode !== 'readOnly' && maintenance.mode !== 'banner') return null;
   return (
     <div data-testid="maintenance.banner">
-      <Notice tone="warning" title={windowMessage(maintenance)}>
+      {/* P-1080 (TRX-856): a status message, so `live` (a Notice is not live by default). */}
+      <Notice tone="warning" live title={windowMessage(maintenance)}>
         {maintenance.until ? (
           <p>{t('maintenance.expectedBack', { time: windowTime(maintenance.until) })}</p>
         ) : null}

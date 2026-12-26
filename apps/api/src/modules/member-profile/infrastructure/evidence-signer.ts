@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { ObjectStorage } from '../../../platform/storage/port';
 import { ADMIN_URL_MAX_SECONDS } from './variant-signer';
 
@@ -8,9 +9,12 @@ import { ADMIN_URL_MAX_SECONDS } from './variant-signer';
 // the age-check document is: never the quarantine bucket, never before the asset is `active`. The
 // response type is the object's own, which the worker set from the clean copy.
 
-/** `u/<user>/<media>`: the key the member upload made (`media_assets_own_add`, 0077). */
+/**
+ * `e/<user>/<media>`: the key the member upload makes for evidence since P-1055 (TRX-831;
+ * `media_assets_own_add`, 0311); `u/<user>/<media>` for evidence uploaded before it (0077).
+ */
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const EVIDENCE_KEY = new RegExp(`^u/${UUID}/${UUID}$`);
+const EVIDENCE_KEY = new RegExp(`^[eu]/${UUID}/${UUID}$`);
 
 export interface EvidenceAsset {
   mediaId: string;
@@ -18,6 +22,8 @@ export interface EvidenceAsset {
   kind: string;
   status: string;
   storageKey: string;
+  /** P-1055: the type it was accepted as; the link answers with exactly that (`linkHeaders`). */
+  mimeType?: string | null;
 }
 
 export interface SignedEvidence {
@@ -30,7 +36,8 @@ export const isSignableEvidence = (asset: EvidenceAsset): boolean =>
   asset.kind === 'evidence' &&
   asset.status === 'active' &&
   EVIDENCE_KEY.test(asset.storageKey) &&
-  asset.storageKey === `u/${asset.userId}/${asset.mediaId}`;
+  (asset.storageKey === `e/${asset.userId}/${asset.mediaId}` ||
+    asset.storageKey === `u/${asset.userId}/${asset.mediaId}`);
 
 /**
  * A console link (at most 5 minutes, [ADM A01]) to the clean copy of processed evidence in
@@ -46,7 +53,7 @@ export const signEvidenceOriginal = (
   if (!isSignableEvidence(asset)) return null;
   const link = storage.presignDownload(
     { bucket: 'originals', key: asset.storageKey },
-    { expiresInSeconds: seconds },
+    { expiresInSeconds: seconds, ...linkHeaders(asset.mimeType) },
   );
   return { url: link.url, expires_at: link.expiresAt.toISOString() };
 };

@@ -103,7 +103,11 @@ const limitsOf = async (tx: MediaTx): Promise<UploadLimits & { ttlSeconds: numbe
   ]);
   const limits = parseUploadLimits(types, sizes);
   if (!limits) {
-    throw new ProblemError('dependency_unavailable', { detail: 'upload limits are not set' });
+    throw new ProblemError(
+      'dependency_unavailable',
+      { detail: 'upload limits are not set' },
+      { expected: true },
+    );
   }
   return { ...limits, ttlSeconds: urlTtlSeconds(ttl, DEFAULT_UPLOAD_URL_SECONDS) };
 };
@@ -174,9 +178,13 @@ export const createMediaService = (deps: MediaServiceDeps) => {
       const own = limitsOfKind(limits, request.kind);
       if (!own) {
         // P-0503, P-0803: no limit is invented for an optional kind; until it is set, 503.
-        throw new ProblemError('dependency_unavailable', {
-          detail: `${request.kind} upload limits are not set`,
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: `${request.kind} upload limits are not set`,
+          },
+          { expected: true },
+        );
       }
       if (!own.mimeTypes.includes(mimeType)) {
         throw new ProblemError('unsupported_media_type', {

@@ -38,9 +38,13 @@ const checkEvidence = async (tx: StandingTx, ids: readonly string[]): Promise<vo
   if (ids.length === 0) return;
   const max = positiveInt(await tx.config('appeals.evidence_max'), 0);
   if (max === 0) {
-    throw new ProblemError('dependency_unavailable', {
-      detail: 'appeal evidence is not set up yet (appeals.evidence_max)',
-    });
+    throw new ProblemError(
+      'dependency_unavailable',
+      {
+        detail: 'appeal evidence is not set up yet (appeals.evidence_max)',
+      },
+      { expected: true },
+    );
   }
   if (ids.length > max) {
     throw new ProblemError('validation', {

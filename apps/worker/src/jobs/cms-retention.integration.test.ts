@@ -1,3 +1,4 @@
+import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
@@ -235,6 +236,26 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
       applications: 0,
       uploads: 0,
     });
+  });
+
+  test('P-1058: applications.purge keeps an application under a legal hold; another one past retention goes', async () => {
+    const holds = holdFixture();
+    try {
+      const jobId = await job('-30 days', 'archived');
+      const { store } = memoryWebUploadStore();
+      const held = await application(jobId, false, '-1 day');
+      const free = await application(jobId, false, '-1 day');
+      await holds.hold('job_application', held);
+      expect(await purgeApplications(worker, store, { onlyIds: [held, free] })).toEqual({
+        applications: 1,
+        uploads: 0,
+      });
+      const left = await owner<{ id: string }[]>`
+        SELECT id::text AS id FROM job_applications WHERE id = ANY(${[held, free]}::uuid[])`;
+      expect(left.map((r) => r.id)).toEqual([held]);
+    } finally {
+      await holds.cleanup();
+    }
   });
 
   test('applications.purge: a failed object delete keeps the application and its CV for the next run', async () => {

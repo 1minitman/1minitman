@@ -49,13 +49,17 @@ const approvalExpired = (approvalId: SQL) => sql`EXISTS (
 
 // ---- the subject -------------------------------------------------------------------------------
 
-/** Whether the subject exists: a member (not erased), a report, a conversation, a submission. */
+/**
+ * Whether the subject exists: a member (not erased), a report, a conversation, a submission, a job
+ * application (P-1058).
+ */
 const subjectExists = async (tx: Tx, kind: string, id: string) => {
   const table: Record<string, SQL> = {
     user: sql`SELECT 1 FROM users WHERE id = ${id}::uuid AND deleted_at IS NULL`,
     report: sql`SELECT 1 FROM reports WHERE id = ${id}::uuid`,
     conversation: sql`SELECT 1 FROM conversations WHERE id = ${id}::uuid`,
     contact_submission: sql`SELECT 1 FROM contact_submissions WHERE id = ${id}::uuid`,
+    job_application: sql`SELECT 1 FROM job_applications WHERE id = ${id}::uuid`,
   };
   const query = table[kind];
   if (!query) return false;

@@ -135,7 +135,7 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
     >
       {shown ? (
         <div data-testid="signIn.message">
-          <Notice tone={online ? 'error' : 'warning'} title={shown}>
+          <Notice tone={online ? 'error' : 'warning'} live title={shown}>
             {online && wrongPassword ? (
               <Button
                 variant="secondary"

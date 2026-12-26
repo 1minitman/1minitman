@@ -48,21 +48,29 @@ describe.skipIf(!memberUrl || !adminUrl)(
     const reader = () => postgresDeckReader(database, () => Promise.resolve('2026-12-12'));
     let n = 0;
     const newMember = async (
-      options: { status?: string; verified?: boolean; city?: number | null; country?: string } = {},
+      options: {
+        status?: string;
+        verified?: boolean;
+        city?: number | null;
+        country?: string;
+        role?: string;
+        incognito?: boolean;
+      } = {},
     ) => {
       n += 1;
       const verified = options.verified ?? true;
       const [row] = await admin.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country, is_verified, verified_at)
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country, is_verified, verified_at, role)
       VALUES (${`deck.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${options.status ?? 'active'}::account_status_t, 10,
-              ${options.country ?? 'NG'}, ${verified}, ${verified ? sql`now()` : null})
+              ${options.country ?? 'NG'}, ${verified}, ${verified ? sql`now()` : null},
+              ${options.role ?? 'BASIC'}::member_role_t)
       RETURNING id::text AS id`);
       const id = row!.id;
       members.push(id);
       await admin.db.execute(sql`
-      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id)
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id, incognito)
       VALUES (${id}::uuid, ${`Dk${n}x`}, current_date - interval '30 years 2 days', 'woman', 'men', 'long_term',
-              ${options.city ?? null})`);
+              ${options.city ?? null}, ${options.incognito ?? false})`);
       return id;
     };
     const photo = async (memberId: string, status: string, moderation: string) => {
@@ -119,6 +127,21 @@ describe.skipIf(!memberUrl || !adminUrl)(
         sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}::uuid, ${viewer}::uuid, 'spec_profile')`,
       );
       expect(await reader().cards(viewer, [hidden, blocker])).toEqual([]);
+    });
+
+    test('P-1034: a cached card of a member now Incognito (Gold) who has not liked the viewer is dropped', async () => {
+      const viewer = await newMember();
+      const hidden = await newMember({ role: 'SUPER', incognito: true });
+      const liker = await newMember({ role: 'SUPER', incognito: true });
+      const lapsed = await newMember({ role: 'CLASSIC', incognito: true });
+      const plain = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+        VALUES (${liker}::uuid, ${viewer}::uuid, 'like', ${crypto.randomUUID()}::uuid)`);
+      const ids = (await reader().cards(viewer, [hidden, liker, lapsed, plain]))
+        .map((row) => row.userId)
+        .sort();
+      expect(ids).toEqual([liker, lapsed, plain].sort());
     });
 
     test('a cached page: a candidate banned, and one the viewer hid, since the cache was built are dropped', async () => {

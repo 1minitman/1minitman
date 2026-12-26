@@ -99,6 +99,9 @@ describe('C1 · Your birthday', () => {
     await fireEvent.press(screen.getByTestId('birthday.change'));
     expect(screen.queryByTestId('birthday.confirmSheet')).toBeNull();
     expect(screen.getByTestId('birthday.day').props.value).toBe('14');
+    // P-1075: the format is visible helper text, not only a placeholder.
+    expect(screen.getByTestId('birthday.day.hint')).toHaveTextContent('DD');
+    expect(screen.getByTestId('birthday.year.hint')).toHaveTextContent('YYYY');
     expect(save).not.toHaveBeenCalled();
   });
 

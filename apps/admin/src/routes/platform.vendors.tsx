@@ -6,6 +6,7 @@ import {
   Notice,
   StatusBadge,
   useToast,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
@@ -245,13 +246,18 @@ function RotateDialog({
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   if (!vendor) return null;
   const error = reasonError(reason);
   const name = vendorName(vendor.vendor);
 
   const submit = () => {
     setTried(true);
-    if (error) return;
+    if (error) {
+      focusInvalid();
+      return;
+    }
     rotate.mutate(
       { vendor: vendor.vendor, reason: reason.trim() },
       {
@@ -279,7 +285,10 @@ function RotateDialog({
         <p className="text-body-sm">
           <span className="font-bold">{t('admin.vendors.secret_now')}</span> {secretText(vendor)}
         </p>
-        <ErrorSummary errors={tried && error ? [{ id: REASON_ID, message: t(error) }] : []} />
+        <ErrorSummary
+          errors={tried && error ? [{ id: REASON_ID, message: t(error) }] : []}
+          focused
+        />
         <ReasonField
           id={REASON_ID}
           value={reason}
