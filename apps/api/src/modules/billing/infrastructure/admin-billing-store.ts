@@ -10,6 +10,7 @@ import {
 import { and, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
+import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
 
@@ -25,6 +26,8 @@ type Page<T> = ListPage & { items: T[] };
 export const SUBSCRIPTION_VIEW_ACTION = 'billing.subscription.view';
 export const TRANSACTION_VIEW_ACTION = 'billing.transaction.view';
 export const WEBHOOK_VIEW_ACTION = 'billing.webhook.view';
+/** P-1043 (TRX-819): the admin receipt-PDF link, audited as the member's own receipt download is. */
+export const INVOICE_DOWNLOAD_ACTION = 'billing.invoice.download';
 /** The billing providers whose webhook events A19 shows. */
 export const BILLING_WEBHOOK_PROVIDERS = ['revenuecat', 'flutterwave'] as const;
 /** Drift rows shown at most (`v_role_drift` should be empty). */
@@ -351,17 +354,27 @@ export const createAdminBillingStore = (database: Database) => {
   // Plain reads run on the admin pool without a transaction (rule 37 audits writes; the reads
   // of a member's billing go through `audited`).
   const read = <T>(fn: (tx: Tx) => Promise<T>) => fn(database.db as unknown as Tx);
-  /** An audited detail read: null (nothing audited) when the row does not exist. */
+  /**
+   * An audited detail read: null (nothing audited) when the row does not exist. P-1043 (TRX-819):
+   * `after` names the member the row belongs to (`member_id`), so the row says whose billing was
+   * read.
+   */
   const audited = async <T>(
     context: AuditContext,
     fn: (tx: Tx) => Promise<T | null>,
-    entry: (value: T) => { action: string; targetType: string; targetId: string },
+    entry: (value: T) => {
+      action: string;
+      targetType: string;
+      targetId: string;
+      after?: Record<string, unknown>;
+      plain?: readonly string[];
+    },
   ): Promise<T | null> => {
     try {
       return await withAuditedAdminTx(database, context, async (tx, audit) => {
         const value = await fn(tx);
         if (value === null) throw new NotFound();
-        await audit({ ...entry(value), before: null, after: null });
+        await audit({ after: null, ...entry(value), before: null });
         return value;
       });
     } catch (error) {
@@ -492,6 +505,9 @@ export const createAdminBillingStore = (database: Database) => {
           action: SUBSCRIPTION_VIEW_ACTION,
           targetType: 'subscriptions',
           targetId: v.subscription.id,
+          // P-1043 (TRX-819): whose subscription was read.
+          after: { member_id: v.subscription.user_id },
+          plain: ['member_id'],
         }),
       ),
 
@@ -569,6 +585,9 @@ export const createAdminBillingStore = (database: Database) => {
           action: TRANSACTION_VIEW_ACTION,
           targetType: 'transactions',
           targetId: v.transaction.id,
+          // P-1043 (TRX-819): whose payment was read.
+          after: { member_id: v.transaction.user_id },
+          plain: ['member_id'],
         }),
       ),
 
@@ -617,16 +636,42 @@ export const createAdminBillingStore = (database: Database) => {
         ),
       ),
 
-    /** The storage key of a rendered receipt, null while unrendered, or 'not_found'. */
-    invoiceKey: (id: string) =>
-      read(async (tx) => {
-        const [row] = await rows(
-          tx,
-          sql`SELECT pdf_storage_key AS key FROM invoices WHERE id = ${id}::uuid`,
-        );
-        if (!row) return 'not_found' as const;
-        return { key: (row.key ?? null) as string | null };
-      }),
+    /**
+     * P-1043 (TRX-819): a rendered receipt's link, signed by `sign`, and one
+     * `billing.invoice.download` row (the invoice; `after: { member_id }`) in the transaction that
+     * reads it. Null when there is no such invoice; `not_rendered` while it has no PDF. A refusal
+     * (`sign` throws when no bucket is set) rolls back, so only a link given is audited.
+     */
+    invoiceDownload: async <T>(
+      context: AuditContext,
+      id: string,
+      sign: (key: string) => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await withAuditedAdminTx(database, context, async (tx, audit) => {
+          const [row] = await rows(
+            tx,
+            sql`SELECT pdf_storage_key AS key, user_id::text AS user_id
+                  FROM invoices WHERE id = ${id}::uuid`,
+          );
+          if (!row) throw new NotFound();
+          if (row.key === null || row.key === undefined) throw new ProblemError('not_rendered');
+          const link = await sign(row.key as string);
+          await audit({
+            action: INVOICE_DOWNLOAD_ACTION,
+            targetType: 'invoices',
+            targetId: id,
+            before: null,
+            after: { member_id: row.user_id as string },
+            plain: ['member_id'],
+          });
+          return link;
+        });
+      } catch (error) {
+        if (error instanceof NotFound) return null;
+        throw error;
+      }
+    },
 
     drift: () =>
       read(async (tx) => {

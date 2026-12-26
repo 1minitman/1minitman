@@ -598,6 +598,54 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect((await get(finance, `/billing/invoices/${rendered}/pdf`, bare)).status).toBe(503);
   });
 
+  /** P-1043 (TRX-819): each audit row of `targetId`, its action, target type and `after`. */
+  const auditRowsOf = async (targetId: string) =>
+    (
+      await database.db.execute<{ action: string; target_type: string; after: unknown }>(sql`
+        SELECT action, target_type, after FROM admin_audit_log WHERE target_id = ${targetId}
+         ORDER BY id`)
+    ).map((r) => ({ action: r.action, target_type: r.target_type, after: r.after }));
+
+  test('P-1043 (TRX-819): the subscription and transaction view rows name the member in after.member_id', async () => {
+    const user = await member();
+    const sub = await subscription(user);
+    const paid = await payment(user, { subscription: sub });
+    expect((await get(finance, `/billing/subscriptions/${sub}`)).status).toBe(200);
+    expect((await get(finance, `/billing/transactions/${paid}`)).status).toBe(200);
+    expect(await auditRowsOf(sub)).toEqual([
+      {
+        action: 'billing.subscription.view',
+        target_type: 'subscriptions',
+        after: { member_id: user },
+      },
+    ]);
+    expect(await auditRowsOf(paid)).toEqual([
+      {
+        action: 'billing.transaction.view',
+        target_type: 'transactions',
+        after: { member_id: user },
+      },
+    ]);
+  });
+
+  test('P-1043 (TRX-819): the receipt link writes one billing.invoice.download row naming the invoice and the member; a refused link writes none', async () => {
+    const user = await member();
+    const rendered = await invoice(user, await payment(user), true);
+    const waiting = await invoice(user, await payment(user), false);
+    expect((await get(finance, `/billing/invoices/${rendered}/pdf`)).status).toBe(200);
+    expect(await auditRowsOf(rendered)).toEqual([
+      { action: 'billing.invoice.download', target_type: 'invoices', after: { member_id: user } },
+    ]);
+    // Unrendered (409), unknown (404) and no bucket (503): nothing written.
+    expect((await get(finance, `/billing/invoices/${waiting}/pdf`)).status).toBe(409);
+    const unknown = crypto.randomUUID();
+    expect((await get(finance, `/billing/invoices/${unknown}/pdf`)).status).toBe(404);
+    expect((await get(finance, `/billing/invoices/${rendered}/pdf`, bare)).status).toBe(503);
+    expect(await auditRowsOf(waiting)).toEqual([]);
+    expect(await auditRowsOf(unknown)).toEqual([]);
+    expect(await auditRowsOf(rendered)).toHaveLength(1);
+  });
+
   test('A19 drift and reconciliation: the drift list and a run with its differences', async () => {
     const drift = await get(finance, '/billing/drift');
     expect(drift.status).toBe(200);

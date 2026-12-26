@@ -450,6 +450,51 @@ describe.skipIf(!url)('roles and grants on PostgreSQL (rules 25–31)', () => {
     expect((await grant(mixed, 'country', 'NG')).ok).toBe(true);
   });
 
+  test('P-1043 (TRX-819): a city grant of a role holding only case and report permissions is refused; a country grant of it, or a city grant of a mixed role, is not', async () => {
+    const safety = await role('safetycity', [
+      'cases.read',
+      'cases.claim',
+      'reports.read',
+      'reports.action',
+    ]);
+    const subject = await makeAdmin('city-subject');
+    const grant = (kind: string, value: string) =>
+      ask(manager, 'grant.create', subject.adminId, {
+        role_id: safety,
+        scope_kind: kind,
+        scope_value: value,
+        expires_at: null,
+      });
+    // City 1 (Lagos) is seeded: the refusal is the kind, not the value.
+    expect(await grant('city', '1')).toEqual({
+      ok: false,
+      code: 'validation',
+      details: {
+        errors: [
+          {
+            path: 'scope_kind',
+            code: 'not_allowed',
+            message: 'no permission of the role can be held in this scope',
+          },
+        ],
+      },
+    });
+    expect((await grant('country', 'NG')).ok).toBe(true);
+    // Ruling (ii): users.read still allows city, so a mixed role's city grant is accepted, as
+    // migration 0312's guard keeps one.
+    const mixed = await role('safetymixed', ['users.read', 'cases.read', 'reports.read']);
+    expect(
+      (
+        await ask(manager, 'grant.create', subject.adminId, {
+          role_id: mixed,
+          scope_kind: 'city',
+          scope_value: '1',
+          expires_at: null,
+        })
+      ).ok,
+    ).toBe(true);
+  });
+
   test('rule 29 is safe: a country grant of a mixed role gives no global-only permission', async () => {
     const mixed = await role('mixedpipe', ['users.read', 'approvals.read']);
     const scoped = await makeAdmin('scoped-holder');
