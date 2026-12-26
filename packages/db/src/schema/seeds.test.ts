@@ -142,8 +142,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // is public.
     // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
     // 0293 (TRX-781, P-1005) adds eight vendor timeout keys (vendors.*.timeout_ms), none public,
-    // all set.
-    expect(row).toEqual({ all: 260, public: 65, notSet: 19 });
+    // all set. 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and
+    // publish_timeout_ms (1000), neither public, both set.
+    expect(row).toEqual({ all: 262, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -187,7 +188,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('rate_limit_policies: the 34 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
-    // adds `privacy.request`; 0304 (P-1038, TRX-814) adds `webhooks.inbound`.
+    // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -208,6 +209,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'login.account',
       'login.ip',
       'media.upload',
+      'member.location',
       'messages.daily',
       'messages.user',
       'otp.phone_start.ip',
@@ -226,7 +228,6 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'signup.device',
       'signup.ip',
       'trusted_contacts.add',
-      'webhooks.inbound',
     ]);
   });
 

@@ -95,8 +95,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['public.unsubscribe.ip', 'ip', 600, 3600, null],
   // Migration 0215 (P-0731, GAP-MOD07-44): the discovery pool count, saved and draft.
   ['discovery.count', 'account', 30, 60, null],
-  // Migration 0304 (P-1038, TRX-814): every inbound vendor webhook, per caller address.
-  ['webhooks.inbound', 'ip', 600, 60, null],
+  // Migration 0301 (P-1032, TRX-808): location saves.
+  ['member.location', 'account', 20, 3600, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
