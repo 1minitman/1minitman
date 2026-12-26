@@ -35,11 +35,25 @@ const EnvSchema = z
     /** Credentials for the `backups` bucket only, apart from the media ones (1MM-DB-05 13.1). */
     R2_BACKUPS_ACCESS_KEY_ID: optional,
     R2_BACKUPS_SECRET_ACCESS_KEY: optional,
+    /**
+     * P-1064 (TRX-840): signs each erasure-log entry (HMAC-SHA256); once set, the replay refuses
+     * entries without a valid signature. At least 32 characters; a secret, set per environment.
+     */
+    ERASURE_LOG_HMAC_KEY: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'ERASURE_LOG_HMAC_KEY needs at least 32 characters when set',
+    }),
+    /** During a rotation, the replaced key: still accepted by the replay, never used to sign. */
+    ERASURE_LOG_HMAC_KEY_PREVIOUS: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'ERASURE_LOG_HMAC_KEY_PREVIOUS needs at least 32 characters when set',
+    }),
     // ---- exports.admin.build and exports.admin.purge (MOD-01-WRK-02, TRX-118): the console
     // exports bucket, with the media token the API signs download links with. Optional: without
     // them a queued export ends `failed` (`storage_not_configured`).
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
+    /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
+    R2_EVIDENCE_ACCESS_KEY_ID: optional,
+    R2_EVIDENCE_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
     // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:

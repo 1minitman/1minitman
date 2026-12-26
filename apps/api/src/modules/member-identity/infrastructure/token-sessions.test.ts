@@ -193,14 +193,20 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         return row!.n;
       };
       await service.refresh(pair.refreshToken);
-      expect(await service.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect(await service.refresh(pair.refreshToken)).toEqual({
+        refused: 'token_reuse',
+        sessionId: pair.sessionId,
+      });
       expect([await count(stolen), await count(safe)]).toEqual([0, 1]);
     });
 
     test('reuse of a used token ends the family: session revoked, newest token dead, denied', async () => {
       const { pair } = await start();
       const next = (await service.refresh(pair.refreshToken)) as TokenPair;
-      expect(await service.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect(await service.refresh(pair.refreshToken)).toEqual({
+        refused: 'token_reuse',
+        sessionId: pair.sessionId,
+      });
       expect(await sessionRow(pair.sessionId)).toMatchObject({
         revoked: true,
         reason: 'token_reuse',
@@ -270,7 +276,10 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         warn: () => {},
       } as unknown as Logger;
       const degraded = createSessionTokens({ database, redis: failing, access, logger });
-      expect(await degraded.refresh(pair.refreshToken)).toEqual({ refused: 'token_reuse' });
+      expect(await degraded.refresh(pair.refreshToken)).toEqual({
+        refused: 'token_reuse',
+        sessionId: pair.sessionId,
+      });
       expect((await sessionRow(pair.sessionId)).reason).toBe('token_reuse');
       expect(logged).toEqual(['session deny list not written after token reuse']);
       // Called directly, a deny that Redis never answers rejects after the timeout.

@@ -12,6 +12,7 @@ import {
   type PhoneSignInDeps,
 } from './phone-sign-in';
 import type { SimSwapSignal } from './sim-swap';
+import { createSmsGate, type SmsLimiter } from './sms-gate';
 
 // Unit: the parts of phone sign-in (MOD-03-API-07) the routes cannot reach. A decoy's code is
 // never sent, so only a fake OTP core can hand one back as verified.
@@ -211,6 +212,84 @@ describe('phone sign-in, unit (MOD-03-API-07)', () => {
         const error = await unwired.start(startInput).catch((e: unknown) => e);
         expect((error as ProblemError).code).toBe('dependency_unavailable');
       }
+    });
+
+    /** P-1051: a gate on the allow-list `allowed`, whose caps answer `answer`; counts in `calls`. */
+    const gateWith = (
+      calls: string[],
+      allowed: string[],
+      answer: Awaited<ReturnType<SmsLimiter>> = { outcome: 'allowed' },
+      notices?: string[],
+    ) =>
+      createSmsGate({
+        ...(notices
+          ? {
+              capReached: (cap: { policy: string; subject: string }) => {
+                notices.push(`${cap.policy} ${cap.subject}`);
+                return Promise.resolve();
+              },
+            }
+          : {}),
+        countryOf: (e164) => Promise.resolve(e164.startsWith('+234') ? 'NG' : 'GB'),
+        allowedCountries: () => Promise.resolve(allowed),
+        limit: (policy, subject) => {
+          calls.push(`count ${policy} ${subject}`);
+          return Promise.resolve(answer);
+        },
+      });
+
+    test('P-1051: a number outside sms.allowed_countries is refused 422 not_allowed before lookup or issue', async () => {
+      const calls: string[] = [];
+      const error = await startWith(calls, { smsGate: gateWith(calls, ['GB']) })
+        .start(startInput)
+        .catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ProblemError);
+      expect((error as ProblemError).code).toBe('validation');
+      expect(JSON.stringify((error as ProblemError).details)).toContain('not_allowed');
+      await settle();
+      expect(calls).toEqual(['integrity']);
+    });
+
+    test('P-1051: an allowed number counts sms.country and sms.global, then the code leaves', async () => {
+      const calls: string[] = [];
+      await startWith(calls, { smsGate: gateWith(calls, ['NG']) }).start(startInput);
+      await settle();
+      expect(calls).toEqual([
+        'integrity',
+        'lookup',
+        'issue',
+        'count sms.country NG',
+        'count sms.global all',
+        `send ${account.e164}`,
+      ]);
+    });
+
+    test('P-1051: over an SMS cap, or with the limiter down and failing closed, start answers as ever and no code leaves', async () => {
+      for (const answer of [
+        { outcome: 'limited', retryAfterSeconds: 60 },
+        { outcome: 'unavailable', refuse: true },
+      ] as const) {
+        const calls: string[] = [];
+        const sent = await startWith(calls, { smsGate: gateWith(calls, ['NG'], answer) }).start(
+          startInput,
+        );
+        expect(sent.challengeId).toBe('c1');
+        await settle();
+        expect(calls).toEqual(['integrity', 'lookup', 'issue', 'count sms.country NG']);
+      }
+    });
+
+    test('P-1051: a reached cap raises one ops notice a window; start answers as ever and sends nothing', async () => {
+      const notices: string[] = [];
+      const calls: string[] = [];
+      const gate = gateWith(calls, ['NG'], { outcome: 'limited', retryAfterSeconds: 60 }, notices);
+      const service = startWith(calls, { smsGate: gate });
+      const first = await service.start(startInput);
+      const second = await service.start(startInput);
+      await settle();
+      expect([first.challengeId, second.challengeId]).toEqual(['c1', 'c1']);
+      expect(calls.filter((c) => c.startsWith('send'))).toEqual([]);
+      expect(notices).toEqual(['sms.country NG']);
     });
 
     test('production with a vendor starts as anywhere else', async () => {

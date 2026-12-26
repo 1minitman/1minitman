@@ -104,7 +104,8 @@ export const NavTree = ({
                     aria-hidden
                     focusable={false}
                     className={cn(
-                      'size-3.5 shrink-0 transition-transform duration-150',
+                      // P-1080 (TRX-856): no rotation animation under reduced motion.
+                      'size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none',
                       open && 'rotate-180',
                     )}
                   />

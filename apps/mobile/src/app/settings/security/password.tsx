@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
-import { ErrorText, useAnnounce } from '@/components/feedback';
+import { ErrorText } from '@/components/feedback';
 import { newPasswordRefusal } from '@/lib/auth/recovery';
 import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
 import { linkFor } from '@/lib/auth/sign-in-links';
@@ -36,8 +36,7 @@ export default function ChangePassword() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const forgot = linkFor('forgot');
-  // Android reads the polite live region; iOS has none, so the line is said once.
-  useAnnounce(saved ? t('changePassword.saved') : null);
+  // The polite live-region line is said on both platforms (P-1076: the kit's Text announces on iOS).
 
   // P-1012 (X3): a pause after wrong tries (423), or a 429, holds Save; the pause is counted down.
   const wait = useRetryWait();

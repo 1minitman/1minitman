@@ -53,6 +53,10 @@ REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_a
 REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
+-- P-1063 (migration 0316, TRX-839; GAP-MOD09-101): the worker records each row's frozen copy
+-- (`evidence.freeze`), those four columns only; a trigger allows that change once.
+GRANT UPDATE (frozen_key, frozen_mime, frozen_at, frozen_state)
+  ON report_evidence, appeal_evidence TO app_worker;
 -- Abuse rule hits (migration 0214, TRX-460): the APIs and the worker add them and read them; only
 -- the worker updates one, and only erasure's detach (`user_id`) and `abuse.auto_restrict`'s stamp.
 -- A table REVOKE also takes back column grants of earlier runs.
@@ -426,6 +430,8 @@ END $$;
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
 GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
+-- P-1058 (TRX-834; migration 0314): rows past their table's retention, the default partition too.
+GRANT EXECUTE ON FUNCTION purge_expired_partition_rows(text, int) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
@@ -446,6 +452,9 @@ GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
   app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
+-- P-1051 (TRX-827, migration 0321): the ops notice when a paid-text cap is reached; app_api still
+-- holds nothing on admin_notifications.
+GRANT EXECUTE ON FUNCTION raise_sms_cap_alert(text, text, timestamptz) TO app_api;
 -- mark_likes_seen() (migration 0068, TRX-246): only the member API's likes list calls it.
 GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 -- The member e-mail unsubscribe (0192, P-0560): the worker issues links; the public route reads a
@@ -606,6 +615,9 @@ GRANT EXECUTE ON FUNCTION story_partner_token(sha256_hash, text) TO app_api;
 -- preview token first; the CMS tables themselves stay out of app_api's reach, 0155).
 GRANT EXECUTE ON FUNCTION content_live_export(text) TO app_api;
 GRANT EXECUTE ON FUNCTION content_preview(text, uuid, text) TO app_api;
+-- P-1070 (TRX-846, migration 0319): retention.purge keeps an archived library item while live
+-- content names it; only the worker's CMS media part asks.
+GRANT EXECUTE ON FUNCTION media_library_live_uses(uuid) TO app_worker;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;
@@ -971,6 +983,10 @@ REVOKE INSERT ON moderation_actions
 REVOKE UPDATE ON international_countries, lapse_choices, partner_preference_languages,
                 partner_preference_options, partner_preference_sections
   FROM app_api;
+-- P-1055 (TRX-831; migration 0311): the contact form's attach is the member API's only write to
+-- web_uploads, so it holds UPDATE on those two columns only (never scan_status).
+REVOKE UPDATE ON web_uploads FROM app_api;
+GRANT UPDATE (attached_to_type, attached_to_id) ON web_uploads TO app_api;
 
 -- P-0976 (TRX-751, GAP-MOD00-99; migration 0280) · The member API's login holds exactly the sequence
 -- privileges it uses: the blanket grant above gives USAGE and SELECT on every sequence; it keeps

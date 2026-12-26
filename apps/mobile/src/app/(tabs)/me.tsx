@@ -1,8 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
+import type { ComponentRef } from 'react';
 import { Button, Skeleton, Text, useThemeColor } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
@@ -10,8 +11,9 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
-import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 const AVATAR = 112;
 const RING_COLOUR = {
@@ -31,15 +33,19 @@ const RING_COLOUR = {
  * the app can empty.
  */
 export default function MyProfile() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const router = useRouter();
   const online = useIsOnline();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
 
   const header = (
     <View className="flex-row items-center justify-between pt-2">
-      <Text variant="h2">{t('me.title')}</Text>
+      <Text ref={titleRef} variant="h2" accessibilityRole="header">
+        {t('me.title')}
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('me.settings')}

@@ -1,3 +1,5 @@
+import type { Locale } from '@1minitman/i18n';
+
 /**
  * Google and Apple sign-in on the web app (MOD-03-WEB-01c). The browser gets an id token from the
  * provider's own script and hands it to `POST /v1/auth/oauth/{google|apple}` with a raw nonce it
@@ -84,3 +86,24 @@ export const appleCancelled = (error: unknown) =>
   typeof error === 'object' &&
   error !== null &&
   (error as { error?: unknown }).error === 'popup_closed_by_user';
+
+/** What the provider handed over, as `oauthSignInBody` needs it. */
+export interface ProviderSignIn {
+  idToken: string;
+  nonce: string;
+  name?: { first?: string; last?: string } | undefined;
+}
+
+/**
+ * The body of `POST /v1/auth/oauth/{google|apple}` for a sign-in. `locale` is the active one
+ * (P-1090): a new account is made in the language the member is reading.
+ */
+export const oauthSignInBody = (token: ProviderSignIn, deviceId: string, locale: Locale) => ({
+  id_token: token.idToken,
+  nonce: token.nonce,
+  intent: 'sign_in' as const,
+  device_id: deviceId,
+  integrity_token: null,
+  locale,
+  ...(token.name ? { name: token.name } : {}),
+});

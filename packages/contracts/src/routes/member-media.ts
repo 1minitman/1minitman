@@ -62,10 +62,13 @@ export const mediaUploadUrlRoute = createRoute({
 
 export const mediaCompleteRoute = createRoute({
   ...member,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'media.complete',
   method: 'post',
   path: '/media/{id}/complete',
   summary: 'Finish an upload',
   description:
+    'The `media.complete` rate limit first (429; P-1055, TRX-831: each call reads the stored ' +
+    'object whole). ' +
     "The member's own upload only (404 otherwise). The object must be in quarantine with the " +
     'declared size and type, and its SHA-256, read from the stored object, must equal the ' +
     'declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, ' +

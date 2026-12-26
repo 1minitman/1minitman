@@ -64,7 +64,8 @@ export const MediaUploadSchema = z
     /** A presigned `PUT` to the quarantine bucket. */
     url: z.url(),
     /**
-     * The headers the `PUT` sends, exactly: `Content-Type` and `Content-Length` are signed. An
+     * The headers the `PUT` sends, exactly: `Content-Type`, `Content-Length` and (P-1053)
+     * `If-None-Match: *` are signed, so the URL only creates: a second PUT is refused with 412. An
      * HTTP client that sets `Content-Length` from the body itself (browsers) may leave it out.
      */
     headers: z.record(z.string(), z.string()),

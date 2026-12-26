@@ -1,12 +1,5 @@
-import { useEffect, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-  type TextInputProps,
-} from 'react-native';
+import { useState } from 'react';
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Text } from './text';
 import { useThemeColor } from './theme';
 
@@ -76,10 +69,8 @@ export const TextField = ({
   const described = error || hint || undefined;
   const placeholder = useThemeColor('fg-3');
 
-  // iOS has no live regions and does not speak `alert`: announce each new error (review of #357).
-  useEffect(() => {
-    if (error && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(error);
-  }, [error]);
+  // iOS has no live regions and does not speak `alert`: the error's live-region Text announces
+  // itself there (P-1076; review of #357).
 
   return (
     <View className={`gap-2 ${className}`}>

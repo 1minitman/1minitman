@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import { getObjectBytes } from '@1minitman/storage';
-import { decide, lengthLimitMs, type DecideInput } from './decide';
+import { decide, lengthLimitMs, purgePlanOf, type DecideInput } from './decide';
 import {
   placeholderProviders,
   placeholderFaceMatcherFromProcess,
@@ -10,7 +10,7 @@ import {
   stripJpegMetadata,
 } from './placeholders';
 import { mediaStorageFromEnv } from './settings';
-import { storableDuration } from '../jobs/media-process';
+import { processErrorOf, storableDuration } from '../jobs/media-process';
 
 const base: DecideInput = {
   kind: 'photo',
@@ -21,6 +21,7 @@ const base: DecideInput = {
   face: 'match',
   moderation: 'approved',
   colourFilterDetected: false,
+  durationRequired: false,
 };
 
 describe('decide (rules 9, 10, 13)', () => {
@@ -142,6 +143,55 @@ describe('decide (rules 9, 10, 13)', () => {
   });
 });
 
+// P-1054 (TRX-830): M5's length check and M2's purge schedule, as pure rules.
+describe('decide and the purge plan (P-1054)', () => {
+  test('a timed kind without a duration is rejected (duration_unknown)', () => {
+    const required = { ...base, durationRequired: true, face: 'not_required' as const };
+    for (const kind of ['clip', 'voice_prompt', 'voice_intro', 'chat_voice'] as const) {
+      expect(decide({ ...required, kind, durationMs: null })).toEqual({
+        status: 'rejected',
+        removeSlot: true,
+        hideSlot: false,
+        cases: [],
+        reason: 'duration_unknown',
+      });
+      // Measured: the length limit decides, as before.
+      expect(decide({ ...required, kind, durationMs: 4_000 }).status).toBe('active');
+    }
+    // Untimed kinds need no length.
+    expect(decide({ ...required, kind: 'photo', face: 'match', durationMs: null }).status).toBe(
+      'active',
+    );
+    expect(decide({ ...required, kind: 'chat_image', durationMs: null }).status).toBe('active');
+    // Outside production (not required) an unmeasured length passes.
+    expect(decide({ ...base, kind: 'clip', durationMs: null }).status).toBe('active');
+  });
+
+  test('the outcome-to-reason mapping: a rejection for the moderation period, a face mismatch for its own, nothing else', () => {
+    expect(purgePlanOf({ status: 'rejected', reason: 'too_long' })).toEqual({
+      reason: 'pipeline_rejected',
+      daysKey: 'media.moderation_purge_days',
+      fallbackDays: 180,
+    });
+    for (const reason of ['moderation_rejected', 'colour_filter', 'duration_unknown'] as const) {
+      expect(purgePlanOf({ status: 'rejected', reason })?.reason).toBe('pipeline_rejected');
+    }
+    expect(purgePlanOf({ status: 'processing', reason: 'face_no_match' })).toEqual({
+      reason: 'face_no_match',
+      daysKey: 'media.face_no_match_purge_days',
+      fallbackDays: 30,
+    });
+    expect(purgePlanOf({ status: 'processing', reason: 'review' })).toBeNull();
+    expect(purgePlanOf({ status: 'active', reason: 'active' })).toBeNull();
+  });
+
+  test('an attempt failure is recorded by a short code, never its message', () => {
+    expect(processErrorOf(new PlaceholderProviderError())).toBe('provider_unavailable');
+    expect(processErrorOf(new Error('u/some/key went wrong'))).toBe('process_failed');
+    expect(processErrorOf('not an error')).toBe('process_failed');
+  });
+});
+
 describe('stripJpegMetadata', () => {
   const segment = (marker: number, payload: number[]) => [
     0xff,
@@ -152,29 +202,110 @@ describe('stripJpegMetadata', () => {
   ];
   const exif = segment(0xe1, [0x45, 0x78, 0x69, 0x66, 0, 0, 1, 2, 3]);
   const iptc = segment(0xed, [9, 9]);
-  const icc = segment(0xe2, [7, 7]);
+  const icc = segment(0xe2, [...Array.from('ICC_PROFILE\0', (c) => c.charCodeAt(0)), 1, 1, 7]);
   const quant = segment(0xdb, [1, 2, 3, 4]);
   const scan = [0xff, 0xda, 0, 4, 5, 6, 0xaa, 0xbb, 0xff, 0xd9];
 
   test('removes EXIF (APP1) and IPTC (APP13) and keeps the rest byte for byte', () => {
     const jpeg = Uint8Array.from([0xff, 0xd8, ...exif, ...icc, ...iptc, ...quant, ...scan]);
-    expect([...stripJpegMetadata(jpeg)]).toEqual([0xff, 0xd8, ...icc, ...quant, ...scan]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([0xff, 0xd8, ...icc, ...quant, ...scan]);
   });
 
-  test('leaves anything that is not a well-formed JPEG header unchanged', () => {
-    const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47]);
-    expect(stripJpegMetadata(png)).toBe(png);
-    const truncated = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 50, 1]);
-    expect(stripJpegMetadata(truncated)).toBe(truncated);
-    const noMarker = Uint8Array.from([0xff, 0xd8, 0x00, 0x00, 0, 0]);
-    expect(stripJpegMetadata(noMarker)).toBe(noMarker);
+  test('P-1055: MPF, every other APPn and comments go; JFIF, ICC and Adobe stay', () => {
+    // JFIF 1.01, no units, 1:1, and a 0 x 0 thumbnail: the one APP0 kept.
+    const jfif = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+    const mpf = segment(0xe2, [0x4d, 0x50, 0x46, 0, 1, 2]);
+    const app3 = segment(0xe3, [3]);
+    const app15 = segment(0xef, [15]);
+    const comment = segment(
+      0xfe,
+      Array.from('taken at home', (c) => c.charCodeAt(0)),
+    );
+    const adobe = segment(0xee, [0x41, 0x64, 0x6f, 0x62, 0x65]);
+    const jpeg = Uint8Array.from([
+      0xff,
+      0xd8,
+      ...jfif,
+      ...exif,
+      ...mpf,
+      ...icc,
+      ...app3,
+      ...comment,
+      ...adobe,
+      ...app15,
+      ...quant,
+      ...scan,
+    ]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([
+      0xff,
+      0xd8,
+      ...jfif,
+      ...icc,
+      ...adobe,
+      ...quant,
+      ...scan,
+    ]);
+  });
+
+  test('review of #1024: an APP0 with a thumbnail (JFXX, or JFIF with one) goes', () => {
+    const jfxx = segment(0xe0, [0x4a, 0x46, 0x58, 0x58, 0, 0x10, 0xff, 0xd8, 0xff, 0xd9]);
+    const thumbed = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 9, 9, 9]);
+    // Each rule alone: JFIF of the right size with a 1 x 1 thumbnail declared, and JFIF with no
+    // thumbnail but bytes after it.
+    const declared = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1]);
+    const trailing = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 7]);
+    const jpeg = Uint8Array.from([
+      0xff,
+      0xd8,
+      ...jfxx,
+      ...thumbed,
+      ...declared,
+      ...trailing,
+      ...quant,
+      ...scan,
+    ]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([0xff, 0xd8, ...quant, ...scan]);
+  });
+
+  test('P-1055: nothing after the first End of Image is kept (MPF images with their own EXIF)', () => {
+    const second = [0xff, 0xd8, ...exif, ...quant, ...scan];
+    const jpeg = Uint8Array.from([0xff, 0xd8, ...quant, ...scan, ...second]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([0xff, 0xd8, ...quant, ...scan]);
+  });
+
+  test('P-1055: stuffed bytes, restarts and a progressive second scan are copied as image data', () => {
+    const data = [0xff, 0xda, 0, 4, 5, 6, 0x11, 0xff, 0x00, 0x22, 0xff, 0xd0, 0x33];
+    const table = segment(0xc4, [1, 2]);
+    const second = [0xff, 0xda, 0, 4, 7, 8, 0x44, 0xff, 0xd9];
+    const jpeg = Uint8Array.from([0xff, 0xd8, ...quant, ...data, ...exif, ...table, ...second]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([
+      0xff,
+      0xd8,
+      ...quant,
+      ...data,
+      ...table,
+      ...second,
+    ]);
+  });
+
+  test('P-1055: anything that is not a well-formed JPEG is null (the caller refuses it)', () => {
+    expect(stripJpegMetadata(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]))).toBeNull();
+    expect(stripJpegMetadata(Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 50, 1]))).toBeNull();
+    expect(stripJpegMetadata(Uint8Array.from([0xff, 0xd8, 0x00, 0x00, 0, 0]))).toBeNull();
+    // No End of Image: a cut-off file.
+    expect(
+      stripJpegMetadata(Uint8Array.from([0xff, 0xd8, ...quant, 0xff, 0xda, 0, 4, 5, 6, 1])),
+    ).toBeNull();
+    expect(stripJpegMetadata(Uint8Array.from([0xff, 0xd8, ...quant]))).toBeNull();
   });
 });
 
 describe('placeholderProviders (GAP-MOD04-04)', () => {
   test('outside production: JPEG metadata stripped, face match, approved', async () => {
     const providers = placeholderProviders('local');
-    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9]);
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+    ]);
     const out = await providers.transcoder.process({
       kind: 'photo',
       mime: 'image/jpeg',
@@ -184,10 +315,18 @@ describe('placeholderProviders (GAP-MOD04-04)', () => {
       {
         name: 'original.jpg',
         mime: 'image/jpeg',
-        bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9]),
+        bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]),
       },
     ]);
     expect(out.durationMs).toBeNull();
+    // P-1055: a JPEG it cannot read is refused, never stored with its metadata.
+    expect(
+      providers.transcoder.process({
+        kind: 'photo',
+        mime: 'image/jpeg',
+        bytes: Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 9, 1]),
+      }),
+    ).rejects.toThrow('not a well-formed JPEG');
     const audio = await providers.transcoder.process({
       kind: 'voice_prompt',
       mime: 'audio/x-unknown',
@@ -206,6 +345,29 @@ describe('placeholderProviders (GAP-MOD04-04)', () => {
     expect(
       (await providers.moderator.review({ kind: 'photo', rendition: out.renditions[0]! })).result,
     ).toBe('approved');
+  });
+
+  test('P-1106: a photo gets avatar, card and full as the same cleaned bytes (no resize until the vendor lands); other kinds get none', async () => {
+    const providers = placeholderProviders('local');
+    const jpeg = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+    ]);
+    const clean = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]);
+    const photo = await providers.transcoder.process({
+      kind: 'photo',
+      mime: 'image/jpeg',
+      bytes: jpeg,
+    });
+    expect(photo.sized).toEqual({
+      avatar: { name: 'avatar.jpg', mime: 'image/jpeg', bytes: clean },
+      card: { name: 'card.jpg', mime: 'image/jpeg', bytes: clean },
+      full: { name: 'full.jpg', mime: 'image/jpeg', bytes: clean },
+    });
+    expect(photo.renditions[0]!.name).toBe('original.jpg');
+    for (const kind of ['chat_image', 'clip', 'voice_prompt'] as const) {
+      const out = await providers.transcoder.process({ kind, mime: 'image/jpeg', bytes: jpeg });
+      expect(out.sized).toBeNull();
+    }
   });
 
   test('in production every call refuses', () => {

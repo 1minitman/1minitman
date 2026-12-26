@@ -86,6 +86,33 @@ export const MatchIdParamsSchema = z.object({ id: z.uuid() });
 // ---- Cards and the deck ----
 
 /**
+ * A profile photo's named sizes (P-1106, TRX-880), each a signed GET like the photo's main URL:
+ * `avatar` 256 x 256 (square crop), `card` 720 x 960 (3:4; STD-03 §9.1), `full` the full-size
+ * rendition. A size is null when the photo has none (processed before the sizes existed).
+ */
+export const PhotoVariantsSchema = z
+  .object({
+    avatar: z.url().nullable(),
+    card: z.url().nullable(),
+    full: z.url().nullable(),
+  })
+  .openapi('PhotoVariants');
+
+/** One entry of `photo_variants_list`: the photo's media id and its named sizes (P-1106). */
+export const PhotoVariantsEntrySchema = z
+  .object({ media_id: z.uuid(), ...PhotoVariantsSchema.shape })
+  .openapi('PhotoVariantsEntry');
+
+/**
+ * Beside a `photo_url` (P-1106, additive): the photo's media id and named sizes, both null when
+ * `photo_url` is.
+ */
+export const photoVariantFields = {
+  photo_media_id: z.uuid().nullable().optional(),
+  photo_variants: PhotoVariantsSchema.nullable().optional(),
+};
+
+/**
  * A spec card (D1, §3.2): photo, verified rosette, distance band, shared specs, active now. Never
  * an exact location (rule 15). The band's values and the shared-spec chips' form are not in a
  * source: P-0425 gap.
@@ -97,6 +124,7 @@ export const SpecCardSchema = z
     age: z.number().int().min(18).max(99),
     is_verified: z.boolean(),
     photo_url: z.url().nullable(),
+    ...photoVariantFields,
     distance_band: z.string().nullable(),
     shared_specs: z.array(z.string()),
     active_now: z.boolean(),
@@ -211,6 +239,8 @@ export const SpecProfileSchema = z
     is_verified: z.boolean(),
     intention: IntentionSchema.nullable(),
     photo_urls: z.array(z.url()),
+    /** P-1106: per entry of `photo_urls`, in the same order, its media id and named sizes. */
+    photo_variants_list: z.array(PhotoVariantsEntrySchema).optional(),
     interests: z.array(z.string()),
     bio: z.string().nullable(),
     distance_band: z.string().nullable(),
@@ -287,6 +317,7 @@ export const LikeItemSchema = z
       nickname: z.string(),
       age: z.number().int().min(18).max(99),
       photo_url: z.url().nullable(),
+      ...photoVariantFields,
       kind: LikesKindSchema,
       created_at: z.iso.datetime(),
     }),

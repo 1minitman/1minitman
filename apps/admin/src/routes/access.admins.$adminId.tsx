@@ -462,7 +462,7 @@ function Activity({ adminId }: { adminId: string }) {
   const refusal = query.error instanceof ApiError ? rangeRefusal(query.error.problem) : undefined;
   if (refusal) {
     return (
-      <Notice tone="warning" title={refusal}>
+      <Notice live tone="warning" title={refusal}>
         {t('admin.audit.range_refused_body')}
       </Notice>
     );

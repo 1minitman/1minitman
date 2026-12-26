@@ -34,6 +34,8 @@ export const MediaStatusSchema = z.enum([
   'hidden',
   'rejected',
   'deleted',
+  // P-1054 (TRX-830): the member pipeline's terminal state after its last attempt (0317).
+  'failed',
 ]);
 export const FaceMatchSchema = z.enum([
   'pending',

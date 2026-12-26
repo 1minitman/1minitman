@@ -10,6 +10,7 @@ export * from './schemas/realtime';
 export * from './schemas/admin';
 export * from './schemas/admin-search';
 export * from './schemas/admin-console';
+export * from './schemas/admin-notice-links';
 export * from './schemas/admin-members';
 export * from './schemas/admin-member-360';
 export * from './schemas/admin-billing';

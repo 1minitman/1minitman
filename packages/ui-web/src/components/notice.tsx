@@ -14,6 +14,12 @@ export interface NoticeProps {
   action?: ReactNode;
   /** Replace the default icon for the tone. */
   icon?: LucideIcon;
+  /**
+   * Set when the notice appears or changes as a status message (a result, a conflict, going
+   * offline), so it is announced politely. Off by default: fixed page text is not a live
+   * region. An error is always announced.
+   */
+  live?: boolean;
   className?: string;
 }
 
@@ -27,8 +33,10 @@ const TONE: Record<NoticeTone, { border: string; icon: string; Icon: LucideIcon 
 
 /**
  * An inline message: offline, no access, failed load, and the like. An error is announced at
- * once (`alert`); every other tone politely (`status`). The colour sits on the border and
- * icon only; the words stay in the text colour.
+ * once (`alert`). Another tone is announced politely (`status`) only when `live` is set
+ * (P-1080 (TRX-856)): a notice that is part of the page is read with the page, not on top of
+ * the heading the route change has focused. The colour sits on the border and icon only; the
+ * words stay in the text colour.
  */
 export const Notice = ({
   tone = 'neutral',
@@ -36,13 +44,14 @@ export const Notice = ({
   children,
   action,
   icon,
+  live = false,
   className,
 }: NoticeProps) => {
   const { border, icon: iconClass, Icon } = TONE[tone];
   const Mark = icon ?? Icon;
   return (
     <div
-      role={tone === 'error' ? 'alert' : 'status'}
+      role={tone === 'error' ? 'alert' : live ? 'status' : undefined}
       className={cn('flex items-start gap-3 rounded-sm border p-3 text-body-sm', border, className)}
     >
       <Mark aria-hidden focusable={false} className={cn('mt-0.5 size-5 shrink-0', iconClass)} />

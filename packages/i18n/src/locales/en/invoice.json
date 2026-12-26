@@ -1,0 +1,20 @@
+{
+  "invoice.title": "Receipt",
+  "invoice.number": "Number:",
+  "invoice.date": "Date:",
+  "invoice.regNo": "Registration number:",
+  "invoice.subtotal": "Subtotal:",
+  "invoice.credit": "Credit:",
+  "invoice.total": "Total:",
+  "invoice.paidThrough": "Paid through:",
+  "invoice.billedVia.app_store": "App Store",
+  "invoice.billedVia.google_play": "Google Play",
+  "invoice.billedVia.flutterwave": "Card or bank (Flutterwave)",
+  "invoice.product.black_badge": "Black Badge",
+  "invoice.product.gold_monthly": "Gold, monthly",
+  "invoice.product.premium_monthly": "Premium, monthly",
+  "invoice.kind.purchase": "purchase",
+  "invoice.kind.renewal": "renewal",
+  "invoice.kind.upgrade": "upgrade",
+  "invoice.kind.trial_conversion": "first payment after the trial"
+}

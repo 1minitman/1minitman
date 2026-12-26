@@ -51,6 +51,26 @@ test.describe('member 360', () => {
     await expect(page.locator('main')).not.toContainText(EMAIL);
   });
 
+  test('the tabs are one Tab stop; arrows, Home and End move between them (P-1080 (TRX-856))', async ({
+    page,
+  }) => {
+    await open(page, `/members/${M360}`);
+    const tabs = page.getByRole('tablist').getByRole('tab');
+    await expect(tabs.first()).toHaveAttribute('tabindex', '0');
+    expect(await tabs.evaluateAll((all) => all.filter((tab) => tab.tabIndex === 0).length)).toBe(1);
+    await tabs.first().focus();
+    await page.keyboard.press('ArrowRight');
+    const second = tabs.nth(1);
+    await expect(second).toBeFocused();
+    await expect(second).toHaveAttribute('aria-selected', 'true');
+    await expect(second).toHaveAttribute('tabindex', '0');
+    await page.keyboard.press('End');
+    await expect(tabs.last()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(tabs.first()).toBeFocused();
+    await expect(page).not.toHaveURL(/tab=/);
+  });
+
   test('tabs follow the permissions; a direct link to a tab the admin cannot open names the permission', async ({
     page,
   }) => {

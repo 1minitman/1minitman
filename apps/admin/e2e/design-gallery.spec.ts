@@ -109,6 +109,15 @@ test.describe('keyboard only', () => {
 
     await page.getByRole('button', { name: 'Columns' }).focus();
     await page.keyboard.press('Enter');
+    // P-1080 (TRX-856): the item the arrow keys reach draws the 2 px focus ring.
+    await page.keyboard.press('ArrowDown');
+    const focusedRing = await page.evaluate(() => {
+      const item = document.activeElement!;
+      return { role: item.getAttribute('role'), shadow: getComputedStyle(item).boxShadow };
+    });
+    expect(focusedRing.role).toBe('menuitemcheckbox');
+    expect(focusedRing.shadow).toContain('inset');
+    expect(focusedRing.shadow).toContain('0px 0px 0px 2px');
     await page.getByRole('menuitemcheckbox', { name: 'City' }).focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Escape');

@@ -282,7 +282,7 @@ export const DataTable = <TRow extends RowData>({
               <Menu.Content
                 align="end"
                 sideOffset={4}
-                className="z-50 min-w-48 rounded-md border bg-raised p-1 text-body-sm shadow-menu"
+                className="z-50 min-w-48 rounded-md border border-border-strong bg-raised p-1 text-body-sm shadow-menu"
               >
                 {table.getAllLeafColumns().map((column) => (
                   <Menu.CheckboxItem
@@ -292,7 +292,9 @@ export const DataTable = <TRow extends RowData>({
                     onCheckedChange={(checked) => column.toggleVisibility(checked)}
                     // Keep the menu open so several columns can be changed in one go.
                     onSelect={(event) => event.preventDefault()}
-                    className="flex min-h-9 cursor-pointer items-center gap-2 rounded-sm px-2 font-semibold outline-none data-disabled:cursor-not-allowed data-disabled:text-fg-2 data-highlighted:bg-surface"
+                    // P-1080 (TRX-856): the highlight fill is under 3:1 against the menu, so
+                    // keyboard focus also draws the console's 2 px focus ring, inside the item.
+                    className="flex min-h-9 cursor-pointer items-center gap-2 rounded-sm px-2 font-semibold outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-fg data-disabled:cursor-not-allowed data-disabled:text-fg-2 data-highlighted:bg-surface"
                   >
                     <span className="flex size-4 items-center justify-center">
                       <Menu.ItemIndicator>
@@ -315,10 +317,7 @@ export const DataTable = <TRow extends RowData>({
           role="table"
           className="w-full border-separate border-spacing-0 text-left text-body compact:text-body-sm max-sm:block"
         >
-          <caption
-            role="caption"
-            className={cn('py-2 text-left text-body-sm text-fg-2 max-sm:block', cellPad)}
-          >
+          <caption className={cn('py-2 text-left text-body-sm text-fg-2 max-sm:block', cellPad)}>
             {caption}
           </caption>
           <thead role="rowgroup" className="max-sm:sr-only">

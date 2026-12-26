@@ -5,6 +5,8 @@ import type { ProviderSubscriber } from '@1minitman/billing';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { recordingLogger } from '../platform/test-support';
 import {
   billingReconcile,
@@ -211,10 +213,11 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       expect(restores.map((r) => r.event_id)).toEqual([reconcileRestoreId(billed, runId)]);
       expect(restores[0]!.payload.event.app_user_id).toBe(billed);
 
-      const [bell] = await owner<{ n: number }[]>`
-        SELECT count(*)::int AS n FROM admin_notifications
+      // One notice, linking to the drift page (P-1105: it linked to `/billing`, no console route).
+      const bell = await owner<{ link: string | null }[]>`
+        SELECT link FROM admin_notifications
          WHERE admin_id = ${admin}::uuid AND type = 'billing.role_drift'`;
-      expect(bell!.n).toBe(1);
+      expect([...bell]).toEqual([{ link: '/revenue/drift' }]);
 
       // Run twice: nothing drifts, nothing more is written.
       expect(await run()).toEqual({ drifted: 0, repaired: 0, resyncs: 0, notified: 0 });
@@ -587,6 +590,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
          WHERE id = ${(result as { runId: string }).runId}::uuid`;
       expect(run).toMatchObject({ status: 'failed', error: 'TypeError', finished: true });
     });
+
+    // P-1086 (TRX-862; P-1082 #12): a failed provider-day run is never retried automatically.
+    test('a failed run raises job.failed once by its run id; a completed run never does', async () => {
+      const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+      try {
+        const user = await member();
+        await charge(user, { at: yesterday });
+        const notifier = postgresFailureNotifier(worker);
+        const down = {
+          verifyByReference: async () => {
+            throw new TypeError('down');
+          },
+        };
+        const [failed] = await runBillingReconcile(
+          { database: worker, flutterwave: down, revenueCat: null, productionOnly: true, notifier },
+          { providers: ['flutterwave'], onlyUsers: [user] },
+        );
+        const runId = (failed as { runId: string }).runId;
+        expect(await watcher.jobFailed('billing.reconcile', runId)).toBe(1);
+        // Raised again for the same run (a second pass over the results): still one.
+        await notifier.jobFailed({ job: 'billing.reconcile', jobId: runId, reason: 'item_stuck' });
+        expect(await watcher.jobFailed('billing.reconcile', runId)).toBe(1);
+        const [ok] = await runBillingReconcile(
+          {
+            database: worker,
+            flutterwave: { verifyByReference: async () => null },
+            revenueCat: null,
+            productionOnly: true,
+            notifier,
+          },
+          { providers: ['flutterwave'], onlyUsers: [await member()] },
+        );
+        expect(ok).toMatchObject({ state: 'completed' });
+        expect(await watcher.jobFailed('billing.reconcile', (ok as { runId: string }).runId)).toBe(
+          0,
+        );
+      } finally {
+        await watcher.remove();
+      }
+    });
   });
 
   describe('invoices.render', () => {
@@ -701,6 +744,52 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       });
       const rows = await owner`SELECT 1 FROM invoices WHERE user_id = ${user}::uuid`;
       expect(rows.length).toBe(0);
+    });
+
+    test('P-1083: the PDF in the member’s locale and zone: fr falls back to English labels with a French date; en in English', async () => {
+      const fr = await member();
+      const en = await member();
+      await owner`UPDATE users SET locale = 'fr' WHERE id = ${fr}::uuid`;
+      await owner`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, timezone)
+        VALUES (${fr}, 'Invoice', DATE '1995-01-01', 'woman', 'men', 'long_term', 'Europe/London')`;
+      for (const u of [fr, en]) {
+        await charge(u, { kind: 'upgrade', product: 'gold_monthly', amount: 808, credit: 167 });
+      }
+      // 23:30 UTC on 10 Jan 2027: the 10th in London (fr), already the 11th in Lagos (en, no profile).
+      const issued = new Date('2027-01-10T23:30:00Z');
+      const s3 = startLocalS3();
+      const target = {
+        endpoint: s3.endpoint,
+        credentials: { ...s3.credentials, region: 'auto' },
+        bucket: 'invoice-documents',
+      };
+      const outcome = await runInvoices(
+        { database: worker, storage: { ok: true as const, target }, numbering: true },
+        { onlyUsers: [fr, en], now: () => issued },
+      );
+      expect(outcome).toMatchObject({ numbered: 2, rendered: 2, failed: 0 });
+      const pdfOf = async (user: string) => {
+        const [row] = await owner<{ key: string; line: string }[]>`
+          SELECT pdf_storage_key AS key, line_description AS line FROM invoices
+           WHERE user_id = ${user}::uuid`;
+        // One stored file per invoice, and the stored line stays English.
+        expect(row!.line).toBe('Gold, monthly (upgrade)');
+        return new TextDecoder().decode(s3.objects.get(`invoice-documents/${row!.key}`)!.body);
+      };
+      const shared = [
+        '(Receipt)',
+        '(Gold, monthly \\(upgrade\\))',
+        '(Subtotal: $9.75)',
+        '(Credit: -$1.67)',
+        '(Total: $8.08 \\(USD\\))',
+        '(Paid through: Card or bank \\(Flutterwave\\))',
+      ];
+      const french = await pdfOf(fr);
+      for (const line of [...shared, '(Date: 10 janv. 2027)']) expect(french).toContain(line);
+      const english = await pdfOf(en);
+      for (const line of [...shared, '(Date: 11 Jan 2027)']) expect(english).toContain(line);
+      await s3.stop();
     });
   });
 

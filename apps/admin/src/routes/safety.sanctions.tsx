@@ -234,7 +234,7 @@ function ReasonsTab({ onSent }: { onSent: (request: SentRequest) => void }) {
         </Panel>
       ) : null}
       {editing.kind === 'change' && !stored ? (
-        <Notice tone="warning" title={t('admin.sanctions.reason_gone')} />
+        <Notice live tone="warning" title={t('admin.sanctions.reason_gone')} />
       ) : null}
       {reasons.length === 0 ? (
         <div data-testid="reasons.empty">

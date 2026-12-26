@@ -1,3 +1,4 @@
+import type { ComponentRef, Ref } from 'react';
 import { Pressable, type PressableProps } from 'react-native';
 import { Text } from './text';
 
@@ -6,7 +7,8 @@ export interface ButtonProps extends Omit<PressableProps, 'children'> {
   /** `ghost` is a text button: no fill and no border, for the lesser of two actions. */
   variant?: 'primary' | 'secondary' | 'ghost';
   /** Copied from the design's data-testid, e.g. "welcome.cta.getStarted". */
-  testID: string;
+  testID: string; /** React 19 passes it through as a prop: a sheet's opener or first action takes focus (P-1076). */
+  ref?: Ref<ComponentRef<typeof Pressable>>;
 }
 
 const SURFACE = {

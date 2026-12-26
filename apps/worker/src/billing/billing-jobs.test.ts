@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import { formatUsd as usd } from '@1minitman/i18n';
 import { graceDayOf, parseGraceDays, reminderDayOf } from './grace';
-import { usd } from './trial-reminder';
 import { BACKOFF_KEY, MAX_ATTEMPTS_KEY, parseRetrySetting } from './webhooks-retry';
 
 // MOD-10-WRK-01 (P-0521): the pure parts of the three jobs. The SQL is proved in

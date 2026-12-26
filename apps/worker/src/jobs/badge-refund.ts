@@ -1,6 +1,13 @@
 import type { Database } from '@1minitman/db';
+import { readWholeSetting } from '../config/settings';
+import {
+  jobFailedKey,
+  postgresFailureNotifier,
+  type FailureNotifier,
+} from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
 import { billingBadgeRefunds } from '../billing/port-adapters';
 import { createWorkerSystemRefunds } from '../billing/refund-request';
 import {
@@ -11,6 +18,8 @@ import {
 
 /** Applications considered per run; each one is settled on its own. */
 export const BADGE_REFUND_BATCH = 100;
+
+export const BADGE_REFUND_JOB = 'badge.refund';
 
 export interface BadgeRefundOutcome {
   refunded: number;
@@ -47,10 +56,13 @@ export const refundRefusedBadges = async (
   {
     signal,
     onlyUsers,
+    notifier,
   }: {
     signal?: AbortSignal;
     /** Tests only: consider these members' applications and no others (the suites share a database). */
     onlyUsers?: readonly string[];
+    /** P-1086: `job.failed` for a stuck refund; absent, none is written (the job passes it). */
+    notifier?: FailureNotifier;
   } = {},
 ): Promise<BadgeRefundOutcome> => {
   const scope = onlyUsers ? [...onlyUsers] : null;
@@ -61,12 +73,13 @@ export const refundRefusedBadges = async (
     failed: 0,
     stopped: null,
   };
-  const due = await database.sql<DueRow[]>`
-    SELECT a.id::text AS id, a.payment_transaction_id::text AS transaction_id
-      FROM badge_applications a
-     WHERE a.status = 'not_approved' AND NOT a.is_fraud AND a.refund_id IS NULL
+  const scoped = () =>
+    scope ? database.sql`AND a.user_id = ANY(${scope}::uuid[])` : database.sql``;
+  // The work queue's rule, shared by the run and the stuck rule below.
+  const owed = () => database.sql`
+       a.status = 'not_approved' AND NOT a.is_fraud AND a.refund_id IS NULL
        AND a.payment_transaction_id IS NOT NULL
-       ${scope ? database.sql`AND a.user_id = ANY(${scope}::uuid[])` : database.sql``}
+       ${scoped()}
        AND NOT EXISTS (SELECT 1 FROM reverification_requests r WHERE r.badge_application_id = a.id)
        AND NOT EXISTS (
          SELECT 1 FROM badge_applications e
@@ -76,11 +89,19 @@ export const refundRefusedBadges = async (
          SELECT 1 FROM refunds f
           WHERE f.transaction_id = a.payment_transaction_id
             AND f.idempotency_key IS DISTINCT FROM ${BADGE_REFUND_KEY_PREFIX} || a.id::text
-            AND f.status NOT IN ('failed', 'cancelled'))
+            AND f.status NOT IN ('failed', 'cancelled'))`;
+  const due = await database.sql<DueRow[]>`
+    SELECT a.id::text AS id, a.payment_transaction_id::text AS transaction_id
+      FROM badge_applications a
+     WHERE ${owed()}
      ORDER BY a.decided_at, a.id
      LIMIT ${BADGE_REFUND_BATCH}`;
+  const refusedIds: string[] = [];
   for (const row of due) {
-    if (signal?.aborted) return { ...outcome, stopped: 'aborted' };
+    if (signal?.aborted) {
+      outcome.stopped = 'aborted';
+      break;
+    }
     let result;
     try {
       result = await refunds.refund({
@@ -93,6 +114,7 @@ export const refundRefusedBadges = async (
       const code = error instanceof BadgePaymentError ? error.code : 'unknown';
       if (code === 'unknown_transaction') {
         outcome.refused += 1;
+        refusedIds.push(row.id);
         logger.error('badge refund refused', { application_id: row.id, code });
       } else {
         outcome.failed += 1;
@@ -108,19 +130,37 @@ export const refundRefusedBadges = async (
       if (result.guidedAppleStep) outcome.guidedApple += 1;
     }
   }
+  // P-1086 (TRX-862; P-1082 #12): `unknown_transaction` alerts at once (no retry passes it); any
+  // other refund still owed `jobs.stuck_item_hours` after its decision alerts then. Once per
+  // application (`job.failed:badge.refund:<application id>`); each is still tried on every run.
+  if (notifier && !outcome.stopped) {
+    const hours = await readWholeSetting(database, STUCK_ITEM_HOURS);
+    const stuck = await database.sql<{ id: string }[]>`
+      SELECT a.id::text AS id FROM badge_applications a
+       WHERE ${owed()}
+         AND a.decided_at <= now() - make_interval(hours => ${hours}::int)
+         AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                          WHERE n.dedupe_key = ${jobFailedKey(BADGE_REFUND_JOB, '')} || a.id::text)
+       ORDER BY a.decided_at, a.id
+       LIMIT ${BADGE_REFUND_BATCH}`;
+    await raiseStuckItems(
+      notifier,
+      BADGE_REFUND_JOB,
+      [...refusedIds, ...stuck.map((row) => row.id)],
+      logger,
+    );
+  }
   return outcome;
 };
 
 export const createBadgeRefund = (options: { refunds: (database: Database) => BadgeRefunds }) =>
   defineJob({
-    name: 'badge.refund',
+    name: BADGE_REFUND_JOB,
     async handle(_payload, { database, logger, signal }) {
-      const outcome = await refundRefusedBadges(
-        database,
-        options.refunds(database),
-        logger,
-        signal ? { signal } : {},
-      );
+      const outcome = await refundRefusedBadges(database, options.refunds(database), logger, {
+        ...(signal ? { signal } : {}),
+        notifier: postgresFailureNotifier(database),
+      });
       logger.info('badge.refund finished', { ...outcome });
     },
   });

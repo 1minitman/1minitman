@@ -15,8 +15,9 @@
 //                                AWS_KMS_KEY_ID of a principal allowed kms:Decrypt on the key
 //
 // Also needs pg_restore of the server's major version on PATH (or PG_RESTORE_PATH). After a
-// restore, replay erasures and run the retention jobs before the database serves traffic
-// (TRX-011).
+// restore, run `src/cli/replay-erasures.ts` against the restored database before it serves
+// traffic: it re-applies the erasures executed after the backup and runs every purge (TRX-011,
+// TRX-836; the runbook is 1MM-DB-05 §13.3).
 import { createKeyPairDataKeys, createKmsDataKeys, type KeyMode } from '../backups/data-keys';
 import { ENVELOPE_MODE_BYTES, envelopeModeOf } from '../backups/envelope';
 import { RESTORE_OPTIONS, restoreDump, type RestoreOption } from '../backups/restore';

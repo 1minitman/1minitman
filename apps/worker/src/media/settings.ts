@@ -11,7 +11,15 @@ export interface MediaTargets {
   variants: ObjectTarget;
 }
 
-export type MediaStorage = { ok: true; targets: MediaTargets } | { ok: false; missing: string[] };
+/**
+ * P-1055 (TRX-831; P-1052 M11): where evidence is read and its clean copy written, with the
+ * evidence token (`R2_EVIDENCE_*`) when one is set; absent, the media targets are used.
+ */
+export type EvidenceTargets = Pick<MediaTargets, 'quarantine' | 'originals'>;
+
+export type MediaStorage =
+  | { ok: true; targets: MediaTargets; evidence?: EvidenceTargets }
+  | { ok: false; missing: string[] };
 
 type MediaEnv = Partial<
   Pick<
@@ -21,6 +29,8 @@ type MediaEnv = Partial<
     | 'R2_ENDPOINT'
     | 'R2_ACCESS_KEY_ID'
     | 'R2_SECRET_ACCESS_KEY'
+    | 'R2_EVIDENCE_ACCESS_KEY_ID'
+    | 'R2_EVIDENCE_SECRET_ACCESS_KEY'
     | 'R2_BUCKET_QUARANTINE'
     | 'R2_BUCKET_ORIGINALS'
     | 'R2_BUCKET_VARIANTS'
@@ -48,17 +58,23 @@ export const mediaStorageFromEnv = (env: MediaEnv): MediaStorage => {
   const missing = Object.entries(required)
     .filter(([, value]) => !value)
     .map(([name]) => name);
+  // The evidence token: both halves or neither (one alone is named as missing, never half-used).
+  const evidenceId = env.R2_EVIDENCE_ACCESS_KEY_ID;
+  const evidenceSecret = env.R2_EVIDENCE_SECRET_ACCESS_KEY;
+  if (evidenceId && !evidenceSecret) missing.push('R2_EVIDENCE_SECRET_ACCESS_KEY');
+  if (evidenceSecret && !evidenceId) missing.push('R2_EVIDENCE_ACCESS_KEY_ID');
   if (missing.length > 0) return { ok: false, missing };
-  const target = (bucket: string): ObjectTarget => ({
+  const target = (
+    bucket: string,
+    token = { id: env.R2_ACCESS_KEY_ID!, secret: env.R2_SECRET_ACCESS_KEY! },
+  ): ObjectTarget => ({
     endpoint: env.R2_ENDPOINT ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     // R2 signs with region `auto`.
-    credentials: {
-      accessKeyId: env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
-      region: 'auto',
-    },
+    credentials: { accessKeyId: token.id, secretAccessKey: token.secret, region: 'auto' },
     bucket,
   });
+  const evidenceToken =
+    evidenceId && evidenceSecret ? { id: evidenceId, secret: evidenceSecret } : null;
   return {
     ok: true,
     targets: {
@@ -66,6 +82,14 @@ export const mediaStorageFromEnv = (env: MediaEnv): MediaStorage => {
       originals: target(buckets.originals!),
       variants: target(buckets.variants!),
     },
+    ...(evidenceToken
+      ? {
+          evidence: {
+            quarantine: target(buckets.quarantine!, evidenceToken),
+            originals: target(buckets.originals!, evidenceToken),
+          },
+        }
+      : {}),
   };
 };
 

@@ -10,6 +10,7 @@ import {
   useGroupError,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -107,7 +108,7 @@ function Markets() {
       <SentNotices sent={sent} />
       {warnings.map((warning) => (
         <div key={warning.code} className="mb-4" data-testid="markets.warning">
-          <Notice tone="warning" title={t('admin.markets.warning_sent')}>
+          <Notice live tone="warning" title={t('admin.markets.warning_sent')}>
             {warning.detail}
           </Notice>
         </div>
@@ -429,6 +430,8 @@ function StatusDialog({
     reason: '',
   }));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const current = query.data?.row ?? city;
   const errors = statusErrors(current, draft);
   const errorOf = (field: StatusField) => {
@@ -445,7 +448,11 @@ function StatusDialog({
 
   const submit = () => {
     setTried(true);
-    if (errors.length > 0 || !query.data) return;
+    if (!query.data) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { id: city.id, etag: query.data.etag, status: target, reason: draft.reason.trim() },
       {
@@ -486,6 +493,7 @@ function StatusDialog({
       ) : (
         <div className="flex flex-col gap-4">
           <ErrorSummary
+            focused
             errors={
               tried
                 ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
@@ -517,6 +525,7 @@ function StatusDialog({
           {opens(target) && !hasVerifiedEmergency(country) ? (
             <div data-testid="markets.rule23">
               <Notice
+                live
                 tone="warning"
                 title={t('admin.markets.rule23_title', { country: countryText })}
               >

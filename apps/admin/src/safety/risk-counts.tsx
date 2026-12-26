@@ -121,7 +121,8 @@ function Section({
 }) {
   return (
     <section className="mb-6" data-testid={testId}>
-      <h3 className="mb-2 text-heading-sm font-bold">{title}</h3>
+      {/* P-1080 (TRX-856): the first level under the page's h1. */}
+      <h2 className="mb-2 text-heading-sm font-bold">{title}</h2>
       {children}
     </section>
   );

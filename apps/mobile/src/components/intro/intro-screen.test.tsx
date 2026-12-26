@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import IntroScreen from '@/app/intro/[matchId]/index';
+import IntroScreen, { shownLeft } from '@/app/intro/[matchId]/index';
 import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { useConfigStore } from '@/lib/config';
@@ -234,15 +234,20 @@ test('a 429 holds Send until its wait is over (P-1012)', async () => {
 });
 
 test('10 s left: the double-soft haptic plays once', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
   calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW + 8_000).toISOString() }));
   await open();
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:08 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  // P-1076 (1MM-STD-03 section 7.4 rule 5): the turning point is said, once.
+  expect(announce).toHaveBeenCalledWith('0:08 left');
+  announce.mockClear();
   // The next tick: still under 10 s, no second haptic.
   jest.spyOn(Date, 'now').mockReturnValue(NOW + 1_000);
   await act(() => new Promise((r) => setTimeout(r, 1_100)));
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:07 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  expect(announce).not.toHaveBeenCalled();
 });
 
 test('untimed: no ring', async () => {
@@ -442,4 +447,12 @@ test('from a link: nothing opens the intro until the member taps Start (P-1045)'
   await fireEvent.press(screen.getByTestId('intro.start'));
   await flush();
   expect(calls.open).toHaveBeenCalledTimes(1);
+});
+
+test('with reduced motion the number steps every 10 s, never below the time left (P-1077)', () => {
+  expect(shownLeft(43, true)).toBe(50);
+  expect(shownLeft(40, true)).toBe(40);
+  expect(shownLeft(1, true)).toBe(10);
+  expect(shownLeft(0, true)).toBe(0);
+  expect(shownLeft(43, false)).toBe(43);
 });

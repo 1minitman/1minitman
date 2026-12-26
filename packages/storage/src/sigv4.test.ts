@@ -1,6 +1,13 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { startLocalS3 } from './testing/local-s3';
-import { canonicalRequest, objectPath, presignUrl, signatureFor, uriEncode } from './sigv4';
+import {
+  canonicalRequest,
+  CREATE_ONLY_HEADER,
+  objectPath,
+  presignUrl,
+  signatureFor,
+  uriEncode,
+} from './sigv4';
 
 // The signer is checked against two references it shares no code with: Bun's own S3 presigner
 // and the presigned-URL example published by AWS. The local stand-in's verifier is checked
@@ -66,6 +73,30 @@ describe('presignUrl', () => {
     expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe('content-length;content-type;host');
     expect(url.searchParams.get('X-Amz-Date')).toBe('20261128T120000Z');
     expect(url.searchParams.get('X-Amz-Expires')).toBe('60');
+  });
+
+  test('P-1053: a create-only PUT signs If-None-Match, so the URL needs it sent', () => {
+    const sign = (createOnly: boolean) =>
+      new URL(
+        presignUrl(credentials, {
+          method: 'PUT',
+          endpoint,
+          bucket: 'media-quarantine',
+          key: 'k.jpg',
+          expiresInSeconds: 60,
+          now: new Date('2026-11-28T12:00:00Z'),
+          signedHeaders: { 'content-type': 'image/jpeg', 'content-length': '1024' },
+          createOnly,
+        }),
+      );
+    const createOnly = sign(true);
+    expect(createOnly.searchParams.get('X-Amz-SignedHeaders')).toBe(
+      'content-length;content-type;host;if-none-match',
+    );
+    expect(CREATE_ONLY_HEADER).toEqual({ name: 'If-None-Match', value: '*' });
+    expect(createOnly.searchParams.get('X-Amz-Signature')).not.toBe(
+      sign(false).searchParams.get('X-Amz-Signature'),
+    );
   });
 
   test('signs query parameters it is given: a changed response-content-type is a different URL', () => {

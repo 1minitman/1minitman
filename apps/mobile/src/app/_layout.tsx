@@ -1,6 +1,7 @@
 import '../global.css';
 
 import { duration } from '@1minitman/tokens';
+import { useReduceMotion } from '@1minitman/ui-native';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -34,6 +35,41 @@ void SplashScreen.preventAutoHideAsync();
 /** A sheet over the screen it opened from (H4 Block, D1F Filters, D2 Status, OB2 Language). */
 const SHEET = { presentation: 'formSheet', headerShown: false } as const;
 
+/** tokens.json `motion.reduced.duration`: a transition with reduced motion on is this cross-fade. */
+export const REDUCED_TRANSITION_MS = 150;
+
+/** The stack, inside the providers so it knows the member's reduce-motion choice (P-1077). */
+const Screens = () => {
+  const still = useReduceMotion();
+  return (
+    <>
+      {/* The splash gives way to the first screen with a short fade, never a sideways push. */}
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          // P-1077 (1MM-STD-03 section 7.3): with reduced motion every screen cross-fades.
+          ...(still ? { animation: 'fade', animationDuration: REDUCED_TRANSITION_MS } : {}),
+        }}
+      >
+        <Stack.Screen name="index" options={{ animation: 'none' }} />
+        <Stack.Screen
+          name="(tabs)"
+          options={{ animation: 'fade', animationDuration: duration.base }}
+        />
+        {/*
+            The sheets are declared here, where the stack presents them (P-0981). Set from inside
+            the screen, iOS first showed them full-screen under the status bar, and H4 lost its
+            blocked state when the screens beneath it read again.
+          */}
+        <Stack.Screen name="block/[userId]" options={SHEET} />
+        <Stack.Screen name="filters" options={SHEET} />
+        <Stack.Screen name="status" options={SHEET} />
+        <Stack.Screen name="language" options={SHEET} />
+      </Stack>
+    </>
+  );
+};
+
 function RootLayout() {
   const [fontsLoaded, fontError] = useAppFonts();
   const ready = fontsLoaded || Boolean(fontError);
@@ -59,23 +95,7 @@ function RootLayout() {
         already covers the status bar, and a screen must not leave that gap a second time.
       */}
       <SafeAreaProvider>
-        {/* The splash gives way to the first screen with a short fade, never a sideways push. */}
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="index" options={{ animation: 'none' }} />
-          <Stack.Screen
-            name="(tabs)"
-            options={{ animation: 'fade', animationDuration: duration.base }}
-          />
-          {/*
-            The sheets are declared here, where the stack presents them (P-0981). Set from inside
-            the screen, iOS first showed them full-screen under the status bar, and H4 lost its
-            blocked state when the screens beneath it read again.
-          */}
-          <Stack.Screen name="block/[userId]" options={SHEET} />
-          <Stack.Screen name="filters" options={SHEET} />
-          <Stack.Screen name="status" options={SHEET} />
-          <Stack.Screen name="language" options={SHEET} />
-        </Stack>
+        <Screens />
         <VersionGate />
       </SafeAreaProvider>
     </AppProviders>

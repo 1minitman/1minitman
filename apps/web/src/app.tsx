@@ -16,7 +16,8 @@ import { PaymentReturn } from './billing/payment-return';
 import { Home } from './home';
 import { RETURN_PATH } from './lib/billing';
 import { api, session } from './lib/api';
-import { t } from './lib/i18n';
+import { t, useCatalogue } from './lib/i18n';
+import { applyMemberLocale, applySignedOutLocale } from './lib/locale';
 import { problemMessage } from './lib/problem';
 import { MaintenancePage } from './maintenance/maintenance-page';
 import { readConfig, useConfig, useRecheck } from './maintenance/store';
@@ -35,6 +36,8 @@ const endedNotice = (reason: string) =>
 export const App = () => {
   const [step, setStep] = useState<Step>({ kind: 'booting' });
   const config = useConfig();
+  // A new locale or published catalogue renders every page again in its text (P-1090).
+  useCatalogue();
   const [returning, setReturning] = useState(
     () => typeof window !== 'undefined' && window.location.pathname === RETURN_PATH,
   );
@@ -51,6 +54,7 @@ export const App = () => {
       }
       const me = await api.GET('/v1/me').catch(() => undefined);
       if (!live) return;
+      if (me?.data) applyMemberLocale(me.data);
       setStep(
         me?.data
           ? { kind: 'home', accountStatus: me.data.status }
@@ -58,9 +62,10 @@ export const App = () => {
       );
     };
     void boot();
-    const stop = session.onSignedOut((reason) =>
-      setStep({ kind: 'signIn', notice: endedNotice(reason) }),
-    );
+    const stop = session.onSignedOut((reason) => {
+      applySignedOutLocale();
+      setStep({ kind: 'signIn', notice: endedNotice(reason) });
+    });
     return () => {
       live = false;
       stop();
@@ -70,6 +75,14 @@ export const App = () => {
   const signed = ({ accessToken, accountStatus }: Signed) => {
     session.signedIn(accessToken);
     setStep({ kind: 'home', accountStatus });
+    // The sign-in answer does not carry `users.locale`; `GET /v1/me` does. Until it answers, the
+    // pages stay in the signed-out locale.
+    void api
+      .GET('/v1/me')
+      .then(({ data }) => {
+        if (data) applyMemberLocale(data);
+      })
+      .catch(() => undefined);
   };
 
   // A paused app shows one page and no sign-in form, whatever step it was on.
