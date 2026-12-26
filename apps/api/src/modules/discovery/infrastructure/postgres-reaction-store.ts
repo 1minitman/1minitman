@@ -52,11 +52,12 @@ export const postgresReactionStore = (database: Database): ReactionStore => ({
     if (!row) throw new Error('the match just made is not readable');
     return { expiresAt: new Date(row.at), hoursLeft: Number(row.hours_left) };
   },
-  async firstName(tx, memberId) {
-    const [row] = await tx.execute<{ first_name: string }>(sql`
-      SELECT first_name FROM users WHERE id = ${memberId}::uuid`);
+  async nickname(tx, memberId) {
+    // P-1030 (TRX-806): N03 names the match by nickname, never by the legal first name.
+    const [row] = await tx.execute<{ nickname: string }>(sql`
+      SELECT nickname FROM profiles WHERE user_id = ${memberId}::uuid`);
     if (!row) throw new Error('a member of the match is not readable');
-    return row.first_name;
+    return row.nickname;
   },
   async hasEntitlement(tx, memberId, key) {
     const [row] = await tx.execute<{ allowed: boolean | null }>(sql`

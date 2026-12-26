@@ -6,6 +6,7 @@ import { useSessionStore, type SessionMember } from '@/stores/session';
 import {
   createApiFetch,
   parseResponse,
+  REFRESH_AHEAD_MS,
   setAccessTokenRefresh,
   setStandingRefusalHandler,
 } from '../api';
@@ -27,12 +28,20 @@ export interface SessionDeps {
   fetchMe: (accessToken: string, signal?: AbortSignal) => Promise<SessionMember>;
   /** `POST /v1/auth/logout`, signed with the given access token. */
   logout: (accessToken: string) => Promise<void>;
+  /**
+   * P-1046 (TRX-822): `DELETE /v1/me/push-tokens` for this device's push token, signed with the
+   * given access token; nothing when the device has no token.
+   */
+  forgetPushToken?: (accessToken: string) => Promise<void>;
+  now?: () => number;
   /** Says who is signed in to the offline outbox (GAP-MOD00-59 (g)). */
   setOutboxMember: (id: string) => void;
   setLocale: (locale: Locale) => void;
   store: () => {
     member: SessionMember | null;
     accessToken: string | null;
+    /** When the access token stops working, in epoch milliseconds; null when unknown. */
+    accessTokenExpiresAt?: number | null;
     setMember: (member: SessionMember) => void;
     setAccessToken: (token: string, expiresAt?: number | null) => void;
   };
@@ -109,8 +118,25 @@ export const createSessionClient = (deps: SessionDeps) => {
      * member is removed from the device, whatever the server answered.
      */
     signOut: async (): Promise<void> => {
-      const token = deps.store().accessToken;
-      if (token) await deps.logout(token).catch(() => undefined);
+      // P-1046 (TRX-822): the server's session ends too, even after the app sat idle past the
+      // access token's life: the token is renewed first when it has run out or is about to. This
+      // device's push token is removed, then the session is logged out (which forgets the
+      // session's push tokens as well). Each call is best effort: a failed removal never skips
+      // the logout, and the device is cleared whatever the server answered.
+      const { accessToken, accessTokenExpiresAt } = deps.store();
+      const now = (deps.now ?? Date.now)();
+      const live =
+        accessToken !== null &&
+        accessTokenExpiresAt !== undefined &&
+        accessTokenExpiresAt !== null &&
+        accessTokenExpiresAt - now > REFRESH_AHEAD_MS;
+      const token = live
+        ? accessToken
+        : ((await refresh().catch(() => null))?.token ?? accessToken);
+      if (token) {
+        if (deps.forgetPushToken) await deps.forgetPushToken(token).catch(() => undefined);
+        await deps.logout(token).catch(() => undefined);
+      }
       remember(null);
       await ended('signed_out');
     },
@@ -189,6 +215,16 @@ export const session = createSessionClient({
   },
   logout: async (accessToken) => {
     await unsignedApi.POST('/v1/auth/logout', { headers: bearer(accessToken) });
+  },
+  // Loaded only at sign-out: the push module needs the native notifications library.
+  forgetPushToken: async (accessToken) => {
+    const { pushToken } = await import('../permissions/notifications');
+    const token = await pushToken();
+    if (!token) return;
+    await unsignedApi.DELETE('/v1/me/push-tokens', {
+      headers: bearer(accessToken),
+      body: { token },
+    });
   },
   setOutboxMember: (id) => outbox.setMember(id),
   setLocale: (locale) => usePreferencesStore.getState().setLocale(locale),

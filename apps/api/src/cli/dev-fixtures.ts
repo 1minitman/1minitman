@@ -6,11 +6,29 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { mediaTx } from '../modules/member-profile';
 import { handoffLink, seedMember, type SeedIdentity } from './dev-member-seed';
+import {
+  STANDINGS,
+  cleanStates,
+  restoreSharedRows,
+  seedBillingStage,
+  seedGold,
+  seedHelpArticle,
+  seedIncomingSomewhat,
+  seedInternational,
+  seedIntro,
+  seedOpenGroup,
+  seedPassword,
+  seedRequest,
+  seedSpotlight,
+  seedStanding,
+  type Standing,
+} from './dev-fixtures-states';
 import { isExampleTestAddress } from './local-only';
 import {
   consoleIo,
   createLocalSender,
   liveConversation,
+  memberIdOf,
   openLocal,
   type Io,
   type LocalConnections,
@@ -49,7 +67,12 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled] [--pending-media | --photos 2..6] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like]]';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled|grace|trialing] [--pending-media | --photos 2..6] [--plan gold] [--password <8-64 chars>] [--standing restricted|suspended] [--spotlight] [--international] [--help-article] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like] [--incoming-somewhat] [--intro] [--request] [--open-group]] | --clean';
+
+/** P-0997: `--billing grace|trialing` start from P-0931's active plan. */
+export const BILLING_STAGES = ['grace', 'trialing'] as const;
+/** A made-up local password, for `--password`'s length check. */
+export const PASSWORD_LENGTH = { min: 8, max: 64 } as const;
 
 /** A run's tag names its candidates' addresses, so each run's deck holds members never seen. */
 export const TAG_PATTERN = /^[a-z0-9]{1,12}$/;
@@ -391,6 +414,17 @@ export const runDevFixtures = async (
     tag?: string;
     candidates?: string;
     'incoming-like'?: boolean;
+    plan?: string;
+    password?: string;
+    standing?: string;
+    spotlight?: boolean;
+    international?: boolean;
+    'help-article'?: boolean;
+    'incoming-somewhat'?: boolean;
+    intro?: boolean;
+    request?: boolean;
+    'open-group'?: boolean;
+    clean?: boolean;
   };
   try {
     ({ values } = parseArgs({
@@ -404,6 +438,17 @@ export const runDevFixtures = async (
         tag: { type: 'string' },
         candidates: { type: 'string' },
         'incoming-like': { type: 'boolean' },
+        plan: { type: 'string' },
+        password: { type: 'string' },
+        standing: { type: 'string' },
+        spotlight: { type: 'boolean' },
+        international: { type: 'boolean' },
+        'help-article': { type: 'boolean' },
+        'incoming-somewhat': { type: 'boolean' },
+        intro: { type: 'boolean' },
+        request: { type: 'boolean' },
+        'open-group': { type: 'boolean' },
+        clean: { type: 'boolean' },
       },
       strict: true,
     }));
@@ -420,8 +465,11 @@ export const runDevFixtures = async (
     }
   }
   const billing = values.billing;
-  if (billing !== undefined && !(BILLING_STATES as readonly string[]).includes(billing)) {
-    io.err(`refused: --billing takes active or cancelled\n${USAGE}`);
+  if (
+    billing !== undefined &&
+    ![...BILLING_STATES, ...BILLING_STAGES].includes(billing as BillingState)
+  ) {
+    io.err(`refused: --billing takes active, cancelled, grace or trialing\n${USAGE}`);
     return 2;
   }
   if (member.toLowerCase() === partner.toLowerCase()) {
@@ -447,9 +495,45 @@ export const runDevFixtures = async (
     return 2;
   }
   const tag = values.tag;
-  const needsTag = candidates > 0 || Boolean(values['incoming-like']);
+  const needsTag =
+    candidates > 0 ||
+    Boolean(
+      values['incoming-like'] ||
+      values['incoming-somewhat'] ||
+      values.intro ||
+      values.request ||
+      values['open-group'],
+    );
   if ((needsTag && tag === undefined) || (tag !== undefined && !TAG_PATTERN.test(tag))) {
-    io.err(`refused: --candidates and --incoming-like need --tag (a-z, 0-9, 1 to 12)\n${USAGE}`);
+    io.err(
+      `refused: --candidates, --incoming-like, --incoming-somewhat, --intro, --request and --open-group need --tag (a-z, 0-9, 1 to 12)\n${USAGE}`,
+    );
+    return 2;
+  }
+  if (values.plan !== undefined && values.plan !== 'gold') {
+    io.err(`refused: --plan takes gold\n${USAGE}`);
+    return 2;
+  }
+  const password = values.password;
+  if (
+    password !== undefined &&
+    (password.length < PASSWORD_LENGTH.min || password.length > PASSWORD_LENGTH.max)
+  ) {
+    io.err(
+      `refused: --password takes ${PASSWORD_LENGTH.min} to ${PASSWORD_LENGTH.max} characters\n${USAGE}`,
+    );
+    return 2;
+  }
+  const standing = values.standing;
+  if (standing !== undefined && !(STANDINGS as readonly string[]).includes(standing)) {
+    io.err(`refused: --standing takes restricted or suspended\n${USAGE}`);
+    return 2;
+  }
+  if (
+    values.clean &&
+    argv.some((arg) => !/^--(clean|member|partner)\b/.test(arg) && arg.startsWith('--'))
+  ) {
+    io.err(`refused: --clean takes only --member and --partner\n${USAGE}`);
     return 2;
   }
 
@@ -459,6 +543,23 @@ export const runDevFixtures = async (
     return 1;
   }
   try {
+    if (values.clean) {
+      // P-0997: every state this command writes, undone (the member and partner stay, as P-0928
+      // leaves them).
+      const memberId = await memberIdOf(local.member, member);
+      if (memberId === null) {
+        const restored = await restoreSharedRows(local);
+        io.err(`clean: no member ${member}; restored: ${restored.join(', ') || 'nothing shared'}`);
+        return 0;
+      }
+      const restored = await restoreSharedRows(local);
+      const cleaned = await cleanStates(local, memberId);
+      io.err(
+        `clean: ${member} ${memberId}; rows with ${cleaned.helpers} helpers removed; ` +
+          `restored: ${restored.join(', ') || 'nothing shared'}`,
+      );
+      return 0;
+    }
     const fixtures = await seedFixtures(local, { member, partner, now: now() });
     io.out(handoffLink(fixtures.refreshToken));
     io.err(`member ${member} ${fixtures.memberId}; partner ${partner} ${fixtures.partnerId}`);
@@ -483,10 +584,63 @@ export const runDevFixtures = async (
       io.err(`liker ${liker}`);
     }
     if (billing) {
-      const subscription = await seedBilling(local, fixtures.memberId, billing as BillingState);
+      const stage = (BILLING_STAGES as readonly string[]).includes(billing);
+      const subscription = await seedBilling(
+        local,
+        fixtures.memberId,
+        stage ? 'active' : (billing as BillingState),
+      );
+      if (stage) {
+        await seedBillingStage(
+          local,
+          fixtures.memberId,
+          subscription,
+          billing as 'grace' | 'trialing',
+        );
+      }
       // A plan change is an entitlements change: drop the cached set (as the signal does).
       await local.redis.del(entitlementCacheKey(fixtures.memberId));
       io.err(`billing ${billing}: subscription ${subscription}`);
+    }
+    // P-0997's states (dev-fixtures-states.ts); `--clean` undoes each.
+    const memberId = fixtures.memberId;
+    if (values.plan === 'gold') {
+      await seedGold(local, memberId);
+      io.err('plan: gold');
+    }
+    if (password !== undefined) {
+      await seedPassword(local, memberId, password);
+      io.err('password: set');
+    }
+    if (values.spotlight) {
+      await seedSpotlight(local, memberId);
+      io.err('spotlight: config set, a live turn');
+    }
+    if (values.international) {
+      await seedInternational(local);
+      io.err('international: GH open');
+    }
+    if (values['help-article']) {
+      await seedHelpArticle(local);
+      io.err('help: one published article');
+    }
+    if (tag !== undefined && values['incoming-somewhat']) {
+      io.err(`somewhat from ${await seedIncomingSomewhat(local, { tag, memberId, now: now() })}`);
+    }
+    if (tag !== undefined && values.intro) {
+      const intro = await seedIntro(local, { tag, memberId, now: now() });
+      io.err(`intro ${intro.sessionId} match ${intro.matchId} with ${intro.helper}`);
+    }
+    if (tag !== undefined && values.request) {
+      io.err(`request from ${await seedRequest(local, { tag, memberId, now: now() })}`);
+    }
+    if (tag !== undefined && values['open-group']) {
+      io.err(`open group ${await seedOpenGroup(local, { tag, memberId, now: now() })}`);
+    }
+    // Last: a suspension signs the member out, so the link above is for the sign-in path.
+    if (standing !== undefined) {
+      await seedStanding(local, memberId, standing as Standing);
+      io.err(`standing: ${standing} (fixture only: no moderation action)`);
     }
     return 0;
   } finally {

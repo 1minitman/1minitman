@@ -12,6 +12,7 @@ import {
   RUN_REQUEST_INTERVAL_MS,
   startPollLoop,
 } from './platform/run-requests';
+import { refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
@@ -59,6 +60,8 @@ await startRunner(boss, jobs, {
   context: { database, logger },
   reporter,
   notifier: postgresFailureNotifier(database),
+  // P-1006 (TRX-782): `vendors.redis.publish_timeout_ms`, read when each job run starts.
+  beforeRun: refreshPublishTimeout,
 });
 // "Run now" and "Retry" requests from the Jobs page (MOD-02-WRK-02, TRX-138).
 const runRequests = startPollLoop({

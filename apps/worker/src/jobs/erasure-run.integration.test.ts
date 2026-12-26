@@ -1,3 +1,4 @@
+import { addressHashOf } from '../erasure/steps';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { headObject, putObject } from '@1minitman/storage';
@@ -413,6 +414,83 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect([await events(me), await events(other)]).toEqual([2, 1]);
     expect((await runErasure(worker, storage, { onlyIds: [deletionId] })).executed).toBe(1);
     expect([await events(me), await events(other)]).toEqual([0, 1]);
+  });
+
+  test('P-1059: data held by the address goes too: the newsletter subscription and waitlist entry, and the contact messages are brought due', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const [found] = await owner<{ email: string }[]>`
+      SELECT email::text AS email FROM users WHERE id = ${me}::uuid`;
+    const email = found!.email;
+    const someone = `p1059.${run}.other@example.invalid`;
+    const subscribe = async (address: string) => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO newsletter_subscribers (id, email_hash, status, consent_text_hash)
+        VALUES (gen_random_uuid(), ${addressHashOf(address)}, 'confirmed', ${addressHashOf('consent')})
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    const join = async (address: string) => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO waitlist_entries (id, channel, identifier_enc, identifier_hash, city_text, country,
+                                      status, consented_at, marketing_opt_in)
+        VALUES (gen_random_uuid(), 'email', ${Buffer.from('sealed')}, ${addressHashOf(address)},
+                'Erase Town', 'NG', 'pending', now(), false)
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    const write = async (address: string, retention: string | null = '30 days') => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO contact_submissions (kind, name, email, message, retention_until)
+        VALUES ('support', 'Synthetic', ${address}::citext, 'Synthetic message',
+                now() + ${retention}::interval)
+        RETURNING id::text AS id`;
+      return row!.id;
+    };
+    // The address as the member typed it on the website: other case, spaces around it.
+    const mine = {
+      newsletter: await subscribe(` ${email.toUpperCase()} `),
+      waitlist: await join(email),
+      contact: await write(email.toUpperCase()),
+      // One with no retention date yet (review of #1027): brought due too.
+      undated: await write(email, null),
+    };
+    const theirs = {
+      newsletter: await subscribe(someone),
+      waitlist: await join(someone),
+      contact: await write(someone),
+    };
+    try {
+      const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
+      expect(counts.executed).toBe(1);
+      const exists = async (table: string, id: string) =>
+        (await owner.unsafe(`SELECT 1 FROM ${table} WHERE id = $1::uuid`, [id])).length === 1;
+      expect({
+        newsletter: await exists('newsletter_subscribers', mine.newsletter),
+        waitlist: await exists('waitlist_entries', mine.waitlist),
+        otherNewsletter: await exists('newsletter_subscribers', theirs.newsletter),
+        otherWaitlist: await exists('waitlist_entries', theirs.waitlist),
+      }).toEqual({
+        newsletter: false,
+        waitlist: false,
+        otherNewsletter: true,
+        otherWaitlist: true,
+      });
+      const due = async (id: string) =>
+        (
+          await owner<{ due: boolean }[]>`
+            SELECT retention_until <= now() AS due FROM contact_submissions WHERE id = ${id}::uuid`
+        )[0]!.due;
+      // contact.retention deletes a due submission with its attachments (its own tests).
+      expect({
+        mine: await due(mine.contact),
+        undated: await due(mine.undated),
+        theirs: await due(theirs.contact),
+      }).toEqual({ mine: true, undated: true, theirs: false });
+    } finally {
+      await owner`DELETE FROM newsletter_subscribers WHERE id = ANY(${[mine.newsletter, theirs.newsletter]}::uuid[])`;
+      await owner`DELETE FROM waitlist_entries WHERE id = ANY(${[mine.waitlist, theirs.waitlist]}::uuid[])`;
+      await owner`DELETE FROM contact_submissions WHERE id = ANY(${[mine.contact, mine.undated, theirs.contact]}::uuid[])`;
+    }
   });
 
   test('rule 18: payment rows stay on the tombstone without their personal fields; the face fingerprint stays only when the deletion keeps it', async () => {

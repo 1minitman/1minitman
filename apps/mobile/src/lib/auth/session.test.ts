@@ -63,9 +63,12 @@ const setUp = (overrides: Partial<SessionDeps> = {}, stored: string | null = 're
     logout: jest.fn(async () => undefined),
     setOutboxMember: jest.fn((id: string) => calls.push(`outbox:${id}`)),
     setLocale: jest.fn((locale: string) => calls.push(`locale:${locale}`)),
+    // The access token restored below is live (it expires at 12:15).
+    now: () => Date.parse('2026-12-11T12:00:00.000Z'),
     store: () => ({
       member: state.member,
       accessToken: state.accessToken,
+      accessTokenExpiresAt: state.expiresAt,
       setMember: (member) => {
         calls.push('member');
         state.member = member;
@@ -234,6 +237,66 @@ describe('createSessionClient', () => {
     await client.signOut();
     expect(deps.logout).toHaveBeenCalledWith('access-1');
     expect(ended).toHaveBeenCalledWith('signed_out');
+  });
+
+  it('P-1046: a live token removes this device’s push token, then logs out, in that order', async () => {
+    const order: string[] = [];
+    const { client, deps } = setUp({
+      forgetPushToken: jest.fn(async (token: string) => void order.push(`forget:${token}`)),
+      logout: jest.fn(async (token: string) => void order.push(`logout:${token}`)),
+    });
+    await client.restore();
+    (deps.exchange as jest.Mock).mockClear();
+    await client.signOut();
+    expect(order).toEqual(['forget:access-1', 'logout:access-1']);
+    expect(deps.exchange).not.toHaveBeenCalled();
+  });
+
+  it('P-1046: an access token that ran out while the app sat idle is renewed first, so the server session really ends', async () => {
+    const order: string[] = [];
+    const { client } = setUp({
+      now: () => Date.parse('2026-12-11T13:00:00.000Z'),
+      forgetPushToken: jest.fn(async (token: string) => void order.push(`forget:${token}`)),
+      logout: jest.fn(async (token: string) => void order.push(`logout:${token}`)),
+    });
+    await client.restore();
+    await client.signOut();
+    expect(order).toEqual(['forget:access-2', 'logout:access-2']);
+  });
+
+  it('P-1046: a token about to run out (within 30 seconds) is renewed too', async () => {
+    const order: string[] = [];
+    const { client } = setUp({
+      now: () => Date.parse('2026-12-11T12:14:45.000Z'),
+      forgetPushToken: jest.fn(async (token: string) => void order.push(`forget:${token}`)),
+      logout: jest.fn(async (token: string) => void order.push(`logout:${token}`)),
+    });
+    await client.restore();
+    await client.signOut();
+    expect(order).toEqual(['forget:access-2', 'logout:access-2']);
+  });
+
+  it('P-1046: best effort: a failed removal never skips the logout; a failed renewal or logout still clears the device', async () => {
+    const { client, deps, ended } = setUp({
+      forgetPushToken: jest.fn(async () => Promise.reject(refused('no_connection'))),
+      logout: jest.fn(async () => Promise.reject(refused('no_connection'))),
+    });
+    await client.restore();
+    await client.signOut();
+    expect(deps.forgetPushToken).toHaveBeenCalledWith('access-1');
+    expect(deps.logout).toHaveBeenCalledWith('access-1');
+    expect(ended).toHaveBeenCalledWith('signed_out');
+
+    const offline = setUp({
+      now: () => Date.parse('2026-12-11T13:00:00.000Z'),
+      forgetPushToken: jest.fn(async () => undefined),
+    });
+    await offline.client.restore();
+    (offline.deps.exchange as jest.Mock).mockRejectedValueOnce(refused('no_connection'));
+    await offline.client.signOut();
+    // The renewal failed: the old token is still tried, and the device is cleared.
+    expect(offline.deps.logout).toHaveBeenCalledWith('access-1');
+    expect(offline.ended).toHaveBeenCalledWith('signed_out');
   });
 
   it('clears the device without a server call when no token is held', async () => {

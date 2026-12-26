@@ -187,7 +187,8 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         : null;
 
     // The outbox, in this transaction [TR §13.1]. A maybe has no template of its own (plan §3.1
-    // lists N01–N03 only): its members get the `maybe.created` event.
+    // lists N01–N03 only): its members get the `maybe.created` event. Each row carries the other
+    // member as its actor, so a block between the two clears it (P-1033 (TRX-809)).
     if (made?.kind === 'match') {
       const pair = [
         { userId: actorId, otherId: input.targetId },
@@ -198,11 +199,12 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
           templateCode: 'N03',
           recipient: { kind: 'member', userId },
           params: {
-            name: await store.firstName(tx, otherId),
+            name: await store.nickname(tx, otherId),
             hours: made.window.hoursLeft,
             match_id: made.matchId,
           },
           dedupeKey: outboxKeys.n03(made.matchId),
+          actor: otherId,
         });
       }
     } else if (outcome.matchId === null && input.kind === 'like') {
@@ -210,12 +212,14 @@ export const createReactions = (deps: ReactionsDeps): Reactions => {
         templateCode: 'N01',
         recipient: { kind: 'member', userId: input.targetId },
         dedupeKey: outboxKeys.n01(now),
+        actor: actorId,
       });
     } else if (outcome.matchId === null && input.kind === 'somewhat') {
       await outbox.enqueue(tx, {
         templateCode: 'N02',
         recipient: { kind: 'member', userId: input.targetId },
         dedupeKey: outboxKeys.n02(now),
+        actor: actorId,
       });
     }
     return { ok: true, outcome, undoUntil, made };

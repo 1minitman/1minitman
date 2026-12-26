@@ -146,6 +146,40 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  test('P-1019 (0296): approving a banned or suspended member is refused as across a block; a restricted or deletion-pending one is approved; a decline is unchanged', async () => {
+    const host = await person();
+    const ask = await group(host, { joinRule: 'ask' });
+    const w = postgresGroupsMembershipWriter(database);
+    const outcome = async (status: string) => {
+      const who = await person();
+      await w.join(who, ask);
+      await owner`
+        UPDATE users SET status = ${status}::account_status_t, first_name = coalesce(first_name, 'Synthetic'),
+               deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
+                                             THEN now() + interval '14 days' END
+         WHERE id = ${who}`;
+      const decided = await w.decide(host, ask, who, true);
+      return decided.ok ? decided.value.status : result(decided);
+    };
+    expect({
+      banned: await outcome('banned'),
+      suspended: await outcome('suspended'),
+      restricted: await outcome('restricted'),
+      deletionPending: await outcome('deletion_pending'),
+    }).toEqual({
+      banned: 'not found',
+      suspended: 'not found',
+      restricted: 'active',
+      deletionPending: 'active',
+    });
+    // A decline is not a reach: a banned member's request is still declined.
+    const declinedBanned = await person();
+    await w.join(declinedBanned, ask);
+    await owner`UPDATE users SET status = 'banned', first_name = coalesce(first_name, 'Synthetic') WHERE id = ${declinedBanned}`;
+    const declined = await w.decide(host, ask, declinedBanned, false);
+    expect(declined.ok && declined.value.status).toBe('removed');
+  });
+
   test('approve (count + 1, N32), decline (removed; may ask again), and the managers only', async () => {
     const host = await person();
     const ask = await group(host, { joinRule: 'ask' });
@@ -440,6 +474,29 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
       other: 'active',
       count: 3,
     });
+  });
+
+  // P-1069 (TRX-845; P-1068 survey): decide_join_request() and join_group() both take the group
+  // row lock before the cap (0296:292, 314; 0295). The owner approves a request while another
+  // member joins, both for the last seat.
+  test('the seat cap under a race: the owner approves a request while another member joins, one seat left; one gets it, the other is group full (P-1069)', async () => {
+    const host = await person();
+    const g = await group(host, { joinRule: 'ask', max: 2 });
+    const [asker, joiner] = [await person(), await person()];
+    const w = postgresGroupsMembershipWriter(database);
+    await w.join(asker, g);
+    // Open the group, so the other member's join is a join at once and not a request.
+    await owner`UPDATE groups SET join_rule = 'public' WHERE id = ${g}`;
+    const [decided, joined] = await Promise.all([
+      w.decide(host, g, asker, true),
+      w.join(joiner, g),
+    ]);
+    const statuses = [await statusOf(g, asker), await statusOf(g, joiner)];
+    expect({
+      outcomes: [result(decided), result(joined)].sort(),
+      count: await count(g),
+      oneActive: statuses.filter((s) => s === 'active').length,
+    }).toEqual({ outcomes: ['group full', 'ok'], count: 2, oneActive: 1 });
   });
 
   test('approve at the cap is group full (still pending, count unchanged); removing a pending member is not found', async () => {

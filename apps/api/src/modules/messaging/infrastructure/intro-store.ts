@@ -10,6 +10,8 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import type { LiveNumber } from '../../../platform/settings';
 import type { SignedMedia } from '../application/chat-ports';
 import { messageSurface } from '../domain/send';
 import type { SignChatMedia } from './chat-media';
@@ -48,17 +50,31 @@ export interface IntroPresence {
   isPresent(sessionId: string, userId: string): Promise<boolean>;
 }
 
-export const redisIntroPresence = (redis: PresenceRedis): IntroPresence => ({
+/** P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. */
+export const redisIntroPresence = (
+  redis: PresenceRedis,
+  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+): IntroPresence => ({
   mark: async (sessionId, userId) => {
-    await redis.send('SET', [
-      introPresenceKey(sessionId, userId),
-      '1',
-      'EX',
-      String(INTRO_PRESENCE_SECONDS),
-    ]);
+    await withTimeout(
+      redis.send('SET', [
+        introPresenceKey(sessionId, userId),
+        '1',
+        'EX',
+        String(INTRO_PRESENCE_SECONDS),
+      ]),
+      timeoutMs,
+      'intro presence write',
+    );
   },
   isPresent: async (sessionId, userId) =>
-    Number(await redis.send('EXISTS', [introPresenceKey(sessionId, userId)])) > 0,
+    Number(
+      await withTimeout(
+        redis.send('EXISTS', [introPresenceKey(sessionId, userId)]),
+        timeoutMs,
+        'intro presence read',
+      ),
+    ) > 0,
 });
 
 /** A frame for one member's channel (the gateway's `publishToUser`). */
@@ -179,15 +195,43 @@ const state = (row: SessionRow): IntroState => ({
 });
 
 /**
+ * P-1032 (TRX-808; coordinator ruling, 25 Dec 2026): a session settled `moved_on` reads, for every
+ * member but the one who moved on (including one who chose Keep first), as an intro that expired
+ * (status and outcome `expired`, as `intro.expire` leaves one), so nobody learns the other's choice
+ * (rule 5). The mover still reads `moved_on`. Only what is shown is mapped; the stored session is
+ * left as it is.
+ */
+const introForViewer = <T extends { status: string; outcome: string | null }>(
+  row: T,
+  viewerMovedOn: boolean,
+): T =>
+  row.status === 'decided' && row.outcome === 'moved_on' && !viewerMovedOn
+    ? { ...row, status: 'expired', outcome: 'expired' }
+    : row;
+
+/** The `intro.decided` outcome a member is sent: `expired` for all but the mover (P-1032). */
+const decidedOutcomeFor = <O extends string>(outcome: O, viewerMovedOn: boolean) =>
+  outcome === 'moved_on' && !viewerMovedOn ? ('expired' as const) : outcome;
+
+/** Whether the member's own decision on the session is Move on (`intro_decisions_own_read`). */
+const movedOnSql = (memberId: string, session: ReturnType<typeof sql>) => sql`EXISTS (
+  SELECT 1 FROM intro_decisions d
+   WHERE d.intro_session_id = ${session} AND d.user_id = ${memberId}::uuid
+     AND d.decision = 'move_on')`;
+
+/**
  * The session if the member takes part in it; else 404 (non-participants never learn). A plain
- * read: members cannot lock or write intro_sessions (TRX-243); the definer functions lock.
+ * read: members cannot lock or write intro_sessions (TRX-243); the definer functions lock. As the
+ * member reads it (`introForViewer`).
  */
 const readSession = async (tx: Tx, memberId: string, sessionId: string): Promise<SessionRow> => {
-  const [row] = await tx.execute<SessionRow>(sql`
-    SELECT ${SESSION} FROM intro_sessions
+  const [row] = await tx.execute<SessionRow & { moved_on: boolean }>(sql`
+    SELECT ${SESSION}, ${movedOnSql(memberId, sql`intro_sessions.id`)} AS moved_on
+      FROM intro_sessions
      WHERE id = ${sessionId}::uuid AND ${memberId}::uuid IN (user_a, user_b)`);
   if (!row) throw new ProblemError('not_found');
-  return row;
+  const { moved_on: movedOn, ...session } = row;
+  return introForViewer(session, movedOn);
 };
 
 /** A voice note's URL as the member reads it; null for text or when it is not signed. */
@@ -514,6 +558,14 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
         const decided = await decideIntro(tx, { sessionId: row.id, userId: memberId, decision });
         if (!decided.ok) throw new ProblemError('not_found');
         const outcome = decided.outcome;
+        // P-1032: settled `moved_on` by the other member meanwhile (their Move on came between the
+        // read above and this call): answered as after an expiry, and nothing is sent.
+        if (outcome === 'moved_on') {
+          const [own] = await tx.execute<{ moved_on: boolean }>(
+            sql`SELECT ${movedOnSql(memberId, sql`${row.id}::uuid`)} AS moved_on`,
+          );
+          if (own?.moved_on !== true) throw new ProblemError('not_found');
+        }
         if (outcome !== 'waiting' && outcome !== 'both_keep' && outcome !== 'moved_on') {
           // Expired or skipped meanwhile: no decision to report here.
           throw new ProblemError('not_found');
@@ -542,6 +594,8 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
       const { row, outcome, conversationId } = result;
       // Decisions are blind: nothing is sent while one member is still to choose.
       if (outcome !== 'waiting') {
+        // P-1032 (TRX-808): only the mover (the caller here, see above) is sent `moved_on`; the
+        // other member is sent what an expiry sends.
         await send(
           [row.user_a, row.user_b].map((userId) => ({
             userId,
@@ -549,7 +603,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
             data: {
               intro_session_id: row.id,
               match_id: row.match_id,
-              outcome,
+              outcome: decidedOutcomeFor(outcome, userId === memberId),
               ...(conversationId ? { conversation_id: conversationId } : {}),
             },
           })),
@@ -582,6 +636,8 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
       const slotLimit = typeof limit === 'number' ? limit : null;
       const result = await withMemberTx(deps.database, memberId, async (tx) => {
         const row = await readSession(tx, memberId, sessionId);
+        // An expired intro, or one that reads as expired to this member (P-1032), is not there.
+        if (row.status === 'expired') throw new ProblemError('not_found');
         const skipped = await skipIntro(tx, { sessionId: row.id, userId: memberId, slotLimit });
         if (!skipped.ok) {
           switch (skipped.refusal) {

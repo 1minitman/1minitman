@@ -32,6 +32,10 @@
 # a real one. Signed-in journeys: dev-fixtures writes this run's candidates, a member who liked the
 # member, and three photos; the device is signed in by the session link (never printed); after
 # each flow dev-journey-check reads what a screen cannot show (rows written, the main photo).
+# P-0997 (TRX-772), the b-* journeys: each first writes its state with dev-fixtures (a grace
+# period, a trial, a Gold member's received states, a live intro, an article and an open group, a
+# restricted or suspended account), and `dev-fixtures --clean` undoes it after the flow and on
+# every exit, so no state outlives its journey. b-suspended signs the member in by password.
 set -euo pipefail
 
 ENV_FILE=${1:?usage: run-journeys.sh <env file> [journey …]}
@@ -45,7 +49,8 @@ JOURNEYS=("$@")
 if [ ${#JOURNEYS[@]} -eq 0 ]; then
   JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
     chat-details group-info discovery-settings profile-more security help states-by-link
-    chat-unmatch age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
+    b-grace b-trial b-received b-intro b-article-group b-restricted chat-unmatch b-suspended
+    age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
@@ -70,6 +75,8 @@ ONBOARD_EMAIL="onboard.${TAG}@example.test"
 AGE_EMAIL="age.${TAG}@example.test"
 NEW_PASSWORD="Maestro-${TAG}-Next9"
 SIGNUP_PASSWORD="Maestro-${TAG}-Pass9"
+# P-0997: the fixture member's password, for b-suspended's sign-in (made up, this run's only).
+MEMBER_PASSWORD="Maestro-${TAG}-Member9"
 # Letters only: the bio passes the contact-detail filter, which refuses a run of digits (as
 # run-signed-in.sh's JOB_TEXT).
 BIO_TEXT="Maestro bio $(printf %s "$TAG" | tr 0-9 a-j)"
@@ -82,7 +89,14 @@ IDS=$(mktemp)
 RUN_ENV=$(mktemp)
 API_PID=""
 WORKER_PID=""
+B_STATES=0
+# P-0997: every b-* state undone (the shared rows only if this tool changed them).
+clean_states() {
+  (cd "$ROOT/apps/api" && bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" \
+    --partner "$PARTNER" --clean >/dev/null 2>&1)
+}
 cleanup() {
+  [ "$B_STATES" = 0 ] || clean_states || echo "dev-fixtures --clean failed: run it by hand" >&2
   [ -z "$API_PID" ] || kill "$API_PID" 2>/dev/null || true
   [ -z "$WORKER_PID" ] || kill "$WORKER_PID" 2>/dev/null || true
   rm -f "$API_LOG" "$IDS" "$RUN_ENV"
@@ -162,6 +176,9 @@ code_for() { # <address> [seen]
   local code="" seen=${2:-0}
   for _ in $(seq 1 90); do
     if [ "$(mails_to "$1")" -gt "$seen" ]; then
+      # A double tap on Send code mails a second code, which replaces the first: the newest is
+      # read once the sink has been quiet for a few seconds (two delivery polls).
+      sleep 6
       code=$(grep -F -A6 "to: $1" "$API_LOG" | grep -oE '(^|[^0-9])[0-9]{6}([^0-9]|$)' |
         grep -oE '[0-9]{6}' | tail -1 || true)
       [ -n "$code" ] && break
@@ -321,6 +338,52 @@ for journey in "${JOURNEYS[@]}"; do
       fi
       # The match is gone: the next sign-in writes a new one.
       [ "$journey" = chat-unmatch ] && signed_in=0
+      ;;
+    b-grace | b-trial | b-received | b-intro | b-article-group | b-restricted)
+      [ $signed_in = 1 ] || sign_in
+      B_STATES=1
+      case "$journey" in
+        b-grace) more_fixtures g --billing grace ;;
+        b-trial) more_fixtures t --billing trialing ;;
+        b-received)
+          more_fixtures r --plan gold --incoming-somewhat --request --spotlight --international
+          ;;
+        b-intro) more_fixtures i --intro ;;
+        b-article-group) more_fixtures a --help-article --open-group ;;
+        b-restricted) more_fixtures x --standing restricted ;;
+      esac
+      MATCH_ID=$(sed -nE 's/.*intro [0-9a-f-]{36} match ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      OPEN_GROUP_ID=$(sed -nE 's/.*open group ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      if maestro_run "signed-in/$journey" -e MATCH_ID="$MATCH_ID" -e OPEN_GROUP_ID="$OPEN_GROUP_ID"; then
+        pass "$journey"
+      else
+        fail "$journey"
+      fi
+      clean_states
+      ;;
+    b-suspended)
+      # Suspended (fixture only, not the sanction path): signed out everywhere, so the member
+      # signs in by password on a clean install, gets a code by e-mail, and lands on H6.
+      B_STATES=1
+      more_fixtures s --password "$MEMBER_PASSWORD" --standing suspended
+      signed_in=0
+      seen=$(mails_to "$MEMBER")
+      if ! maestro_run signed-out/auth-sign-in-start -e EMAIL="$MEMBER" \
+        -e PASSWORD="$MEMBER_PASSWORD"; then
+        fail b-suspended "up to the code"
+        clean_states
+        continue
+      fi
+      otp=$(code_for "$MEMBER" "$seen")
+      if [ -z "$otp" ]; then
+        fail b-suspended "no new code for the member in the local sink"
+      elif maestro_run signed-out/auth-sign-in-finish -e OTP="$otp" -e LANDING_ID=screen.H6; then
+        pass b-suspended
+      else
+        fail b-suspended
+      fi
+      unset otp
+      clean_states
       ;;
     age-blocked)
       link=$(bun --env-file="$ENV_FILE" src/cli/dev-member-seed.ts --email "$AGE_EMAIL" \

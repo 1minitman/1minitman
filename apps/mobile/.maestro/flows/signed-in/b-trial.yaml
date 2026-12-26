@@ -1,0 +1,18 @@
+# P-0997 (TRX-772): BL7 with a trial running, six days left (--billing trialing).
+appId: ${APP_ID}
+name: BL7 · a running trial
+tags:
+  - signed-in
+  - states
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://billing/trial
+- extendedWaitUntil:
+    visible:
+      id: 'bl7.started'
+    timeout: 15000
+- takeScreenshot: b-trial

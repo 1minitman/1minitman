@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { createHash } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { NonceLedger } from '../application/oauth-ports';
 import type { OAuthProvider } from '../domain/provider-token';
 
@@ -15,7 +16,10 @@ import { CLOCK_SKEW_SECONDS } from './provider-tokens';
 export const nonceKey = (provider: OAuthProvider, rawNonce: string) =>
   `oauth:nonce:${provider}:${createHash('sha256').update(rawNonce).digest('hex')}`;
 
-/** Redis reads give up after this, as the credential core's do; the sign-in then refuses (503). */
+/**
+ * Redis reads give up after this, as the credential core's do; the sign-in then refuses (503).
+ * The coded default; P-1006 (TRX-782) may pass the live `vendors.redis.command_timeout_ms`.
+ */
 export const NONCE_TIMEOUT_MS = 100;
 
 const ttlSeconds = (tokenExpiresAt: number, now: number) =>
@@ -24,7 +28,7 @@ const ttlSeconds = (tokenExpiresAt: number, now: number) =>
 export const createRedisNonceLedger = (
   redis: Pick<RedisClient, 'send'>,
   now: () => number = () => Date.now() / 1000,
-  timeoutMs: number = NONCE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = NONCE_TIMEOUT_MS,
 ): NonceLedger => ({
   async spend(provider, rawNonce, tokenExpiresAt) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +42,10 @@ export const createRedisNonceLedger = (
           String(ttlSeconds(tokenExpiresAt, now())),
         ]),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('nonce ledger timed out')), timeoutMs);
+          timer = setTimeout(
+            () => reject(new Error('nonce ledger timed out')),
+            liveValue(timeoutMs),
+          );
         }),
       ]);
       return set === 'OK';

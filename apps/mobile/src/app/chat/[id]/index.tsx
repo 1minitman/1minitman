@@ -62,6 +62,7 @@ import { useThread } from '@/lib/use-thread';
 import { useFlag } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -98,6 +99,7 @@ export default function ChatScreen() {
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
   const { thread, messages, participant, watermark, closed, typing, other } = useThread(id, me);
   const otherId = other?.user_id ?? row?.other_user_id ?? null;
+  useLeaveIfBlocked(otherId);
   const textMax = useConfig('chat.message_max_chars', MessageMaxSchema, MESSAGE_MAX_DEFAULT);
   const reactionSet = useConfig('chat.reaction_set', ReactionSetSchema, [...REACTIONS_DEFAULT]);
 
