@@ -29,7 +29,8 @@ import { appLocale, inet, isoCountry, sha256Hash, TIMESTAMPTZ } from './types';
 // * `report_evidence` and `appeal_evidence` (migration 0097, TRX-273): the member API only adds
 //   rows, to its own report or appeal (RLS; an appeal's screenshot is the member's own upload) and
 //   reads none back, so it inserts an app-made id (`uuid_v7`) without RETURNING. No role updates a
-//   row (`forbid_mutation()` trigger). Snapshot kinds carry `snapshot`.
+//   row (trigger), but the worker's freeze of its file (`frozen_*`, P-1063, migration 0316) and,
+//   once frozen, the purge's null `media_id`. Snapshot kinds carry `snapshot`.
 // * `age_verification_requests`: one open request per member (`uq_age_check_open`); `decided_at`
 //   is set exactly when the status is no longer `open`.
 // * `abuse_rules`: `key` matches `^[a-z0-9_.]{3,80}$`; keyword and regex rules have a `pattern`;
@@ -210,6 +211,21 @@ export const reports = pgTable('reports', {
   duplicateOf: uuid('duplicate_of'),
 });
 
+/** `report_evidence.frozen_state` and `appeal_evidence.frozen_state` (CHECK, migration 0316). */
+export const EVIDENCE_FROZEN_STATES = ['copied', 'source_missing'] as const;
+export type EvidenceFrozenState = (typeof EVIDENCE_FROZEN_STATES)[number];
+
+/**
+ * The frozen copy of an evidence row's file (P-1063, TRX-839, migration 0316): written by
+ * `evidence.freeze` into `originals` under `e/frozen/…`; the only columns a row's update may change.
+ */
+const frozenCopyColumns = () => ({
+  frozenKey: text('frozen_key'),
+  frozenMime: text('frozen_mime'),
+  frozenAt: timestamp('frozen_at', TIMESTAMPTZ),
+  frozenState: text('frozen_state').$type<EvidenceFrozenState>(),
+});
+
 /** Frozen copies of a report's evidence. Retention 12 months. PII: personal. */
 export const reportEvidence = pgTable('report_evidence', {
   id: uuid().primaryKey().default(uuidV7),
@@ -220,6 +236,7 @@ export const reportEvidence = pgTable('report_evidence', {
   mediaId: uuid('media_id'),
   snapshot: jsonb(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  ...frozenCopyColumns(),
 });
 
 /** Admins told when a case is decided. */
@@ -240,6 +257,7 @@ export const appealEvidence = pgTable('appeal_evidence', {
   mediaId: uuid('media_id').notNull(),
   caption: text(),
   createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  ...frozenCopyColumns(),
 });
 
 /**

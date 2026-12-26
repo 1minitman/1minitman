@@ -92,6 +92,7 @@ export const EVIDENCE = {
         media_id: '0191a2b3-c4d5-7e6f-8a9b-9a2000000001',
         url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=',
         url_expires_at: at(5),
+        frozen: true,
       },
       call: null,
       profile: null,

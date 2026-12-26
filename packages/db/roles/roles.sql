@@ -48,6 +48,10 @@ REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_a
 REVOKE SELECT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_api;
 REVOKE INSERT, UPDATE, DELETE ON report_evidence, appeal_evidence FROM app_admin_api;
 REVOKE INSERT, UPDATE ON report_evidence, appeal_evidence FROM app_worker;
+-- P-1063 (migration 0316, TRX-839; GAP-MOD09-101): the worker records each row's frozen copy
+-- (`evidence.freeze`), those four columns only; a trigger allows that change once.
+GRANT UPDATE (frozen_key, frozen_mime, frozen_at, frozen_state)
+  ON report_evidence, appeal_evidence TO app_worker;
 -- Abuse rule hits (migration 0214, TRX-460): the APIs and the worker add them and read them; only
 -- the worker updates one, and only erasure's detach (`user_id`) and `abuse.auto_restrict`'s stamp.
 -- A table REVOKE also takes back column grants of earlier runs.

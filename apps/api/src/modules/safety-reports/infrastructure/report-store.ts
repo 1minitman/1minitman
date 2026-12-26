@@ -7,6 +7,7 @@ import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { wordArray } from '../../review-queue/infrastructure/case-claims';
 import { queueReportReviewedNotice } from '../../safety-cases';
 import { signEvidenceOriginal, type VariantSigner } from '../../member-profile';
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import {
   clampDownloadSeconds,
   DEFAULT_DOWNLOAD_URL_SECONDS,
@@ -255,7 +256,8 @@ export interface ReportStoreDeps {
   signer?: VariantSigner;
   /**
    * The object store for screenshots (P-0760, TRX-537): kind `evidence`, which `media.process`
-   * cleans into `originals` with no renditions, so they are signed there. Absent: no URL.
+   * cleans into `originals` with no renditions, so they are signed there; and for every frozen
+   * copy (P-1063), also in `originals`. The evidence token's store (main.ts). Absent: no URL.
    */
   storage?: Pick<ObjectStorage, 'presignDownload'>;
 }
@@ -467,10 +469,14 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         media_status: string | null;
         storage_key: string | null;
         mime_type: string | null;
+        frozen_state: string | null;
+        frozen_key: string | null;
+        frozen_mime: string | null;
         created_at: string;
       }>(sql`
         SELECT e.id, e.kind, e.media_id, e.snapshot, m.user_id AS media_user_id, m.variants,
                m.kind::text AS media_kind, m.storage_key, m.mime_type,
+               e.frozen_state, e.frozen_key, e.frozen_mime,
                CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS media_status,
                ${iso(sql`e.created_at`)} AS created_at
           FROM report_evidence e
@@ -496,7 +502,24 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
           item.kind === 'message_snapshot' || item.kind === 'group_message_snapshot';
         const mediaKind = item.kind === 'screenshot' || item.kind === 'media';
         let media: ReportEvidenceView['items'][number]['media'] = null;
-        if (mediaKind && item.media_id) {
+        // P-1063 (GAP-MOD09-101): the frozen copy first, signed in `originals` with the evidence
+        // store at the same life, answering with the type it was copied as; it outlives the live
+        // asset, whose id may be gone (null) by then.
+        const frozen =
+          mediaKind && item.frozen_state === 'copied' && item.frozen_key && deps.storage
+            ? deps.storage.presignDownload(
+                { bucket: 'originals', key: item.frozen_key },
+                { expiresInSeconds: seconds, ...linkHeaders(item.frozen_mime) },
+              )
+            : null;
+        if (frozen) {
+          media = {
+            media_id: item.media_id,
+            url: frozen.url,
+            url_expires_at: frozen.expiresAt.toISOString(),
+            frozen: true,
+          };
+        } else if (mediaKind && item.media_id) {
           // A screenshot is the reporter's own `evidence` upload: its clean copy is in
           // `originals` (P-0760); a reported photo or clip is signed from its renditions.
           const signed =
@@ -527,6 +550,7 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
             media_id: item.media_id,
             url: signed?.url ?? null,
             url_expires_at: signed?.expires_at ?? null,
+            frozen: false,
           };
         }
         view.items.push({

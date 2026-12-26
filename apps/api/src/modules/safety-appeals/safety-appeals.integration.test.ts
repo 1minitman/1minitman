@@ -49,6 +49,8 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
   const lifted: string[] = [];
   /** The life of each evidence link signed (P-0995: `storage.download_url_seconds`, set to 150). */
   const linkSeconds: (number | undefined)[] = [];
+  /** P-1063: the links the evidence store signed, with their options. */
+  const evidenceLinks: { ref: { bucket: string; key: string }; options: object }[] = [];
   const credited: { days: number; restrictionId: string }[] = [];
   let owed = 0;
   // P-1007: the detail's history length, set by the test that reads it.
@@ -208,6 +210,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
         options?: { expiresInSeconds?: number },
       ) => {
         linkSeconds.push(options?.expiresInSeconds);
+        evidenceLinks.push({ ref, options: options ?? {} });
         return {
           url: `https://evidence.example.test/${ref.bucket}/${ref.key}`,
           expiresAt: new Date(Date.now() + 300_000),
@@ -716,5 +719,68 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     expect(
       (await call(ghana, 'POST', `/appeals/${one.appealId}/evidence`, { reason })).status,
     ).toBe(404);
+  });
+
+  test('P-1063: a frozen copy is signed first, in originals with the evidence store and its own type; else the live upload', async () => {
+    const one = await appealed('suspended');
+    const evidence = async (deleted: boolean) => {
+      const id = crypto.randomUUID();
+      await database.db.execute(sql`
+        INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status,
+                                  deleted_at)
+        VALUES (${id}::uuid, ${one.userId}::uuid, 'evidence', ${`e/${one.userId}/${id}`},
+                'image/png', 1000, 'active', ${deleted ? sql`now()` : sql`NULL`})`);
+      return id;
+    };
+    // The frozen one's upload is erased: only the copy can still be opened.
+    const erased = await evidence(true);
+    const live = await evidence(false);
+    const owner = postgres(process.env.DATABASE_MIGRATION_URL ?? '', {
+      max: 1,
+      onnotice: () => {},
+    });
+    let copyKey: string;
+    try {
+      const [frozen] = await owner<{ id: string }[]>`
+        INSERT INTO appeal_evidence (appeal_id, media_id, caption, created_at)
+        VALUES (${one.appealId}::uuid, ${erased}::uuid, 'Frozen', now() - interval '1 second')
+        RETURNING id::text AS id`;
+      copyKey = `e/frozen/a/${one.appealId}/${frozen!.id}`;
+      await owner`UPDATE appeal_evidence
+                     SET frozen_key = ${copyKey}, frozen_mime = 'application/pdf', frozen_at = now(),
+                         frozen_state = 'copied'
+                   WHERE id = ${frozen!.id}::uuid`;
+      await owner`
+        INSERT INTO appeal_evidence (appeal_id, media_id, caption, created_at)
+        VALUES (${one.appealId}::uuid, ${live}::uuid, 'Live', now())`;
+    } finally {
+      await owner.end();
+    }
+    evidenceLinks.length = 0;
+    const res = await call(decider, 'POST', `/appeals/${one.appealId}/evidence`, { reason });
+    expect(res.status).toBe(200);
+    const items = (await json(res)).items as Json[];
+    expect(items.map((item) => item.media)).toEqual([
+      {
+        media_id: erased,
+        url: `https://evidence.example.test/originals/${copyKey}`,
+        url_expires_at: expect.any(String),
+        frozen: true,
+      },
+      {
+        media_id: live,
+        url: `https://evidence.example.test/originals/e/${one.userId}/${live}`,
+        url_expires_at: expect.any(String),
+        frozen: false,
+      },
+    ]);
+    expect(evidenceLinks[0]).toEqual({
+      ref: { bucket: 'originals', key: copyKey },
+      options: {
+        expiresInSeconds: 150,
+        responseContentType: 'application/pdf',
+        responseContentDisposition: 'attachment',
+      },
+    });
   });
 });

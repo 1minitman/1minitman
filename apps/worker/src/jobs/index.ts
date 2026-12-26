@@ -38,6 +38,7 @@ import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidenceFreeze } from './evidence-freeze';
 import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
@@ -124,8 +125,15 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
-  reportEvidenceRetentionPart(),
-  appealEvidenceRetentionPart(),
+  // P-1063: each row's frozen copy goes with it (the evidence token's originals).
+  reportEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  appealEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
   authRecordsRetentionPart(),
   notificationHistoryRetentionPart(),
@@ -245,6 +253,8 @@ export const jobs: JobDefinition[] = [
   authOnboardingPurge,
   // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
   evidencePurge,
+  // P-1063 (TRX-839; GAP-MOD09-101): report and appeal evidence frozen into copies of their own.
+  evidenceFreeze,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
