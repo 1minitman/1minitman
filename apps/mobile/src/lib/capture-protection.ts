@@ -3,7 +3,7 @@ import {
   enableAppSwitcherProtectionAsync,
   usePreventScreenCapture,
 } from 'expo-screen-capture';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import { Platform } from 'react-native';
 
 /**
@@ -21,7 +21,10 @@ import { Platform } from 'react-native';
 let covered = 0;
 
 export const useCaptureProtection = (key: string) => {
-  usePreventScreenCapture(key);
+  // One tag per mounted screen: expo-screen-capture keeps its tags in a Set and allows capture
+  // again once it is empty, so a shared tag would let BL5's unmount lift BL1's protection
+  // beneath it (reviewer, #1034).
+  usePreventScreenCapture(`${key}:${useId()}`);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     covered += 1;

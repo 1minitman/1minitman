@@ -583,6 +583,6 @@ describe('payment screens are protected from capture (P-1044, STD-12 section 3.4
   ] as const)('%s', async (_name, ui) => {
     jest.mocked(usePreventScreenCapture).mockClear();
     await show(ui());
-    expect(usePreventScreenCapture).toHaveBeenCalledWith('payment');
+    expect(usePreventScreenCapture).toHaveBeenCalledWith(expect.stringMatching(/^payment:/));
   });
 });
