@@ -108,6 +108,13 @@ test.describe('admins list', () => {
     await expect(table.getByRole('row')).toHaveCount(6);
   });
 
+  test('Clear all takes the search and the filters off the address (P-1108)', async ({ page }) => {
+    await open(page, '/access/admins?q=ada&status=active');
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).not.toHaveURL(/[?&](q|status)=/);
+    await expect(page.getByRole('searchbox').first()).toHaveValue('');
+  });
+
   test('keeps filters typed plainly in the address', async ({ page }) => {
     // The router reads these as a boolean and a number; the API still gets its own text.
     const console = await open(page, '/access/admins?mfa_gap=true&inactive_days=60');

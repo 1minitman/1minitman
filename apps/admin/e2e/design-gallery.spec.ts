@@ -141,6 +141,9 @@ test.describe('keyboard only', () => {
     await page.keyboard.press('Enter');
     await expect(rows).toHaveCount(5);
     await expect(page.getByRole('button', { name: /^Remove filter/ })).toHaveCount(0);
+    // P-1108: and the search stays empty after its wait.
+    await expect(page.getByRole('searchbox', { name: 'Search members' })).toHaveValue('');
+    await expect(rows).toHaveCount(5);
   });
 
   test('form: a failed submit focuses the first invalid field and lists the failures; a valid one saves', async ({
