@@ -30,9 +30,19 @@ describe('migration 0324: the retired keys', () => {
 });
 
 describe.skipIf(!ready)('migration 0324 on PostgreSQL', () => {
-  test('deletes the retired keys in every locale, keeps every other row, and runs twice', async () => {
+  test('deletes the retired keys in every locale, keeps live siblings and every other row, and runs twice', async () => {
     const keep = `t0324.${crypto.randomUUID().slice(0, 8)}.keep`;
+    // Live keys next to the retired ones (same namespaces): a delete that reached past the list
+    // (by prefix or LIKE) would take them, so they must survive, and so must every other row.
+    const live = [
+      'auth.enterCode.sent',
+      'settings.devices',
+      'groups.memberCount',
+      'common.ago.minute',
+      'billing.lapse.tally.photos',
+    ];
     const some = retired.slice(0, 3);
+    const seeded: string[] = [];
     try {
       for (const key of some) {
         await owner`
@@ -41,14 +51,29 @@ describe.skipIf(!ready)('migration 0324 on PostgreSQL', () => {
                  (${key}, 'pcm', 'old', 'draft')
           ON CONFLICT (key, locale) DO NOTHING`;
       }
-      await owner`INSERT INTO i18n_strings (key, locale, value, status) VALUES (${keep}, 'en', 'K', 'published')`;
+      for (const key of [...live, keep]) {
+        const made = await owner`
+          INSERT INTO i18n_strings (key, locale, value, status) VALUES (${key}, 'en', 'K', 'published')
+          ON CONFLICT (key, locale) DO NOTHING RETURNING key`;
+        if (made.length > 0) seeded.push(key);
+      }
+      const others = async () =>
+        Number(
+          (
+            await owner<{ n: string }[]>`
+              SELECT count(*)::text AS n FROM i18n_strings WHERE NOT (key = ANY(${retired}))`
+          )[0]!.n,
+        );
+      const before = await others();
       await owner.unsafe(sqlText);
       await owner.unsafe(sqlText);
+      expect(await others()).toBe(before);
       const left = await owner<{ key: string }[]>`
-        SELECT key FROM i18n_strings WHERE key = ANY(${[...retired, keep]})`;
-      expect(left.map((row) => row.key)).toEqual([keep]);
+        SELECT key FROM i18n_strings WHERE key = ANY(${[...retired, ...live, keep]}) AND locale = 'en'
+        ORDER BY key`;
+      expect(left.map((row) => row.key)).toEqual([...live, keep].sort());
     } finally {
-      await owner`DELETE FROM i18n_strings WHERE key = ${keep}`;
+      if (seeded.length > 0) await owner`DELETE FROM i18n_strings WHERE key = ANY(${seeded})`;
     }
   });
 });
