@@ -96,6 +96,21 @@ export interface CredentialConfig {
 }
 
 /** Counting through `rate_limit_policies` (`checkRateLimit`), and reading a running lock. */
+/**
+ * P-1050 (TRX-826): the bound on held sign-in answers. Past the account-wide count, one delayed
+ * wrong password per account is in flight at a time (the slot); an address that has had a wrong
+ * password past the count is marked for the count's window. Redis in production; a failure reads
+ * as no slot and no mark (the throttle only slows, it never refuses on its own failure).
+ */
+export interface WrongPasswordThrottle {
+  /** Takes the account's slot for `ms`; false when another request holds it. */
+  take(accountHash: string, ms: number): Promise<boolean>;
+  release(accountHash: string): Promise<void>;
+  held(accountHash: string): Promise<boolean>;
+  mark(pairHash: string, seconds: number): Promise<void>;
+  marked(pairHash: string): Promise<boolean>;
+}
+
 export interface PolicyCounter {
   hit(policyKey: string, subject: string): Promise<RateLimitCheck>;
   /** Seconds left on `lock:{policy}:{subject}`, 0 when none. */

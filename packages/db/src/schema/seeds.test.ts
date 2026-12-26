@@ -142,9 +142,11 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // is public.
     // 0291 (TRX-646, P-0871) adds investors.grant_link_days, not public, set (7).
     // 0293 (TRX-781, P-1005) adds eight vendor timeout keys (vendors.*.timeout_ms), none public,
-    // all set.
+    // all set. 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and
+    // publish_timeout_ms (1000), neither public, both set.
     // 0307 (TRX-825, P-1049) adds sms.allowed_countries, not public, set (the launch markets).
-    expect(row).toEqual({ all: 262, public: 65, notSet: 19 });
+    // 0308 (TRX-826, P-1050) adds login.wrong_password_delay_ms, not public, set (2000).
+    expect(row).toEqual({ all: 264, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

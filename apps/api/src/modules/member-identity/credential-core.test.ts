@@ -33,6 +33,7 @@ import {
   argon2CodeHasher,
   COOLDOWN_TIMEOUT_MS,
   createMemoryResendCooldown,
+  createMemoryWrongPasswordThrottle,
   createPolicyCounter,
   createRedisResendCooldown,
   integrityVerifierFor,
@@ -786,6 +787,111 @@ describe('sign-in lockout (rule 8)', () => {
     }
     expect(slept).toEqual([2000, 2000]);
     expect(await lockout.assertNotLocked(EMAIL, '192.0.2.9')).toBeUndefined();
+  });
+
+  describe('P-1050: one held answer per account (coordinator, 26 Dec 2026)', () => {
+    const OWNER_IP = '203.0.113.7';
+    const GUESSER_IP = '198.51.100.1';
+    const OTHER_GUESSER_IP = '198.51.100.2';
+    /** A wait the test ends by hand, so a guesser's answer stays held while others arrive. */
+    const setup = async () => {
+      const h = await harness({
+        policies: SEEDED.map((p) => (p.key === 'login.account' ? { ...p, maxRequests: 1 } : p)),
+      });
+      const waits: (() => void)[] = [];
+      const throttle = createMemoryWrongPasswordThrottle(() => h.now());
+      const lockout = createLockoutService({
+        store: h.memory.store,
+        counter: h.counter,
+        throttle,
+        wrongPasswordDelayMs: () => Promise.resolve(2000),
+        sleep: () => new Promise<void>((resolve) => waits.push(resolve)),
+        now: () => new Date(h.now()),
+      });
+      return { h, lockout, waits, throttle };
+    };
+
+    test('a held answer takes the slot; a second guess past the count, while it is held, is 429 at once', async () => {
+      const { lockout, waits } = await setup();
+      // The first wrong password is within the count (1); the second is past it and is held.
+      expect(await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP)).toBeNull();
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(waits).toHaveLength(1);
+      // The same address again: refused before its password is read.
+      const before = await problemOf(lockout.assertNotLocked(EMAIL, GUESSER_IP));
+      expect(before.code).toBe('rate_limited');
+      expect(before.details.retry_after_seconds).toBe(2);
+      // A fresh, unmarked address past the count while the slot is held: its password is checked
+      // (that is how it got here), it is answered 429 at once without waiting, and it is marked, so
+      // its next try is refused before its password is read. Held answers stay one per account.
+      const extra = await problemOf(lockout.recordWrongPassword(EMAIL, null, OTHER_GUESSER_IP));
+      expect(extra.code).toBe('rate_limited');
+      expect(waits).toHaveLength(1);
+      expect((await problemOf(lockout.assertNotLocked(EMAIL, OTHER_GUESSER_IP))).code).toBe(
+        'rate_limited',
+      );
+      waits[0]!();
+      expect(await held).toBeNull();
+    });
+
+    test("a fresh address's password is checked (and a right one signs in) while another address holds the slot", async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(waits).toHaveLength(1);
+      // The owner, from an address with no wrong password past the count, is not refused.
+      expect(await lockout.assertNotLocked(EMAIL, OWNER_IP)).toBeUndefined();
+      waits[0]!();
+      await held;
+    });
+
+    test('once the slot is free, the marked address waits again rather than being refused', async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const first = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      waits[0]!();
+      await first;
+      expect(await lockout.assertNotLocked(EMAIL, GUESSER_IP)).toBeUndefined();
+    });
+
+    test('a throttle that cannot answer slows nobody and refuses nobody: the owner signs in', async () => {
+      const { h } = await setup();
+      // As the Redis adapter answers when Redis fails (credential-core.integration.test.ts):
+      // no slot held, no mark, and a slot always taken.
+      const down = createLockoutService({
+        store: h.memory.store,
+        counter: h.counter,
+        throttle: {
+          take: () => Promise.resolve(true),
+          release: () => Promise.resolve(),
+          held: () => Promise.resolve(false),
+          mark: () => Promise.resolve(),
+          marked: () => Promise.resolve(false),
+        },
+        wrongPasswordDelayMs: () => Promise.resolve(2000),
+        sleep: () => Promise.resolve(),
+        now: () => new Date(h.now()),
+      });
+      for (let i = 0; i < 3; i += 1) await down.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      expect(await down.assertNotLocked(EMAIL, OWNER_IP)).toBeUndefined();
+      expect(await down.assertNotLocked(EMAIL, GUESSER_IP)).toBeUndefined();
+    });
+
+    test('re-auth (no address) is never answered 429: with the slot busy it goes on at once', async () => {
+      const { lockout, waits } = await setup();
+      await lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      const held = lockout.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(await lockout.assertNotLocked(EMAIL)).toBeUndefined();
+      expect(await lockout.recordWrongPassword(EMAIL, null)).toBeNull();
+      expect(waits).toHaveLength(1);
+      waits[0]!();
+      await held;
+    });
   });
 
   test('another account is not paused', async () => {

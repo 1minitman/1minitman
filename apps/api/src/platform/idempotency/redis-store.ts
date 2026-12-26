@@ -1,4 +1,5 @@
 import type { RedisClient } from 'bun';
+import { liveValue, type LiveNumber } from '../settings/live-settings';
 import type { IdempotencyRecord, IdempotencyStore } from './store';
 
 /**
@@ -6,6 +7,8 @@ import type { IdempotencyRecord, IdempotencyStore } from './store';
  * section 6: every Redis command has a timeout; the Bun client queues commands while it
  * reconnects). A **Recommendation** to move into `remote_config` with the other timeouts
  * (GAP-STD16-02).
+ * P-1006 (TRX-782): main.ts passes the live `vendors.redis.command_timeout_ms` (migration 0297),
+ * read at each command; this stays the coded default.
  */
 export const IDEMPOTENCY_STORE_TIMEOUT_MS = 100;
 
@@ -32,15 +35,16 @@ if v and cjson.decode(v).owner == ARGV[1] then redis.call('DEL', KEYS[1]) end
 return 0
 `;
 
-const withTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
+const withTimeout = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
         timer = setTimeout(
-          () => reject(new Error(`idempotency store timed out after ${timeoutMs} ms`)),
-          timeoutMs,
+          () => reject(new Error(`idempotency store timed out after ${ms} ms`)),
+          ms,
         );
       }),
     ]);
@@ -51,7 +55,7 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> =
 
 export const createRedisIdempotencyStore = (
   redis: RedisClient,
-  timeoutMs: number = IDEMPOTENCY_STORE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = IDEMPOTENCY_STORE_TIMEOUT_MS,
 ): IdempotencyStore => {
   const run = (script: string, key: string, args: string[]) =>
     withTimeout<unknown>(redis.send('EVAL', [script, '1', key, ...args]), timeoutMs);
