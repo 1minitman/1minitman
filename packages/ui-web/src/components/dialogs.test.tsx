@@ -149,9 +149,10 @@ describe('ConfirmDialog', () => {
   // data again and the opener's row goes.
   it('moves focus to the main region when the opener goes just after it closes', async () => {
     const user = userEvent.setup();
-    const RemovedLater = () => {
+    // The test removes the opener itself (a re-render without it) once focus is back on it, so
+    // no timer races a slow run.
+    const RemovedLater = ({ present }: { present: boolean }) => {
       const [open, setOpen] = useState(false);
-      const [present, setPresent] = useState(true);
       return (
         <main>
           {present ? <Button onClick={() => setOpen(true)}>Remove Laptop</Button> : null}
@@ -161,20 +162,18 @@ describe('ConfirmDialog', () => {
             title="Remove Laptop?"
             description="You can no longer sign in with it."
             labels={{ confirm: 'Remove', cancel: 'Cancel' }}
-            onConfirm={() => {
-              setOpen(false);
-              window.setTimeout(() => setPresent(false), 20);
-            }}
+            onConfirm={() => setOpen(false)}
           />
         </main>
       );
     };
-    render(<RemovedLater />);
+    const { rerender } = render(<RemovedLater present />);
     await user.click(screen.getByRole('button', { name: 'Remove Laptop' }));
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Remove Laptop' })).toHaveFocus(),
     );
+    rerender(<RemovedLater present={false} />);
     await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
   });
 
