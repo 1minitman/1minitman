@@ -535,6 +535,15 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
       withAdminTx(database, async (tx) => {
         await tx.delete(i18nStrings).where(inArray(i18nStrings.key, keys));
       });
+    const latestPublishId = async () => {
+      const [latest] = await database.db
+        .select({ id: i18nPublishes.id })
+        .from(i18nPublishes)
+        .where(eq(i18nPublishes.locale, 'fr'))
+        .orderBy(desc(i18nPublishes.version))
+        .limit(1);
+      return latest!.id;
+    };
     const servedKeys = async () => {
       clock += CATALOGUE_CACHE_MS;
       const served = JSON.parse((await translations.catalogue('fr')).body) as {
@@ -552,6 +561,13 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     const dropOne = await publish(editor.cookie, 'fr');
     expect(dropOne.status).toBe(200);
     expect((await json<{ changed: number }>(dropOne)).changed).toBe(1);
+    // The audit says what left: the count and the key; no override was needed.
+    const smallAudit = (await auditOf('i18n.publish', await latestPublishId()))?.after as Record<
+      string,
+      unknown
+    >;
+    expect(smallAudit).toMatchObject({ dropped: 1, dropped_keys: one });
+    expect(smallAudit).not.toHaveProperty('mass_drop_allowed');
     expect(Object.hasOwn(await servedKeys(), one[0]!)).toBe(false);
 
     // 51 at once: refused without the flag, nothing recorded; then allowed with it.
@@ -573,6 +589,13 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     });
     expect(allowed.status).toBe(200);
     await expectContract(adminI18nPublishRoute, allowed, 200);
+    // The override is on the record, with the exact count and the keys.
+    const massAudit = (await auditOf('i18n.publish', await latestPublishId()))?.after as Record<
+      string,
+      unknown
+    >;
+    expect(massAudit).toMatchObject({ dropped: 51, mass_drop_allowed: true });
+    expect([...(massAudit.dropped_keys as string[])].sort()).toEqual([...many].sort());
     const left = await servedKeys();
     expect(many.some((key) => Object.hasOwn(left, key))).toBe(false);
   });

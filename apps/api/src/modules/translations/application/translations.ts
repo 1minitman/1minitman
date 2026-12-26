@@ -89,6 +89,10 @@ export interface PublishPlan {
   sha256: string;
   stringsCount: number;
   changed: number;
+  /** Keys with no row left that this publish removed (P-1095), in key order. */
+  dropped: string[];
+  /** Whether more than MAX_DROPPED_KEYS were dropped under `allow_mass_drop` (P-1095). */
+  massDropAllowed: boolean;
 }
 
 export interface TranslationsRepository {
@@ -291,7 +295,15 @@ export const createTranslations = (deps: {
             detail: 'the snapshot could not be written',
           });
         }
-        return { version, storageKey, sha256, stringsCount: Object.keys(strings).length, changed };
+        return {
+          version,
+          storageKey,
+          sha256,
+          stringsCount: Object.keys(strings).length,
+          changed,
+          dropped,
+          massDropAllowed: dropped.length > MAX_DROPPED_KEYS,
+        };
       });
     },
 

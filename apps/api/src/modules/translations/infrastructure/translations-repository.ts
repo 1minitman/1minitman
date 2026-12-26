@@ -65,6 +65,9 @@ const one = <T>(rows: T[]): T => {
   return row;
 };
 
+/** The most dropped key names one publish's audit row lists; the count is always exact. */
+const AUDITED_DROPPED_KEYS = 100;
+
 export const createTranslationsRepository = (databases: {
   admin: Database;
   member: Database;
@@ -236,8 +239,22 @@ export const createTranslationsRepository = (databases: {
             changed: result.changed,
             sha256: result.sha256,
             storage_key: result.storageKey,
+            // P-1095: what left the catalogue, and the override when more than 50 did.
+            dropped: result.dropped.length,
+            dropped_keys: result.dropped.slice(0, AUDITED_DROPPED_KEYS),
+            ...(result.massDropAllowed ? { mass_drop_allowed: true } : {}),
           },
-          plain: ['locale', 'version', 'strings_count', 'changed', 'sha256', 'storage_key'],
+          plain: [
+            'locale',
+            'version',
+            'strings_count',
+            'changed',
+            'sha256',
+            'storage_key',
+            'dropped',
+            'dropped_keys',
+            'mass_drop_allowed',
+          ],
         });
         return { ...result, publishedAt: recorded.publishedAt };
       }),
