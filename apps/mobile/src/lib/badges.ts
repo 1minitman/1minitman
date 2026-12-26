@@ -50,7 +50,8 @@ export const useUnread = (): MeUnread | undefined => {
   useEffect(() => {
     const bus = realtime().bus;
     const offs = BADGE_EVENTS.map((event) =>
-      bus.on(event, () => void queryClient.invalidateQueries({ queryKey: ME_KEY })),
+      // P-1102: `/v1/me` itself, not every `['me', …]` read under it.
+      bus.on(event, () => void queryClient.invalidateQueries({ queryKey: ME_KEY, exact: true })),
     );
     return () => offs.forEach((off) => off());
   }, [queryClient]);
