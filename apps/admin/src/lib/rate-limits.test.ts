@@ -25,6 +25,7 @@ const row = (change: Partial<RateLimit> = {}): RateLimit => ({
   algorithm: 'sliding_window',
   applies_to: 'POST /v1/verification/phone/confirm',
   is_active: true,
+  fail_closed: false,
   description: 'Wrong SMS codes',
   approval_id: null,
   updated_by: null,

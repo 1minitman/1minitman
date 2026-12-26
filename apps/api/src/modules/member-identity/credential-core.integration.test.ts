@@ -16,6 +16,7 @@ import { destinationHash } from './domain/otp';
 import { createCredentialCore } from './index';
 import {
   createRedisResendCooldown,
+  createRedisWrongPasswordThrottle,
   localIntegrityVerifier,
   otpCooldownKey,
 } from './infrastructure/credential-adapters';
@@ -323,6 +324,42 @@ describe.skipIf(!ready)('resend cool-down in Redis', () => {
     const ttl = await redis!.ttl(`otp:cooldown:${hash}`);
     expect(ttl).toBeGreaterThan(55);
     expect(ttl).toBeLessThanOrEqual(60);
+  });
+});
+
+describe.skipIf(!ready)('the held-answer slot in Redis (P-1050)', () => {
+  test('one slot per account until released or expired; a mark lives for its seconds', async () => {
+    const account = accountSubject(`slot-${run}@example.test`);
+    const pair = `${account}-pair`;
+    redisKeys.add(`login:slot:${account}`);
+    redisKeys.add(`login:past:${pair}`);
+    const throttle = createRedisWrongPasswordThrottle(redis!);
+    expect(await throttle.held(account)).toBe(false);
+    expect(await throttle.take(account, 3000)).toBe(true);
+    expect(await throttle.take(account, 3000)).toBe(false);
+    expect(await throttle.held(account)).toBe(true);
+    const ttl = await redis!.pttl(`login:slot:${account}`);
+    expect(ttl).toBeGreaterThan(2000);
+    expect(ttl).toBeLessThanOrEqual(3000);
+    await throttle.release(account);
+    expect(await throttle.held(account)).toBe(false);
+    expect(await throttle.marked(pair)).toBe(false);
+    await throttle.mark(pair, 900);
+    expect(await throttle.marked(pair)).toBe(true);
+    const markTtl = await redis!.ttl(`login:past:${pair}`);
+    expect(markTtl).toBeGreaterThan(890);
+    expect(markTtl).toBeLessThanOrEqual(900);
+  });
+
+  test('Redis unreachable: no slot is reported held and no mark is read', async () => {
+    const dead = new RedisClient('redis://127.0.0.1:1', { connectionTimeout: 50, maxRetries: 0 });
+    try {
+      const throttle = createRedisWrongPasswordThrottle(dead, 50);
+      expect(await throttle.held('a')).toBe(false);
+      expect(await throttle.marked('p')).toBe(false);
+    } finally {
+      dead.close();
+    }
   });
 });
 
