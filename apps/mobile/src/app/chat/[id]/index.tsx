@@ -34,7 +34,7 @@ import { useIsOnline } from '@/lib/network';
 import { outbox, useOutboxStore } from '@/lib/outbox';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
-import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import {
   CHAT_VOICE_MAX_DEFAULT,
   ChatVoiceMaxSchema,
@@ -94,7 +94,9 @@ export default function ChatScreen() {
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
+  const me =
+    useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS }).data?.id ??
+    null;
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;

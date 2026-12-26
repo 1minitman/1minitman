@@ -5,6 +5,7 @@ import { watchNetwork } from '@/lib/network';
 import { watchAppFocus } from '@/lib/query-client';
 import { registerReactionSender } from '@/lib/discovery';
 import { watchReconnect } from '@/lib/reconnect';
+import { noteFreshMe, resetFreshMe } from '@/lib/auth/restored-me';
 import { AppProviders } from './app-providers';
 
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
@@ -54,5 +55,26 @@ describe('AppProviders', () => {
     expect(stopFocus).toHaveBeenCalledTimes(1);
     expect(stopReconnect).toHaveBeenCalledTimes(1);
     expect(stopReactions).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the /v1/me the session just read into the cache the badges read (P-1101)', async () => {
+    const Peek = () => {
+      const cached = useQueryClient().getQueryData<{ id: string }>(['me']);
+      return <Text>{cached?.id ?? 'none'}</Text>;
+    };
+    noteFreshMe({ id: 'fresh-me' } as never, Date.now());
+    const view = await render(
+      <AppProviders>
+        <Peek />
+      </AppProviders>,
+    );
+    await view.rerender(
+      <AppProviders>
+        <Peek />
+      </AppProviders>,
+    );
+    expect(screen.getByText('fresh-me')).toBeTruthy();
+    resetFreshMe();
+    await view.unmount();
   });
 });

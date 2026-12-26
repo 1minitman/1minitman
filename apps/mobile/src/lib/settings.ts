@@ -19,6 +19,13 @@ export type MemberSettings = z.infer<typeof MemberSettingsSchema>;
 export type { SignInMethod };
 
 export const ME_KEY = ['me'] as const;
+
+/**
+ * How long `/v1/me` counts as fresh without an event or an edit (P-1101): the answer the session
+ * read at start-up is used by every screen that mounts then, instead of each asking again. Every
+ * edit and every badge event still invalidates it at once.
+ */
+export const FRESH_ME_MS = 30_000;
 export const SETTINGS_KEY = ['me', 'settings'] as const;
 export const SIGN_IN_METHODS_KEY = ['me', 'sign-in-methods'] as const;
 

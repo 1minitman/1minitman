@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import type { z } from 'zod';
 import { realtime } from './realtime/realtime';
-import { ME_KEY, settingsCalls } from './settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from './settings';
 
 /**
  * The tab badges (MOD-08-MOB-01, P-0945; TRX-035, P-0882): `GET /v1/me`'s `unread`, each count as
@@ -46,7 +46,7 @@ export const BADGE_EVENTS = [
 /** `/v1/me`'s counts, kept fresh by the socket while the tabs are mounted. */
 export const useUnread = (): MeUnread | undefined => {
   const queryClient = useQueryClient();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   useEffect(() => {
     const bus = realtime().bus;
     const offs = BADGE_EVENTS.map((event) =>
