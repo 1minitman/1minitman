@@ -77,9 +77,14 @@ export const createRedisResendCooldown = (
 export const wrongPasswordSlotKey = (accountHash: string) => `login:slot:${accountHash}`;
 export const wrongPasswordMarkKey = (pairHash: string) => `login:past:${pairHash}`;
 
+/** Deletes the slot only while it holds the caller's token (review of #1023). */
+const RELEASE_SLOT =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
 /**
- * The bound on held sign-in answers in Redis. A Redis failure reads as no slot taken elsewhere and
- * no mark (the throttle only slows; the lockouts themselves fail closed through their policies).
+ * The bound on held sign-in answers in Redis. A Redis failure reads as no slot held, no mark, and
+ * a slot that cannot be taken ('unavailable': the answer is not delayed); the lockouts themselves
+ * fail closed through their policies.
  */
 export const createRedisWrongPasswordThrottle = (
   redis: RedisClient,
@@ -90,20 +95,23 @@ export const createRedisWrongPasswordThrottle = (
   return {
     async take(accountHash, ms) {
       try {
+        const token = crypto.randomUUID();
         const set: unknown = await run('SET', [
           wrongPasswordSlotKey(accountHash),
-          '1',
+          token,
           'NX',
           'PX',
           String(Math.max(1, Math.ceil(ms))),
         ]);
-        return set === 'OK';
+        return set === 'OK' ? { kind: 'taken', token } : { kind: 'busy' };
       } catch {
-        return true;
+        return { kind: 'unavailable' };
       }
     },
-    async release(accountHash) {
-      await run('DEL', [wrongPasswordSlotKey(accountHash)]).catch(() => undefined);
+    async release(accountHash, token) {
+      await run('EVAL', [RELEASE_SLOT, '1', wrongPasswordSlotKey(accountHash), token]).catch(
+        () => undefined,
+      );
     },
     async held(accountHash) {
       const found: unknown = await run('EXISTS', [wrongPasswordSlotKey(accountHash)]).catch(
@@ -131,16 +139,23 @@ export const createMemoryWrongPasswordThrottle = (
   now: () => number = Date.now,
 ): WrongPasswordThrottle => {
   const until = new Map<string, number>();
+  const tokens = new Map<string, string>();
   const live = (key: string) => (until.get(key) ?? 0) > now();
   return {
     take(accountHash, ms) {
       const key = wrongPasswordSlotKey(accountHash);
-      if (live(key)) return Promise.resolve(false);
+      if (live(key)) return Promise.resolve({ kind: 'busy' } as const);
+      const token = crypto.randomUUID();
       until.set(key, now() + ms);
-      return Promise.resolve(true);
+      tokens.set(key, token);
+      return Promise.resolve({ kind: 'taken', token } as const);
     },
-    release(accountHash) {
-      until.delete(wrongPasswordSlotKey(accountHash));
+    release(accountHash, token) {
+      const key = wrongPasswordSlotKey(accountHash);
+      if (tokens.get(key) === token) {
+        until.delete(key);
+        tokens.delete(key);
+      }
       return Promise.resolve();
     },
     held: (accountHash) => Promise.resolve(live(wrongPasswordSlotKey(accountHash))),

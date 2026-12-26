@@ -85,15 +85,18 @@ export const createLockoutService = (deps: LockoutServiceDeps) => {
     }
     const account = accountSubject(email);
     if (ip) await deps.throttle.mark(accountIpSubject(email, ip), windowSeconds);
-    if (await deps.throttle.take(account, delay + 1000)) {
+    const slot = await deps.throttle.take(account, delay + 1000);
+    if (slot.kind === 'taken') {
       try {
         await sleep(delay);
       } finally {
-        await deps.throttle.release(account);
+        await deps.throttle.release(account, slot.token);
       }
-    } else if (ip) {
+    } else if (slot.kind === 'busy' && ip) {
       throw new ProblemError('rate_limited', { retry_after_seconds: await retryAfter() });
     }
+    // 'unavailable' (review of #1023): failing open means not waiting, so the one-held-answer
+    // bound never turns into every guess sleeping while the store is down.
   };
 
   /**

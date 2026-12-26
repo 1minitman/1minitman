@@ -335,13 +335,18 @@ describe.skipIf(!ready)('the held-answer slot in Redis (P-1050)', () => {
     redisKeys.add(`login:past:${pair}`);
     const throttle = createRedisWrongPasswordThrottle(redis!);
     expect(await throttle.held(account)).toBe(false);
-    expect(await throttle.take(account, 3000)).toBe(true);
-    expect(await throttle.take(account, 3000)).toBe(false);
+    const slot = await throttle.take(account, 3000);
+    expect(slot.kind).toBe('taken');
+    expect((await throttle.take(account, 3000)).kind).toBe('busy');
     expect(await throttle.held(account)).toBe(true);
     const ttl = await redis!.pttl(`login:slot:${account}`);
     expect(ttl).toBeGreaterThan(2000);
     expect(ttl).toBeLessThanOrEqual(3000);
-    await throttle.release(account);
+    // Another request's token never frees the slot (review of #1023: a sleep that overran the TTL
+    // while the slot was retaken releases nothing).
+    await throttle.release(account, 'not-this-slot');
+    expect(await throttle.held(account)).toBe(true);
+    await throttle.release(account, slot.kind === 'taken' ? slot.token : '');
     expect(await throttle.held(account)).toBe(false);
     expect(await throttle.marked(pair)).toBe(false);
     await throttle.mark(pair, 900);
@@ -357,6 +362,8 @@ describe.skipIf(!ready)('the held-answer slot in Redis (P-1050)', () => {
       const throttle = createRedisWrongPasswordThrottle(dead, 50);
       expect(await throttle.held('a')).toBe(false);
       expect(await throttle.marked('p')).toBe(false);
+      // A slot cannot be taken: the caller answers at once, neither waiting nor refusing.
+      expect(await throttle.take('a', 3000)).toEqual({ kind: 'unavailable' });
     } finally {
       dead.close();
     }

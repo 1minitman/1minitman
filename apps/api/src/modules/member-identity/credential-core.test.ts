@@ -861,22 +861,33 @@ describe('sign-in lockout (rule 8)', () => {
     test('a throttle that cannot answer slows nobody and refuses nobody: the owner signs in', async () => {
       const { h } = await setup();
       // As the Redis adapter answers when Redis fails (credential-core.integration.test.ts):
-      // no slot held, no mark, and a slot always taken.
+      // no slot held, no mark, and a slot that cannot be taken. Failing open means not waiting
+      // (review of #1023): every guess past the count is answered at once, none 429.
+      let slept = 0;
       const down = createLockoutService({
         store: h.memory.store,
         counter: h.counter,
         throttle: {
-          take: () => Promise.resolve(true),
+          take: () => Promise.resolve({ kind: 'unavailable' }),
           release: () => Promise.resolve(),
           held: () => Promise.resolve(false),
           mark: () => Promise.resolve(),
           marked: () => Promise.resolve(false),
         },
         wrongPasswordDelayMs: () => Promise.resolve(2000),
-        sleep: () => Promise.resolve(),
+        sleep: () => {
+          slept += 1;
+          return Promise.resolve();
+        },
         now: () => new Date(h.now()),
       });
-      for (let i = 0; i < 3; i += 1) await down.recordWrongPassword(EMAIL, null, GUESSER_IP);
+      // Each guess resolves (a lock may start, which is the policies' answer, not the throttle's);
+      // none is refused 429 and none waits.
+      // login.account is 1 here, so guesses 2 and 3 are past the account-wide count.
+      for (let i = 0; i < 3; i += 1) {
+        await down.recordWrongPassword(EMAIL, null, GUESSER_IP); // a 429 would reject here
+      }
+      expect(slept).toBe(0);
       expect(await down.assertNotLocked(EMAIL, OWNER_IP)).toBeUndefined();
       expect(await down.assertNotLocked(EMAIL, GUESSER_IP)).toBeUndefined();
     });

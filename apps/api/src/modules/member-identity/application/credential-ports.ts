@@ -102,10 +102,18 @@ export interface CredentialConfig {
  * password past the count is marked for the count's window. Redis in production; a failure reads
  * as no slot and no mark (the throttle only slows, it never refuses on its own failure).
  */
+/**
+ * The account's slot for one held answer: taken (with the token that releases it), busy (another
+ * request holds it), or unavailable (the store cannot answer: nobody waits, nobody is refused).
+ */
+export type ThrottleSlot =
+  { kind: 'taken'; token: string } | { kind: 'busy' } | { kind: 'unavailable' };
+
 export interface WrongPasswordThrottle {
-  /** Takes the account's slot for `ms`; false when another request holds it. */
-  take(accountHash: string, ms: number): Promise<boolean>;
-  release(accountHash: string): Promise<void>;
+  /** Takes the account's slot for `ms`. */
+  take(accountHash: string, ms: number): Promise<ThrottleSlot>;
+  /** Frees the slot only while it still holds this token (a slot that expired and was retaken is left). */
+  release(accountHash: string, token: string): Promise<void>;
   held(accountHash: string): Promise<boolean>;
   mark(pairHash: string, seconds: number): Promise<void>;
   marked(pairHash: string): Promise<boolean>;
