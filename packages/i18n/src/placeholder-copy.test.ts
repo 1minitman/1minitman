@@ -9,7 +9,7 @@ describe('the placeholder copy register (P-0951)', () => {
   const catalogue = en as Record<string, string>;
 
   test('93 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(93);
+    expect(keys).toHaveLength(94);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
@@ -21,7 +21,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD09-94': 9,
       'GAP-MOD09-47': 4,
       'GAP-MOD02-15': 30,
-      'GAP-MOD02-10': 25,
+      'GAP-MOD02-10': 26,
     });
   });
 });

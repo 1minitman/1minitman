@@ -5,7 +5,9 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 25 (P-1016, the console's own wording for API refusals; English only)
+  // GAP-MOD02-10: 26 (P-1016, the console's own wording for API refusals; English only; P-1043
+  // adds the export link's life, now at most an hour and set by a key, so without a number)
+  'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
