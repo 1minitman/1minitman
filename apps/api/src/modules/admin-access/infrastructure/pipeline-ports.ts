@@ -1,4 +1,4 @@
-import type { Database } from '@1minitman/db';
+import { REMOTE_CONFIG_KEYS, type Database } from '@1minitman/db';
 import { isIP } from 'node:net';
 import { adminPermissions, adminSessions, adminUsers, remoteConfig } from '@1minitman/db/schema';
 import { and, eq, gt, sql } from 'drizzle-orm';
@@ -162,6 +162,24 @@ const ipCheck =
     return allow;
   };
 
+const REAUTH_WINDOW_KEY = REMOTE_CONFIG_KEYS['admin.reauth_window_minutes'];
+
+/**
+ * P-1043 (TRX-819; survey P-1040): `admin.reauth_window_minutes` held to the key's own bounds
+ * (1–5 minutes, from the generated key specs), as P-0995's `clampDownloadSeconds` holds
+ * `storage.download_url_seconds`. The config write path checks the bounds, the database does not:
+ * a stored 60 must not stretch step-up past five minutes, and a stored 0 or negative acts as the
+ * minimum. Undefined for a missing or unreadable value (null, empty, not a number), which refuses.
+ */
+export const clampReauthWindowMinutes = (raw: unknown): number | undefined => {
+  const value =
+    typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')
+      ? Number(raw)
+      : Number.NaN;
+  if (!Number.isFinite(value)) return undefined;
+  return Math.min(REAUTH_WINDOW_KEY.max, Math.max(REAUTH_WINDOW_KEY.min, Math.floor(value)));
+};
+
 /**
  * Step 6: a `requires_reauth` permission needs a factor checked within
  * `admin.reauth_window_minutes` on this session (rule 6): `reauth_at`, set at sign-in, by
@@ -179,10 +197,10 @@ const reauthCheck =
     // A key the catalogue does not know is a bug in the route: refuse rather than skip step-up.
     if (!flag) return { allow: false, code: 'permission', details: { permission } };
     if (!flag.requiresReauth) return allow;
-    const minutes = Number(await readWindow());
+    const minutes = clampReauthWindowMinutes(await readWindow());
     // `permission` names the action in the StepUpDialog (MOD-01-API-05).
     const refused = { allow: false, code: 'reauth_required', details: { permission } } as const;
-    if (!Number.isFinite(minutes) || minutes <= 0) return refused;
+    if (minutes === undefined) return refused;
     const since = new Date(now().getTime() - minutes * 60_000);
     const [fresh] = await database.db
       .select({ id: adminSessions.id })

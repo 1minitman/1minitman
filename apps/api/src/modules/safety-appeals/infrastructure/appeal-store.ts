@@ -6,7 +6,7 @@ import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
-import { signEvidenceOriginal } from '../../member-profile';
+import { signEvidenceOriginal, variantKeyOf } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
 import { CASE_HISTORY_SETTINGS } from '../../safety-cases/infrastructure/case-store';
 import type {
@@ -269,8 +269,15 @@ const notifyMember = (tx: Tx, row: Row) =>
  * own `evidence` uploads (`ownEvidence`), which `media.process` cleans into `originals` and gives
  * no renditions, so they are signed there once processed. Anything else is signed as A13 signs it:
  * `review`, else `original`, in variants; never the raw upload.
+ *
+ * P-1043 (TRX-819; survey P-1040): anything else is signed only from a rendition whose key is in
+ * the member's own `u/<user>/<media>/` layout, with a media type (`variantKeyOf`, the report
+ * evidence path's check), so a stored key naming another member's object is never signed. The
+ * asset's moderation status does not matter (coordinator ruling, 26 Dec 2026): a reviewer still
+ * sees a photo its owner deleted or a moderator rejected or hid; one with no rendition yet has
+ * nothing to sign. GAP-MOD09-101: this is the live asset, not a frozen copy (P-1063).
  */
-const signed = (
+export const signedAppealMedia = (
   item: {
     media_id: string;
     user_id: string;
@@ -300,11 +307,13 @@ const signed = (
       ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
       : none;
   }
-  const rendition = item.variants?.review ?? item.variants?.original;
-  if (!rendition || typeof rendition.key !== 'string') return none;
+  const rendition =
+    variantKeyOf(item.variants?.review, item.user_id, item.media_id) ??
+    variantKeyOf(item.variants?.original, item.user_id, item.media_id);
+  if (!rendition) return none;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: seconds },
+    { expiresInSeconds: seconds, responseContentType: rendition.mime },
   );
   return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
 };
@@ -591,7 +600,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signed(item, deps.storage, seconds),
+            media: signedAppealMedia(item, deps.storage, seconds),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,

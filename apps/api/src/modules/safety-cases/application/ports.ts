@@ -3,6 +3,7 @@ import type {
   AdminCaseListQuerySchema,
   AdminCaseSchema,
   AdminCaseDetailSchema,
+  AdminCaseListItemSchema,
   AdminCaseReasonListSchema,
   AdminCasePageSchema,
 } from '@1minitman/contracts';
@@ -25,6 +26,8 @@ export type CaseListQuery = z.output<typeof AdminCaseListQuerySchema>;
 export type CaseDecideInput = z.output<typeof AdminCaseDecideSchema>;
 export type CaseView = z.input<typeof AdminCaseSchema>;
 export type CaseDetailView = z.input<typeof AdminCaseDetailSchema>;
+/** A row of the list: no `subject.country` and no `dispute` (P-1043 (TRX-819)). */
+export type CaseListItem = z.input<typeof AdminCaseListItemSchema>;
 export type CasePage = z.input<typeof AdminCasePageSchema>;
 export type CaseReasonList = z.input<typeof AdminCaseReasonListSchema>;
 

@@ -154,11 +154,78 @@ export const snapshotCall = (
   return { started_at: startedAt, duration_seconds: duration, answered, ended };
 };
 
-/** A profile snapshot as frozen; anything but an object reads as none. */
-export const snapshotProfile = (snapshot: unknown): Record<string, unknown> | null =>
-  snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)
-    ? (snapshot as Record<string, unknown>)
-    : null;
+/**
+ * P-1043 (TRX-819; survey P-1040): the profile fields a reviewer is shown from a frozen
+ * `profile_snapshot`: what the member showed others, never contact or locating data. Text fields
+ * are kept as text, `age` and `height_cm` as whole numbers. Never email, phone, the exact birth
+ * date, coordinates, employer or any other key: a key not named here is dropped.
+ */
+const PROFILE_TEXT_FIELDS = [
+  'nickname',
+  'gender',
+  'interested_in',
+  'intention',
+  'bio',
+  'job_title',
+  'city_name',
+  'country',
+  'status_note',
+] as const;
+const PROFILE_NUMBER_FIELDS = ['age', 'height_cm'] as const;
+/** A prompt's words: its key or question, and the member's answer. */
+const PROMPT_FIELDS = ['prompt_key', 'question', 'answer'] as const;
+const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const promptsOf = (value: unknown): Record<string, string>[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const out: Record<string, string>[] = [];
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const prompt: Record<string, string> = {};
+    for (const field of PROMPT_FIELDS) {
+      const text = (entry as Record<string, unknown>)[field];
+      if (typeof text === 'string') prompt[field] = text;
+    }
+    if (Object.keys(prompt).length > 0) out.push(prompt);
+  }
+  return out;
+};
+
+/** Photos by media id only: a stored key or URL is never passed on. */
+const photosOf = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const entry of value) {
+    const id =
+      typeof entry === 'string'
+        ? entry
+        : entry && typeof entry === 'object'
+          ? (entry as Record<string, unknown>).media_id
+          : undefined;
+    if (typeof id === 'string' && UUID_TEXT.test(id)) out.push(id);
+  }
+  return out;
+};
+
+/** A profile snapshot as frozen, cut to the allow-list above; anything but an object reads as none. */
+export const snapshotProfile = (snapshot: unknown): Record<string, unknown> | null => {
+  if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) return null;
+  const item = snapshot as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const field of PROFILE_TEXT_FIELDS) {
+    const value = item[field];
+    if (typeof value === 'string' || value === null) out[field] = value;
+  }
+  for (const field of PROFILE_NUMBER_FIELDS) {
+    const value = item[field];
+    if (typeof value === 'number' && Number.isInteger(value) && value >= 0) out[field] = value;
+  }
+  const prompts = promptsOf(item.prompts);
+  if (prompts) out.prompts = prompts;
+  const photos = photosOf(item.photos);
+  if (photos) out.photos = photos;
+  return out;
+};
 
 /** `evidence.viewer_idle_minutes`, a whole number of minutes from 1 to 120, else the seed 10. */
 export const idleMinutes = (value: unknown): number =>

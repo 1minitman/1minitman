@@ -116,7 +116,18 @@ export const AdminCaseSchema = z
     created_at: z.iso.datetime(),
   })
   .openapi('AdminCase');
-export const AdminCasePageSchema = cursorPage(AdminCaseSchema).openapi('AdminCasePage');
+/**
+ * A row of `GET /cases` (P-1043 (TRX-819); survey P-1040): the case without the subject's
+ * `country` and without the chargeback `dispute` block, which the queue never shows; the detail
+ * and the case writes answer them.
+ */
+export const AdminCaseListItemSchema = AdminCaseSchema.omit({ subject: true, dispute: true })
+  .extend({ subject: MemberRefSchema.omit({ country: true }) })
+  .openapi('AdminCaseListItem', {
+    description:
+      'A case as the queue shows it: no `subject.country` and no `dispute`; `GET /cases/{id}` answers them.',
+  });
+export const AdminCasePageSchema = cursorPage(AdminCaseListItemSchema).openapi('AdminCasePage');
 
 export const CASE_CLAIMED_BY = ['me', 'unclaimed', 'anyone'] as const;
 export const AdminCaseListQuerySchema = z

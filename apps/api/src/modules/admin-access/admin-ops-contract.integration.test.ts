@@ -788,7 +788,7 @@ describe.skipIf(!adminUrl)('admin-access operations against their contract', () 
       );
     });
 
-    test('download link: 200 within the row, 409 not ready, 410 expired, 403 permission and step-up, 404, 400, 401, 503; the link itself is never read', async () => {
+    test('download link: 200 within the row and the key, 409 not ready, 410 expired, 403 permission and step-up, 404, 200 with no key, 401, 503; the link itself is never read', async () => {
       const route = adminExportDownloadLinkRoute;
       const readyId = await makeExport(exporter, ready());
       const ok = (await expectContract(
@@ -796,7 +796,8 @@ describe.skipIf(!adminUrl)('admin-access operations against their contract', () 
         await request(exporter, 'POST', `/admin/v1/exports/${readyId}/download-link`),
         200,
       )) as { expires_at: string };
-      expect(new Date(ok.expires_at).getTime()).toBeLessThanOrEqual(Date.now() + 25 * 3_600_000);
+      // P-1043 (TRX-819): at most admin.export_link_ttl_minutes (60), whatever the file has left.
+      expect(new Date(ok.expires_at).getTime()).toBeLessThanOrEqual(Date.now() + 61 * 60_000);
       const queued = await makeExport(exporter);
       await expectContract(
         route,
@@ -828,12 +829,13 @@ describe.skipIf(!adminUrl)('admin-access operations against their contract', () 
         await request(reader, 'POST', `/admin/v1/exports/${readyId}/download-link`),
         404,
       );
+      // P-1043 (TRX-819): no Idempotency-Key is required (each call signs a new link).
       await expectContract(
         route,
         await request(exporter, 'POST', `/admin/v1/exports/${readyId}/download-link`, undefined, {
           'idempotency-key': '',
         }),
-        400,
+        200,
       );
       await expectContract(
         route,

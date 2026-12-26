@@ -114,7 +114,7 @@ interface Who {
 }
 
 export interface SessionRepository {
-  /** `admin.reauth_window_minutes`, or null when missing or not a positive whole number. */
+  /** `admin.reauth_window_minutes` held to its bounds (P-1043 (TRX-819)), or null when missing or unreadable. */
   reauthWindowMinutes(): Promise<number | null>;
   session(sessionId: string): Promise<SessionRow | null>;
   /** Sets `mfa_verified_at` and `reauth_at`, marks the factor used; `admin.stepup.success`. */

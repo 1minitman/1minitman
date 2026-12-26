@@ -1,5 +1,10 @@
 import type { ObjectStorage } from '../../platform/storage';
-import { createExports, type Exports } from './application/exports';
+import {
+  createExports,
+  createExportScopeChecks,
+  type Exports,
+  type ExportScopeChecks,
+} from './application/exports';
 import { createExportsRepository } from './infrastructure/exports-repository';
 // Public face of the module: other code imports from here, never from inner folders.
 // MOD-01 admin access and governance. MOD-01-API-01: the console-to-API routing of TRX-009 (the
@@ -10,7 +15,7 @@ import type { AdminRequest, AdminSessionResult } from '../../platform/auth/admin
 import { isWellFormedToken } from './domain/session';
 import { readSessionToken } from './infrastructure/session-cookie';
 import { createAdminSessionStore, type AdminSessionStore } from './infrastructure/session-store';
-import { readAdminMe } from './infrastructure/admin-reader';
+import { adminScopes, readAdminMe } from './infrastructure/admin-reader';
 import { createPipelinePorts } from './infrastructure/pipeline-ports';
 import { createAdminStreamFilter } from './application/stream-filter';
 import { announcer, type SessionsEnded } from './application/sessions';
@@ -110,6 +115,11 @@ export interface AdminAccess {
    * GAP-MOD01-31): a deactivated admin's work goes back through every one of them.
    */
   queueReassigners: QueueReassigners;
+  /**
+   * P-1043 (TRX-819): where a page whose exports a scoped holder may make registers the check
+   * that its export is inside the caller's scopes; without one, only a global grant downloads.
+   */
+  exportScopes: ExportScopeChecks;
 }
 
 export interface AdminAccessDeps {
@@ -181,6 +191,8 @@ export const createAdminAccess = ({
   // So do admin accounts (MOD-01-API-08). Without the field cipher (tools), an invite cannot
   // seal its token and refuses with 503 when approved.
   const queueReassigners = createQueueReassigners();
+  // P-1043 (TRX-819): filled at start-up by the pages that register an export scope check.
+  const exportScopes = createExportScopeChecks();
   const cipher = signInDeps?.cipher ?? fieldCipher ?? noCipher;
   registerAdminManagementExecutors(approvalRegistry, {
     cipher,
@@ -323,6 +335,9 @@ export const createAdminAccess = ({
               { expiresInSeconds: seconds },
             )
         : null,
+      // P-1043 (TRX-819): the link checks the caller's scopes for the export's permission.
+      scopesOf: (adminId, permission) => adminScopes(database, adminId, permission),
+      scopeChecks: exportScopes,
       now,
     }),
     adminDirectory: createAdminDirectory(database, now),
@@ -334,6 +349,7 @@ export const createAdminAccess = ({
     }),
     breakGlass: createBreakGlass(database, sessionsEnded ? { sessionsEnded } : {}),
     queueReassigners,
+    exportScopes,
   };
 };
 
@@ -458,6 +474,8 @@ export { approvalAccepted } from './http/approval-routes';
 
 // MOD-01-API-08: admin user management and the QueueReassigner port.
 export { createQueueReassigners, QueueReassignerError } from './application/queue-reassigner';
+// P-1043 (TRX-819): the per-page export scope checks.
+export type { ExportScopeCheck, ExportScopeChecks } from './application/exports';
 export type {
   QueueReassigner,
   QueueReassigners,

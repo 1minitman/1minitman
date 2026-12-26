@@ -20,6 +20,7 @@ import { testAppDeps } from '../../platform/observability/test-support';
 import type { AdminCheckInput, AdminRequest } from '../../platform/auth/admin';
 import { createAdminGuards } from '../../platform/auth';
 import { adminScopes, createAdminAccess, createPipelinePorts, scopeAllows } from './index';
+import { clampReauthWindowMinutes } from './infrastructure/pipeline-ports';
 import {
   ADMIN_PASSWORD_MAX_LENGTH,
   BRAND_WORD,
@@ -437,6 +438,40 @@ describe.skipIf(!url)('the admin pipeline on PostgreSQL (rules 1-3, 6, 49)', () 
       code: 'reauth_required',
       details: { permission: 'users.erase' },
     });
+  });
+
+  test('step 6 (P-1043): the window is held to the key bounds: a stored 60 acts as 5, a stored 0 or negative as 1', async () => {
+    // P-1043 (TRX-819): the clock is moved, not the session, so later tests see it unchanged.
+    const [row] = await database.db
+      .select({ reauthAt: adminSessions.reauthAt })
+      .from(adminSessions)
+      .where(eq(adminSessions.id, holder.sessionId));
+    const reauthAt = row!.reauthAt!.getTime();
+    const withWindow = (stored: unknown, minutesLater: number) =>
+      createPipelinePorts(
+        database,
+        () => new Date(reauthAt + minutesLater * 60_000),
+        () => Promise.resolve(stored),
+      ).reauth(input(holder, 'users.erase'));
+    const refused = {
+      allow: false,
+      code: 'reauth_required',
+      details: { permission: 'users.erase' },
+    } as const;
+    expect(await withWindow(60, 10)).toEqual(refused);
+    expect(await withWindow(60, 6)).toEqual(refused);
+    expect(await withWindow(60, 4)).toEqual({ allow: true });
+    for (const stored of [0, -3]) {
+      expect(await withWindow(stored, 0.5)).toEqual({ allow: true });
+      expect(await withWindow(stored, 2)).toEqual(refused);
+    }
+    expect(clampReauthWindowMinutes(60)).toBe(5);
+    expect(clampReauthWindowMinutes(3)).toBe(3);
+    expect(clampReauthWindowMinutes(0)).toBe(1);
+    expect(clampReauthWindowMinutes(-3)).toBe(1);
+    for (const unreadable of [undefined, null, '', 'soon', true, Number.NaN]) {
+      expect(clampReauthWindowMinutes(unreadable)).toBeUndefined();
+    }
   });
 
   test('GET /me returns the admin, roles, permissions with flags and scopes, and environment', async () => {

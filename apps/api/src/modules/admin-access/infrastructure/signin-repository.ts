@@ -15,7 +15,7 @@ import { raiseAlert } from './alerts-repository';
 import type { Caller, SignInFactor, SignInRepository } from '../application/sign-in-ports';
 import type { AlertMailer } from './alert-mail';
 import { withAuditedAdminTx, type AuditContext } from './audit-writer';
-import { reauthWindowFromConfig } from './pipeline-ports';
+import { clampReauthWindowMinutes, reauthWindowFromConfig } from './pipeline-ports';
 
 // Database side of sign-in (MOD-01-API-04b). Attempts are written on the admin pool outside any
 // audit transaction: a refused step must still leave its row (rule 9).
@@ -271,8 +271,9 @@ export const createSignInRepository = (
       if (raised) await alertRaised?.(raised).catch(() => undefined);
     },
     async recentlyVerified(sessionId, at) {
-      const minutes = Number(await readWindow());
-      if (!Number.isFinite(minutes) || minutes <= 0) return false;
+      // P-1043 (TRX-819): held to the key's bounds, as the guard's step 6 holds it.
+      const minutes = clampReauthWindowMinutes(await readWindow());
+      if (minutes === undefined) return false;
       const [fresh] = await db
         .select({ id: adminSessions.id })
         .from(adminSessions)
