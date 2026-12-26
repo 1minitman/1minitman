@@ -87,7 +87,7 @@ import { ipRollupsPurge } from './ip-rollups-purge';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
-import { createVendorHealth } from './vendor-health';
+import { createVendorHealth, probeRedisFromEnv } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { waitlistPurge } from './waitlist-purge';
@@ -281,8 +281,9 @@ export const jobs: JobDefinition[] = [
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
-  // whose bucket or directory is read when each run starts.
-  createVendorHealth({ fetcher: fetch }),
+  // whose bucket or directory is read when each run starts. Redis (REDIS_URL, the API's) is
+  // pinged on each run when it is set (P-1096).
+  createVendorHealth({ fetcher: fetch, redis: probeRedisFromEnv }),
   createI18nPublishCheck({ source: snapshotSourceForRun }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
