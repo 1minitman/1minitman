@@ -178,6 +178,8 @@ test('back from the checkout, the return page names the plan paid for', async ({
   await page.waitForURL(CHECKOUT_URL);
   await page.goto('/billing/return?tx_ref=1mm-plan-2');
   await expect(page.getByTestId('return.paid')).toContainText("Paid. You're on Premium");
+  // P-1080 (TRX-856): the answer replaces "Confirming…", so it is announced as a status.
+  await expect(page.getByTestId('return.paid').getByRole('status')).toHaveCount(1);
 });
 
 test('an unverified member is told the Black Badge comes first; no Start', async ({ page }) => {

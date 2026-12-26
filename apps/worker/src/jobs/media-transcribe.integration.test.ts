@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { sha256Hex } from '@1minitman/storage';
+import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
 import type { MediaStorage } from '../media/settings';
 import type { Transcriber, TranscriptionRequest } from '../media/transcriber';
@@ -7,7 +9,11 @@ import { placeholderTranscriber } from '../media/transcriber';
 import { pollTranscriptions } from '../media/transcribe-poller';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { createMediaTranscribe, MEDIA_TRANSCRIBE_JOB } from './media-transcribe';
+import {
+  createMediaTranscribe,
+  MEDIA_TRANSCRIBE_JOB,
+  TRANSCRIPTION_REFUSED,
+} from './media-transcribe';
 
 // media.transcribe and its poller on PostgreSQL as app_worker (MOD-04-WRK-02, rule 15; TRX-207).
 // The abuse rule is this run's own (a run-unique keyword); every assertion is about this file's
@@ -20,24 +26,19 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   const WORD = `zq${run.replace(/[0-9]/g, '')}word`;
   let member: string;
   let ruleId: string;
+  // P-1053: the job hashes the recording in quarantine before the vendor reads it.
+  const s3 = startLocalS3();
+  const target = (bucket: string) => ({
+    endpoint: s3.endpoint,
+    credentials: { ...s3.credentials, region: 'auto' },
+    bucket,
+  });
   const storage = (): MediaStorage => ({
     ok: true,
     targets: {
-      quarantine: {
-        endpoint: 'https://r2.example.test',
-        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
-        bucket: 'media-quarantine',
-      },
-      originals: {
-        endpoint: 'https://r2.example.test',
-        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
-        bucket: 'media-originals',
-      },
-      variants: {
-        endpoint: 'https://r2.example.test',
-        credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
-        bucket: 'media-variants',
-      },
+      quarantine: target('media-quarantine'),
+      originals: target('media-originals'),
+      variants: target('media-variants'),
     },
   });
   /** A transcriber that says what it was given and answers a fixed text (or nothing). */
@@ -75,6 +76,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     await owner`DELETE FROM users WHERE id = ${member}::uuid`;
     await owner.end();
     await worker.close();
+    await s3.stop();
   });
 
   let n = 0;
@@ -82,12 +84,17 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   const voice = async (values: { status?: string; kind?: string; deleted?: boolean } = {}) => {
     n += 1;
     const kind = values.kind ?? 'voice_prompt';
+    // The recording complete checked: in quarantine, its SHA-256 on the row (P-1053).
+    const key = `u/${member}/${run}-${n}/voice`;
+    const recording = new TextEncoder().encode(`OggS${String(n).padStart(5, '0')}`);
+    s3.seed('media-quarantine', key, recording, 'audio/ogg');
     const [media] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
-                                moderation_status, deleted_at)
-      VALUES (${member}::uuid, ${kind}::media_kind_t, ${`u/${member}/${run}-${n}/voice`},
-              'audio/ogg', 9, 4000, ${values.status ?? 'active'}::media_status_t, 'approved',
-              ${values.deleted ? new Date() : null})
+                                moderation_status, deleted_at, sha256)
+      VALUES (${member}::uuid, ${kind}::media_kind_t, ${key},
+              'audio/ogg', ${recording.length}, 4000, ${values.status ?? 'active'}::media_status_t,
+              'approved', ${values.deleted ? new Date() : null},
+              decode(${sha256Hex(recording)}, 'hex'))
       RETURNING id::text AS id`;
     const [prompt] = await owner<
       { id: number }[]
@@ -101,7 +108,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
         RETURNING id::text AS id`;
       answer = row!.id;
     }
-    return { media: media!.id, answer };
+    return { media: media!.id, answer, key };
   };
   const answerOf = async (id: string) => {
     const [row] = await owner<
@@ -197,6 +204,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     sent.length = 0;
     await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
     expect(sent.some((s) => (s.data as { media_id: string }).media_id === media)).toBe(false);
+  });
+
+  // P-1053 (TRX-829): the vendor never hears a file other than the one complete checked.
+  test('P-1053: a recording replaced in quarantine after complete is never sent to the vendor: marked refused, the answer waits for a person, the poller stops', async () => {
+    const { media, answer, key } = await voice();
+    await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
+    s3.seed('media-quarantine', key, new TextEncoder().encode('OggSswap!'), 'audio/ogg');
+    const { transcriber, calls } = fixed('a swapped recording');
+    const logger = recordingLogger();
+    await job(transcriber).handle({ media_id: media }, { database: worker, logger });
+    expect({
+      calls: calls.length,
+      media: await mediaOf(media),
+      answer: (await answerOf(answer!)).status,
+      logged: logger.lines.map((line) => [line.message, line.fields]),
+    }).toEqual({
+      calls: 0,
+      media: { transcript: null, labels: { ...TRANSCRIPTION_REFUSED } },
+      answer: 'pending',
+      logged: [['media.transcribe refused: not the file that was checked', { media_id: media }]],
+    });
+    const ids: string[] = [];
+    const queue = {
+      upsert: (_name: string, data: { media_id: string }) => {
+        ids.push(data.media_id);
+        return Promise.resolve({ jobs: ['job'], updated: 0, inserted: 1 });
+      },
+    } as never;
+    await pollTranscriptions({ database: worker, queue, batchSize: 1000 });
+    expect(ids).not.toContain(media);
+  });
+
+  test('P-1053: a recording missing from quarantine fails the attempt without a call', async () => {
+    const { media, key } = await voice();
+    s3.objects.delete(`media-quarantine/${key}`);
+    const { transcriber, calls } = fixed('anything');
+    await expect(job(transcriber).handle({ media_id: media }, context())).rejects.toThrow(
+      'not in quarantine',
+    );
+    expect(calls).toHaveLength(0);
   });
 
   test('a rule whose pattern does not compile is logged by key and skipped; the answer is still decided', async () => {

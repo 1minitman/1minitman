@@ -193,7 +193,7 @@ function Request({
       <div className="mb-4 flex flex-col gap-2">
         {note ? (
           <div data-testid="approval.note">
-            <Notice tone={note.tone} title={t(note.title)}>
+            <Notice live tone={note.tone} title={t(note.title)}>
               {note.body}
             </Notice>
           </div>

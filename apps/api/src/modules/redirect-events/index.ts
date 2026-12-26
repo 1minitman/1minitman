@@ -1,5 +1,6 @@
 // `/get` and QR redirect counts from the website edge (MOD-15-API-10, P-0852; TRX-626, TRX-639).
 export {
+  redirectBatchHash,
   SIGNATURE_WINDOW_SECONDS,
   signRedirectBatch,
   verifyRedirectBatch,

@@ -42,6 +42,7 @@ import { localIntegrityVerifier, otpCooldownKey } from './infrastructure/credent
 import { linkTokenKey } from './infrastructure/link-tokens';
 import { nonceKey } from './infrastructure/provider-nonces';
 import { PROVIDERS, type Fetch } from './infrastructure/provider-tokens';
+import { slowNonceRedis } from './slow-nonce-redis.test-support';
 
 // Integration: MOD-03-API-06a through the HTTP routes, on the local PostgreSQL and Redis. The
 // providers' keys are generated here and served by a fake fetch: no provider is called. Every
@@ -125,6 +126,7 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     fetch: Fetch = fetchKeys,
     web?: WebSessionOptions,
     trustEdgeCity = false,
+    nonce?: { redis: RedisClient; timeoutMs: number },
   ) => {
     const sessions = createSessionTokens({ database, redis, access, logger });
     const core = createCredentialCore({
@@ -146,7 +148,8 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     });
     const oauth = createOAuthModule({
       database,
-      redis,
+      redis: nonce?.redis ?? redis,
+      ...(nonce ? { redisTimeoutMs: nonce.timeoutMs } : {}),
       rateLimits,
       flags: { isOn: () => Promise.resolve(registrationOpen) },
       core,
@@ -597,6 +600,51 @@ describe.skipIf(!ready)('Google and Apple sign-in through the routes (MOD-03-API
     const again = await post('/auth/oauth/google', body);
     expect(again.status).toBe(401);
     expect(((await again.json()) as { reason: string }).reason).toBe('provider_token_invalid');
+  });
+
+  test('P-1006: the module passes redisTimeoutMs to the nonce ledger: a nonce SET past it fails closed', async () => {
+    const live = app;
+    // Its own test address, so the run's `login.ip` budget is left to the tests after it.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const signIn = async (claims: Record<string, unknown>) => {
+      const res = await post(
+        '/auth/oauth/google',
+        { ...token('google', claims), intent: 'sign_in', device_id: device() },
+        'ios',
+        { 'cf-connecting-ip': ip },
+      );
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+    };
+    try {
+      // The SET answers 60 ms late: past the module's 20 ms, inside the ledger's coded 100 ms.
+      app = appWith(true, fetchKeys, undefined, false, {
+        redis: slowNonceRedis(redis, 60),
+        timeoutMs: 20,
+      });
+      const slow = person();
+      const refused = await signIn({
+        sub: slow.sub,
+        email: slow.email,
+        email_verified: true,
+      });
+      // The ledger fails closed: the nonce cannot be checked, so nothing is signed in.
+      expect([refused.status, refused.body.reason]).toEqual([503, 'dependency_unavailable']);
+      // Positive control: the same delay under a 1 s timeout spends the nonce.
+      app = appWith(true, fetchKeys, undefined, false, {
+        redis: slowNonceRedis(redis, 60),
+        timeoutMs: 1000,
+      });
+      const control = person();
+      const res = await signIn({
+        sub: control.sub,
+        email: control.email,
+        email_verified: true,
+      });
+      expect(res).toEqual({ status: 200, body: { status: 'not_linked' } });
+    } finally {
+      app = live;
+    }
   });
 
   test('the identity signs its member in; a sign-up with it is OB4 account_exists', async () => {

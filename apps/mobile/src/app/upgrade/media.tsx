@@ -16,6 +16,7 @@ import { slotsOf, type SlotKind } from '@/lib/profile';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { flowOf, useUpgradeFlow } from '@/lib/upgrade-flow';
 import { useMediaUpload } from '@/lib/use-media-upload';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /** No limit (null) shows the slots taken and one more to add. */
 const capOf = (limit: number | null | undefined, taken: number) =>
@@ -34,6 +35,8 @@ const capOf = (limit: number | null | undefined, taken: number) =>
  * on PM1.
  */
 export default function UpgradeMedia() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();

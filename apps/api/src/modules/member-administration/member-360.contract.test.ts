@@ -9,6 +9,8 @@ import {
 } from '@1minitman/contracts';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import {
+  AUDIT_TARGET_KEY_TABLES,
+  AUDIT_TARGET_PARTS,
   AUDITED_TABS,
   headerBanners,
   JOIN_KEY_ONLY,
@@ -95,6 +97,11 @@ const planRows = async (): Promise<{ tables: Map<string, string[]>; above: Set<s
 
 const REFERENCE = new Set<string>(REFERENCE_CATALOGUES);
 const JOIN_KEYS = new Set<string>(JOIN_KEY_ONLY);
+// P-1042 (TRX-818): the Audit tab and the timeline tie a row-id audit target back to the member
+// through these tables, read as a key only (never selected); no other part may read them so.
+const AUDIT_KEYS = new Set<string>(AUDIT_TARGET_KEY_TABLES);
+const auditKeysOf = (part: Member360Part): readonly string[] =>
+  AUDIT_TARGET_PARTS.includes(part) ? AUDIT_TARGET_KEY_TABLES : [];
 
 describe('Member 360 rule 6: each part reads only the tables §3.2 lists for it', () => {
   test('TAB_SOURCES is exactly the A10 Tables column of §3.2, part by part', async () => {
@@ -182,6 +189,7 @@ describe('Member 360 rule 6: each part reads only the tables §3.2 lists for it'
         ...TAB_SOURCES[part],
         ...REFERENCE_CATALOGUES,
         ...JOIN_KEY_ONLY,
+        ...auditKeysOf(part),
       ]);
       const read = list.flatMap((query) => tablesIn(text(query)));
       expect({ part, outside: read.filter((table) => !allowed.has(table)) }).toEqual({
@@ -205,7 +213,8 @@ describe('Member 360 rule 6: each part reads only the tables §3.2 lists for it'
             listed:
               (TAB_SOURCES[tab] as readonly string[]).includes(table) ||
               REFERENCE.has(table) ||
-              JOIN_KEYS.has(table),
+              JOIN_KEYS.has(table) ||
+              auditKeysOf(tab).includes(table),
           }).toEqual({
             tab,
             name,
@@ -397,8 +406,66 @@ describe('Member 360 views: what a permission beside the tab’s own adds (MOD-0
     expect(full).toContain('FROM admin_audit_log');
   });
 
-  test('billing and safety are audited tabs, as devices is (§4.1)', () => {
-    expect([...AUDITED_TABS].sort()).toEqual(['billing', 'devices', 'safety']);
+  test('billing and safety are audited tabs, as devices is (§4.1); media and data requests too (P-1042)', () => {
+    expect([...AUDITED_TABS].sort()).toEqual([
+      'billing',
+      'data-requests',
+      'devices',
+      'media',
+      'safety',
+    ]);
+  });
+
+  test('P-1042: the audit key tables are read in a subquery under an alias no select list names', () => {
+    let keyed = 0;
+    for (const part of AUDIT_TARGET_PARTS) {
+      const tab = part as Member360Tab;
+      for (const [name, spec] of Object.entries(SECTION_SPECS[tab]) as [string, SectionSpec][]) {
+        const query = text(sectionQuery(spec, MEMBER));
+        const selected = [
+          text(columnsOf(spec, FULL_VIEW, MEMBER)),
+          ...(spec.keyset ? [text(spec.keyset.key), text(spec.keyset.id)] : []),
+        ].join('\n');
+        for (const table of AUDIT_TARGET_KEY_TABLES) {
+          // The key read: `FROM <table> <alias>` inside `target_id IN (SELECT <alias>.id::text …)`.
+          const aliases = [...query.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)\s+(k[a-z]{2})\b/g)]
+            .filter((m) => m[1] === table)
+            .map((m) => m[2]!);
+          if (aliases.length === 0) continue;
+          keyed += 1;
+          for (const alias of aliases) {
+            const named = selected.split(/[^a-z0-9_]+/).includes(alias);
+            expect({ part, name, table, alias, named }).toEqual({
+              part,
+              name,
+              table,
+              alias,
+              named: false,
+            });
+          }
+        }
+        // Positive control: the audit-row match ties every row-id kind back (P-1042).
+        for (const table of AUDIT_TARGET_KEY_TABLES) {
+          expect({ part, name, table, read: spec.sources.includes(table) }).toEqual({
+            part,
+            name,
+            table,
+            read: true,
+          });
+        }
+      }
+    }
+    expect(keyed).toBeGreaterThanOrEqual(AUDIT_TARGET_KEY_TABLES.length * 2);
+    // No other part reads a key table it does not list itself.
+    for (const [part, list] of Object.entries(partQueries(MEMBER)) as [Member360Part, never[]][]) {
+      if (AUDIT_TARGET_PARTS.includes(part)) continue;
+      const read = list.flatMap((query) => tablesIn(text(query)));
+      const own = new Set<string>(TAB_SOURCES[part]);
+      expect({ part, keys: read.filter((t) => AUDIT_KEYS.has(t) && !own.has(t)) }).toEqual({
+        part,
+        keys: [],
+      });
+    }
   });
 });
 

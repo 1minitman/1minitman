@@ -5,6 +5,7 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
+import { createMemoryRateLimiter, type RateLimitPolicy } from '../../platform/rate-limit';
 import { mountPhoneStepRoutes } from './http/phone-step-routes';
 import { destinationHash } from '../member-identity';
 import { createPhoneStep } from './application/phone-step';
@@ -61,9 +62,23 @@ interface Options {
   type?: 'mobile' | 'voip' | 'virtual' | 'unknown';
   noSender?: boolean;
   takenOnSave?: boolean;
+  /** P-1049: `sms.allowed_countries` (default NG) and the caps' answers (default allowed). */
+  allowed?: readonly string[];
+  capped?: 'sms.country' | 'sms.global';
+  /** The limiter cannot answer: `refuse` as a fail-closed policy would. */
+  limiterDown?: boolean;
   wrongDestination?: boolean;
   challengeUser?: string;
 }
+
+/** The start's per-member and per-address caps (P-1049), small enough to reach in a test. */
+const LIMITS: RateLimitPolicy[] = [
+  { key: 'verify_phone.account', scope: 'account', maxRequests: 2, windowSeconds: 86400 },
+  { key: 'verify_phone.ip', scope: 'ip', maxRequests: 50, windowSeconds: 3600 },
+].map(
+  (p) =>
+    ({ ...p, lockoutSeconds: null, algorithm: 'fixed_window', isActive: true }) as RateLimitPolicy,
+);
 
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
@@ -109,6 +124,17 @@ const harness = (options: Options = {}) => {
       },
     },
     store,
+    limit: (policy, subject) => {
+      calls.push(`limit ${policy} ${subject}`);
+      if (options.limiterDown)
+        return Promise.resolve({ outcome: 'unavailable' as const, refuse: true });
+      return Promise.resolve(
+        options.capped === policy
+          ? { outcome: 'limited' as const, retryAfterSeconds: 3600 }
+          : { outcome: 'allowed' as const },
+      );
+    },
+    allowedCountries: () => Promise.resolve(options.allowed ?? ['NG']),
     lookup: { lookup: () => Promise.resolve({ type: options.type ?? 'mobile', carrier: 'MTN' }) },
     pending: {
       put: (id, pending, seconds) => (
@@ -174,6 +200,8 @@ describe('start (B1)', () => {
     ).toEqual({ challenge_id: CHALLENGE, resend_at: '2026-12-12T10:01:00.000Z' });
     expect(calls).toEqual([
       `draft ${MEMBER} ${JSON.stringify(context)}`,
+      'limit sms.country NG',
+      'limit sms.global all',
       `issue phone_verify whatsapp ${E164} ${MEMBER}`,
       `pending ${CHALLENGE} 600`,
       `send ${E164} whatsapp phone_verify pcm`,
@@ -187,12 +215,16 @@ describe('start (B1)', () => {
     });
   });
 
-  test('refusals come before any code: VoIP, a number another account holds, an unknown country', async () => {
+  test('refusals come before any code: VoIP, an unknown country, a country not allowed (P-1049), a cap reached (P-1049)', async () => {
     for (const [options, code] of [
       [{ type: 'voip' }, 'validation'],
       [{ type: 'virtual' }, 'validation'],
-      [{ held: true }, 'number_in_use'],
       [{ country: null }, 'validation'],
+      [{ allowed: ['GH'] }, 'validation'],
+      [{ allowed: [] }, 'validation'],
+      [{ capped: 'sms.country' }, 'rate_limited'],
+      [{ capped: 'sms.global' }, 'rate_limited'],
+      [{ limiterDown: true }, 'dependency_unavailable'],
     ] as const) {
       const { step, calls } = harness(options);
       const problem = await problemOf(step.start(MEMBER, { e164: E164, channel: 'sms' }));
@@ -207,6 +239,31 @@ describe('start (B1)', () => {
     expect(voip.details.errors).toEqual([
       { path: 'e164', code: 'voip_blocked', message: 'VoIP and virtual numbers cannot be used.' },
     ]);
+  });
+
+  test('P-1049: a country not allowed is refused before anything is counted; the caps are counted per country and in total, before the code', async () => {
+    const refused = harness({ allowed: ['GH'] });
+    await problemOf(refused.step.start(MEMBER, { e164: E164, channel: 'sms' }));
+    expect(refused.calls.filter((call) => call.startsWith('limit'))).toEqual([]);
+    const { step, calls } = harness();
+    await step.start(MEMBER, { e164: E164, channel: 'sms' });
+    const order = calls.filter((call) => /^(limit|issue|send)/.test(call));
+    expect(order.slice(0, 2)).toEqual(['limit sms.country NG', 'limit sms.global all']);
+    expect(order[2]).toMatch(/^issue/);
+  });
+
+  test('P-1049 (M4): a number another account holds starts like any other; number_in_use comes only at confirm', async () => {
+    const held = harness({ held: true, takenOnSave: true });
+    const started = await held.step.start(MEMBER, { e164: E164, channel: 'sms' });
+    const free = await harness().step.start(MEMBER, { e164: E164, channel: 'sms' });
+    expect(Object.keys(started).sort()).toEqual(Object.keys(free).sort());
+    expect(
+      (
+        await problemOf(
+          held.step.confirm(MEMBER, { challengeId: started.challenge_id, code: '123456' }),
+        )
+      ).code,
+    ).toBe('number_in_use');
   });
 
   test('with no sender both steps answer 503 before anything is looked up or sent (GAP-MOD03-36)', async () => {
@@ -344,20 +401,45 @@ describe('routes', () => {
     recentAuth: { isRecent: () => Promise.resolve(false) },
     accountStatus: { statusOf: () => Promise.resolve('active') },
   };
-  const appWith = (phone?: ReturnType<typeof harness>['step'], logger = createLogger('error')) => {
+  const appWith = (
+    phone?: ReturnType<typeof harness>['step'],
+    logger = createLogger('error'),
+    limits: RateLimitPolicy[] = LIMITS,
+  ) => {
     const app = createRouter();
     app.use('*', requestContext(logger));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountPhoneStepRoutes(v1, { guards: createMemberGuards(ports), ...(phone ? { phone } : {}) });
+    mountPhoneStepRoutes(v1, {
+      guards: createMemberGuards(ports),
+      rateLimits: {
+        policies: {
+          get: (key: string) => limits.find((policy) => policy.key === key),
+          reload: () => Promise.resolve(),
+          loaded: true,
+        },
+        limiter: createMemoryRateLimiter(),
+      },
+      ...(phone ? { phone } : {}),
+    });
     app.route('/', v1);
     return app;
   };
-  const post = (app: ReturnType<typeof appWith>, path: string, body: unknown, token = 'good') =>
+  const post = (
+    app: ReturnType<typeof appWith>,
+    path: string,
+    body: unknown,
+    token = 'good',
+    ip = '198.51.100.1',
+  ) =>
     app.request(`/v1/verification/phone/${path}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+        'cf-connecting-ip': ip,
+      },
       body: JSON.stringify(body),
     });
 
@@ -376,6 +458,31 @@ describe('routes', () => {
     const confirmed = await post(app, 'confirm', { challenge_id: CHALLENGE, code: '123456' });
     expect(confirmed.status).toBe(200);
     expect(await confirmed.json()).toEqual({ application: APPLICATION });
+  });
+
+  test('P-1049: the start is capped per member (verify_phone.account) before the step runs', async () => {
+    const { step, calls } = harness();
+    const app = appWith(step);
+    const body = { e164: E164, channel: 'sms' };
+    expect((await post(app, 'start', body)).status).toBe(200);
+    expect((await post(app, 'start', body)).status).toBe(200);
+    const third = await post(app, 'start', body);
+    expect(third.status).toBe(429);
+    expect(calls.filter((call) => call.startsWith('issue'))).toHaveLength(2);
+  });
+
+  test('P-1049: the start is capped per address (verify_phone.ip); another address goes on', async () => {
+    const { step, calls } = harness();
+    const limits = LIMITS.map((p) =>
+      p.key === 'verify_phone.ip' ? { ...p, maxRequests: 2 } : { ...p, maxRequests: 100 },
+    );
+    const app = appWith(step, createLogger('error'), limits);
+    const body = { e164: E164, channel: 'sms' };
+    expect((await post(app, 'start', body)).status).toBe(200);
+    expect((await post(app, 'start', body)).status).toBe(200);
+    expect((await post(app, 'start', body)).status).toBe(429);
+    expect((await post(app, 'start', body, 'good', '198.51.100.2')).status).toBe(200);
+    expect(calls.filter((call) => call.startsWith('issue'))).toHaveLength(3);
   });
 
   test('MOD-06 rule 24: a log scan at debug level over the phone step finds no code', async () => {

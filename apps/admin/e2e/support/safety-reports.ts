@@ -55,7 +55,9 @@ const make = (over: Partial<Report> & Pick<Report, 'id' | 'public_ref'>): Report
   ...over,
 });
 
-export const EVIDENCE = {
+// P-1079 (TRX-855): made when it is answered, so its media link is never already past its expiry
+// when a worker loaded this file minutes before the test runs.
+export const evidence = () => ({
   report_id: OPEN_REPORT,
   public_ref: 'R-1042',
   include_messages: true,
@@ -124,7 +126,7 @@ export const EVIDENCE = {
   ],
   watermark: { display_name: 'Ada Admin', opened_at: '2026-12-21T10:00:00.000000Z' },
   idle_close_minutes: 10,
-};
+});
 
 export const answerSafetyReports = (console: FakeConsole) => {
   const reports: Report[] = [
@@ -173,9 +175,11 @@ export const answerSafetyReports = (console: FakeConsole) => {
           ? String(a.sla_due_at).localeCompare(String(b.sla_due_at))
           : b.created_at.localeCompare(a.created_at),
     );
+    // P-1042 (TRX-818): as the API, a list row carries no reporter and no `details`.
+    const rows = items.map(({ reporter: _reporter, details: _details, ...row }) => row);
     return {
       status: 200,
-      json: { items, next_cursor: null, prev_cursor: null, has_more: false },
+      json: { items: rows, next_cursor: null, prev_cursor: null, has_more: false },
     };
   });
   console.answer('GET /admin/v1/cases/reasons', () => ({
@@ -236,7 +240,7 @@ export const answerSafetyReports = (console: FakeConsole) => {
       if (state.evidenceDown) return problem(503, 'dependency_unavailable');
       return {
         status: 200,
-        json: { ...EVIDENCE, report_id: item.id, public_ref: item.public_ref },
+        json: { ...evidence(), report_id: item.id, public_ref: item.public_ref },
       };
     });
   }

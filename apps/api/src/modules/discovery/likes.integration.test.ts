@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, decideIntro, unmatch, withMemberTx, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { postgresPreferencesStore } from '../member-profile';
 import {
+  createMatchViews,
   postgresLikesReader,
   postgresMatchReader,
   redisUnreadBadge,
@@ -468,6 +469,82 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl || !ownerUrl)(
         introStatus: 'ended',
         decideBy: '2026-12-31T10:00:00.000Z',
       });
+    });
+
+    test('P-1030 (H2, H3): after an unmatch, a move-on, or a block then an unblock, GET /v1/matches/{id} is a 404 for both; a live match still reads', async () => {
+      const reader = postgresMatchReader(database);
+      const views = createMatchViews({
+        reader,
+        signer: { sign: () => Promise.resolve(null) },
+        consent: {
+          sensitiveSets: () => Promise.resolve(new Map()),
+          hasConsent: () => Promise.resolve(false),
+        },
+        presence: { present: () => Promise.resolve(new Set<string>()) },
+        badge: { clear: () => Promise.resolve() },
+        entitlements: { resolve: () => Promise.resolve(null) },
+      });
+      const statusOf = async (id: string) => {
+        const [row] = await admin.db.execute<{ status: string }>(sql`
+          SELECT status::text AS status FROM matches WHERE id = ${id}::uuid`);
+        return row!.status;
+      };
+      const pair = async () => {
+        const me = await member();
+        const other = await member(10);
+        const id = await matchOf(me, other, { intro: 'ended' });
+        // The positive control: while live, both read it.
+        expect((await views.view(me, id)).id).toBe(id);
+        expect((await reader.match(other, id))?.id).toBe(id);
+        return { me, other, id };
+      };
+      const gone = async ({ me, other, id }: { me: string; other: string; id: string }) => {
+        expect([await reader.match(me, id), await reader.match(other, id)]).toEqual([null, null]);
+        for (const who of [me, other]) {
+          await expect(views.view(who, id)).rejects.toMatchObject({ code: 'not_found' });
+        }
+      };
+
+      const unmatched = await pair();
+      expect(
+        await withMemberTx(database, unmatched.me, (tx) =>
+          unmatch(tx, { matchId: unmatched.id, userId: unmatched.me }),
+        ),
+      ).toEqual({ ok: true });
+      expect(await statusOf(unmatched.id)).toBe('unmatched');
+      await gone(unmatched);
+
+      const movedOn = await pair();
+      const [session] = await admin.db.execute<{ id: string }>(sql`
+        SELECT id::text AS id FROM intro_sessions WHERE match_id = ${movedOn.id}::uuid`);
+      expect(
+        await withMemberTx(database, movedOn.me, (tx) =>
+          decideIntro(tx, { sessionId: session!.id, userId: movedOn.me, decision: 'move_on' }),
+        ),
+      ).toEqual({ ok: true, outcome: 'moved_on' });
+      expect(await statusOf(movedOn.id)).toBe('moved_on');
+      await gone(movedOn);
+
+      // A block past its undo window, then an unblock from the list: the block is finalized
+      // first (the match becomes `blocked`), and the unblock does not bring it back (H3).
+      const blocked = await pair();
+      const [block] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface, created_at, undo_until)
+        VALUES (${blocked.me}::uuid, ${blocked.other}::uuid, 'chat_actions',
+                now() - interval '1 minute', now() - interval '50 seconds')
+        RETURNING id::text AS id`);
+      await withMemberTx(database, blocked.me, (tx) =>
+        tx.execute(sql`SELECT * FROM unblock_member(${blocked.me}::uuid, ${block!.id}::uuid, 48)`),
+      );
+      const [unblocked] = await admin.db.execute<{ done: boolean }>(sql`
+        SELECT unblocked_at IS NOT NULL AS done FROM blocks WHERE id = ${block!.id}::uuid`);
+      expect(unblocked!.done).toBe(true);
+      expect(await statusOf(blocked.id)).toBe('blocked');
+      await gone(blocked);
+
+      // Each pair's own live match is untouched by the others: a fresh one reads.
+      const live = await pair();
+      expect((await views.view(live.other, live.id)).status).toBe('active');
     });
 
     test('the tab badge key goes', async () => {

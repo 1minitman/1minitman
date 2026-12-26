@@ -1,4 +1,12 @@
-import { Button, Field, Notice, StatusBadge, TextArea } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  StatusBadge,
+  TextArea,
+  useGroupError,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
@@ -275,10 +283,15 @@ function ClaimPanel({ appeal }: { appeal: AppealDetail }) {
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
   const [refused, setRefused] = useState<string | undefined>();
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const claim = async () => {
     setShown(true);
     setRefused(undefined);
-    if (!reasonOk(reason)) return;
+    if (!reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     setRefused(refusedText(await actions.claim(reason)));
   };
   return (
@@ -320,22 +333,29 @@ function DecidePanel({
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
   const [refused, setRefused] = useState<string | undefined>();
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const decide = async () => {
     setShown(true);
     setRefused(undefined);
-    if (decision === '' || !noteOk(note) || !reasonOk(reason)) return;
+    if (decision === '' || !noteOk(note) || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.decide(decision, note, reason);
     if (outcome.kind === 'sent') onSent(outcome.request);
     setRefused(refusedText(outcome));
   };
   const isBan = appeal.target.type === 'restriction' && appeal.target.kind === 'banned';
+  // P-1079 (TRX-855): the decision's error is tied to its group, and read when focus reaches it.
+  const decisionError = useGroupError(shown && decision === '' ? 'missing' : undefined);
   return (
     <section
       className="flex max-w-xl flex-col gap-3 rounded-md border border-border p-4"
       data-testid="appeal.decide"
     >
       <h2 className="text-heading-sm font-bold">{t('admin.appeals.decide')}</h2>
-      <fieldset className="flex flex-col gap-2">
+      <fieldset className="flex flex-col gap-2" {...decisionError.group}>
         <legend className="text-body-sm font-bold">{t('admin.appeals.decision')}</legend>
         {(['uphold', 'overturn'] as const).map((value) => (
           <label key={value} className="inline-flex items-center gap-2 text-body-sm">
@@ -351,7 +371,7 @@ function DecidePanel({
           </label>
         ))}
         {shown && decision === '' ? (
-          <p className="text-body-sm text-error" role="alert">
+          <p id={decisionError.errorId} className="text-body-sm text-error">
             {t('admin.appeals.decision_missing')}
           </p>
         ) : null}
@@ -359,6 +379,7 @@ function DecidePanel({
       {decision === 'overturn' ? (
         <div data-testid="appeal.overturn_effect">
           <Notice
+            live
             tone="warning"
             title={t(isBan ? 'admin.appeals.overturn_ban' : 'admin.appeals.overturn_effect')}
           />

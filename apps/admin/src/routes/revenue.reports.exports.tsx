@@ -1,4 +1,13 @@
-import { Button, Field, Notice, Select, TextArea, TextInput, useToast } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+  useToast,
+} from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState, type FormEvent } from 'react';
@@ -172,11 +181,16 @@ function RevenueExport() {
     ) => call(api.POST('/admin/v1/reports/revenue/exports', { params: { header }, body })),
   });
   const made = useMadeExport(REVENUE_EXPORT_MODULE, start.data);
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found = { range: rangeError(from, to, today()), reason: exportReasonError(reason) };
     setErrors(found);
-    if (found.range || found.reason) return;
+    if (found.range || found.reason) {
+      focusInvalid();
+      return;
+    }
     start.mutate({ from, to, include_sandbox: sandbox, format: 'csv', reason: reason.trim() });
   };
   const failure = start.isError && !isStepUpCancelled(start.error) ? start.error : undefined;
@@ -262,11 +276,16 @@ function LedgerExport() {
         t('admin.billing.export_ledger_action'),
       ),
   });
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const found = { range: rangeError(from, to, today()), reason: exportReasonError(reason) };
     setErrors(found);
-    if (found.range || found.reason) return;
+    if (found.range || found.reason) {
+      focusInvalid();
+      return;
+    }
     send.mutate(
       { kind, from, to, format: 'csv', reason: reason.trim() },
       {

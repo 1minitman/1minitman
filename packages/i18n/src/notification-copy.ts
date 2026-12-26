@@ -43,8 +43,8 @@ export const NOTIFICATION_ARGUMENTS = {
   amount: { sample: '$9.75', meaning: 'A price with its currency' },
   receipt: { sample: '1MM-2026-R60417', meaning: 'A receipt number' },
   days: { sample: '7', meaning: 'Days of the renewal retry window (billing.grace_days)' },
-  date: { sample: '1 Dec', meaning: 'A day, in the member’s locale' },
-  until: { sample: '24 Nov', meaning: 'The last day of the renewal retry window' },
+  date: { sample: '1 Dec 2026', meaning: 'A day, in the member’s locale' },
+  until: { sample: '24 Nov 2026', meaning: 'The last day of the renewal retry window' },
   store: {
     sample: 'the App Store',
     meaning: 'Where the plan is billed (the App Store, Google Play)',

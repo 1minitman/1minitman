@@ -146,7 +146,12 @@ export default function SignIn() {
               testID="signIn.password"
             />
             {forgot && !wrong ? (
-              <Pressable accessibilityRole="link" testID="signIn.forgot" onPress={() => go(forgot)}>
+              <Pressable
+                accessibilityRole="link"
+                testID="signIn.forgot"
+                onPress={() => go(forgot)}
+                className="min-h-touch justify-center"
+              >
                 <Text variant="body-sm" className="font-title underline">
                   {t('auth.signIn.forgot')}
                 </Text>

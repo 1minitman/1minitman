@@ -16,6 +16,7 @@ export {
 export {
   amzDates,
   canonicalRequest,
+  CREATE_ONLY_HEADER,
   objectPath,
   presignUrl,
   sha256Hex,

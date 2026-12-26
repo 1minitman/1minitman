@@ -44,7 +44,9 @@ export const recordWebhookEvent = async (
       eventId: event.eventId,
       eventType: event.eventType,
       signatureValid: event.signatureValid,
-      payload: event.payload,
+      // P-1038 (TRX-814, L1): an unverified body is never stored, whoever calls this; the row
+      // keeps the provider, event id and type for the health board, and `{}` as its payload.
+      payload: event.signatureValid ? event.payload : {},
       status: event.status,
     })
     .onConflictDoUpdate({

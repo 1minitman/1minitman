@@ -12,6 +12,7 @@ import {
   createOnboarding,
   type NewProfile,
   type Onboarding,
+  type OnboardingDeps,
   type OnboardingDraft,
   type OnboardingInput,
   type OnboardingStore,
@@ -32,7 +33,7 @@ import {
   type SignupPath,
 } from './domain/onboarding';
 import { mountOnboardingRoutes } from './http/onboarding-routes';
-import { entitlementCacheKey } from './infrastructure/onboarding-store';
+import { entitlementCacheKey, redisSessionCleanup } from './infrastructure/onboarding-store';
 
 // MOD-03-API-03b, unit level: the step rules, the use case over an in-memory account, and the two
 // routes behind the real member guard. The database side is in onboarding.integration.test.ts.
@@ -226,7 +227,11 @@ const recordingLogger = () => {
 
 const harness = (
   seed: Partial<Account> = {},
-  options: { blockedWords?: string[]; onNickname?: () => void } = {},
+  options: {
+    blockedWords?: string[];
+    onNickname?: () => void;
+    cleanup?: OnboardingDeps['cleanup'];
+  } = {},
 ) => {
   const { store, account, blocked } = memoryStore(seed);
   const evaluated: [string, string][] = [];
@@ -257,7 +262,7 @@ const harness = (
             }),
           )
         : Promise.resolve(`$argon2id$${raw}`),
-    cleanup: {
+    cleanup: options.cleanup ?? {
       denySession: (id) => Promise.resolve(void denied.push(id)),
       clearEntitlements: (id) => Promise.resolve(void cleared.push(id)),
     },
@@ -529,6 +534,23 @@ describe('the age gate (rule 20, TRX-060)', () => {
     expect(h.denied).toEqual([SESSION]);
     // No birth date is kept anywhere.
     expect(h.account.draft).toEqual({});
+  });
+
+  test('P-1022: a deny-list write that times out is no success; the account is gone anyway', async () => {
+    const silent = () => new Promise<never>(() => {});
+    const h = harness(
+      { step: 5, firstName: 'Ada' },
+      { cleanup: redisSessionCleanup({ set: silent, del: silent }, 20) },
+    );
+    const outcome = await h.save({ step: 'birth_date', birthDate: '2008-12-10' }).then(
+      () => 'saved',
+      (error: unknown) => (error instanceof ProblemError ? error.code : 'failed'),
+    );
+    // Not age_gate_blocked, the answer that reports the session ended: the Redis failure surfaces.
+    expect(outcome).toBe('failed');
+    // The account row is already deleted, and the member guard reads it on every request, so the
+    // session stops working without the deny-list entry.
+    expect(h.account.deleted).toBe(true);
   });
 
   test('without a device row the account still goes, and that is logged', async () => {

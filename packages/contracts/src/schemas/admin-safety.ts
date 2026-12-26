@@ -313,7 +313,20 @@ export const AdminReportSchema = z
     updated_at: z.iso.datetime(),
   })
   .openapi('AdminReport');
-export const AdminReportPageSchema = cursorPage(AdminReportSchema).openapi('AdminReportPage');
+/**
+ * A row of `GET /reports` (P-1042 (TRX-818); P-1040 F1, MOD-09 rule 1): the report without the
+ * reporter and their free text (`reporter`, `details`), which only the detail answers, where the
+ * open is audited as `member.view`.
+ */
+export const AdminReportListItemSchema = AdminReportSchema.omit({
+  reporter: true,
+  details: true,
+}).openapi('AdminReportListItem', {
+  description:
+    'A report as the list shows it: no `reporter` and no `details`; `GET /reports/{id}` answers them.',
+});
+export const AdminReportPageSchema =
+  cursorPage(AdminReportListItemSchema).openapi('AdminReportPage');
 
 export const AdminReportListQuerySchema = z
   .object({

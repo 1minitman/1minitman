@@ -373,6 +373,32 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before + 3);
   });
 
+  test('P-1042: an identifier search records the member it found as its target and in member_ids; a search that finds no one records none', async () => {
+    const latest = async () =>
+      (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION))
+        .sort((x, y) => x.id - y.id)
+        .at(-1);
+    expect((await search(reader, made.abuja!.email)).status).toBe(200);
+    expect(await latest()).toMatchObject({
+      targetType: 'users',
+      targetId: made.abuja!.id,
+      after: { kind: 'email', member_ids: [made.abuja!.id] },
+    });
+    // Found, then filtered out by the directory's filters: nothing answered, nothing named.
+    expect(
+      ids(
+        (await (await search(reader, made.lagos!.phone, { plan: 'free' })).json()) as {
+          items: { id: string }[];
+        },
+      ),
+    ).toEqual([]);
+    const none = await latest();
+    expect(none).toMatchObject({ targetType: 'users', targetId: null, after: { member_ids: [] } });
+    // The masked query only, as before: never the address or the number.
+    const text = JSON.stringify(none);
+    expect(text).not.toContain(made.lagos!.phone);
+  });
+
   test('GAP-MOD05-18: GET q refuses an e-mail or phone, whole or part, with a 422 that never repeats it; a nickname or last-8 id still answers', async () => {
     const before = (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).length;
     const partOfAddress = made.abuja!.email.slice(0, made.abuja!.email.indexOf('@') + 4);

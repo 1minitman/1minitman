@@ -2,6 +2,8 @@ import { enqueueNotification, withMemberTx, type Database } from '@1minitman/db'
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
+import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import type { LiveNumber } from '../../../platform/settings';
 import {
   RESETTABLE_STATUSES,
   type ResetAccount,
@@ -83,20 +85,38 @@ const parseGrant = (value: unknown): ResetGrant | null => {
   return resetId && userId ? { resetId, userId } : null;
 };
 
+/**
+ * P-1022 (TRX-798): every command has the live `vendors.redis.command_timeout_ms` (a number in
+ * tests). A timeout rejects like any Redis failure, so `peek` and `take` never yield a grant and
+ * the reset is refused: fail closed.
+ */
 export const createRedisResetTokens = (
   redis: Pick<RedisClient, 'set' | 'get' | 'send'>,
+  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
 ): ResetTokens => ({
   async issue(grant, ttlSeconds) {
     const token = randomBytes(32).toString('base64url');
-    await redis.set(resetTokenKey(token), `${grant.resetId}:${grant.userId}`, 'EX', ttlSeconds);
+    await withTimeout(
+      redis.set(resetTokenKey(token), `${grant.resetId}:${grant.userId}`, 'EX', ttlSeconds),
+      timeoutMs,
+      'reset token write',
+    );
     return token;
   },
   async peek(token) {
     if (!RESET_TOKEN.test(token)) return null;
-    return parseGrant(await redis.get(resetTokenKey(token)));
+    return parseGrant(
+      await withTimeout(redis.get(resetTokenKey(token)), timeoutMs, 'reset token read'),
+    );
   },
   async take(token) {
     if (!RESET_TOKEN.test(token)) return null;
-    return parseGrant(await redis.send('GETDEL', [resetTokenKey(token)]));
+    return parseGrant(
+      await withTimeout(
+        redis.send('GETDEL', [resetTokenKey(token)]),
+        timeoutMs,
+        'reset token take',
+      ),
+    );
   },
 });

@@ -1,8 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
+import type { ComponentRef } from 'react';
 import { Button, Skeleton, Text, useThemeColor } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
@@ -11,6 +12,8 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
 import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 const AVATAR = 112;
 const RING_COLOUR = {
@@ -26,10 +29,12 @@ const RING_COLOUR = {
  * Settings. Loading shows a skeleton, a failed read says so with a retry, and offline shows the
  * cached profile. Edit profile opens PM1 (P-0664). Hidden for now: "Preview as others"
  * (no self-preview endpoint, GAP-MOD04-44), and the D15 / BL1 plan entries until those screens
- * exist (GAP-MOD04-45). The photo uses React Native's Image; expo-image waits for the next
- * dev-client rebuild.
+ * exist (GAP-MOD04-45). The photo is a `RemoteImage` (expo-image, P-1044), whose cache
+ * the app can empty.
  */
 export default function MyProfile() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const router = useRouter();
   const online = useIsOnline();
@@ -38,7 +43,9 @@ export default function MyProfile() {
 
   const header = (
     <View className="flex-row items-center justify-between pt-2">
-      <Text variant="h2">{t('me.title')}</Text>
+      <Text ref={titleRef} variant="h2" accessibilityRole="header">
+        {t('me.title')}
+      </Text>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t('me.settings')}
@@ -184,8 +191,8 @@ const Avatar = ({
       }}
     >
       {uri ? (
-        <Image
-          source={{ uri }}
+        <RemoteImage
+          uri={uri}
           testID="me.photo"
           style={{ width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2 }}
         />

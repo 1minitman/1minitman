@@ -5,7 +5,8 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 25 (P-1016, the console's own wording for API refusals; English only)
+  // GAP-MOD02-10: 30 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // fail-closed switch; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -31,8 +32,14 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
   'admin.common.problem_verification_required': 'GAP-MOD02-10',
   'admin.common.problem_window_closed': 'GAP-MOD02-10',
-  // GAP-MOD10-15: 25
+  'admin.rate_limits.change_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.column_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.error_unchanged': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_allow': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_refuse': 'GAP-MOD02-10',
+  // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
+  'compare.discovery_incognito': 'GAP-MOD10-15',
   'compare.chat_full': 'GAP-MOD10-15',
   'compare.chat_message_effects': 'GAP-MOD10-15',
   'compare.chat_open_conversations': 'GAP-MOD10-15',
@@ -103,6 +110,32 @@ export const PLACEHOLDER_COPY = {
   'opt.kids.prefer_not': 'GAP-MOD02-15',
   'opt.kids_want.prefer_not': 'GAP-MOD02-15',
   'opt.smoke.prefer_not': 'GAP-MOD02-15',
+  // GAP-MOD10-120: 18 (P-1083, the invoice PDF's wording; ours, not the owner's)
+  'invoice.billedVia.app_store': 'GAP-MOD10-120',
+  'invoice.billedVia.flutterwave': 'GAP-MOD10-120',
+  'invoice.billedVia.google_play': 'GAP-MOD10-120',
+  'invoice.credit': 'GAP-MOD10-120',
+  'invoice.date': 'GAP-MOD10-120',
+  'invoice.kind.purchase': 'GAP-MOD10-120',
+  'invoice.kind.renewal': 'GAP-MOD10-120',
+  'invoice.kind.trial_conversion': 'GAP-MOD10-120',
+  'invoice.kind.upgrade': 'GAP-MOD10-120',
+  'invoice.number': 'GAP-MOD10-120',
+  'invoice.paidThrough': 'GAP-MOD10-120',
+  'invoice.product.black_badge': 'GAP-MOD10-120',
+  'invoice.product.gold_monthly': 'GAP-MOD10-120',
+  'invoice.product.premium_monthly': 'GAP-MOD10-120',
+  'invoice.regNo': 'GAP-MOD10-120',
+  'invoice.subtotal': 'GAP-MOD10-120',
+  'invoice.title': 'GAP-MOD10-120',
+  'invoice.total': 'GAP-MOD10-120',
+  // GAP-MOD15-35: 6 (P-1084, the website's own wording: meta description, image alts, landmark labels)
+  'site.footer.navLabel': 'GAP-MOD15-35',
+  'site.header.homeLabel': 'GAP-MOD15-35',
+  'site.header.navLabel': 'GAP-MOD15-35',
+  'site.home.description': 'GAP-MOD15-35',
+  'site.home.image1Alt': 'GAP-MOD15-35',
+  'site.home.image2Alt': 'GAP-MOD15-35',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -112,4 +145,8 @@ export type PlaceholderGap =
   | 'GAP-MOD09-47'
   | 'GAP-MOD02-15'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
-  | 'GAP-MOD02-10';
+  | 'GAP-MOD02-10'
+  // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-120'
+  // P-1084: the website's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD15-35';
