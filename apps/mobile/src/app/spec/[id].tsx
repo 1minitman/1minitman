@@ -48,6 +48,9 @@ import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
  * Without the Black Badge the API answers 403: the copy says to verify, with no button while
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
+/** Photos either side of the one shown that are loaded too (P-1103): at most three at once. */
+export const PHOTO_WINDOW = 1;
+
 export default function SpecProfileScreen() {
   // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
   const reduceMotion = useReduceMotion();
@@ -167,19 +170,34 @@ export default function SpecProfileScreen() {
               }
               testID="spec.photos"
             >
-              {photos.map((url, index) => (
-                <RemoteImage
-                  key={url}
-                  uri={url}
-                  accessibilityLabel={fillMessage(t('spec.photo.label'), {
-                    position: index + 1,
-                    count: photos.length,
-                    name: profile.nickname,
-                  })}
-                  style={{ width, height: (width * 4) / 3 }}
-                  testID={`spec.photo.${index}`}
-                />
-              ))}
+              {photos.map((url, index) => {
+                const label = fillMessage(t('spec.photo.label'), {
+                  position: index + 1,
+                  count: photos.length,
+                  name: profile.nickname,
+                });
+                const size = { width, height: (width * 4) / 3 };
+                // P-1103 (survey P-1097 item 3d; STD-03 section 9.2 Memory): only the photo shown
+                // and its neighbours are loaded and decoded; the rest keep their place, empty.
+                return Math.abs(index - photo) <= PHOTO_WINDOW ? (
+                  <RemoteImage
+                    key={url}
+                    uri={url}
+                    accessibilityLabel={label}
+                    style={size}
+                    testID={`spec.photo.${index}`}
+                  />
+                ) : (
+                  <View
+                    key={url}
+                    accessible
+                    accessibilityLabel={label}
+                    className="bg-border"
+                    style={size}
+                    testID={`spec.photo.${index}.later`}
+                  />
+                );
+              })}
             </ScrollView>
             {photos.length > 1 ? (
               <Text variant="caption" muted className="px-4 pt-1" testID="spec.photoCount">

@@ -1,6 +1,6 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ComponentRef } from 'react';
+import { memo, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -214,7 +214,7 @@ export default function LikesScreen() {
  * label (rule 19): a plain view, except a "somewhat", which opens MF1's one-sided view ("Someone is
  * curious", P-0884; it carries no id either). One that shows who opens their profile (P-0698).
  */
-const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
+const LikeTileView = ({ item, index }: { item: LikeItem; index: number }) => {
   const t = useTranslate();
   const router = useRouter();
   const kind = t(`likes.kind.${item.kind}`);
@@ -275,3 +275,6 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const LikeTile = memo(LikeTileView);

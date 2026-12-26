@@ -2,7 +2,7 @@ import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState, type ComponentRef } from 'react';
+import { memo, useEffect, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -370,7 +370,15 @@ const SearchRow = ({ hit, now, locale }: { hit: SearchHit; now: number; locale: 
  * count, muted, read-only. A button read as one element with name, unread count and time
  * (PLAN §6); it opens the thread (D9), or H8 while it is still a request (P-0815).
  */
-const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; locale: string }) => {
+const ChatRowView = ({
+  row,
+  now,
+  locale,
+}: {
+  row: ConversationRow;
+  now: number;
+  locale: string;
+}) => {
   const t = useTranslate();
   const router = useRouter();
   const name = row.other_nickname ?? t('chats.hiddenMember');
@@ -439,3 +447,6 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const ChatRow = memo(ChatRowView);

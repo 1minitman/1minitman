@@ -92,6 +92,11 @@ export default function GroupRoomScreen() {
   const [composerError, setComposerError] = useState<string | null>(null);
   const [actionsFor, setActionsFor] = useState<GroupMessage | null>(null);
   const [actionFailed, setActionFailed] = useState<string | null>(null);
+  // P-1103: the same function on every render, so a memoised row redraws only for its own data.
+  const openActions = useCallback((target: Parameters<typeof setActionsFor>[0]) => {
+    setActionFailed(null);
+    setActionsFor(target);
+  }, []);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const marked = useRef<string | null>(null);
@@ -534,10 +539,7 @@ export default function GroupRoomScreen() {
               senderName={senderOf(row.item)}
               time={rowTime(row.item.created_at, messages.dataUpdatedAt, locale)}
               quoted={quoteOf(row.item.reply_to_id)}
-              onActions={(target) => {
-                setActionFailed(null);
-                setActionsFor(target);
-              }}
+              onActions={openActions}
             />
           )
         }
