@@ -30,6 +30,7 @@ const policy = (key: string, change: Record<string, unknown> = {}) => ({
   algorithm: 'sliding_window',
   applies_to: 'POST /v1/test/confirm',
   is_active: true,
+  fail_closed: false,
   description: `Test policy ${key}.`,
   approval_id: null,
   updated_by: null,
