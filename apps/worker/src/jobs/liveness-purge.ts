@@ -63,6 +63,8 @@ export const purgeLivenessVideos = async (
         FROM liveness_sessions s
         LEFT JOIN badge_applications a ON a.id = s.badge_application_id
        WHERE s.video_deleted_at IS NULL
+         -- P-1058 (TRX-834; DB-06 §5 rule 1): a member under a legal hold keeps their evidence.
+         AND NOT has_legal_hold('user', s.user_id)
          AND (s.created_at <= now() - make_interval(days => ${LIVENESS_VIDEO_MAX_DAYS}::int)
               OR a.status IN ('approved', 'not_approved', 'withdrawn'))
          ${scope ? database.sql`AND s.user_id = ANY(${scope}::uuid[])` : database.sql``}

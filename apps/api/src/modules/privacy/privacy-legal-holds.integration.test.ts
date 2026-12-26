@@ -331,6 +331,43 @@ describe.skipIf(!ready)('A36 legal holds on PostgreSQL (MOD-16-API-05a)', () => 
     expect((await release(crypto.randomUUID())).status).toBe(404);
   });
 
+  test('P-1058: a hold may name a job application; a missing application is refused', async () => {
+    const run = crypto.randomUUID().slice(0, 8);
+    const [made] = await owner.begin(async (tx) => {
+      // The careers job's own content triggers are not the subject here.
+      await tx`SET LOCAL session_replication_role = replica`;
+      const [job] = await tx<{ id: string }[]>`
+        INSERT INTO careers_jobs (slug, title, team, location, employment_type, description_md,
+                                  status, archived_at, closes_at)
+        VALUES (${`p1058-job-${run}`}, 'Synthetic role', 'Ops', 'Lagos', 'full_time', 'Body',
+                'archived', now(), now())
+        RETURNING id::text AS id`;
+      const [application] = await tx<{ id: string }[]>`
+        INSERT INTO job_applications (job_id, full_name, email, consent_at)
+        VALUES (${job!.id}::uuid, 'Synthetic Applicant', ${`p1058-${run}@example.invalid`}, now())
+        RETURNING id::text AS id`;
+      return [{ job: job!.id, application: application!.id }];
+    });
+    // The suite's clean-up removes every hold on its subjects; the application is one of them.
+    users.push(made!.application);
+    try {
+      expect(
+        (await place(made!.application, requester, { scope_kind: 'job_application' })).status,
+      ).toBe(202);
+      const missing = await place(crypto.randomUUID(), requester, {
+        scope_kind: 'job_application',
+      });
+      expect(missing.status).toBe(409);
+    } finally {
+      await owner.begin(async (tx) => {
+        await tx`DELETE FROM legal_holds WHERE scope_id = ${made!.application}::uuid`;
+        await tx`DELETE FROM job_applications WHERE id = ${made!.application}::uuid`;
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM careers_jobs WHERE id = ${made!.job}::uuid`;
+      });
+    }
+  });
+
   test('ruling 2: an expired placement keeps protecting, is listed as expired, and can be released only once expired', async () => {
     const member = await addMember();
     const placing = (await json(await place(member))).approval_id as string;

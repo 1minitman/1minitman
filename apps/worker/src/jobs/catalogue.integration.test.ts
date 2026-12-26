@@ -66,7 +66,7 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     });
   });
 
-  test('the MOD-00 jobs of WRK-02 carry their cron (migration 0008) and their run-now rule', async () => {
+  test('the MOD-00 jobs of WRK-02 carry their cron (migration 0008; partitions.retain daily since 0314) and their run-now rule', async () => {
     const catalogue = postgresCatalogue(database);
     expect(await catalogue.get('backups.dump')).toEqual({
       name: 'backups.dump',
@@ -77,7 +77,8 @@ describe.skipIf(!databaseTestsReady)('job catalogue against worker_jobs', () => 
     });
     expect(await catalogue.get('partitions.retain')).toEqual({
       name: 'partitions.retain',
-      cron: '0 4 1 * *',
+      // P-1058 (TRX-834, migration 0314): daily, so rows past retention go each day.
+      cron: '5 4 * * *',
       isActive: true,
       runNowAllowed: false,
       isDestructive: true,

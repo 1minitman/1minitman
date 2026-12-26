@@ -423,6 +423,8 @@ END $$;
 -- partitions (migration 0006) and dropping expired ones (migration 0008, TRX-055).
 GRANT EXECUTE ON FUNCTION ensure_monthly_partitions(text, date, int) TO app_worker;
 GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
+-- P-1058 (TRX-834; migration 0314): rows past their table's retention, the default partition too.
+GRANT EXECUTE ON FUNCTION purge_expired_partition_rows(text, int) TO app_worker;
 -- The onboarding purge (migration 0022, GAP-MOD03-21): deletes an account still in onboarding and
 -- keeps its consent records under a pseudonym. The worker cannot change the ledger otherwise.
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
