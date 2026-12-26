@@ -26,15 +26,16 @@ appId: ${APP_ID}
 - inputText: ${PASSWORD}
 # On Android the keyboard and the strength rules push the confirmation below the fold: close the
 # keyboard (reliable there, unlike iOS) and scroll to it.
+# On iOS the scroll keeps the first field focused, so the confirmation would land in it.
 - runFlow:
     when:
       platform: Android
     commands:
       - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: 'signUpPassword.confirm'
-    direction: DOWN
+      - scrollUntilVisible:
+          element:
+            id: 'signUpPassword.confirm'
+          direction: DOWN
 - tapOn:
     id: 'signUpPassword.confirm'
 - inputText: ${PASSWORD}

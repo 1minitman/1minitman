@@ -4502,7 +4502,7 @@ export interface paths {
         post?: never;
         /**
          * Show a hidden member again (H5)
-         * @description Naturally idempotent.
+         * @description Naturally idempotent. 404 `not_found` for an unknown member and for a blocked pair either way, alike, as hide answers (P-1020).
          */
         delete: {
             parameters: {

@@ -11,6 +11,7 @@ import {
   ProviderTokenInvalid,
   ProviderUnavailable,
   timedFetch,
+  timedFetchWith,
   unverifiedSubject,
   JWKS_FETCH_TIMEOUT_MS,
   type Fetch,
@@ -334,6 +335,32 @@ describe('provider id tokens (MOD-03-API-06a; GAP-MOD03-27, -28, -33)', () => {
       expect(error).toBeInstanceOf(OutboundTimeoutError);
       expect((error as OutboundTimeoutError).provider).toBe('apple');
       expect(Date.now() - started).toBeLessThan(JWKS_FETCH_TIMEOUT_MS + 1000);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test('timedFetchWith reads vendors.oauth_jwks.timeout_ms on every fetch (P-1005)', async () => {
+    // Keys answered after 60 ms: 1000 ms lets them through, 20 ms does not.
+    const server = Bun.serve({
+      port: 0,
+      fetch: () =>
+        new Promise<Response>((resolve) => {
+          setTimeout(() => resolve(new Response('{"keys":[]}')), 60);
+        }),
+    });
+    try {
+      let current = 1000;
+      let reads = 0;
+      const tuned = timedFetchWith(() => {
+        reads += 1;
+        return Promise.resolve(current);
+      });
+      expect((await tuned(`http://localhost:${server.port}/google`)).status).toBe(200);
+      current = 20;
+      const error = await tuned(`http://localhost:${server.port}/google`).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(OutboundTimeoutError);
+      expect(reads).toBe(2);
     } finally {
       await server.stop(true);
     }

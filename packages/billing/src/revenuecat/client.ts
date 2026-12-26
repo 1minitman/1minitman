@@ -1,3 +1,5 @@
+import { timeoutFor, type TimeoutOption } from '../timeout';
+
 // RevenueCat's subscriber record, re-read before any access changes (MOD-10-API-03, P-0508; plan
 // §4.3 rule 3; TRX-296). The webhook says what happened; this record says what is true now.
 // REST v1 `GET /v1/subscribers/{app_user_id}` with the project's secret key.
@@ -13,6 +15,11 @@ export interface ProviderSubscription {
   billingIssueAt: string | null;
   gracePeriodExpiresAt: string | null;
   refundedAt: string | null;
+  /**
+   * P-1039 (TRX-815): while a Google Play subscription is paused, when it resumes
+   * (`auto_resume_date`); absent when it is not paused.
+   */
+  autoResumeAt?: string | null;
 }
 
 /** One non-renewing purchase (Black Badge). */
@@ -50,7 +57,11 @@ export class RevenueCatQueryError extends Error {
 
 const BASE = 'https://api.revenuecat.com/v1';
 
-/** Every call has a timeout (1MM-STD-16 §6): it runs inside a transaction holding a row lock. */
+/**
+ * Every call has a timeout (1MM-STD-16 §6): it runs inside a transaction holding a row lock. This
+ * one when no `timeoutMs` is given; `vendors.revenuecat.timeout_ms` is seeded at the same value
+ * (P-1005, TRX-781; migration 0293).
+ */
 export const REVENUECAT_TIMEOUT_MS = 5_000;
 
 type Raw = Record<string, unknown>;
@@ -67,6 +78,7 @@ const toSubscription = (raw: Raw): ProviderSubscription | null => {
   const purchasedAt = str(raw.purchase_date);
   if (!purchasedAt) return null;
   const period = raw.period_type;
+  const autoResumeAt = str(raw.auto_resume_date);
   return {
     purchasedAt,
     expiresAt: str(raw.expires_date),
@@ -77,6 +89,7 @@ const toSubscription = (raw: Raw): ProviderSubscription | null => {
     billingIssueAt: str(raw.billing_issues_detected_at),
     gracePeriodExpiresAt: str(raw.grace_period_expires_date),
     refundedAt: str(raw.refunded_at),
+    ...(autoResumeAt ? { autoResumeAt } : {}),
   };
 };
 
@@ -119,11 +132,12 @@ export const parseSubscriber = (body: unknown): ProviderSubscriber | null => {
 export const createRevenueCatClient = ({
   apiKey,
   fetch: fetcher = fetch,
-  timeoutMs = REVENUECAT_TIMEOUT_MS,
+  timeoutMs,
 }: {
   apiKey: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.revenuecat.timeout_ms` (P-1005). */
+  timeoutMs?: TimeoutOption;
 }): RevenueCatClient => ({
   async subscriber(appUserId) {
     if (!apiKey) throw new RevenueCatUnavailableError('REVENUECAT_SECRET_API_KEY is not set');
@@ -131,7 +145,7 @@ export const createRevenueCatClient = ({
     try {
       res = await fetcher(`${BASE}/subscribers/${encodeURIComponent(appUserId)}`, {
         headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(await timeoutFor(timeoutMs, REVENUECAT_TIMEOUT_MS)),
       });
     } catch {
       // A timeout, a refused connection or a reset: the event fails and is retried later.
@@ -157,11 +171,12 @@ export interface RevenueCatRefunds {
 export const createRevenueCatRefunds = ({
   apiKey,
   fetch: fetcher = fetch,
-  timeoutMs = REVENUECAT_TIMEOUT_MS,
+  timeoutMs,
 }: {
   apiKey: string;
   fetch?: typeof fetch;
-  timeoutMs?: number;
+  /** The timeout of one call, or a reader of `vendors.revenuecat.timeout_ms` (P-1005). */
+  timeoutMs?: TimeoutOption;
 }): RevenueCatRefunds => ({
   async refundGooglePurchase(appUserId, storeTransactionId) {
     if (!apiKey) throw new RevenueCatUnavailableError('REVENUECAT_SECRET_API_KEY is not set');
@@ -172,7 +187,7 @@ export const createRevenueCatRefunds = ({
         {
           method: 'POST',
           headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: AbortSignal.timeout(await timeoutFor(timeoutMs, REVENUECAT_TIMEOUT_MS)),
         },
       );
     } catch {

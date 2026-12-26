@@ -52,5 +52,13 @@
   "admin.member_actions.body_content_clear": "The chosen fields are emptied. No text is written for the member.",
   "admin.member_actions.body_grant": "A comp plan always ends; the member's role is recomputed.",
   "admin.member_actions.body_credit": "The paid days are recorded for the member's next billing.",
-  "admin.member_actions.action_resolve_duplicate": "Resolve duplicate"
+  "admin.member_actions.action_resolve_duplicate": "Resolve duplicate",
+  "admin.member_actions.need_reason_code": "Choose a reason first.",
+  "admin.member_actions.need_scope": "Choose at least one thing to restrict.",
+  "admin.member_actions.need_end": "Choose the end date.",
+  "admin.member_actions.need_fields": "Choose at least one field to clear.",
+  "admin.member_actions.need_plan": "Choose the plan.",
+  "admin.member_actions.need_days": "Enter a whole number of days, 1 or more.",
+  "admin.member_actions.need_credit_reason": "Choose why the days are credited.",
+  "admin.member_actions.need_change": "Change at least one detail first."
 }

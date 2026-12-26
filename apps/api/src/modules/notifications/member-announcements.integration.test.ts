@@ -283,4 +283,20 @@ describe.skipIf(!ready)('POST /v1/me/announcements/{id}/dismiss (GAP-MOD11-47)',
     expect(await store!.dismiss(await member({ status: 'restricted' }), visible)).toBe('not_found');
     expect(await dismissals(me)).toBe(0);
   });
+
+  test('a second member outside the audience (another country) gets not_found and writes nothing; one inside dismisses (P-1020)', async () => {
+    const id = await announcement({ audience: { city_ids: [cityId], countries: ['GH'] } });
+    const outside = await member({ country: 'NG' });
+    const inside = await member({ country: 'GH' });
+    expect(await store!.dismiss(outside, id)).toBe('not_found');
+    expect(await dismissals(outside)).toBe(0);
+    const [none] = await admin!<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM announcement_dismissals WHERE announcement_id = ${id}`;
+    expect(none!.n).toBe(0);
+    // Control: a member in the audience dismisses the same announcement.
+    expect(await idsFor(inside)).toContain(id);
+    expect(await store!.dismiss(inside, id)).toBe('dismissed');
+    expect(await dismissals(inside)).toBe(1);
+    expect(await idsFor(inside)).not.toContain(id);
+  });
 });

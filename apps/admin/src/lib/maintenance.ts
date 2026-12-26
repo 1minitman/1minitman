@@ -115,7 +115,9 @@ export const liveWindow = (windows: readonly MaintenanceWindow[]) =>
   windows.find((window) => window.is_active && !window.cancelled_at);
 
 /** "Maintenance live on the website until 21:30 · read-only mode" (the A31e header). */
-export const bannerText = (window: MaintenanceWindow) => {
+export const bannerText = (
+  window: Pick<MaintenanceWindow, 'platforms' | 'ends_at' | 'read_only'>,
+) => {
   const where = whereText(window.platforms);
   const base = window.ends_at
     ? t('admin.maintenance.banner_until', { where, time: formatDayTime(window.ends_at) })

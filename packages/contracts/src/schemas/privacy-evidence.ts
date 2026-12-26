@@ -15,7 +15,10 @@ export const PRIVACY_EVIDENCE_MIME_TYPES = [
   'application/pdf',
 ] as const;
 
-/** At most this many files on one request's list. */
+/**
+ * At most this many files on one request's list: the ceiling. The server enforces
+ * `privacy.evidence_max` (P-1008, TRX-784), seeded at this value.
+ */
 export const PRIVACY_EVIDENCE_MAX_LISTED = 10;
 
 export const PrivacyEvidenceIdParamsSchema = z.object({

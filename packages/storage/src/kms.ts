@@ -8,8 +8,8 @@ import { sha256Hex, signRequest, type SigningCredentials } from './sigv4';
  */
 
 /**
- * **Recommendation** (GAP-MOD00-40): the timeout of one KMS call, the storage default of
- * GAP-MOD00-38 until a `vendors.aws.timeout_ms` config key exists.
+ * **Recommendation** (GAP-MOD00-40): the timeout of one KMS call when no `timeoutMs` is given;
+ * `vendors.aws.timeout_ms` is seeded at the same value (P-1005, TRX-781; migration 0293).
  */
 export const DEFAULT_KMS_TIMEOUT_MS = 5000;
 
@@ -21,7 +21,11 @@ export interface KmsConfig {
   keyId: string;
   /** `https://kms.<region>.amazonaws.com` unless given; tests point it at a fake. */
   endpoint?: string;
-  timeoutMs?: number;
+  /**
+   * The timeout of one call, or a reader of `vendors.aws.timeout_ms` asked on every call (P-1005,
+   * TRX-781); `DEFAULT_KMS_TIMEOUT_MS` when absent.
+   */
+  timeoutMs?: number | (() => Promise<number>);
   now?: () => Date;
   fetch?: typeof fetch;
 }
@@ -56,8 +60,13 @@ export const createKmsDataKeyClient = (
   const url = new URL(config.endpoint ?? `https://kms.${config.region}.amazonaws.com/`);
   const now = config.now ?? (() => new Date());
   const doFetch = config.fetch ?? fetch;
+  const timeoutOf = async (): Promise<number> =>
+    typeof config.timeoutMs === 'function'
+      ? config.timeoutMs()
+      : (config.timeoutMs ?? DEFAULT_KMS_TIMEOUT_MS);
 
   const call = async <T>(action: 'GenerateDataKey' | 'Decrypt', body: object): Promise<T> => {
+    const timeoutMs = await timeoutOf();
     const payload = JSON.stringify(body);
     const headers = signRequest(credentials, {
       method: 'POST',
@@ -73,7 +82,7 @@ export const createKmsDataKeyClient = (
       method: 'POST',
       headers,
       body: payload,
-      signal: AbortSignal.timeout(config.timeoutMs ?? DEFAULT_KMS_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
     if (!res.ok) {

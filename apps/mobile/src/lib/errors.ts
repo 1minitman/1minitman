@@ -181,3 +181,26 @@ export const shouldReport = (error: AppError): boolean => {
   if (!isProblemCode(error.reason)) return true;
   return error.status !== null && error.status >= 500 && error.reason !== 'maintenance';
 };
+
+/**
+ * When a refused call may be tried again (P-1012, TRX-788), as a time in milliseconds: a pause
+ * (423 `locked`) or a cooldown (409 `cooldown`) until its `until`, and a 429 `rate_limited` after
+ * its `Retry-After`. Null for any other refusal, or when the answer gives no time.
+ */
+export const waitEndsAt = (error: AppError, now: number): number | null => {
+  if ((error.reason === 'locked' || error.reason === 'cooldown') && error.until) {
+    const at = Date.parse(error.until);
+    return Number.isNaN(at) ? null : at;
+  }
+  if (error.reason === 'rate_limited' && error.retryAfterSeconds !== null) {
+    return now + error.retryAfterSeconds * 1000;
+  }
+  return null;
+};
+
+/**
+ * Refusals that say the account's own state changed during the session (P-1012, X4): the member
+ * guard answers `suspended` for a suspended or banned account and `deletion_state` for one whose
+ * deletion is pending (contracts' memberStatusRefusal). The member is read again when one comes.
+ */
+export const STANDING_REFUSALS: ReadonlySet<string> = new Set(['suspended', 'deletion_state']);

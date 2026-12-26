@@ -66,6 +66,21 @@ beforeEach(() => {
 });
 
 describe('H1 search (P-0718)', () => {
+  test('the search box takes at most 100 characters, as the API does (P-1013 M17)', async () => {
+    await withQueries(<Help />);
+    expect((await screen.findByTestId('help.search')).props.maxLength).toBe(100);
+  });
+
+  test('articles that fail while the topics load say so, and Retry reads them again (P-1013 M17)', async () => {
+    calls.articles.mockRejectedValueOnce(new Error('offline'));
+    await withQueries(<Help />);
+    expect(await screen.findByTestId('help.articles.error')).toBeOnTheScreen();
+    expect(screen.getByTestId('help.topic.verification')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('help.articles.retry'));
+    expect(await screen.findByText('How to get verified')).toBeOnTheScreen();
+    expect(screen.queryByTestId('help.articles.error')).toBeNull();
+  });
+
   test('a topic lists its articles; a search is debounced and says when nothing matches', async () => {
     await withQueries(<Help />);
     await fireEvent.press(await screen.findByTestId('help.topic.verification'));

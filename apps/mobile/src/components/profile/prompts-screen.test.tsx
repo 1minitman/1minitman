@@ -4,6 +4,8 @@ import { AccessibilityInfo } from 'react-native';
 import Prompts from '@/app/profile/prompts';
 import { useNetworkStore } from '@/lib/network';
 import { promptCalls, type PromptAnswer } from '@/lib/prompts';
+import { refused } from '@/components/sign-up/test-errors';
+import type { AppError } from '@/lib/errors';
 
 // PM8 (P-0799) with mocked calls. Synthetic data only.
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
@@ -120,6 +122,22 @@ test('answering a slot: a prompt not used elsewhere, then a trimmed text of at m
   await press('pm8.save');
   expect(calls.answerText).toHaveBeenCalledWith(2, 2, '  We both hate lateness  ');
   expect(screen.queryByTestId('pm8.editor')).toBeNull();
+});
+
+test('a 422 on the answer shows on its field, and editing the text clears it (P-1012)', async () => {
+  calls.answerText.mockRejectedValue(
+    refused('validation', {
+      fields: [{ path: 'text', code: 'contact_details', message: 'x' }] as AppError['fields'],
+    }),
+  );
+  await show();
+  await press('pm8.add.2');
+  await press('pm8.prompt.get_along_if');
+  await act(async () => fireEvent.changeText(screen.getByTestId('pm8.text'), 'Call 0800'));
+  await press('pm8.save');
+  expect(screen.getByTestId('pm8.text.error')).toBeOnTheScreen();
+  await act(async () => fireEvent.changeText(screen.getByTestId('pm8.text'), 'Kindness'));
+  expect(screen.queryByTestId('pm8.text.error')).toBeNull();
 });
 
 test('edit keeps the prompt and the text; remove offers Undo, which restores', async () => {

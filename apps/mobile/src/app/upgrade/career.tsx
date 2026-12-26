@@ -7,10 +7,11 @@ import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { FlowError } from '@/components/upgrade/flow-error';
 import { enrichCalls, INDUSTRIES_KEY, matchesQuery } from '@/lib/enrich';
-import { messageKeyFor, toAppError, type AppError } from '@/lib/errors';
+import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { profileCalls, type Profile, type ProfilePatch } from '@/lib/profile';
 import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
@@ -79,9 +80,7 @@ export default function Career() {
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.P2">
         <AuthHeader onBack={() => router.back()} title={t('p2.title')} />
         {me.error ? (
-          <ErrorText testID="p2.loadError">
-            {messageOr(t, messageKeyFor(toAppError(me.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="p2.loadError">{errorText(t, toAppError(me.error))}</ErrorText>
         ) : (
           <View className="mt-4 gap-3" testID="p2.loading">
             <Skeleton className="h-14 w-full rounded" />
@@ -132,7 +131,7 @@ export default function Career() {
         const jobTitle = fieldMessage(error, 'job_title', t('p2.jobTitle'));
         const employer = fieldMessage(error, 'employer', t('p2.employer'));
         if (jobTitle || employer) setFieldErrors({ job_title: jobTitle, employer });
-        else setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        else setFailure(errorText(t, error));
       }
     } finally {
       setSaving(false);
@@ -185,7 +184,7 @@ export default function Career() {
           />
           {industries.error ? (
             <ErrorText testID="p2.industry.error">
-              {messageOr(t, messageKeyFor(toAppError(industries.error)), 'error.internal')}
+              {errorText(t, toAppError(industries.error))}
             </ErrorText>
           ) : null}
           <View accessibilityRole="radiogroup" className="gap-1">
@@ -226,6 +225,7 @@ export default function Career() {
             testID="p2.showEmployer"
           />
         </View>
+        <FlowError failed={flow.failed} retry={flow.retry} />
         <Button
           label={t(flow.inFlow ? 'upgrade.step.continue' : 'upgrade.step.save')}
           testID="p2.save"

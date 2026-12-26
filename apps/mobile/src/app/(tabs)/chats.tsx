@@ -1,3 +1,4 @@
+import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -15,11 +16,11 @@ import {
   type ConversationRow,
   type FreshMatch,
 } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { badgeText, useUnread } from '@/lib/badges';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { REQUESTS_KEY } from '@/lib/requests';
@@ -125,7 +126,7 @@ export default function ChatsScreen() {
       const next = await chatsCalls.conversations(cursor);
       setMore({ items: [...(more?.items ?? []), ...next.items], cursor: next.next_cursor });
     } catch (thrown) {
-      setMoreFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setMoreFailed(errorText(t, toAppError(thrown)));
     } finally {
       setLoadingMore(false);
     }
@@ -141,9 +142,7 @@ export default function ChatsScreen() {
     }
     if (search.error) {
       return (
-        <ErrorText testID="chats.search.error">
-          {messageOr(t, messageKeyFor(toAppError(search.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="chats.search.error">{errorText(t, toAppError(search.error))}</ErrorText>
       );
     }
     const hits = search.data?.items ?? [];
@@ -182,9 +181,7 @@ export default function ChatsScreen() {
     if (page.error && rows.length === 0) {
       return (
         <View className="gap-3">
-          <ErrorText testID="chats.error">
-            {messageOr(t, messageKeyFor(toAppError(page.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="chats.error">{errorText(t, toAppError(page.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -256,6 +253,8 @@ export default function ChatsScreen() {
             onChangeText={setQuery}
             autoCorrect={false}
             returnKeyType="search"
+            // P-1013 (TRX-789): `q` takes at most CONVERSATION_SEARCH_MAX characters (422 beyond).
+            maxLength={CONVERSATION_SEARCH_MAX}
             testID="chats-search"
           />
         </View>

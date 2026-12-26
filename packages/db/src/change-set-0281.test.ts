@@ -42,7 +42,8 @@ describe.skipIf(!ready)('0281 · storage link and timeout keys (P-0993)', () => 
         min: 1000,
         max: 30000,
         unit: 'ms',
-        group_key: 'platform',
+        // 0293 (P-1005) moved it to group 'vendors'.
+        group_key: 'vendors',
       },
     ]);
   });

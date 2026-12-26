@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { create } from 'zustand';
-import { toAppError, type AppError } from './errors';
+import { toAppError, type AppError, waitEndsAt } from './errors';
 import { uuidv7 } from './id';
 import { useNetworkStore } from './network';
 import { reportError } from './sentry';
@@ -41,6 +41,12 @@ export const OUTBOX_MAX_ITEMS = 200;
  */
 export const OUTBOX_MAX_FAULTS = 3;
 
+/**
+ * P-1013 (TRX-789): how long an item the server rate-limited (429) waits when the answer names no
+ * `Retry-After`. No source gives a time; it is the longest of the request policy's waits.
+ */
+export const OUTBOX_RATE_LIMIT_WAIT_MS = 30_000;
+
 const PayloadSchema = z.record(
   z.string(),
   z.union([z.string(), z.number(), z.boolean(), z.null()]),
@@ -57,6 +63,11 @@ const ItemSchema = z.object({
   member: z.string().min(1),
   /** Times it failed in a way that is about the item itself (see OUTBOX_MAX_FAULTS). */
   faults: z.number().int().min(0),
+  /**
+   * P-1013 (TRX-789): not sent before this time (ms), set when the server rate-limited it. Until
+   * then the run passes over it, and over the later items of its kind so their order holds.
+   */
+  notBefore: z.number().optional(),
 });
 export type OutboxItem = z.infer<typeof ItemSchema>;
 
@@ -100,6 +111,11 @@ export interface FlushResult {
    * a kind that has no sender yet.
    */
   left: number;
+  /**
+   * P-1013 (TRX-789): the earliest time a rate-limited item may be sent again, or null. Whoever
+   * started the run, the app sends again then (`reconnect.ts`).
+   */
+  retryAt: number | null;
 }
 
 /**
@@ -154,6 +170,7 @@ export const createOutbox = ({
     visibleSent: 0,
     dropped: 0,
     left: 0,
+    retryAt: null,
   });
   /**
    * True from before a run's first step to its last. It is set before the run's body starts,
@@ -202,12 +219,21 @@ export const createOutbox = ({
     write(read().map((item) => (item.id === next.id ? next : item)));
 
   const run = async (selfStarted: boolean): Promise<FlushResult> => {
-    const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0 };
+    const result: FlushResult = { sent: 0, visibleSent: 0, dropped: 0, left: 0, retryAt: null };
+    /** Items passed over in this run (rate-limited, or behind one of their kind). */
+    const passed = new Set<string>();
+    /** Kinds with an item passed over: their later items wait too, so their order holds. */
+    const heldKinds = new Set<string>();
+    const passOver = (item: OutboxItem, until: number) => {
+      passed.add(item.id);
+      heldKinds.add(item.kind);
+      result.retryAt = result.retryAt === null ? until : Math.min(result.retryAt, until);
+    };
     // No step may come between the loop's end and `active = false`: see `active`.
     try {
       // Whose queue this is is not known yet: leave it exactly as it is.
       for (; member !== null;) {
-        const item = read()[0];
+        const item = read().find((queued) => !passed.has(queued.id));
         if (item === undefined) break;
 
         const sender = senders.get(item.kind);
@@ -229,6 +255,16 @@ export const createOutbox = ({
           drop('expired');
           continue;
         }
+        // P-1013 (TRX-789): a rate-limited item, or one queued behind it, waits without holding up
+        // the other kinds (a support message no longer stalls a reaction).
+        if (item.notBefore !== undefined && item.notBefore > now()) {
+          passOver(item, item.notBefore);
+          continue;
+        }
+        if (heldKinds.has(item.kind)) {
+          passed.add(item.id);
+          continue;
+        }
         if (sender === undefined) {
           // Nobody has registered for this kind yet. The module that owns it may register a
           // moment after the app starts, so the item is kept and the run stops here, which also
@@ -242,6 +278,15 @@ export const createOutbox = ({
           const error = toAppError(thrown);
           if (isFinal(error)) {
             drop('refused', error);
+            continue;
+          }
+          if (error.status === 429) {
+            // The answer's Retry-After (P-1012), or the outbox's own wait when it gives none.
+            const at = now();
+            const until = waitEndsAt(error, at);
+            const notBefore = until !== null && until > at ? until : at + OUTBOX_RATE_LIMIT_WAIT_MS;
+            update({ ...item, notBefore });
+            passOver(item, notBefore);
             continue;
           }
           if (error.reason !== 'bad_response') break; // No connection, a busy server, an ended session.

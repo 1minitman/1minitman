@@ -214,6 +214,33 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(keys!.n).toBe(0);
     });
 
+    test('P-1019 (0296): a banned or suspended peer is answered as a block; a restricted or deletion-pending one still gets the message', async () => {
+      const outcome = async (status: string) => {
+        const me = await member();
+        const peer = await member();
+        const conv = await conversation(me, peer);
+        await admin.db.execute(sql`
+        UPDATE users SET status = ${status}::account_status_t,
+               deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
+                                             THEN now() + interval '14 days' END
+         WHERE id = ${peer}::uuid`);
+        return refusal(me, input(conv, me));
+      };
+      expect({
+        banned: await outcome('banned'),
+        suspended: await outcome('suspended'),
+        restricted: await outcome('restricted'),
+        deletionPending: await outcome('deletion_pending'),
+        active: await outcome('active'),
+      }).toEqual({
+        banned: 'not_live',
+        suspended: 'not_live',
+        restricted: 'sent',
+        deletionPending: 'sent',
+        active: 'sent',
+      });
+    });
+
     test('rules 8 and 13: the last slot is taken once under a race; a restriction stops new threads, not replies', async () => {
       const me = await member();
       const held = await conversation(me, await member());

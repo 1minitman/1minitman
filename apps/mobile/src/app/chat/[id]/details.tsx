@@ -1,3 +1,4 @@
+import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -7,10 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { discoveryCalls } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import {
@@ -114,7 +115,7 @@ export default function ChatDetailsScreen() {
       return saved;
     } catch (thrown) {
       setParticipant(before);
-      setChangeFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setChangeFailed(errorText(t, toAppError(thrown)));
       return null;
     } finally {
       setSaving(false);
@@ -139,7 +140,7 @@ export default function ChatDetailsScreen() {
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
       router.replace('/(tabs)/chats');
     } catch (thrown) {
-      setUnmatchFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setUnmatchFailed(errorText(t, toAppError(thrown)));
     } finally {
       setUnmatching(false);
     }
@@ -175,7 +176,7 @@ export default function ChatDetailsScreen() {
       <ErrorText testID="details.error">
         {toAppError(thread.error).reason === 'not_found'
           ? t('chat.unavailable')
-          : messageOr(t, messageKeyFor(toAppError(thread.error)), 'error.internal')}
+          : errorText(t, toAppError(thread.error))}
       </ErrorText>,
     );
   }
@@ -253,6 +254,8 @@ export default function ChatDetailsScreen() {
           onChangeText={setQuery}
           autoCorrect={false}
           returnKeyType="search"
+          // P-1013 (TRX-789): `q` takes at most CONVERSATION_SEARCH_MAX characters (422 beyond).
+          maxLength={CONVERSATION_SEARCH_MAX}
           testID="d10-search"
         />
         {searching ? (
@@ -260,7 +263,7 @@ export default function ChatDetailsScreen() {
             <Skeleton className="h-12 w-full rounded" />
           ) : search.error ? (
             <ErrorText testID="details.search.error">
-              {messageOr(t, messageKeyFor(toAppError(search.error)), 'error.internal')}
+              {errorText(t, toAppError(search.error))}
             </ErrorText>
           ) : (search.data?.items ?? []).length === 0 ? (
             <Text muted testID="details.search.none">
@@ -300,7 +303,7 @@ export default function ChatDetailsScreen() {
           <Skeleton className="h-20 w-full rounded" />
         ) : media.error ? (
           <ErrorText testID="details.media.error">
-            {messageOr(t, messageKeyFor(toAppError(media.error)), 'error.internal')}
+            {errorText(t, toAppError(media.error))}
           </ErrorText>
         ) : shown.length === 0 ? (
           <Text muted testID="details.media.none">

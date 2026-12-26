@@ -229,6 +229,72 @@ describe('D13 a member in the room', () => {
     expect(calls.detail).toHaveBeenCalledTimes(2);
   });
 
+  // P-1013 (TRX-789) M7: as D9 (ES6), a 429 is rate_limited with Try again off until the wait ends.
+  it('a rate-limited send says so and keeps Try again off for the wait', async () => {
+    calls.send.mockRejectedValueOnce(
+      new AppError({
+        reason: 'rate_limited',
+        status: 429,
+        requestId: 'req-1',
+        retry: 'after',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: 30,
+      }),
+    );
+    await open();
+    await sendText('Hi');
+    const key = '0190f0f0-0000-7000-8000-00000000d001';
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toHaveTextContent(
+      "Not sent. You're sending too fast. Try again in 30 s.",
+    );
+    expect(screen.getByTestId(`chat.retry.${key}`)).toBeDisabled();
+    await screen.unmount();
+  });
+
+  // P-1013 (TRX-789) M7 and M6: a send refused as groups off reads the group again, which then
+  // shows it as not available, with no Try again and no Retry.
+  it('a send refused as feature_disabled reads the group again and shows it unavailable', async () => {
+    await open();
+    calls.send.mockRejectedValueOnce(problem('feature_disabled', 404));
+    calls.detail.mockRejectedValue(problem('feature_disabled', 404));
+    await sendText('Hi');
+    await flush();
+    expect(calls.detail).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('group.error')).toHaveTextContent("This group isn't available.");
+    expect(screen.queryByTestId('group.retry')).toBeNull();
+    expect(screen.queryByTestId('d13-msg')).toBeNull();
+  });
+
+  // P-1013 (TRX-789) M8: entitlements not read yet are never the Premium upsell.
+  it('while entitlements load the composer waits; a failed read shows the error with Retry', async () => {
+    let finish: (value: unknown) => void = () => {};
+    jest
+      .mocked(profileCalls.entitlements)
+      .mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)) as never);
+    await open();
+    expect(screen.getByTestId('group.entitlementsLoading')).toBeOnTheScreen();
+    expect(screen.queryByText('Posting in groups needs Premium.')).toBeNull();
+    await act(async () => finish(plan({ 'groups.post': true })));
+    await flush();
+    expect(screen.getByTestId('d13-msg')).toBeOnTheScreen();
+    await screen.unmount();
+
+    jest
+      .mocked(profileCalls.entitlements)
+      .mockRejectedValueOnce(problem('dependency_unavailable', 503));
+    await open();
+    expect(screen.getByTestId('group.entitlementsError')).toHaveTextContent(
+      "We can't reach our servers right now. Try again in a moment.",
+    );
+    expect(screen.queryByText('Posting in groups needs Premium.')).toBeNull();
+    expect(screen.queryByTestId('group.cannotPost')).toBeNull();
+    await fireEvent.press(screen.getByTestId('group.entitlementsRetry'));
+    await flush();
+    expect(screen.getByTestId('d13-msg')).toBeOnTheScreen();
+  });
+
   it('offline: send is off and says so', async () => {
     await open();
     await act(async () => useNetworkStore.setState({ online: false }));
@@ -446,6 +512,14 @@ describe('D13 for someone not in the group', () => {
 
   it('a group that is not there (or hidden) says so, with no retry', async () => {
     calls.detail.mockRejectedValue(problem('not_found', 404));
+    await open();
+    expect(screen.getByTestId('group.error')).toHaveTextContent("This group isn't available.");
+    expect(screen.queryByTestId('group.retry')).toBeNull();
+  });
+
+  // P-1013 (TRX-789) M6: groups off (404 feature_disabled) reads like not found, with no Retry.
+  it('groups turned off says the group is not available, with no retry', async () => {
+    calls.detail.mockRejectedValue(problem('feature_disabled', 404));
     await open();
     expect(screen.getByTestId('group.error')).toHaveTextContent("This group isn't available.");
     expect(screen.queryByTestId('group.retry')).toBeNull();

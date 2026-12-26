@@ -1,5 +1,6 @@
 import { RedisClient } from 'bun';
-import type { EntitlementSignalRedis } from '@1minitman/entitlements';
+import { readVendorTimeoutSql } from '@1minitman/db';
+import { createEntitlementSignal, type EntitlementSignalRedis } from '@1minitman/entitlements';
 import {
   createFlutterwaveChargebacks,
   createFlutterwaveClient,
@@ -15,7 +16,6 @@ import {
   type TrialIdentitySettings,
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
-import { createWorkerEntitlementSignal } from '../entitlements/signal';
 import { defineJob } from '../platform/job';
 
 /** The Redis the signal needs, closed when the run ends. */
@@ -30,20 +30,43 @@ export type SignalRedis = EntitlementSignalRedis & { close(): void };
  * when a run starts and closed when it ends; without `REDIS_URL` (local runs only: production
  * requires it) the cached record rebuilds on its next read.
  */
+export interface VendorTimeouts {
+  /** `vendors.revenuecat.timeout_ms`, read when the run starts (P-1005, TRX-781). */
+  revenueCatMs: number;
+  /** `vendors.flutterwave.timeout_ms`, the same. */
+  flutterwaveMs: number;
+}
+
+/**
+ * P-1039 (TRX-815): the entitlement signal of `billing.sync`. Unlike the other jobs' it rejects
+ * on failure, so `billing.sync` retries it once, then logs it with the event's id and counts it
+ * (`notifyFailed`): never dropped unseen.
+ */
+export const billingSyncSignal = (redis: EntitlementSignalRedis) =>
+  createEntitlementSignal({
+    redis,
+    onError: (_member, error) => {
+      throw error;
+    },
+  });
+
 export const createBillingSync = (options: {
-  revenueCat: () => RevenueCatClient;
+  /** Each client is built when a run starts, with the vendor timeouts read then (P-1005). */
+  revenueCat: (timeouts?: VendorTimeouts) => RevenueCatClient;
   redis: () => SignalRedis | null;
   /** The Flutterwave client and the environment this deployment accepts (P-0512). */
-  flutterwave?: () => {
+  flutterwave?: (timeouts?: VendorTimeouts) => {
     flutterwave: FlutterwaveClient | null;
     deployment: FlutterwaveEnvironment;
     /** P-0522: re-activation for a suspension's resume. */
     subscriptionControl?: FlutterwaveSubscriptionControl | null;
   };
   /** The refund calls (P-0519). */
-  refunds?: () => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
+  refunds?: (
+    timeouts?: VendorTimeouts,
+  ) => NonNullable<Parameters<typeof syncRevenueCatEvents>[0]['refunds']>;
   /** Flutterwave's chargebacks, for dispute decisions (P-0520). */
-  chargebacks?: () => FlutterwaveChargebacks | null;
+  chargebacks?: (timeouts?: VendorTimeouts) => FlutterwaveChargebacks | null;
   /** The trial identity key's settings (P-0513, TRX-300 keyed). */
   trialIdentity?: () => TrialIdentitySettings;
 }) =>
@@ -51,17 +74,22 @@ export const createBillingSync = (options: {
     name: 'billing.sync',
     expireInSeconds: 240,
     async handle(_payload, { database, logger, signal }) {
+      // P-1005 (TRX-781): the vendor timeouts, read once when the run starts.
+      const timeouts: VendorTimeouts = {
+        revenueCatMs: await readVendorTimeoutSql(database.sql, 'vendors.revenuecat.timeout_ms'),
+        flutterwaveMs: await readVendorTimeoutSql(database.sql, 'vendors.flutterwave.timeout_ms'),
+      };
       const redis = options.redis();
-      const flutterwave = options.flutterwave?.() ?? {};
+      const flutterwave = options.flutterwave?.(timeouts) ?? {};
       try {
-        const entitlements = redis ? createWorkerEntitlementSignal(redis, logger) : null;
+        const entitlements = redis ? billingSyncSignal(redis) : null;
         const outcome = await syncRevenueCatEvents(
           {
             database,
-            revenueCat: options.revenueCat(),
+            revenueCat: options.revenueCat(timeouts),
             ...flutterwave,
-            ...(options.refunds ? { refunds: options.refunds() } : {}),
-            ...(options.chargebacks ? { chargebacks: options.chargebacks() } : {}),
+            ...(options.refunds ? { refunds: options.refunds(timeouts) } : {}),
+            ...(options.chargebacks ? { chargebacks: options.chargebacks(timeouts) } : {}),
             ...(options.trialIdentity ? { trialIdentity: options.trialIdentity() } : {}),
             logger,
             notify: (memberId) => entitlements?.changed(memberId) ?? Promise.resolve(),
@@ -81,8 +109,11 @@ export const createBillingSync = (options: {
   });
 
 /** The RevenueCat client from the process settings; an empty key makes every event wait. */
-export const revenueCatFromProcess = (): RevenueCatClient =>
-  createRevenueCatClient({ apiKey: process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '' });
+export const revenueCatFromProcess = (timeouts?: VendorTimeouts): RevenueCatClient =>
+  createRevenueCatClient({
+    apiKey: process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '',
+    ...(timeouts ? { timeoutMs: timeouts.revenueCatMs } : {}),
+  });
 
 /** From `REDIS_URL`, or null without it. */
 export const signalRedisFromProcess = (): SignalRedis | null => {
@@ -94,11 +125,14 @@ export const signalRedisFromProcess = (): SignalRedis | null => {
  * Flutterwave from the process settings: an empty key makes its events wait. Production accepts
  * live payments only, every other environment sandbox ones (TRX-302).
  */
-export const flutterwaveFromProcess = () => {
+export const flutterwaveFromProcess = (timeouts?: VendorTimeouts) => {
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
+  const timeout = timeouts ? { timeoutMs: timeouts.flutterwaveMs } : {};
   return {
-    flutterwave: secretKey ? createFlutterwaveClient({ secretKey }) : null,
-    subscriptionControl: secretKey ? createFlutterwaveSubscriptionControl({ secretKey }) : null,
+    flutterwave: secretKey ? createFlutterwaveClient({ secretKey, ...timeout }) : null,
+    subscriptionControl: secretKey
+      ? createFlutterwaveSubscriptionControl({ secretKey, ...timeout })
+      : null,
     deployment: (process.env.APP_ENV === 'production'
       ? 'production'
       : 'sandbox') as FlutterwaveEnvironment,
@@ -106,21 +140,36 @@ export const flutterwaveFromProcess = () => {
 };
 
 /** The refund calls from the process settings (P-0519): an empty key makes its refunds wait. */
-export const refundsFromProcess = () => {
+export const refundsFromProcess = (timeouts?: VendorTimeouts) => {
   const flutterwaveKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
   const revenueCatKey = process.env.REVENUECAT_SECRET_API_KEY?.trim() ?? '';
   return {
     flutterwaveRefunds: flutterwaveKey
-      ? createFlutterwaveRefunds({ secretKey: flutterwaveKey })
+      ? createFlutterwaveRefunds({
+          secretKey: flutterwaveKey,
+          ...(timeouts ? { timeoutMs: timeouts.flutterwaveMs } : {}),
+        })
       : null,
-    revenueCatRefunds: revenueCatKey ? createRevenueCatRefunds({ apiKey: revenueCatKey }) : null,
+    revenueCatRefunds: revenueCatKey
+      ? createRevenueCatRefunds({
+          apiKey: revenueCatKey,
+          ...(timeouts ? { timeoutMs: timeouts.revenueCatMs } : {}),
+        })
+      : null,
   };
 };
 
 /** Flutterwave's chargebacks from the process settings (P-0520); null without the key. */
-export const chargebacksFromProcess = (): FlutterwaveChargebacks | null => {
+export const chargebacksFromProcess = (
+  timeouts?: VendorTimeouts,
+): FlutterwaveChargebacks | null => {
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim() ?? '';
-  return secretKey ? createFlutterwaveChargebacks({ secretKey }) : null;
+  return secretKey
+    ? createFlutterwaveChargebacks({
+        secretKey,
+        ...(timeouts ? { timeoutMs: timeouts.flutterwaveMs } : {}),
+      })
+    : null;
 };
 
 /**

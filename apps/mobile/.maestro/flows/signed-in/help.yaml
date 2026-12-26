@@ -1,0 +1,48 @@
+# P-0996 (TRX-771): H1 help: the topics, a search with no article (a local database has no
+# published article: H1A is P-0997's), and feedback rated and sent.
+appId: ${APP_ID}
+name: H1 · help
+tags:
+  - signed-in
+  - help
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://help
+- extendedWaitUntil:
+    visible:
+      id: 'screen.H1'
+    timeout: 15000
+- assertVisible:
+    id: 'help.topics'
+- tapOn:
+    id: 'help.search'
+- inputText: zzqxnoarticle
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: 'help.search.empty'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: 'help.rating.5'
+    direction: DOWN
+- tapOn:
+    id: 'help.rating.5'
+- tapOn:
+    id: 'help.feedback.text'
+- inputText: ${FEEDBACK_TEXT}
+- pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: 'help.feedback.send'
+    direction: DOWN
+- tapOn:
+    id: 'help.feedback.send'
+- extendedWaitUntil:
+    visible:
+      id: 'help.feedback.done'
+    timeout: 15000

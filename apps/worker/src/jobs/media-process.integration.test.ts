@@ -232,9 +232,9 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await pollMediaPipeline({
       database: worker,
       queue: {
-        send: async (_n: string, data: object) => (
+        upsert: async (_n: string, data: object) => (
           sent.push((data as { media_id: string }).media_id),
-          'job'
+          { jobs: ['job'], updated: 0, inserted: 1 }
         ),
       } as never,
       batchSize: 1000,
@@ -387,9 +387,9 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await pollMediaPipeline({
       database: worker,
       queue: {
-        send: async (_n: string, data: object) => (
+        upsert: async (_n: string, data: object) => (
           sent.push((data as { media_id: string }).media_id),
-          'job'
+          { jobs: ['job'], updated: 0, inserted: 1 }
         ),
       } as never,
       batchSize: 1000,
@@ -449,9 +449,9 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     await pollMediaPipeline({
       database: worker,
       queue: {
-        send: async (_n: string, data: object) => (
+        upsert: async (_n: string, data: object) => (
           sent.push((data as { media_id: string }).media_id),
-          'job'
+          { jobs: ['job'], updated: 0, inserted: 1 }
         ),
       } as never,
       batchSize: 2,

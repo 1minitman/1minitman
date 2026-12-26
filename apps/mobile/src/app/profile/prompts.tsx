@@ -10,10 +10,10 @@ import { ErrorText } from '@/components/feedback';
 import { VoiceAnswer } from '@/components/profile/voice-answer';
 import { UndoToast } from '@/components/undo-toast';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, fieldErrorText, messageOr, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   MY_PROMPTS_KEY,
@@ -61,6 +61,8 @@ export default function Prompts() {
   const [removed, setRemoved] = useState<Removed | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // P-1012 (X2): the refusal itself, so a 422 on the answer shows on its field.
+  const [refused, setRefused] = useState<AppError | null>(null);
   const sending = useRef(false);
   // The server's own limit for voice prompts (intro.voice_max_seconds), at most 20 s (P-0800).
   const capMs = voiceCapMs(useConfig('intro.voice_max_seconds', z.number(), 20));
@@ -85,10 +87,13 @@ export default function Prompts() {
     sending.current = true;
     setBusy(true);
     setError(null);
+    setRefused(null);
     try {
       await work();
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      const failure = toAppError(thrown);
+      setRefused(failure);
+      setError(errorText(t, failure));
     } finally {
       sending.current = false;
       setBusy(false);
@@ -235,7 +240,10 @@ export default function Prompts() {
         <TextField
           label={t('pm8.answer')}
           value={state.text}
-          onChangeText={(text) => setEditing({ ...state, text })}
+          onChangeText={(text) => {
+            setEditing({ ...state, text });
+            setRefused(null);
+          }}
           multiline
           hint={fillMessage(t('pm8.count'), {
             count: textLength(state.text),
@@ -247,7 +255,7 @@ export default function Prompts() {
                   label: t('pm8.answer'),
                   max: PROMPT_TEXT_MAX,
                 })
-              : null
+              : fieldErrorText(t, refused, 'text', t('pm8.answer'))
           }
           testID="pm8.text"
         />
@@ -314,11 +322,7 @@ export default function Prompts() {
           ) : mine.error || catalogue.error ? (
             <View className="gap-2">
               <ErrorText testID="pm8.loadError">
-                {messageOr(
-                  t,
-                  messageKeyFor(toAppError(mine.error ?? catalogue.error)),
-                  'error.internal',
-                )}
+                {errorText(t, toAppError(mine.error ?? catalogue.error))}
               </ErrorText>
               <Button
                 label={t('common.retry')}

@@ -11,6 +11,8 @@ import {
 } from '@1minitman/ui-web';
 import { Link } from '@tanstack/react-router';
 import { useState } from 'react';
+import { needsStepUp } from '../auth/step-up';
+import { StepUpGate } from '../auth/step-up-gate';
 import { actionLabel } from '../lib/approvals';
 import { t } from '../lib/i18n';
 import { errorStateLabels } from '../lib/labels';
@@ -176,7 +178,11 @@ export const Loading = () => (
   </LoadingRegion>
 );
 
-/** A read that failed: the reason, the request id and "Try again". */
+/**
+ * A read that failed: the reason, the request id and "Try again". A read refused for want of a
+ * fresh check (`reauth_required`, P-1015) offers "Confirm it's you" instead, then reads again:
+ * "Try again" alone would only be refused once more.
+ */
 export const LoadFailed = ({
   title,
   error,
@@ -185,15 +191,18 @@ export const LoadFailed = ({
   title: string;
   error: unknown;
   onRetry: () => void;
-}) => (
-  <ErrorState
-    title={title}
-    message={problemMessage(problemOf(error))}
-    requestId={problemOf(error).requestId}
-    onRetry={onRetry}
-    labels={errorStateLabels()}
-  />
-);
+}) =>
+  needsStepUp(error) ? (
+    <StepUpGate action={t('admin.step_up.action_see_page')} onConfirmed={onRetry} />
+  ) : (
+    <ErrorState
+      title={title}
+      message={problemMessage(problemOf(error))}
+      requestId={problemOf(error).requestId}
+      onRetry={onRetry}
+      labels={errorStateLabels()}
+    />
+  );
 
 /** "Admin & Access ›" then the page's own crumbs, as on every A05 board. */
 export const accessCrumbs = (...rest: Crumb[]): Crumb[] => [

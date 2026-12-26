@@ -8,9 +8,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { PendingRow, type PendingMessage } from '@/components/chat/message-row';
 import { ErrorText } from '@/components/feedback';
 import { GroupMessageRow, groupMessageText } from '@/components/groups/group-message-row';
+import { sendFailureOf } from '@/lib/chat-outbox';
 import { rowTime } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError, waitEndsAt } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import {
   GROUP_MESSAGE_MAX_DEFAULT,
@@ -19,6 +20,7 @@ import {
   groupKey,
   groupMessagesKey,
   groupRoomCalls,
+  groupUnavailable,
   newestGroupFromOthers,
   postBlock,
   withGroupDeleted,
@@ -29,7 +31,7 @@ import {
   type GroupMessage,
   type GroupMessagesData,
 } from '@/lib/group-room';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
@@ -145,7 +147,7 @@ export default function GroupRoomScreen() {
       drop();
     } catch (thrown) {
       const error = toAppError(thrown);
-      const why = messageOr(t, messageKeyFor(error), 'error.internal');
+      const why = errorText(t, error);
       if (
         error.reason === 'safety_filter' ||
         error.reason === 'entitlement' ||
@@ -163,10 +165,25 @@ export default function GroupRoomScreen() {
           void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });
         }
       } else {
+        // P-1013 (TRX-789) M7: why, by `send_failure_t`, as D9 does (ES6): a 429 is `rate_limited`
+        // with Try again off until `retryAt`. A 404 (the group gone, or groups off) reads the group
+        // again, which then shows it as not available, with no Try again.
+        const failure = sendFailureOf(error);
+        if (groupUnavailable(error.reason)) void detail.refetch();
         setPending((all) =>
           all.map((other) =>
             other.clientMsgId === draft.clientMsgId
-              ? { ...other, status: 'failed', error: why }
+              ? {
+                  ...other,
+                  status: 'failed',
+                  error: why,
+                  failure,
+                  retryAt:
+                    failure === 'rate_limited'
+                      ? // The answer's Retry-After (P-1012).
+                        (waitEndsAt(error, Date.now()) ?? Date.now())
+                      : null,
+                }
               : other,
           ),
         );
@@ -189,7 +206,7 @@ export default function GroupRoomScreen() {
     try {
       await work();
     } catch (thrown) {
-      setActionFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setActionFailed(errorText(t, toAppError(thrown)));
     }
   };
   const react = (target: GroupMessage, emoji: string) => {
@@ -232,9 +249,7 @@ export default function GroupRoomScreen() {
     } catch (thrown) {
       const error = toAppError(thrown);
       setJoinError(
-        error.reason === 'entitlement'
-          ? t('groups.room.joinUpsell')
-          : messageOr(t, messageKeyFor(error), 'error.internal'),
+        error.reason === 'entitlement' ? t('groups.room.joinUpsell') : errorText(t, error),
       );
     } finally {
       setJoining(false);
@@ -289,16 +304,17 @@ export default function GroupRoomScreen() {
       </View>,
     );
   }
-  if (!group) {
-    const reason = detail.error ? toAppError(detail.error).reason : 'not_found';
+  // P-1013 (TRX-789) M6: `feature_disabled` (groups off, 404) reads like `not_found`, with no Retry
+  // that cannot succeed; a group that goes while open (a later read refused) shows the same.
+  const gone = detail.error !== null && groupUnavailable(toAppError(detail.error).reason);
+  if (!group || gone) {
+    const unavailable = gone || !detail.error;
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="group.error">
-          {reason === 'not_found'
-            ? t('groups.room.unavailable')
-            : messageOr(t, messageKeyFor(toAppError(detail.error)), 'error.internal')}
+          {unavailable ? t('groups.room.unavailable') : errorText(t, toAppError(detail.error))}
         </ErrorText>
-        {reason === 'not_found' ? null : (
+        {unavailable ? null : (
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -359,9 +375,7 @@ export default function GroupRoomScreen() {
   if (messages.error && items.length === 0) {
     return frame(
       <View className="gap-3 p-4">
-        <ErrorText testID="group.error">
-          {messageOr(t, messageKeyFor(toAppError(messages.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="group.error">{errorText(t, toAppError(messages.error))}</ErrorText>
         <Button
           label={t('common.retry')}
           variant="secondary"
@@ -391,6 +405,27 @@ export default function GroupRoomScreen() {
   const strip = (pinned.data ?? []).filter((item) => !item.deleted_at);
 
   const composer = () => {
+    if (block === 'entitlements_unknown') {
+      // P-1013 (TRX-789) M8: what the member may do is not known yet: loading, then the error with
+      // Retry; never the Premium upsell.
+      return entitlements.isPending ? (
+        <View className="p-4" testID="group.entitlementsLoading">
+          <Skeleton className="h-10 w-full rounded" />
+        </View>
+      ) : (
+        <View className="gap-2 p-4">
+          <ErrorText testID="group.entitlementsError">
+            {errorText(t, toAppError(entitlements.error))}
+          </ErrorText>
+          <Button
+            label={t('common.retry')}
+            variant="secondary"
+            testID="group.entitlementsRetry"
+            onPress={() => void entitlements.refetch()}
+          />
+        </View>
+      );
+    }
     if (block !== null && block !== 'not_member') {
       return (
         <Text muted className="p-4 text-center" testID="group.cannotPost">

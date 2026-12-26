@@ -7,7 +7,7 @@ import {
   RevenueCatUnavailableError,
   type ProviderSubscription,
 } from './client';
-import { eventOf, LIVE_STATUSES, statusOf, transactionKindOf } from './mapping';
+import { eventOf, LIVE_STATUSES, pausedOf, statusOf, transactionKindOf } from './mapping';
 
 // MOD-10-API-03 (P-0508): the RevenueCat client against mocked HTTP only (no network, no vendor
 // settings from the environment), and the status and event rules of `billing.sync`.
@@ -47,6 +47,12 @@ describe('the RevenueCat client', () => {
                   is_sandbox: true,
                   unsubscribe_detected_at: null,
                 },
+                'TBD:premium_monthly:google_play': {
+                  purchase_date: '2026-12-01T00:00:00Z',
+                  expires_date: '2026-12-10T00:00:00Z',
+                  store: 'play_store',
+                  auto_resume_date: '2027-01-10T00:00:00Z',
+                },
                 broken: { expires_date: '2027-01-01T00:00:00Z' },
               },
               non_subscriptions: {
@@ -75,12 +81,22 @@ describe('the RevenueCat client', () => {
     expect(calls).toEqual([
       { url: 'https://api.revenuecat.com/v1/subscribers/a%20b', auth: `Bearer ${KEY}` },
     ]);
-    expect(Object.keys(subscriber!.subscriptions)).toEqual(['TBD:premium_monthly:app_store']);
+    expect(Object.keys(subscriber!.subscriptions)).toEqual([
+      'TBD:premium_monthly:app_store',
+      'TBD:premium_monthly:google_play',
+    ]);
     expect(subscriber!.subscriptions['TBD:premium_monthly:app_store']).toMatchObject({
       periodType: 'trial',
       sandbox: true,
       unsubscribedAt: null,
     });
+    // P-1039: a paused Play subscription carries when it resumes; one not paused carries nothing.
+    expect(subscriber!.subscriptions['TBD:premium_monthly:app_store']).not.toHaveProperty(
+      'autoResumeAt',
+    );
+    expect(subscriber!.subscriptions['TBD:premium_monthly:google_play']?.autoResumeAt).toBe(
+      '2027-01-10T00:00:00Z',
+    );
     expect(subscriber!.purchases['TBD:black_badge:app_store']).toEqual([
       {
         storeTransactionId: 'tx-1',
@@ -133,6 +149,34 @@ test('a call that never answers times out as a query error (1MM-STD-16 §6)', as
   await expect(client.subscriber('u')).rejects.toBeInstanceOf(RevenueCatQueryError);
 });
 
+test('vendors.revenuecat.timeout_ms is read on every call (P-1005)', async () => {
+  // Answers 404 after 60 ms unless the call's signal aborts first.
+  const aborted: boolean[] = [];
+  const slow = ((_url: string, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        aborted.push(false);
+        resolve(new Response('{}', { status: 404 }));
+      }, 60);
+      init?.signal?.addEventListener('abort', () => {
+        clearTimeout(timer);
+        aborted.push(true);
+        reject(new Error('aborted'));
+      });
+    })) as typeof fetch;
+  let current = 1000;
+  let reads = 0;
+  const timeoutMs = () => {
+    reads += 1;
+    return Promise.resolve(current);
+  };
+  const client = createRevenueCatClient({ apiKey: KEY, fetch: slow, timeoutMs });
+  expect(await client.subscriber('u')).toBeNull();
+  current = 20;
+  await expect(client.subscriber('u')).rejects.toBeInstanceOf(RevenueCatQueryError);
+  expect([reads, aborted]).toEqual([2, [false, true]]);
+});
+
 describe('what the provider record means now', () => {
   test('refund, pause, grace, hold, lapse, trial and active', () => {
     expect(statusOf(sub({ refundedAt: '2026-12-10T00:00:00Z' }), NOW, false)).toBe('refunded');
@@ -160,6 +204,13 @@ describe('what the provider record means now', () => {
     expect(statusOf(sub({ expiresAt: '2026-12-10T00:00:00Z' }), NOW, false)).toBe('lapsed');
     expect(statusOf(sub({ periodType: 'trial' }), NOW, false)).toBe('trialing');
     expect(statusOf(sub(), NOW, false)).toBe('active');
+  });
+
+  test('P-1039: paused only while the record names a resume still ahead', () => {
+    expect(pausedOf(sub(), NOW)).toBe(false);
+    expect(pausedOf(sub({ autoResumeAt: null }), NOW)).toBe(false);
+    expect(pausedOf(sub({ autoResumeAt: '2026-12-20T00:00:00Z' }), NOW)).toBe(true);
+    expect(pausedOf(sub({ autoResumeAt: '2026-12-10T00:00:00Z' }), NOW)).toBe(false);
   });
 
   test('the subscription event each webhook records', () => {

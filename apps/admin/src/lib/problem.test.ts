@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError, call, problemMessage, problemOf, toProblem } from './problem';
+import { t, type MessageKey } from './i18n';
+import {
+  ADMIN_PROBLEM_WORDING,
+  fieldErrorsOf,
+  ApiError,
+  call,
+  problemMessage,
+  problemOf,
+  toProblem,
+} from './problem';
 
 const answer = (status: number, body?: unknown) => ({
   data: status < 400 ? body : undefined,
@@ -90,10 +99,64 @@ describe('problemMessage', () => {
     );
   });
 
+  it('P-1016: speaks to staff, not to a member, where the shared sentence would', () => {
+    expect(problemMessage(toProblem(409, { reason: 'already_decided' }))).toBe(
+      'That has already been decided. Refresh to see the decision.',
+    );
+    expect(problemMessage(toProblem(409, { reason: 'store_billed' }))).toBe(
+      'This plan is billed by the app store. Change it in the store, not here.',
+    );
+    expect(problemMessage(toProblem(503, { reason: 'dependency_unavailable' }))).not.toContain(
+      'our servers',
+    );
+    // A code whose shared sentence reads right to staff keeps it.
+    expect(problemMessage(toProblem(409, { reason: 'illegal_state' }))).toBe(
+      'That has already changed. Refresh to see where it stands now.',
+    );
+  });
+
+  it('P-1016: every admin sentence is in the catalogue, and differs from the member one', () => {
+    for (const [reason, key] of Object.entries(ADMIN_PROBLEM_WORDING)) {
+      expect(t(key)).not.toBe(key);
+      expect(t(key)).not.toBe(t(`error.${reason}` as MessageKey));
+    }
+  });
+
   it('falls back to the internal-error sentence for a code it does not know', () => {
     expect(problemMessage(toProblem(418, { reason: 'teapot', request_id: 'req_9' }))).toContain(
       'req_9',
     );
     expect(problemOf(new Error('x')).reason).toBe('bad_response');
+  });
+});
+
+describe('fieldErrorsOf (P-1021, X8)', () => {
+  const labels = { platforms: 'Platforms', reason: 'Reason' } as const;
+  const paths = { platforms: 'platforms', reason: 'reason' } as const;
+
+  it('puts an error inside a list or object (platforms.0) on its top-level field; the first error wins', () => {
+    const problem = toProblem(422, {
+      reason: 'validation',
+      errors: [
+        { path: 'platforms.0', code: 'not_allowed' },
+        { path: 'platforms.1', code: 'required' },
+      ],
+    });
+    expect(fieldErrorsOf(problem, paths, (field) => labels[field])).toEqual({
+      platforms: "That choice for Platforms isn't available. Pick another.",
+    });
+  });
+
+  it('leaves out a path the form has no field for, and anything that is not a validation problem', () => {
+    const unknown = toProblem(422, {
+      reason: 'validation',
+      errors: [{ path: 'elsewhere', code: 'required' }],
+    });
+    expect(fieldErrorsOf(unknown, paths, (field) => labels[field])).toEqual({});
+    const conflict = toProblem(409, {
+      reason: 'illegal_state',
+      errors: [{ path: 'reason', code: 'required' }],
+    });
+    expect(fieldErrorsOf(conflict, paths, (field) => labels[field])).toEqual({});
   });
 });

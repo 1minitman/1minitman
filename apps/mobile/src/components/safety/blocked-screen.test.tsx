@@ -202,6 +202,37 @@ test('a list that fails offers a retry; a refused unblock says why and keeps the
   expect(screen.queryByTestId('h5.toast')).toBeNull();
 });
 
+// P-1013 (TRX-789) M10: a 404 means the row is already gone: dropped and read again, no error.
+test('an unblock or unhide answered 404 drops the row and reads the list again', async () => {
+  const gone = new AppError({
+    reason: 'not_found',
+    status: 404,
+    requestId: 'req-1',
+    retry: 'never',
+    fields: [],
+    upsell: null,
+    until: null,
+    retryAfterSeconds: null,
+  });
+  blocks.unblock.mockRejectedValue(gone);
+  lists.unhide.mockRejectedValue(gone);
+  await show();
+  await screen.findByTestId(`h5.unhide.${id(3)}`);
+  const blockedReads = lists.blocked.mock.calls.length;
+  const hiddenReads = lists.hidden.mock.calls.length;
+  lists.blocked.mockResolvedValue(page([blockedOne(2, null)]));
+  lists.hidden.mockResolvedValue(page([]));
+
+  await press(`h5.unblock.${id(1)}`);
+  expect(screen.queryByText('Tunde')).toBeNull();
+  expect(lists.blocked.mock.calls.length).toBeGreaterThan(blockedReads);
+  await press(`h5.unhide.${id(3)}`);
+  expect(screen.queryByText('Amaka')).toBeNull();
+  expect(lists.hidden.mock.calls.length).toBeGreaterThan(hiddenReads);
+  expect(screen.queryByTestId('h5.error')).toBeNull();
+  expect(screen.queryByTestId('h5.toast')).toBeNull();
+});
+
 test('the Undo lasts block.undo_seconds from config, not the 6 s default (P-0783)', async () => {
   const NOW = Date.parse('2026-12-21T12:00:00.000Z');
   const now = jest.spyOn(Date, 'now').mockReturnValue(NOW);

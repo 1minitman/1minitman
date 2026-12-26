@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import Report from '@/app/report/[userId]';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { reportCalls } from '@/lib/safety';
@@ -265,6 +267,36 @@ test('reasons that fail to load offer a retry; an unknown context opens nothing'
 });
 
 describe('screenshots (P-0749)', () => {
+  afterEach(() => useConfigStore.setState({ config: null }));
+
+  test('the cap is reports.screenshots_max from GET /v1/config (P-1027)', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'reports.screenshots_max': 2 } }) });
+    calls.report.mockResolvedValue({ public_ref: 'R-2', status: 'open' } as never);
+    await show();
+    await toDetails();
+    expect(screen.getByTestId('h3.shots.add')).toHaveTextContent('Add a screenshot (0 of 2)');
+    await press('h3.shots.add');
+    await press('h3.shots.add');
+    expect(screen.queryByTestId('h3.shots.add')).toBeNull();
+    await press('h3.send');
+    expect(calls.report.mock.calls[0]?.[0].screenshotIds).toHaveLength(2);
+  });
+
+  test('a key above the contract ceiling still stops at five (P-1027)', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'reports.screenshots_max': 7 } }) });
+    await show();
+    await toDetails();
+    expect(screen.getByTestId('h3.shots.add')).toHaveTextContent('Add a screenshot (0 of 5)');
+  });
+
+  test('at 0 no screenshot can be added (P-1027)', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'reports.screenshots_max': 0 } }) });
+    await show();
+    await toDetails();
+    expect(screen.queryByTestId('h3.shots.add')).toBeNull();
+    expect(screen.getByTestId('h3.send')).toBeOnTheScreen();
+  });
+
   test('up to five, each removable; their ids go with the report', async () => {
     calls.report.mockResolvedValue({ public_ref: 'R-5', status: 'open' } as never);
     await show();

@@ -78,7 +78,7 @@ const GATE_RULES: Record<number, Row> = {
   4: {
     proof: [
       `${DB} › a blocked pair is refused both ways, for a Pass too (42501)`,
-      `${RI} › blocked either way is 403 blocked; self is 422 self; an unknown target is 404`,
+      `${RI} › blocked either way answers exactly as an unknown target, 404 (P-1017, MOD-09 rule 12); self is 422 self`,
     ],
   },
   5: {
@@ -222,7 +222,7 @@ const GATE_RULES: Record<number, Row> = {
   22: {
     proof: [
       `${SPI} › hide: gone from the spec read and from the deck source; unhide brings both back; repeats are fine`,
-      `${SPI} › hide refuses self, an unknown member and a blocked pair; unhide refuses only an unknown member`,
+      `${SPI} › hide and unhide refuse an unknown member and a blocked pair (either way) alike (P-1020); hide refuses self; an unblocked member is hidden and shown again (the control)`,
       `${SP} › hidden and shown again; a member that cannot be hidden or is unknown is 404`,
       `${LKI} › near and specs order differently from new; an inactive sender is neither listed nor counted; a hidden one still is (rule 22)`,
     ],

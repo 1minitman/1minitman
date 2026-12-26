@@ -1,8 +1,8 @@
 import { MEDIA_PROCESS_JOB } from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { PgBoss } from 'pg-boss';
 import { PROCESSED_KIND_LIST, UNPROCESSED } from '../jobs/media-process';
+import { enqueueOnce, type KeyedQueue } from '../platform/enqueue';
 
 /*
  * The media pipeline's queue feed (MOD-04-WRK-01; agreed with MOD-04-API-04): the API cannot send
@@ -17,7 +17,7 @@ import { PROCESSED_KIND_LIST, UNPROCESSED } from '../jobs/media-process';
 export const MEDIA_POLL_BATCH = 50;
 export const MEDIA_POLL_INTERVAL_MS = 5_000;
 
-export type MediaQueue = Pick<PgBoss, 'send'>;
+export type MediaQueue = KeyedQueue;
 
 export const pollMediaPipeline = async (deps: {
   database: Database;
@@ -32,8 +32,7 @@ export const pollMediaPipeline = async (deps: {
   );
   let sent = 0;
   for (const { id } of rows) {
-    const jobId = await deps.queue.send(MEDIA_PROCESS_JOB, { media_id: id }, { singletonKey: id });
-    if (jobId) sent += 1;
+    if (await enqueueOnce(deps.queue, MEDIA_PROCESS_JOB, { media_id: id }, id)) sent += 1;
   }
   return { sent };
 };

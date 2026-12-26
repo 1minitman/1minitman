@@ -76,5 +76,8 @@
   "admin.enrol.expired_body": "Invite links work once and for a limited time. A super admin can send you a new one.",
   "admin.enrol.back_to_sign_in": "Back to sign in",
   "admin.enrol.codes_failed_title": "Your recovery codes weren't made.",
-  "admin.enrol.making_codes": "Making your recovery codes…"
+  "admin.enrol.making_codes": "Making your recovery codes…",
+  "admin.enrol.break_glass_key_only": "The break-glass account signs in with its hardware key only. It can’t add an authenticator app.",
+  "admin.enrol.setup_gone_title": "This setup can’t be finished",
+  "admin.enrol.setup_gone_body": "It has ended or was already confirmed. Check your sign-in methods, and start again if the app isn’t there."
 }

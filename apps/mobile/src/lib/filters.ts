@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
+import { toAppError, waitEndsAt } from './errors';
 
 /**
  * D1·F, the discovery filters (MOD-07-MOB-03, P-0732, TRX-510): the member's partner preferences
@@ -213,6 +214,7 @@ export type LiveCount =
 /**
  * Counts a draft `COUNT_DEBOUNCE_MS` after its last change, while it is valid and online. A new
  * change supersedes an answer still on its way. A failure keeps the last number, marked stale.
+ * P-1013 (TRX-789) M9: a 429 counts the same draft again once its Retry-After has passed.
  */
 export const useLiveCount = (
   draft: Preferences | null,
@@ -220,6 +222,7 @@ export const useLiveCount = (
   count: FilterCalls['count'] = filterCalls.count,
 ): LiveCount => {
   const [live, setLive] = useState<LiveCount>({ state: 'idle' });
+  const [attempt, setAttempt] = useState(0);
   const lastAnswer = useRef<DiscoveryCount | null>(null);
   const key = draft ? JSON.stringify(draft) : null;
 
@@ -230,6 +233,7 @@ export const useLiveCount = (
       return;
     }
     let current = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     setLive({ state: 'counting', last: lastAnswer.current });
     const timer = setTimeout(() => {
       count(draft).then(
@@ -238,18 +242,27 @@ export const useLiveCount = (
           lastAnswer.current = answer;
           setLive({ state: 'counted', answer });
         },
-        () => {
-          if (current) setLive({ state: 'stale', last: lastAnswer.current });
+        (thrown: unknown) => {
+          if (!current) return;
+          setLive({ state: 'stale', last: lastAnswer.current });
+          const error = toAppError(thrown);
+          // A 429 counts again once its Retry-After has passed (P-1012).
+          const until = waitEndsAt(error, Date.now());
+          if (error.reason === 'rate_limited' && until !== null) {
+            again = setTimeout(() => setAttempt((n) => n + 1), Math.max(0, until - Date.now()));
+          }
         },
       );
     }, COUNT_DEBOUNCE_MS);
     return () => {
       current = false;
       clearTimeout(timer);
+      if (again !== undefined) clearTimeout(again);
     };
     // `key` stands for the draft's content: a new object with the same fields is not a change.
+    // `attempt` counts the same draft again after a 429's wait.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, online, count]);
+  }, [key, online, count, attempt]);
 
   return live;
 };

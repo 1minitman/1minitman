@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { GOOD_CODE } from './support/console-api';
 import { answerApprovals } from './support/approvals';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
@@ -211,6 +212,24 @@ test.describe('abuse rules (A17, P-0792)', () => {
     expect(console.sent(PATCH)).toHaveLength(1);
   });
 
+  test('P-1015: a dry run refused with reauth_required asks "Confirm it\'s you", then runs', async ({
+    page,
+  }) => {
+    const { console, state } = await open(page, `/safety/rules/${CASH_RULE}`, {
+      permissions: READER,
+    });
+    state.testReauth = true;
+    console.state.recentlyVerified = false;
+    await page.getByTestId('rule.sample').fill('send it to my cash app');
+    await page.getByTestId('rule.sample_surface').selectOption('message');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to test an abuse rule.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByTestId('rule.test_rule')).toHaveText('Receiver warned');
+    expect(console.sent(TEST)).toHaveLength(2);
+  });
+
   test('the dry run: the sample and the unsaved form as the draft; the outcome and keys; 429', async ({
     page,
   }) => {
@@ -260,6 +279,34 @@ test.describe('abuse rules (A17, P-0792)', () => {
     await page.getByTestId('rule.test_run').click();
     await expect(page.getByTestId('rule.test_draft_invalid')).toBeVisible();
     expect(console.sent(TEST)).toHaveLength(1);
+  });
+
+  test('P-1021: X8 (k) the dry run’s 422 on the pattern is said under the pattern, never in the API’s English', async ({
+    page,
+  }) => {
+    const { console } = await open(page, `/safety/rules/${CASH_RULE}`);
+    console.answer(TEST, () =>
+      problem(422, 'validation', {
+        errors: [
+          {
+            path: 'pattern',
+            code: 'invalid_format',
+            message: 'Refused (nested_quantifier) at position 4',
+          },
+        ],
+      }),
+    );
+    await page.getByTestId('rule.pattern').fill('cash.?app');
+    await page.getByTestId('rule.sample').fill('my cash app is open');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('rule.pattern')).toHaveAccessibleDescription(
+      /Check Pattern: it isn.t in the right format\./,
+    );
+    await expect(page.getByTestId('rule.test_error')).toHaveText(
+      'The pattern was refused. The reason is under the pattern.',
+    );
+    await expect(page.getByTestId('rule.pattern')).toHaveValue('cash.?app');
+    await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
   });
 
   test('a new rule: untested until approved; its body; a key in use; sent for approval', async ({

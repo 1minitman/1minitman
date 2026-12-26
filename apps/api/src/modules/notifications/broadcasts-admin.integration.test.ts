@@ -57,6 +57,8 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
   let decider: Who;
   let drafter: Who;
   let bare: Who;
+  // P-1008: the estimate's life in minutes, set by the test that reads it.
+  let estimateMaxAge = 15;
 
   const role = async (name: string, permissions: string[]) => {
     const id = await withAdminTx(database, async (tx) => {
@@ -234,7 +236,10 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
       ...base,
       surfaces: {
         ...surfaces,
-        notificationBroadcasts: { repository: createBroadcastRepository(database) },
+        notificationBroadcasts: {
+          repository: createBroadcastRepository(database),
+          estimateMaxAgeMinutes: () => Promise.resolve(estimateMaxAge),
+        },
       },
     });
     unwiredApp = createApp({ ...base, surfaces });
@@ -698,6 +703,30 @@ describe.skipIf(!url || !ownerUrl)('the admin broadcast API on PostgreSQL', () =
     const secondId = (await json(renewed)).approval_id as string;
     expect(secondId).not.toBe(firstId);
     expect(await stored(id)).toMatchObject({ status: 'pending_approval', approval_id: secondId });
+  });
+
+  test('an estimate is fresh for notifications.broadcast_estimate_max_age_minutes, read per request (P-1008)', async () => {
+    const id = await draft('fresh-age', {
+      scheduled_for: new Date(Date.now() + 86_400_000).toISOString(),
+    });
+    await estimated(id);
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE broadcast_campaigns
+           SET estimate = jsonb_set(estimate, '{computed_at}',
+                                    to_jsonb(to_char((now() - interval '10 minutes') AT TIME ZONE 'UTC',
+                                                     'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')))
+         WHERE id = ${id}::uuid`),
+    );
+    try {
+      // Ten minutes old: stale under a 5-minute setting, fresh under the coded 15.
+      estimateMaxAge = 5;
+      expect((await ask(id)).status).toBe(409);
+      estimateMaxAge = 15;
+      expect((await ask(id)).status).toBe(202);
+    } finally {
+      estimateMaxAge = 15;
+    }
   });
 
   test('approving a request the broadcast no longer waits on schedules nothing', async () => {

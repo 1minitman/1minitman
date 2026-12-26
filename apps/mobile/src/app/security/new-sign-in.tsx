@@ -8,9 +8,9 @@ import { ErrorText, useAnnounce } from '@/components/feedback';
 import { isSignInId, linkHint, securityCalls, type SignInAnswer } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
 import { linkFor } from '@/lib/auth/sign-in-links';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 
 type Outcome = 'asking' | 'was_me' | 'not_me';
 
@@ -33,6 +33,10 @@ export default function NewSignIn() {
   const [outcome, setOutcome] = useState<Outcome>('asking');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // P-1013 (TRX-789) cosmetic: answered already (409 `already_answered`, from another device or an
+  // earlier tap). No read gives the answer, so the question is closed: both answers are off and
+  // Done closes the screen.
+  const [answered, setAnswered] = useState(false);
   const inverseFg = useThemeColor('inverse-fg');
   const reset = linkFor('forgot');
   const report = linkFor('safetyReport');
@@ -56,13 +60,16 @@ export default function NewSignIn() {
       // The server has ended this session too: the phone lets go of it as well.
       if (choice === 'not_me') await session.signOut();
     } catch (thrown) {
-      setFailure(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      const error = toAppError(thrown);
+      if (error.reason === 'already_answered') setAnswered(true);
+      setFailure(errorText(t, error));
     } finally {
       setBusy(false);
     }
   };
 
   const secured = outcome === 'not_me';
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
   const facts = [
     device ? ([t('newSignIn.device'), device] as const) : null,
     city
@@ -73,10 +80,7 @@ export default function NewSignIn() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="newSignIn">
       <ScrollView contentContainerClassName="grow px-4 pb-4">
-        <AuthHeader
-          onBack={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          close
-        />
+        <AuthHeader onBack={close} close />
         {id === null ? (
           <View className="mt-6">
             <ErrorText testID="newSignIn.badLink">{t('error.not_found')}</ErrorText>
@@ -175,17 +179,25 @@ export default function NewSignIn() {
                   <Button
                     label={t('newSignIn.yes')}
                     testID="newSignIn.yes"
-                    disabled={busy}
+                    disabled={busy || answered}
                     onPress={() => void answer('was_me')}
                   />
                   <Button
                     label={t('newSignIn.no')}
                     variant="secondary"
                     testID="newSignIn.no"
-                    disabled={busy}
+                    disabled={busy || answered}
                     onPress={() => void answer('not_me')}
                   />
                 </>
+              ) : null}
+              {outcome === 'asking' && answered ? (
+                <Button
+                  label={t('newSignIn.done')}
+                  variant="secondary"
+                  testID="newSignIn.answeredDone"
+                  onPress={close}
+                />
               ) : null}
               {secured && reset ? (
                 <Button

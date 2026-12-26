@@ -267,7 +267,10 @@ export interface FieldEncryptionEnv {
  * the local key is used when set; otherwise KMS when configured, so KMS can be proven on staging
  * before go-live.
  */
-export const fieldKeySourceFromEnv = (env: FieldEncryptionEnv): FieldKeySource | null => {
+export const fieldKeySourceFromEnv = (
+  env: FieldEncryptionEnv,
+  options: Pick<KmsConfig, 'timeoutMs'> = {},
+): FieldKeySource | null => {
   const kmsConfigured = Boolean(
     env.AWS_KMS_KEY_ID && env.AWS_ACCESS_KEY_ID && env.AWS_SECRET_ACCESS_KEY,
   );
@@ -277,6 +280,8 @@ export const fieldKeySourceFromEnv = (env: FieldEncryptionEnv): FieldKeySource |
       accessKeyId: env.AWS_ACCESS_KEY_ID,
       secretAccessKey: env.AWS_SECRET_ACCESS_KEY,
       keyId: env.AWS_KMS_KEY_ID,
+      // A reader of `vendors.aws.timeout_ms` where the caller has one (P-1005, TRX-781).
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     });
   if (env.APP_ENV === 'production') {
     if (env.FIELD_ENCRYPTION_KEY) {

@@ -79,6 +79,28 @@ const loadSession = async (database: Database, id: string): Promise<SessionRow |
   return (row as unknown as SessionRow) ?? null;
 };
 
+/**
+ * P-1024 (TRX-800): a passed session whose template is already stored (by an earlier attempt)
+ * while the member still has active media never matched against it (`face_match = 'not_required'`,
+ * set when there was no template). A retry finishes that pass instead of stopping at the stored
+ * template, and a pass that keeps failing exhausts the retries and raises the `job.failed` alert.
+ */
+const loadUnfinishedPass = async (database: Database, id: string): Promise<SessionRow | null> => {
+  const [row] = await withWorkerTx(database, (tx) =>
+    tx.execute<Record<string, unknown>>(sql`
+      SELECT ls.id::text AS id, ls.user_id::text AS user_id, ls.vendor, ls.vendor_session_id
+        FROM liveness_sessions ls
+       WHERE ls.id = ${id}::uuid AND ls.status = 'pass' AND ls.completed_at IS NOT NULL
+         AND EXISTS (SELECT 1 FROM face_templates f
+                      WHERE f.user_id = ls.user_id AND f.deleted_at IS NULL
+                        AND COALESCE(f.rotated_at, f.created_at) >= ls.completed_at)
+         AND EXISTS (SELECT 1 FROM media_assets a
+                      WHERE a.user_id = ls.user_id AND a.status = 'active' AND a.deleted_at IS NULL
+                        AND a.kind IN ('photo', 'clip') AND a.face_match = 'not_required')`),
+  );
+  return (row as unknown as SessionRow) ?? null;
+};
+
 /** The member's active photos and clips, with the rendition the matcher looks at. */
 const activeMedia = async (database: Database, userId: string): Promise<AssetRow[]> =>
   withWorkerTx(
@@ -90,6 +112,9 @@ const activeMedia = async (database: Database, userId: string): Promise<AssetRow
         FROM media_assets
        WHERE user_id = ${userId}::uuid AND status = 'active' AND deleted_at IS NULL
          AND kind IN ('photo', 'clip')
+         -- Accepted with no template to match (P-1024): what the re-match is for, and what is
+         -- left of it after a retry.
+         AND face_match = 'not_required'
        ORDER BY created_at`)) as unknown as AssetRow[],
   );
 
@@ -107,32 +132,39 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
     name: LIVENESS_TEMPLATE_JOB,
     payload: LivenessTemplateJobSchema,
     async handle({ session_id: sessionId }, { database, logger, signal }) {
-      const session = await loadSession(database, sessionId);
-      if (!session) return;
-      const { cipher, source } = deps.settings();
-      if (!cipher)
-        throw new Error('field encryption is not configured: the template cannot be sealed');
-      const fetched = await source.fetchTemplate({
-        vendor: session.vendor,
-        vendorSessionId: session.vendor_session_id,
-        ...(signal ? { signal } : {}),
-      });
-      const sealed = await cipher.encrypt(
-        FACE_TEMPLATE_REF_COLUMN,
-        session.user_id,
-        fetched.templateRef,
-      );
+      const due = await loadSession(database, sessionId);
+      // P-1024: the template may already be stored by an attempt that died during the re-match.
+      const unfinished = due ? null : await loadUnfinishedPass(database, sessionId);
+      if (!due && !unfinished) return;
+      const linked = due ? await storeTemplate(due) : { links: 0, banned: false };
+      if (!linked) return;
+      await rematch((due ?? unfinished)!, linked);
 
-      const linked = await withWorkerTx(database, async (tx) => {
-        // Taken again under a lock: another attempt may have stored it first.
-        const [still] = await tx.execute(sql`
+      async function storeTemplate(session: SessionRow) {
+        const { cipher, source } = deps.settings();
+        if (!cipher)
+          throw new Error('field encryption is not configured: the template cannot be sealed');
+        const fetched = await source.fetchTemplate({
+          vendor: session.vendor,
+          vendorSessionId: session.vendor_session_id,
+          ...(signal ? { signal } : {}),
+        });
+        const sealed = await cipher.encrypt(
+          FACE_TEMPLATE_REF_COLUMN,
+          session.user_id,
+          fetched.templateRef,
+        );
+
+        const linked = await withWorkerTx(database, async (tx) => {
+          // Taken again under a lock: another attempt may have stored it first.
+          const [still] = await tx.execute(sql`
           SELECT 1 FROM liveness_sessions ls WHERE ls.id = ${session.id}::uuid AND ${TEMPLATE_DUE}
              FOR UPDATE OF ls`);
-        if (!still) return null;
-        const fingerprint = fetched.dedupeFingerprint
-          ? Buffer.from(fetched.dedupeFingerprint)
-          : null;
-        await tx.execute(sql`
+          if (!still) return null;
+          const fingerprint = fetched.dedupeFingerprint
+            ? Buffer.from(fetched.dedupeFingerprint)
+            : null;
+          await tx.execute(sql`
           INSERT INTO face_templates (user_id, vendor, vendor_template_ref_enc, dedupe_fingerprint,
                                       consent_record_id)
           VALUES (${session.user_id}::uuid, ${session.vendor}, ${Buffer.from(sealed)}, ${fingerprint},
@@ -143,93 +175,106 @@ export const createLivenessTemplate = (deps: LivenessTemplateDeps) =>
              SET vendor = EXCLUDED.vendor, vendor_template_ref_enc = EXCLUDED.vendor_template_ref_enc,
                  dedupe_fingerprint = EXCLUDED.dedupe_fingerprint,
                  consent_record_id = EXCLUDED.consent_record_id, rotated_at = now(), deleted_at = NULL`);
-        if (!fingerprint) return { links: 0, banned: false };
-        const matches = await tx.execute<{ user_id: string; banned: boolean }>(sql`
+          if (!fingerprint) return { links: 0, banned: false };
+          const matches = await tx.execute<{ user_id: string; banned: boolean }>(sql`
           SELECT user_id::text AS user_id, (deleted_at IS NOT NULL AND retained_for_ban) AS banned
             FROM face_templates
            WHERE dedupe_fingerprint = ${fingerprint} AND user_id <> ${session.user_id}::uuid
              AND (deleted_at IS NULL OR retained_for_ban)`);
-        for (const match of matches) {
-          await tx.execute(sql`
+          for (const match of matches) {
+            await tx.execute(sql`
             INSERT INTO identity_links (user_id, linked_user_id, link_type, confidence)
             VALUES (LEAST(${session.user_id}::uuid, ${match.user_id}::uuid),
                     GREATEST(${session.user_id}::uuid, ${match.user_id}::uuid), 'face', 1)
             ON CONFLICT (user_id, linked_user_id, link_type) DO NOTHING`);
-        }
-        // Linked to a banned account's kept template, or to any account under a ban: no automatic
-        // decision while A11d's review is open (coordinator, 12 Dec 2026).
-        const banned = matches.some((match) => match.banned)
-          ? true
-          : matches.length > 0 &&
-            (
-              await tx.execute<{ banned: boolean }>(sql`
+          }
+          // Linked to a banned account's kept template, or to any account under a ban: no automatic
+          // decision while A11d's review is open (coordinator, 12 Dec 2026).
+          const banned = matches.some((match) => match.banned)
+            ? true
+            : matches.length > 0 &&
+              (
+                await tx.execute<{ banned: boolean }>(sql`
                 SELECT EXISTS (SELECT 1 FROM users WHERE status = 'banned'
                                  AND id IN (${sql.join(
                                    matches.map((m) => sql`${m.user_id}::uuid`),
                                    sql`, `,
                                  )})) AS banned`)
-            )[0]?.banned === true;
-        if (banned) {
-          await tx.execute(
-            sql`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${session.id}::uuid`,
-          );
-        }
-        return { links: matches.length, banned };
-      });
-      if (!linked) return;
+              )[0]?.banned === true;
+          if (banned) {
+            await tx.execute(
+              sql`UPDATE liveness_sessions SET sent_to_manual_review = true WHERE id = ${session.id}::uuid`,
+            );
+          }
+          return { links: matches.length, banned };
+        });
+        return linked;
+      }
 
       // The re-match: media accepted before there was a template to match against.
-      const storage = deps.storage();
-      const matcher = deps.faceMatcher();
-      let mismatched = 0;
-      for (const asset of await activeMedia(database, session.user_id)) {
-        if (!asset.review_key || !storage.ok) continue;
-        const bytes = await getObjectBytes(
-          storage.targets.variants,
-          asset.review_key,
-          signal ? { signal } : {},
-        );
-        if (!bytes) continue;
-        const face = await matcher.compare({
-          userId: session.user_id,
-          kind: asset.kind,
-          rendition: {
-            name: 'review',
-            mime: asset.review_mime ?? 'application/octet-stream',
-            bytes,
-          },
-        });
-        if (face.result !== 'no_match' && face.result !== 'manual_review') continue;
-        mismatched += 1;
-        await withWorkerTx(database, async (tx) => {
-          const [still] = await tx.execute(sql`
+      async function rematch(session: SessionRow, linked: { links: number; banned: boolean }) {
+        const storage = deps.storage();
+        const matcher = deps.faceMatcher();
+        let mismatched = 0;
+        for (const asset of await activeMedia(database, session.user_id)) {
+          if (!asset.review_key || !storage.ok) continue;
+          const bytes = await getObjectBytes(
+            storage.targets.variants,
+            asset.review_key,
+            signal ? { signal } : {},
+          );
+          if (!bytes) continue;
+          const face = await matcher.compare({
+            userId: session.user_id,
+            kind: asset.kind,
+            rendition: {
+              name: 'review',
+              mime: asset.review_mime ?? 'application/octet-stream',
+              bytes,
+            },
+          });
+          if (face.result !== 'no_match' && face.result !== 'manual_review') {
+            // P-1024: recorded, so a retry after a crash does not match it again.
+            await withWorkerTx(database, (tx) =>
+              tx.execute(sql`
+              UPDATE media_assets SET face_match = ${face.result}::face_match_t,
+                     face_match_score = ${face.score}, face_count = ${face.faceCount}
+               WHERE id = ${asset.id}::uuid AND status = 'active' AND face_match = 'not_required'`),
+            );
+            continue;
+          }
+          mismatched += 1;
+          await withWorkerTx(database, async (tx) => {
+            const [still] = await tx.execute(sql`
             SELECT 1 FROM media_assets WHERE id = ${asset.id}::uuid AND status = 'active' FOR UPDATE`);
-          if (!still) return;
-          // Rule 10: no longer shown; it waits for the member's review request or a moderator.
-          await tx.execute(sql`
+            if (!still) return;
+            // Rule 10: no longer shown; it waits for the member's review request or a moderator.
+            await tx.execute(sql`
             UPDATE media_assets SET face_match = ${face.result}::face_match_t,
                    face_match_score = ${face.score}, face_count = ${face.faceCount}, status = 'processing'
              WHERE id = ${asset.id}::uuid`);
-          if (face.result === 'no_match') {
-            await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
-          } else {
-            await tx.execute(sql`
+            if (face.result === 'no_match') {
+              await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
+            } else {
+              await tx.execute(sql`
               UPDATE profile_media SET hidden_reason = 'moderation'
                WHERE media_id = ${asset.id}::uuid AND NOT is_main`);
-            await openCase(tx, session.user_id, asset.id);
-          }
-          await recomputeProfileStrength(
-            tx,
-            session.user_id,
-            await strengthPlanOfRole(tx, session.user_id),
-          );
+              await openCase(tx, session.user_id, asset.id);
+            }
+            await recomputeProfileStrength(
+              tx,
+              session.user_id,
+              await strengthPlanOfRole(tx, session.user_id),
+            );
+          });
+        }
+        logger.info('face template stored', {
+          session_id: session.id,
+          links: linked.links,
+          manual_review: linked.banned,
+          mismatched,
+          resumed: !due,
         });
       }
-      logger.info('face template stored', {
-        session_id: session.id,
-        links: linked.links,
-        manual_review: linked.banned,
-        mismatched,
-      });
     },
   });

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
-import { fakeConsoleApi, type FakeState } from './support/console-api';
+import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { mockSystem } from './support/shell';
 import { answerTranslations, type TranslationsOptions } from './support/translations';
@@ -106,6 +106,28 @@ test.describe('translations (A25d)', () => {
     ]);
     await expect(page.getByTestId('translations.publish')).toBeDisabled();
     await expect(page.getByText('Nothing reviewed is waiting')).toBeVisible();
+  });
+
+  test('P-1015: a publish refused with reauth_required asks "Confirm it\'s you" once, then publishes every locale', async ({
+    page,
+  }) => {
+    const { console } = await open(page);
+    console.state.recentlyVerified = false;
+    await page.getByRole('button', { name: 'Publish 3 reviewed' }).click();
+    const dialog = page.getByRole('alertdialog');
+    await dialog.getByLabel('Reason').fill(REASON);
+    await dialog.getByRole('button', { name: 'Publish 3 translations' }).click();
+    await expect(page.getByTestId('step-up')).toContainText('Needed to publish translations.');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.getByTestId('step-up.confirm').click();
+    await expect(page.getByText('3 translations published · reason logged')).toBeVisible();
+    // The first locale refused, then sent again; the second sent once.
+    expect(publishes(console).map((call) => (call.body as { locale: string }).locale)).toEqual([
+      'pcm',
+      'pcm',
+      'fr',
+    ]);
+    expect(console.sent('POST /admin/v1/auth/step-up')).toHaveLength(1);
   });
 
   test('a locale refused is named; the others still publish', async ({ page }) => {

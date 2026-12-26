@@ -27,6 +27,7 @@ export {
 } from './flutterwave/client';
 export {
   createFlutterwaveSubscriptionControl,
+  FlutterwaveUncheckedError,
   type FlutterwaveSubscriptionControl,
 } from './flutterwave/subscription-control';
 export { prorate, type Proration, type ProrationInput } from './proration';
@@ -46,6 +47,7 @@ export {
 export {
   eventOf,
   LIVE_STATUSES,
+  pausedOf,
   statusOf,
   transactionKindOf,
   type PreviousSubscription,
@@ -55,3 +57,5 @@ export {
   trialIdentityKey,
   type TrialIdentitySettings,
 } from './trial-identity';
+// P-1005 (TRX-781): a client timeout may be a reader of its remote_config key.
+export { timeoutFor, type TimeoutOption } from './timeout';

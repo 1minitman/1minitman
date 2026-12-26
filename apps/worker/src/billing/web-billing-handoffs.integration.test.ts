@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import type {
-  FlutterwaveClient,
-  FlutterwaveSubscriptionControl,
-  VerifiedPayment,
+import {
+  createFlutterwaveSubscriptionControl,
+  type FlutterwaveClient,
+  type FlutterwaveSubscriptionControl,
+  type VerifiedPayment,
 } from '@1minitman/billing';
 import { createDatabase, requestWebBillingHandoff, type Database } from '@1minitman/db';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
@@ -80,13 +81,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
     await setMemberRoleForTest(id, { role: 'ACTIVE', grant: { source: 'badge' } }, migrationUrl);
     return id;
   };
-  const run = (ids: string[], withControl = true) =>
+  const run = (ids: string[], withControl: boolean | FlutterwaveSubscriptionControl = true) =>
     syncRevenueCatEvents(
       {
         database: worker,
         revenueCat,
         flutterwave,
-        subscriptionControl: withControl ? control : null,
+        subscriptionControl: withControl === true ? control : withControl || null,
         deployment: 'sandbox',
         logger,
         notify: () => Promise.resolve(),
@@ -265,6 +266,64 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('billing.sync: web-plan ha
       event: 'failed',
       sub: 'paused',
     });
+  });
+
+  test('P-1026: when the active list cannot be read, the lift is never sent blind: it fails for a retry and the plan stays paused', async () => {
+    const user = await member();
+    await subscribed(user);
+    expect(await run([(await handOff(user, 'pause'))!])).toMatchObject({ processed: 1 });
+    const sent: string[] = [];
+    const unchecked = createFlutterwaveSubscriptionControl({
+      secretKey: 'FLWSECK_TEST-not-a-real-key-X',
+      fetch: ((url: string, init?: RequestInit) => {
+        sent.push(`${init?.method ?? 'GET'} ${url.split('?')[0]}`);
+        return Promise.resolve(new Response('', { status: 503 }));
+      }) as typeof fetch,
+    });
+    const resume = (await handOff(user, 'resume'))!;
+    expect(await run([resume], unchecked)).toMatchObject({ processed: 0 });
+    // Not permanent: webhooks.retry sends it back, and raises job.failed at its attempt cap.
+    const [row] = await worker.sql<{ status: string; last: Record<string, unknown> }[]>`
+      SELECT status, attempt_log -> -1 AS last FROM webhook_events WHERE id = ${resume}::uuid`;
+    expect({
+      event: row!.status,
+      last: row!.last,
+      sub: (await subOf(user))[0]!.status,
+      sent,
+    }).toEqual({
+      event: 'failed',
+      last: { at: expect.any(String), error: 'FlutterwaveUncheckedError' },
+      sub: 'paused',
+      sent: ['GET https://api.flutterwave.com/v3/subscriptions'],
+    });
+  });
+
+  test('P-1036: a signed vendor row naming a hand-off as its source is refused for good and changes nothing', async () => {
+    const user = await member();
+    const sub = await subscribed(user);
+    const before = cancelled.length;
+    const [forged] = await worker.sql<{ id: string }[]>`
+      INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload)
+      VALUES ('flutterwave', ${`charge.completed:${crypto.randomUUID()}`}, 'charge.completed', true,
+              ${JSON.stringify({
+                event: 'charge.completed',
+                source: 'stop',
+                data: {
+                  tx_ref: 'fwh.forged',
+                  provider_subscription_id: sub.provider,
+                  member_id: user,
+                },
+              })}::jsonb)
+      RETURNING id::text AS id`;
+    expect(await run([forged!.id])).toMatchObject({ processed: 0 });
+    const [row] = await worker.sql<{ status: string; last: Record<string, unknown> }[]>`
+      SELECT status, attempt_log -> -1 AS last FROM webhook_events WHERE id = ${forged!.id}::uuid`;
+    expect(row).toMatchObject({
+      status: 'failed',
+      last: { error: 'forged_source', permanent: true },
+    });
+    expect(cancelled.length).toBe(before);
+    expect((await subOf(user))[0]!.status).toBe('active');
   });
 
   test('MOD-16: an erasure cancels the web plan at its period end and marks the deletion', async () => {

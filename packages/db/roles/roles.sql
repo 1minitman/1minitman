@@ -578,6 +578,9 @@ GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
 -- P-0859 (TRX-633, migration 0260): a website job application, member API only (the route runs the
 -- public form pipeline first; careers_jobs and job_applications stay out of app_api's reach, 0155).
 GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
+-- P-0871 (TRX-646, migration 0291): an investor document grant's W09 link, member API only (the
+-- route runs the token pipeline first; the investor tables stay out of app_api's reach, 0155).
+GRANT EXECUTE ON FUNCTION open_investor_grant(sha256_hash) TO app_api;
 -- P-0913 (TRX-688, migration 0261): a website story share and a story partner's W08 link, member
 -- API only (the routes run the public pipelines first; story_consents stays out of app_api's
 -- reach, 0155).

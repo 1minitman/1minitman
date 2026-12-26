@@ -4,6 +4,7 @@
 #
 #   bash apps/mobile/.maestro/run-journeys.sh <env file> [journey …]
 #
+# FAIL_SHOTS=<dir> saves a screenshot of the device for each failed journey.
 # Journeys, in this order by default: signup onboarding smoke tab-shell d4-report-block d1-react
 # d7-match pm-edit restart offline-banner offline-banner-retry offline-relaunch offline-start
 # offline-start-settings. P-0974: the airplane-mode flows run on an Android emulator only, and are
@@ -31,6 +32,10 @@
 # a real one. Signed-in journeys: dev-fixtures writes this run's candidates, a member who liked the
 # member, and three photos; the device is signed in by the session link (never printed); after
 # each flow dev-journey-check reads what a screen cannot show (rows written, the main photo).
+# P-0997 (TRX-772), the b-* journeys: each first writes its state with dev-fixtures (a grace
+# period, a trial, a Gold member's received states, a live intro, an article and an open group, a
+# restricted or suspended account), and `dev-fixtures --clean` undoes it after the flow and on
+# every exit, so no state outlives its journey. b-suspended signs the member in by password.
 set -euo pipefail
 
 ENV_FILE=${1:?usage: run-journeys.sh <env file> [journey …]}
@@ -42,8 +47,11 @@ DEVICE=${DEVICE:-booted}
 export MAESTRO_DRIVER_STARTUP_TIMEOUT=${MAESTRO_DRIVER_STARTUP_TIMEOUT:-180000}
 JOURNEYS=("$@")
 if [ ${#JOURNEYS[@]} -eq 0 ]; then
-  JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit restart
-    offline-banner offline-banner-retry offline-relaunch offline-start offline-start-settings)
+  JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
+    chat-details group-info discovery-settings profile-more security help states-by-link
+    b-grace b-trial b-received b-intro b-article-group b-restricted chat-unmatch b-suspended
+    age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
+    offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
 
 grep -q '^APP_ENV=local$' "$ENV_FILE" || { echo "refused: $ENV_FILE is not APP_ENV=local" >&2; exit 1; }
@@ -64,17 +72,31 @@ MEMBER="journey.member@example.test"
 PARTNER="journey.partner@example.test"
 SIGNUP_EMAIL="signup.${TAG}@example.test"
 ONBOARD_EMAIL="onboard.${TAG}@example.test"
+AGE_EMAIL="age.${TAG}@example.test"
+NEW_PASSWORD="Maestro-${TAG}-Next9"
 SIGNUP_PASSWORD="Maestro-${TAG}-Pass9"
+# P-0997: the fixture member's password, for b-suspended's sign-in (made up, this run's only).
+MEMBER_PASSWORD="Maestro-${TAG}-Member9"
 # Letters only: the bio passes the contact-detail filter, which refuses a run of digits (as
 # run-signed-in.sh's JOB_TEXT).
 BIO_TEXT="Maestro bio $(printf %s "$TAG" | tr 0-9 a-j)"
+# Letters only too (the same filters): a PM8 answer and H1 feedback.
+PROMPT_TEXT="Maestro answer $(printf %s "$TAG" | tr 0-9 a-j)"
+FEEDBACK_TEXT="Maestro feedback $(printf %s "$TAG" | tr 0-9 a-j)"
 
 API_LOG=$(mktemp)
 IDS=$(mktemp)
 RUN_ENV=$(mktemp)
 API_PID=""
 WORKER_PID=""
+B_STATES=0
+# P-0997: every b-* state undone (the shared rows only if this tool changed them).
+clean_states() {
+  (cd "$ROOT/apps/api" && bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" \
+    --partner "$PARTNER" --clean >/dev/null 2>&1)
+}
 cleanup() {
+  [ "$B_STATES" = 0 ] || clean_states || echo "dev-fixtures --clean failed: run it by hand" >&2
   [ -z "$API_PID" ] || kill "$API_PID" 2>/dev/null || true
   [ -z "$WORKER_PID" ] || kill "$WORKER_PID" 2>/dev/null || true
   rm -f "$API_LOG" "$IDS" "$RUN_ENV"
@@ -114,7 +136,20 @@ status=0
 pass() { echo "PASS $1"; }
 skip() { echo "SKIP $1 ($2)"; }
 android() { case "$DEVICE" in emulator-*) return 0 ;; *) return 1 ;; esac; }
-fail() { echo "FAIL $1${2:+ ($2)}"; status=1; }
+# FAIL_SHOTS=<dir>: a screenshot of the device as each failed journey left it (for debugging).
+shot() { # <name>
+  [ -n "${FAIL_SHOTS:-}" ] || return 0
+  mkdir -p "$FAIL_SHOTS"
+  case "$DEVICE" in
+    emulator-*) adb -s "$DEVICE" exec-out screencap -p >"$FAIL_SHOTS/$1.png" 2>/dev/null || true ;;
+    *) xcrun simctl io "$DEVICE" screenshot "$FAIL_SHOTS/$1.png" >/dev/null 2>&1 || true ;;
+  esac
+}
+fail() {
+  echo "FAIL $1${2:+ ($2)}"
+  status=1
+  shot "$1"
+}
 
 open_link() { # <session link>: signs the device in (a development build with APP_ENV=local)
   case "$DEVICE" in
@@ -131,6 +166,36 @@ open_link() { # <session link>: signs the device in (a development build with AP
 
 # D1 serves a member once a day (the served set), and every cold start reads the deck: each D1
 # flow gets candidates of its own, written just before it (the session link is not used).
+# The e-mails the local mail sink has written to <address> so far.
+mails_to() { grep -cF "to: $1" "$API_LOG" || true; }
+
+# A one-time code e-mailed to <address> by the local mail sink, from an e-mail newer than the
+# first <seen> (one sign-up, sign-in and reset address gets several): only this address's blocks
+# are read; notifications.deliver starts every minute, then polls every 2 s. Empty if none came.
+code_for() { # <address> [seen]
+  local code="" seen=${2:-0}
+  for _ in $(seq 1 90); do
+    if [ "$(mails_to "$1")" -gt "$seen" ]; then
+      # A double tap on Send code mails a second code, which replaces the first: the newest is
+      # read once the sink has been quiet for a few seconds (two delivery polls).
+      sleep 6
+      code=$(grep -F -A6 "to: $1" "$API_LOG" | grep -oE '(^|[^0-9])[0-9]{6}([^0-9]|$)' |
+        grep -oE '[0-9]{6}' | tail -1 || true)
+      [ -n "$code" ] && break
+    fi
+    sleep 1
+  done
+  printf '%s' "$code"
+}
+
+# The fixtures again for one journey's data (the session link is not used).
+more_fixtures() { # <tag suffix> [dev-fixtures options …]
+  local suffix=$1
+  shift
+  bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" --partner "$PARTNER" \
+    --tag "${TAG}${suffix}" "$@" >/dev/null 2>"$IDS" || { cat "$IDS" >&2; exit 1; }
+}
+
 more_candidates() { # <tag suffix> <count>
   bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" --partner "$PARTNER" \
     --tag "${TAG}$1" --candidates "$2" >/dev/null 2>"$IDS" || { cat "$IDS" >&2; exit 1; }
@@ -143,10 +208,15 @@ sign_in() {
     --tag "$TAG" --incoming-like --photos 3 2>"$IDS" |
     grep '^oneminitman://dev-session?rt=' || true)
   [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+  CONVERSATION_ID=$(sed -nE 's/.*conversation ([0-9a-f-]{36}).*/\1/p' "$IDS")
+  GROUP_ID=$(sed -nE 's/.*group ([0-9a-f-]{36}).*/\1/p' "$IDS")
   open_link "$link"
   unset link
   signed_in=1
 }
+CONVERSATION_ID=""
+GROUP_ID=""
+signed_up=0
 
 for journey in "${JOURNEYS[@]}"; do
   case "$journey" in
@@ -157,14 +227,7 @@ for journey in "${JOURNEYS[@]}"; do
         continue
       fi
       # This run's address only: the sink's `to:` line, then the first 6-digit run after it.
-      otp=""
-      # notifications.deliver starts every minute, then polls every 2 s.
-      for _ in $(seq 1 90); do
-        otp=$(grep -F -A6 "to: ${SIGNUP_EMAIL}" "$API_LOG" | grep -oE '(^|[^0-9])[0-9]{6}([^0-9]|$)' |
-          grep -oE '[0-9]{6}' | tail -1 || true)
-        [ -n "$otp" ] && break
-        sleep 1
-      done
+      otp=$(code_for "$SIGNUP_EMAIL")
       if [ -z "$otp" ]; then
         fail signup "no code for this run's address in the local sink"
         continue
@@ -172,7 +235,12 @@ for journey in "${JOURNEYS[@]}"; do
       if maestro_run signed-out/signup-email-finish -e OTP="$otp" -e PASSWORD="$SIGNUP_PASSWORD" \
         -e CITY_ID="$city"; then
         state=$(check "$SIGNUP_EMAIL" | field .status)
-        [ "$state" = active ] && pass signup || fail signup "member is ${state}"
+        if [ "$state" = active ]; then
+          pass signup
+          signed_up=1
+        else
+          fail signup "member is ${state}"
+        fi
       else
         fail signup
       fi
@@ -252,6 +320,117 @@ for journey in "${JOURNEYS[@]}"; do
       else
         fail "$journey" "database check"
       fi
+      ;;
+    chat-details | group-info | discovery-settings | profile-more | security | help | \
+      states-by-link | chat-unmatch)
+      [ $signed_in = 1 ] || sign_in
+      case "$journey" in
+        # D7F filters a received list: d7-match liked the first one back.
+        discovery-settings) more_fixtures k --incoming-like ;;
+        # BL4: a plan set to end.
+        states-by-link) more_fixtures b --billing cancelled ;;
+      esac
+      if maestro_run "signed-in/$journey" -e CONVERSATION_ID="$CONVERSATION_ID" \
+        -e GROUP_ID="$GROUP_ID" -e PROMPT_TEXT="$PROMPT_TEXT" -e FEEDBACK_TEXT="$FEEDBACK_TEXT"; then
+        pass "$journey"
+      else
+        fail "$journey"
+      fi
+      # The match is gone: the next sign-in writes a new one.
+      [ "$journey" = chat-unmatch ] && signed_in=0
+      ;;
+    b-grace | b-trial | b-received | b-intro | b-article-group | b-restricted)
+      [ $signed_in = 1 ] || sign_in
+      B_STATES=1
+      case "$journey" in
+        b-grace) more_fixtures g --billing grace ;;
+        b-trial) more_fixtures t --billing trialing ;;
+        b-received)
+          more_fixtures r --plan gold --incoming-somewhat --request --spotlight --international
+          ;;
+        b-intro) more_fixtures i --intro ;;
+        b-article-group) more_fixtures a --help-article --open-group ;;
+        b-restricted) more_fixtures x --standing restricted ;;
+      esac
+      MATCH_ID=$(sed -nE 's/.*intro [0-9a-f-]{36} match ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      OPEN_GROUP_ID=$(sed -nE 's/.*open group ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      if maestro_run "signed-in/$journey" -e MATCH_ID="$MATCH_ID" -e OPEN_GROUP_ID="$OPEN_GROUP_ID"; then
+        pass "$journey"
+      else
+        fail "$journey"
+      fi
+      clean_states
+      ;;
+    b-suspended)
+      # Suspended (fixture only, not the sanction path): signed out everywhere, so the member
+      # signs in by password on a clean install, gets a code by e-mail, and lands on H6.
+      B_STATES=1
+      more_fixtures s --password "$MEMBER_PASSWORD" --standing suspended
+      signed_in=0
+      seen=$(mails_to "$MEMBER")
+      if ! maestro_run signed-out/auth-sign-in-start -e EMAIL="$MEMBER" \
+        -e PASSWORD="$MEMBER_PASSWORD"; then
+        fail b-suspended "up to the code"
+        clean_states
+        continue
+      fi
+      otp=$(code_for "$MEMBER" "$seen")
+      if [ -z "$otp" ]; then
+        fail b-suspended "no new code for the member in the local sink"
+      elif maestro_run signed-out/auth-sign-in-finish -e OTP="$otp" -e LANDING_ID=screen.H6; then
+        pass b-suspended
+      else
+        fail b-suspended
+      fi
+      unset otp
+      clean_states
+      ;;
+    age-blocked)
+      link=$(bun --env-file="$ENV_FILE" src/cli/dev-member-seed.ts --email "$AGE_EMAIL" \
+        --status onboarding --step 5 2>"$IDS" | grep '^oneminitman://dev-session?rt=' || true)
+      [ -n "$link" ] || { cat "$IDS" >&2; exit 1; }
+      open_link "$link"
+      unset link
+      signed_in=0
+      if maestro_run signed-in/age-blocked; then pass age-blocked; else fail age-blocked; fi
+      ;;
+    auth-sign-in | auth-reset | auth-locked)
+      # The sign-up journey's account: the only one here with a password.
+      if [ $signed_up != 1 ]; then
+        skip "$journey" "needs this run's sign-up account: run signup first"
+        continue
+      fi
+      signed_in=0
+      case "$journey" in
+        auth-locked)
+          if maestro_run signed-out/auth-locked -e EMAIL="$SIGNUP_EMAIL"; then
+            pass auth-locked
+          else
+            fail auth-locked
+          fi
+          ;;
+        *)
+          step=${journey#auth-}
+          seen=$(mails_to "$SIGNUP_EMAIL")
+          if ! maestro_run "signed-out/auth-${step}-start" -e EMAIL="$SIGNUP_EMAIL" \
+            -e PASSWORD="$SIGNUP_PASSWORD"; then
+            fail "$journey" "up to the code"
+            continue
+          fi
+          otp=$(code_for "$SIGNUP_EMAIL" "$seen")
+          if [ -z "$otp" ]; then
+            fail "$journey" "no new code for this run's address in the local sink"
+            continue
+          fi
+          if maestro_run "signed-out/auth-${step}-finish" -e OTP="$otp" \
+            -e NEW_PASSWORD="$NEW_PASSWORD"; then
+            pass "$journey"
+          else
+            fail "$journey"
+          fi
+          unset otp
+          ;;
+      esac
       ;;
     *) fail "$journey" "unknown journey" ;;
   esac

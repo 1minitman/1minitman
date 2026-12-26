@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import {
   CANDIDATE_SEARCH_PAUSE_MS,
@@ -15,9 +15,15 @@ import {
   roleTag,
   type InviteResult,
 } from '@/lib/group-about';
-import { groupKey, groupRoomCalls, isActiveMember, type GroupDetail } from '@/lib/group-room';
+import {
+  groupKey,
+  groupRoomCalls,
+  groupUnavailable,
+  isActiveMember,
+  type GroupDetail,
+} from '@/lib/group-room';
 import { GROUPS_KEY } from '@/lib/groups';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 
 /**
@@ -67,7 +73,7 @@ export default function GroupAboutScreen() {
     try {
       setMembership(await groupAboutCalls.mute(id, muted));
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setError(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
@@ -92,7 +98,7 @@ export default function GroupAboutScreen() {
               setError(
                 why.reason === 'owner_cannot_leave'
                   ? t('groups.about.ownerLeave')
-                  : messageOr(t, messageKeyFor(why), 'error.internal'),
+                  : errorText(t, why),
               );
             } finally {
               setBusy(false);
@@ -128,15 +134,16 @@ export default function GroupAboutScreen() {
     );
   }
   if (!group) {
+    // P-1013 (TRX-789) M6: `feature_disabled` (groups off, 404) reads like `not_found`: no Retry.
     const reason = detail.error ? toAppError(detail.error).reason : 'not_found';
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="about.error">
-          {reason === 'not_found'
+          {groupUnavailable(reason)
             ? t('groups.room.unavailable')
-            : messageOr(t, messageKeyFor(toAppError(detail.error)), 'error.internal')}
+            : errorText(t, toAppError(detail.error))}
         </ErrorText>
-        {reason === 'not_found' ? null : (
+        {groupUnavailable(reason) ? null : (
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -205,7 +212,7 @@ export default function GroupAboutScreen() {
           ) : members.error && people.length === 0 ? (
             <View className="gap-2">
               <ErrorText testID="about.members.error">
-                {messageOr(t, messageKeyFor(toAppError(members.error)), 'error.internal')}
+                {errorText(t, toAppError(members.error))}
               </ErrorText>
               <Button
                 label={t('common.retry')}
@@ -331,7 +338,7 @@ const InvitePeople = ({ groupId, online }: { groupId: string; online: boolean })
       setResult(answer);
       setChosen(new Set());
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setError(errorText(t, toAppError(thrown)));
     } finally {
       setSending(false);
     }
@@ -352,9 +359,7 @@ const InvitePeople = ({ groupId, online }: { groupId: string; online: boolean })
       {candidates.isPending ? (
         <Skeleton className="h-12 w-full rounded" />
       ) : candidates.error && people.length === 0 ? (
-        <ErrorText testID="invite.error">
-          {messageOr(t, messageKeyFor(toAppError(candidates.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="invite.error">{errorText(t, toAppError(candidates.error))}</ErrorText>
       ) : people.length === 0 ? (
         <Text muted testID="invite.none">
           {t('groups.invite.none')}

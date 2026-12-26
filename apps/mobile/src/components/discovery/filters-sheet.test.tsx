@@ -108,6 +108,19 @@ test('the live count is worded as approximate, and says when it is out of date',
   expect(screen.getByTestId('filters.count.stale')).toBeOnTheScreen();
 });
 
+// P-1013 (TRX-789) M9: a first count that failed says so, never "Counting…" for ever.
+test('no number and the count failed: says it could not count, not "Counting…"', async () => {
+  mockLive = { state: 'stale', last: null };
+  await show();
+  expect(screen.getByTestId('filters.count')).toHaveTextContent(
+    "We couldn't count your pool right now.",
+  );
+  expect(screen.queryByTestId('filters.count.stale')).toBeNull();
+  mockLive = { state: 'counting', last: null };
+  await press('filters.distance.less');
+  expect(screen.getByTestId('filters.count')).toHaveTextContent('Counting…');
+});
+
 test('a draft with deal-breakers says it is counted before them', async () => {
   mockLive = {
     state: 'counted',

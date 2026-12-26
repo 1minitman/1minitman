@@ -16,7 +16,7 @@ import { stepUpLabels } from '../lib/labels';
 import { ApiError, call, problemMessage, problemOf } from '../lib/problem';
 import { meQuery, signOut } from '../lib/session';
 import { formatClock } from './format';
-import { usePause } from './use-pause';
+import { rateLimitEnd, usePause } from './use-pause';
 import { PasskeyError, askForPasskey, passkeysSupported } from './webauthn';
 
 // Admin spec A03 "Confirm it's you" (rule 6): an action the API refuses with `reauth_required`
@@ -53,6 +53,13 @@ export const useStepUp = (): StepUp => {
   if (!value) throw new Error('useStepUp needs a StepUpProvider above it');
   return value;
 };
+
+/**
+ * `confirm` where a provider is above, else null (a part also drawn before sign-in, such as a
+ * failed read during setup, offers no step-up there).
+ */
+export const useStepUpConfirm = (): StepUp['confirm'] | null =>
+  useContext(StepUpContext)?.confirm ?? null;
 
 /**
  * `run` for a part that is also used during setup (admin spec A02), where there is no session
@@ -124,6 +131,10 @@ export const StepUpProvider = ({ children }: { children: ReactNode }) => {
           : t('error.locked'),
         body: t('admin.auth.locked_body'),
       });
+    } else if (problem.reason === 'rate_limited') {
+      // P-1021 (C6): too many tries pauses the dialog, as a lock does, for as long as the API says.
+      setPausedUntil(rateLimitEnd(problem));
+      setMessage({ title: t('admin.security.action_failed'), body: problemMessage(problem) });
     } else {
       setMessage({ title: t('admin.security.action_failed'), body: problemMessage(problem) });
     }

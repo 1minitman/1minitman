@@ -1,6 +1,7 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { MEDIA_TRANSCRIBE_JOB, UNTRANSCRIBED } from '../jobs/media-transcribe';
+import { enqueueOnce } from '../platform/enqueue';
 import type { MediaQueue } from './poller';
 
 /*
@@ -26,12 +27,7 @@ export const pollTranscriptions = async (deps: {
   );
   let sent = 0;
   for (const { id } of rows) {
-    const jobId = await deps.queue.send(
-      MEDIA_TRANSCRIBE_JOB,
-      { media_id: id },
-      { singletonKey: id },
-    );
-    if (jobId) sent += 1;
+    if (await enqueueOnce(deps.queue, MEDIA_TRANSCRIBE_JOB, { media_id: id }, id)) sent += 1;
   }
   return { sent };
 };

@@ -5,6 +5,7 @@ import { Linking, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
+import { BillingReadError } from '@/components/billing/read-error';
 import { LapseLink } from '@/components/billing/lapse-link';
 import {
   BILLING_KEY,
@@ -49,6 +50,16 @@ export default function Grace() {
 
   const body = () => {
     if (billing.isPending) return <Skeleton className="h-24 w-full rounded" />;
+    // A failed read is never "Your payments are up to date" (P-1011, M18).
+    if (!billing.data) {
+      return (
+        <BillingReadError
+          error={billing.error}
+          onRetry={() => void billing.refetch()}
+          testID="bl5.error"
+        />
+      );
+    }
     if (!stage || !subscription?.grace_ends_at) {
       return (
         <Text muted testID="bl5.none">

@@ -8,6 +8,7 @@
   "admin.step_up.needed": "Needed to {action}.",
   "admin.step_up.window": "You won't be asked again for {minutes} minutes.",
   "admin.step_up.action_see_sessions": "see everyone's sessions",
+  "admin.step_up.action_see_page": "see this page",
   "admin.step_up.action_export_audit": "export the audit log",
   "admin.step_up.action_download_export": "download this export",
   "admin.step_up.action_kill_flag": "turn this kill switch off",
@@ -46,5 +47,11 @@
   "admin.step_up.action_change_market": "change a city's market status",
   "admin.step_up.action_rotate_secret": "ask for a secret rotation",
   "admin.step_up.action_run_job": "run a job",
-  "admin.step_up.action_retry_job": "retry a job"
+  "admin.step_up.action_retry_job": "retry a job",
+  "admin.step_up.gate_title": "Confirm it's you to see this",
+  "admin.step_up.gate_body": "This page shows settings that need a fresh check. Confirm it's you and it loads.",
+  "admin.step_up.action_change_translation": "change a translation",
+  "admin.step_up.action_review_translation": "review a translation",
+  "admin.step_up.action_publish_translations": "publish translations",
+  "admin.step_up.action_test_rule": "test an abuse rule"
 }

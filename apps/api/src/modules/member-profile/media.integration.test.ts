@@ -1242,6 +1242,20 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         expect((await call(await newMember(), 'DELETE', `/v1/me/media/${p3}`)).status).toBe(404);
       });
 
+      test("restore: another member's deleted photo, or an unknown id, is 404 and stays deleted; the owner's restores (P-1020)", async () => {
+        const { member, p2 } = await gallery();
+        await call(member, 'DELETE', `/v1/me/media/${p2}`);
+        clock = new Date(START.getTime() + 1000);
+        const other = await newMember({ role: 'CLASSIC' });
+        for (const id of [p2, crypto.randomUUID()]) {
+          expect((await call(other, 'POST', `/v1/me/media/${id}/restore`)).status).toBe(404);
+        }
+        expect((await assetRow(p2)).deleted_at).not.toBeNull();
+        // The positive control: the owner restores it.
+        expect((await call(member, 'POST', `/v1/me/media/${p2}/restore`)).status).toBe(200);
+        expect((await assetRow(p2)).deleted_at).toBeNull();
+      });
+
       test('restore inside the window puts the slot back at the end of its kind', async () => {
         const { member, p1, p2, p3 } = await gallery();
         await call(member, 'DELETE', `/v1/me/media/${p2}`);

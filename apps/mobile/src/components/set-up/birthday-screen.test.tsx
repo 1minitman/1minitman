@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react-nativ
 import type { ReactNode } from 'react';
 import { clearLocalData } from '@/lib/sign-out';
 import { saveSetUpStep } from '@/lib/sign-up/setup-calls';
+import { realSetUpRoute } from '@/lib/sign-up/calls';
 import { useSetUpStore } from '@/stores/set-up';
 import { refused } from '@/components/sign-up/test-errors';
 import { AgeBlockedScreen } from './age-blocked-screen';
@@ -26,6 +27,11 @@ jest.mock('@/lib/sign-up/setup-calls', () => ({
   saveSetUpStep: jest.fn(),
 }));
 const save = jest.mocked(saveSetUpStep);
+jest.mock('@/lib/sign-up/calls', () => ({
+  ...jest.requireActual<object>('@/lib/sign-up/calls'),
+  realSetUpRoute: jest.fn(),
+}));
+const real = jest.mocked(realSetUpRoute);
 const clear = jest.mocked(clearLocalData);
 
 const today = () => new Date('2026-12-12T10:00:00Z');
@@ -132,6 +138,17 @@ describe('C1 · Your birthday', () => {
     expect(mockRouter.replace).not.toHaveBeenCalled();
     expect(clear).not.toHaveBeenCalled();
     await fireEvent.changeText(screen.getByTestId('birthday.day'), '15');
+    expect(screen.queryByTestId('birthday.error')).toBeNull();
+  });
+
+  it('409 illegal_state: set-up is read again and the real step opens (P-1011, M2)', async () => {
+    save.mockRejectedValue(refused('illegal_state', { status: 409 }));
+    real.mockResolvedValue('/gender');
+    await render(withQuery(<BirthdayScreen now={today} />));
+    await type('14', '03', '1999');
+    await fireEvent.press(screen.getByTestId('birthday.continue'));
+    await fireEvent.press(screen.getByTestId('birthday.confirm'));
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/gender'));
     expect(screen.queryByTestId('birthday.error')).toBeNull();
   });
 });
