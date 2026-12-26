@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import { api, deviceId } from '../lib/api';
 import { env } from '../lib/env';
 import { t } from '../lib/i18n';
+import { activeLocale } from '../lib/locale';
+import { oauthSignInBody } from '../lib/oauth';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import type { ProviderToken } from './provider-buttons';
 import { signInMessage } from '../lib/sign-in';
@@ -42,15 +44,7 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
     mutationFn: (token: ProviderToken) =>
       call(
         api.POST(token.provider === 'google' ? '/v1/auth/oauth/google' : '/v1/auth/oauth/apple', {
-          body: {
-            id_token: token.idToken,
-            nonce: token.nonce,
-            intent: 'sign_in',
-            device_id: deviceId(),
-            integrity_token: null,
-            locale: 'en',
-            ...(token.name ? { name: token.name } : {}),
-          },
+          body: oauthSignInBody(token, deviceId(), activeLocale()),
         }),
       ),
     onSuccess: (answer, token) => {

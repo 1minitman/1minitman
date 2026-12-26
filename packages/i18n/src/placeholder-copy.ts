@@ -136,6 +136,11 @@ export const PLACEHOLDER_COPY = {
   'site.home.description': 'GAP-MOD15-35',
   'site.home.image1Alt': 'GAP-MOD15-35',
   'site.home.image2Alt': 'GAP-MOD15-35',
+  // GAP-MOD10-121: 4 (P-1090, the billing web app's own wording: service status and title)
+  'web.status.checking': 'GAP-MOD10-121',
+  'web.status.running': 'GAP-MOD10-121',
+  'web.status.unreachable': 'GAP-MOD10-121',
+  'web.title': 'GAP-MOD10-121',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -149,4 +154,6 @@ export type PlaceholderGap =
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
   | 'GAP-MOD10-120'
   // P-1084: the website's own wording, ruled by api-coordinator on 26 Dec 2026.
-  | 'GAP-MOD15-35';
+  | 'GAP-MOD15-35'
+  // P-1090: the billing web app's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-121';
