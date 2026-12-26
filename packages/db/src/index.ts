@@ -101,7 +101,15 @@ export {
   readOtpSmsSettings,
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
+export {
+  DEFAULT_VENDOR_DOWN_THRESHOLD,
+  readVendorDownThreshold,
+  VENDOR_DOWN_THRESHOLD_KEY,
+  vendorOutage,
+} from './vendor-outage';
+export type { VendorOutage } from './vendor-outage';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export { LATEST_MIGRATION } from './generated/migrations';
 export {
   CLAIM_TIMEOUT_DEFAULT_MINUTES,
   CLAIM_TIMEOUT_KEY,

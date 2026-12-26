@@ -21,7 +21,7 @@ import {
   pendingRowWebhookQueue,
 } from './platform/webhooks';
 
-const probe = (name: 'database' | 'redis', ok: boolean) => ({
+const probe = (name: 'database' | 'redis' | 'migrations', ok: boolean) => ({
   name,
   ping: () => (ok ? Promise.resolve() : Promise.reject(new Error('connection refused'))),
 });
@@ -38,6 +38,7 @@ const deps = (databaseUp = true, env: Partial<AppDeps['env']> = {}): AppDeps => 
   checkReadiness: createCheckReadiness({
     database: probe('database', databaseUp),
     redis: probe('redis', true),
+    migrations: probe('migrations', true),
   }),
   surfaces: {
     rateLimits: {
