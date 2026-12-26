@@ -198,7 +198,17 @@ export const createTranslationsRepository = (databases: {
             ),
           )
           .for('update');
-        const result = await plan(previous ? publishRecord(previous) : null, rows);
+        // Every key the locale still has, whatever its status: a previous key with none was
+        // retired and leaves the snapshot (P-1095, TRX-869).
+        const existing = await tx
+          .select({ key: i18nStrings.key })
+          .from(i18nStrings)
+          .where(eq(i18nStrings.locale, locale));
+        const result = await plan(
+          previous ? publishRecord(previous) : null,
+          rows,
+          new Set(existing.map((row) => row.key)),
+        );
         const [recorded] = await tx
           .insert(i18nPublishes)
           .values({

@@ -14,7 +14,7 @@ import { and, desc, eq, inArray, like } from 'drizzle-orm';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { publicI18nCatalogueRoute } from '@1minitman/contracts/routes';
+import { adminI18nPublishRoute, publicI18nCatalogueRoute } from '@1minitman/contracts/routes';
 import { createApp } from '../../app';
 import { expectContract } from '../../surfaces/contract-response.test-support';
 import {
@@ -517,6 +517,64 @@ describe.skipIf(!adminUrl || !memberUrl)('translations on PostgreSQL (MOD-02-API
     expect((await publish(editor.cookie, 'fr')).status).toBe(503);
     snapshots.files.set(latest!.key, original);
     expect((await publish(editor.cookie, 'fr')).status).toBe(200);
+  });
+
+  test('a key whose row is gone leaves the next publish; more than 50 at once needs the flag (P-1095)', async () => {
+    const insertPublished = (keys: string[]) =>
+      withAdminTx(database, async (tx) => {
+        await tx.insert(i18nStrings).values(
+          keys.map((key) => ({
+            key,
+            locale: 'fr' as const,
+            value: 'X',
+            status: 'published' as const,
+          })),
+        );
+      });
+    const deleteRows = (keys: string[]) =>
+      withAdminTx(database, async (tx) => {
+        await tx.delete(i18nStrings).where(inArray(i18nStrings.key, keys));
+      });
+    const servedKeys = async () => {
+      clock += CATALOGUE_CACHE_MS;
+      const served = JSON.parse((await translations.catalogue('fr')).body) as {
+        strings: Record<string, string>;
+      };
+      return served.strings;
+    };
+
+    // One retired key: dropped by the next publish, counted as a change.
+    const one = [k('retired.one')];
+    await insertPublished(one);
+    expect((await publish(editor.cookie, 'fr')).status).toBe(200);
+    expect(Object.hasOwn(await servedKeys(), one[0]!)).toBe(true);
+    await deleteRows(one);
+    const dropOne = await publish(editor.cookie, 'fr');
+    expect(dropOne.status).toBe(200);
+    expect((await json<{ changed: number }>(dropOne)).changed).toBe(1);
+    expect(Object.hasOwn(await servedKeys(), one[0]!)).toBe(false);
+
+    // 51 at once: refused without the flag, nothing recorded; then allowed with it.
+    const many = Array.from({ length: 51 }, (_, index) => k(`retired.many${index}`));
+    await insertPublished(many);
+    expect((await publish(editor.cookie, 'fr')).status).toBe(200);
+    await deleteRows(many);
+    clock += CATALOGUE_CACHE_MS;
+    const versionBefore = (await translations.catalogue('fr')).version;
+    const refused = await publish(editor.cookie, 'fr');
+    expect(refused.status).toBe(409);
+    expect(await json<Problem>(refused)).toMatchObject({ cause: 'mass_drop' });
+    clock += CATALOGUE_CACHE_MS;
+    expect((await translations.catalogue('fr')).version).toBe(versionBefore);
+    const allowed = await call('POST', '/admin/v1/i18n/publish', editor.cookie, {
+      locale: 'fr',
+      reason: 'Retire keys',
+      allow_mass_drop: true,
+    });
+    expect(allowed.status).toBe(200);
+    await expectContract(adminI18nPublishRoute, allowed, 200);
+    const left = await servedKeys();
+    expect(many.some((key) => Object.hasOwn(left, key))).toBe(false);
   });
 
   test('a snapshot that cannot be written fails the publish and records nothing', async () => {
