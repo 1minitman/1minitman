@@ -353,6 +353,7 @@ import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
   createR2Storage,
+  evidenceR2Config,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
   r2ConfigFromEnv,
@@ -738,6 +739,18 @@ const exportsStorage =
         digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
       })
     : null;
+// P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
+// privacy evidence) is signed with its own token when R2_EVIDENCE_* is set (both or neither, else
+// the API stops here); without it the media token signs it, as before.
+const evidenceConfig = exportsStorage ? evidenceR2Config(env) : null;
+const evidenceStorage = evidenceConfig
+  ? createR2Storage({ ...evidenceConfig, timeoutMs: storageSettings.timeoutMs })
+  : exportsStorage;
+if (exportsStorage && !evidenceConfig && env.APP_ENV !== 'local') {
+  logger.warn('evidence is signed with the media token: no evidence token set', {
+    missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
+  });
+}
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
@@ -1097,6 +1110,7 @@ const safetyAppeals = createSafetyAppealsModule({
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  ...(evidenceStorage ? { evidenceStorage } : {}),
   lift: mod05Lift({
     signal: accountSignal,
     billing: noopBillingPort,
@@ -1136,7 +1150,8 @@ const safetyCases = createSafetyCasesModule({
 const caseExtras = createCaseExtras(
   adminDatabase,
   caseRestrictions,
-  exportsStorage ?? undefined,
+  // P-1055: the age-check ID links, signed with the evidence token.
+  evidenceStorage ?? undefined,
   storageSettings.linkSeconds,
 );
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
@@ -1145,8 +1160,9 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
-  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
-  ...(exportsStorage ? { storage: exportsStorage } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them;
+  // P-1055: with the evidence token.
+  ...(evidenceStorage ? { storage: evidenceStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -2040,7 +2056,8 @@ const app = createApp({
     privacyEvidence: createPrivacyEvidenceService({
       database: adminDatabase,
       config: platformConfig.remoteConfig,
-      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      // P-1055: privacy evidence moves with the evidence token.
+      ...(evidenceStorage ? { storage: evidenceStorage } : {}),
       appEnv: env.APP_ENV,
       logger,
     }),

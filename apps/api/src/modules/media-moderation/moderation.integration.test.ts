@@ -23,6 +23,9 @@ import {
   placeMemberForTest,
 } from '../member-identity/member-location.test-support';
 
+/** P-1055: a fixed id for fixture keys, so they have the layout media.process writes. */
+const KEYED = '0190a000-0000-7000-8000-0000000000a1';
+
 // MOD-04-API-05 on PostgreSQL: A13 (rules 16–21) and the shared claim rules (TRX-206). Every row
 // is synthetic and this run's own (its members, media and cases), removed after; assertions read
 // only those rows.
@@ -176,7 +179,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
               ${audio ? 'audio/ogg' : 'image/jpeg'}, 1000, ${audio ? 5000 : null}, 'processing',
               ${options.faceMatch ?? (audio ? 'not_required' : 'match')}::face_match_t,
               ${options.moderation ?? 'flagged'}::moderation_status_t, ${options.colour ?? false},
-              ${JSON.stringify(options.variants ?? { review: { key: `u/${userId}/x/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
+              ${JSON.stringify(options.variants ?? { review: { key: `u/${userId}/${KEYED}/original.jpg`, mime: 'image/jpeg' } })}::jsonb)
       RETURNING id::text AS id`);
     const mediaId = media!.id;
     if (options.slot) {
@@ -361,13 +364,17 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
   test('queue cards carry a 5-minute thumbnail: the smallest kept rendition, never the blurred one (P-0891)', async () => {
     const sized = await waiting({
       variants: {
-        review: { key: 'u/t/sized/review.jpg', mime: 'image/jpeg', bytes: 90_000 },
-        w320: { key: 'u/t/sized/w320.jpg', mime: 'image/jpeg', bytes: 12_000 },
-        blurred: { key: 'u/t/sized/blurred.jpg', mime: 'image/jpeg', bytes: 2_000 },
+        review: { key: `u/${KEYED}/${KEYED}/review.jpg`, mime: 'image/jpeg', bytes: 90_000 },
+        w320: { key: `u/${KEYED}/${KEYED}/w320.jpg`, mime: 'image/jpeg', bytes: 12_000 },
+        blurred: { key: `u/${KEYED}/${KEYED}/blurred.jpg`, mime: 'image/jpeg', bytes: 2_000 },
       },
     });
     const unsized = await waiting();
     const processing = await waiting({ variants: {} });
+    // P-1055 (TRX-831): a key outside the layout media.process writes is never signed.
+    const odd = await waiting({
+      variants: { review: { key: 'u/elsewhere/review.jpg', mime: 'image/jpeg' } },
+    });
     linkSeconds.length = 0;
     const page = await json(await call(global, 'GET', '/media/queue?tab=media&limit=100'));
     // Each thumbnail lives `storage.download_url_seconds` (P-0995).
@@ -376,17 +383,18 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const card = (mediaId: string) =>
       (page.items as Json[]).find((item) => item.media_id === mediaId)!;
     expect(card(sized.mediaId).preview_url).toBe(
-      'https://signed.example.test/variants/u/t/sized/w320.jpg',
+      `https://signed.example.test/variants/u/${KEYED}/${KEYED}/w320.jpg`,
     );
     const expires = Date.parse(card(sized.mediaId).preview_expires_at as string) - Date.now();
     expect(expires).toBeGreaterThan(0);
     expect(expires).toBeLessThanOrEqual(300_000);
     // No stored sizes: the review rendition.
     expect(card(unsized.mediaId).preview_url).toBe(
-      `https://signed.example.test/variants/u/${unsized.userId}/x/original.jpg`,
+      `https://signed.example.test/variants/u/${unsized.userId}/${KEYED}/original.jpg`,
     );
     // Nothing processed yet: no link.
     expect(card(processing.mediaId)).toMatchObject({ preview_url: null, preview_expires_at: null });
+    expect(card(odd.mediaId)).toMatchObject({ preview_url: null, preview_expires_at: null });
   });
 
   test('the prompts tab lists answers waiting for moderation, in scope', async () => {
@@ -407,7 +415,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     const body = await json(res);
     expect(body).toMatchObject({ media_id: mediaId, member: { user_id: userId, country: 'NG' } });
     expect((body.preview as Json).url).toBe(
-      `https://signed.example.test/variants/u/${userId}/x/original.jpg`,
+      `https://signed.example.test/variants/u/${userId}/${KEYED}/original.jpg`,
     );
     expect(body.cases as Json[]).toHaveLength(1);
     expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
@@ -1030,7 +1038,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       kind: 'voice_prompt',
       cases: [],
       moderation: 'pending',
-      variants: { review: { key: 'u/t/voice/review.ogg', mime: 'audio/ogg' } },
+      variants: { review: { key: `u/${KEYED}/${KEYED}/review.ogg`, mime: 'audio/ogg' } },
     });
     const [answer] = await database.db.execute<{ id: string }>(sql`
       INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,
@@ -1053,7 +1061,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       kind: 'voice_prompt',
       cases: ['media_review'],
       moderation: 'flagged',
-      variants: { review: { key: 'u/t/voice/cased.ogg', mime: 'audio/ogg' } },
+      variants: { review: { key: `u/${KEYED}/${KEYED}/cased.ogg`, mime: 'audio/ogg' } },
     });
     await database.db.execute(sql`
       INSERT INTO prompt_answers (user_id, prompt_id, position, kind, media_id, voice_duration_ms,

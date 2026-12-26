@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -293,7 +294,8 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
         }
         const link = storage().presignDownload(
           { bucket: 'originals', key: row.storage_key as string },
-          { expiresInSeconds: seconds },
+          // P-1055 (TRX-831): the link answers with the type the file was accepted as.
+          { expiresInSeconds: seconds, ...linkHeaders(row.mime_type as string) },
         );
         await audit({
           action: EVIDENCE_VIEW_ACTION,

@@ -847,7 +847,9 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
             cause: done.status === 200 ? null : (await json(done)).cause,
             asset: (await assetRow(grant.media_id)).status,
             // A refused upload is discarded from quarantine, as a size or hash mismatch is.
-            inQuarantine: local.objects.has(`${QUARANTINE}/u/${member}/${grant.media_id}`),
+            // P-1055 (TRX-831): evidence is keyed under its own prefix, `e/<user>/<media>`.
+            inQuarantine: local.objects.has(`${QUARANTINE}/e/${member}/${grant.media_id}`),
+            key: (await assetRow(grant.media_id)).storage_key,
           };
         };
         const seen: Record<string, unknown> = {};
@@ -862,12 +864,19 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         // A PDF sent as a JPEG, and a JPEG sent as a PDF.
         seen.pdfAsJpeg = await send('image/jpeg', signedBody('application/pdf', 2000, 50));
         seen.jpegAsPdf = await send('application/pdf', signedBody('image/jpeg', 2000, 51));
-        const ok = { status: 200, cause: null, asset: 'processing', inQuarantine: true };
+        const ok = {
+          status: 200,
+          cause: null,
+          asset: 'processing',
+          inQuarantine: true,
+          key: expect.stringMatching(new RegExp(`^e/${member}/`)),
+        };
         const refused = {
           status: 409,
           cause: 'type_mismatch',
           asset: 'quarantine',
           inQuarantine: false,
+          key: expect.stringMatching(new RegExp(`^e/${member}/`)),
         };
         expect(seen).toEqual({
           'image/jpeg': ok,

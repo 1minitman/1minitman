@@ -25,3 +25,5 @@ export {
   r2ConfigFromEnv,
 } from './r2-storage';
 export type { R2Env, R2StorageConfig } from './r2-storage';
+export { evidenceR2Config, evidenceToken, type EvidenceTokenEnv } from './evidence-storage';
+export { linkHeaders, type LinkHeaders } from './link-headers';

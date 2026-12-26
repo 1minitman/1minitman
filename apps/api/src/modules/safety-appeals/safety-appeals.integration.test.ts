@@ -201,6 +201,19 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
         };
       },
     };
+    // P-1055 (TRX-831): evidence is signed with the evidence token's store, apart from media.
+    const evidenceStorage = {
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: { expiresInSeconds?: number },
+      ) => {
+        linkSeconds.push(options?.expiresInSeconds);
+        return {
+          url: `https://evidence.example.test/${ref.bucket}/${ref.key}`,
+          expiresAt: new Date(Date.now() + 300_000),
+        };
+      },
+    };
     const lift: LiftPort = {
       lift: (_tx, _actor, request) => {
         lifted.push(request.restrictionId);
@@ -228,6 +241,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
               config: config as never,
               registry: createQueueRegistry(),
               storage,
+              evidenceStorage,
               historyItems: () => historyItems,
               ...ports,
             }),
@@ -691,7 +705,7 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
           caption: 'The chat',
           media: {
             media_id: media.id,
-            url: `https://signed.example.test/originals/u/${one.userId}/${media.id}`,
+            url: `https://evidence.example.test/originals/u/${one.userId}/${media.id}`,
           },
         },
         { caption: 'Later', media: { media_id: pending.id, url: null, url_expires_at: null } },

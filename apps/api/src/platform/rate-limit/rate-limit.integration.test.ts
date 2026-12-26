@@ -66,6 +66,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['messages.user', 'account', 30, 60, null],
   ['messages.daily', 'account', 1000, 86400, null],
   ['media.upload', 'account', 30, 3600, null],
+  // Migration 0311 (P-1055, TRX-831): upload completions, each reads the stored object whole.
+  ['media.complete', 'account', 60, 3600, null],
   ['reports.user', 'account', 20, 86400, null],
   ['export.user', 'account', 1, 86400, null],
   // P-0802 (TRX-577, migration 0233): a member's privacy requests, 5 a day.
