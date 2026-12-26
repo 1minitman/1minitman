@@ -48,6 +48,15 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('worker job schedules (P-1
     ).toEqual([]);
   });
 
+  test('every active job with a cron has a handler, or is pending (review of #1025)', async () => {
+    const rows = await owner<{ name: string }[]>`
+      SELECT name FROM worker_jobs WHERE is_active AND cron IS NOT NULL ORDER BY name`;
+    const handled = new Set(jobs.map((job) => job.name));
+    expect(
+      rows.map((row) => row.name).filter((name) => !handled.has(name) && !pending.has(name)),
+    ).toEqual([]);
+  });
+
   test('0313 schedules intro voice notes daily and expiring sanctions every 15 minutes', async () => {
     const rows = await owner<{ name: string; cron: string | null }[]>`
       SELECT name, cron FROM worker_jobs
