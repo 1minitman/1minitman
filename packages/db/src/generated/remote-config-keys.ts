@@ -1925,6 +1925,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 365,
     group: 'privacy',
   },
+  'retention.cms_archived_media_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 30,
+    max: 3650,
+    group: 'privacy',
+  },
   'retention.report_evidence_months': {
     valueType: 'int',
     isPublic: false,
@@ -1932,6 +1941,15 @@ export const REMOTE_CONFIG_KEYS = {
     unit: 'months',
     min: 1,
     max: 12,
+    group: 'privacy',
+  },
+  'retention.story_withdrawn_media_hours': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'hours',
+    min: 1,
+    max: 720,
     group: 'privacy',
   },
   'risk.top_members': {

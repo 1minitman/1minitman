@@ -55,22 +55,6 @@ export const archiveStoryPhotos = async (
   return archived.length;
 };
 
-/** Archives a withdrawn story's photos in the media library (P-1054, M10); answers how many. */
-export const archiveStoryPhotos = async (
-  tx: Parameters<Parameters<typeof withWorkerTx>[1]>[0],
-  storyId: string,
-): Promise<number> => {
-  const archived = (await tx.execute(sql`
-    UPDATE media_library m
-       SET archived_at = now(), version = m.version + 1, updated_at = now()
-      FROM stories s
-     WHERE s.id = ${storyId}::uuid
-       AND (m.id = s.image_id OR m.id = ANY (s.photo_ids))
-       AND m.archived_at IS NULL
-    RETURNING m.id`)) as unknown as unknown[];
-  return archived.length;
-};
-
 export const withdrawStories = async (
   database: Database,
   options: StoriesWithdrawOptions = {},
