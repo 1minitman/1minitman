@@ -1,5 +1,6 @@
 import type { RedisClient } from 'bun';
 import type { Logger } from '../logger';
+import type { LiveNumber } from '../settings/live-settings';
 import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from './timeout';
 
 /** A message handed to the local listeners of a channel, exactly as it was published. */
@@ -97,7 +98,7 @@ export interface RedisRelayDeps {
   /** Any connection, for PUBLISH. */
   publisher: Pick<RedisClient, 'publish'>;
   logger: Logger;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
 }
 
 /**

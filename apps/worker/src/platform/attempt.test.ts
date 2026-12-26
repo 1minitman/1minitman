@@ -42,6 +42,21 @@ describe('runAttempt()', () => {
     expect(logger.lines.at(-1)?.message).toBe('job done');
   });
 
+  test('beforeRun reads the run settings before the handler (P-1006)', async () => {
+    const order: string[] = [];
+    const job = defineJob({
+      name: 'test.ordered',
+      handle: () => (order.push('handle'), Promise.resolve()),
+    });
+    const { deps } = fakeDeps([catalogueRow(job.name)]);
+    const beforeRun = (context: Omit<JobContext, 'signal'>) => {
+      order.push(context === deps.context ? 'before' : 'other context');
+      return Promise.resolve();
+    };
+    await runAttempt(job, attempt(), { ...deps, beforeRun });
+    expect(order).toEqual(['before', 'handle']);
+  });
+
   test('a job whose row is inactive is not started (rule 2)', async () => {
     const { job, calls } = counting();
     const { deps, logger } = fakeDeps([catalogueRow(job.name, { isActive: false })]);

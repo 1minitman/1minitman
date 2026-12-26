@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { createHash, randomBytes } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { LinkTokens, PendingLink } from '../application/oauth-ports';
 
 export type { LinkTokens, PendingLink } from '../application/oauth-ports';
@@ -35,19 +36,20 @@ const parse = (raw: unknown): PendingLink | null => {
 
 export const createRedisLinkTokens = (deps: {
   redis: Pick<RedisClient, 'send'>;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
   now?: () => Date;
 }): LinkTokens => {
   const timeoutMs = deps.timeoutMs ?? LINK_TIMEOUT_MS;
   const now = deps.now ?? (() => new Date());
-  // Redis failing is a 503: a link never goes on without its state.
+  // Redis failing is a 503: a link never goes on without its state. P-1006, TRX-782: the timeout
+  // may be the live `vendors.redis.command_timeout_ms`, read at each command.
   const run = async <T>(work: () => Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         work(),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('link token timed out')), timeoutMs);
+          timer = setTimeout(() => reject(new Error('link token timed out')), liveValue(timeoutMs));
         }),
       ]);
     } catch {

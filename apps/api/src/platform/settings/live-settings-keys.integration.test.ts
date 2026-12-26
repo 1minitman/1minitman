@@ -19,6 +19,7 @@ import { RULE_HITS_SETTINGS } from '../../modules/safety-rules';
 import { ADMIN_SUPPORT_PAGE_SETTINGS } from '../../modules/support';
 import { BODY_LIMIT_SETTINGS } from '../body-limit';
 import { IDEMPOTENCY_SETTINGS } from '../idempotency';
+import { REDIS_SETTINGS } from '../redis-timeouts';
 import { ADMIN_STREAM_SETTINGS, WS_SETTINGS } from '../realtime';
 import { createLiveSettings } from './live-settings';
 import { remoteConfigRead } from './remote-config-read';
@@ -55,6 +56,8 @@ const SPECS = {
   ...MEDIA_HISTORY_SETTINGS,
   ...RULE_HITS_SETTINGS,
   ...BLOCKED_BY_MANY_SETTINGS,
+  // P-1006 (TRX-782, migration 0297).
+  ...REDIS_SETTINGS,
 };
 
 afterAll(async () => {

@@ -1,6 +1,7 @@
 import { EventTypeSchema, TimestampSchema } from '@1minitman/contracts';
 import type { EscalationQueueRow } from '@1minitman/db';
 import { RedisClient } from 'bun';
+import { publishTimeoutMs, timeoutValue, type PublishTimeout } from '../platform/redis-timeouts';
 
 // Admin stream events from the worker (MOD-01-WRK-followup-expiry-sse, GAP-MOD01-30). The admin
 // SSE hub lives in the API, but every API instance relays `ch:admin:{admin_id}` from Redis to that
@@ -90,7 +91,10 @@ export interface AdminEvents {
   close(): void;
 }
 
-const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be a getter (`vendors.redis.publish_timeout_ms`), read at each
+// command.
+const withTimeout = async <T>(work: Promise<T>, timeout: PublishTimeout): Promise<T> => {
+  const ms = timeoutValue(timeout);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -109,7 +113,7 @@ export const createAdminEvents = (
   {
     timeoutMs = ADMIN_EVENT_TIMEOUT_MS,
     now = () => new Date(),
-  }: { timeoutMs?: number; now?: () => Date } = {},
+  }: { timeoutMs?: PublishTimeout; now?: () => Date } = {},
 ): AdminEvents => ({
   async approvalDecided(adminId, approvalId, status) {
     await withTimeout(
@@ -132,13 +136,16 @@ export const createAdminEvents = (
   close: () => redis.close(),
 });
 
-/** From `REDIS_URL`, or null without it (local runs): expiry then sends no stream event. */
+/**
+ * From `REDIS_URL`, or null without it (local runs): expiry then sends no stream event. The
+ * timeout is the key last read by the runner (P-1006).
+ */
 export const adminEventsFromEnv = (
   env: Record<string, string | undefined>,
   connect: (url: string) => AdminEventRedis = (url) => new RedisClient(url),
 ): AdminEvents | null => {
   const url = env.REDIS_URL?.trim();
-  return url ? createAdminEvents(connect(url)) : null;
+  return url ? createAdminEvents(connect(url), { timeoutMs: publishTimeoutMs }) : null;
 };
 
 export const adminEventsFromProcess = () => adminEventsFromEnv(process.env);

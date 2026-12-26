@@ -15,6 +15,11 @@ export interface ProviderSubscription {
   billingIssueAt: string | null;
   gracePeriodExpiresAt: string | null;
   refundedAt: string | null;
+  /**
+   * P-1039 (TRX-815): while a Google Play subscription is paused, when it resumes
+   * (`auto_resume_date`); absent when it is not paused.
+   */
+  autoResumeAt?: string | null;
 }
 
 /** One non-renewing purchase (Black Badge). */
@@ -73,6 +78,7 @@ const toSubscription = (raw: Raw): ProviderSubscription | null => {
   const purchasedAt = str(raw.purchase_date);
   if (!purchasedAt) return null;
   const period = raw.period_type;
+  const autoResumeAt = str(raw.auto_resume_date);
   return {
     purchasedAt,
     expiresAt: str(raw.expires_date),
@@ -83,6 +89,7 @@ const toSubscription = (raw: Raw): ProviderSubscription | null => {
     billingIssueAt: str(raw.billing_issues_detected_at),
     gracePeriodExpiresAt: str(raw.grace_period_expires_date),
     refundedAt: str(raw.refunded_at),
+    ...(autoResumeAt ? { autoResumeAt } : {}),
   };
 };
 
