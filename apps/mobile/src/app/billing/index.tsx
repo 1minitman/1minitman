@@ -28,6 +28,7 @@ import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 type Notice = { text: string; action: string | null; onPress: (() => void) | null };
 
@@ -43,6 +44,8 @@ type Notice = { text: string; action: string | null; onPress: (() => void) | nul
  * Restore purchases waits for the store SDK. From D17's Plan row; read again on focus.
  */
 export default function PlanAndBilling() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);

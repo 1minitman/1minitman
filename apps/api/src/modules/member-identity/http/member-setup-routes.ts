@@ -10,13 +10,15 @@ import type { z } from '@hono/zod-openapi';
 import { currentMember, type MemberGuards } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
-import { clientIp } from '../../../platform/rate-limit';
+import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { LocationInput, MemberSetup } from '../application/member-setup';
 
 /** What the 03c routes need; without `setup` every call answers 503 after its guard. */
 export interface MemberSetupRoutesDeps {
   guards: MemberGuards;
   setup?: MemberSetup;
+  /** `member.location` on `PUT /v1/me/location` (P-1032, migration 0301). */
+  rateLimits: RateLimits;
 }
 
 const toLocation = (body: z.infer<typeof LocationRequestSchema>): LocationInput =>
@@ -48,6 +50,8 @@ export const mountMemberSetupRoutes = (router: Router, deps: MemberSetupRoutesDe
     '/me/location',
     deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }),
   );
+  // 20 saves an hour per member (P-1032, TRX-808), after the guard so the member is the subject.
+  router.on('PUT', '/me/location', rateLimit(deps.rateLimits, 'member.location'));
   router.on('POST', '/consents', deps.guards.requireMember({ allow: ONBOARDING_MEMBER_STATUSES }));
 
   router.openapi(nicknameRoute, async (c) => {

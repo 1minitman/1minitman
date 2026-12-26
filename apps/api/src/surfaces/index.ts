@@ -955,6 +955,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
