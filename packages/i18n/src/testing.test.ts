@@ -17,4 +17,18 @@ describe('the test-only catalogue helper (P-1083)', () => {
     undo();
     expect(translate('fr', 'plan.gold')).toBe(translate('en', 'plan.gold'));
   });
+
+  test('nested strings restore in reverse: the inner undo brings back the outer value', () => {
+    const outer = withTestString('pcm', 'plan.gold', 'Gold (pcm)');
+    const inner = withTestString('pcm', 'plan.gold', 'Gold again');
+    expect(translate('pcm', 'plan.gold')).toBe('Gold again');
+    inner();
+    expect(translate('pcm', 'plan.gold')).toBe('Gold (pcm)');
+    outer();
+    expect(translate('pcm', 'plan.gold')).toBe(translate('en', 'plan.gold'));
+  });
+
+  test('an unknown locale is refused', () => {
+    expect(() => withTestString('xx' as 'fr', 'plan.gold', 'x')).toThrow('unknown locale');
+  });
 });
