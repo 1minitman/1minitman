@@ -79,4 +79,21 @@ describe('entitlement signal', () => {
     expect(errors).toEqual(['entitlements.changed publish timed out after 5 ms']);
     expect(ENTITLEMENT_SIGNAL_TIMEOUT_MS).toBe(1_000);
   });
+
+  test('a getter timeout is read on each signal (P-1006, TRX-782)', async () => {
+    const errors: string[] = [];
+    let ms = 5;
+    const signal = createEntitlementSignal({
+      redis: recording(undefined, 'publish').redis,
+      timeoutMs: () => ms,
+      onError: (_id, error) => errors.push((error as Error).message),
+    });
+    await signal.changed('m6');
+    ms = 7;
+    await signal.changed('m6');
+    expect(errors).toEqual([
+      'entitlements.changed publish timed out after 5 ms',
+      'entitlements.changed publish timed out after 7 ms',
+    ]);
+  });
 });

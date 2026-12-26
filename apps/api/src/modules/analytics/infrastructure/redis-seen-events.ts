@@ -1,5 +1,7 @@
 import type { RedisClient } from 'bun';
 import { ProblemError } from '../../../platform/errors';
+import { flooredTimeout } from '../../../platform/redis-timeouts';
+import type { LiveNumber } from '../../../platform/settings';
 import type { SeenEvents } from '../domain/ports';
 
 // Rule 8 across retries (TRX-173, GAP-MOD18-19): `evt:seen:{member_id}:{event_id}`, set NX with a
@@ -12,13 +14,17 @@ export const SEEN_TIMEOUT_MS = 250;
 
 export const seenKey = (memberId: string, eventId: string) => `evt:seen:${memberId}:${eventId}`;
 
-const within = async <T>(work: Promise<T>, timeoutMs: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each
+// command. This site's own 250 ms stays a floor (coordinator ruling Q2(ii)): the shared key can
+// lower it no further.
+const within = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = flooredTimeout(timeoutMs, SEEN_TIMEOUT_MS);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('seen-events store timed out')), timeoutMs);
+        timer = setTimeout(() => reject(new Error('seen-events store timed out')), ms);
       }),
     ]);
   } finally {
@@ -37,7 +43,7 @@ return 0`;
 
 export const createRedisSeenEvents = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: number = SEEN_TIMEOUT_MS,
+  timeoutMs: LiveNumber = SEEN_TIMEOUT_MS,
   nonce: () => string = () => crypto.randomUUID(),
 ): SeenEvents => ({
   async claim(memberId, ids) {

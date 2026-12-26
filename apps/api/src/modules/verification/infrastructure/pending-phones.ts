@@ -1,5 +1,7 @@
 import { PHONE_TYPES } from '../domain/phone-step';
 import type { PendingPhone, PendingPhones } from '../application/phone-step-ports';
+import { flooredTimeout } from '../../../platform/redis-timeouts';
+import type { LiveNumber } from '../../../platform/settings';
 
 /** Every Redis command here has a timeout (1MM-STD-16 section 6). */
 export const PENDING_PHONE_TIMEOUT_MS = 500;
@@ -13,7 +15,11 @@ export interface PendingPhoneRedis {
   del(key: string): Promise<unknown>;
 }
 
-const timed = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each
+// command. This site's own 500 ms stays a floor (coordinator ruling Q2(ii)): the shared key can
+// lower it no further.
+const timed = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = flooredTimeout(timeoutMs, PENDING_PHONE_TIMEOUT_MS);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -49,7 +55,7 @@ const parse = (raw: string | null): PendingPhone | null => {
  */
 export const redisPendingPhones = (
   redis: PendingPhoneRedis,
-  timeoutMs = PENDING_PHONE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = PENDING_PHONE_TIMEOUT_MS,
 ): PendingPhones => ({
   put: async (challengeId, pending, seconds) => {
     await timed(
