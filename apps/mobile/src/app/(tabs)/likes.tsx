@@ -175,7 +175,7 @@ export default function LikesScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: direction === name }}
               onPress={() => setDirection(name)}
-              className={`min-h-11 justify-center rounded px-3 ${direction === name ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${direction === name ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`likes.tab.${name}`}
             >
               <Text className={direction === name ? 'text-inverse-fg' : 'text-fg'}>

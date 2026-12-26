@@ -1,4 +1,4 @@
-import { Button, Field, Notice, TextInput } from '@1minitman/ui-web';
+import { Button, Field, Notice, TextInput, useGroupError } from '@1minitman/ui-web';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
@@ -118,6 +118,8 @@ function InviteForm() {
     const found = errors.find((error) => error.field === field && error.roleId === roleId);
     return tried && found ? t(found.message) : undefined;
   };
+  // P-1079 (TRX-855): the roles error is tied to the roles group, as well as its hint.
+  const rolesError = useGroupError(errorOf('roles'));
   const update = (patch: Partial<InviteDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const setLimit = (roleId: string, patch: Partial<GrantLimit>) =>
     setDraft((current) => ({
@@ -231,7 +233,10 @@ function InviteForm() {
       <fieldset
         id={FIELD_ID.roles}
         className="flex flex-col gap-2"
-        aria-describedby="ai-roles-hint"
+        aria-invalid={rolesError.group['aria-invalid']}
+        aria-describedby={[rolesError.group['aria-describedby'], 'ai-roles-hint']
+          .filter(Boolean)
+          .join(' ')}
         data-testid="invite.roles"
       >
         <legend className="mb-1 text-body-sm font-bold">
@@ -278,7 +283,11 @@ function InviteForm() {
           );
         })}
         {errorOf('roles') ? (
-          <p className="text-body-sm font-bold text-error" data-testid="invite.roles-error">
+          <p
+            id={rolesError.errorId}
+            className="text-body-sm font-bold text-error"
+            data-testid="invite.roles-error"
+          >
             {errorOf('roles')}
           </p>
         ) : null}

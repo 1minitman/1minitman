@@ -120,5 +120,11 @@ export {
   type ToastProviderProps,
 } from './components/toast';
 export { cn } from './lib/cn';
+export {
+  ERROR_SUMMARY_ATTRIBUTE,
+  focusFirstInvalid,
+  useGroupError,
+  useInvalidSubmit,
+} from './lib/invalid-submit';
 export { initDensity, useDensity, type DensitySetting } from './theme/density';
 export { initTheme, useTheme, type ThemeSetting } from './theme/theme';

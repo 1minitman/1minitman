@@ -1,5 +1,6 @@
 import {
   ApprovalNotice,
+  ERROR_SUMMARY_ATTRIBUTE,
   Button,
   ErrorState,
   Field,
@@ -271,11 +272,21 @@ export const ReasonField = ({
   </Field>
 );
 
-/** The list of fields to fix, each a link to its field, shown when a send is refused. */
-export const ErrorSummary = ({ errors }: { errors: readonly { id: string; message: string }[] }) =>
+/**
+ * The list of fields to fix, each a link to its field, shown when a send is refused. By default
+ * it is announced as an alert. P-1079 (TRX-855): with `focused`, the form moves focus to it
+ * instead (`useInvalidSubmit`), so it is read once, on focus, and is not also a live region.
+ */
+export const ErrorSummary = ({
+  errors,
+  focused = false,
+}: {
+  errors: readonly { id: string; message: string }[];
+  focused?: boolean;
+}) =>
   errors.length === 0 ? null : (
     <div
-      role="alert"
+      {...(focused ? { [ERROR_SUMMARY_ATTRIBUTE]: '' } : { role: 'alert' })}
       tabIndex={-1}
       className="rounded-sm border-2 border-error p-4"
       data-testid="rbac.error-summary"

@@ -25,7 +25,7 @@ import {
 const ETAG = (column: SQL) => sql`((extract(epoch from ${column}) * 1000000)::bigint)::text`;
 
 const RATE_LIMIT_COLUMNS = sql`key, scope, max_requests, window_seconds, lockout_seconds, algorithm,
-  applies_to, is_active, description, approval_id, updated_by, updated_at,
+  applies_to, is_active, fail_closed, description, approval_id, updated_by, updated_at,
   ${ETAG(sql`updated_at`)} AS etag`;
 const COUNTRY_COLUMNS = sql`iso2::text AS iso2, name_key, dial_code, emergency_number,
   emergency_number_verified_by, emergency_number_verified_at, is_launch_market,

@@ -4522,7 +4522,7 @@ export interface paths {
         put?: never;
         /**
          * Open an application's CV
-         * @description A signed, short-lived download of the CV, after a reason (MOD-15 rule 20). Only when its scan is `clean`: 409 `media_not_ready` while it is pending or the scanner is a stand-in, and for an infected or refused file. Served as an attachment (`Content-Disposition: attachment`, the file's own type), never shown in the browser. Audited as a reveal, `cms.application.cv_open`. POST, not the plan's GET, because the reason travels in the body.
+         * @description A signed, short-lived download of the CV, after a reason (MOD-15 rule 20). Only when its scan is `clean`: 409 `media_not_ready` while it is pending or the scanner is a stand-in, for an infected or refused file, and when the stored file is no longer the one scanned (its size and SHA-256 are checked before each open, P-1053). Served as an attachment (`Content-Disposition: attachment`, the file's own type), never shown in the browser. Audited as a reveal, `cms.application.cv_open`. POST, not the plan's GET, because the reason travels in the body.
          */
         post: {
             parameters: {

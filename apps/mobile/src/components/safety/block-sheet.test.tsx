@@ -4,7 +4,14 @@ import { Image } from 'expo-image';
 import BlockSheet from '@/app/block/[userId]';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { blockCalls, noteUnblocked, wasBlockedHere } from '@/lib/safety';
+import {
+  blockCalls,
+  clearBlockedHere,
+  handOffSheet,
+  handedSheet,
+  noteUnblocked,
+  wasBlockedHere,
+} from '@/lib/safety';
 
 // H4 (P-0747) with mocked calls and router. Synthetic ids and names.
 const USER = '0190f0f0-0000-7000-8000-0000000000b1';
@@ -45,8 +52,11 @@ const disabled = (id: string) => screen.getByTestId(id).props.accessibilityState
 beforeEach(() => {
   jest.resetAllMocks();
   useNetworkStore.setState({ online: true });
-  mockParams = { userId: USER, surface: 'spec_profile', name: 'Tunde' };
+  mockParams = { userId: USER, surface: 'spec_profile' };
   noteUnblocked(USER);
+  // The screen that opened H4 hands over the name (P-1045); links are tested below.
+  clearBlockedHere();
+  handOffSheet(USER, { name: 'Tunde' });
 });
 
 test('confirm names the person; Block sends once with the surface and the warning haptic', async () => {
@@ -87,7 +97,7 @@ test('"Block and report" opens H3 with also-block set, in place of the sheet (ru
   await press('h4.blockAndReport');
   expect(mockRouter.replace).toHaveBeenCalledWith({
     pathname: '/report/[userId]',
-    params: { userId: USER, context: 'block_sheet', alsoBlock: '1', name: 'Tunde' },
+    params: { userId: USER, context: 'block_sheet' },
   });
   expect(calls.block).not.toHaveBeenCalled();
 });
@@ -148,6 +158,20 @@ test('an unknown surface or no person: nothing to block', async () => {
   await show();
   expect(screen.getByTestId('h4.invalid')).toBeOnTheScreen();
   expect(screen.queryByTestId('h4.block')).toBeNull();
+});
+
+test('from a link: its name is ignored, the wording is neutral (P-1045)', async () => {
+  clearBlockedHere();
+  mockParams = { userId: USER, surface: 'spec_profile', name: 'Someone Else' };
+  await show();
+  expect(screen.queryByText(/Someone Else/)).toBeNull();
+  expect(screen.getByText('Block this person?')).toBeOnTheScreen();
+});
+
+test('"Block and report" hands H3 the name and also-block in memory, not in the link (P-1045)', async () => {
+  await show();
+  await press('h4.blockAndReport');
+  expect(handedSheet(USER)).toEqual({ name: 'Tunde', alsoBlock: true });
 });
 
 test('blocked: nothing of theirs stays cached, their photos included (P-1044, MOD-09 rule 9)', async () => {

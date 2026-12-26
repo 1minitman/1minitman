@@ -402,7 +402,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.block'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: ID, surface: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, surface: 'spec_profile' },
     });
     expect(screen.queryByTestId('spec.actions')).toBeNull();
     await fireEvent.press(screen.getByTestId('spec.more'));
@@ -410,7 +410,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: ID, context: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, context: 'spec_profile' },
     });
     expect(calls.hide).not.toHaveBeenCalled();
   });

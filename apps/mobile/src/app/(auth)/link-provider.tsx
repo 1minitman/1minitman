@@ -160,6 +160,7 @@ export default function LinkProvider() {
               <Pressable
                 accessibilityRole="link"
                 testID="linkProvider.forgot"
+                className="min-h-touch justify-center"
                 onPress={() => router.push(forgot as Href)}
               >
                 <Text variant="body-sm" className="font-title underline">

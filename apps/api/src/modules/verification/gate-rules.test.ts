@@ -81,7 +81,8 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${PHI} › rule 5: a number another account verified is held, and saving it answers null`,
       `${PHU} › VoIP and virtual numbers are refused (rule 5)`,
-      `${PHU} › refusals come before any code: VoIP, a number another account holds, an unknown country`,
+      `${PHU} › refusals come before any code: VoIP, an unknown country, a country not allowed (P-1049), a cap reached (P-1049)`,
+      `${PHU} › P-1049 (M4): a number another account holds starts like any other; number_in_use comes only at confirm`,
       `${PHU} › unwired, both answer 503; without a token, 401; a bad body, 422`,
     ],
     note: 'E.164: the 422 route test sends a non-E.164 number. The VoIP refusal runs on stubbed lookups; the real lookup is a stand-in (GAP-MOD06-14).',

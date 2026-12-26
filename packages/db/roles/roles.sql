@@ -40,6 +40,11 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
 
 -- Append-only ledgers: nobody edits or deletes history.
 REVOKE UPDATE, DELETE ON admin_audit_log, consent_records, moderation_actions FROM app_api, app_admin_api, app_worker;
+-- P-1042 (TRX-818, migration 0306): the audit chain's run log is the worker's to write
+-- (audit.verify_chain); the admin API reads it and stamps `incident_id` when an incident links a
+-- run (MOD-17 rule 14).
+REVOKE INSERT, UPDATE, DELETE ON admin_audit_chain_runs FROM app_admin_api;
+GRANT UPDATE (incident_id) ON admin_audit_chain_runs TO app_admin_api;
 REVOKE UPDATE, DELETE ON content_revisions, consent_receipts FROM app_api, app_admin_api, app_worker;
 -- Evidence (migration 0097, TRX-273, 1MM-DB-05): frozen copies. The member API only adds them, to
 -- its own report or appeal (RLS), and reads none back, so it inserts app-made ids without

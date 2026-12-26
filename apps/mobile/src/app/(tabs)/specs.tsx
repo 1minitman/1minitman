@@ -369,7 +369,7 @@ export default function SpecsScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === name }}
               onPress={() => setTab(name)}
-              className={`min-h-11 justify-center rounded px-3 ${tab === name ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${tab === name ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`deck.tab.${name}`}
             >
               <Text className={tab === name ? 'text-inverse-fg' : 'text-fg'}>

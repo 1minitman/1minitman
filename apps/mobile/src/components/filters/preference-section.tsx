@@ -57,7 +57,7 @@ export const PreferenceSection = ({
                 accessibilityState={{ checked: on, disabled }}
                 disabled={disabled}
                 onPress={() => onOption(option.key)}
-                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                 testID={`p3.option.${set.key}.${option.key}`}
               >
                 <Text className={on ? 'text-inverse-fg' : 'text-fg'}>

@@ -88,7 +88,8 @@ export const adminEscalationDetailRoute = createRoute({
   method: 'get',
   path: '/escalations/{id}',
   summary: 'An escalation with its timeline (TRX-026)',
-  description: 'No phone number and no location: those are reveals.',
+  description:
+    'No phone number and no location: those are reveals. Each open writes one `member.view` audit row per member shown (the member and, on a date, the other member; P-1042).',
   request: { params: AdminEscalationIdParamsSchema },
   responses: {
     ...problemResponses(...READ_PROBLEMS, 'not_found'),
@@ -146,7 +147,7 @@ export const adminEscalationRevealRoute = createRoute({
   path: '/escalations/{id}/reveal',
   summary: 'Reveal a number or the coarse area (A15)',
   description:
-    'With a reason: the member’s number, one contact’s number, or the coarse area (two decimals), never a precise point. Audited per kind (`escalation.member_phone.reveal`, `escalation.contact.reveal`, `escalation.location.reveal`) and appends a reveal row (rule 24). 409 `illegal_state` once resolved or a false alarm.',
+    'With a reason: the member’s number, one contact’s number, or the coarse area (two decimals), never a precise point. A number (`member_phone`, `contact_phone`) also needs `users.pii.read` and a step-up within the window (403 `permission` or `reauth_required`), and that permission’s scope must cover the member (404 outside it; STD-11 THR-55, P-1042); the coarse area needs neither. Audited per kind (`escalation.member_phone.reveal`, `escalation.contact.reveal`, `escalation.location.reveal`) and appends a reveal row (rule 24). 409 `illegal_state` once resolved or a false alarm.',
   request: {
     params: AdminEscalationIdParamsSchema,
     headers: IdempotencyHeadersSchema,

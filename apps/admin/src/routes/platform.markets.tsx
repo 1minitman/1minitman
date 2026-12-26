@@ -7,6 +7,7 @@ import {
   Notice,
   SegmentedControl,
   StatusBadge,
+  useGroupError,
   useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
@@ -434,6 +435,10 @@ function StatusDialog({
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : undefined;
   };
+  // P-1079 (TRX-855): the status and legal-review errors are tied to their controls, so they are
+  // read when focus reaches them.
+  const statusError = useGroupError(errorOf('status'));
+  const legalError = useGroupError(errorOf('legal'));
   const countryText = country ? countryName(country, names) : city.country;
   const target = draft.status;
   const title = t('admin.markets.dialog_title', { city: city.name, status: statusWord(target) });
@@ -493,6 +498,7 @@ function StatusDialog({
               options={CITY_STATUSES.map((value) => ({ value, label: cityStatusLabel(value) }))}
               value={target}
               onChange={(next) => setDraft((d) => ({ ...d, status: next }))}
+              {...statusError.group}
               data-testid="markets.status"
             />
             <p className="text-fg-2">
@@ -501,7 +507,11 @@ function StatusDialog({
                 status: cityStatusLabel(current.market_status),
               })}
             </p>
-            {errorOf('status') ? <p className="text-error">{errorOf('status')}</p> : null}
+            {errorOf('status') ? (
+              <p id={statusError.errorId} className="text-error">
+                {errorOf('status')}
+              </p>
+            ) : null}
           </div>
           <p data-testid="markets.effect">{statusEffect(target, city.name)}</p>
           {opens(target) && !hasVerifiedEmergency(country) ? (
@@ -521,6 +531,7 @@ function StatusDialog({
               <label className="flex items-center gap-2">
                 <Checkbox
                   id={FIELD_ID.legal}
+                  {...legalError.group}
                   checked={draft.legal}
                   onChange={(event) => {
                     const legal = event.target.checked;
@@ -530,7 +541,11 @@ function StatusDialog({
                 />
                 {t('admin.markets.legal_done', { country: countryText })}
               </label>
-              {errorOf('legal') ? <p className="text-error">{errorOf('legal')}</p> : null}
+              {errorOf('legal') ? (
+                <p id={legalError.errorId} className="text-error">
+                  {errorOf('legal')}
+                </p>
+              ) : null}
             </fieldset>
           ) : null}
           <ReasonField
