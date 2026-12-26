@@ -10,7 +10,7 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import { partitionsRetain } from './partitions-retain';
+import { partitionsRetain, purgeExpiredRows } from './partitions-retain';
 
 // partitions.retain on the local database, as app_worker: only expired partitions go, the
 // current and future ones and the held tables are untouched, and a second run changes nothing.
@@ -167,6 +167,32 @@ describe.skipIf(!ready)('partitions.retain', () => {
     }),
     LOCK_WAIT_MS,
   );
+
+  test('review of #1026: one call deletes one batch; the job repeats until a batch is short', async () => {
+    const marker = `p1058b-${crypto.randomUUID()}`;
+    for (const tag of ['a', 'b', 'c']) {
+      await owner`
+        INSERT INTO api_request_samples (at, request_id, route_key, method, status, latency_ms)
+        VALUES (now() - interval '20 days', ${`${marker}-${tag}`}, 'GET /t', 'GET', 200, 1)`;
+    }
+    const left = async () =>
+      (
+        await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM api_request_samples WHERE request_id LIKE ${`${marker}-%`}`
+      )[0]!.n;
+    const [one] = await worker.sql<{ rows: string }[]>`
+      SELECT purge_expired_partition_rows('api_request_samples', 1)::text AS rows`;
+    expect(one!.rows).toBe('1');
+    expect(await left()).toBe(2);
+    // The job's loop, a batch of 1: it calls until a call deletes fewer than the batch.
+    const logger = recordingLogger();
+    await purgeExpiredRows(worker, 'api_request_samples', logger, undefined, 1);
+    expect(await left()).toBe(0);
+    // A failure (here a batch the function refuses) is logged, not thrown: the drops still run.
+    const failing = recordingLogger();
+    expect(await purgeExpiredRows(worker, 'api_request_samples', failing, undefined, 0)).toBe(0);
+    expect(failing.lines.some((line) => line.message === 'partition rows not purged')).toBe(true);
+  });
 
   test('P-1058: partitions.retain runs daily, and the purge refuses a batch out of range', async () => {
     const [job] = await owner<{ cron: string }[]>`

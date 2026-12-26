@@ -52,18 +52,18 @@ END $$;
 COMMENT ON FUNCTION purge_onboarding_user(uuid) IS
   'GAP-MOD03-21 (TRX-141): deletes an account still in onboarding; its consent records stay under one fresh pseudonym. Returns the number of consent records kept. Refuses a member under a legal hold (P-1058, TRX-834). SECURITY DEFINER: the worker may run it (roles.sql) but cannot change the ledger itself.';
 
--- Rows past their table's retention, deleted in batches from every attached partition (the
--- default one included), by the table's partition key. A table with no retention
--- (`monthly_partition_retention()` NULL: aggregate, archive or event-based) is left alone.
--- Returns the rows deleted.
+-- One batch of rows past their table's retention, deleted from the attached partitions (the
+-- default one included), by the table's partition key; the caller calls again until a batch is
+-- short, each call its own transaction (review of #1026: a backlog is never one long delete). A
+-- table with no retention (`monthly_partition_retention()` NULL: aggregate, archive or
+-- event-based) is left alone. Returns the rows deleted.
 CREATE OR REPLACE FUNCTION purge_expired_partition_rows(p_parent text, p_batch int DEFAULT 5000)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   v_keep interval := monthly_partition_retention(p_parent);
   v_parent regclass := to_regclass('public.' || p_parent);
   v_column text;
-  v_deleted bigint := 0;
-  v_batch bigint;
+  v_deleted bigint;
 BEGIN
   IF p_batch IS NULL OR p_batch < 1 OR p_batch > 100000 THEN
     RAISE EXCEPTION 'purge_expired_partition_rows: batch % is out of range', p_batch
@@ -80,21 +80,17 @@ BEGIN
     RAISE EXCEPTION 'purge_expired_partition_rows: % is not a partitioned table', p_parent
       USING ERRCODE = '22023';
   END IF;
-  LOOP
-    -- tableoid with ctid: a ctid alone repeats across partitions.
-    EXECUTE format(
-      'DELETE FROM %1$s WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM %1$s WHERE %2$I < now() - $1 LIMIT $2)',
-      v_parent, v_column)
-      USING v_keep, p_batch;
-    GET DIAGNOSTICS v_batch = ROW_COUNT;
-    v_deleted := v_deleted + v_batch;
-    EXIT WHEN v_batch < p_batch;
-  END LOOP;
+  -- tableoid with ctid: a ctid alone repeats across partitions.
+  EXECUTE format(
+    'DELETE FROM %1$s WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM %1$s WHERE %2$I < now() - $1 LIMIT $2)',
+    v_parent, v_column)
+    USING v_keep, p_batch;
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
   RETURN v_deleted;
 END $$;
 REVOKE EXECUTE ON FUNCTION purge_expired_partition_rows(text, int) FROM PUBLIC;
 COMMENT ON FUNCTION purge_expired_partition_rows(text, int) IS
-  'P-1058 (TRX-834): deletes the rows of a monthly-partitioned table past monthly_partition_retention(), in every attached partition including the default one, by the partition key; NULL retention leaves the table alone. SECURITY DEFINER: the worker runs it (roles.sql).';
+  'P-1058 (TRX-834): deletes one batch of a monthly-partitioned table''s rows past monthly_partition_retention(), from every attached partition including the default one, by the partition key, and returns the count (the caller repeats until a batch is short); NULL retention leaves the table alone. SECURITY DEFINER: the worker runs it (roles.sql).';
 
 DO $$
 BEGIN

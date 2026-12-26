@@ -16,7 +16,7 @@ import {
  * does: each application is claimed in its own transaction (FOR UPDATE SKIP LOCKED); its CV goes
  * first (each upload's object, then its `web_uploads` row), then the application. A failed object
  * delete rolls the claim back and the next run retries. One audit row per run that deleted
- * something, counts only; the log holds counts only. P-1058 (TRX-834, migration 0313): a legal
+ * something, counts only; the log holds counts only. P-1058 (TRX-834, migration 0314): a legal
  * hold may name an application (`job_application`), and a held one is kept with its CV.
  */
 
