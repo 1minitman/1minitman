@@ -1352,7 +1352,7 @@
         "x-admin-permission": "conversations.read_reported",
         "x-rate-limit-policy": null,
         "summary": "Open a report’s frozen evidence",
-        "description": "Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.",
+        "description": "Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A frozen profile shows only allow-listed profile fields, never contact details, the birth date or a location (P-1043).",
         "parameters": [
           {
             "schema": {

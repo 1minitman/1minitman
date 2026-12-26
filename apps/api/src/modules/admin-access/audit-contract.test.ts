@@ -684,7 +684,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       ['revenue.export.download'],
     ],
     proof: [
-      'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link: a GET of the file, for admin.export_link_ttl_minutes and never past the file, counted and audited on every call (P-1043)',
       'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
       'exports.test.ts › the link to a billing (A19) or revenue (A23) export: audited by its page, under its own permission',
     ],
@@ -1669,6 +1669,12 @@ const BILLING_READ_AUDITS: Record<string, Row> = {
     module: 'MOD-10',
     writes: [[], ['billing.webhook.view']],
     proof: BILLING_DETAIL_PROOF,
+  },
+  // P-1043 (TRX-819): the receipt-PDF link names the invoice and the member.
+  'GET /admin/v1/billing/invoices/{id}/pdf': {
+    module: 'MOD-10',
+    writes: [[], ['billing.invoice.download']],
+    proof: `${BILLING}P-1043 (TRX-819): the receipt link writes one billing.invoice.download row naming the invoice and the member; a refused link writes none`,
   },
 };
 

@@ -436,6 +436,8 @@ import {
   createMemberReveals,
   createRevealStore,
   memberSearchProvider,
+  MEMBER_EXPORT_MODULE,
+  memberExportScopeCheck,
   registerMemberExportExecutors,
 } from './modules/member-administration';
 import {
@@ -824,6 +826,9 @@ registerIpRuleExecutors(adminAccess.approvalRegistry);
 registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
+// P-1043 (TRX-819): a country-scoped users.export holder downloads an A09 export only while every
+// member it names is in their scope.
+adminAccess.exportScopes.register(MEMBER_EXPORT_MODULE, memberExportScopeCheck(adminDatabase));
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
 registerWaitlistExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);

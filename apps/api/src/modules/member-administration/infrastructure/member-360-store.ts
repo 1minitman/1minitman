@@ -169,6 +169,7 @@ const MEMBER_ROW_IDS: Record<MemberRowAuditTarget, (id: SQL) => SQL> = {
   legal_holds: (id) =>
     sql`SELECT klh.id::text FROM legal_holds klh
          WHERE klh.scope_kind = 'user' AND klh.scope_id = ${id}`,
+  invoices: (id) => sql`SELECT kin.id::text FROM invoices kin WHERE kin.user_id = ${id}`,
   media_asset: (id) => sql`SELECT kma.id::text FROM media_assets kma WHERE kma.user_id = ${id}`,
   moderation_case: (id) =>
     sql`SELECT kmc.id::text FROM moderation_cases kmc WHERE kmc.subject_user_id = ${id}`,

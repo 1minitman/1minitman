@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * Subscriptions
-         * @description Every subscription, newest first, filtered by member, status, provider or environment: plan, provider and its subscription id, status, period end, grace, trial, scheduled change, environment.
+         * @description Every subscription, newest first, filtered by member, status, provider or environment: plan, provider and its subscription id, status, period end, grace, trial, scheduled change, environment. Filtered to one member (`user_id`), each read writes one `member.view` audit row for that member (P-1042); unfiltered, it writes none.
          */
         get: {
             parameters: {
@@ -231,7 +231,7 @@ export interface paths {
         };
         /**
          * Transactions
-         * @description The money ledger, newest first, sandbox rows included and labelled: kind, status, amount, credit, charged currency, method, 3-DS, failure code, environment.
+         * @description The money ledger, newest first, sandbox rows included and labelled: kind, status, amount, credit, charged currency, method, 3-DS, failure code, environment. Filtered to one member (`user_id`), each read writes one `member.view` audit row for that member (P-1042); unfiltered, it writes none.
          */
         get: {
             parameters: {
@@ -556,7 +556,7 @@ export interface paths {
         };
         /**
          * Receipts
-         * @description Every receipt, newest first, and whether its PDF is rendered.
+         * @description Every receipt, newest first, and whether its PDF is rendered. Filtered to one member (`user_id`), each read writes one `member.view` audit row for that member (P-1042); unfiltered, it writes none.
          */
         get: {
             parameters: {
@@ -664,7 +664,7 @@ export interface paths {
         };
         /**
          * A receipt PDF
-         * @description A 300-second link to the receipt PDF in the receipts bucket. 409 `not_rendered` while it is being made; 503 where the bucket is not set.
+         * @description A 300-second link to the receipt PDF in the receipts bucket. 409 `not_rendered` while it is being made; 503 where the bucket is not set. Audited `billing.invoice.download` (the invoice, with the member it belongs to); a refusal writes nothing.
          */
         get: {
             parameters: {
@@ -990,7 +990,7 @@ export interface paths {
         };
         /**
          * One billing webhook
-         * @description The event with its payload and processing log. Audited `billing.webhook.view` (the payload is personal data).
+         * @description The event with its payload and processing log. Audited `billing.webhook.view` (the payload is personal data). The payload is masked by an allow-list (P-1042): a key is shown as sent only when it is a listed type, state, reference, amount or time (or a container walked key by key); every other value is `[masked]` (a null stays null), so a field a provider adds is masked until it is listed.
          */
         get: {
             parameters: {
@@ -3282,7 +3282,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A dispute */
+        /**
+         * A dispute
+         * @description The dispute, its payment and its evidence pack. Each open writes one `member.view` audit row for the paying member (P-1042); an unknown id writes none.
+         */
         get: {
             parameters: {
                 query?: never;
@@ -3643,7 +3646,7 @@ export interface paths {
         put?: never;
         /**
          * Build the evidence pack
-         * @description Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about the payment: facts and counts only, the purchase country only, support tickets by reference only. The admin reviews it before declining. 409 `already_decided` once decided, `not_pending` once no longer open. The PDF and its upload to Flutterwave follow (GAP-MOD10-81, GAP-MOD10-82).
+         * @description Builds (or rebuilds) the evidence pack of an open, undecided dispute from what we hold about the payment: facts and counts only, the purchase country only, support tickets by reference only. The admin reviews it before declining. 409 `already_decided` once decided, `not_pending` once no longer open. The PDF and its upload to Flutterwave follow (GAP-MOD10-81, GAP-MOD10-82). The answer shows the pack, so it also writes one `member.view` audit row for the paying member (P-1042).
          */
         post: {
             parameters: {
