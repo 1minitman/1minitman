@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Image } from 'expo-image';
 import BlockSheet from '@/app/block/[userId]';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
@@ -22,11 +23,16 @@ jest.mock('@/lib/safety', () => ({
   blockCalls: { block: jest.fn(), unblock: jest.fn() },
 }));
 
+jest.mock('expo-image', () => ({
+  Image: { clearMemoryCache: jest.fn(), clearDiskCache: jest.fn() },
+}));
+
 const calls = jest.mocked(blockCalls);
 // Far enough ahead that the toast stays up for the test.
 const later = () => new Date(Date.now() + 60_000).toISOString();
-const show = async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const show = async (
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
   await render(
     <QueryClientProvider client={client}>
       <BlockSheet />
@@ -142,4 +148,20 @@ test('an unknown surface or no person: nothing to block', async () => {
   await show();
   expect(screen.getByTestId('h4.invalid')).toBeOnTheScreen();
   expect(screen.queryByTestId('h4.block')).toBeNull();
+});
+
+test('blocked: nothing of theirs stays cached, their photos included (P-1044, MOD-09 rule 9)', async () => {
+  calls.block.mockResolvedValue({ id: 'b1', undo_until: later() });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['discovery', 'spec', USER], { user_id: USER, nickname: 'Tunde' });
+  client.setQueryData(['chats', 'list'], { items: [{ other_user_id: USER }] });
+  client.setQueryData(['me'], { id: 'someone-else' });
+  await show(client);
+  await press('h4.block');
+  // Read under their id: gone. Holding them: reset, so a refused refetch shows nothing of theirs.
+  expect(client.getQueryCache().find({ queryKey: ['discovery', 'spec', USER] })).toBeUndefined();
+  expect(client.getQueryData(['chats', 'list'])).toBeUndefined();
+  expect(client.getQueryData(['me'])).toEqual({ id: 'someone-else' });
+  expect(Image.clearDiskCache).toHaveBeenCalled();
+  expect(Image.clearMemoryCache).toHaveBeenCalled();
 });

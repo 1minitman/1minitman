@@ -3,7 +3,13 @@ import { MeSchema, TokenPairSchema, type TokenPair } from '@1minitman/contracts'
 import { createMemberClient } from '@1minitman/contracts/client';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore, type SessionMember } from '@/stores/session';
-import { createApiFetch, parseResponse, setAccessTokenRefresh } from '../api';
+import {
+  createApiFetch,
+  parseResponse,
+  REFRESH_AHEAD_MS,
+  setAccessTokenRefresh,
+  setStandingRefusalHandler,
+} from '../api';
 import { appInfo } from '../app-info';
 import { env } from '../env';
 import { clientError } from '../errors';
@@ -22,12 +28,20 @@ export interface SessionDeps {
   fetchMe: (accessToken: string, signal?: AbortSignal) => Promise<SessionMember>;
   /** `POST /v1/auth/logout`, signed with the given access token. */
   logout: (accessToken: string) => Promise<void>;
+  /**
+   * P-1046 (TRX-822): `DELETE /v1/me/push-tokens` for this device's push token, signed with the
+   * given access token; nothing when the device has no token.
+   */
+  forgetPushToken?: (accessToken: string) => Promise<void>;
+  now?: () => number;
   /** Says who is signed in to the offline outbox (GAP-MOD00-59 (g)). */
   setOutboxMember: (id: string) => void;
   setLocale: (locale: Locale) => void;
   store: () => {
     member: SessionMember | null;
     accessToken: string | null;
+    /** When the access token stops working, in epoch milliseconds; null when unknown. */
+    accessTokenExpiresAt?: number | null;
     setMember: (member: SessionMember) => void;
     setAccessToken: (token: string, expiresAt?: number | null) => void;
   };
@@ -43,6 +57,7 @@ const isLocale = (value: string): value is Locale => (LOCALES as readonly string
  */
 export const createSessionClient = (deps: SessionDeps) => {
   let ended: (reason: string) => Promise<void> = () => Promise.resolve();
+  let rereading: Promise<void> | null = null;
 
   const { refresh, remember } = createRefresher({
     readRefreshToken: deps.readRefreshToken,
@@ -103,10 +118,48 @@ export const createSessionClient = (deps: SessionDeps) => {
      * member is removed from the device, whatever the server answered.
      */
     signOut: async (): Promise<void> => {
-      const token = deps.store().accessToken;
-      if (token) await deps.logout(token).catch(() => undefined);
+      // P-1046 (TRX-822): the server's session ends too, even after the app sat idle past the
+      // access token's life: the token is renewed first when it has run out or is about to. This
+      // device's push token is removed, then the session is logged out (which forgets the
+      // session's push tokens as well). Each call is best effort: a failed removal never skips
+      // the logout, and the device is cleared whatever the server answered.
+      const { accessToken, accessTokenExpiresAt } = deps.store();
+      const now = (deps.now ?? Date.now)();
+      const live =
+        accessToken !== null &&
+        accessTokenExpiresAt !== undefined &&
+        accessTokenExpiresAt !== null &&
+        accessTokenExpiresAt - now > REFRESH_AHEAD_MS;
+      const token = live
+        ? accessToken
+        : ((await refresh().catch(() => null))?.token ?? accessToken);
+      if (token) {
+        if (deps.forgetPushToken) await deps.forgetPushToken(token).catch(() => undefined);
+        await deps.logout(token).catch(() => undefined);
+      }
       remember(null);
       await ended('signed_out');
+    },
+
+    /**
+     * A mid-session refusal said the account changed (403 `suspended`, 409 `deletion_state`;
+     * P-1012, X4): who the member is is read again, so the guards route on the new status (H6
+     * for a suspension or ban). Calls refused together read it once. A read that fails leaves
+     * the member as it was.
+     */
+    rereadMember: (): Promise<void> => {
+      const token = deps.store().accessToken;
+      if (!token || !deps.store().member) return Promise.resolve();
+      rereading ??= deps
+        .fetchMe(token)
+        .then((member) => {
+          if (deps.store().member?.id === member.id) deps.store().setMember(member);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          rereading = null;
+        });
+      return rereading;
     },
 
     /** What a session ended by the server (or by sign-out) clears: set by the app's providers. */
@@ -163,9 +216,20 @@ export const session = createSessionClient({
   logout: async (accessToken) => {
     await unsignedApi.POST('/v1/auth/logout', { headers: bearer(accessToken) });
   },
+  // Loaded only at sign-out: the push module needs the native notifications library.
+  forgetPushToken: async (accessToken) => {
+    const { pushToken } = await import('../permissions/notifications');
+    const token = await pushToken();
+    if (!token) return;
+    await unsignedApi.DELETE('/v1/me/push-tokens', {
+      headers: bearer(accessToken),
+      body: { token },
+    });
+  },
   setOutboxMember: (id) => outbox.setMember(id),
   setLocale: (locale) => usePreferencesStore.getState().setLocale(locale),
   store: () => useSessionStore.getState(),
 });
 
 setAccessTokenRefresh(session.refreshAccessToken);
+setStandingRefusalHandler(() => void session.rereadMember());

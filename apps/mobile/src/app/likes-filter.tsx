@@ -7,10 +7,10 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import {
   DEFAULT_LIKES_FILTER,
   LIKES_SUMMARY_KEY,
@@ -73,11 +73,7 @@ export default function LikesFilterScreen() {
       if (error.reason === 'entitlement') {
         void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });
       }
-      setFailure(
-        error.reason === 'entitlement'
-          ? t('likesFilter.locked')
-          : messageOr(t, messageKeyFor(error), 'error.internal'),
-      );
+      setFailure(error.reason === 'entitlement' ? t('likesFilter.locked') : errorText(t, error));
     } finally {
       setSaving(false);
     }

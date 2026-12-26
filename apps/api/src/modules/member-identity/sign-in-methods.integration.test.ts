@@ -35,6 +35,7 @@ import { PROVIDERS, type Fetch } from './infrastructure/provider-tokens';
 import { reauthKey } from './infrastructure/token-sessions';
 import type { SignInMethodsStore } from './application/sign-in-methods';
 import { createSignInMethodsStore } from './infrastructure/sign-in-methods-store';
+import { slowNonceRedis } from './slow-nonce-redis.test-support';
 
 // Integration: MOD-03-API-06b through the HTTP routes, on the local PostgreSQL and Redis. The
 // providers' keys are generated here and served by a fake fetch: no provider is called. Every
@@ -94,7 +95,12 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   );
   let sessions: ReturnType<typeof createSessionTokens>;
 
-  const appWith = (withModule: boolean, fetch: Fetch = fetchKeys, store?: SignInMethodsStore) => {
+  const appWith = (
+    withModule: boolean,
+    fetch: Fetch = fetchKeys,
+    store?: SignInMethodsStore,
+    nonce?: { redis: RedisClient; timeoutMs: number },
+  ) => {
     const core = createCredentialCore({
       database,
       redis,
@@ -105,7 +111,8 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
     });
     const methods = createSignInMethodsModule({
       database,
-      redis,
+      redis: nonce?.redis ?? redis,
+      ...(nonce ? { redisTimeoutMs: nonce.timeoutMs } : {}),
       core,
       audiences: AUDIENCES,
       fetch,
@@ -513,6 +520,35 @@ describe.skipIf(!ready)('sign-in methods through the routes (MOD-03-API-06b)', (
   test('an unknown method is a validation error', async () => {
     const one = await member({ password: true });
     expect((await call('DELETE', '/v1/me/sign-in-methods/email', one.token)).status).toBe(422);
+  });
+
+  test('P-1006: the module passes redisTimeoutMs to the nonce ledger: a nonce SET past it fails closed', async () => {
+    const one = await member({ password: true });
+    try {
+      // The SET answers 60 ms late: past the module's 20 ms, inside the ledger's coded 100 ms.
+      app = appWith(true, fetchKeys, undefined, {
+        redis: slowNonceRedis(redis, 60),
+        timeoutMs: 20,
+      });
+      const refused = await call('POST', '/v1/me/sign-in-methods', one.token, {
+        method: 'google',
+        ...token('google', fresh('sub'), one.email),
+      });
+      // The ledger fails closed: the nonce cannot be checked, so nothing is linked.
+      expect([refused.status, refused.body.reason]).toEqual([503, 'dependency_unavailable']);
+      // Positive control: the same delay under a 1 s timeout spends the nonce and links.
+      app = appWith(true, fetchKeys, undefined, {
+        redis: slowNonceRedis(redis, 60),
+        timeoutMs: 1000,
+      });
+      const linked = await call('POST', '/v1/me/sign-in-methods', one.token, {
+        method: 'google',
+        ...token('google', fresh('sub'), one.email),
+      });
+      expect(linked.status).toBe(200);
+    } finally {
+      app = appWith(true);
+    }
   });
 
   test('provider keys out of reach are 502 provider_error', async () => {

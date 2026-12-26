@@ -9,9 +9,11 @@ import { ErrorText, useAnnounce } from '@/components/feedback';
 import { newPasswordRefusal } from '@/lib/auth/recovery';
 import { securityCalls, SESSIONS_KEY } from '@/lib/auth/security';
 import { linkFor } from '@/lib/auth/sign-in-links';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
+import { useRetryWait } from '@/lib/use-wait';
+import { WaitBox } from '@/components/wait-box';
 
 /**
  * PM7 Change password (MOD-03-MOB-08; board M-PM7). The current password, the new one and "Sign
@@ -37,8 +39,12 @@ export default function ChangePassword() {
   // Android reads the polite live region; iOS has none, so the line is said once.
   useAnnounce(saved ? t('changePassword.saved') : null);
 
+  // P-1012 (X3): a pause after wrong tries (423), or a 429, holds Save; the pause is counted down.
+  const wait = useRetryWait();
+  const [countdown, setCountdown] = useState(false);
+
   const save = async () => {
-    if (busy) return;
+    if (busy || wait.waiting) return;
     setFailure(null);
     setSaved(false);
     const required = (label: string) => fillMessage(t('error.field.required'), { label });
@@ -64,7 +70,8 @@ export default function ChangePassword() {
       } else if (refusal === 'too_short') {
         setNextError(t('error.validation'));
       } else {
-        setFailure(messageOr(t, messageKeyFor(error), 'error.internal'));
+        setCountdown(wait.holdFor(error) && error.until !== null);
+        setFailure(errorText(t, error));
       }
     } finally {
       setBusy(false);
@@ -162,13 +169,21 @@ export default function ChangePassword() {
         ) : null}
         {failure ? (
           <View className="mb-2.5">
-            <ErrorText testID="changePassword.error">{failure}</ErrorText>
+            {countdown && wait.waiting ? (
+              <WaitBox
+                message={failure}
+                secondsLeft={wait.secondsLeft}
+                testID="changePassword.wait"
+              />
+            ) : (
+              <ErrorText testID="changePassword.error">{failure}</ErrorText>
+            )}
           </View>
         ) : null}
         <Button
           label={saved ? t('changePassword.savedButton') : t('changePassword.save')}
           testID="changePassword.save"
-          disabled={busy}
+          disabled={busy || wait.waiting}
           onPress={() => void save()}
         />
       </ScrollView>

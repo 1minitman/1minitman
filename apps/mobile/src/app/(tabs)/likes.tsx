@@ -1,13 +1,13 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import {
   LIKES_FILTER_ENTITLEMENT,
   LIKES_SUMMARY_KEY,
@@ -19,6 +19,7 @@ import {
 } from '@/lib/likes';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { useFlag } from '@/stores/flags';
+import { RemoteImage } from '@/components/remote-image';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -76,7 +77,7 @@ export default function LikesScreen() {
         cursor: next.next_cursor,
       });
     } catch (thrown) {
-      setMoreFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setMoreFailed(errorText(t, toAppError(thrown)));
     } finally {
       setLoadingMore(false);
     }
@@ -94,9 +95,7 @@ export default function LikesScreen() {
     if (page.error) {
       return (
         <View className="gap-3">
-          <ErrorText testID="likes.error">
-            {messageOr(t, messageKeyFor(toAppError(page.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="likes.error">{errorText(t, toAppError(page.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -221,11 +220,7 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
     <>
       <View className="aspect-[3/4] w-full bg-border">
         {photo ? (
-          <Image
-            source={{ uri: photo }}
-            className="h-full w-full"
-            blurRadius={item.blurred ? 20 : 0}
-          />
+          <RemoteImage uri={photo} className="h-full w-full" blurRadius={item.blurred ? 20 : 0} />
         ) : null}
       </View>
       <View className="gap-0.5 p-2">

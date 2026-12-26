@@ -5,10 +5,10 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import {
@@ -62,7 +62,7 @@ export default function Status() {
               label: t('status.note'),
               max: STATUS_NOTE_MAX,
             })
-          : messageOr(t, messageKeyFor(failure), 'error.internal'),
+          : errorText(t, failure),
       );
     } finally {
       setSaving(false);

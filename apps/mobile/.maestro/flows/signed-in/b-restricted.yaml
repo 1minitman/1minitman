@@ -1,0 +1,22 @@
+# P-0997 (TRX-772): AS1, a restricted account (--standing restricted, a fixture that writes the
+# restriction only, not the sanction path).
+appId: ${APP_ID}
+name: AS1 · a restricted account
+tags:
+  - signed-in
+  - states
+---
+# D1 is waited for (the session link signs the member in), but optionally: on Android the
+# restricted member's app may already be past it (its banner leads to AS1). Then AS1 by its link.
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+    optional: true
+- openLink: oneminitman://account/restricted
+- extendedWaitUntil:
+    visible:
+      id: 'as1.limited'
+    timeout: 90000
+- takeScreenshot: b-restricted

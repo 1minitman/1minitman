@@ -14,10 +14,11 @@ import {
   money,
   type BillingHistoryItem,
 } from '@/lib/billing';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL2 Billing history (MOD-10-MOB-03, P-0899): the member's own ledger, newest first, paged
@@ -26,6 +27,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * the in-app browser. Never a provider reference or more of a card than brand and last four.
  */
 export default function BillingHistory() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);
@@ -49,9 +52,7 @@ export default function BillingHistory() {
     } catch (thrown) {
       const error = toAppError(thrown);
       setFailure(
-        error.reason === 'not_rendered'
-          ? t('billing.history.notReady')
-          : messageOr(t, messageKeyFor(error), 'error.internal'),
+        error.reason === 'not_rendered' ? t('billing.history.notReady') : errorText(t, error),
       );
     } finally {
       setOpening(null);
@@ -74,9 +75,7 @@ export default function BillingHistory() {
         </View>
       ) : history.error && items.length === 0 ? (
         <View className="gap-2 p-4">
-          <ErrorText testID="bl2.error">
-            {messageOr(t, messageKeyFor(toAppError(history.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="bl2.error">{errorText(t, toAppError(history.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

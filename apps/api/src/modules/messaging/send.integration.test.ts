@@ -9,10 +9,19 @@ import {
   type SendMessageInput,
 } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { messageView } from './application/chat';
-import { bodyHash, postgresChatReader, postgresSendStore } from './index';
+import { createLogger } from '../../platform/logger';
+import { messageView, messageViews } from './application/chat';
+import {
+  bodyHash,
+  createMessageSender,
+  nullChatSigner,
+  postgresChatReader,
+  postgresDirectSpecStore,
+  postgresSendStore,
+} from './index';
 import { mediaNotReady } from './infrastructure/media-readiness';
 
 // The chat send on PostgreSQL (MOD-08-API-06, P-0450; TRX-257): migration 0084's send_message() and
@@ -156,14 +165,73 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         conv,
         (sent as { messageId: string }).messageId,
       );
-      expect(row).toMatchObject({
-        senderId: me,
-        safetyVerdict: 'warned',
-        safetyFlags: ['move_app', 'a"b'],
-      });
+      expect(row).toMatchObject({ senderId: me, safetyVerdict: 'warned' });
+      // The flags are stored as sent; no read returns them (P-1032).
+      const [stored] = await owner<{ flags: string[] }[]>`
+        SELECT safety_flags AS flags FROM messages WHERE id = ${(sent as { messageId: string }).messageId}::uuid`;
+      expect(stored!.flags).toEqual(['move_app', 'a"b']);
       expect((await store().context(me, conv))!.messageCount).toBe(1);
       // A stranger reads nothing of it.
       expect(await store().context(await member(), conv)).toBeNull();
+    });
+
+    test('P-1032: safety_flags is [] for the sender and the receiver in the send reply, the message.new frame and the thread; safety_verdict stays warned', async () => {
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      const frames: { userId: string; type: string; message: Record<string, unknown> }[] = [];
+      const sender = createMessageSender({
+        store: store(),
+        reader: postgresChatReader(database),
+        signer: nullChatSigner,
+        entitlements: {
+          resolve: () =>
+            Promise.resolve({
+              entitlements: { 'chat.full': true, 'chat.open_conversations': null },
+            } as never),
+        } as EntitlementResolver,
+        abuse: {
+          evaluate: () =>
+            Promise.resolve({
+              blocked: false,
+              matches: [{ ruleId: 'r-warn', key: 'move_app', action: 'warn_receiver' }],
+            } as never),
+        },
+        limit: () => Promise.resolve({ outcome: 'allowed' } as never),
+        publish: (userId, frame) => {
+          frames.push({
+            userId,
+            type: frame.type,
+            message: (frame.data as { message: Record<string, unknown> }).message,
+          });
+          return Promise.resolve();
+        },
+        logger: createLogger('error'),
+      });
+      const reply = await sender.send(
+        me,
+        conv,
+        { client_msg_id: crypto.randomUUID(), kind: 'text', body: 'text me elsewhere' },
+        'en',
+      );
+      const shown = (m: { safety_verdict: unknown; safety_flags: unknown }) => ({
+        verdict: m.safety_verdict,
+        flags: m.safety_flags,
+      });
+      expect(shown(reply.message)).toEqual({ verdict: 'warned', flags: [] });
+      expect(frames.map((f) => [f.userId, f.type, shown(f.message as never)])).toEqual([
+        [ada, 'message.new', { verdict: 'warned', flags: [] }],
+        [me, 'message.new', { verdict: 'warned', flags: [] }],
+      ]);
+      for (const viewer of [me, ada]) {
+        const rows = await postgresChatReader(database).thread(viewer, conv, undefined, 10);
+        const views = await messageViews(rows, nullChatSigner, viewer);
+        expect(views.map(shown)).toEqual([{ verdict: 'warned', flags: [] }]);
+      }
+      // Stored as matched: the filter's record, never shown.
+      const [stored] = await owner<{ flags: string[] }[]>`
+        SELECT safety_flags AS flags FROM messages WHERE id = ${reply.message.id}::uuid`;
+      expect(stored!.flags).toEqual(['move_app']);
     });
 
     test('rule 22: a repeat returns the original; two at once write one message; a key reused elsewhere is refused', async () => {
@@ -214,6 +282,33 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(keys!.n).toBe(0);
     });
 
+    test('P-1019 (0296): a banned or suspended peer is answered as a block; a restricted or deletion-pending one still gets the message', async () => {
+      const outcome = async (status: string) => {
+        const me = await member();
+        const peer = await member();
+        const conv = await conversation(me, peer);
+        await admin.db.execute(sql`
+        UPDATE users SET status = ${status}::account_status_t,
+               deletion_scheduled_for = CASE WHEN ${status} = 'deletion_pending'
+                                             THEN now() + interval '14 days' END
+         WHERE id = ${peer}::uuid`);
+        return refusal(me, input(conv, me));
+      };
+      expect({
+        banned: await outcome('banned'),
+        suspended: await outcome('suspended'),
+        restricted: await outcome('restricted'),
+        deletionPending: await outcome('deletion_pending'),
+        active: await outcome('active'),
+      }).toEqual({
+        banned: 'not_live',
+        suspended: 'not_live',
+        restricted: 'sent',
+        deletionPending: 'sent',
+        active: 'sent',
+      });
+    });
+
     test('rules 8 and 13: the last slot is taken once under a race; a restriction stops new threads, not replies', async () => {
       const me = await member();
       const held = await conversation(me, await member());
@@ -253,6 +348,34 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         await refusal(me, input(await conversation(me, await member()), me, { slotLimit: null })),
       ).toBe('restricted');
       expect(await refusal(me, input(held, me))).toBe('sent');
+    });
+
+    // P-1069 (TRX-845; P-1068 survey): a request accept takes its slot through the same
+    // acquire_conversation_slot() as a first send, under the member's `chat.slots` lock (0084:82).
+    test('rules 8 and 13: a request accept and a first send racing for the last slot: one takes it, the other is conversation_limit (P-1069)', async () => {
+      const me = await member();
+      const sender = await member();
+      const request = await conversation(sender, me, 'request');
+      const [dm] = await admin.db.execute<{ id: string }>(sql`
+      INSERT INTO dm_requests (conversation_id, sender_id, recipient_id, kind, note, status, expires_at)
+      VALUES (${request}::uuid, ${sender}::uuid, ${me}::uuid, 'direct_spec', 'A synthetic note',
+              'pending', now() + interval '14 days')
+      RETURNING id::text AS id`);
+      const chat = await conversation(me, await member());
+      const raced = await Promise.all([
+        refusal(me, input(chat, me, { slotLimit: 1 })),
+        postgresDirectSpecStore(database)
+          .accept(me, dm!.id, 1)
+          .then((r) => (r.ok ? 'accepted' : r.refusal)),
+      ]);
+      const [held] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM conversation_participants
+       WHERE user_id = ${me}::uuid AND holds_slot`;
+      expect({
+        refused: raced.filter((r) => r === 'conversation_limit').length,
+        won: raced.filter((r) => r === 'sent' || r === 'accepted').length,
+        slots: held!.n,
+      }).toEqual({ refused: 1, won: 1, slots: 1 });
     });
 
     test('acquire_conversation_slot(): true when taken, false when held, 53400 at the limit, the member’s own only', async () => {

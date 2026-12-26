@@ -6,8 +6,8 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { RequestCard, useAnswerRequest } from '@/components/requests/request-card';
-import { messageKeyFor, toAppError } from '@/lib/errors';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { toAppError } from '@/lib/errors';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { useIsOnline } from '@/lib/network';
 import { realtime } from '@/lib/realtime/realtime';
@@ -60,9 +60,7 @@ export default function RequestsScreen() {
     if (page.error && items.length === 0) {
       return (
         <View className="gap-3">
-          <ErrorText testID="requests.error">
-            {messageOr(t, messageKeyFor(toAppError(page.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="requests.error">{errorText(t, toAppError(page.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

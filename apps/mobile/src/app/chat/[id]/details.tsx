@@ -3,15 +3,15 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, chatsCalls, rowTime } from '@/lib/chats';
 import { discoveryCalls } from '@/lib/discovery';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import {
@@ -26,6 +26,7 @@ import {
 } from '@/lib/thread';
 import { useThread } from '@/lib/use-thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
 
 /** Search in this chat waits for a pause in typing, as D8's does. */
 const SEARCH_PAUSE_MS = 300;
@@ -115,7 +116,7 @@ export default function ChatDetailsScreen() {
       return saved;
     } catch (thrown) {
       setParticipant(before);
-      setChangeFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setChangeFailed(errorText(t, toAppError(thrown)));
       return null;
     } finally {
       setSaving(false);
@@ -140,7 +141,7 @@ export default function ChatDetailsScreen() {
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
       router.replace('/(tabs)/chats');
     } catch (thrown) {
-      setUnmatchFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setUnmatchFailed(errorText(t, toAppError(thrown)));
     } finally {
       setUnmatching(false);
     }
@@ -176,7 +177,7 @@ export default function ChatDetailsScreen() {
       <ErrorText testID="details.error">
         {toAppError(thread.error).reason === 'not_found'
           ? t('chat.unavailable')
-          : messageOr(t, messageKeyFor(toAppError(thread.error)), 'error.internal')}
+          : errorText(t, toAppError(thread.error))}
       </ErrorText>,
     );
   }
@@ -263,7 +264,7 @@ export default function ChatDetailsScreen() {
             <Skeleton className="h-12 w-full rounded" />
           ) : search.error ? (
             <ErrorText testID="details.search.error">
-              {messageOr(t, messageKeyFor(toAppError(search.error)), 'error.internal')}
+              {errorText(t, toAppError(search.error))}
             </ErrorText>
           ) : (search.data?.items ?? []).length === 0 ? (
             <Text muted testID="details.search.none">
@@ -303,7 +304,7 @@ export default function ChatDetailsScreen() {
           <Skeleton className="h-20 w-full rounded" />
         ) : media.error ? (
           <ErrorText testID="details.media.error">
-            {messageOr(t, messageKeyFor(toAppError(media.error)), 'error.internal')}
+            {errorText(t, toAppError(media.error))}
           </ErrorText>
         ) : shown.length === 0 ? (
           <Text muted testID="details.media.none">
@@ -312,9 +313,9 @@ export default function ChatDetailsScreen() {
         ) : (
           <View className="flex-row flex-wrap gap-1">
             {shown.map((item) => (
-              <Image
+              <RemoteImage
                 key={item.id}
-                source={{ uri: item.url! }}
+                uri={item.url!}
                 className="h-24 w-24 rounded"
                 accessibilityLabel={fillMessage(t('chat.details.media.item'), {
                   time: rowTime(item.created_at, media.dataUpdatedAt, locale),

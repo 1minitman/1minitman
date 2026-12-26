@@ -5,9 +5,9 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { LIKES_SUMMARY_KEY, likesCalls } from '@/lib/likes';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 
@@ -32,9 +32,7 @@ export default function SomeoneCurious() {
     if (summary.error) {
       return (
         <View className="gap-2">
-          <ErrorText testID="maybe.error">
-            {messageOr(t, messageKeyFor(toAppError(summary.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="maybe.error">{errorText(t, toAppError(summary.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"

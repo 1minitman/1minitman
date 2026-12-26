@@ -6,9 +6,9 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
   allCardsViewed,
@@ -69,7 +69,7 @@ export default function SafetyBriefing() {
       setStored(await upgradeCalls.acknowledgeBriefing([...viewed].sort((a, b) => a - b)));
       void queryClient.invalidateQueries({ queryKey: upgradeKey('gold') });
     } catch (thrown) {
-      setError(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setError(errorText(t, toAppError(thrown)));
     } finally {
       setBusy(false);
     }
