@@ -529,5 +529,45 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
         audits: 0,
       });
     });
+
+    // P-1053 (TRX-829): DB-06 keeps the ID 12 months after the decision; retention.purge then
+    // deletes it and clears media_id. Until then it opens; after, the route answers 404.
+    test('P-1053: a decided ID still opens within its retention; once purged (media_id cleared or the asset gone) it is 404 not_found, nothing signed or audited', async () => {
+      const me = await admin();
+      const extrasWith = createCaseExtras(database, undefined, storage);
+      const decide = (ageCheckId: string) =>
+        database.db.execute(sql`
+          UPDATE age_verification_requests
+             SET status = 'passed', decided_at = now() - interval '200 days', decided_by = ${me}::uuid
+           WHERE id = ${ageCheckId}::uuid`);
+      const kept = await withDocument(me, 'active');
+      await decide(kept.ageCheckId);
+      const link = await extrasWith.openAgeCheckDocument(viewer(me), kept.ageCheckId);
+      expect(link.url).toBe(`https://r2.test/originals/u/${kept.subject}/id-${run}`);
+
+      const cleared = await withDocument(me, 'active');
+      await decide(cleared.ageCheckId);
+      await database.db.execute(sql`
+        UPDATE age_verification_requests SET media_id = NULL WHERE id = ${cleared.ageCheckId}::uuid`);
+      const released = await withDocument(me, 'active');
+      await decide(released.ageCheckId);
+      await database.db.execute(sql`
+        UPDATE media_assets SET status = 'deleted', deleted_at = now(), purge_after = now()
+         WHERE id = (SELECT media_id FROM age_verification_requests
+                      WHERE id = ${released.ageCheckId}::uuid)`);
+      const before = signed.length;
+      expect([
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), cleared.ageCheckId)),
+        await refusal(extrasWith.openAgeCheckDocument(viewer(me), released.ageCheckId)),
+      ]).toEqual(['not_found', 'not_found']);
+      const [row] = await database.db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM admin_audit_log
+         WHERE action = 'age_check.document.view'
+           AND target_id IN (${cleared.ageCheckId}, ${released.ageCheckId})`);
+      expect({ signed: signed.length - before, audits: row!.count }).toEqual({
+        signed: 0,
+        audits: 0,
+      });
+    });
   });
 });

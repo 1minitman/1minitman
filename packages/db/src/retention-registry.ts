@@ -197,6 +197,16 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     then: '–',
     jobs: [],
   }),
+  // Not a 1MM-DB-06 §5 row: the age-check ID of §4's special-category table ("12 months after the
+  // decision", basis Counsel), enforced since P-1053 (TRX-829; migration 0310).
+  {
+    id: 'age_check_id',
+    data: 'age_verification_requests.media_id (the ID document, media kind evidence)',
+    keptFor: 'retention.age_check_id_days (365, set by counsel) after the decision',
+    then: 'Files deleted, the asset released and media_id cleared; legal holds respected',
+    jobs: ['retention.purge'],
+    source: '1MM-DB-06 §4 (Age-check ID); P-1053 (TRX-829); not in 1MM-DB-06 §5',
+  },
   // Not a 1MM-DB-06 §5 row: privacy request evidence (P-0759; TRX-536; migration 0222), owned by
   // the request, its period proposed pending legal confirmation (GAP-MOD16-60).
   {

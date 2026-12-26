@@ -1871,6 +1871,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 5,
     group: 'safety',
   },
+  'retention.age_check_id_days': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'days',
+    min: 1,
+    max: 365,
+    group: 'privacy',
+  },
   'retention.report_evidence_months': {
     valueType: 'int',
     isPublic: false,
