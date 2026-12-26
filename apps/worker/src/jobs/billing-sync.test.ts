@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { trialIdentityKey } from '@1minitman/billing';
 import {
+  billingSyncSignal,
   chargebacksFromProcess,
   flutterwaveFromProcess,
   refundsFromProcess,
@@ -117,5 +118,22 @@ describe('the worker trial key with nothing set (review)', () => {
         trialIdentityKey(fingerprint, trialIdentityFromProcess()),
       )?.length,
     ]).toEqual([null, 32]);
+  });
+});
+
+describe('billingSyncSignal', () => {
+  test('P-1039: a failed clear or publish rejects, so billing.sync can retry and count it', async () => {
+    const sent: string[] = [];
+    const ok = billingSyncSignal({
+      del: (key) => (sent.push(key), Promise.resolve(1)),
+      publish: (channel) => (sent.push(channel), Promise.resolve(1)),
+    });
+    await ok.changed('m1');
+    expect(sent).toEqual(['ent:m1', 'ch:user:m1']);
+    const down = billingSyncSignal({
+      del: () => Promise.reject(new Error('redis down')),
+      publish: () => Promise.resolve(0),
+    });
+    await expect(down.changed('m2')).rejects.toThrow('redis down');
   });
 });

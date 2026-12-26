@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { createHash, randomBytes } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { PendingSignIn, PendingSignIns } from '../application/sign-in';
 
 // The pending sign-in of L1 → L2 → L3 (GAP-MOD03-41, DD §14 `signin:pending:{token_hash}`): an
@@ -18,7 +19,9 @@ export const PENDING_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */
 export const PENDING_TIMEOUT_MS = 100;
 
-const withTimeout = async <T>(work: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const withTimeout = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -48,7 +51,7 @@ export const createRedisPendingSignIns = (deps: {
   redis: RedisClient;
   /** `otp.ttl_minutes`, read when a token is made. */
   ttlMinutes: () => Promise<number>;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
   now?: () => Date;
 }): PendingSignIns => {
   const timeoutMs = deps.timeoutMs ?? PENDING_TIMEOUT_MS;

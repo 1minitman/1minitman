@@ -3,6 +3,7 @@
 import type { RedisClient } from 'bun';
 import type { Database, Tx } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import type { PendingActionCapture } from './application/pending-action-capture';
 import type { PublishToUser, ReactionOutbox } from './application/ports';
 import { createReactions, type Reactions } from './application/reactions';
@@ -90,14 +91,16 @@ export interface DiscoveryModuleDeps {
   servedSet?: ServedSet;
   /** GAP-MOD07-21. Defaults to `postgresRestrictionCheck` in the reaction's transaction. */
   restrictionCheckFor?: (tx: Tx) => RestrictionCheck;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
 }
 
 export const createDiscoveryModule = (
   deps: DiscoveryModuleDeps,
 ): { reactions: Reactions; servedSet: ServedSet; specQuota: SpecQuota } => {
-  const servedSet = deps.servedSet ?? redisServedSet(deps.redis);
+  const servedSet = deps.servedSet ?? redisServedSet(deps.redis, deps.redisTimeoutMs);
   const specLedger = postgresSpecLedger(deps.database);
-  const quotaCache = redisQuotaCache(deps.redis);
+  const quotaCache = redisQuotaCache(deps.redis, deps.redisTimeoutMs);
   return {
     servedSet,
     specQuota: createSpecQuota({ ledger: specLedger, cache: quotaCache, logger: deps.logger }),

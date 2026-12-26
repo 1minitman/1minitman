@@ -4,6 +4,7 @@
 import type { RedisClient } from 'bun';
 import type { Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import {
   createConfigBootstrap,
   NO_PUBLISHES,
@@ -137,10 +138,12 @@ export const createPlatformConfigModule = (deps: {
   database: Database;
   redis: RedisClient;
   logger: Logger;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
 }): PlatformConfig & { siteConfig: SiteConfig } => {
   const config = createPlatformConfig({
     source: createPostgresConfigSource(deps.database),
-    cache: createRedisConfigCache(deps.redis),
+    cache: createRedisConfigCache(deps.redis, { timeoutMs: deps.redisTimeoutMs }),
     logger: deps.logger,
   });
   return {

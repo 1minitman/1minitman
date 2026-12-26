@@ -1,4 +1,5 @@
 import { INBOX_CHANGED_EVENT, ServerFrameSchema } from '@1minitman/contracts';
+import { timeoutValue, type PublishTimeout } from '../platform/redis-timeouts';
 import type { InboxSignal } from './deliver';
 
 // After an inbox row commits, the member's open clients refetch D16 and the tab badges
@@ -27,7 +28,14 @@ export interface InboxRedis {
   close(): void;
 }
 
-const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
+// P-1006, TRX-782: the timeout may be a getter (`vendors.redis.publish_timeout_ms`), read at each
+// command.
+const withTimeout = async <T>(
+  work: Promise<T>,
+  timeout: PublishTimeout,
+  what: string,
+): Promise<T> => {
+  const ms = timeoutValue(timeout);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -43,7 +51,7 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promi
 
 export const createInboxSignal = (
   redis: InboxRedis,
-  timeoutMs: number = INBOX_SIGNAL_TIMEOUT_MS,
+  timeoutMs: PublishTimeout = INBOX_SIGNAL_TIMEOUT_MS,
 ): InboxSignal => ({
   async changed(userId) {
     await withTimeout(redis.del(badgeKey(userId)), timeoutMs, 'badge clear');
