@@ -1,8 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import {
-  entryMac,
-  entrySignature,
   ERASURE_LOG_PREFIX,
   erasureLogKey,
   erasureLogTarget,
@@ -114,24 +112,5 @@ describe('erasure log', () => {
         bucket: 'staging-backups',
       },
     });
-  });
-
-  test('P-1064: an entry is signed with the key; the signature is checked in constant time', () => {
-    const key = 'c'.repeat(40);
-    const entry = {
-      deletion_id: '0190a000-0000-7000-8000-000000000001',
-      user_id: '0190a000-0000-7000-8000-000000000002',
-      executed_at: '2026-12-26T03:00:00.000Z',
-    };
-    const signed = { ...entry, mac: entryMac(entry, key) };
-    expect(entrySignature(signed, key)).toBe('valid');
-    expect(entrySignature(entry, key)).toBe('absent');
-    expect(
-      entrySignature({ ...signed, user_id: '0190a000-0000-7000-8000-000000000003' }, key),
-    ).toBe('invalid');
-    expect(entrySignature(signed, `${key}x`)).toBe('invalid');
-    // The parser keeps a well-formed signature and refuses a malformed one.
-    expect(parseErasureLogEntry(JSON.stringify(signed))).toEqual(signed);
-    expect(parseErasureLogEntry(JSON.stringify({ ...entry, mac: 'zz' }))).toBeNull();
   });
 });

@@ -1,4 +1,3 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import { getObjectText, listObjects, putObject, type ObjectTarget } from '@1minitman/storage';
 import { bucketName } from '../config/buckets';
 import { loadEnv, type WorkerEnv } from '../config/env';
@@ -14,43 +13,10 @@ export interface ErasureLogEntry {
   user_id: string;
   /** ISO 8601, UTC. */
   executed_at: string;
-  /**
-   * P-1064 (TRX-840): HMAC-SHA256 of the three fields (`entryMac`), hex, with
-   * `ERASURE_LOG_HMAC_KEY`. Written whenever the key is set; the replay refuses an entry without a
-   * valid one once the key is set, so an entry written by anyone holding only the bucket token
-   * cannot name a member.
-   */
-  mac?: string;
 }
 
-/** Whether an entry's signature holds under the key: none, a valid one, or a wrong one. */
-export type EntrySignature = 'valid' | 'invalid' | 'absent';
-
 export type ErasureLogStorage =
-  | {
-      ok: true;
-      target: ObjectTarget;
-      hmacKey?: string;
-      /** During a key rotation: the replaced key, still accepted by the replay (never used to sign). */
-      hmacPreviousKey?: string;
-    }
-  | { ok: false; missing: string[] };
-
-/** The bytes an entry's signature covers: the three fields, in order, `|`-joined. */
-const signedText = (entry: ErasureLogEntry) =>
-  `${entry.deletion_id}|${entry.user_id}|${entry.executed_at}`;
-
-/** An entry's signature under the key (hex HMAC-SHA256). */
-export const entryMac = (entry: ErasureLogEntry, key: string): string =>
-  createHmac('sha256', key).update(signedText(entry), 'utf8').digest('hex');
-
-/** Checks an entry's signature in constant time. */
-export const entrySignature = (entry: ErasureLogEntry, key: string): EntrySignature => {
-  if (entry.mac === undefined) return 'absent';
-  const expected = Buffer.from(entryMac(entry, key), 'hex');
-  const given = Buffer.from(entry.mac, 'hex');
-  return given.length === expected.length && timingSafeEqual(given, expected) ? 'valid' : 'invalid';
-};
+  { ok: true; target: ObjectTarget } | { ok: false; missing: string[] };
 
 const UUID_LENGTH = 36;
 const HEX = '0123456789abcdef';
@@ -73,13 +39,6 @@ const isInstant = (value: unknown): value is string =>
   value.length <= 40 &&
   !Number.isNaN(new Date(value).getTime());
 
-/** 64 lower-case hex characters (an HMAC-SHA256). Character checks only. */
-const isHex64 = (value: unknown): value is string => {
-  if (typeof value !== 'string' || value.length !== 64) return false;
-  for (const char of value) if (!HEX.includes(char)) return false;
-  return true;
-};
-
 /** The entry's object key: `erasure-log/<executed_at ISO>_<deletion_id>.json`. */
 export const erasureLogKey = (entry: ErasureLogEntry) =>
   `${ERASURE_LOG_PREFIX}${entry.executed_at}_${entry.deletion_id}.json`;
@@ -93,15 +52,9 @@ export const parseErasureLogEntry = (text: string): ErasureLogEntry | null => {
     return null;
   }
   if (typeof value !== 'object' || value === null) return null;
-  const { deletion_id, user_id, executed_at, mac } = value as Record<string, unknown>;
+  const { deletion_id, user_id, executed_at } = value as Record<string, unknown>;
   if (!isUuid(deletion_id) || !isUuid(user_id) || !isInstant(executed_at)) return null;
-  if (mac !== undefined && !isHex64(mac)) return null;
-  return {
-    deletion_id,
-    user_id,
-    executed_at,
-    ...(typeof mac === 'string' ? { mac } : {}),
-  };
+  return { deletion_id, user_id, executed_at };
 };
 
 /** Stores one entry. Writing the same entry again replaces it with the same bytes. */
@@ -109,14 +62,11 @@ export const writeErasureLogEntry = async (
   target: ObjectTarget,
   entry: ErasureLogEntry,
   signal?: AbortSignal,
-  /** P-1064: signs the entry when set (`ERASURE_LOG_HMAC_KEY`). */
-  hmacKey?: string,
 ): Promise<string> => {
   const body = JSON.stringify({
     deletion_id: entry.deletion_id,
     user_id: entry.user_id,
     executed_at: entry.executed_at,
-    ...(hmacKey ? { mac: entryMac(entry, hmacKey) } : {}),
   });
   const bytes = new TextEncoder().encode(body);
   const key = erasureLogKey(entry);
@@ -180,8 +130,6 @@ type LogEnv = Partial<
     | 'R2_BUCKET_BACKUPS'
     | 'R2_BACKUPS_ACCESS_KEY_ID'
     | 'R2_BACKUPS_SECRET_ACCESS_KEY'
-    | 'ERASURE_LOG_HMAC_KEY'
-    | 'ERASURE_LOG_HMAC_KEY_PREVIOUS'
   >
 >;
 
@@ -213,10 +161,6 @@ export const erasureLogTarget = (env: LogEnv): ErasureLogStorage => {
       },
       bucket: bucket!,
     },
-    ...(env.ERASURE_LOG_HMAC_KEY ? { hmacKey: env.ERASURE_LOG_HMAC_KEY } : {}),
-    ...(env.ERASURE_LOG_HMAC_KEY_PREVIOUS
-      ? { hmacPreviousKey: env.ERASURE_LOG_HMAC_KEY_PREVIOUS }
-      : {}),
   };
 };
 

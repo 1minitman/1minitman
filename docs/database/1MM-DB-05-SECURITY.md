@@ -658,20 +658,9 @@ Residual risks, both owner items:
   so about 400 days is proposed. The rule is set on the bucket (OPS-01).
 - A token for the log alone. An R2 token is scoped to a bucket, not to a prefix, so the log uses
   the `backups` token. A separate bucket with its own token would narrow that access.
-- Signed entries (P-1064, TRX-840). Anyone holding the `backups` token could write an entry that
-  names a member. With `ERASURE_LOG_HMAC_KEY` set on the worker, each entry carries an HMAC of its
-  fields, and the replay refuses any entry without a valid one (`unsigned`, `badSignature`, both
-  counted in `failed`). Setting the key on each hosted environment is an owner item. Entries
-  written before the key was set are unsigned: after setting it, re-sign them by clearing the
-  mark (`UPDATE account_deletions SET erasure_logged_at = NULL WHERE status = 'executed'`), and the
-  next `erasure.run` writes each one again, signed. Until the key is set, the replay relies on
-  `--since` and the dry run, and the worker warns on every run that its entries are unsigned.
-- Rotating the key: set the new key as `ERASURE_LOG_HMAC_KEY` and the old one as
-  `ERASURE_LOG_HMAC_KEY_PREVIOUS` (accepted by the replay, never used to sign), re-sign the entries
-  by clearing the mark as above, and remove the old key only once every entry is re-signed and no
-  restore is under way. The key and the `backups` token sit in the same worker environment, so
-  whoever can read that environment can still sign an entry; the key guards against a leaked or
-  misused bucket token, not a compromised worker.
+- Signed entries. Anyone holding the `backups` token could write an entry that names a member. The
+  `--since` check and the dry run limit what such an entry can do; signing each entry with a key
+  the worker holds (HMAC), checked by the replay, would rule it out.
 
 ## 14. Checklist for a change that touches roles, grants or policies
 
