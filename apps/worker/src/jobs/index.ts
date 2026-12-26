@@ -47,6 +47,7 @@ import { createExportBuild } from './export-build';
 import { deletionRemind } from './deletion-remind';
 import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
+import { erasureLogFromProcess } from '../erasure/log';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
 import { createI18nPublishCheck, snapshotSourceForRun } from './i18n-publish';
@@ -269,6 +270,8 @@ export const jobs: JobDefinition[] = [
   createErasureRun({
     media: mediaStorageFromProcess,
     exports: exportStorageFromProcess,
+    // P-1060 (TRX-836): the erasure log in the backups bucket, read at run time.
+    log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
   }),
