@@ -10,12 +10,15 @@ import {
 import { and, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
+import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 
 // Admin billing reads (MOD-10-API-10a, P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23];
 // TRX-311). On the admin login (BYPASSRLS, every column): nothing here writes billing data. The
 // three detail reads of a member's billing write one audit row each (rule 37 for personal data);
-// the lists and the catalogue reads write none.
+// a list filtered to one member (`user_id`) writes `member.view` naming that member, in the read's
+// transaction (P-1042 (TRX-818), STD-11 THR-55); the other lists and the catalogue reads write none.
 
 type Row = Record<string, unknown>;
 type Page<T> = ListPage & { items: T[] };
@@ -23,6 +26,8 @@ type Page<T> = ListPage & { items: T[] };
 export const SUBSCRIPTION_VIEW_ACTION = 'billing.subscription.view';
 export const TRANSACTION_VIEW_ACTION = 'billing.transaction.view';
 export const WEBHOOK_VIEW_ACTION = 'billing.webhook.view';
+/** P-1043 (TRX-819): the admin receipt-PDF link, audited as the member's own receipt download is. */
+export const INVOICE_DOWNLOAD_ACTION = 'billing.invoice.download';
 /** The billing providers whose webhook events A19 shows. */
 export const BILLING_WEBHOOK_PROVIDERS = ['revenuecat', 'flutterwave'] as const;
 /** Drift rows shown at most (`v_role_drift` should be empty). */
@@ -41,21 +46,93 @@ const rows = async (tx: Tx, query: SQL) => (await tx.execute(query)) as unknown 
 
 /**
  * A stored webhook payload is kept as the provider sent it: Flutterwave's carries the customer's
- * e-mail, phone, name, card digits and IP, and RevenueCat's subscriber attributes may carry an
- * e-mail, phone or display name, and device ids (IDFA, IDFV, GPS ad id, Android id, IP). A card
- * token can be charged again with the e-mail, so it is masked as a secret. A19 shows the payload with every such field masked (review of
- * #513): the identifiers, types and amounts stay.
+ * e-mail, phone, name, card digits, IP and device fingerprint, and RevenueCat's subscriber
+ * attributes may carry an e-mail, phone or display name, push tokens and device or ad ids. A19
+ * shows the payload safe by default, as MOD-01 rule 37 does for audit rows (`auditDiff`):
+ * P-1042 (TRX-818) turned the old deny-list of personal keys into this allow-list. A key is shown
+ * as sent only when it is listed in `WEBHOOK_PLAIN_FIELDS`: an object or a list under a listed key
+ * is walked the same way, and a scalar under it is kept. Every other key's value, whatever its
+ * shape, is `[masked]` (a null stays null), so a field a provider adds tomorrow is masked until
+ * someone lists it here. A field wrongly masked costs an operator a lookup at the provider; one
+ * wrongly shown cannot be taken back.
  */
-const PERSONAL_KEY =
-  /^\$?(e-?mail|customer_?email|phone|phone_?number|mobile|msisdn|name|full_?name|first_?name|last_?name|display_?name|customer_?name|account_?name|account_?number|ip|ip_?address|first_?6_?digits|last_?4_?digits|card_?number|bin|address|bvn|nin|dob|date_?of_?birth|birth_?date|token|expiry|idfa|idfv|gps_?ad_?id|android_?id)$/i;
+export const WEBHOOK_PLAIN_FIELDS: ReadonlySet<string> = new Set([
+  // Containers, walked key by key (their personal keys stay masked).
+  'event',
+  'data',
+  'meta',
+  'card',
+  'customer',
+  // Types, states and workflow keys.
+  'type',
+  'event_type',
+  'event.type',
+  'source',
+  'status',
+  'environment',
+  'store',
+  'api_version',
+  'payment_type',
+  'auth_model',
+  'period_type',
+  'cancel_reason',
+  'expiration_reason',
+  'is_family_share',
+  'is_trial_conversion',
+  'plan',
+  'paused_reason',
+  'reasons',
+  'requested_by',
+  'renewal_number',
+  // Our own and the providers' references.
+  'id',
+  'tx_ref',
+  'flw_ref',
+  'transaction_id',
+  'original_transaction_id',
+  'product_id',
+  'new_product_id',
+  'entitlement_id',
+  'entitlement_ids',
+  'presented_offering_id',
+  'app_user_id',
+  'member_id',
+  'price_id',
+  'subscription_id',
+  'provider_subscription_id',
+  'dispute_id',
+  // Amounts and times.
+  'amount',
+  'charged_amount',
+  'amount_settled',
+  'app_fee',
+  'merchant_fee',
+  'currency',
+  'price',
+  'price_in_purchased_currency',
+  'tax_percentage',
+  'commission_percentage',
+  'takehome_percentage',
+  'created_at',
+  'event_timestamp_ms',
+  'purchased_at_ms',
+  'expiration_at_ms',
+  'grace_period_expiration_at_ms',
+  'auto_resume_at_ms',
+]);
 export const MASKED = '[masked]';
+const maskEntry = (key: string, inner: unknown): unknown => {
+  if (inner === null) return null;
+  if (!WEBHOOK_PLAIN_FIELDS.has(key.toLowerCase())) return MASKED;
+  return maskPayload(inner);
+};
 export const maskPayload = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(maskPayload);
   if (value === null || typeof value !== 'object') return value;
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>).map(([key, inner]) => [
       key,
-      PERSONAL_KEY.test(key) && inner !== null ? MASKED : maskPayload(inner),
+      maskEntry(key, inner),
     ]),
   );
 };
@@ -277,17 +354,27 @@ export const createAdminBillingStore = (database: Database) => {
   // Plain reads run on the admin pool without a transaction (rule 37 audits writes; the reads
   // of a member's billing go through `audited`).
   const read = <T>(fn: (tx: Tx) => Promise<T>) => fn(database.db as unknown as Tx);
-  /** An audited detail read: null (nothing audited) when the row does not exist. */
+  /**
+   * An audited detail read: null (nothing audited) when the row does not exist. P-1043 (TRX-819):
+   * `after` names the member the row belongs to (`member_id`), so the row says whose billing was
+   * read.
+   */
   const audited = async <T>(
     context: AuditContext,
     fn: (tx: Tx) => Promise<T | null>,
-    entry: (value: T) => { action: string; targetType: string; targetId: string },
+    entry: (value: T) => {
+      action: string;
+      targetType: string;
+      targetId: string;
+      after?: Record<string, unknown>;
+      plain?: readonly string[];
+    },
   ): Promise<T | null> => {
     try {
       return await withAuditedAdminTx(database, context, async (tx, audit) => {
         const value = await fn(tx);
         if (value === null) throw new NotFound();
-        await audit({ ...entry(value), before: null, after: null });
+        await audit({ after: null, ...entry(value), before: null });
         return value;
       });
     } catch (error) {
@@ -296,11 +383,30 @@ export const createAdminBillingStore = (database: Database) => {
     }
   };
 
+  /**
+   * P-1042 (TRX-818): a list filtered to one member is that member's billing history, so it writes
+   * `member.view` for them in the read's transaction (a failed read writes nothing). Unfiltered,
+   * it is a plain read.
+   */
+  const memberRead = <T>(
+    context: AuditContext,
+    userId: string | undefined,
+    fn: (tx: Tx) => Promise<T>,
+  ): Promise<T> =>
+    userId === undefined
+      ? read(fn)
+      : withAuditedAdminTx(database, context, async (tx, audit) => {
+          const value = await fn(tx);
+          await recordMemberView(audit, userId);
+          return value;
+        });
+
   return {
     subscriptions: (
+      context: AuditContext,
       q: ListQuery & { user_id?: string; status?: string; provider?: string; environment?: string },
     ) =>
-      read((tx) =>
+      memberRead(context, q.user_id, (tx) =>
         pageOf(
           tx,
           subscriptionList,
@@ -399,10 +505,14 @@ export const createAdminBillingStore = (database: Database) => {
           action: SUBSCRIPTION_VIEW_ACTION,
           targetType: 'subscriptions',
           targetId: v.subscription.id,
+          // P-1043 (TRX-819): whose subscription was read.
+          after: { member_id: v.subscription.user_id },
+          plain: ['member_id'],
         }),
       ),
 
     transactions: (
+      context: AuditContext,
       q: ListQuery & {
         user_id?: string;
         subscription_id?: string;
@@ -412,7 +522,7 @@ export const createAdminBillingStore = (database: Database) => {
         environment?: string;
       },
     ) =>
-      read((tx) =>
+      memberRead(context, q.user_id, (tx) =>
         pageOf(
           tx,
           transactionList,
@@ -475,6 +585,9 @@ export const createAdminBillingStore = (database: Database) => {
           action: TRANSACTION_VIEW_ACTION,
           targetType: 'transactions',
           targetId: v.transaction.id,
+          // P-1043 (TRX-819): whose payment was read.
+          after: { member_id: v.transaction.user_id },
+          plain: ['member_id'],
         }),
       ),
 
@@ -497,8 +610,8 @@ export const createAdminBillingStore = (database: Database) => {
         ),
       ),
 
-    invoices: (q: ListQuery & { user_id?: string }) =>
-      read((tx) =>
+    invoices: (context: AuditContext, q: ListQuery & { user_id?: string }) =>
+      memberRead(context, q.user_id, (tx) =>
         pageOf(
           tx,
           invoiceList,
@@ -523,16 +636,42 @@ export const createAdminBillingStore = (database: Database) => {
         ),
       ),
 
-    /** The storage key of a rendered receipt, null while unrendered, or 'not_found'. */
-    invoiceKey: (id: string) =>
-      read(async (tx) => {
-        const [row] = await rows(
-          tx,
-          sql`SELECT pdf_storage_key AS key FROM invoices WHERE id = ${id}::uuid`,
-        );
-        if (!row) return 'not_found' as const;
-        return { key: (row.key ?? null) as string | null };
-      }),
+    /**
+     * P-1043 (TRX-819): a rendered receipt's link, signed by `sign`, and one
+     * `billing.invoice.download` row (the invoice; `after: { member_id }`) in the transaction that
+     * reads it. Null when there is no such invoice; `not_rendered` while it has no PDF. A refusal
+     * (`sign` throws when no bucket is set) rolls back, so only a link given is audited.
+     */
+    invoiceDownload: async <T>(
+      context: AuditContext,
+      id: string,
+      sign: (key: string) => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await withAuditedAdminTx(database, context, async (tx, audit) => {
+          const [row] = await rows(
+            tx,
+            sql`SELECT pdf_storage_key AS key, user_id::text AS user_id
+                  FROM invoices WHERE id = ${id}::uuid`,
+          );
+          if (!row) throw new NotFound();
+          if (row.key === null || row.key === undefined) throw new ProblemError('not_rendered');
+          const link = await sign(row.key as string);
+          await audit({
+            action: INVOICE_DOWNLOAD_ACTION,
+            targetType: 'invoices',
+            targetId: id,
+            before: null,
+            after: { member_id: row.user_id as string },
+            plain: ['member_id'],
+          });
+          return link;
+        });
+      } catch (error) {
+        if (error instanceof NotFound) return null;
+        throw error;
+      }
+    },
 
     drift: () =>
       read(async (tx) => {
@@ -708,8 +847,8 @@ export const createAdminBillingStore = (database: Database) => {
         };
       }),
 
-    trials: (q: ListQuery & { user_id?: string }) =>
-      read((tx) =>
+    trials: (context: AuditContext, q: ListQuery & { user_id?: string }) =>
+      memberRead(context, q.user_id, (tx) =>
         pageOf(
           tx,
           trialList,

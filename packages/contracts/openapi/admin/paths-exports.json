@@ -309,7 +309,7 @@
           "Admin access"
         ],
         "summary": "A download link for one of my exports",
-        "description": "Requester only, and only while the caller still holds the permission the export was made under (`permission_key`, step-up when that permission requires it; for an audit export `audit.export`). The link ends when the file does (`expires_at`, at most `admin.export_link_valid_hours`). Not ready yet: `illegal_state`; past its life: `expired`. Counts the download and writes `<module>.export.download` (`audit.export.download`).",
+        "description": "Requester only, and only while the caller still holds the permission the export was made under (`permission_key`, step-up when that permission requires it; for an audit export `audit.export`). A holder below global scope gets the link only while the export is inside their scopes (a members export: every member in it); outside them, `not_found`, as for no export. The link lives `admin.export_link_ttl_minutes` (5 to 60) and never past the file (`expires_at`). Not ready yet: `illegal_state`; past its life: `expired`. Counts the download and writes `<module>.export.download` (`audit.export.download`). No `Idempotency-Key`: each call signs a new link, so a signed URL is never kept for a replay; answered with `Cache-Control: no-store`.",
         "security": [
           {
             "adminSession": []
@@ -326,37 +326,26 @@
             "required": true,
             "name": "id",
             "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "idempotency-key",
-            "in": "header"
           }
         ],
         "responses": {
           "200": {
             "description": "The signed link.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminExportLink"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "`idempotency_key_required`: Idempotency-Key required",
-            "x-problem-codes": [
-              "idempotency_key_required"
-            ],
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -408,10 +397,8 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state",
+            "description": "`illegal_state`: Illegal state",
             "x-problem-codes": [
-              "idempotency_key_reused",
-              "idempotency_in_progress",
               "illegal_state"
             ],
             "content": {

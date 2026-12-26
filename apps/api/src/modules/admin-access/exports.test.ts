@@ -17,11 +17,21 @@ import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { hashPassword } from '../../platform/passwords';
 import { testAppDeps } from '../../platform/observability/test-support';
 import { createR2Storage } from '../../platform/storage';
-import { createExports, type ExportsRepository, type LockedExport } from './application/exports';
+import {
+  clampExportLinkMinutes,
+  createExports,
+  createExportScopeChecks,
+  type ExportScopeSubject,
+  type ExportsRepository,
+  type LockedExport,
+} from './application/exports';
+import type { Scope } from './domain/scope';
 import { adminCookieName, createAdminAccess } from './index';
 
 // Console exports (GAP-MOD01-05 (d), rule 40, TRX-118): the caller's own files, and a link that
-// lives exactly as long as the file. Links are signed for the local S3 stand-in, never R2.
+// never outlives the file. P-1043 (TRX-819): the link lives min(`admin.export_link_ttl_minutes`,
+// the file's time left), each call signs a new one (no Idempotency-Key), and a scoped holder gets
+// it only through the export's page check. Links are signed for the local S3 stand-in, never R2.
 
 const HOUR_MS = 3_600_000;
 const authority = {
@@ -32,9 +42,31 @@ const authority = {
 
 describe('the download link without a database', () => {
   const at = new Date('2026-12-08T12:00:00Z');
-  const withRow = (row: Partial<LockedExport> | null) => {
+  const GLOBAL: Scope[] = [{ kind: 'global', value: null }];
+  const withRow = (
+    row: Partial<LockedExport> | null,
+    options: {
+      ttl?: unknown;
+      scopes?: Scope[];
+      subject?: Partial<ExportScopeSubject>;
+      checks?: ReturnType<typeof createExportScopeChecks>;
+    } = {},
+  ) => {
     let counted = 0;
     const repository = {
+      scopeSubjectOf: () =>
+        Promise.resolve(
+          row
+            ? {
+                permissionKey: 'audit.export',
+                module: 'A07',
+                kind: 'audit_log',
+                filters: {},
+                ...options.subject,
+              }
+            : null,
+        ),
+      linkTtlMinutes: () => Promise.resolve('ttl' in options ? options.ttl : 60),
       recordDownload: (
         _authority: unknown,
         _id: string,
@@ -60,6 +92,8 @@ describe('the download link without a database', () => {
         signed.push(seconds);
         return { url: `https://store.example/${key}` };
       },
+      scopesOf: () => Promise.resolve(options.scopes ?? GLOBAL),
+      ...(options.checks ? { scopeChecks: options.checks } : {}),
       now: () => at,
     });
     return { exports, signed, counted: () => counted };
@@ -74,6 +108,84 @@ describe('the download link without a database', () => {
       expiresAt: new Date(at.getTime() + HOUR_MS),
     });
     expect(counted()).toBe(1);
+  });
+
+  test('P-1043 (TRX-819): the link lives admin.export_link_ttl_minutes when the file has longer, and ends with the file when it has less', async () => {
+    const long = withRow({ expiresAt: new Date(at.getTime() + 24 * HOUR_MS) }, { ttl: 15 });
+    expect(await long.exports.downloadLink(authority, 'x')).toEqual({
+      url: 'https://store.example/audit/x.csv',
+      expiresAt: new Date(at.getTime() + 15 * 60_000),
+    });
+    expect(long.signed).toEqual([900]);
+    const short = withRow({ expiresAt: new Date(at.getTime() + 10 * 60_000) }, { ttl: 60 });
+    expect((await short.exports.downloadLink(authority, 'x')).expiresAt).toEqual(
+      new Date(at.getTime() + 10 * 60_000),
+    );
+    expect(short.signed).toEqual([600]);
+  });
+
+  test('P-1043 (TRX-819): the key is held to 5..60 minutes in code; a value that is not a number reads as 60', async () => {
+    expect(clampExportLinkMinutes(30)).toBe(30);
+    expect(clampExportLinkMinutes(30.9)).toBe(30);
+    expect(clampExportLinkMinutes(1)).toBe(5);
+    expect(clampExportLinkMinutes(0)).toBe(5);
+    expect(clampExportLinkMinutes(-3)).toBe(5);
+    expect(clampExportLinkMinutes(1440)).toBe(60);
+    for (const odd of [null, undefined, '30', Number.NaN, Number.POSITIVE_INFINITY, {}]) {
+      expect(clampExportLinkMinutes(odd)).toBe(60);
+    }
+    const unset = withRow({ expiresAt: new Date(at.getTime() + 24 * HOUR_MS) }, { ttl: null });
+    await unset.exports.downloadLink(authority, 'x');
+    expect(unset.signed).toEqual([3600]);
+    const huge = withRow({ expiresAt: new Date(at.getTime() + 24 * HOUR_MS) }, { ttl: 1440 });
+    await huge.exports.downloadLink(authority, 'x');
+    expect(huge.signed).toEqual([3600]);
+  });
+
+  test('P-1043 (TRX-819): below global scope, only the page check opens the link; no check, a failed check or no scope is not_found, none counted', async () => {
+    const country: Scope[] = [{ kind: 'country', value: 'GH' }];
+    const seen: unknown[] = [];
+    const checks = createExportScopeChecks();
+    checks.register('A09', (input) => {
+      seen.push(input);
+      return Promise.resolve(input.subject.filters.ok === true);
+    });
+    expect(() => checks.register('A09', () => Promise.resolve(true))).toThrow();
+    const subject = { permissionKey: 'users.export', module: 'A09', kind: 'members' };
+
+    const inside = withRow(
+      {},
+      { scopes: country, checks, subject: { ...subject, filters: { ok: true } } },
+    );
+    expect((await inside.exports.downloadLink(authority, 'x')).url).toBe(
+      'https://store.example/audit/x.csv',
+    );
+    expect(inside.counted()).toBe(1);
+    expect(seen).toEqual([
+      {
+        adminId: 'a',
+        scopes: country,
+        subject: { ...subject, filters: { ok: true } },
+      },
+    ]);
+
+    for (const refused of [
+      withRow({}, { scopes: country, checks, subject: { ...subject, filters: { ok: false } } }),
+      // A page with no check: a narrower grant never opens it.
+      withRow({}, { scopes: country, checks, subject: { ...subject, module: 'A07' } }),
+      withRow({}, { scopes: country, subject }),
+      withRow({}, { scopes: [], checks, subject: { ...subject, filters: { ok: true } } }),
+    ]) {
+      await expect(refused.exports.downloadLink(authority, 'x')).rejects.toMatchObject({
+        code: 'not_found',
+      });
+      expect(refused.counted()).toBe(0);
+      expect(refused.signed).toEqual([]);
+    }
+    // A global grant needs no check.
+    const global = withRow({}, { subject: { ...subject, module: 'A07' } });
+    await global.exports.downloadLink(authority, 'x');
+    expect(global.counted()).toBe(1);
   });
 
   test('not ready is illegal_state; expired, or ready past its life, is expired; none counted', async () => {
@@ -298,24 +410,31 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     expect((await send('/exports/not-a-uuid', ownerCookie)).status).toBe(422);
   });
 
-  test('the link: a GET of the file, ending with the file, counted and audited, replayed by key', async () => {
+  test('the link: a GET of the file, for admin.export_link_ttl_minutes and never past the file, counted and audited on every call (P-1043)', async () => {
     const id = await makeExport(owner.adminId);
     await withAdminTx(database, (tx) =>
       tx.update(adminExports).set(ready(id, 2)).where(eq(adminExports.id, id)),
     );
     s3.seed('exports', `audit/${id}.csv`, new TextEncoder().encode('a,b\r\n'), 'text/csv');
-    const key = crypto.randomUUID();
-    const res = await send(`/exports/${id}/download-link`, ownerCookie, key);
+    const before = Date.now();
+    // P-1043 (TRX-819): no Idempotency-Key is needed, and one sent is not used for a replay.
+    const res = await send(`/exports/${id}/download-link`, ownerCookie, crypto.randomUUID());
     expect(res.status).toBe(200);
+    // P-1043 (TRX-819): the signed URL is never kept by a cache.
+    expect(res.headers.get('cache-control')).toBe('no-store');
     const link = await json<{ url: string; expires_at: string }>(res);
     const [stored] = await database.db
       .select({ expiresAt: adminExports.expiresAt })
       .from(adminExports)
       .where(eq(adminExports.id, id));
-    const gap = stored!.expiresAt!.getTime() - new Date(link.expires_at).getTime();
-    expect(gap).toBeGreaterThanOrEqual(0);
-    expect(gap).toBeLessThan(5_000);
-    expect(new URL(link.url).searchParams.get('X-Amz-Expires')).toMatch(/^7[12]\d\d$/);
+    // The file has two hours left; the link gets the seeded 60 minutes (migration 0312).
+    const life = new Date(link.expires_at).getTime() - before;
+    expect(life).toBeGreaterThanOrEqual(HOUR_MS - 1_000);
+    expect(life).toBeLessThan(HOUR_MS + 5_000);
+    expect(stored!.expiresAt!.getTime() - new Date(link.expires_at).getTime()).toBeGreaterThan(
+      HOUR_MS - 5_000,
+    );
+    expect(new URL(link.url).searchParams.get('X-Amz-Expires')).toBe('3600');
     const file = await fetch(link.url);
     expect(file.status).toBe(200);
     expect(await file.text()).toBe('a,b\r\n');
@@ -335,10 +454,34 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
       { action: 'audit.export.download', permissionKey: 'audit.export', adminId: owner.adminId },
     ]);
 
-    const replay = await send(`/exports/${id}/download-link`, ownerCookie, key);
-    expect(replay.status).toBe(200);
-    expect((await json<{ url: string }>(replay)).url).toBe(link.url);
-    expect((await counted(id)).count).toBe(1);
+    // A second call, with no key, signs its own link and is counted and audited again.
+    const again = await app.request(`/admin/v1/exports/${id}/download-link`, {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': `198.51.100.${++ip}`, cookie: ownerCookie },
+    });
+    expect(again.status).toBe(200);
+    expect((await counted(id)).count).toBe(2);
+    const actions = await database.db
+      .select({ action: adminAuditLog.action })
+      .from(adminAuditLog)
+      .where(and(eq(adminAuditLog.targetType, 'admin_export'), eq(adminAuditLog.targetId, id)));
+    expect(actions).toHaveLength(2);
+
+    // A file with ten minutes left: the link ends with the file.
+    const soon = await makeExport(owner.adminId);
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminExports)
+        .set({ ...ready(soon), expiresAt: new Date(Date.now() + 10 * 60_000) })
+        .where(eq(adminExports.id, soon)),
+    );
+    const short = await send(`/exports/${soon}/download-link`, ownerCookie, crypto.randomUUID());
+    expect(short.status).toBe(200);
+    const seconds = Number(
+      new URL((await json<{ url: string }>(short)).url).searchParams.get('X-Amz-Expires'),
+    );
+    expect(seconds).toBeGreaterThan(590);
+    expect(seconds).toBeLessThanOrEqual(600);
   });
 
   test('the link to a permission matrix export (A05): counted and audited role.matrix.export.download', async () => {
@@ -462,21 +605,41 @@ describe.skipIf(!url)('console exports on PostgreSQL (GAP-MOD01-05 (d))', () => 
     ]);
   });
 
+  test('P-1043 (TRX-819): a grant below global of a page with no scope check is answered 404, as no export is; nothing counted', async () => {
+    const narrow = await makeAdmin('exp_narrow', ['users.read', 'audit.export']);
+    await withAdminTx(database, (tx) =>
+      tx
+        .update(adminUserRoles)
+        .set({ scopeKind: 'country', scopeValue: 'NG' })
+        .where(eq(adminUserRoles.adminId, narrow.adminId)),
+    );
+    const id = await makeExport(narrow.adminId, ready(crypto.randomUUID()));
+    const res = await send(
+      `/exports/${id}/download-link`,
+      await sessionOf(narrow),
+      crypto.randomUUID(),
+    );
+    expect(res.status).toBe(404);
+    expect(await json(res)).toMatchObject({ reason: 'not_found' });
+    expect((await counted(id)).count).toBe(0);
+  });
+
   test('refusals: step-up, a lost permission, another admin, not ready, expired; none counted', async () => {
     const stale = await sessionOf(owner, false);
     const id = await makeExport(owner.adminId);
     await withAdminTx(database, (tx) =>
       tx.update(adminExports).set(ready(id)).where(eq(adminExports.id, id)),
     );
-    const key = crypto.randomUUID();
-    const refused = await send(`/exports/${id}/download-link`, stale, key);
+    const refused = await send(`/exports/${id}/download-link`, stale, crypto.randomUUID());
     expect(refused.status).toBe(403);
     expect(await json(refused)).toMatchObject({
       reason: 'reauth_required',
       permission: 'audit.export',
     });
-    // The step-up refusal did not spend the key.
-    expect((await send(`/exports/${id}/download-link`, ownerCookie, key)).status).toBe(200);
+    expect((await counted(id)).count).toBe(0);
+    expect(
+      (await send(`/exports/${id}/download-link`, ownerCookie, crypto.randomUUID())).status,
+    ).toBe(200);
 
     // The export's maker no longer holds the permission it was made under.
     const former = await makeAdmin('exp_former', []);

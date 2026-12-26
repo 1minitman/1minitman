@@ -114,11 +114,13 @@ export {
   DIRECTORY_PERMISSION,
   IDENTIFIER_SEARCH_ACTION,
   MEMBER_SEARCH_TYPE,
+  memberExportScopeCheck,
   memberSearchProvider,
   type MemberDirectory,
 } from './infrastructure/directory-store';
 export {
   MEMBER_EXPORT_ACTION,
+  MEMBER_EXPORT_MODULE,
   memberExportExecutor,
   registerMemberExportExecutors,
 } from './infrastructure/member-export-executor';

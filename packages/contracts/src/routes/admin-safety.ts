@@ -124,7 +124,7 @@ export const adminCaseListRoute = createRoute({
   path: '/cases',
   summary: 'The moderation queue',
   description:
-    'Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country.',
+    'Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country. A row carries no `subject.country` and no chargeback `dispute` block (P-1043): the detail answers them.',
   request: { query: AdminCaseListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -355,7 +355,7 @@ export const adminReportListRoute = createRoute({
   path: '/reports',
   summary: 'Reports',
   description:
-    'Report-centric list; `public_ref` finds one report. Frozen evidence is not here: it opens only through the evidence route.',
+    'Report-centric list; `public_ref` finds one report. A row carries no `reporter` and no `details` (P-1042, MOD-09 rule 1): the detail answers them. Frozen evidence is not here: it opens only through the evidence route.',
   request: { query: AdminReportListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -369,7 +369,7 @@ export const adminReportGetRoute = createRoute({
   path: '/reports/{id}',
   summary: 'One report',
   description:
-    'The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
+    'The report by id, for a link to one report (P-0653), with the reporter and their `details`, which the list leaves out. Each open writes one `member.view` audit row per member shown (the reporter and the reported member; P-1042). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),
@@ -445,7 +445,7 @@ export const adminReportEvidenceRoute = createRoute({
   path: '/reports/{id}/evidence',
   summary: 'Open a report’s frozen evidence',
   description:
-    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A frozen profile shows only allow-listed profile fields, never contact details, the birth date or a location (P-1043).',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found', 'dependency_unavailable'),
@@ -544,7 +544,7 @@ export const adminAppealGetRoute = createRoute({
   path: '/appeals/{id}',
   summary: 'One appeal',
   description:
-    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).',
+    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),
@@ -595,7 +595,7 @@ export const adminAppealEvidenceRoute = createRoute({
   path: '/appeals/{id}/evidence',
   summary: 'Open an appeal’s screenshots',
   description:
-    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`.',
+    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. A link is signed only from a rendition stored in the member’s own layout, whatever the asset’s moderation status (rejected, hidden or deleted still shows); an item with no such rendition answers `url` null (P-1043). The media is the live asset, not a frozen copy (GAP-MOD09-101; the frozen copy is P-1063). Answered with `Cache-Control: no-store`.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found'),

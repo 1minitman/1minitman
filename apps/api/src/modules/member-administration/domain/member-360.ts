@@ -174,6 +174,84 @@ export const REFERENCE_CATALOGUES = ['countries'] as const;
 export const JOIN_KEY_ONLY = ['users'] as const;
 
 /**
+ * P-1042 (TRX-818): every `admin_audit_log.target_type` an apps/api writer uses whose row names a
+ * member, as the A10 Audit tab and the timeline's admin actions read them (plan §3.2 A10 "Audit:
+ * admin actions on this member", §4.3 rule 7). Rows stay as written (the log is append-only), so
+ * the reads match each kind by its own target id: the member's id for `MEMBER_ID_AUDIT_TARGETS`,
+ * the id of one of the member's own rows for the others (the store ties it back to the member
+ * through `AUDIT_TARGET_KEY_TABLES`). The writer scan in `member-audit-targets.test.ts` fails on a
+ * target type that is in neither this list nor its list of kinds that name no member.
+ */
+export const MEMBER_ID_AUDIT_TARGETS = ['users', 'user', 'profile'] as const;
+
+/** The kinds whose `target_id` is the id of a row of the member (see `MEMBER_ID_AUDIT_TARGETS`). */
+export const MEMBER_ROW_AUDIT_TARGETS = [
+  'account_restriction',
+  'age_verification_request',
+  'appeal',
+  'badge_application',
+  'billing_credit',
+  'data_export_requests',
+  'disputes',
+  'entitlement_grant',
+  'identity_link',
+  // P-1043 (TRX-819): the admin receipt link (`billing.invoice.download`) names the invoice.
+  'invoices',
+  'legal_holds',
+  'media_asset',
+  'moderation_case',
+  'privacy_requests',
+  'prompt_answer',
+  'report',
+  'reverification_request',
+  'safety_escalation',
+  'subscriptions',
+  'support_tickets',
+  'transactions',
+] as const;
+
+export type MemberRowAuditTarget = (typeof MEMBER_ROW_AUDIT_TARGETS)[number];
+
+/** Every audit target type the A10 Audit tab and the timeline read for a member. */
+export const MEMBER_AUDIT_TARGETS: readonly string[] = [
+  ...MEMBER_ID_AUDIT_TARGETS,
+  ...MEMBER_ROW_AUDIT_TARGETS,
+];
+
+/**
+ * P-1042 (TRX-818): the tables the Audit tab and the timeline read as a key only, to tie a row-id
+ * audit target back to the member (`target_id IN (SELECT id … WHERE user_id = member)`): never
+ * selected or returned, as `JOIN_KEY_ONLY`. The contract test admits them for those two parts
+ * alone and checks no select list names them.
+ */
+export const AUDIT_TARGET_KEY_TABLES = [
+  'account_restrictions',
+  'age_verification_requests',
+  'appeals',
+  'badge_applications',
+  'billing_credits',
+  'data_export_requests',
+  'disputes',
+  'entitlement_grants',
+  'identity_links',
+  'invoices',
+  'legal_holds',
+  'media_assets',
+  'moderation_cases',
+  'privacy_requests',
+  'prompt_answers',
+  'reports',
+  'reverification_requests',
+  'safety_escalations',
+  'subscriptions',
+  'support_tickets',
+  'transactions',
+] as const;
+
+/** The parts that read audit rows naming the member, and so may read `AUDIT_TARGET_KEY_TABLES`. */
+export const AUDIT_TARGET_PARTS: readonly Member360Part[] = ['audit', 'timeline'];
+
+/**
  * What a read may show beyond its tab's permission, from permissions the admin also holds in a
  * scope covering the member (rule 2): `cases.read` shows the members behind blocks and identity
  * links (rule 5: never to support roles); `privacy.requests` shows the data requests whole;
@@ -226,8 +304,18 @@ export const TIMELINE_SKIPPED_ACTIONS = ['member.view', 'member.tab.view'] as co
 /** The audit action of opening a tab that §4.1 audits (billing, safety, devices). */
 export const MEMBER_TAB_VIEW_ACTION = 'member.tab.view';
 
-/** The tabs whose opening writes `member.tab.view` (§4.1): devices (03a), billing and safety (03b). */
-export const AUDITED_TABS: readonly Member360Tab[] = ['devices', 'billing', 'safety'];
+/**
+ * The tabs whose opening writes `member.tab.view` (§4.1): devices (03a), billing and safety (03b);
+ * P-1042 (TRX-818): media (signed photo URLs; STD-11 THR-55, every member view audited) and data
+ * requests (the privacy-request detail), as the survey P-1040 ruled.
+ */
+export const AUDITED_TABS: readonly Member360Tab[] = [
+  'devices',
+  'billing',
+  'safety',
+  'media',
+  'data-requests',
+];
 
 /** How many timeline items the overview carries (GAP-MOD05-11, migration 0057). */
 export const OVERVIEW_ITEMS_KEY = 'admin.member360_overview_items';

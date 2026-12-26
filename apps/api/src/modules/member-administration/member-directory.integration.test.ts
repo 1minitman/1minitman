@@ -25,7 +25,9 @@ import {
   createMemberDirectory,
   IDENTIFIER_SEARCH_ACTION,
   MEMBER_EXPORT_ACTION,
+  MEMBER_EXPORT_MODULE,
   memberExportExecutor,
+  memberExportScopeCheck,
   registerMemberExportExecutors,
 } from './index';
 
@@ -255,8 +257,19 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 4 });
-    access = createAdminAccess({ appEnv: 'local', database });
+    // P-1043 (TRX-819): a stand-in signer, so the download link reaches its scope check.
+    access = createAdminAccess({
+      appEnv: 'local',
+      database,
+      exportsStorage: {
+        presignDownload: (ref, options) => ({
+          url: `https://store.example/${ref.key}?expires=${options?.expiresInSeconds ?? 0}`,
+          expiresAt: new Date(Date.now() + (options?.expiresInSeconds ?? 0) * 1000),
+        }),
+      },
+    });
     registerMemberExportExecutors(access.approvalRegistry);
+    access.exportScopes.register(MEMBER_EXPORT_MODULE, memberExportScopeCheck(database));
     const read = await role('read', ['users.read']);
     // Deciding an approval needs `approvals.decide` too (MOD-01); asking needs only `users.export`.
     const exports = await role('export', ['users.read', 'users.export', 'approvals.decide']);
@@ -279,7 +292,11 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       surfaces: {
         ...base.surfaces,
         auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
-        adminAccess: { readMe: access.readMe, approvals: access.approvals },
+        adminAccess: {
+          readMe: access.readMe,
+          approvals: access.approvals,
+          exports: access.exports,
+        },
         memberAdmin: { directory: createMemberDirectory(database) },
       },
     });
@@ -371,6 +388,32 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     expect(text).not.toContain(made.lagos!.phone);
     await list(reader);
     expect(await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION)).toHaveLength(before + 3);
+  });
+
+  test('P-1042: an identifier search records the member it found as its target and in member_ids; a search that finds no one records none', async () => {
+    const latest = async () =>
+      (await auditRows(reader.adminId, IDENTIFIER_SEARCH_ACTION))
+        .sort((x, y) => x.id - y.id)
+        .at(-1);
+    expect((await search(reader, made.abuja!.email)).status).toBe(200);
+    expect(await latest()).toMatchObject({
+      targetType: 'users',
+      targetId: made.abuja!.id,
+      after: { kind: 'email', member_ids: [made.abuja!.id] },
+    });
+    // Found, then filtered out by the directory's filters: nothing answered, nothing named.
+    expect(
+      ids(
+        (await (await search(reader, made.lagos!.phone, { plan: 'free' })).json()) as {
+          items: { id: string }[];
+        },
+      ),
+    ).toEqual([]);
+    const none = await latest();
+    expect(none).toMatchObject({ targetType: 'users', targetId: null, after: { member_ids: [] } });
+    // The masked query only, as before: never the address or the number.
+    const text = JSON.stringify(none);
+    expect(text).not.toContain(made.lagos!.phone);
   });
 
   test('GAP-MOD05-18: GET q refuses an e-mail or phone, whole or part, with a 422 that never repeats it; a nickname or last-8 id still answers', async () => {
@@ -654,5 +697,60 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
       sameCountry: { country: 'NG', city: null },
       one: { country: 'GH', city: '3' },
     });
+  });
+
+  test('P-1043 (TRX-819): a country-scoped users.export holder gets the link to their own A09 export while every member is in scope; outside it, 404 as for no export', async () => {
+    /** An A09 export of `who`, ready as the build job leaves it, naming `memberIds`. */
+    const readyExport = async (who: Who, memberIds: string[]) => {
+      const [row] = await withAdminTx(
+        database,
+        (tx) =>
+          tx.execute(sql`
+            INSERT INTO admin_exports (requested_by, permission_key, module, kind, filters, format,
+                                       status, storage_key, expires_at, row_count, bytes)
+            VALUES (${who.adminId}::uuid, 'users.export', 'A09', 'members',
+                    ${JSON.stringify({ member_ids: memberIds })}::text::jsonb, 'csv', 'ready',
+                    ${`members/${crypto.randomUUID()}.csv`}, now() + interval '24 hours', 1, 10)
+            RETURNING id::text AS id`) as unknown as Promise<{ id: string }[]>,
+      );
+      return row!.id;
+    };
+    const link = (who: Who, id: string) =>
+      app.request(`/admin/v1/exports/${id}/download-link`, {
+        method: 'POST',
+        headers: headers(who),
+      });
+    const countOf = async (id: string) => {
+      const [row] = (await database.db.execute(sql`
+        SELECT download_count AS n FROM admin_exports WHERE id = ${id}::uuid`)) as unknown as {
+        n: number;
+      }[];
+      return Number(row?.n);
+    };
+
+    // Ghana's exporter: an export of a Ghana member opens; the link lives 60 minutes at most.
+    const own = await readyExport(ghanaExporter, [made.accra!.id]);
+    const opened = await link(ghanaExporter, own);
+    expect(opened.status).toBe(200);
+    const body = (await opened.json()) as { url: string; expires_at: string };
+    expect(new URL(body.url).searchParams.get('expires')).toBe('3600');
+    expect(await countOf(own)).toBe(1);
+    expect(await auditRows(ghanaExporter.adminId, 'member.export.download')).toHaveLength(1);
+
+    // One member outside Ghana, or a malformed list: the same 404 an unknown export gets.
+    const outside = await readyExport(ghanaExporter, [made.accra!.id, made.lagos!.id]);
+    const malformed = await readyExport(ghanaExporter, ['not-a-uuid']);
+    for (const id of [outside, malformed, crypto.randomUUID()]) {
+      const res = await link(ghanaExporter, id);
+      expect(res.status).toBe(404);
+      expect(await res.json()).toMatchObject({ reason: 'not_found' });
+    }
+    expect(await countOf(outside)).toBe(0);
+    expect(await countOf(malformed)).toBe(0);
+    expect(await auditRows(ghanaExporter.adminId, 'member.export.download')).toHaveLength(1);
+
+    // A global holder is unchanged: members of two countries open.
+    const everywhere = await readyExport(exporter, [made.accra!.id, made.lagos!.id]);
+    expect((await link(exporter, everywhere)).status).toBe(200);
   });
 });

@@ -946,24 +946,32 @@ export const adminExportDownloadLinkRoute = createRoute({
   description:
     'Requester only, and only while the caller still holds the permission the export was made ' +
     'under (`permission_key`, step-up when that permission requires it; for an audit export ' +
-    '`audit.export`). The link ends when the file does (`expires_at`, at most ' +
-    '`admin.export_link_valid_hours`). Not ready yet: `illegal_state`; past its life: `expired`. ' +
-    'Counts the download and writes `<module>.export.download` (`audit.export.download`).',
+    '`audit.export`). A holder below global scope gets the link only while the export is inside ' +
+    'their scopes (a members export: every member in it); outside them, `not_found`, as for no ' +
+    'export. The link lives `admin.export_link_ttl_minutes` (5 to 60) and never past the file ' +
+    '(`expires_at`). Not ready yet: `illegal_state`; past its life: `expired`. Counts the ' +
+    'download and writes `<module>.export.download` (`audit.export.download`). No ' +
+    '`Idempotency-Key`: each call signs a new link, so a signed URL is never kept for a replay; ' +
+    'answered with `Cache-Control: no-store`.',
   security: ADMIN_SESSION_SECURITY,
   // The permission is the export's own, checked per export.
   [ADMIN_PERMISSION_EXTENSION]: null,
   [RATE_LIMIT_POLICY_EXTENSION]: null,
-  request: { headers: IdempotencyHeadersSchema, params: ExportIdParamsSchema },
+  // P-1043 (TRX-819): no Idempotency-Key, as for the PII reveal.
+  request: { params: ExportIdParamsSchema },
   responses: {
     ...problemResponses(
       ...PERMISSION_PROBLEMS,
-      ...IDEMPOTENT_WRITE_PROBLEMS,
+      'validation',
+      'dependency_unavailable',
       'not_found',
       'illegal_state',
       'expired',
     ),
     200: {
       description: 'The signed link.',
+      // P-1043 (TRX-819): never kept by a cache.
+      headers: z.object({ 'Cache-Control': z.literal('no-store') }),
       content: { 'application/json': { schema: AdminExportLinkSchema } },
     },
   },

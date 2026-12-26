@@ -191,6 +191,8 @@ describe('the sanction routes', () => {
   const R1 = '0190a000-0000-7000-8000-0000000004c1';
   const allow: AdminAuthPorts = {
     ...denyAllAdminAuthPorts(),
+    // P-1042: the guard's reason step is proved in reason-check.integration.test.ts.
+    reason: () => Promise.resolve({ allow: true as const }),
     session: () =>
       Promise.resolve({ allow: true, principal: { adminId: ADMIN, sessionId: SESSION } as never }),
     status: () => Promise.resolve({ allow: true }),

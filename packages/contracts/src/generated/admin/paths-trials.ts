@@ -15,7 +15,7 @@ export interface paths {
         };
         /**
          * Trials
-         * @description The app’s trials (`trials`), newest first.
+         * @description The app’s trials (`trials`), newest first. Filtered to one member (`user_id`), each read writes one `member.view` audit row for that member (P-1042); unfiltered, it writes none.
          */
         get: {
             parameters: {

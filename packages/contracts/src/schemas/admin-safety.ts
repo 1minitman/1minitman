@@ -116,7 +116,18 @@ export const AdminCaseSchema = z
     created_at: z.iso.datetime(),
   })
   .openapi('AdminCase');
-export const AdminCasePageSchema = cursorPage(AdminCaseSchema).openapi('AdminCasePage');
+/**
+ * A row of `GET /cases` (P-1043 (TRX-819); survey P-1040): the case without the subject's
+ * `country` and without the chargeback `dispute` block, which the queue never shows; the detail
+ * and the case writes answer them.
+ */
+export const AdminCaseListItemSchema = AdminCaseSchema.omit({ subject: true, dispute: true })
+  .extend({ subject: MemberRefSchema.omit({ country: true }) })
+  .openapi('AdminCaseListItem', {
+    description:
+      'A case as the queue shows it: no `subject.country` and no `dispute`; `GET /cases/{id}` answers them.',
+  });
+export const AdminCasePageSchema = cursorPage(AdminCaseListItemSchema).openapi('AdminCasePage');
 
 export const CASE_CLAIMED_BY = ['me', 'unclaimed', 'anyone'] as const;
 export const AdminCaseListQuerySchema = z
@@ -313,7 +324,20 @@ export const AdminReportSchema = z
     updated_at: z.iso.datetime(),
   })
   .openapi('AdminReport');
-export const AdminReportPageSchema = cursorPage(AdminReportSchema).openapi('AdminReportPage');
+/**
+ * A row of `GET /reports` (P-1042 (TRX-818); P-1040 F1, MOD-09 rule 1): the report without the
+ * reporter and their free text (`reporter`, `details`), which only the detail answers, where the
+ * open is audited as `member.view`.
+ */
+export const AdminReportListItemSchema = AdminReportSchema.omit({
+  reporter: true,
+  details: true,
+}).openapi('AdminReportListItem', {
+  description:
+    'A report as the list shows it: no `reporter` and no `details`; `GET /reports/{id}` answers them.',
+});
+export const AdminReportPageSchema =
+  cursorPage(AdminReportListItemSchema).openapi('AdminReportPage');
 
 export const AdminReportListQuerySchema = z
   .object({

@@ -158,13 +158,13 @@ export const mountAdminBillingReadRoutes = (
   };
 
   router.openapi(adminBillingSubscriptionsRoute, async (c) =>
-    send(c, await store().subscriptions(c.req.valid('query'))),
+    send(c, await store().subscriptions(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminBillingSubscriptionRoute, async (c) =>
     send(c, found(await store().subscription(audit(c), c.req.valid('param').id))),
   );
   router.openapi(adminBillingTransactionsRoute, async (c) =>
-    send(c, await store().transactions(c.req.valid('query'))),
+    send(c, await store().transactions(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminBillingTransactionRoute, async (c) =>
     send(c, found(await store().transaction(audit(c), c.req.valid('param').id))),
@@ -173,21 +173,23 @@ export const mountAdminBillingReadRoutes = (
     send(c, await store().pendingFulfilment(c.req.valid('query'))),
   );
   router.openapi(adminBillingInvoicesRoute, async (c) =>
-    send(c, await store().invoices(c.req.valid('query'))),
+    send(c, await store().invoices(audit(c), c.req.valid('query'))),
   );
+  // P-1043 (TRX-819): the link is audited `billing.invoice.download` (the invoice, the member in
+  // `after`), in the transaction that reads the invoice; a refusal writes nothing.
   router.openapi(adminBillingInvoicePdfRoute, async (c) => {
-    const invoice = await store().invoiceKey(c.req.valid('param').id);
-    if (invoice === 'not_found') throw new ProblemError('not_found');
-    if (invoice.key === null) throw new ProblemError('not_rendered');
-    if (!deps.invoices) throw new ProblemError('dependency_unavailable');
-    const { linkSeconds } = deps.invoices;
-    const link = deps.invoices.storage.presignDownload(
-      { bucket: deps.invoices.bucket, key: invoice.key },
-      {
-        responseContentType: 'application/pdf',
-        ...(linkSeconds ? { expiresInSeconds: await linkSeconds() } : {}),
-      },
-    );
+    const link = await store().invoiceDownload(audit(c), c.req.valid('param').id, async (key) => {
+      if (!deps.invoices) throw new ProblemError('dependency_unavailable');
+      const { linkSeconds } = deps.invoices;
+      return deps.invoices.storage.presignDownload(
+        { bucket: deps.invoices.bucket, key },
+        {
+          responseContentType: 'application/pdf',
+          ...(linkSeconds ? { expiresInSeconds: await linkSeconds() } : {}),
+        },
+      );
+    });
+    if (link === null) throw new ProblemError('not_found');
     return send(c, { url: link.url, expires_at: link.expiresAt.toISOString() });
   });
   router.openapi(adminBillingDriftRoute, async (c) => send(c, await store().drift()));
@@ -209,7 +211,7 @@ export const mountAdminBillingReadRoutes = (
   );
   router.openapi(adminEntitlementMatrixRoute, async (c) => send(c, await store().matrix()));
   router.openapi(adminTrialsRoute, async (c) =>
-    send(c, await store().trials(c.req.valid('query'))),
+    send(c, await store().trials(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminRevenueReportRoute, async (c) =>
     send(c, await store().revenue(c.req.valid('query'))),

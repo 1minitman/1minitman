@@ -18,7 +18,8 @@ import { call, problemMessage, problemOf } from '../lib/problem';
 // with one Idempotency-Key while it is the same request; the file is an export job built by
 // `exports.admin.build`; the caller's own exports of the module (`GET /exports?module=`) are read
 // again every few seconds while one is being made (the ready bell has no stream event); Download
-// asks for a link (24 h at most) after "Confirm it's you", then opens it. Used by the A07 audit
+// asks for a link (P-1043 (TRX-819): 60 minutes at most, never past the file) after "Confirm it's
+// you", then opens it. Used by the A07 audit
 // export and the A05 matrix export.
 
 export const EXPORTS_PAGE_SIZE = 25;
@@ -71,23 +72,21 @@ export const useMadeExport = (module: string, started: AdminExport | undefined) 
     : undefined;
 };
 
-/** Asks for a download link after "Confirm it's you", then opens it. */
+/**
+ * Asks for a download link after "Confirm it's you", then opens it. P-1043 (TRX-819): no
+ * Idempotency-Key; each call signs a new short link, so none is kept for a replay.
+ */
 export const useDownload = (module: string) => {
   const stepUp = useStepUp();
   const queryClient = useQueryClient();
-  const [keys] = useState(() => new Map<string, ActionKey>());
   return useMutation({
     mutationFn: async (exportId: string) => {
-      const key = keys.get(exportId) ?? createActionKey();
-      keys.set(exportId, key);
       const link = await stepUp.run(
         () =>
-          key.run({ exportId }, (header) =>
-            call(
-              api.POST('/admin/v1/exports/{id}/download-link', {
-                params: { path: { id: exportId }, header },
-              }),
-            ),
+          call(
+            api.POST('/admin/v1/exports/{id}/download-link', {
+              params: { path: { id: exportId } },
+            }),
           ),
         t('admin.step_up.action_download_export'),
       );

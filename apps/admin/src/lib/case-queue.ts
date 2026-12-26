@@ -3,7 +3,7 @@ import {
   CASE_KINDS,
   CASE_STATUSES,
   REPORT_CONTEXTS,
-  type AdminCaseSchema,
+  type AdminCaseListItemSchema,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 
@@ -12,7 +12,11 @@ import type { z } from 'zod';
 // in the URL; the report-only ones (reason, context, a human within the hour) only on the Report
 // tab. Overdue is the API's flag, never the browser's clock.
 
-export type AdminCase = z.infer<typeof AdminCaseSchema>;
+/**
+ * A case as the queue lists it: no `subject.country` and no `dispute`, which only the detail
+ * carries (P-1043 (TRX-819)). A claim's answer is the full case, a superset of this.
+ */
+export type AdminCase = z.infer<typeof AdminCaseListItemSchema>;
 export type CaseKind = (typeof CASE_KINDS)[number];
 export type CaseStatus = (typeof CASE_STATUSES)[number];
 export type ClaimedBy = (typeof CASE_CLAIMED_BY)[number];

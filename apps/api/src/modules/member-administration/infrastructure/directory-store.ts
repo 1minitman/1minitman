@@ -3,7 +3,12 @@ import { cities, profiles, users } from '@1minitman/db/schema';
 import { and, eq, sql, type SQL } from 'drizzle-orm';
 import { defineKeysetList, type ListQuery } from '../../../platform/pagination';
 import type { ListPage } from '../../../platform/pagination';
-import { adminScopes, withAuditedAdminTx, type AuditContext } from '../../admin-access';
+import {
+  adminScopes,
+  withAuditedAdminTx,
+  type AuditContext,
+  type ExportScopeCheck,
+} from '../../admin-access';
 import {
   directoryScope,
   searchOf,
@@ -21,6 +26,8 @@ const OPEN_REPORTS = sql`('open','triaged','in_review')`;
 
 /** `{a,b}` for `= ANY(…::type[])`: one parameter, whatever the list's length. */
 const list = (values: readonly (string | number)[]) => `{${values.join(',')}}`;
+/** P-1043 (TRX-819): an export's member ids are checked as UUIDs before they reach `list`. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const directoryList = defineKeysetList({
   list: 'admin.members',
@@ -263,15 +270,21 @@ export const createMemberDirectory = (
       return page.toResponse(rows, toItem(now()));
     };
     if (search?.kind !== 'email' && search?.kind !== 'phone') return read(database.db);
-    // Rule 4: the search and its audit row in one transaction; the row holds the masked query only.
+    // Rule 4: the search and its audit row in one transaction; the row holds the masked query,
+    // never the identifier. P-1042 (TRX-818): and the members it found, so a lookup of a known
+    // person can be traced to them (their A10 Audit tab shows it): every id answered in
+    // `after.member_ids`, and the one member as the row's target when exactly one was found.
     return withAuditedAdminTx(database, context, async (tx, audit) => {
+      const page = await read(tx);
+      const found = page.items.map((item) => item.id);
       await audit({
         action: IDENTIFIER_SEARCH_ACTION,
         targetType: 'users',
-        after: { kind: search.kind, query: maskedQuery(input.q!) },
-        plain: ['kind', 'query'],
+        ...(found.length === 1 ? { targetId: found[0] } : {}),
+        after: { kind: search.kind, query: maskedQuery(input.q!), member_ids: found },
+        plain: ['kind', 'query', 'member_ids'],
       });
-      return read(tx);
+      return page;
     });
   },
 
@@ -293,6 +306,32 @@ export const createMemberDirectory = (
     return Number(row?.n ?? 0) === ids.length;
   },
 });
+
+/**
+ * P-1043 (TRX-819): the A09 members export's scope check for `POST /exports/{id}/download-link`.
+ * A holder of `users.export` below global scope gets the link only while every member the export
+ * names is inside the caller's scopes now, through the directory's own scope clause (rule 2). An
+ * erased member is matched as their row stands; one no longer there fails the check.
+ */
+export const memberExportScopeCheck =
+  (database: Database): ExportScopeCheck =>
+  async ({ scopes, subject }) => {
+    const ids = subject.filters.member_ids;
+    if (!Array.isArray(ids) || ids.length === 0) return false;
+    if (!ids.every((id): id is string => typeof id === 'string' && UUID.test(id))) return false;
+    const unique = [...new Set(ids)];
+    const [row] = await database.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(users)
+      .leftJoin(profiles, eq(profiles.userId, users.id))
+      .where(
+        and(
+          directoryWhere({}, null, directoryScope(scopes)),
+          sql`${users.id} = ANY(${list(unique)}::uuid[])`,
+        ),
+      );
+    return Number(row?.n ?? 0) === unique.length;
+  };
 
 /** The global search's member group (P-0893): the provider's type key. */
 export const MEMBER_SEARCH_TYPE = 'members';

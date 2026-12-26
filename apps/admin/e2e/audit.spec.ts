@@ -422,7 +422,10 @@ test.describe('audit export', () => {
     await nextPollsUntil(page, () =>
       expect(outcome).toContainText('Your export is ready', { timeout: 1_000 }),
     );
-    await expect(outcome).toContainText('30,118 rows · 5.2 MB · The link works for 24 hours.');
+    // P-1043 (TRX-819): the link's life is a key (at most an hour), so the copy names no number.
+    await expect(outcome).toContainText(
+      '30,118 rows · 5.2 MB · The download link works for a short time; ask for a new one when it ends.',
+    );
     expect(exportCalls(console)).toEqual([
       {
         from: '2026-11-01T23:00:00.000Z',

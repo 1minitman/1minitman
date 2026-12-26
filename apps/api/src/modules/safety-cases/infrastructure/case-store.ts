@@ -23,6 +23,7 @@ import type {
   CaseDecidedHook,
   CaseDecideInput,
   CaseDetailView,
+  CaseListItem,
   CaseListQuery,
   CasePage,
   CaseReasonList,
@@ -237,6 +238,18 @@ const toView = (row: ViewRow): CaseView => ({
   pending_approval_id: row.pending_approval_id,
   created_at: row.created_at,
 });
+
+/**
+ * A row of the list (P-1043 (TRX-819); survey P-1040): the view without the subject's country and
+ * the chargeback `dispute` block, which the queue never shows; the detail and the writes keep them.
+ */
+export const caseListItem = (row: ViewRow): CaseListItem => {
+  const { subject, dispute: _dispute, ...rest } = toView(row);
+  return {
+    ...rest,
+    subject: { user_id: subject.user_id, nickname: subject.nickname, erased: subject.erased },
+  };
+};
 
 const viewOf = async (tx: Tx, caseId: string): Promise<CaseView> => {
   const [row] = await tx.execute<ViewRow>(sql`
@@ -557,7 +570,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
            ${page.where ? sql`AND ${page.where}` : sql``}
          ORDER BY ${sql.join(page.orderBy, sql`, `)}
          LIMIT ${page.fetch}`);
-      return page.toResponse([...rows], toView);
+      return page.toResponse([...rows], caseListItem);
     },
 
     /** Rule 15 404s; opening a case with a subject writes `member.view` [ADM §1.3]. */

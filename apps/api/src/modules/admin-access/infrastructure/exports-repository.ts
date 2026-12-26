@@ -1,5 +1,5 @@
 import type { Database } from '@1minitman/db';
-import { adminExports } from '@1minitman/db/schema';
+import { adminExports, remoteConfig } from '@1minitman/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { defineKeysetList } from '../../../platform/pagination';
 import type { ExportRow, ExportsRepository, LockedExport } from '../application/exports';
@@ -57,6 +57,9 @@ const DOWNLOAD_PREFIX: Record<string, string> = {
   A34: 'analytics',
 };
 
+/** P-1043 (TRX-819): the life of one console export link (migration 0312). */
+export const EXPORT_LINK_TTL_KEY = 'admin.export_link_ttl_minutes';
+
 /** The export went between the permission read and the lock. */
 class ExportGone extends Error {}
 
@@ -100,6 +103,30 @@ export const createExportsRepository = (database: Database): ExportsRepository =
         .where(own(adminId, id))
         .limit(1);
       return row?.permissionKey ?? null;
+    },
+
+    async scopeSubjectOf(adminId, id) {
+      const [row] = await db
+        .select({
+          permissionKey: adminExports.permissionKey,
+          module: adminExports.module,
+          kind: adminExports.kind,
+          filters: adminExports.filters,
+        })
+        .from(adminExports)
+        .where(own(adminId, id))
+        .limit(1);
+      return row ? { ...row, filters: (row.filters ?? {}) as Record<string, unknown> } : null;
+    },
+
+    // P-1043 (TRX-819): read on every link, so an edit applies to the next one.
+    async linkTtlMinutes() {
+      const [row] = await db
+        .select({ value: remoteConfig.value })
+        .from(remoteConfig)
+        .where(eq(remoteConfig.key, EXPORT_LINK_TTL_KEY))
+        .limit(1);
+      return row?.value ?? null;
     },
 
     async recordDownload(authority, id, decide) {

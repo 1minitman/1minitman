@@ -1,8 +1,13 @@
-import type { Database } from '@1minitman/db';
+import { REMOTE_CONFIG_KEYS, type Database } from '@1minitman/db';
 import { isIP } from 'node:net';
 import { adminPermissions, adminSessions, adminUsers, remoteConfig } from '@1minitman/db/schema';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import type { AdminAuthPorts, AdminCheck, AdminCheckInput } from '../../../platform/auth/admin';
+import {
+  documentedAdminPermission,
+  REASON_EXEMPT_ROUTES,
+  REASON_WRITE_METHODS,
+} from '../../../platform/auth/reason-exempt';
 import { SURFACES } from '@1minitman/contracts';
 import { deviceRequiredSql, reachesDeviceSetup } from './device-enforcement';
 
@@ -157,6 +162,24 @@ const ipCheck =
     return allow;
   };
 
+const REAUTH_WINDOW_KEY = REMOTE_CONFIG_KEYS['admin.reauth_window_minutes'];
+
+/**
+ * P-1043 (TRX-819; survey P-1040): `admin.reauth_window_minutes` held to the key's own bounds
+ * (1–5 minutes, from the generated key specs), as P-0995's `clampDownloadSeconds` holds
+ * `storage.download_url_seconds`. The config write path checks the bounds, the database does not:
+ * a stored 60 must not stretch step-up past five minutes, and a stored 0 or negative acts as the
+ * minimum. Undefined for a missing or unreadable value (null, empty, not a number), which refuses.
+ */
+export const clampReauthWindowMinutes = (raw: unknown): number | undefined => {
+  const value =
+    typeof raw === 'number' || (typeof raw === 'string' && raw.trim() !== '')
+      ? Number(raw)
+      : Number.NaN;
+  if (!Number.isFinite(value)) return undefined;
+  return Math.min(REAUTH_WINDOW_KEY.max, Math.max(REAUTH_WINDOW_KEY.min, Math.floor(value)));
+};
+
 /**
  * Step 6: a `requires_reauth` permission needs a factor checked within
  * `admin.reauth_window_minutes` on this session (rule 6): `reauth_at`, set at sign-in, by
@@ -174,10 +197,10 @@ const reauthCheck =
     // A key the catalogue does not know is a bug in the route: refuse rather than skip step-up.
     if (!flag) return { allow: false, code: 'permission', details: { permission } };
     if (!flag.requiresReauth) return allow;
-    const minutes = Number(await readWindow());
+    const minutes = clampReauthWindowMinutes(await readWindow());
     // `permission` names the action in the StepUpDialog (MOD-01-API-05).
     const refused = { allow: false, code: 'reauth_required', details: { permission } } as const;
-    if (!Number.isFinite(minutes) || minutes <= 0) return refused;
+    if (minutes === undefined) return refused;
     const since = new Date(now().getTime() - minutes * 60_000);
     const [fresh] = await database.db
       .select({ id: adminSessions.id })
@@ -197,7 +220,40 @@ export const reauthWindowFromConfig = (database: Database) => async (): Promise<
   return row?.value;
 };
 
-/** The five checks after the session, on the admin pool. */
+/**
+ * P-1042 (TRX-818; survey P-1040, ruling 11): defence in depth for `requires_reason`. Each route's
+ * request schema already requires `reason`; this refuses a write of a flagged permission that
+ * arrives without one, before the handler, unless the route is on `REASON_EXEMPT_ROUTES`. Reads are
+ * never asked: the flag is about the permission's actions.
+ */
+const reasonCheck =
+  (database: Database): AdminCheck =>
+  async ({ permission, request }: AdminCheckInput) => {
+    if (!REASON_WRITE_METHODS.has(request.method) || !request.route) return allow;
+    // Only the route's own documented permission: a probe of another one is not the route's act.
+    if (documentedAdminPermission(request.route) !== permission) return allow;
+    if (REASON_EXEMPT_ROUTES[request.route]) return allow;
+    const [flag] = await database.db
+      .select({ requiresReason: adminPermissions.requiresReason })
+      .from(adminPermissions)
+      .where(eq(adminPermissions.key, permission))
+      .limit(1);
+    if (!flag) return { allow: false, code: 'permission', details: { permission } };
+    if (!flag.requiresReason) return allow;
+    const body = await request.readJson?.();
+    const reason =
+      body !== null && typeof body === 'object' ? (body as { reason?: unknown }).reason : undefined;
+    if (typeof reason === 'string' && reason.trim().length > 0) return allow;
+    return {
+      allow: false,
+      code: 'validation',
+      details: {
+        errors: [{ path: 'reason', code: 'required', message: 'A reason is required.' }],
+      },
+    };
+  };
+
+/** The six checks after the session, on the admin pool. */
 export const createPipelinePorts = (
   database: Database,
   now: () => Date = () => new Date(),
@@ -208,4 +264,5 @@ export const createPipelinePorts = (
   scope: scopeCheck(database),
   ip: ipCheck(database),
   reauth: reauthCheck(database, now, readWindow),
+  reason: reasonCheck(database),
 });

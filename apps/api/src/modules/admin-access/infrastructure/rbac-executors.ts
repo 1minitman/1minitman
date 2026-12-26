@@ -481,6 +481,9 @@ const scopeProblem = async (
   if (kind === 'global') return null;
   // At least one permission of the role allows the kind. The others are inert under this
   // grant: a non-scoped route accepts a permission only in global scope (rule 2).
+  // P-1043 (TRX-819), ruling (ii): this is the rule migration 0312's guard applies to live city
+  // grants; a role whose every permission lost city (the case and report keys) is refused here.
+  // The case and report queues match no city scope, so a mixed role's grant gives them nothing.
   const allowing = await tx.execute(sql`
     SELECT 1 FROM admin_role_permissions rp
     JOIN admin_permissions p ON p.key = rp.permission_key

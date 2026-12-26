@@ -213,6 +213,59 @@ describe('rule 16: frozen evidence as an admin reads it', () => {
     expect(snapshotProfile('x')).toBeNull();
   });
 
+  test('P-1043: a profile snapshot keeps only the allow-listed fields; unknown and contact keys are dropped', () => {
+    // P-1043 (TRX-819): synthetic values only.
+    const photo = '0193f1a2-0000-7000-8000-0000000000e1';
+    expect(
+      snapshotProfile({
+        nickname: 'Ada',
+        age: 29,
+        gender: 'woman',
+        interested_in: 'men',
+        intention: 'long_term',
+        bio: 'Hello',
+        job_title: 'Engineer',
+        city_name: 'Lagos',
+        country: 'NG',
+        status_note: null,
+        height_cm: 170,
+        prompts: [
+          { prompt_key: 'prompt.weekend', answer: 'Reading', email: 'ada@example.test' },
+          'not a prompt',
+        ],
+        photos: [photo, { media_id: photo, storage_key: 'u/x/y', url: 'https://x.test' }, 'u/x/y'],
+        email: 'ada@example.test',
+        phone: '+2340000000000',
+        phone_e164: '+2340000000000',
+        birth_date: '1997-01-01',
+        location: { lat: 6.5, lng: 3.4 },
+        latitude: 6.5,
+        longitude: 3.4,
+        employer: 'Acme',
+        first_name: 'Adaeze',
+        last_name: 'Member',
+        something_new: 'x',
+      }),
+    ).toEqual({
+      nickname: 'Ada',
+      gender: 'woman',
+      interested_in: 'men',
+      intention: 'long_term',
+      bio: 'Hello',
+      job_title: 'Engineer',
+      city_name: 'Lagos',
+      country: 'NG',
+      status_note: null,
+      age: 29,
+      height_cm: 170,
+      prompts: [{ prompt_key: 'prompt.weekend', answer: 'Reading' }],
+      photos: [photo, photo],
+    });
+    // A kept key with a value of the wrong shape is dropped too.
+    expect(snapshotProfile({ nickname: { first: 'x' }, age: 29.5, bio: 3 })).toEqual({});
+    expect(snapshotProfile({ email: 'ada@example.test' })).toEqual({});
+  });
+
   test('the viewer closes after evidence.viewer_idle_minutes, 1 to 120, else the seed 10', () => {
     expect(idleMinutes(12)).toBe(12);
     for (const value of [0, 121, 2.5, '10', null]) expect(idleMinutes(value)).toBe(10);

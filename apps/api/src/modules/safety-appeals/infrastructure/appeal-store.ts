@@ -5,7 +5,8 @@ import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
-import { signEvidenceOriginal } from '../../member-profile';
+import { recordMemberView } from '../../member-administration';
+import { signEvidenceOriginal, variantKeyOf } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
 import { CASE_HISTORY_SETTINGS } from '../../safety-cases/infrastructure/case-store';
 import type {
@@ -268,8 +269,15 @@ const notifyMember = (tx: Tx, row: Row) =>
  * own `evidence` uploads (`ownEvidence`), which `media.process` cleans into `originals` and gives
  * no renditions, so they are signed there once processed. Anything else is signed as A13 signs it:
  * `review`, else `original`, in variants; never the raw upload.
+ *
+ * P-1043 (TRX-819; survey P-1040): anything else is signed only from a rendition whose key is in
+ * the member's own `u/<user>/<media>/` layout, with a media type (`variantKeyOf`, the report
+ * evidence path's check), so a stored key naming another member's object is never signed. The
+ * asset's moderation status does not matter (coordinator ruling, 26 Dec 2026): a reviewer still
+ * sees a photo its owner deleted or a moderator rejected or hid; one with no rendition yet has
+ * nothing to sign. GAP-MOD09-101: this is the live asset, not a frozen copy (P-1063).
  */
-const signed = (
+export const signedAppealMedia = (
   item: {
     media_id: string;
     user_id: string;
@@ -299,11 +307,13 @@ const signed = (
       ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
       : none;
   }
-  const rendition = item.variants?.review ?? item.variants?.original;
-  if (!rendition || typeof rendition.key !== 'string') return none;
+  const rendition =
+    variantKeyOf(item.variants?.review, item.user_id, item.media_id) ??
+    variantKeyOf(item.variants?.original, item.user_id, item.media_id);
+  if (!rendition) return none;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: seconds },
+    { expiresInSeconds: seconds, responseContentType: rendition.mime },
   );
   return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
 };
@@ -371,12 +381,15 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
     },
 
     async detail(actor: AppealActor, appealId: string, slaHours: number) {
-      return detailOf(
-        database.db,
-        await inScope(database.db, actor, appealId, slaHours),
-        actor.adminId,
-        history(),
-      );
+      // P-1042 (TRX-818; P-1040 R1, STD-11 THR-55): the detail shows the member, their appeal text
+      // and their sanction history, so each open writes `member.view` for the member, in the
+      // read's transaction, as the case detail does.
+      return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+        const row = await inScope(tx, actor, appealId, slaHours);
+        const detail = await detailOf(tx, row, actor.adminId, history());
+        await recordMemberView(audit, row.user_id);
+        return detail;
+      });
     },
 
     /** Rule 24 first; then the appeal's case is claimed and the appeal goes `in_review`. */
@@ -587,7 +600,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signed(item, deps.storage, seconds),
+            media: signedAppealMedia(item, deps.storage, seconds),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,
