@@ -532,6 +532,37 @@ describe.skipIf(!ready)('password reset on PostgreSQL and Redis (MOD-03-API-05)'
     ).toBe(200);
   });
 
+  // P-1022 (TRX-798): a reset token read or spend that times out refuses the reset (fail closed).
+  for (const hang of ['get', 'send'] as const) {
+    test(`complete: a reset token ${hang === 'get' ? 'read' : 'spend'} that times out refuses the reset and changes nothing`, async () => {
+      const { email, id } = await member();
+      const token = await tokenFor(email);
+      const silent = () => new Promise<never>(() => {});
+      const slow = {
+        set: redis.set.bind(redis),
+        get: hang === 'get' ? silent : redis.get.bind(redis),
+        send: hang === 'send' ? silent : redis.send.bind(redis),
+      } as Pick<RedisClient, 'set' | 'get' | 'send'>;
+      const endedBefore = ended.length;
+      const res = await post(
+        'complete',
+        { reset_token: token, new_password: NEW_PASSWORD },
+        appWith({ tokens: createRedisResetTokens(slow, 20) }),
+      );
+      expect(res.status).toBe(500);
+      // A read that times out stops before any session ends.
+      if (hang === 'get') expect(ended.length).toBe(endedBefore);
+      const [credential] = await database.db.execute<{ hash: string }>(sql`
+        SELECT password_hash AS hash FROM password_credentials WHERE user_id = ${id}::uuid`);
+      expect(credential!.hash).toBe('$argon2id$synthetic-old');
+      expect((await resetsFor(email))[0]?.completed).toBe(false);
+      // The token was never spent, so it still works once Redis answers.
+      expect(
+        (await post('complete', { reset_token: token, new_password: NEW_PASSWORD })).status,
+      ).toBe(200);
+    });
+  }
+
   test('unwired: no code email or no session ports answer 503 for every address alike', async () => {
     const { email } = await member();
     const noSender = appWith({ sender: undefined });
