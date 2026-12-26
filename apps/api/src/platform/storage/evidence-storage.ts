@@ -1,4 +1,5 @@
-import { r2ConfigFromEnv, type R2StorageConfig } from './r2-storage';
+import type { ObjectStorage } from './port';
+import { createR2Storage, r2ConfigFromEnv, type R2StorageConfig } from './r2-storage';
 
 /**
  * P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
@@ -32,4 +33,23 @@ export const evidenceR2Config = (
 ): R2StorageConfig | null => {
   const token = evidenceToken(env);
   return token ? { ...r2ConfigFromEnv(env), ...token } : null;
+};
+
+/**
+ * The store evidence is signed with: its own, on the evidence token, when one is set; else the
+ * media store (review of #1024: the wiring `main.ts` uses, so both branches are tested). Null
+ * without a media store.
+ */
+export const evidenceStorageFor = (
+  env: EvidenceTokenEnv & Parameters<typeof r2ConfigFromEnv>[0],
+  mediaStorage: ObjectStorage | null,
+  timeoutMs?: R2StorageConfig['timeoutMs'],
+): { storage: ObjectStorage | null; ownToken: boolean } => {
+  if (!mediaStorage) return { storage: null, ownToken: false };
+  const config = evidenceR2Config(env);
+  if (!config) return { storage: mediaStorage, ownToken: false };
+  return {
+    storage: createR2Storage({ ...config, ...(timeoutMs ? { timeoutMs } : {}) }),
+    ownToken: true,
+  };
 };

@@ -353,7 +353,7 @@ import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
   createR2Storage,
-  evidenceR2Config,
+  evidenceStorageFor,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
   r2ConfigFromEnv,
@@ -742,11 +742,9 @@ const exportsStorage =
 // P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
 // privacy evidence) is signed with its own token when R2_EVIDENCE_* is set (both or neither, else
 // the API stops here); without it the media token signs it, as before.
-const evidenceConfig = exportsStorage ? evidenceR2Config(env) : null;
-const evidenceStorage = evidenceConfig
-  ? createR2Storage({ ...evidenceConfig, timeoutMs: storageSettings.timeoutMs })
-  : exportsStorage;
-if (exportsStorage && !evidenceConfig && env.APP_ENV !== 'local') {
+const evidence = evidenceStorageFor(env, exportsStorage, storageSettings.timeoutMs);
+const evidenceStorage = evidence.storage;
+if (exportsStorage && !evidence.ownToken && env.APP_ENV !== 'local') {
   logger.warn('evidence is signed with the media token: no evidence token set', {
     missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
   });

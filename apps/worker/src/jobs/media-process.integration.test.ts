@@ -535,6 +535,41 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       expect(s3.objects.has(`media-originals/${plain.key}`)).toBe(true);
     });
 
+    test('P-1055 (review of #1024): with an evidence token, evidence is read and written only through the evidence targets', async () => {
+      const member = await newMember(false);
+      const { id, key } = await evidence(member, false);
+      // The upload sits where the evidence token reads it; the media buckets hold nothing of it.
+      s3.seed('evidence-quarantine', key, JPEG, 'image/jpeg');
+      const withEvidence = (): MediaStorage => {
+        const base = storage();
+        if (!base.ok) throw new Error('expected storage');
+        return {
+          ...base,
+          evidence: {
+            quarantine: target('evidence-quarantine'),
+            originals: target('evidence-originals'),
+          },
+        };
+      };
+      await createMediaProcess({ storage: withEvidence, providers: () => providers() }).handle(
+        { media_id: id },
+        { database: worker, logger: recordingLogger() },
+      );
+      expect({
+        evidenceOriginal: s3.objects.get(`evidence-originals/${key}`)?.body,
+        evidenceRaw: s3.objects.has(`evidence-quarantine/${key}`),
+        mediaOriginal: s3.objects.has(`media-originals/${key}`),
+        mediaRaw: s3.objects.has(`media-quarantine/${key}`),
+        status: (await asset(id)).status,
+      }).toEqual({
+        evidenceOriginal: STRIPPED,
+        evidenceRaw: false,
+        mediaOriginal: false,
+        mediaRaw: false,
+        status: 'active',
+      });
+    });
+
     test('the clean copy goes to originals at its key, the raw upload is deleted, the asset is active', async () => {
       const member = await newMember(false);
       const { id, key } = await evidence(member);
