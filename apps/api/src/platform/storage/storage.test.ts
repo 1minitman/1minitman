@@ -131,6 +131,33 @@ describe('presigned PUT (definition of done)', () => {
     expect((await put(upload.url, jpeg(2048), upload.headers)).status).toBe(403);
   });
 
+  // P-1053 (TRX-829): a completed upload cannot be replaced through its URL. The stand-in refuses a
+  // conditional PUT as R2 documents it (412); R2 itself is not reachable from the tests.
+  test('P-1053: If-None-Match is signed into the URL and returned with the headers to send', () => {
+    const upload = storage.presignUpload(declared);
+    expect(upload.headers).toEqual({ 'Content-Type': 'image/jpeg', 'If-None-Match': '*' });
+    expect(new URL(upload.url).searchParams.get('X-Amz-SignedHeaders')).toBe(
+      'content-length;content-type;host;if-none-match',
+    );
+  });
+
+  test('P-1053: a second PUT to a completed upload is refused (412) and the first file is kept', async () => {
+    const upload = storage.presignUpload(declared);
+    expect((await put(upload.url, jpeg(2048), upload.headers)).status).toBe(200);
+    const swapped = new Uint8Array(2048).fill(0x41);
+    const again = await put(upload.url, swapped, upload.headers);
+    expect(again.status).toBe(412);
+    expect(local.objects.get(`media-quarantine/${declared.key}`)?.body).toEqual(jpeg(2048));
+  });
+
+  test('P-1053: a PUT that leaves out If-None-Match fails the signature', async () => {
+    const upload = storage.presignUpload(declared);
+    const res = await put(upload.url, jpeg(2048), { 'Content-Type': declared.contentType });
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain('SignatureDoesNotMatch');
+    expect(local.objects.size).toBe(0);
+  });
+
   test('always targets quarantine, with the Recommendation life by default', () => {
     const upload = storage.presignUpload(declared);
     expect(new URL(upload.url).pathname).toBe(`/media-quarantine/${declared.key}`);

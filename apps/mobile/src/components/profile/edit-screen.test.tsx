@@ -130,6 +130,8 @@ describe('PM1 Edit profile', () => {
     expect(screen.getByTestId('pm1.badge.photo.0')).toHaveTextContent('MAIN');
     expect(screen.queryByTestId('pm1.badge.photo.1')).toBeNull();
     expect(screen.getByTestId('pm1.badge.photo.2')).toHaveTextContent('CHECKING');
+    // P-1075 (P-1081 M-19): a badge never runs past its 104 px tile; a longer label wraps.
+    expect(screen.getByTestId('pm1.badge.photo.2').props.style).toMatchObject({ maxWidth: 96 });
     expect(screen.getByTestId('pm1.badge.clip.0')).toHaveTextContent('Not approved');
     // 6 photos and 3 clips on this plan: 3 and 2 empty places.
     expect(screen.getAllByTestId(/^pm1\.empty\.photo\./)).toHaveLength(3);

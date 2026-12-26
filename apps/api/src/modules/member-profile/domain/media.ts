@@ -152,6 +152,30 @@ const startsAt = (head: Uint8Array, at: number, expected: readonly number[]) =>
   head.length >= at + expected.length && expected.every((byte, i) => head[at + i] === byte);
 /** ISO base media brands of a HEIC or HEIF still image (`ftyp` box, bytes 8 to 11). */
 const HEIF_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'msf1'];
+/**
+ * P-1055 (TRX-831): the major brands (`ftyp` bytes 8 to 11) each ISO base media type accepts, so
+ * a HEIC image or an M4A file no longer passes as a clip. MP4 video: the ISO and MP4 family, AVC,
+ * DASH and iTunes video; QuickTime: `qt  `; M4A audio: the iTunes audio brands and the generic
+ * ISO and MP4 brands Android recorders write (a container brand cannot say whether the tracks are
+ * audio only; the transcoder decides that).
+ */
+const MP4_VIDEO_BRANDS = [
+  'isom',
+  'iso2',
+  'iso3',
+  'iso4',
+  'iso5',
+  'iso6',
+  'mp41',
+  'mp42',
+  'avc1',
+  'dash',
+  'M4V ',
+];
+const QUICKTIME_BRANDS = ['qt  '];
+const M4A_BRANDS = ['M4A ', 'M4B ', 'isom', 'iso2', 'mp41', 'mp42'];
+const ftypBrand = (head: Uint8Array, brands: readonly string[]) =>
+  startsAt(head, 4, ascii('ftyp')) && brands.some((brand) => startsAt(head, 8, ascii(brand)));
 
 /**
  * The file signatures (magic bytes) of the types an upload may declare. A renamed file
@@ -168,10 +192,10 @@ const SIGNATURES: Readonly<Record<string, (head: Uint8Array) => boolean>> = {
     startsAt(head, 4, ascii('ftyp')) &&
     HEIF_BRANDS.some((brand) => startsAt(head, 8, ascii(brand))),
   'application/pdf': (head) => startsAt(head, 0, ascii('%PDF-')),
-  // ISO base media (MP4, QuickTime, M4A): an `ftyp` box first.
-  'video/mp4': (head) => startsAt(head, 4, ascii('ftyp')),
-  'video/quicktime': (head) => startsAt(head, 4, ascii('ftyp')),
-  'audio/mp4': (head) => startsAt(head, 4, ascii('ftyp')),
+  // ISO base media (MP4, QuickTime, M4A): an `ftyp` box first, with a brand of the type.
+  'video/mp4': (head) => ftypBrand(head, MP4_VIDEO_BRANDS),
+  'video/quicktime': (head) => ftypBrand(head, QUICKTIME_BRANDS),
+  'audio/mp4': (head) => ftypBrand(head, M4A_BRANDS),
   // Ogg pages (Vorbis or Opus).
   'audio/ogg': (head) => startsAt(head, 0, ascii('OggS')),
   'audio/opus': (head) => startsAt(head, 0, ascii('OggS')),

@@ -4,7 +4,7 @@ export { EmptyState } from './empty-state';
 export type { EmptyStateProps } from './empty-state';
 export { LOGO_RING_LOOP_MS, LOGO_RING_STILL, LogoRing } from './logo-ring';
 export type { LogoRingProps, LogoRingSize } from './logo-ring';
-export { useReduceMotion } from './motion';
+export { useReduceMotion, ReduceMotionProvider } from './motion';
 export { OtpInput, otpDigits } from './otp-input';
 export type { OtpInputProps } from './otp-input';
 export { PairMark } from './pair-mark';

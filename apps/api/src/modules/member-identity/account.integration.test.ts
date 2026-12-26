@@ -22,6 +22,8 @@ import { mountAccountRoutes, type AccountRoutesDeps } from './http/account-route
 import {
   createAccountRepository,
   postgresEntitlementSource,
+  INCOGNITO_UPSELL,
+  PROFILE_PRIVACY_DEFAULTS,
   redisEntitlementCache,
   SETTINGS_DEFAULTS,
 } from './infrastructure/account-repository';
@@ -403,6 +405,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       }
       expect(await json(await call(pair, 'GET', '/me/settings'))).toEqual({
         ...SETTINGS_DEFAULTS,
+        ...PROFILE_PRIVACY_DEFAULTS,
         locale: 'en',
         coach_tips_done_at: null,
       });
@@ -414,6 +417,7 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect(put.status).toBe(200);
       expect(await json(put)).toEqual({
         ...SETTINGS_DEFAULTS,
+        ...PROFILE_PRIVACY_DEFAULTS,
         theme: 'dark',
         reduce_motion: true,
         locale: 'fr',
@@ -436,6 +440,74 @@ describe.skipIf(!memberUrl || !adminUrl || !redisUrl)(
       expect((await call(pair, 'PUT', '/me/settings', { quiet_hours_start: '22:00' })).status).toBe(
         422,
       );
+    });
+
+    test('P-1034: D17 distance and Incognito: no profile 409, Incognito 403 below Gold, Gold sets it', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const early = await call(pair, 'PUT', '/me/settings', { show_distance: false });
+      expect(early.status).toBe(409);
+      expect((await json(early)).reason).toBe('illegal_state');
+      await admin.db.execute(sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+        VALUES (${id}::uuid, 'Privacy', DATE '1995-01-01', 'man', 'women', 'long_term')`);
+      const refused = await call(pair, 'PUT', '/me/settings', { incognito: true, theme: 'dark' });
+      expect(refused.status).toBe(403);
+      expect(await json(refused)).toMatchObject({
+        reason: 'entitlement',
+        entitlement: 'discovery.incognito',
+        upsell: INCOGNITO_UPSELL,
+      });
+      // Nothing of the refused change was saved.
+      expect(await json(await call(pair, 'GET', '/me/settings'))).toMatchObject({
+        theme: SETTINGS_DEFAULTS.theme,
+        incognito: false,
+      });
+      expect(
+        await json(await call(pair, 'PUT', '/me/settings', { show_distance: false })),
+      ).toMatchObject({ show_distance: false, incognito: false });
+      // A Gold member (a role is written only by refresh_member_role(), so one is made Gold).
+      n += 1;
+      const [gold] = await admin.db.execute<{ id: string }>(sql`
+        INSERT INTO users (email, first_name, status, onboarding_step, role, is_verified, verified_at)
+        VALUES (${`account.${run}.${n}@example.test`}, 'Synthetic', 'active', 10, 'SUPER', true, now())
+        RETURNING id::text AS id`);
+      await admin.db.execute(sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+        VALUES (${gold!.id}::uuid, 'Golden', DATE '1995-01-01', 'man', 'women', 'long_term')`);
+      const goldPair = await signIn(gold!.id);
+      expect(
+        await json(await call(goldPair, 'PUT', '/me/settings', { incognito: true })),
+      ).toMatchObject({ show_distance: true, incognito: true });
+    });
+
+    test('P-1030: a save that changes show_active_status runs the after-save step once, after the commit; an unchanged or absent one never', async () => {
+      const id = await newMember();
+      const pair = await signIn(id);
+      const seen: unknown[] = [];
+      const withHook = appWith({
+        ...fullDeps(),
+        activeStatusSaved: async (memberId, shown) => {
+          // After the commit: the saved value is already what another connection reads.
+          const [row] = await admin.db.execute<{ shown: boolean }>(sql`
+            SELECT show_active_status AS shown FROM user_settings WHERE user_id = ${memberId}::uuid`);
+          seen.push([memberId, shown, row?.shown]);
+        },
+      });
+      const put = (body: unknown) => call(pair, 'PUT', '/me/settings', body, withHook);
+      expect((await put({ theme: 'dark' })).status).toBe(200);
+      expect((await put({ show_active_status: true })).status).toBe(200);
+      expect(seen).toEqual([]);
+      const off = await put({ show_active_status: false });
+      expect(off.status).toBe(200);
+      expect((await json(off)).show_active_status).toBe(false);
+      expect(seen).toEqual([[id, false, false]]);
+      expect((await put({ show_active_status: false, data_saver: true })).status).toBe(200);
+      expect((await put({ show_active_status: true })).status).toBe(200);
+      expect(seen).toEqual([
+        [id, false, false],
+        [id, true, true],
+      ]);
     });
 
     test("settings: C8's coach is recorded once, by the server's clock, and never cleared (TRX-196)", async () => {

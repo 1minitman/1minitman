@@ -22,7 +22,7 @@ const row = (over: Partial<ShareViewRow> = {}): ShareViewRow => ({
   venueArea: 'Lekki',
   venueLatitude: 6.43,
   venueLongitude: 3.42,
-  matchFirstName: 'Bola',
+  matchNickname: 'Bee',
   matchVerified: true,
   alerted: false,
   memberPhone: null,
@@ -104,7 +104,8 @@ describe('LG5: the trusted contact’s page', () => {
         area: 'Lekki',
         location: { latitude: 6.43, longitude: 3.42 },
       },
-      match: { first_name: 'Bola', verified: true },
+      // P-1030 (H6): the nickname only; first_name is kept in the contract, always null.
+      match: { nickname: 'Bee', first_name: null, verified: true },
       member_phone: null,
       coarse_area: null,
     });

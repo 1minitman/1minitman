@@ -503,7 +503,12 @@ export type DeleteMessageResult =
   /** `deleted` false: it was already deleted (a repeat changes nothing). */
   | { ok: true; deleted: boolean; conversationId: string; deletedAt: Date }
   /** No such message, or not the member's own in a thread of theirs (42501). */
-  | { ok: false; refusal: 'not_the_sender' };
+  | { ok: false; refusal: 'not_the_sender' }
+  /**
+   * Migration 0301 (P-1032, TRX-808): the pair is blocked, the conversation closed, or the member
+   * has hidden it (55000 'not live', as `send_message()` answers there).
+   */
+  | { ok: false; refusal: 'not_live' };
 
 /**
  * `delete_message(message, member)` (migration 0087), DELETE /v1/messages/{id}: deleted_at set
@@ -533,6 +538,8 @@ export const deleteMessage = async (
     if (pg?.code === '42501' && pg.message === 'not the sender') {
       return { ok: false, refusal: 'not_the_sender' };
     }
+    if (pg?.code === '55000' && pg.message === 'not live')
+      return { ok: false, refusal: 'not_live' };
     refusalOf(error);
     throw error;
   }

@@ -21,7 +21,8 @@ import {
  * the caller actually sent, for every name in `SignedHeaders`, and refuses with 403 when the
  * signature differs or the URL has expired. That is what makes a presigned PUT with a different
  * `Content-Type` or `Content-Length` fail. A signed PUT whose body differs from its signed
- * SHA-256 is refused too. Signature arithmetic is shared with the signer, so it is checked
+ * SHA-256 is refused too. A PUT with `If-None-Match: *` is refused with 412 when an object exists
+ * at the key, as S3 and R2 refuse a conditional write (P-1053). Signature arithmetic is shared with the signer, so it is checked
  * separately against Bun's presigner and the AWS example (`sigv4.test.ts`).
  */
 
@@ -228,6 +229,10 @@ export const startLocalS3 = (
               `<?xml version="1.0" encoding="UTF-8"?><CopyObjectResult><ETag>${from.etag}</ETag></CopyObjectResult>`,
               { headers: { 'content-type': 'application/xml' } },
             );
+          }
+          // A create-only PUT (P-1053): S3 and R2 answer 412 when an object is there already.
+          if (req.headers.get('if-none-match')?.trim() === '*' && stored) {
+            return xmlError(412, 'PreconditionFailed');
           }
           const body = new Uint8Array(await req.arrayBuffer());
           // A signed body hash must match the body, as S3 checks it (UNSIGNED-PAYLOAD skips it).

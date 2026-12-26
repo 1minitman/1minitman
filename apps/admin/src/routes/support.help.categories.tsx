@@ -10,6 +10,7 @@ import {
   TextInput,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
@@ -231,11 +232,14 @@ function CategoryEditor({
         ? t(FIELD_ERROR[field])
         : server[field];
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const save = async () => {
     const errors = categoryErrors(form);
     setShown(errors);
     setDuplicate(false);
     setServer({});
+    if (errors.length > 0) focusInvalid();
     if (errors.length > 0 || unchanged) return;
     setBusy(true);
     try {
@@ -319,7 +323,7 @@ function CategoryEditor({
       </h2>
       {stale ? (
         <div className="mb-3" data-testid="help.stale">
-          <Notice tone="warning" title={t('admin.help.stale')}>
+          <Notice live tone="warning" title={t('admin.help.stale')}>
             <Button variant="secondary" size="compact" onClick={() => void onReload()}>
               {t('admin.help.load_latest')}
             </Button>

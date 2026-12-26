@@ -1,4 +1,12 @@
-import { Button, ConfirmDialog, Field, Notice, TextArea, useToast } from '@1minitman/ui-web';
+import {
+  Button,
+  ConfirmDialog,
+  Field,
+  Notice,
+  TextArea,
+  useToast,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
@@ -106,6 +114,8 @@ export const DecisionPanel = ({
   const [note, setNote] = useState('');
   const [rejecting, setRejecting] = useState(false);
   const [tried, setTried] = useState(false);
+  // P-1079 (TRX-855): a refused send moves focus to the note, which says what to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const [confirm, setConfirm] = useState<'approve' | 'cancel'>();
   if (view.kind === 'closed') return null;
 
@@ -221,6 +231,7 @@ export const DecisionPanel = ({
                   onClick={() => {
                     setTried(true);
                     if (!noteError('reject', note)) run('reject');
+                    else focusInvalid();
                   }}
                   data-testid="approval.reject-send"
                 >
@@ -243,6 +254,7 @@ export const DecisionPanel = ({
                   onClick={() => {
                     setTried(true);
                     if (!noteError('approve', note)) setConfirm('approve');
+                    else focusInvalid();
                   }}
                   loading={decision.isPending}
                   data-testid="approval.approve"

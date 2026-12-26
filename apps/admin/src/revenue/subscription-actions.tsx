@@ -1,4 +1,13 @@
-import { Button, Dialog, Field, Notice, Select, TextArea, useToast } from '@1minitman/ui-web';
+import {
+  Button,
+  Dialog,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  useToast,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
@@ -178,6 +187,8 @@ function ActionDialog({
   const [plan, setPlan] = useState(targets[0]?.code ?? '');
   const [shown, setShown] = useState(false);
   const ok = reasonOk(reason) && (action !== 'change' || plan !== '');
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   return (
     <Dialog
       open
@@ -199,6 +210,7 @@ function ActionDialog({
             onClick={() => {
               setShown(true);
               if (ok) onConfirm(reason.trim(), action === 'change' ? plan : undefined);
+              else focusInvalid();
             }}
           >
             {t(LABEL[action])}

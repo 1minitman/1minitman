@@ -158,13 +158,13 @@ export const mountAdminBillingReadRoutes = (
   };
 
   router.openapi(adminBillingSubscriptionsRoute, async (c) =>
-    send(c, await store().subscriptions(c.req.valid('query'))),
+    send(c, await store().subscriptions(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminBillingSubscriptionRoute, async (c) =>
     send(c, found(await store().subscription(audit(c), c.req.valid('param').id))),
   );
   router.openapi(adminBillingTransactionsRoute, async (c) =>
-    send(c, await store().transactions(c.req.valid('query'))),
+    send(c, await store().transactions(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminBillingTransactionRoute, async (c) =>
     send(c, found(await store().transaction(audit(c), c.req.valid('param').id))),
@@ -173,7 +173,7 @@ export const mountAdminBillingReadRoutes = (
     send(c, await store().pendingFulfilment(c.req.valid('query'))),
   );
   router.openapi(adminBillingInvoicesRoute, async (c) =>
-    send(c, await store().invoices(c.req.valid('query'))),
+    send(c, await store().invoices(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminBillingInvoicePdfRoute, async (c) => {
     const invoice = await store().invoiceKey(c.req.valid('param').id);
@@ -209,7 +209,7 @@ export const mountAdminBillingReadRoutes = (
   );
   router.openapi(adminEntitlementMatrixRoute, async (c) => send(c, await store().matrix()));
   router.openapi(adminTrialsRoute, async (c) =>
-    send(c, await store().trials(c.req.valid('query'))),
+    send(c, await store().trials(audit(c), c.req.valid('query'))),
   );
   router.openapi(adminRevenueReportRoute, async (c) =>
     send(c, await store().revenue(c.req.valid('query'))),

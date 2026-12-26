@@ -85,7 +85,7 @@ export const UserMenu = ({ me, onShortcuts, onSignOut }: UserMenuProps) => {
           role="region"
           aria-label={t('admin.user_menu.title')}
           data-testid="shell.user.menu"
-          className="absolute top-full right-0 z-20 mt-1 w-85 max-w-[calc(100vw-1rem)] rounded-sm border bg-card py-2 shadow-menu"
+          className="absolute top-full right-0 z-20 mt-1 w-85 max-w-[calc(100vw-1rem)] rounded-sm border border-border-strong bg-card py-2 shadow-menu"
         >
           <div className="border-b px-4 pt-2.5 pb-3">
             <p className="font-extrabold" data-testid="shell.user.name">
@@ -148,6 +148,9 @@ export const UserMenu = ({ me, onShortcuts, onSignOut }: UserMenuProps) => {
             data-testid="shell.user.shortcuts"
             onClick={() => {
               close();
+              // P-1079 (TRX-855): this item goes with the panel, so the menu button is the opener
+              // the shortcuts dialog gives focus back to when it closes.
+              button.current?.focus();
               onShortcuts();
             }}
           >

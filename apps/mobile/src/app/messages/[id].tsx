@@ -11,6 +11,8 @@ import { useTranslate } from '@/lib/i18n';
 import { realtime } from '@/lib/realtime/realtime';
 import { REQUEST_EVENTS, REQUESTS_KEY } from '@/lib/requests';
 import { useRequestsList } from '@/lib/use-requests';
+import { handOffSheet } from '@/lib/safety';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 /**
  * H8 one message request (MOD-08-MOB-06, P-0815), by its conversation. The member it was sent to
@@ -39,6 +41,7 @@ export default function RequestScreen() {
       .flatMap((page) => page.items)
       .find((item) => item.conversation_id === id) ?? null;
   const row = chats.data?.items.find((item) => item.conversation_id === id) ?? null;
+  useLeaveIfBlocked(request?.sender.user_id ?? row?.other_user_id);
 
   useEffect(() => {
     const bus = realtime().bus;
@@ -86,23 +89,25 @@ export default function RequestScreen() {
           label={fillMessage(t('chat.block'), { name })}
           variant="secondary"
           testID="h8.block"
-          onPress={() =>
+          onPress={() => {
+            handOffSheet(request.sender.user_id, { name });
             router.push({
               pathname: '/block/[userId]',
-              params: { userId: request.sender.user_id, surface: 'dm_thread', name },
-            })
-          }
+              params: { userId: request.sender.user_id, surface: 'dm_thread' },
+            });
+          }}
         />
         <Button
           label={fillMessage(t('chat.report'), { name })}
           variant="secondary"
           testID="h8.report"
-          onPress={() =>
+          onPress={() => {
+            handOffSheet(request.sender.user_id, { name });
             router.push({
               pathname: '/report/[userId]',
-              params: { userId: request.sender.user_id, context: 'dm_thread', name },
-            })
-          }
+              params: { userId: request.sender.user_id, context: 'dm_thread' },
+            });
+          }}
         />
       </>,
     );

@@ -2,8 +2,8 @@ import { GROUP_NAME_MAX, GROUP_TOPICS } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { rowTime } from '@/lib/chats';
@@ -26,6 +26,7 @@ import { useRefetchOnFocus } from '@/lib/intros';
 import { useIsOnline } from '@/lib/network';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 /** One list (mine, or the ones to discover), paged, kept current while the socket is down. */
 const useGroupsList = (query: GroupsQuery) => {
@@ -50,6 +51,8 @@ const useGroupsList = (query: GroupsQuery) => {
  * no distance is shown (ordering only, coordinator, 22 Dec 2026). Copy: GAP-MOD12-50.
  */
 export default function GroupsScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const queryClient = useQueryClient();
   const locale = usePreferencesStore((state) => state.locale);
@@ -116,12 +119,8 @@ export default function GroupsScreen() {
     if (found.length === 0) {
       // ES4: nothing nearby, or nothing matching the search (creating one waits for MOB-02).
       return (
-        <View
-          className="gap-1"
-          accessibilityLiveRegion="polite"
-          testID={searched ? 'groups.es4.search' : 'groups.es4.none'}
-        >
-          <Text variant="h3">
+        <View className="gap-1" testID={searched ? 'groups.es4.search' : 'groups.es4.none'}>
+          <Text variant="h3" accessibilityLiveRegion="polite">
             {searched
               ? fillMessage(t('groups.es4.search'), { query: searched })
               : t('groups.es4.none')}
@@ -153,7 +152,7 @@ export default function GroupsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D12">
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
-        <Text variant="h2" className="pt-2" accessibilityRole="header">
+        <Text ref={titleRef} variant="h2" className="pt-2" accessibilityRole="header">
           {t('groups.title')}
         </Text>
         {online === false && discover.data ? (
@@ -199,7 +198,7 @@ export default function GroupsScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: topic === key }}
                   className={`min-h-12 justify-center rounded-full px-3 ${
-                    topic === key ? 'bg-inverse-bg' : 'border border-border'
+                    topic === key ? 'bg-inverse-bg' : 'border border-border-strong'
                   }`}
                   onPress={() => {
                     select();

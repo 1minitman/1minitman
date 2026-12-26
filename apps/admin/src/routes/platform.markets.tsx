@@ -7,8 +7,10 @@ import {
   Notice,
   SegmentedControl,
   StatusBadge,
+  useGroupError,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -106,7 +108,7 @@ function Markets() {
       <SentNotices sent={sent} />
       {warnings.map((warning) => (
         <div key={warning.code} className="mb-4" data-testid="markets.warning">
-          <Notice tone="warning" title={t('admin.markets.warning_sent')}>
+          <Notice live tone="warning" title={t('admin.markets.warning_sent')}>
             {warning.detail}
           </Notice>
         </div>
@@ -428,19 +430,29 @@ function StatusDialog({
     reason: '',
   }));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const current = query.data?.row ?? city;
   const errors = statusErrors(current, draft);
   const errorOf = (field: StatusField) => {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : undefined;
   };
+  // P-1079 (TRX-855): the status and legal-review errors are tied to their controls, so they are
+  // read when focus reaches them.
+  const statusError = useGroupError(errorOf('status'));
+  const legalError = useGroupError(errorOf('legal'));
   const countryText = country ? countryName(country, names) : city.country;
   const target = draft.status;
   const title = t('admin.markets.dialog_title', { city: city.name, status: statusWord(target) });
 
   const submit = () => {
     setTried(true);
-    if (errors.length > 0 || !query.data) return;
+    if (!query.data) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { id: city.id, etag: query.data.etag, status: target, reason: draft.reason.trim() },
       {
@@ -481,6 +493,7 @@ function StatusDialog({
       ) : (
         <div className="flex flex-col gap-4">
           <ErrorSummary
+            focused
             errors={
               tried
                 ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
@@ -493,6 +506,7 @@ function StatusDialog({
               options={CITY_STATUSES.map((value) => ({ value, label: cityStatusLabel(value) }))}
               value={target}
               onChange={(next) => setDraft((d) => ({ ...d, status: next }))}
+              {...statusError.group}
               data-testid="markets.status"
             />
             <p className="text-fg-2">
@@ -501,12 +515,17 @@ function StatusDialog({
                 status: cityStatusLabel(current.market_status),
               })}
             </p>
-            {errorOf('status') ? <p className="text-error">{errorOf('status')}</p> : null}
+            {errorOf('status') ? (
+              <p id={statusError.errorId} className="text-error">
+                {errorOf('status')}
+              </p>
+            ) : null}
           </div>
           <p data-testid="markets.effect">{statusEffect(target, city.name)}</p>
           {opens(target) && !hasVerifiedEmergency(country) ? (
             <div data-testid="markets.rule23">
               <Notice
+                live
                 tone="warning"
                 title={t('admin.markets.rule23_title', { country: countryText })}
               >
@@ -521,6 +540,7 @@ function StatusDialog({
               <label className="flex items-center gap-2">
                 <Checkbox
                   id={FIELD_ID.legal}
+                  {...legalError.group}
                   checked={draft.legal}
                   onChange={(event) => {
                     const legal = event.target.checked;
@@ -530,7 +550,11 @@ function StatusDialog({
                 />
                 {t('admin.markets.legal_done', { country: countryText })}
               </label>
-              {errorOf('legal') ? <p className="text-error">{errorOf('legal')}</p> : null}
+              {errorOf('legal') ? (
+                <p id={legalError.errorId} className="text-error">
+                  {errorOf('legal')}
+                </p>
+              ) : null}
             </fieldset>
           ) : null}
           <ReasonField
