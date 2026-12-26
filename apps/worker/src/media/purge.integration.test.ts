@@ -29,6 +29,22 @@ describe('variantKeys', () => {
         empty: { key: '' },
       }),
     ).toEqual(['u/1/m/original.jpg', 'u/1/m/640.avif', 'u/1/m/s0.ts', 'u/1/m/s1.ts']);
+    // P-1106: a photo's named sizes are keys like any other rendition.
+    expect(
+      variantKeys({
+        review: { key: 'u/1/m/original.jpg' },
+        avatar: { key: 'u/1/m/avatar.webp' },
+        card: { key: 'u/1/m/card.avif' },
+        full: { key: 'u/1/m/full.webp' },
+        blurred: { key: 'u/1/m/blurred.jpg' },
+      }),
+    ).toEqual([
+      'u/1/m/original.jpg',
+      'u/1/m/avatar.webp',
+      'u/1/m/card.avif',
+      'u/1/m/full.webp',
+      'u/1/m/blurred.jpg',
+    ]);
     expect(variantKeys({})).toEqual([]);
     expect(variantKeys(null)).toEqual([]);
   });

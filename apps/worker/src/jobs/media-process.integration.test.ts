@@ -183,6 +183,12 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     });
     const key = renditionKey(member, id, 'original.jpg');
     const blurredKey = renditionKey(member, id, BLURRED_FILE);
+    const sized = (size: string) => ({
+      key: renditionKey(member, id, `${size}.jpg`),
+      mime: 'image/jpeg',
+      bytes: STRIPPED.length,
+      sha256: sha256Hex(STRIPPED),
+    });
     // P-1054: each rendition carries its SHA-256 (media.transcribe checks the review one).
     expect(row.variants).toEqual({
       review: { key, mime: 'image/jpeg', bytes: STRIPPED.length, sha256: sha256Hex(STRIPPED) },
@@ -192,11 +198,71 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
         bytes: PLACEHOLDER_BLURRED_JPEG.length,
         sha256: sha256Hex(PLACEHOLDER_BLURRED_JPEG),
       },
+      // P-1106: the placeholder's named sizes are the same cleaned bytes (GAP-MOD04-04/15).
+      avatar: sized('avatar'),
+      card: sized('card'),
+      full: sized('full'),
     });
     expect(s3.objects.get(`media-variants/${key}`)?.body).toEqual(STRIPPED);
     expect(s3.objects.get(`media-variants/${blurredKey}`)?.body).toEqual(PLACEHOLDER_BLURRED_JPEG);
     // photos: 1 of min(3, BASIC's 1) = 40
     expect(await strength(member)).toBe(40);
+  });
+
+  test('P-1106: a processed photo stores avatar, card and full under their names, each hashed; review stays the first rendition', async () => {
+    const member = await newMember();
+    const id = await upload(member, 'photo');
+    const rendition = (name: string, bytes: number[], mime = 'image/webp') => ({
+      name,
+      mime,
+      bytes: Uint8Array.from(bytes),
+    });
+    const sized = {
+      avatar: rendition('avatar.webp', [1, 2]),
+      card: rendition('card.avif', [3, 4, 5], 'image/avif'),
+      full: rendition('full.webp', [6, 7, 8, 9]),
+    };
+    const seen: string[] = [];
+    const base = providers();
+    await runJob(id, {
+      ...base,
+      transcoder: {
+        process: async (input) => ({ ...(await base.transcoder.process(input)), sized }),
+      },
+      moderator: {
+        review: async ({ rendition: r }) => {
+          seen.push(r.name);
+          return { result: 'approved', labels: {}, aiGeneratedScore: null };
+        },
+      },
+    });
+    // The moderator looked at the first rendition, never a named size.
+    expect(seen).toEqual(['original.jpg']);
+    const variants = (await asset(id)).variants as Record<
+      string,
+      { key: string; mime: string; bytes: number; sha256: string }
+    >;
+    expect(variants.review!.key).toBe(renditionKey(member, id, 'original.jpg'));
+    for (const [size, r] of Object.entries(sized)) {
+      const key = renditionKey(member, id, r.name);
+      expect(variants[size]).toEqual({
+        key,
+        mime: r.mime,
+        bytes: r.bytes.length,
+        sha256: sha256Hex(r.bytes),
+      });
+      const stored = s3.objects.get(`media-variants/${key}`);
+      expect(stored?.body).toEqual(r.bytes);
+    }
+    // A chat image keeps the review rendition only, whatever the transcoder makes.
+    const image = await upload(member, 'chat_image');
+    await runJob(image, {
+      ...base,
+      transcoder: {
+        process: async (input) => ({ ...(await base.transcoder.process(input)), sized }),
+      },
+    });
+    expect(Object.keys((await asset(image)).variants as object)).toEqual(['review']);
   });
 
   test('moderation labels are merged into what is already there', async () => {

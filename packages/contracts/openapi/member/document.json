@@ -592,6 +592,40 @@
           "member"
         ]
       },
+      "PhotoVariants": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "card": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "full": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
+        "required": [
+          "avatar",
+          "card",
+          "full"
+        ]
+      },
       "MessageReaction": {
         "type": "object",
         "properties": {
@@ -828,6 +862,16 @@
               "null"
             ],
             "format": "uri"
+          },
+          "photo_media_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "photo_variants": {
+            "$ref": "#/components/schemas/PhotoVariants"
           },
           "distance_band": {
             "type": [
