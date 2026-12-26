@@ -1,3 +1,4 @@
+import { documentProblem, type DocumentProblem } from '../media/document-check';
 import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
 import {
   recomputeProfileStrength,
@@ -133,9 +134,23 @@ export const processEvidence = async (
   providers: MediaProviders,
   asset: { id: string; kind: CleanedKind; mime_type: string; storage_key: string },
   signal?: AbortSignal,
-): Promise<void> => {
+): Promise<DocumentProblem | null> => {
   const options = signal ? { signal } : {};
   const upload = await getObjectBytes(targets.quarantine, asset.storage_key, options);
+  // P-1055 (TRX-831; GAP-MOD04-43): evidence a person will open carries nothing that runs, acts
+  // or embeds. A PDF that does (or that cannot be read through) is rejected and its raw upload
+  // deleted at once; nothing of it reaches `originals`.
+  const problem = upload ? documentProblem(asset.mime_type, upload) : null;
+  if (problem) {
+    await deleteObject(targets.quarantine, asset.storage_key, options);
+    await withWorkerTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE media_assets
+           SET status = 'rejected', face_match = 'not_required', moderation_status = 'rejected'
+         WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
+    );
+    return problem;
+  }
   if (upload) {
     const cleaned = await providers.transcoder.process({
       kind: 'evidence',
@@ -155,6 +170,7 @@ export const processEvidence = async (
          SET status = 'active', face_match = 'not_required'
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
   );
+  return null;
 };
 
 export interface MediaProcessDeps {
@@ -174,11 +190,19 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
       const providers = deps.providers();
       if (asset.kind === 'evidence') {
-        await processEvidence(database, storage.targets, providers, asset, signal);
+        // P-1055: with the evidence token when one is set.
+        const refused = await processEvidence(
+          database,
+          storage.evidence ?? storage.targets,
+          providers,
+          asset,
+          signal,
+        );
         logger.info('media processed', {
           media_id: asset.id,
           kind: asset.kind,
-          outcome: 'evidence',
+          outcome: refused ? 'evidence_refused' : 'evidence',
+          ...(refused ? { problem: refused } : {}),
         });
         return;
       }

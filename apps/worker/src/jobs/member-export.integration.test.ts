@@ -141,16 +141,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       VALUES (${me}::uuid, decode(repeat('ab', 32), 'hex'), 'ios', 'Synthetic phone')`;
     const photoKey = `u/${me}/${run}/photo`;
     const photo = new Uint8Array(4096).map((_, i) => (i * 13) % 256);
+    // P-1055: as media.process leaves a photo: the clean `review` rendition in `variants`, and
+    // nothing in `originals` (the raw upload is only ever in quarantine).
+    const reviewKey = `u/${me}/${run}/original.jpg`;
+    const variants = JSON.stringify({
+      review: { key: reviewKey, mime: 'image/jpeg', bytes: photo.length },
+    });
     const [asset] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
-                                moderation_status)
+                                moderation_status, variants)
       VALUES (${me}::uuid, 'photo', ${photoKey}, 'image/jpeg', ${photo.length}, 'active',
-              'not_required', 'approved')
+              'not_required', 'approved', ${variants}::text::jsonb)
       RETURNING id::text AS id`;
     await owner`
       INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
       VALUES (${me}::uuid, ${asset!.id}::uuid, 'photo', 1, true)`;
-    s3.seed('media-originals', photoKey, photo, 'image/jpeg');
+    s3.seed('media-variants', reviewKey, photo, 'image/jpeg');
+    s3.seed('media-quarantine', photoKey, new Uint8Array([0xff, 0xd8, 0xff, 0xe1]), 'image/jpeg');
     const [match] = await owner<{ id: string }[]>`
       INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
       VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day')
@@ -253,6 +260,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       .join('\n');
     expect(everything).not.toContain(other);
     expect(everything).not.toContain(photoKey);
+    expect(everything).not.toContain(reviewKey);
     expect(everything).not.toContain('fingerprint');
     expect(everything).not.toContain('Taken back');
 

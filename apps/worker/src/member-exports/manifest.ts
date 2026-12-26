@@ -138,16 +138,23 @@ export const readPhotos = async (database: Database, memberId: string) => {
                m.created_at, pm.position, pm.is_main, pm.hidden_until,
                CASE WHEN pm.hidden_reason = 'moderation' THEN NULL ELSE pm.hidden_reason END
                  AS hidden_reason,
-               m.storage_key
+               m.variants -> 'review' ->> 'key' AS review_key,
+               m.variants -> 'review' ->> 'mime' AS review_mime
           FROM profile_media pm JOIN media_assets m ON m.id = pm.media_id
          WHERE pm.user_id = ${memberId}::uuid AND pm.kind = 'photo' AND m.kind = 'photo'
            AND m.deleted_at IS NULL AND m.status IN ('active', 'hidden')
          ORDER BY pm.position, m.created_at`,
   );
-  return found.map(({ storage_key, ...meta }) => ({
-    meta: { ...meta, file: photoFileName(meta) },
-    storageKey: String(storage_key),
-  }));
+  // P-1055 (TRX-831): the photo in the archive is its clean `review` rendition in `variants`, the
+  // copy the member's matches see (metadata stripped by `media.process`). A member photo is never
+  // written to `originals`, so reading there failed every export with `photo_missing`.
+  return found.map(({ review_key, review_mime, ...row }) => {
+    const meta = { ...row, ...(typeof review_mime === 'string' ? { mime_type: review_mime } : {}) };
+    return {
+      meta: { ...meta, file: photoFileName(meta) },
+      variantKey: typeof review_key === 'string' ? review_key : null,
+    };
+  });
 };
 
 const EXTENSIONS: Record<string, string> = {

@@ -29,8 +29,10 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       variants: target('media-variants'),
     },
   });
-  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9]);
-  const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9]);
+  const JPEG = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+  ]);
+  const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]);
 
   beforeAll(() => {
     worker = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 2 });
@@ -487,20 +489,51 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
 
   describe('evidence (P-0503, TRX-292, GAP-MOD09-61)', () => {
     /** An evidence upload the API has completed: in quarantine, `processing`, no slot. */
-    const evidence = async (memberId: string, seed = true) => {
+    const evidence = async (
+      memberId: string,
+      seed = true,
+      file: { mime: string; bytes: Uint8Array } = { mime: 'image/jpeg', bytes: JPEG },
+    ) => {
       const [row] = await worker.db.execute<{ id: string }>(sql`
         INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status)
         VALUES (${memberId}::uuid, 'evidence', ${`tmp/${run}/${crypto.randomUUID()}`},
-                'image/jpeg', ${JPEG.length}, 'processing')
+                ${file.mime}, ${file.bytes.length}, 'processing')
         RETURNING id::text AS id`);
       const id = row!.id;
       const key = `u/${memberId}/${id}`;
       await worker.db.execute(
         sql`UPDATE media_assets SET storage_key = ${key} WHERE id = ${id}::uuid`,
       );
-      if (seed) s3.seed('media-quarantine', key, JPEG, 'image/jpeg');
+      if (seed) s3.seed('media-quarantine', key, file.bytes, file.mime);
       return { id, key };
     };
+
+    test('P-1055: a PDF that acts on open is rejected and its raw upload deleted; a plain one is kept', async () => {
+      const member = await newMember(false);
+      const pdf = (catalog: string) => ({
+        mime: 'application/pdf',
+        bytes: new TextEncoder().encode(
+          `%PDF-1.7\n1 0 obj << /Type /Catalog ${catalog} >> endobj\n%%EOF\n`,
+        ),
+      });
+      const acting = await evidence(member, true, pdf('/OpenAction 2 0 R'));
+      await runJob(acting.id, providers());
+      expect({
+        original: s3.objects.has(`media-originals/${acting.key}`),
+        quarantine: s3.objects.has(`media-quarantine/${acting.key}`),
+        status: (await asset(acting.id)).status,
+        moderation: (await asset(acting.id)).moderation_status,
+      }).toEqual({
+        original: false,
+        quarantine: false,
+        status: 'rejected',
+        moderation: 'rejected',
+      });
+      const plain = await evidence(member, true, pdf(''));
+      await runJob(plain.id, providers());
+      expect((await asset(plain.id)).status).toBe('active');
+      expect(s3.objects.has(`media-originals/${plain.key}`)).toBe(true);
+    });
 
     test('the clean copy goes to originals at its key, the raw upload is deleted, the asset is active', async () => {
       const member = await newMember(false);
