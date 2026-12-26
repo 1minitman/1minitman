@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import IntroScreen from '@/app/intro/[matchId]/index';
+import IntroScreen, { shownLeft } from '@/app/intro/[matchId]/index';
 import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { useConfigStore } from '@/lib/config';
@@ -447,4 +447,12 @@ test('from a link: nothing opens the intro until the member taps Start (P-1045)'
   await fireEvent.press(screen.getByTestId('intro.start'));
   await flush();
   expect(calls.open).toHaveBeenCalledTimes(1);
+});
+
+test('with reduced motion the number steps every 10 s, never below the time left (P-1077)', () => {
+  expect(shownLeft(43, true)).toBe(50);
+  expect(shownLeft(40, true)).toBe(40);
+  expect(shownLeft(1, true)).toBe(10);
+  expect(shownLeft(0, true)).toBe(0);
+  expect(shownLeft(43, false)).toBe(43);
 });
