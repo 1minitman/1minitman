@@ -181,7 +181,7 @@ describe('RevenueCat webhooks (rule 3)', () => {
     expect(off.verify({ rawBody: new Uint8Array(), headers })).toBe(false);
   });
 
-  test('Resend and Termii are unchanged: unset, they have no route (404)', async () => {
+  test('P-1038 L9: Resend and Termii unset answer the same 503 as RevenueCat unset', async () => {
     const { logger } = quietLogger();
     const intake = createWebhookIntake({
       store: createMemoryWebhookStore(),
@@ -206,14 +206,15 @@ describe('RevenueCat webhooks (rule 3)', () => {
       webhooks: intake,
       logger,
     });
-    expect(intake.vendorFor('resend')).toBeUndefined();
-    expect(intake.vendorFor('termii')).toBeUndefined();
+    expect(intake.vendorFor('resend')?.available?.()).toBe(false);
+    expect(intake.vendorFor('termii')?.available?.()).toBe(false);
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.onError(errorHandler);
     app.notFound(notFoundHandler);
     app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
-    expect((await post(app, body('evt_r'), SECRET, 'resend')).status).toBe(404);
+    expect((await post(app, body('evt_r'), SECRET, 'resend')).status).toBe(503);
+    expect((await post(app, body('evt_t'), SECRET, 'termii')).status).toBe(503);
   });
 });
 

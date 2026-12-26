@@ -366,7 +366,7 @@ function MediaQueue() {
       {bulkBar}
       {bulkRefusal ? (
         <div className="mb-4" data-testid="media.bulk_refused">
-          <Notice tone="warning" title={t(bulkRefusal)} />
+          <Notice live tone="warning" title={t(bulkRefusal)} />
         </div>
       ) : null}
       {body()}
@@ -405,7 +405,7 @@ function MediaQueue() {
           ? { reasons: reasons.data ?? [], reasonsLoading: reasons.isPending }
           : {})}
         busy={actions.busy}
-        notice={bulkRefusal ? <Notice tone="warning" title={t(bulkRefusal)} /> : undefined}
+        notice={bulkRefusal ? <Notice live tone="warning" title={t(bulkRefusal)} /> : undefined}
         onConfirm={(reason, code) => void sendBulk(reason, code)}
         onClose={() => {
           setBulk(null);

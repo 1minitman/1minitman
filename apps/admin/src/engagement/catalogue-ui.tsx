@@ -30,7 +30,8 @@ export const KindTabs = ({ current }: { current: CatalogueKind }) => (
             className={
               kind === current
                 ? 'inline-flex min-h-10 items-center rounded-sm bg-inverse-bg px-3 font-semibold text-inverse-fg'
-                : 'inline-flex min-h-10 items-center rounded-sm border border-border px-3 font-semibold'
+                : // P-1080 (TRX-856): the control border (3:1), not the divider colour.
+                  'inline-flex min-h-10 items-center rounded-sm border border-border-strong px-3 font-semibold'
             }
           >
             {t(KIND_TITLE[kind])}

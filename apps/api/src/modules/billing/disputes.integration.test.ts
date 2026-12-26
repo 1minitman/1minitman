@@ -158,6 +158,48 @@ describe.skipIf(!url || !ownerUrl)('disputes on PostgreSQL', () => {
     expect(await store.get(crypto.randomUUID())).toBeNull();
   });
 
+  // P-1042 (TRX-818): opening a dispute shows its evidence pack, and building the pack answers
+  // with it, so each writes `member.view` for the paying member; an unknown id writes nothing.
+  test('P-1042: opening a dispute or building its pack writes member.view for the member', async () => {
+    const store = postgresDisputeStore(database);
+    const d = await disputed();
+    const viewsOf = async (memberId: string) =>
+      (
+        await owner<{ action: string; target_type: string; permission_key: string }[]>`
+          SELECT action, target_type, permission_key FROM admin_audit_log
+           WHERE action = 'member.view' AND target_id = ${memberId} ORDER BY created_at, id`
+      ).map((r) => ({ ...r }));
+    const read: AuditContext = {
+      actorKind: 'admin',
+      adminId: admin,
+      permissionKey: 'billing.read',
+    };
+    const opened = await store.view(read, d.id);
+    expect(opened).toMatchObject({ id: d.id, user_id: d.user });
+    expect(await viewsOf(d.user)).toEqual([
+      { action: 'member.view', target_type: 'users', permission_key: 'billing.read' },
+    ]);
+    const before = (
+      await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM admin_audit_log WHERE action = 'member.view'`
+    )[0]!.n;
+    expect(await store.view(read, crypto.randomUUID())).toBeNull();
+    const after = (
+      await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM admin_audit_log WHERE action = 'member.view'`
+    )[0]!.n;
+    expect(after).toBe(before);
+    // The plain read used by the stores' own checks writes nothing.
+    await store.get(d.id);
+    expect(await viewsOf(d.user)).toHaveLength(1);
+    const pack = await store.buildEvidence(context('reviewing the chargeback'), d.id);
+    expect(pack.evidence.length).toBeGreaterThan(0);
+    expect(await viewsOf(d.user)).toEqual([
+      { action: 'member.view', target_type: 'users', permission_key: 'billing.read' },
+      { action: 'member.view', target_type: 'users', permission_key: 'billing.disputes' },
+    ]);
+  });
+
   test('an accept: recorded once with its audit row and hand-off; a second decision answers 409', async () => {
     const store = postgresDisputeStore(database);
     const d = await disputed();

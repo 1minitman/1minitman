@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { constantTimeEqual } from '../../../platform/webhooks/vendor';
 
 // TRX-639 (P-0852, refining TRX-021's "edge secret"): how the website edge signs a batch of
@@ -17,6 +17,15 @@ const SIGNATURE = /^sha256=[0-9a-f]{64}$/;
 /** The signature header's value for a body signed at `timestamp` (the edge's recipe; tests). */
 export const signRedirectBatch = (secret: string, timestamp: string, rawBody: Uint8Array): string =>
   `sha256=${createHmac('sha256', secret).update(`${timestamp}.`).update(rawBody).digest('hex')}`;
+
+/**
+ * P-1038 (TRX-814, L4): the batch's identity for the replay check, the SHA-256 (hex) of exactly
+ * the signed material, `"<timestamp>." + raw body`. A replay inside the window, or the edge's own
+ * retry of the same request, has the same hash and is counted once; a batch signed again at
+ * another second is a new batch.
+ */
+export const redirectBatchHash = (timestamp: string, rawBody: Uint8Array): string =>
+  createHash('sha256').update(`${timestamp}.`).update(rawBody).digest('hex');
 
 /**
  * True only for a well-formed timestamp within the window of `nowSeconds` and a signature that

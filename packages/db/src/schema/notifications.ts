@@ -83,6 +83,8 @@ export const notifications = pgTable('notifications', {
   recipientHash: bytea('recipient_hash'),
   recipientRefId: uuid('recipient_ref_id'),
   broadcastId: uuid('broadcast_id'),
+  /** The member the notification is about (P-1033, migration 0300); a block clears by it. */
+  actorUserId: uuid('actor_user_id'),
 });
 
 /** `notification_templates.throttle` kinds (migration 0033, GAP-MOD11-01). */

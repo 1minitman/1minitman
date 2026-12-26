@@ -70,6 +70,8 @@ const HELP_QUERY_MAX = 100;
  * stays on screen.
  */
 export default function Help() {
+  // P-1075: placeholders in fg-3 (4.5:1 or more on bg in both themes), as TextField does.
+  const placeholderColor = useThemeColor('fg-3');
   const t = useTranslate();
   const router = useRouter();
   const fg = useThemeColor('fg');
@@ -138,6 +140,8 @@ export default function Help() {
             value={typed}
             onChangeText={setTyped}
             placeholder={t('help.search')}
+            placeholderTextColor={placeholderColor}
+            maxFontSizeMultiplier={2}
             accessibilityLabel={t('help.search')}
             returnKeyType="search"
             className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
@@ -270,6 +274,8 @@ export default function Help() {
                 value={text}
                 onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
                 placeholder={t('help.feedback.placeholder')}
+                placeholderTextColor={placeholderColor}
+                maxFontSizeMultiplier={2}
                 accessibilityLabel={t('help.feedback.placeholder')}
                 className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
                 testID="help.feedback.text"

@@ -1,6 +1,7 @@
 import type {
   AdminReportDuplicateSchema,
   AdminReportEvidenceSchema,
+  AdminReportListItemSchema,
   AdminReportListQuerySchema,
   AdminReportPageSchema,
   AdminReportResolveSchema,
@@ -20,6 +21,8 @@ export type ReportTriageInput = z.output<typeof AdminReportTriageSchema>;
 export type ReportResolveInput = z.output<typeof AdminReportResolveSchema>;
 export type ReportDuplicateInput = z.output<typeof AdminReportDuplicateSchema>;
 export type ReportView = z.input<typeof AdminReportSchema>;
+/** A row of the list: no reporter and no `details` (P-1042 (TRX-818)). */
+export type ReportListItem = z.input<typeof AdminReportListItemSchema>;
 export type ReportPage = z.input<typeof AdminReportPageSchema>;
 export type ReportEvidenceView = z.input<typeof AdminReportEvidenceSchema>;
 
@@ -32,7 +35,10 @@ export interface VersionedReport {
 /** The A14 report service the routes call. */
 export interface SafetyReports {
   list(actor: ReportActor, query: ReportListQuery): Promise<ReportPage>;
-  /** One report as the list shows it, with its version (P-0653); 404 outside the actor's scope. */
+  /**
+   * One report with its reporter and `details`, and its version (P-0653); 404 outside the actor's
+   * scope. Each open writes `member.view` for every member it shows (P-1042 (TRX-818)).
+   */
   get(actor: ReportActor, reportId: string): Promise<VersionedReport>;
   /** Triage under `If-Match`: `expected` is the version the admin read. */
   triage(

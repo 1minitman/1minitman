@@ -156,7 +156,7 @@ function SignIn() {
   return (
     <AuthFrame title={t('admin.auth.sign_in_title')} data-testid="sign-in">
       {shown ? (
-        <Notice tone={shown.tone} title={shown.title}>
+        <Notice live tone={shown.tone} title={shown.title}>
           {shown.body}
         </Notice>
       ) : null}

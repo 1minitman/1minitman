@@ -1,5 +1,13 @@
 import { RESTRICTION_SCOPES } from '@1minitman/contracts';
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState } from 'react';
 import type { SentRequest } from '../access/rbac-ui';
 import { t } from '../lib/i18n';
@@ -67,10 +75,15 @@ export function LadderEditor({
   const setSteps = (category: SanctionCategory, steps: StepDraft[]) =>
     setCategory(category, { steps });
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setShown(true);
     setServer(undefined);
-    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) return;
+    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.changeLadder(ladder, draft, reason);
     if (outcome.kind === 'sent') {
       setReason('');
@@ -101,7 +114,7 @@ export function LadderEditor({
     >
       {stale ? (
         <div data-testid="ladder.stale">
-          <Notice tone="warning" title={t('admin.sanctions.ladder_stale')}>
+          <Notice live tone="warning" title={t('admin.sanctions.ladder_stale')}>
             <Button variant="secondary" size="compact" type="button" onClick={onReload}>
               {t('admin.sanctions.load_latest')}
             </Button>
@@ -229,7 +242,8 @@ function CategoryEditor({
       data-testid={`ladder.category.${category}`}
       aria-labelledby={`ladder-${category}`}
     >
-      <h3 id={`ladder-${category}`} className="flex items-center gap-2 font-bold">
+      {/* P-1080 (TRX-856): an h2 like the send panel's, so no level is skipped under the h1. */}
+      <h2 id={`ladder-${category}`} className="flex items-center gap-2 font-bold">
         {categoryLabel(category)}
         <span className="font-mono text-caption text-fg-2">{category}</span>
         {changed ? (
@@ -237,7 +251,7 @@ function CategoryEditor({
             {t('admin.sanctions.changed')}
           </span>
         ) : null}
-      </h3>
+      </h2>
       <Field
         label={t('admin.sanctions.lookback')}
         hint={t('admin.sanctions.lookback_hint')}
@@ -273,7 +287,7 @@ function CategoryEditor({
             return (
               <li
                 key={index}
-                className="flex flex-col gap-2 rounded-md bg-surface-2 p-3"
+                className="flex flex-col gap-2 rounded-md bg-surface p-3"
                 data-testid="ladder.step"
               >
                 <div className="flex flex-wrap items-end gap-3">

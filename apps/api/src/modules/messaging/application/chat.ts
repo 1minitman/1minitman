@@ -82,7 +82,9 @@ export const messageView = (row: MessageRow, urls: ReadonlyMap<string, SignedMed
   effect_key: row.effectKey,
   meetup_id: row.meetupId,
   safety_verdict: row.safetyVerdict,
-  safety_flags: row.safetyFlags,
+  // P-1032 (TRX-808): always empty, for both members. The rule keys are the filter's internals;
+  // the receiver's warning is `safety_verdict`.
+  safety_flags: [] as string[],
   attachments: row.attachments.map((a) => ({
     id: a.id,
     media_id: a.mediaId,

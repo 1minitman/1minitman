@@ -148,7 +148,9 @@ export const adminI18nPublishRoute = createRoute({
   summary: 'Publish a locale',
   description:
     "The next version of the locale's snapshot: the previous one with every `reviewed` row " +
-    'applied, and any `published` row it lacks (an import). Those rows become `published`; the ' +
+    'applied, and any `published` row it lacks (an import), less any key with no row left in the ' +
+    'locale (retired by a migration; more than 50 at once needs `allow_mass_drop`, else a 409 ' +
+    '`illegal_state` with `cause: mass_drop`). Those rows become `published`; the ' +
     'snapshot is written, then recorded in `i18n_publishes` (TRX-082). Nothing to apply is a 409 ' +
     '`illegal_state` (`cause: nothing_to_publish`); 503 when the snapshot cannot be written, ' +
     'or where no durable snapshot store exists yet (GAP-MOD02-17): nothing is recorded.',

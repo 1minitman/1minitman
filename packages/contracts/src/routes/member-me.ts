@@ -78,7 +78,15 @@ export const meSettingsPutRoute = createRoute({
     'object.',
   request: { body: { content: json(MemberSettingsUpdateSchema), required: true } },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'maintenance'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'validation',
+      'maintenance',
+      // P-1034 (TRX-810): Incognito on without discovery.incognito; a profile switch before the
+      // profile exists.
+      'entitlement',
+      'illegal_state',
+    ),
     200: { description: 'The settings.', content: json(MemberSettingsSchema) },
   },
 });

@@ -122,7 +122,7 @@ const json = (value: unknown) => bytesOf(`${JSON.stringify(value, null, 2)}\n`);
 async function* entriesOf(
   database: Database,
   memberId: string,
-  originals: ObjectTarget,
+  variants: ObjectTarget,
   at: Date,
   signal: AbortSignal | undefined,
 ): AsyncGenerator<ArchiveEntry> {
@@ -134,7 +134,9 @@ async function* entriesOf(
     yield {
       name: String(photo.meta.file),
       chunks: async function* () {
-        const bytes = await getObjectBytes(originals, photo.storageKey, signal ? { signal } : {});
+        const bytes = photo.variantKey
+          ? await getObjectBytes(variants, photo.variantKey, signal ? { signal } : {})
+          : null;
         // A photo the archive lists but storage no longer holds fails the export, so nothing
         // listed is ever silently missing; the admin retry builds it again.
         if (!bytes) throw new Error('photo_missing');
@@ -185,7 +187,7 @@ export const createExportBuild = (deps: ExportBuildDeps) =>
         const path = join(dir, 'export.zip');
         const archive = await writeArchive(
           path,
-          entriesOf(database, claim.userId, media.targets.originals, now(), signal),
+          entriesOf(database, claim.userId, media.targets.variants, now(), signal),
         );
         await putObject(
           storage.target,

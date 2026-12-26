@@ -1,4 +1,4 @@
-import type { Tx } from '@1minitman/db';
+import type { EnqueueNotification, ReactionOutcome, Tx } from '@1minitman/db';
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../../platform/errors';
 import { createLogger } from '../../../platform/logger';
@@ -27,18 +27,23 @@ const store = (overrides: Partial<ReactionStore> = {}): ReactionStore => ({
   undo: () => Promise.resolve({ ok: false, refusal: 'nothing_to_undo' }),
   undoUntil: () => Promise.resolve(null),
   introWindow: () => Promise.resolve({ expiresAt: new Date(), hoursLeft: 24 }),
-  firstName: () => Promise.resolve('Zara'),
+  nickname: () => Promise.resolve('Zara'),
   hasEntitlement: () => Promise.resolve(false),
   ...overrides,
 });
 
-const service = (s: ReactionStore) =>
+const service = (s: ReactionStore, enqueued: EnqueueNotification[] = []) =>
   createReactions({
     store: s,
     servedSet: { has: () => Promise.resolve(true), add: () => Promise.resolve() },
     pendingCapture: noPendingActionCapture,
     restrictionCheckFor: () => ({ restrictedFrom: () => Promise.resolve(false) }),
-    outbox: { enqueue: () => Promise.resolve() },
+    outbox: {
+      enqueue: (_tx, notification) => {
+        enqueued.push(notification);
+        return Promise.resolve();
+      },
+    },
     publish: () => Promise.resolve(),
     logger: createLogger('error'),
     specLedger: {
@@ -90,6 +95,50 @@ describe('reaction service', () => {
         clientReactionId: MEMBER,
       }),
     ).resolves.toBeUndefined();
+  });
+
+  describe('each outbox row names the other member as its actor (P-1033 (TRX-809))', () => {
+    const recorded = (outcome: Partial<ReactionOutcome>) =>
+      store({
+        record: () =>
+          Promise.resolve({
+            ok: true,
+            outcome: {
+              reactionId: 'r-1',
+              replayed: false,
+              matchId: null,
+              matchKind: null,
+              introSessionId: null,
+              ...outcome,
+            },
+          }),
+      });
+
+    test('N01: a Like names its liker', async () => {
+      const enqueued: EnqueueNotification[] = [];
+      await service(recorded({}), enqueued).react(MEMBER, input);
+      expect(enqueued.map((n) => [n.templateCode, n.recipient, n.actor])).toEqual([
+        ['N01', { kind: 'member', userId: TARGET }, MEMBER],
+      ]);
+    });
+
+    test('N02: a Somewhat names the member who tapped it', async () => {
+      const enqueued: EnqueueNotification[] = [];
+      await service(recorded({}), enqueued).react(MEMBER, { ...input, kind: 'somewhat' });
+      expect(enqueued.map((n) => [n.templateCode, n.recipient, n.actor])).toEqual([
+        ['N02', { kind: 'member', userId: TARGET }, MEMBER],
+      ]);
+    });
+
+    test('N03: each member of a new match gets the other as the actor', async () => {
+      const enqueued: EnqueueNotification[] = [];
+      const made = { matchId: 'm-1', matchKind: 'match' as const, introSessionId: 'i-1' };
+      await service(recorded(made), enqueued).react(MEMBER, input);
+      expect(enqueued.map((n) => [n.templateCode, n.recipient, n.actor])).toEqual([
+        ['N03', { kind: 'member', userId: MEMBER }, TARGET],
+        ['N03', { kind: 'member', userId: TARGET }, MEMBER],
+      ]);
+    });
   });
 
   test('hourly outbox keys and the previous local day', () => {

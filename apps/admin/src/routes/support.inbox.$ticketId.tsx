@@ -356,7 +356,7 @@ function Ticket({
       ) : null}
       {caseRef ? (
         <div className="mb-4" data-testid="support.case_ref">
-          <Notice tone="success" title={t('admin.support.escalated', { ref: caseRef })} />
+          <Notice live tone="success" title={t('admin.support.escalated', { ref: caseRef })} />
         </div>
       ) : null}
 

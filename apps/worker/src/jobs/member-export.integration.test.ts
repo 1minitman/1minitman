@@ -1,3 +1,4 @@
+import { holdFixture } from '../platform/test-holds';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -141,16 +142,23 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       VALUES (${me}::uuid, decode(repeat('ab', 32), 'hex'), 'ios', 'Synthetic phone')`;
     const photoKey = `u/${me}/${run}/photo`;
     const photo = new Uint8Array(4096).map((_, i) => (i * 13) % 256);
+    // P-1055: as media.process leaves a photo: the clean `review` rendition in `variants`, and
+    // nothing in `originals` (the raw upload is only ever in quarantine).
+    const reviewKey = `u/${me}/${run}/original.jpg`;
+    const variants = JSON.stringify({
+      review: { key: reviewKey, mime: 'image/jpeg', bytes: photo.length },
+    });
     const [asset] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
-                                moderation_status)
+                                moderation_status, variants)
       VALUES (${me}::uuid, 'photo', ${photoKey}, 'image/jpeg', ${photo.length}, 'active',
-              'not_required', 'approved')
+              'not_required', 'approved', ${variants}::text::jsonb)
       RETURNING id::text AS id`;
     await owner`
       INSERT INTO profile_media (user_id, media_id, kind, position, is_main)
       VALUES (${me}::uuid, ${asset!.id}::uuid, 'photo', 1, true)`;
-    s3.seed('media-originals', photoKey, photo, 'image/jpeg');
+    s3.seed('media-variants', reviewKey, photo, 'image/jpeg');
+    s3.seed('media-quarantine', photoKey, new Uint8Array([0xff, 0xd8, 0xff, 0xe1]), 'image/jpeg');
     const [match] = await owner<{ id: string }[]>`
       INSERT INTO matches (user_a, user_b, kind, intro_expires_at)
       VALUES (${low}::uuid, ${high}::uuid, 'match', now() + interval '1 day')
@@ -253,6 +261,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
       .join('\n');
     expect(everything).not.toContain(other);
     expect(everything).not.toContain(photoKey);
+    expect(everything).not.toContain(reviewKey);
     expect(everything).not.toContain('fingerprint');
     expect(everything).not.toContain('Taken back');
 
@@ -369,6 +378,33 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('member data exports', () 
     expect(await rowOf(old)).toBeNull();
     await purge();
     expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+  });
+
+  test('P-1058: under a legal hold the file still goes at link expiry, but the 30-day-old row stays', async () => {
+    const holds = holdFixture();
+    try {
+      const held = await member();
+      const free = await member();
+      await holds.hold('user', held);
+      const expiring = await exportRow(held, 'requested', 2);
+      for (let i = 0; i < 5 && (await rowOf(expiring))!.status !== 'ready'; i += 1) await build();
+      expect(await rowOf(expiring)).toMatchObject({ status: 'ready' });
+      await owner`UPDATE data_export_requests SET ready_at = now() - interval '8 days',
+                    link_expires_at = now() - interval '1 day' WHERE id = ${expiring}::uuid`;
+      const heldOld = await exportRow(held, 'failed', 31);
+      const freeOld = await exportRow(free, 'failed', 31);
+      await createExportsPurge({ storage: exportsStorage, appEnv: 'test' }).handle(
+        {},
+        { database: worker, logger: recordingLogger() },
+      );
+      // The link is a security control: the archive goes even under a hold (coordinator ruling).
+      expect(await rowOf(expiring)).toMatchObject({ status: 'expired', storage_key: null });
+      expect(await getObjectBytes(target('exports'), memberExportKey(expiring))).toBeNull();
+      expect(await rowOf(heldOld)).not.toBeNull();
+      expect(await rowOf(freeOld)).toBeNull();
+    } finally {
+      await holds.cleanup();
+    }
   });
 
   // ---- the orphan sweep (P-0709, TRX-487; GAP-MOD16-50; coordinator rulings of 20 Dec 2026) -----

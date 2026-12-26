@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -238,9 +239,12 @@ export const AGE_CHECK_DOCUMENT_SECONDS = DEFAULT_DOWNLOAD_URL_SECONDS;
 /**
  * A signed link to the ID a member sent (GAP-MOD09-23, GAP-MOD09-61): the `originals` object at
  * `media_assets.storage_key`, for 5 minutes. Only while the request holds a sent ID (409
- * `illegal_state`; the document goes with the decision) whose media is processed and active (409
- * `media_not_ready`: a raw or unscanned upload is never signed). 404 outside the actor's scope; 503
- * when object storage is not set, checked last so the request's own state answers first.
+ * `illegal_state` when none was sent) whose media is processed and active (409 `media_not_ready`:
+ * a raw or unscanned upload is never signed). The ID is kept after the decision for
+ * `retention.age_check_id_days` (365, DB-06: 12 months) and opens in that time; then
+ * `retention.purge` deletes it and clears `media_id` (P-1053), and a sent ID that is gone (no
+ * `media_id`, or its asset deleted or missing) is 404 `not_found`. 404 outside the actor's scope;
+ * 503 when object storage is not set, checked last so the request's own state answers first.
  */
 export const openAgeCheckDocument = async (
   tx: Tx,
@@ -261,24 +265,38 @@ export const openAgeCheckDocument = async (
       FROM age_verification_requests WHERE id = ${ageCheckId}::uuid`);
   if (!request?.case_id) throw new ProblemError('not_found');
   await caseInScope(tx, actor, request.case_id);
-  if (!request.media_id || !request.sent) {
+  if (!request.sent) {
     throw new ProblemError('illegal_state', {
-      detail: 'This age check holds no ID: none was sent, or it went with the decision.',
+      detail: 'This age check holds no ID: none was sent.',
     });
   }
-  const [media] = await tx.execute<{ status: string; key: string; mime: string; own: boolean }>(
+  const gone = () =>
+    new ProblemError('not_found', {
+      detail: 'The ID sent for this age check was deleted when its retention ended.',
+    });
+  // P-1053: sent, then purged after its retention (media_id cleared) or its asset deleted.
+  if (!request.media_id) throw gone();
+  const [media] = await tx.execute<{
+    status: string;
+    key: string;
+    mime: string;
+    own: boolean;
+    deleted: boolean;
+  }>(
     sql`
       SELECT status::text AS status, storage_key AS key, mime_type AS mime,
-             user_id = ${request.member}::uuid AS own
+             user_id = ${request.member}::uuid AS own,
+             (deleted_at IS NOT NULL OR status = 'deleted') AS deleted
         FROM media_assets WHERE id = ${request.media_id}::uuid`,
   );
+  if (!media || media.deleted) throw gone();
   // Defence in depth: the document is the member's own upload, never another member's media.
-  if (media && !media.own) {
+  if (!media.own) {
     throw new ProblemError('illegal_state', {
       detail: "This age check's document is not the member's own upload.",
     });
   }
-  if (!media || media.status !== 'active') {
+  if (media.status !== 'active') {
     throw new ProblemError('media_not_ready', {
       detail: 'The ID has not been processed yet; only a processed file is opened.',
     });
@@ -290,7 +308,8 @@ export const openAgeCheckDocument = async (
   }
   const link = storage.presignDownload(
     { bucket: 'originals', key: media.key },
-    { expiresInSeconds: linkSeconds, responseContentType: media.mime },
+    // P-1055 (TRX-831): the accepted type, and a PDF saved rather than shown (`linkHeaders`).
+    { expiresInSeconds: linkSeconds, ...linkHeaders(media.mime) },
   );
   return { url: link.url, mime_type: media.mime, expires_at: link.expiresAt.toISOString() };
 };
