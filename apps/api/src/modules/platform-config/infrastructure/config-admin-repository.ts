@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { translate } from '@1minitman/i18n';
 import { sql, type SQL } from 'drizzle-orm';
@@ -170,7 +171,7 @@ export const createConfigAdminRepository = (database: Database): ConfigAdminRepo
             key,
           ),
           body: context.reason ?? null,
-          link: `/platform/flags/${key}`,
+          link: ADMIN_NOTICE_LINKS.flag(key),
           dedupeKey: `flag-kill:${key}`,
         });
         const [flag] = (await tx.execute(

@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import { defineJob } from '../platform/job';
@@ -126,7 +127,7 @@ export const expireApprovals = async (
          ORDER BY n`;
       const admins = closed.map((row) => row.requested_by);
       const titles = closed.map((row) => expiredTitle(row.action));
-      const links = ids.map((id) => `/access/approvals/${id}`);
+      const links = ids.map(ADMIN_NOTICE_LINKS.approval);
       const keys = ids.map((id) => `approval:${id}:expired`);
       await tx`
         INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)

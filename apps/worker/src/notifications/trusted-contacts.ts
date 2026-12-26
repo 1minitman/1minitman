@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { mintShareToken, type Database, type Tx } from '@1minitman/db';
 import { SenderError, type SmsSender } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
@@ -334,7 +335,7 @@ export const deliverTrustedOne = async (
         INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
         SELECT DISTINCT u.id, ${CONTACT_UNREACHED_NOTICE}, 1,
                ${`Trusted contact not reached (…${step.last4})`},
-               '/safety/escalations', ${`${CONTACT_UNREACHED_NOTICE}:${step.id}`}
+               ${ADMIN_NOTICE_LINKS.escalations()}, ${`${CONTACT_UNREACHED_NOTICE}:${step.id}`}
           FROM admin_users u
           JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
                                   AND (ur.expires_at IS NULL OR ur.expires_at > now())

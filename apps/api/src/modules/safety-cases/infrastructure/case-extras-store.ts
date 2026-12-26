@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { translate } from '@1minitman/i18n';
@@ -68,7 +69,7 @@ export const notifyWatchers = async (
     VALUES ${sql.join(
       watchers.map(
         (adminId) => sql`(${adminId}::uuid, ${CASE_DECIDED_NOTIFICATION}, 2, ${title},
-          ${event.decision}, ${`/safety/cases/${event.caseId}`}, ${`case-decided:${event.caseId}`})`,
+          ${event.decision}, ${ADMIN_NOTICE_LINKS.case(event.caseId)}, ${`case-decided:${event.caseId}`})`,
       ),
       sql`, `,
     )}

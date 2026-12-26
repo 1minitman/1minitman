@@ -1,4 +1,8 @@
-import { ADMIN_CONFIG_CHANGED, type AdminConfigChangedData } from '@1minitman/contracts';
+import {
+  ADMIN_CONFIG_CHANGED,
+  ADMIN_NOTICE_LINKS,
+  type AdminConfigChangedData,
+} from '@1minitman/contracts';
 import { translate } from '@1minitman/i18n';
 import type { ApprovalExecutor } from '../../admin-access';
 import type { AdminEventInput } from '../../../platform/realtime';
@@ -13,14 +17,17 @@ export type ConfigKind = AdminConfigChangedData['kind'];
 /** Sends one event to one admin's live tabs (`AdminStreamHub.publishToAdmin`). */
 export type ConfigNews = (adminId: string, event: AdminEventInput) => Promise<void>;
 
-/** The console page of each kind; flags, remote config, rate limits and vendors by key. */
+/**
+ * The console page of each kind: a flag by key; remote config, rate limits and vendors have no
+ * page per key, so their list (P-1105: `/platform/vendors/<key>` and the like had no route).
+ */
 const LINKS: Record<ConfigKind, (key: string) => string> = {
-  flag: (key) => `/platform/flags/${key}`,
-  remote_config: (key) => `/platform/remote-config/${key}`,
-  rate_limit: (key) => `/platform/rate-limits/${key}`,
-  vendor: (key) => `/platform/vendors/${key}`,
-  country: () => '/platform/markets',
-  city: () => '/platform/markets',
+  flag: ADMIN_NOTICE_LINKS.flag,
+  remote_config: ADMIN_NOTICE_LINKS.remoteConfig,
+  rate_limit: ADMIN_NOTICE_LINKS.rateLimits,
+  vendor: ADMIN_NOTICE_LINKS.vendors,
+  country: ADMIN_NOTICE_LINKS.markets,
+  city: ADMIN_NOTICE_LINKS.markets,
 };
 
 /** The bell title: "Config change approved: {target}", the target being the kind and key. */
