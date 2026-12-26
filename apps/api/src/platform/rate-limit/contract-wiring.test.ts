@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApp, type AppDeps } from '../../app';
 import { createCheckReadiness } from '../../modules/system';
 import { createTestNotifications } from '../../modules/notifications';
-import { unwiredFormTimings } from '../../modules/public-forms';
+import { FORM_POLICIES, unwiredFormTimings } from '../../modules/public-forms';
 import { createAdminGuards, createMemberGuards, type MemberAuthPorts } from '../auth';
 import { denyAllAdminAuthPorts } from '../auth/admin';
 import { createRouter } from '../http/router';
@@ -227,5 +227,160 @@ describe('every policy a contract names is counted on its route (P-1050)', () =>
     const counted: string[] = [];
     const app = appWith(recording(counted));
     expect(await unenforced(app, Object.values(PAIRED), counted)).toEqual([]);
+  });
+});
+
+// P-1051 (TRX-827): the other direction. Every policy key the API counts by name, on a route
+// (`rateLimit`, `enforceRateLimit`) or in a handler or service (`checkRateLimit`, a counter's
+// `hit`, an injected `limit`), is seeded in rate_limit_policies with the scope the code counts it
+// by: a key with no row is never enforced, and a row of another scope counts the wrong subject.
+// Keys handed on by a generic helper (`policy`, `policyKey`) are named by their callers, which are
+// read here; the per-form caps are read from FORM_POLICIES.
+
+const API_SRC = join(import.meta.dir, '../..');
+const MIGRATIONS = join(import.meta.dir, '../../../../../packages/db/migrations');
+
+/** The scope each counted key's subject is resolved by in the code. */
+const COUNTED_SCOPES: Readonly<Record<string, string>> = {
+  'admin.abuse_rule_test': 'account',
+  'admin.search': 'account',
+  'billing.checkout': 'account',
+  'billing.reads': 'account',
+  'billing.restore': 'account',
+  'billing.trial': 'account',
+  'calls.user': 'account',
+  'chat.actions': 'account',
+  'chat.typing': 'account',
+  'discovery.count': 'account',
+  'events.user': 'account',
+  'export.user': 'account',
+  'feedback.send': 'account',
+  'group_messages.user': 'account',
+  'login.account': 'account',
+  'login.account_ip': 'account',
+  'login.ip': 'ip',
+  'media.upload': 'account',
+  'member.location': 'account',
+  'messages.user': 'account',
+  'otp.phone_start.ip': 'ip',
+  'otp.verify.ip': 'ip',
+  'privacy.request': 'account',
+  'public.forms': 'ip',
+  'public.forms.careers_apply': 'ip',
+  'public.forms.contact': 'ip',
+  'public.forms.investor_contact': 'ip',
+  'public.forms.newsletter': 'ip',
+  'public.forms.story_submission': 'ip',
+  'public.forms.waitlist': 'ip',
+  'public.unsubscribe.ip': 'ip',
+  'public.unsubscribe.token': 'account',
+  'reactions.user': 'account',
+  'reports.user': 'account',
+  'reset.start.global': 'global',
+  'reset.start.ip': 'ip',
+  'safety.help': 'account',
+  'share.read': 'ip',
+  'signup.device': 'device',
+  'signup.ip': 'ip',
+  'sms.country': 'country',
+  'sms.global': 'global',
+  'stories.partner_mail': 'ip',
+  'support.messages': 'account',
+  'trusted_contacts.add': 'account',
+  'verify_phone.account': 'account',
+  'verify_phone.ip': 'ip',
+  'webhooks.inbound': 'ip',
+};
+
+const sourceFiles = (dir: string): string[] =>
+  readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return sourceFiles(path);
+    return name.endsWith('.ts') && !name.endsWith('.test.ts') ? [path] : [];
+  });
+
+/** A file's code without its comment lines (examples in doc comments are not wiring). */
+const codeOf = (path: string) =>
+  readFileSync(path, 'utf8')
+    .split('\n')
+    .filter((line) => !/^\s*(\/\/|\/\*|\*)/.test(line))
+    .join('\n');
+
+const KEY_ARG = String.raw`('[a-z0-9_.]+'|[A-Z][A-Z0-9_]*)`;
+const COUNTING_CALLS = [
+  String.raw`\brateLimit\(\s*[^,()]+,\s*`,
+  String.raw`\benforceRateLimit\(\s*c\s*,\s*[^,()]+,\s*`,
+  String.raw`\bcheckRateLimit\(\s*[^,()]+,\s*`,
+  String.raw`\brefuseOverLimit\(\s*[^,()]+,\s*`,
+  String.raw`\bformLimit\(\s*[^,()]+,\s*`,
+  String.raw`\.hit\(\s*`,
+].map((call) => new RegExp(call + KEY_ARG, 'g'));
+// An injected `limit('policy', subject)` names its key as a literal (a query's `.limit(n)` never).
+COUNTING_CALLS.push(/\blimit\(\s*('[a-z0-9_]+\.[a-z0-9_.]+')/g);
+
+/** Every policy key the API's code counts by name, from a literal or a named constant. */
+const countedKeys = () => {
+  const files = sourceFiles(API_SRC).map(codeOf);
+  const constants = new Map<string, string>();
+  for (const code of files) {
+    for (const m of code.matchAll(/\bconst ([A-Z][A-Z0-9_]*)\s*=\s*'([a-z0-9_]+\.[a-z0-9_.]+)'/g)) {
+      constants.set(m[1]!, m[2]!);
+    }
+  }
+  const keys = new Set<string>(Object.values(FORM_POLICIES));
+  const unresolved: string[] = [];
+  for (const code of files) {
+    for (const call of COUNTING_CALLS) {
+      for (const m of code.matchAll(call)) {
+        const arg = m[1]!;
+        const key = arg.startsWith("'") ? arg.slice(1, -1) : constants.get(arg);
+        if (key === undefined) unresolved.push(arg);
+        else keys.add(key);
+      }
+    }
+  }
+  return { keys, unresolved };
+};
+
+/** Each seeded policy's scope, from the migrations' INSERT INTO rate_limit_policies rows. */
+const seededScopes = () => {
+  const scopes = new Map<string, string>();
+  for (const file of readdirSync(MIGRATIONS)
+    .filter((name) => name.endsWith('.sql'))
+    .sort()) {
+    const text = readFileSync(join(MIGRATIONS, file), 'utf8');
+    const rows =
+      /\(\s*'([a-z0-9_]+\.[a-z0-9_.]+)'\s*,\s*'(ip|device|account|phone|email|account_ip|country|global)'\s*,\s*\d+\s*,/g;
+    for (const m of text.matchAll(rows)) scopes.set(m[1]!, m[2]!);
+  }
+  return scopes;
+};
+
+describe('every policy counted in code is seeded, with its scope (P-1051)', () => {
+  test('each key the API counts by name has a row of the scope the code counts it by', () => {
+    const { keys, unresolved } = countedKeys();
+    expect(unresolved).toEqual([]);
+    // The list above is the code's: a new counted key is added there with its scope.
+    expect([...keys].sort()).toEqual(Object.keys(COUNTED_SCOPES).sort());
+    const seeded = seededScopes();
+    const wrong = [...keys]
+      .filter((key) => seeded.get(key) !== COUNTED_SCOPES[key])
+      .map(
+        (key) => `${key}: counted by ${COUNTED_SCOPES[key]}, seeded ${seeded.get(key) ?? 'never'}`,
+      );
+    expect(wrong).toEqual([]);
+  });
+
+  test('controls: the scan finds a key on a route, through a constant, and refuses one it cannot read', () => {
+    const sample = [
+      "router.on('POST', '/x', rateLimit(deps.rateLimits, 'test.literal'));",
+      'const TEST_POLICY = ' + "'test.constant';",
+      'await enforceRateLimit(c, deps.rateLimits, TEST_POLICY, id);',
+    ].join('\n');
+    const found = COUNTING_CALLS.flatMap((call) => [...sample.matchAll(call)].map((m) => m[1]));
+    expect(found.sort()).toEqual(["'test.literal'", 'TEST_POLICY']);
+    // A seeded row's scope is read from the row, not from the description.
+    expect(seededScopes().get('otp.verify.ip')).toBe('ip');
+    expect(seededScopes().get('calls.user')).toBe('account');
   });
 });

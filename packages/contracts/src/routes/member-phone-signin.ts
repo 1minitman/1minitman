@@ -62,7 +62,8 @@ export const phoneVerifyRoute = createRoute({
     'off, as at `start`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh ' +
     'token is set in the HttpOnly cookie and left out (TRX-145).',
   security: NO_AUTH,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  // P-1051 (TRX-827): code checks per caller address, besides the per-number lock.
+  [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.ip',
   request: { headers: ClientModeHeadersSchema, body: json(PhoneVerifyRequestSchema) },
   responses: {
     ...problemResponses(
@@ -72,6 +73,7 @@ export const phoneVerifyRoute = createRoute({
       'code_wrong',
       'code_expired',
       'locked',
+      'rate_limited',
       'csrf_failed',
       'dependency_unavailable',
       'feature_disabled',

@@ -1208,6 +1208,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountCallRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberCalls ?? { flags: CALLS_OFF }),
     });
     // MOD-10-API-01: the plans read (no sign-in).

@@ -102,7 +102,8 @@ export const deviceVerifyRoute = createRoute({
     'alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: ' +
     'web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).',
   security: NO_AUTH,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  // P-1051 (TRX-827): code checks per caller address, besides the per-destination lock.
+  [RATE_LIMIT_POLICY_EXTENSION]: 'otp.verify.ip',
   request: { headers: ClientModeHeadersSchema, body: json(DeviceVerifyRequestSchema) },
   responses: {
     ...problemResponses(
@@ -112,6 +113,7 @@ export const deviceVerifyRoute = createRoute({
       'code_wrong',
       'code_expired',
       'locked',
+      'rate_limited',
       'dependency_unavailable',
     ),
     200: {

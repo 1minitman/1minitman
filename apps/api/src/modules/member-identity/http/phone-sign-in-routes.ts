@@ -3,6 +3,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PhoneSignIn } from '../application/phone-sign-in';
+import { OTP_VERIFY_IP_POLICY } from '../domain/otp';
 import { answerSignedIn, codeSent, detailsOf, ipOf, platformOf } from './sign-in-routes';
 import { clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
@@ -35,6 +36,8 @@ export const mountPhoneSignInRoutes = (router: Router, deps: PhoneSignInRoutesDe
     return c.json({ ...codeSent(sent), challenge_id: sent.challengeId }, 202);
   });
 
+  // P-1051 (TRX-827): code checks per address, beside the per-number lock.
+  router.on('POST', '/auth/phone/verify', rateLimit(deps.rateLimits, OTP_VERIFY_IP_POLICY));
   router.openapi(phoneVerifyRoute, async (c) => {
     const web = webMode(c, deps.web);
     const body = c.req.valid('json');

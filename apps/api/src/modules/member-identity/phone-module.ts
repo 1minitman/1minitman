@@ -3,6 +3,7 @@ import type { Logger } from '../../platform/logger';
 import type { CodePhoneSender } from './application/member-sign-in';
 import { createPhoneSignIn, type PhoneSignIn } from './application/phone-sign-in';
 import type { SimSwapSignal } from './application/sim-swap';
+import type { SmsGate } from './application/sms-gate';
 import { createPhoneSignInStore } from './infrastructure/phone-sign-in-store';
 import { createSignInStore } from './infrastructure/sign-in-store';
 import type { CredentialCore, SignInModule } from './index';
@@ -18,6 +19,8 @@ export interface PhoneSignInModuleDeps {
   appEnv: string;
   /** `SIM_SWAP_SIGNAL` (rule 15); unset asks nothing. */
   simSwap?: SimSwapSignal;
+  /** P-1051 (TRX-827): the country allow-list and SMS caps; absent (tests), none. */
+  smsGate?: SmsGate;
   logger: Logger;
 }
 
@@ -35,4 +38,5 @@ export const createPhoneSignInModule = (deps: PhoneSignInModuleDeps): PhoneSignI
     logger: deps.logger,
     ...(deps.sender ? { sender: deps.sender } : {}),
     ...(deps.simSwap ? { simSwap: deps.simSwap } : {}),
+    ...(deps.smsGate ? { smsGate: deps.smsGate } : {}),
   });

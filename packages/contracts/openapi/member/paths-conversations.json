@@ -1065,7 +1065,7 @@
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "calls.user",
         "summary": "Start an audio or video call (MF4)",
         "description": "Gold (`calls.audio_video`; 403 `entitlement`, upsell `D15` Gold), inside an existing chat only; one ringing call per conversation (409 `illegal_state`). Never recorded. Deferred: 404 `feature_disabled` while `calls.enabled` is off (MF4 shows \"Coming soon\"; rule 25).",
         "parameters": [
@@ -1175,6 +1175,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {

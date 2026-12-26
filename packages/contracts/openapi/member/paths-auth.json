@@ -283,7 +283,7 @@
           "Member recovery"
         ],
         "security": [],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "otp.verify.ip",
         "summary": "Check a reset code",
         "description": "Spends the code and answers a single-use reset token.",
         "requestBody": {
@@ -364,6 +364,19 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -995,7 +1008,7 @@
         "summary": "Confirm the new device with its code (L3)",
         "description": "The right code trusts the device, opens the session and sends the member the \"New sign-in\" alert (N18, rule 11). The pending token is then spent. In cookie mode (`X-Client-Mode: web`) the refresh token is set in the web app cookie and left out (MOD-03-API-09).",
         "security": [],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "otp.verify.ip",
         "parameters": [
           {
             "schema": {
@@ -1101,6 +1114,19 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -2569,7 +2595,7 @@
         "summary": "Sign in with the SMS code (P1)",
         "description": "The right code signs the member in on this device: the code proves it, so no second step follows, and the new-device alert is still sent (GAP-MOD03-38). Three wrong codes lock the number for 30 minutes (rule 7). A number that signs nobody in only ever answers as a wrong or expired code. Send `X-Client-Platform`. 404 `feature_disabled` where phone sign-in is off, as at `start`. The web app sends `X-Client-Mode: web` and `X-CSRF: 1`: the refresh token is set in the HttpOnly cookie and left out (TRX-145).",
         "security": [],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "otp.verify.ip",
         "parameters": [
           {
             "schema": {
@@ -2677,6 +2703,19 @@
             "description": "`locked`: Locked",
             "x-problem-codes": [
               "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {

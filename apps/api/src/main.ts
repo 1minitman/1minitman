@@ -247,10 +247,14 @@ import {
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
+  RESET_START_FLOOR_MS,
   resetSessionPorts,
   createRedisResetTokens,
   createResetStore,
   createPhoneSignInModule,
+  createSmsGate,
+  postgresNumberCountry,
+  postgresSmsCapAlert,
   createSessionTokens,
   createOAuthModule,
   createSignInMethodsModule,
@@ -637,6 +641,8 @@ const memberRecovery = createPasswordReset({
   ...(sessionTokens
     ? { sessions: resetSessionPorts({ database, tokens: sessionTokens, logger }) }
     : {}),
+  // P-1051 (TRX-827): every start answers after the same least time, whether or not it mails.
+  startFloorMs: RESET_START_FLOOR_MS,
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
 // code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal
@@ -1326,11 +1332,26 @@ const memberOAuth =
 if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
   logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
 }
+// P-1049/P-1051 (TRX-825, TRX-827): the countries a paid text may go to (`sms.allowed_countries`),
+// and the gate phone sign-in and trusted contacts send through (the allow-list, sms.country and
+// sms.global). The Black Badge phone step checks the same list itself.
+const smsAllowedCountries = async (): Promise<readonly string[]> => {
+  const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+};
+const smsGate = createSmsGate({
+  countryOf: postgresNumberCountry(database),
+  allowedCountries: smsAllowedCountries,
+  limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+  // Coordinator, 26 Dec 2026: a reached cap is an ops notice (jobs.read holders), once a window.
+  capReached: postgresSmsCapAlert(database, logger),
+});
 const memberPhone = memberSignIn
   ? createPhoneSignInModule({
       database,
       core: credentialCore,
       signIn: memberSignIn,
+      smsGate,
       appEnv: env.APP_ENV,
       ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
       logger,
@@ -1841,7 +1862,10 @@ const app = createApp({
     // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
     publicSharePage: createSharePage({ store: postgresShareStore(database) }),
     // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
-    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
+    memberTrustedContacts: createTrustedContacts({
+      store: postgresTrustedContactsStore(database),
+      smsGate,
+    }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1934,10 +1958,7 @@ const app = createApp({
       pending: redisPendingPhones(redis, redisCommandTimeout),
       tracking: { ensureDraft, markStepDone, readApplicationView },
       limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
-      allowedCountries: async () => {
-        const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
-        return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-      },
+      allowedCountries: smsAllowedCountries,
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),

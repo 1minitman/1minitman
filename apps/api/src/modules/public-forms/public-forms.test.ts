@@ -13,6 +13,7 @@ import {
 import type { SiteConfig } from '../platform-config';
 import {
   createFormTokens,
+  FORM_POLICIES,
   mountFormTokenRoute,
   overFormLimit,
   publicFormPipeline,
@@ -41,7 +42,13 @@ const siteConfig = (maintenance: boolean): SiteConfig => ({
 
 const rateLimits = async (
   max = 10,
-  options: { lockoutSeconds?: number | null; isActive?: boolean; down?: boolean } = {},
+  options: {
+    lockoutSeconds?: number | null;
+    isActive?: boolean;
+    down?: boolean;
+    /** P-1051: per-form policies (key → limit an hour), besides public.forms. */
+    forms?: Record<string, number>;
+  } = {},
 ): Promise<RateLimits> => {
   const policies = createPolicyStore(
     staticPolicySource([
@@ -54,6 +61,15 @@ const rateLimits = async (
         algorithm: 'sliding_window',
         isActive: options.isActive ?? true,
       },
+      ...Object.entries(options.forms ?? {}).map(([key, maxRequests]) => ({
+        key,
+        scope: 'ip' as const,
+        maxRequests,
+        windowSeconds: 3600,
+        lockoutSeconds: null,
+        algorithm: 'sliding_window' as const,
+        isActive: true,
+      })),
     ]),
   );
   await policies.reload();
@@ -90,7 +106,7 @@ const setup = async (
   app.onError(errorHandler);
   const site = createRouter().basePath('/public/v1') as Router;
   mountFormTokenRoute(site, deps);
-  for (const form of ['contact', 'safety_report']) {
+  for (const form of ['contact', 'safety_report', 'newsletter']) {
     site.use(
       `/test/${form}`,
       ...publicFormPipeline(deps, form, { decoy: () => ({ reference: 'W-1000' }) }),
@@ -267,6 +283,36 @@ describe('the public form pipeline', () => {
     expect(codes.slice(0, 10).every((s) => s === 422)).toBe(true);
     expect(codes[10]).toBe(429);
     expect((await post('contact', {}, { 'cf-connecting-ip': '8.8.8.8' })).status).toBe(422);
+  });
+
+  test('a form over its own cap is refused (429) without using public.forms, which still caps every form', async () => {
+    const { post } = await setup({
+      max: 3,
+      limits: { forms: { [FORM_POLICIES.contact!]: 2 } },
+    });
+    const contact = [];
+    for (let i = 0; i < 3; i += 1) contact.push((await post('contact', {})).status);
+    // At the form's limit the request goes on (422: no form token); one over is refused.
+    expect(contact).toEqual([422, 422, 429]);
+    // The refused one did not count overall: one more form fits under public.forms, then 429.
+    expect((await post('newsletter', {})).status).toBe(422);
+    expect((await post('newsletter', {})).status).toBe(429);
+    // Another caller has its own allowance on both.
+    expect((await post('contact', {}, { 'cf-connecting-ip': '8.8.8.8' })).status).toBe(422);
+  });
+
+  test('every form with its own cap names a public.forms.<form> policy; the safety report has none', () => {
+    expect(
+      Object.entries(FORM_POLICIES).filter(([form, key]) => key !== `public.forms.${form}`),
+    ).toEqual([]);
+    expect(Object.keys(FORM_POLICIES).sort()).toEqual([
+      'careers_apply',
+      'contact',
+      'investor_contact',
+      'newsletter',
+      'story_submission',
+      'waitlist',
+    ]);
   });
 
   test('without a signing key every form and the token route answer 503', async () => {
