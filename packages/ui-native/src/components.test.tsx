@@ -127,3 +127,16 @@ describe('theme', () => {
     expect(screen.getByText('Inside')).toBeTruthy();
   });
 });
+
+describe('Button, a long label (P-1075; P-1081 M-18)', () => {
+  it('wraps and grows rather than clip: no fixed height, no line limit, centred', async () => {
+    const label = 'Accepter la demande de Chukwuemeka Adebayo-Okonkwo et ouvrir la conversation';
+    await render(<Button label={label} testID="test.long" />);
+    const button = screen.getByTestId('test.long');
+    expect(button.props.className).toContain('min-h-12');
+    expect(button.props.className).not.toMatch(/(^| )h-\d/);
+    const text = screen.getByText(label);
+    expect(text.props.numberOfLines).toBeUndefined();
+    expect(text.props.className).toContain('text-center');
+  });
+});
