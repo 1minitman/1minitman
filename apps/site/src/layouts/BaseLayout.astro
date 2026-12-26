@@ -1,10 +1,12 @@
 ---
 import { LOCALES, translate, type Locale } from '@1minitman/i18n';
 import { themes } from '@1minitman/tokens';
+import { PUBLIC_API_URL } from 'astro:env/client';
 import Footer from '../components/Footer.astro';
 import Header from '../components/Header.astro';
 import LanguageSuggestion from '../components/LanguageSuggestion.astro';
 import SiteBanner from '../components/SiteBanner.astro';
+import { buildLocales, pageLocales } from '../lib/build-locales';
 import { HTML_LANG, localizedPath } from '../lib/i18n';
 import type { SiteLocaleCode } from '../lib/language';
 import themeInit from '../inline/theme-init.js?raw';
@@ -21,7 +23,7 @@ interface Props {
   noindex?: boolean;
   /** False on the page that removes the service worker (/sw-kill). */
   serviceWorker?: boolean;
-  /** The locales this page is built in (W04): all of them, except English-only pages. */
+  /** The locales this page is written in (W04): all of them, except English-only pages. */
   locales?: readonly SiteLocaleCode[];
 }
 const {
@@ -31,8 +33,11 @@ const {
   path,
   noindex = false,
   serviceWorker = true,
-  locales = LOCALES,
+  locales: written = LOCALES,
 } = Astro.props;
+// P-1084 (STD-17 §7): only the locales this build makes, so no alternate or link names a page
+// that a disabled locale does not have.
+const locales = pageLocales(written, await buildLocales(PUBLIC_API_URL));
 const absolute = (p: string) => new URL(p, Astro.site).href;
 const canonical = absolute(localizedPath(locale, path));
 ---

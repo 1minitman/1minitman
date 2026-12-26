@@ -129,6 +129,13 @@ export const PLACEHOLDER_COPY = {
   'invoice.subtotal': 'GAP-MOD10-120',
   'invoice.title': 'GAP-MOD10-120',
   'invoice.total': 'GAP-MOD10-120',
+  // GAP-MOD15-35: 6 (P-1084, the website's own wording: meta description, image alts, landmark labels)
+  'site.footer.navLabel': 'GAP-MOD15-35',
+  'site.header.homeLabel': 'GAP-MOD15-35',
+  'site.header.navLabel': 'GAP-MOD15-35',
+  'site.home.description': 'GAP-MOD15-35',
+  'site.home.image1Alt': 'GAP-MOD15-35',
+  'site.home.image2Alt': 'GAP-MOD15-35',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -140,4 +147,6 @@ export type PlaceholderGap =
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
-  | 'GAP-MOD10-120';
+  | 'GAP-MOD10-120'
+  // P-1084: the website's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD15-35';
