@@ -144,6 +144,15 @@ test.describe('audit log', () => {
     await expect(page.getByTestId('audit.table').getByRole('row')).toHaveCount(5);
   });
 
+  test('Clear all takes the search and the other filters off the address (P-1108)', async ({
+    page,
+  }) => {
+    await open(page, '/access/audit?q=req_none&actor_kind=system');
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).not.toHaveURL(/[?&](q|actor_kind)=/);
+    await expect(page.getByRole('searchbox', { name: 'Request id' })).toHaveValue('');
+  });
+
   test('oldest first is kept in the address and sent to the API', async ({ page }) => {
     const console = await open(page, '/access/audit?actor_kind=system');
     await expect(page.getByTestId('audit.table').getByRole('row')).toHaveCount(2);

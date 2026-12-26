@@ -8,7 +8,7 @@ import {
   type DatePreset,
   type DateRangeValue,
 } from './date-range-filter';
-import { FilterBar, type FilterBarProps } from './filter-bar';
+import { FilterBar, SEARCH_DEBOUNCE_MS, type FilterBarProps } from './filter-bar';
 
 const labels = { moreFilters: 'More filters', clearAll: 'Clear all', closeMoreFilters: 'Close' };
 const bar = (props: Partial<FilterBarProps> = {}) => {
@@ -109,6 +109,79 @@ describe('FilterBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(onClearAll).toHaveBeenCalledOnce();
     expect(screen.getByRole('searchbox')).toHaveValue('');
+  });
+
+  // P-1108 (TRX-882): a "flaky" admin e2e found this. Under load the router writes the URL a
+  // render after Clear all; the wait for the emptied search box then wrote `without('q')` from the
+  // filters of that earlier render, and `?result=failed` came back.
+  type Url = { q?: string; result?: string };
+  const Screen = ({ routerLagMs }: { routerLagMs: number }) => {
+    const [url, setUrl] = useState<Url>({ q: 'bola', result: 'failed' });
+    const without = (): Url => {
+      const next = { ...url };
+      delete next.q;
+      return next;
+    };
+    return (
+      <>
+        <FilterBar
+          label="Filter attempts"
+          search={{
+            value: url.q ?? '',
+            // As the screens do: the rest of the URL from this render's filters.
+            onChange: (value) => setUrl(value ? { ...url, q: value } : without()),
+            label: 'Search attempts',
+            placeholder: 'Search',
+          }}
+          chips={[]}
+          onRemoveChip={() => undefined}
+          onClearAll={() => setTimeout(() => setUrl({}), routerLagMs)}
+          labels={labels}
+        />
+        <button type="button" onClick={() => setUrl({ ...url, result: undefined })}>
+          Any result
+        </button>
+        <output aria-label="url">{JSON.stringify(url)}</output>
+      </>
+    );
+  };
+
+  it.each([0, 50, 299])(
+    'Clear all leaves no filter behind when the URL changes %i ms later (P-1108)',
+    (lag) => {
+      render(<Screen routerLagMs={lag} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+      pass(lag);
+      pass(SEARCH_DEBOUNCE_MS * 3);
+      expect(screen.getByRole('status', { name: 'url' })).toHaveTextContent('{}');
+      expect(screen.getByRole('searchbox')).toHaveValue('');
+    },
+  );
+
+  it('a search typed just before another filter changes keeps that change (P-1108)', () => {
+    render(<Screen routerLagMs={0} />);
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'zara' } });
+    pass(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Any result' }));
+    pass(SEARCH_DEBOUNCE_MS);
+    expect(screen.getByRole('status', { name: 'url' })).toHaveTextContent('{"q":"zara"}');
+  });
+
+  it('Clear all schedules no search write of its own (P-1108)', () => {
+    const { onSearch, rerender } = bar();
+    rerender('bola');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    pass(SEARCH_DEBOUNCE_MS * 3);
+    expect(onSearch).not.toHaveBeenCalled();
+  });
+
+  it('a wait that ends after the URL already holds its value writes nothing (P-1108)', () => {
+    const { onSearch, rerender } = bar();
+    type('zara');
+    pass(100);
+    rerender('zara'); // the back button, or a saved view, set the same text meanwhile
+    pass(SEARCH_DEBOUNCE_MS);
+    expect(onSearch).not.toHaveBeenCalled();
   });
 
   it('hides Clear all when nothing is set, and opens the other filters in a dialog', () => {
