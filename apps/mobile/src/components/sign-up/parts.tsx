@@ -6,9 +6,9 @@ import { useRouter } from 'expo-router';
 import { type ReactNode } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { messageKeyFor, type AppError } from '@/lib/errors';
+import { type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { SIGN_UP_STEPS } from '@/lib/sign-up/rules';
 import { ErrorText } from '@/components/feedback';
 import { KeyboardSafe } from '@/components/keyboard-safe';
@@ -21,11 +21,7 @@ type Translate = (key: MessageKey) => string;
  * The error module's message for a refusal the boards give no state of their own (1MM-STD-13
  * §6.1), with the values its wording names filled in.
  */
-export const errorMessage = (t: Translate, error: AppError): string =>
-  fillMessage(messageOr(t, messageKeyFor(error), 'error.internal'), {
-    ...(error.retryAfterSeconds !== null ? { seconds: error.retryAfterSeconds } : {}),
-    ...(error.requestId ? { request_id: error.requestId } : {}),
-  });
+export const errorMessage = (t: Translate, error: AppError): string => errorText(t, error);
 
 /**
  * How full each of the bar's three segments is at a step: the M-E and M-C boards split the ten

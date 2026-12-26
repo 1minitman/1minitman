@@ -55,6 +55,11 @@ interface Recipient extends Record<string, unknown> {
   user_id: string;
   locale: string;
   tz: string;
+  /**
+   * P-1033 (TRX-809; MOD-12 rule 19): who is going as this recipient's app counts it (the RSVP
+   * read policy of 0142): their own RSVP and those of members with no block either way with them.
+   */
+  going: number;
 }
 
 /**
@@ -78,7 +83,6 @@ export const remindGroupEvent = async (
       host: string;
       group_name: string;
       place: string;
-      going: number;
     }>(sql`
       UPDATE meetups m SET reminder_sent_at = now()
         FROM groups g, venues v
@@ -88,15 +92,20 @@ export const remindGroupEvent = async (
          AND m.starts_at > now()
          AND m.starts_at <= now() + make_interval(hours => ${GROUP_REMINDER_HOURS})
       RETURNING m.title, m.starts_at::text AS starts_at, m.created_by::text AS host,
-                g.name AS group_name, v.name AS place,
-                (SELECT count(*)::int FROM meetup_rsvps r
-                  WHERE r.meetup_id = m.id AND r.status = 'going') AS going`);
+                g.name AS group_name, v.name AS place`);
     if (!event) return null;
     const recipients = await tx.execute<Recipient>(sql`
       SELECT r.user_id::text AS user_id, u.locale::text AS locale,
              coalesce((SELECT name FROM pg_timezone_names WHERE name = p.timezone),
                       (SELECT name FROM pg_timezone_names WHERE name = c.timezone_default),
-                      'UTC') AS tz
+                      'UTC') AS tz,
+             (SELECT count(*)::int FROM meetup_rsvps o
+               WHERE o.meetup_id = r.meetup_id AND o.status = 'going'
+                 AND (o.user_id = r.user_id OR NOT EXISTS (
+                   SELECT 1 FROM blocks ob
+                    WHERE ob.unblocked_at IS NULL
+                      AND ((ob.blocker_id = o.user_id AND ob.blocked_id = r.user_id)
+                        OR (ob.blocker_id = r.user_id AND ob.blocked_id = o.user_id))))) AS going
         FROM meetup_rsvps r
         JOIN meetups m ON m.id = r.meetup_id
         JOIN users u ON u.id = r.user_id AND u.deleted_at IS NULL
@@ -121,7 +130,7 @@ export const remindGroupEvent = async (
           event: event.title,
           when: eventTime(startsAt, member.locale, member.tz),
           place: event.place,
-          count: String(event.going),
+          count: String(member.going),
         },
         dedupeKey: `meetup_reminder:${id}:${member.user_id}:n08`,
       });

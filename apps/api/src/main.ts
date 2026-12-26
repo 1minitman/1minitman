@@ -347,6 +347,7 @@ import {
   denyAllMemberAuthPorts,
 } from './platform/auth';
 import { createRedisIdempotencyStore, IDEMPOTENCY_SETTINGS } from './platform/idempotency';
+import { REDIS_SETTINGS } from './platform/redis-timeouts';
 import { postgresRedirectCountStore } from './modules/redirect-events';
 import { createLogger } from './platform/logger';
 import { createCursorCodec } from './platform/pagination';
@@ -371,7 +372,6 @@ import {
   createRedisConnectionRegistry,
   createRedisRelay,
   createWebSocketGateway,
-  REALTIME_REDIS_TIMEOUT_MS,
   withTimeout,
   ADMIN_STREAM_SETTINGS,
   WS_SETTINGS,
@@ -500,6 +500,11 @@ const listSetting = liveSettings.register({
   ...RULE_HITS_SETTINGS,
   ...BLOCKED_BY_MANY_SETTINGS,
 });
+const redisSetting = liveSettings.register(REDIS_SETTINGS);
+// P-1006 (TRX-782): the request-path Redis commands' timeout, read at each command (the Redis
+// adapters below are all built after this line). The seen-events, deck and pending-phone stores
+// keep their own larger values as floors.
+const redisCommandTimeout = redisSetting['vendors.redis.command_timeout_ms'];
 const liveBodyLimits = {
   member: bodyLimitSetting['platform.body_limit_bytes.member'],
   admin: bodyLimitSetting['platform.body_limit_bytes.admin'],
@@ -525,7 +530,8 @@ const redisSubscriber = new RedisClient(env.REDIS_URL);
 // member's own sockets hear `entitlements.changed` (no data). A failure is logged; the change stands.
 const entitlementSignal = createEntitlementSignal({
   redis,
-  timeoutMs: REALTIME_REDIS_TIMEOUT_MS,
+  // P-1006: it ran at the realtime command timeout (100 ms), so it reads the command key.
+  timeoutMs: redisCommandTimeout,
   onError: (_memberId, error) =>
     logger.warn('entitlement signal failed', {
       error: error instanceof Error ? error.message : String(error),
@@ -537,7 +543,10 @@ const entitlementSignal = createEntitlementSignal({
 const rateLimitPolicies = createPolicyStore(postgresPolicySource(database), logger);
 await rateLimitPolicies.reload();
 const stopPolicyReload = await subscribeToPolicyChanges(redisSubscriber, rateLimitPolicies, logger);
-const rateLimits = { policies: rateLimitPolicies, limiter: createRedisRateLimiter(redis) };
+const rateLimits = {
+  policies: rateLimitPolicies,
+  limiter: createRedisRateLimiter(redis, redisCommandTimeout),
+};
 
 // Realtime (MOD-00-API-07): one relay over its own subscriber connection, shared by the member
 // WebSocket gateway and the admin SSE hub. Token checks deny by default until MOD-03; the admin
@@ -546,14 +555,19 @@ const realtimeSubscriber = new RedisClient(env.REDIS_URL);
 // The member's entitlements, cache first (DD §14): the account read (ruling R2) and D2's Invisible.
 const memberEntitlements = createEntitlementResolver({
   source: postgresEntitlementSource(database),
-  cache: redisEntitlementCache(redis),
+  cache: redisEntitlementCache(redis, redisCommandTimeout),
   onCacheError: (operation, error) =>
     logger.warn('entitlement cache unavailable, read from the database', {
       operation,
       error: error instanceof Error ? error.message : String(error),
     }),
 });
-const relay = createRedisRelay({ subscriber: realtimeSubscriber, publisher: redis, logger });
+const relay = createRedisRelay({
+  subscriber: realtimeSubscriber,
+  publisher: redis,
+  logger,
+  timeoutMs: redisCommandTimeout,
+});
 // Member tokens (MOD-03-API-02): with the Ed25519 key pair, access tokens verify, `M+` reads the
 // re-auth window and `POST /v1/auth/refresh` rotates. Without it (only `local` may start so)
 // every guarded member route stays 401 and refresh answers 503.
@@ -562,7 +576,13 @@ const accessTokens = accessTokenKeys
   ? createAccessTokens(accessTokenKeys, accessTokenIssuer(env.APP_ENV))
   : null;
 const sessionTokens = accessTokens
-  ? createSessionTokens({ database, redis, access: accessTokens, logger })
+  ? createSessionTokens({
+      database,
+      redis,
+      access: accessTokens,
+      logger,
+      reauthTimeoutMs: redisCommandTimeout,
+    })
   : null;
 if (!sessionTokens) {
   logger.warn('member tokens are off: no JWT key pair', {
@@ -580,6 +600,7 @@ const breachTimeoutMs = vendorTimeout('vendors.pwned.timeout_ms');
 const credentialCore = createCredentialCore({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   rateLimits,
   breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   integrity: integrityVerifierFor(env.APP_ENV),
@@ -610,7 +631,7 @@ const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   otp: credentialCore.otp,
   store: createResetStore(database),
-  tokens: createRedisResetTokens(redis),
+  tokens: createRedisResetTokens(redis, redisCommandTimeout),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
   ...(sessionTokens
@@ -625,6 +646,7 @@ const memberSignIn = sessionTokens
   ? createSignInModule({
       database,
       redis,
+      redisTimeoutMs: redisCommandTimeout,
       core: credentialCore,
       sessions: sessionTokens,
       logger,
@@ -637,7 +659,7 @@ const memberSignIn = sessionTokens
   : null;
 const memberAuthPorts = {
   ...denyAllMemberAuthPorts(),
-  denyList: createRedisSessionDenyList(redis),
+  denyList: createRedisSessionDenyList(redis, redisCommandTimeout),
   accountStatus: postgresAccountStatus(database),
   // MOD-05-API-05: the live restriction's scopes for routes that name one (rule 9).
   restrictions: postgresRestrictionReader(database),
@@ -647,7 +669,7 @@ const memberAuthPorts = {
 };
 // Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
 const presence = createPresenceWriter({
-  live: redisLivePresence(redis),
+  live: redisLivePresence(redis, redisCommandTimeout),
   preferences: postgresPreferenceSource(database),
   entitlements: memberEntitlements,
 });
@@ -656,7 +678,7 @@ const gateway = createWebSocketGateway({
   tokens: memberAuthPorts.tokens,
   denyList: memberAuthPorts.denyList,
   relay,
-  registry: createRedisConnectionRegistry(redis),
+  registry: createRedisConnectionRegistry(redis, redisCommandTimeout),
   // Feature events that name a `rateLimitPolicy` (MOD-08 `chat.actions`) consume it here.
   rateLimits,
   // TRX-267 (P-0472): the per-socket frame cap, admin-managed; read once per socket per minute.
@@ -759,6 +781,7 @@ const adminAccess = createAdminAccess({
     pendingSeconds: signInSetting['admin.pending_signin_seconds'],
     state: createRedisSignInState(redis, undefined, {
       pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+      timeoutMs: redisCommandTimeout,
     }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
@@ -924,12 +947,18 @@ const metricsFlusher = startMetricsFlusher({
 
 // MOD-02: remote config and flags (API-01), `GET /v1/config` on the member login (API-02), and the
 // website's config behind `GET /public/v1/config` and the website form guard (API-03).
-const platformConfig = createPlatformConfigModule({ database, redis, logger });
+const platformConfig = createPlatformConfigModule({
+  database,
+  redis,
+  logger,
+  redisTimeoutMs: redisCommandTimeout,
+});
 // MOD-05: a sanction tells the member's sockets after commit (`ent:{id}` cleared first).
 const accountSignal = createAccountSignal({
   del: (key) => redis.del(key),
   publishToUser: (memberId, frame) => gateway.publishToUser(memberId, frame),
   logger,
+  timeoutMs: redisCommandTimeout,
 });
 // MOD-05-API-05: A11 restrict, suspend and lift. A suspension ends the member's sessions through
 // MOD-03's session tokens, so without the token key pair the routes answer 503. Web billing is not
@@ -990,6 +1019,7 @@ const memberSignup = createEmailSignupModule({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   rateLimits,
   flags: platformConfig.flags,
   integrity: integrityVerifierFor(env.APP_ENV),
@@ -1000,6 +1030,7 @@ const memberSignup = createEmailSignupModule({
 const memberOnboarding = createOnboardingModule({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   outbox: notifications.outbox,
   logger,
@@ -1162,6 +1193,7 @@ const badgeReview = createBadgeReviewModule({
 const analytics = createAnalyticsModule({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   logger,
   remoteConfig: platformConfig.remoteConfig,
 });
@@ -1171,9 +1203,10 @@ const analytics = createAnalyticsModule({
 const discovery = createDiscoveryModule({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   outbox: notifications.outbox,
   publish: (memberId, frame) =>
-    withTimeout(gateway.publishToUser(memberId, frame), REALTIME_REDIS_TIMEOUT_MS, 'publish'),
+    withTimeout(gateway.publishToUser(memberId, frame), redisCommandTimeout, 'publish'),
   logger,
   pendingCapture: pendingReactionCapture(),
   // GAP-MOD07-21: a member restricted from discovery or new conversations cannot react.
@@ -1198,7 +1231,7 @@ const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
 // photo through the cards' signer. Null without storage.
 const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
-const unreadBadge = redisUnreadBadge(redis);
+const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
@@ -1234,7 +1267,7 @@ const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
-  presence: redisPresence(redis),
+  presence: redisPresence(redis, redisCommandTimeout),
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
@@ -1247,11 +1280,11 @@ const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
 const discoveryDeck = createDeck({
   candidates: postgresCandidateSource(database, deckEntitlements),
   consent: specConsent,
-  cache: redisDeckCache(redis),
+  cache: redisDeckCache(redis, redisCommandTimeout),
   served: discovery.servedSet,
   reader: postgresDeckReader(database),
   signer: cardPhotoSigner,
-  presence: redisPresence(redis),
+  presence: redisPresence(redis, redisCommandTimeout),
   restriction: postgresRestrictionCheck(database),
   entitlements: deckEntitlements,
   quota: specQuotaPort({
@@ -1275,6 +1308,7 @@ const memberOAuth =
     ? createOAuthModule({
         database,
         redis,
+        redisTimeoutMs: redisCommandTimeout,
         rateLimits,
         flags: platformConfig.flags,
         core: credentialCore,
@@ -1314,6 +1348,7 @@ const memberSignInMethods = memberOAuth
   ? createSignInMethodsModule({
       database,
       redis,
+      redisTimeoutMs: redisCommandTimeout,
       core: credentialCore,
       audiences: oauthAudiencesFromEnv(env),
       jwksTimeoutMs: vendorTimeout('vendors.oauth_jwks.timeout_ms'),
@@ -1332,10 +1367,10 @@ const memberIntros = createIntroService({
   database,
   entitlements: createEntitlementResolver({
     source: postgresEntitlementSource(database),
-    cache: redisEntitlementCache(redis),
+    cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-  presence: redisIntroPresence(redis),
+  presence: redisIntroPresence(redis, redisCommandTimeout),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
   signMedia: chatMediaSigning(variantSigner),
@@ -1347,7 +1382,7 @@ const memberConversationActions = createConversationActions({
   reader: postgresChatReader(database),
   entitlements: createEntitlementResolver({
     source: postgresEntitlementSource(database),
-    cache: redisEntitlementCache(redis),
+    cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
@@ -1362,7 +1397,7 @@ const memberSend = createMessageSender({
   signer: chatSigner,
   entitlements: createEntitlementResolver({
     source: postgresEntitlementSource(database),
-    cache: redisEntitlementCache(redis),
+    cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
   limit: (policy, memberId) => checkRateLimit(rateLimits, policy, memberId, logger),
@@ -1397,7 +1432,7 @@ const app = createApp({
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
-    redis: redisProbe(redis),
+    redis: redisProbe(redis, redisCommandTimeout),
   }),
   surfaces: {
     rateLimits,
@@ -1408,7 +1443,7 @@ const app = createApp({
     },
     // P-1003: the lease of a running request, platform.idempotency_lease_seconds.
     idempotency: {
-      ...createRedisIdempotencyStore(redis),
+      ...createRedisIdempotencyStore(redis, redisCommandTimeout),
       leaseMs: () => idempotencySetting['platform.idempotency_lease_seconds']() * 1000,
     },
     realtime: { gateway, adminStream },
@@ -1661,6 +1696,16 @@ const app = createApp({
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
       entitlements: memberEntitlements,
+      // P-1030 (TRX-806): Show active status off removes the live key at once; on restores it.
+      activeStatusSaved: async (memberId, shown) => {
+        try {
+          await presence.activeStatusSaved(memberId, shown);
+        } catch (error) {
+          logger.warn('live presence not updated after a settings change', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,
@@ -1777,7 +1822,7 @@ const app = createApp({
       signer: chatSigner,
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
+        cache: redisEntitlementCache(redis, redisCommandTimeout),
       }),
       codecs: chatCodecs(),
       pageSizes: {
@@ -1804,7 +1849,7 @@ const app = createApp({
       escalationRaised: (id) => safetyDesk.announceRaised(id),
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
+        cache: redisEntitlementCache(redis, redisCommandTimeout),
       }),
     }),
     // MOD-08-API-08 (TRX-264): Direct Specs and DM requests through migration 0089's functions.
@@ -1812,7 +1857,7 @@ const app = createApp({
       store: postgresDirectSpecStore(database),
       entitlements: createEntitlementResolver({
         source: postgresEntitlementSource(database),
-        cache: redisEntitlementCache(redis),
+        cache: redisEntitlementCache(redis, redisCommandTimeout),
       }),
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       signer: chatSigner,
@@ -1886,7 +1931,7 @@ const app = createApp({
       otp: credentialCore.otp,
       store: postgresPhoneStepStore(database),
       lookup: placeholderNumberLookup(env.APP_ENV),
-      pending: redisPendingPhones(redis),
+      pending: redisPendingPhones(redis, redisCommandTimeout),
       tracking: { ensureDraft, markStepDone, readApplicationView },
     }),
     ...(memberPhone ? { memberPhone } : {}),
@@ -1902,7 +1947,7 @@ const app = createApp({
           publish: (memberId, frame) =>
             withTimeout(
               gateway.publishToUser(memberId, frame as never),
-              REALTIME_REDIS_TIMEOUT_MS,
+              redisCommandTimeout,
               'publish',
             ),
           logger,
@@ -1970,10 +2015,10 @@ const app = createApp({
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
     inboxChanged: async (memberId) => {
       try {
-        await withTimeout(redis.del(`badge:${memberId}`), REALTIME_REDIS_TIMEOUT_MS, 'badge clear');
+        await withTimeout(redis.del(`badge:${memberId}`), redisCommandTimeout, 'badge clear');
         await withTimeout(
           gateway.publishToUser(memberId, { type: INBOX_CHANGED_EVENT, data: {} }),
-          REALTIME_REDIS_TIMEOUT_MS,
+          redisCommandTimeout,
           'publish',
         );
       } catch (error) {

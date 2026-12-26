@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { setMemberRoleForTest, withRemoteConfigForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
-import { postgresGroupsManageStore, postgresGroupsMessagesStore } from './index';
+import {
+  postgresGroupsInvitesStore,
+  postgresGroupsManageStore,
+  postgresGroupsMessagesStore,
+} from './index';
 
 // MOD-12-API-08 (P-0580; rules 17–19; GAP-MOD12-05, -38, -45; TRX-365) on PostgreSQL through the
 // member login: 0175's definers. Owner-only edit with the version check, rule 18's return to
@@ -126,6 +130,39 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       });
       return sent.ok ? sent.value.messageId : '';
     };
+
+    test('P-1018 (0295): edit, the pinned strip and the member list answer an outsider of a hidden group, or a member the owner blocked, as not found; a visible group, by role', async () => {
+      const host = await person();
+      const [outsider, member] = [await person(), await person()];
+      const pub = await group(host);
+      const paused = await group(host, 'paused');
+      const review = await group(host, 'pending_review');
+      await join(pub, member);
+      await block(host, member);
+      const members = (who: string, groupId: string) =>
+        postgresGroupsInvitesStore(database).members(who, groupId, 'active', undefined, 21);
+      const answers = async (who: string, groupId: string) => [
+        result(await s().update(who, groupId, await version(groupId), { description: 'x' })),
+        result(await s().pinned(who, groupId)),
+        result(await members(who, groupId)),
+      ];
+      const none = ['not found', 'not found', 'not found'];
+      expect({
+        // The positive control: a group the read shows the outsider.
+        visible: await answers(outsider, pub),
+        paused: await answers(outsider, paused),
+        review: await answers(outsider, review),
+        // Edit runs the manage room, which now refuses a pair blocked with the owner as the others do.
+        blockedByOwner: result(
+          await s().update(member, pub, await version(pub), { description: 'x' }),
+        ),
+      }).toEqual({
+        visible: ['group role required', 'group role required', 'group role required'],
+        paused: none,
+        review: none,
+        blockedByOwner: 'not found',
+      });
+    });
 
     test('edit: owner only, the version, rule 18 back to review, active↔paused only, rules replaced, the name CHECK', async () => {
       const host = await person();

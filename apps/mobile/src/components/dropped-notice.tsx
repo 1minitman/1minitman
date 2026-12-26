@@ -11,8 +11,7 @@ import {
   type DroppedWrite,
   type DroppedWriteKind,
 } from '@/lib/dropped-writes';
-import { messageKeyFor } from '@/lib/errors';
-import { useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useBannerStore } from '@/lib/reconnect';
 import { ME_KEY } from '@/lib/settings';
 
@@ -98,9 +97,8 @@ const linesOf = (dropped: readonly DroppedWrite[], t: (key: MessageKey) => strin
     const mine = dropped.filter((write) => write.kind === kind);
     if (mine.length === 0) return [];
     const error = mine.findLast((write) => write.error !== null)?.error ?? null;
-    const reason = error
-      ? (t(messageKeyFor(error) as MessageKey) as string | undefined)
-      : undefined;
+    // P-1012: with the refusal's values filled ({seconds}, {request_id}).
+    const reason = error ? errorText(t, error) : undefined;
     return [reason ? `${t(LINE[kind])} ${reason}` : t(LINE[kind])];
   });
 };

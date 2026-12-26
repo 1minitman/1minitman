@@ -7,6 +7,8 @@ import {
 } from '@1minitman/entitlements';
 import type { RedisClient } from 'bun';
 import { sql, type SQL } from 'drizzle-orm';
+import { ProblemError } from '../../../platform/errors';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 
 // The member's own account (MOD-03-API-08; GAP-MOD03-22, TRX-144): `GET /v1/me`, settings,
 // sessions and the entitlement source. Every query names the member from the verified token.
@@ -70,6 +72,37 @@ const VALUE: Record<SettingsField, (value: unknown) => SQL> = {
 export type MemberSettings = Record<SettingsField, unknown> & {
   locale: string;
   coach_tips_done_at: string | null;
+  show_distance: boolean;
+  incognito: boolean;
+};
+
+/** The `profiles` column defaults (baseline v3.4) of the two D17 switches, before a profile exists. */
+export const PROFILE_PRIVACY_DEFAULTS = { show_distance: true, incognito: false } as const;
+
+/** P-1034 (TRX-810): Incognito is Gold; a refusal upsells D15 on the Gold plan, as Invisible does. */
+export const INCOGNITO_ENTITLEMENT = 'discovery.incognito';
+export const INCOGNITO_UPSELL = 'D15?plan=gold';
+
+/** `set_profile_privacy()`'s refusals as problems: the key (42501, hint), no profile (P0002). */
+const privacyRefusal = (error: unknown): ProblemError | null => {
+  for (
+    let e = error as { code?: unknown; hint?: unknown; cause?: unknown } | undefined;
+    e;
+    e = e.cause as never
+  ) {
+    if (e.code === '42501' && e.hint === INCOGNITO_ENTITLEMENT) {
+      return new ProblemError('entitlement', {
+        entitlement: INCOGNITO_ENTITLEMENT,
+        upsell: INCOGNITO_UPSELL,
+      });
+    }
+    if (e.code === 'P0002') {
+      return new ProblemError('illegal_state', {
+        detail: 'Your profile is not set up yet, so these switches cannot be changed.',
+      });
+    }
+  }
+  return null;
 };
 
 export interface MemberSessionRow {
@@ -98,8 +131,10 @@ export const createAccountRepository = (database: Database): AccountRepository =
       SELECT u.locale::text AS locale, s.user_id IS NOT NULL AS has_row,
              s.theme::text AS theme, s.data_saver, s.haptics_enabled, s.sounds_enabled,
              s.reduce_motion, s.show_active_status, s.discreet_mode, s.show_plan_ring,
-             s.send_read_receipts, s.coach_tips_done_at::text AS coach_tips_done_at
+             s.send_read_receipts, s.coach_tips_done_at::text AS coach_tips_done_at,
+             p.show_distance, p.incognito
         FROM users u LEFT JOIN user_settings s ON s.user_id = u.id
+        LEFT JOIN profiles p ON p.user_id = u.id
        WHERE u.id = ${memberId}::uuid`);
     if (!row) return null;
     const values = row.has_row
@@ -109,6 +144,13 @@ export const createAccountRepository = (database: Database): AccountRepository =
       ...values,
       locale: row.locale as string,
       coach_tips_done_at: iso((row.coach_tips_done_at as string | null) ?? null),
+      // P-1034: the member's own stored choice (no profile yet: the column defaults).
+      show_distance:
+        typeof row.show_distance === 'boolean'
+          ? row.show_distance
+          : PROFILE_PRIVACY_DEFAULTS.show_distance,
+      incognito:
+        typeof row.incognito === 'boolean' ? row.incognito : PROFILE_PRIVACY_DEFAULTS.incognito,
     } as MemberSettings;
   };
 
@@ -164,6 +206,18 @@ export const createAccountRepository = (database: Database): AccountRepository =
             INSERT INTO user_settings (user_id, ${columns})
             SELECT id, ${values} FROM users WHERE id = ${memberId}::uuid
             ON CONFLICT (user_id) DO UPDATE SET ${sets}, updated_at = now()`);
+        }
+        // P-1034 (TRX-810): the two profile switches go through set_profile_privacy(), the one
+        // write app_api has to them (the column UPDATE is withheld, P-0962).
+        if (change.show_distance !== undefined || change.incognito !== undefined) {
+          await tx
+            .execute(
+              sql`SELECT * FROM set_profile_privacy(${memberId}::uuid,
+                    ${change.show_distance ?? null}::boolean, ${change.incognito ?? null}::boolean)`,
+            )
+            .catch((error: unknown) => {
+              throw privacyRefusal(error) ?? error;
+            });
         }
         // C8's coach (TRX-196): the first time is kept. A repeat updates no row, so the
         // `trg_settings_upd` trigger leaves `updated_at` as it was.
@@ -250,7 +304,9 @@ export const postgresEntitlementSource = (database: Database): EntitlementSource
 /** Every Redis command on a request has a timeout (1MM-STD-16 §6). */
 export const ENTITLEMENT_CACHE_TIMEOUT_MS = 100;
 
-const timed = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const timed = async <T>(promise: Promise<T>, timeoutMs: LiveNumber): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -270,7 +326,7 @@ const timed = async <T>(promise: Promise<T>, ms: number): Promise<T> => {
 /** `ent:{user_id}` in Redis. */
 export const redisEntitlementCache = (
   redis: Pick<RedisClient, 'get' | 'set'>,
-  timeoutMs = ENTITLEMENT_CACHE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = ENTITLEMENT_CACHE_TIMEOUT_MS,
 ): EntitlementCache => ({
   get: (key) => timed(redis.get(key), timeoutMs),
   set: async (key, value, seconds) => {

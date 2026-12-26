@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import {
@@ -16,11 +16,11 @@ import {
   type ConversationRow,
   type FreshMatch,
 } from '@/lib/chats';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { badgeText, useUnread } from '@/lib/badges';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { REQUESTS_KEY } from '@/lib/requests';
@@ -28,6 +28,7 @@ import { useRequestsList } from '@/lib/use-requests';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { SEARCH_MIN, searchKey, threadCalls, type SearchHit } from '@/lib/thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * D8 Chats with ES3 (MOD-08-MOB-01, P-0811). The fresh matches row (`GET /v1/matches`, with the
@@ -126,7 +127,7 @@ export default function ChatsScreen() {
       const next = await chatsCalls.conversations(cursor);
       setMore({ items: [...(more?.items ?? []), ...next.items], cursor: next.next_cursor });
     } catch (thrown) {
-      setMoreFailed(messageOr(t, messageKeyFor(toAppError(thrown)), 'error.internal'));
+      setMoreFailed(errorText(t, toAppError(thrown)));
     } finally {
       setLoadingMore(false);
     }
@@ -142,9 +143,7 @@ export default function ChatsScreen() {
     }
     if (search.error) {
       return (
-        <ErrorText testID="chats.search.error">
-          {messageOr(t, messageKeyFor(toAppError(search.error)), 'error.internal')}
-        </ErrorText>
+        <ErrorText testID="chats.search.error">{errorText(t, toAppError(search.error))}</ErrorText>
       );
     }
     const hits = search.data?.items ?? [];
@@ -183,9 +182,7 @@ export default function ChatsScreen() {
     if (page.error && rows.length === 0) {
       return (
         <View className="gap-3">
-          <ErrorText testID="chats.error">
-            {messageOr(t, messageKeyFor(toAppError(page.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="chats.error">{errorText(t, toAppError(page.error))}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
@@ -316,7 +313,7 @@ const FreshTile = ({ match, now }: { match: FreshMatch; now: number }) => {
     >
       <View className="h-16 w-16 overflow-hidden rounded-full bg-border">
         {match.other.photo_url ? (
-          <Image source={{ uri: match.other.photo_url }} className="h-full w-full" />
+          <RemoteImage uri={match.other.photo_url} className="h-full w-full" />
         ) : null}
       </View>
       <Text variant="caption" numberOfLines={1}>
@@ -394,7 +391,7 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
         {row.other_photo_url ? (
-          <Image source={{ uri: row.other_photo_url }} className="h-full w-full" />
+          <RemoteImage uri={row.other_photo_url} className="h-full w-full" />
         ) : null}
       </View>
       <View className="flex-1 gap-0.5">

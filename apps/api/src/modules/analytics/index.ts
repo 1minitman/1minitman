@@ -3,6 +3,7 @@
 import type { RedisClient } from 'bun';
 import { withMemberTx, type Database } from '@1minitman/db';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import { createEventIngest, type EventIngest } from './application/ingest';
 import type { BatchLimit, BatchMaxSource } from './domain/ports';
 import { createBatchLimit } from './infrastructure/batch-limit';
@@ -45,12 +46,14 @@ export interface AnalyticsModuleDeps {
   remoteConfig: BatchMaxSource;
   /** Replaces the remote-config limit (tests). */
   limit?: BatchLimit;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the store keeps its 250 ms floor. */
+  redisTimeoutMs?: LiveNumber;
 }
 
 export const createAnalyticsModule = (deps: AnalyticsModuleDeps): { ingest: EventIngest } => ({
   ingest: createEventIngest({
     store: createPostgresEventStore(),
-    seen: createRedisSeenEvents(deps.redis),
+    seen: createRedisSeenEvents(deps.redis, deps.redisTimeoutMs),
     limit: deps.limit ?? createBatchLimit(deps.remoteConfig),
     inMemberTx: (memberId, fn) => withMemberTx(deps.database, memberId, fn),
     logger: deps.logger,

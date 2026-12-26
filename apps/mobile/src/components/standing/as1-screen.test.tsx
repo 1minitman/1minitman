@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import type * as ReactNative from 'react-native';
 import BlockedLayout from '@/app/(blocked)/_layout';
 import Restricted from '@/app/account/restricted';
+import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { AS1_SEEN_KEY, standingCalls } from '@/lib/standing';
 import { RESTRICTION_ID, STANDING } from '@/lib/standing.test-support';
@@ -64,6 +65,31 @@ describe('AS1 (P-0715)', () => {
     await fireEvent.press(screen.getByTestId('as1.side.send'));
     expect(appeal).toHaveBeenCalledWith(RESTRICTION_ID, 'Context for the team');
     expect(await screen.findByTestId('as1.sent')).toHaveTextContent(/reference is A-3/);
+  });
+
+  test('409 already_requested (P-1028, TRX-804, M12): the status is read again, the form closes, appeal copy', async () => {
+    read.mockResolvedValue(RESTRICTED);
+    appeal.mockRejectedValue(
+      new AppError({
+        reason: 'already_requested',
+        status: 409,
+        requestId: 'req-1',
+        retry: 'never',
+        fields: [],
+        upsell: null,
+        until: null,
+        retryAfterSeconds: null,
+      }),
+    );
+    await withQueries(<Restricted />);
+    await fireEvent.changeText(await screen.findByTestId('as1.side.text'), 'Context');
+    const reads = read.mock.calls.length;
+    await fireEvent.press(screen.getByTestId('as1.side.send'));
+    expect(await screen.findByTestId('as1.side.ended')).toHaveTextContent(
+      "You've already appealed this decision.",
+    );
+    expect(screen.queryByTestId('as1.side')).toBeNull();
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
   });
 
   test('your side sent: the stage and the reference, no form', async () => {

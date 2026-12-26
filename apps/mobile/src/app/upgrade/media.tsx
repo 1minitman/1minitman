@@ -8,14 +8,15 @@ import { ErrorText } from '@/components/feedback';
 import { FlowError } from '@/components/upgrade/flow-error';
 import { SlotGrid } from '@/components/profile/slot-grid';
 import { UploadStatus } from '@/components/profile/upload-status';
-import { messageKeyFor, toAppError } from '@/lib/errors';
+import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
-import { messageOr, useTranslate } from '@/lib/i18n';
+import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { slotsOf, type SlotKind } from '@/lib/profile';
 import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { flowOf, useUpgradeFlow } from '@/lib/upgrade-flow';
 import { useMediaUpload } from '@/lib/use-media-upload';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /** No limit (null) shows the slots taken and one more to add. */
 const capOf = (limit: number | null | undefined, taken: number) =>
@@ -34,6 +35,8 @@ const capOf = (limit: number | null | undefined, taken: number) =>
  * on PM1.
  */
 export default function UpgradeMedia() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -60,9 +63,7 @@ export default function UpgradeMedia() {
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
         <AuthHeader onBack={() => router.back()} title={t(`upgrade.media.title.${plan}`)} />
         {me.error ? (
-          <ErrorText testID="media.loadError">
-            {messageOr(t, messageKeyFor(toAppError(me.error)), 'error.internal')}
-          </ErrorText>
+          <ErrorText testID="media.loadError">{errorText(t, toAppError(me.error))}</ErrorText>
         ) : !me.data ? (
           <View testID="media.loading">
             <Skeleton className="h-36 w-full rounded" />

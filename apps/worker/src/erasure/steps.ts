@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { requestWebBillingHandoff, type Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ERASURE_MANIFEST, type ErasureManifestRow } from './manifest';
@@ -44,6 +45,7 @@ export const NAMED_STEP_TABLES: Readonly<Record<string, string>> = {
   login_attempts: 'detach',
   abuse_rule_hits: 'detach',
   inbox_items: 'detach',
+  notifications: 'detach',
   beta_invites: 'detach',
   group_members: 'detach',
   admin_saved_views: 'savedViews',
@@ -86,6 +88,43 @@ export const plainDeletes = (manifest: readonly ErasureManifestRow[] = ERASURE_M
 export interface StepCounts {
   [step: string]: number;
 }
+
+/**
+ * P-1059 (TRX-835; P-1057 E1): the member's data held by their address, not their id. Read
+ * before the tombstone overwrites the address, in the same transaction.
+ *   * Website newsletter subscriptions and waitlist entries are deleted by the address hash
+ *     (SHA-256 of the trimmed, lower-cased address: the newsletter's `addressHash`, which the
+ *     waitlist uses too). Waitlist joins are by e-mail only (0200), so there is no phone hash.
+ *   * Contact-form submissions sent from the address are brought to the end of their retention, so
+ *     `contact.retention` deletes them with their attachments and stored files on its next daily
+ *     run, still keeping one a legal hold covers.
+ */
+export const addressHashOf = (email: string): Buffer =>
+  createHash('sha256').update(email.trim().toLowerCase(), 'utf8').digest();
+
+const byAddress = async (tx: Tx, member: string) => {
+  const [user] = await rowsOf<{ email: string | null }>(
+    tx,
+    sql`SELECT email::text AS email FROM users WHERE id = ${member}::uuid`,
+  );
+  if (!user?.email) return { newsletter: 0, waitlist: 0, contact: 0 };
+  const hash = addressHashOf(user.email);
+  const newsletter = await rowsOf<unknown>(
+    tx,
+    sql`DELETE FROM newsletter_subscribers WHERE email_hash = ${hash} RETURNING 1`,
+  );
+  const waitlist = await rowsOf<unknown>(
+    tx,
+    sql`DELETE FROM waitlist_entries WHERE identifier_hash = ${hash} RETURNING 1`,
+  );
+  const contact = await rowsOf<unknown>(
+    tx,
+    sql`UPDATE contact_submissions SET retention_until = now() - interval '1 second'
+         WHERE email = ${user.email} AND (retention_until IS NULL OR retention_until > now())
+         RETURNING 1`,
+  );
+  return { newsletter: newsletter.length, waitlist: waitlist.length, contact: contact.length };
+};
 
 /**
  * The tombstone (DB-06 §6.3; GAP-DB06-01 is open, so this is the proposal `erasure.run` refuses to
@@ -280,6 +319,10 @@ const detach = async (tx: Tx, member: string) => {
   await tx.execute(
     sql`UPDATE inbox_items SET actor_user_id = NULL WHERE actor_user_id = ${member}::uuid`,
   );
+  // P-1033 (TRX-809): another member's notification about them.
+  await tx.execute(
+    sql`UPDATE notifications SET actor_user_id = NULL WHERE actor_user_id = ${member}::uuid`,
+  );
   await tx.execute(
     sql`UPDATE beta_invites SET redeemed_by = NULL WHERE redeemed_by = ${member}::uuid`,
   );
@@ -314,6 +357,7 @@ export const eraseMemberRows = async (
     kind: 'erasure_cancel',
     requestedBy: 'erasure.run',
   });
+  const addressed = await byAddress(tx, member);
   await tombstone(tx, member);
   const [entitlements] = await rowsOf<{ o_grants: number; o_history: number }>(
     tx,
@@ -330,6 +374,9 @@ export const eraseMemberRows = async (
     safetyEscalations: await safety(tx, member),
     ageChecks: await ageChecks(tx, member),
     media: await media(tx, member),
+    newsletter: addressed.newsletter,
+    waitlist: addressed.waitlist,
+    contactSubmissions: addressed.contact,
   };
   await faceTemplate(tx, member, input.keepFaceFingerprint);
   await detach(tx, member);

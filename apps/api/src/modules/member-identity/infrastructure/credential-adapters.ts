@@ -7,6 +7,7 @@ import {
   rateLimitKeys,
   type RateLimits,
 } from '../../../platform/rate-limit/middleware';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type {
   CodeHasher,
   IntegrityVerifier,
@@ -26,7 +27,13 @@ export const otpCooldownKey = (destinationHash: string) => `otp:cooldown:${desti
  */
 export const COOLDOWN_TIMEOUT_MS = 100;
 
-const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const withTimeout = async <T>(
+  work: Promise<T>,
+  timeoutMs: LiveNumber,
+  what: string,
+): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -43,7 +50,7 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promi
 /** The resend cool-down in Redis: `SET NX EX`, and `TTL` when one is already running. */
 export const createRedisResendCooldown = (
   redis: RedisClient,
-  timeoutMs: number = COOLDOWN_TIMEOUT_MS,
+  timeoutMs: LiveNumber = COOLDOWN_TIMEOUT_MS,
 ): ResendCooldown => ({
   async start(destinationHash, seconds) {
     const key = otpCooldownKey(destinationHash);
