@@ -24,7 +24,7 @@ export const serviceBadge = (health: HealthState): ServiceBadge => {
   // (e2e errors.spec and a11y.spec rely on it), rather than shown as "[object Object]".
   const environment: unknown = health.data.environment;
   if (typeof environment !== 'string') {
-    throw new TypeError('GET /health: environment is not a string');
+    throw new Error('GET /health: environment is not a string');
   }
   return { key: 'web.status.running', tone: 'success', values: { environment } };
 };

@@ -186,8 +186,9 @@ describe('text and formats in the active locale', () => {
 
   test('a health answer whose environment is not a string is thrown for the error boundary', () => {
     const malformed = { environment: {} } as unknown as { environment: string };
+    // A plain Error, as React's own refusal was: the Sentry report names it `Error` (errors.spec).
     expect(() => serviceBadge({ isPending: false, isError: false, data: malformed })).toThrow(
-      TypeError,
+      'environment is not a string',
     );
   });
 
