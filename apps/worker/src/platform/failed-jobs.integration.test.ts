@@ -84,6 +84,35 @@ describe.skipIf(!databaseTestsReady)('the failed-jobs poll on PostgreSQL and pg-
     expect(await watcher.jobFailed(name, id)).toBe(1);
   });
 
+  const pagedPass = (batchSize: number, maxPerPass?: number) =>
+    reportFailedQueueJobs({
+      queue: boss.getDb(),
+      database,
+      notifier: postgresFailureNotifier(database),
+      logger: recordingLogger(),
+      onlyNames: [name, healthy],
+      batchSize,
+      ...(maxPerPass === undefined ? {} : { maxPerPass }),
+    });
+
+  test('review of #1049: a burst larger than a page is reported whole, past failures already known', async () => {
+    await pass(); // every earlier failure of this file is known before the burst
+    const ids = [await failedJob(), await failedJob(), await failedJob()];
+    const first = await pagedPass(2);
+    expect(first.reported).toBe(3);
+    for (const id of ids) expect(await watcher.jobFailed(name, id)).toBe(1);
+    expect((await pagedPass(2)).reported).toBe(0);
+  });
+
+  test('review of #1049: a backlog past the per-pass ceiling is reported over the next passes', async () => {
+    await pass();
+    const ids = [await failedJob(), await failedJob(), await failedJob()];
+    expect((await pagedPass(2, 2)).reported).toBe(2);
+    expect((await pagedPass(2, 2)).reported).toBe(1);
+    expect((await pagedPass(2, 2)).reported).toBe(0);
+    for (const id of ids) expect(await watcher.jobFailed(name, id)).toBe(1);
+  });
+
   test('the poll reads pgboss.job only: the job is left as it was', async () => {
     const id = await failedJob();
     await pass();
