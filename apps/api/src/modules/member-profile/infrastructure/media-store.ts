@@ -173,16 +173,21 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
     },
 
     async softDelete(mediaId, at, purgeAfter) {
+      // P-1054 (TRX-830, M2): a purge already scheduled sooner (a rejection, a hide) keeps its date.
       await tx.execute(sql`
         UPDATE media_assets
            SET deleted_at = ${at.toISOString()}::timestamptz,
-               purge_after = ${purgeAfter.toISOString()}::timestamptz
+               purge_after = LEAST(purge_after, ${purgeAfter.toISOString()}::timestamptz)
          WHERE id = ${mediaId}::uuid AND user_id = ${member} AND deleted_at IS NULL`);
     },
 
     async restore(mediaId) {
+      // P-1054 (M2): a restore undoes the member's delete only; a purge the pipeline or a moderator
+      // scheduled (`purge_reason`) stays.
       await tx.execute(sql`
-        UPDATE media_assets SET deleted_at = NULL, purge_after = NULL
+        UPDATE media_assets
+           SET deleted_at = NULL,
+               purge_after = CASE WHEN purge_reason IS NULL THEN NULL ELSE purge_after END
          WHERE id = ${mediaId}::uuid AND user_id = ${member}`);
     },
 

@@ -243,6 +243,47 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(await grants().list(randomUUID())).toBeNull();
     });
 
+    // P-1054 (TRX-830, M10 stage 1): a file withdrawn from the library is neither granted nor opened.
+    test('an archived or expired file is not granted or opened', async () => {
+      const at = context('Checking archived and expired files');
+      const input = { recipientEmail: 'fund@example.test' };
+      const fileOf = async (doc: string) => {
+        const [row] = await owner<{ id: string }[]>`
+          SELECT file_id::text AS id FROM investor_documents WHERE id = ${doc}::uuid`;
+        return row!.id;
+      };
+      const setFile = (doc: string, change: 'archived' | 'expired' | 'current') =>
+        fileOf(doc).then(
+          (id) => owner`
+            UPDATE media_library
+               SET archived_at = ${change === 'archived' ? new Date().toISOString() : null}::timestamptz,
+                   expires_at = ${change === 'expired' ? new Date(Date.now() - 60_000).toISOString() : null}::timestamptz
+             WHERE id = ${id}::uuid`,
+        );
+      for (const change of ['archived', 'expired'] as const) {
+        // Granted while the file was current; the link answers expired once it is not.
+        const doc = await document();
+        const made = await grants().create(at, doc, input);
+        const { token } = await mail(made.id);
+        await setFile(doc, change);
+        expect({
+          change,
+          open: await refusal(postgresOpenStore(member, storage).open(token)),
+        }).toEqual({
+          change,
+          open: 'expired',
+        });
+        // No new grant either.
+        expect({ change, grant: await refusal(grants().create(at, doc, input)) }).toEqual({
+          change,
+          grant: 'illegal_state',
+        });
+        // Current again: the link opens.
+        await setFile(doc, 'current');
+        expect(await refusal(postgresOpenStore(member, storage).open(token))).toBe('accepted');
+      }
+    });
+
     test('an unknown token is not_found; no storage is 503', async () => {
       expect(
         await refusal(

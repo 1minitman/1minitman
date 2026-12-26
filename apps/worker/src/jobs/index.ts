@@ -157,6 +157,9 @@ export const jobs: JobDefinition[] = [
   createMediaProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
+    // P-1054 (TRX-830, M5): production requires a measured clip or recording length.
+    appEnv: process.env.APP_ENV ?? 'local',
+    notifier: postgresFailureNotifier,
   }) as JobDefinition,
   // P-0759 (TRX-536): privacy request evidence, cleaned as member evidence (PLACEHOLDER providers).
   createPrivacyEvidenceProcess({

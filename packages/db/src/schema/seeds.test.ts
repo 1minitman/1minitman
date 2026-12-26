@@ -145,7 +145,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // all set. 0297 (TRX-782, P-1006) adds vendors.redis.command_timeout_ms (100) and
     // publish_timeout_ms (1000), neither public, both set.
     // 0310 (TRX-829, P-1053) adds retention.age_check_id_days, not public, set to 365.
-    expect(row).toEqual({ all: 263, public: 65, notSet: 19 });
+    // 0318 (TRX-830, P-1054) adds media.moderation_purge_days, media.face_no_match_purge_days,
+    // media.process.max_attempts and media.process.retry_minutes, none public, all set.
+    expect(row).toEqual({ all: 267, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

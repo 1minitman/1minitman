@@ -877,6 +877,8 @@ describe.skipIf(!url)('MOD-15-API-02: A28 pages, sections and blocks', () => {
       ready: false,
       // 0255 (P-0857): nor has cms.media.process seen it.
       processed: false,
+      // P-1054 (M9): and it has no cleaned copy (renditions).
+      sanitised: false,
       // P-0855: the licence (a story's own photo, Q3) and whether it stays off the public CDN (Q6).
       licence: 'owned',
       internalOnly: false,

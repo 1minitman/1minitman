@@ -89,7 +89,7 @@ export const SlotGrid = ({
             ) : null}
             {badge ? (
               <View
-                className={`absolute left-1 top-1 rounded-sm px-1.5 ${badge === 'rejected' ? 'bg-error' : 'bg-inverse-bg'}`}
+                className={`absolute left-1 top-1 rounded-sm px-1.5 ${badge === 'rejected' || badge === 'failed' ? 'bg-error' : 'bg-inverse-bg'}`}
                 testID={`pm1.badge.${kind}.${index}`}
               >
                 <Text variant="caption" className="text-inverse-fg">

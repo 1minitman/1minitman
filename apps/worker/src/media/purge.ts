@@ -2,6 +2,7 @@ import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
+import { PROCESSED_KIND_LIST, releaseRawUpload } from '../jobs/media-process';
 import type { Logger } from '../platform/logger';
 import type { RetentionCounts, RetentionPart } from '../retention/parts';
 import type { MediaStorage, MediaTargets } from './settings';
@@ -10,6 +11,11 @@ import type { MediaStorage, MediaTargets } from './settings';
 // [TR §16.1]): soft-deleted media past `purge_after`, and prompt answers removed more than 30 days
 // ago, leave R2 and the database; uploads never completed are soft-deleted first, so they stop
 // holding a place under the member's media cap.
+//
+// P-1054 (TRX-830): media no member deleted but whose `purge_reason` date has passed (a rejection,
+// a moderator's hide, a face that did not match, a failed upload, released chat media) is purged
+// the same way (M2, M3); raw uploads still in quarantine after processing are deleted (M1); and an
+// asset is also held while an age check, a report about it or an open moderation case refers to it.
 
 /** Assets claimed per query; the part loops until none is left. */
 export const PURGE_BATCH = 100;
@@ -43,15 +49,43 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * (ON DELETE SET NULL) and `appeal_evidence` refuses the delete (RESTRICT), so the asset and its
  * objects stay until MOD-09 releases the case (TRX-207). Held under a legal hold on its member
  * (`has_legal_hold('user', …)`, a hold waiting for approval included): retention jobs keep the
- * data while it is live [SQL legal_holds] (GAP-MOD10-90, coordinator 15 Dec 2026).
+ * data while it is live [SQL legal_holds] (GAP-MOD10-90, coordinator 15 Dec 2026). P-1054 (TRX-830,
+ * M2): also held while an age check points at it, a report is about it (the references
+ * `evidence-release.ts` respects), or a moderation case on it is still open (a face review the
+ * member asked for, a media review).
  */
 const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r WHERE r.media_id = m.id)
                 AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM age_verification_requests av WHERE av.media_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM reports rs
+                                 WHERE rs.subject_type = 'media' AND rs.subject_id = m.id)
+                AND NOT EXISTS (SELECT 1 FROM moderation_cases c
+                                 WHERE c.source_table = 'media_assets' AND c.source_id = m.id
+                                   AND c.status NOT IN ('decided', 'closed'))
                 AND NOT has_legal_hold('user', m.user_id)`;
 
 /** Soft-deleted and past `purge_after`. */
 const softDeletedDue = (now: Date) =>
   sql`m.deleted_at IS NOT NULL AND m.purge_after IS NOT NULL AND m.purge_after < ${now.toISOString()}::timestamptz`;
+
+/**
+ * P-1054 (M2, M3, M4): not deleted by the member, but scheduled for the purge (`purge_reason`) and
+ * past its date. The `idx_media_purge` index serves it.
+ */
+const flaggedDue = (now: Date) =>
+  sql`m.purge_reason IS NOT NULL AND m.purge_after IS NOT NULL AND m.purge_after < ${now.toISOString()}::timestamptz`;
+
+/**
+ * P-1054 (M1): a raw upload `media.process` no longer needs (the asset active, rejected, hidden or
+ * waiting for a person) still marked in quarantine; a failed upload keeps it until its purge. A
+ * member under a legal hold keeps it (coordinator ruling 2, 26 Dec 2026).
+ */
+const rawUploadDue = sql`m.raw_deleted_at IS NULL
+  AND m.kind::text = ANY (${`{${PROCESSED_KIND_LIST.join(',')}}`}::text[])
+  AND m.deleted_at IS NULL
+  AND (m.status IN ('active', 'rejected', 'hidden')
+       OR (m.status = 'processing' AND m.face_match <> 'pending' AND m.moderation_status <> 'pending'))
+  AND NOT has_legal_hold('user', m.user_id)`;
 
 /** The voice of a prompt answer removed before the cutoff, and of no live answer. */
 const removedVoiceDue = (cutoff: Date) =>
@@ -246,10 +280,42 @@ const purgeRemovedAnswers = async (database: Database, cutoff: Date, signal?: Ab
 const countHeld = async (database: Database, now: Date, cutoff: Date) => {
   const [row] = (await database.db.execute(sql`
     SELECT count(*)::int AS n FROM media_assets m
-     WHERE (${softDeletedDue(now)} OR ${removedVoiceDue(cutoff)}) AND NOT (${notHeld})`)) as unknown as {
+     WHERE (${softDeletedDue(now)} OR ${flaggedDue(now)} OR ${removedVoiceDue(cutoff)})
+       AND NOT (${notHeld})`)) as unknown as {
     n: number;
   }[];
   return Number(row?.n ?? 0);
+};
+
+/**
+ * P-1054 (M1): deletes the raw uploads left in quarantine after processing (a delete `media.process`
+ * could not make, and every asset processed before it did), batch by batch, marking each. Answers
+ * how many were deleted.
+ */
+export const sweepRawUploads = async (
+  database: Database,
+  targets: MediaTargets,
+  signal?: AbortSignal,
+): Promise<number> => {
+  let swept = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    const rows = (await database.db.execute(sql`
+      SELECT m.id::text AS id, m.storage_key FROM media_assets m
+       WHERE ${rawUploadDue} ORDER BY m.created_at, m.id LIMIT ${PURGE_BATCH}`)) as unknown as {
+      id: string;
+      storage_key: string;
+    }[];
+    if (rows.length === 0) break;
+    let batch = 0;
+    for (const row of rows) {
+      if (signal?.aborted) break;
+      if (await releaseRawUpload(database, targets.quarantine, row, signal)) batch += 1;
+    }
+    swept += batch;
+    if (batch === 0) break;
+  }
+  return swept;
 };
 
 /**
@@ -280,6 +346,10 @@ export interface MediaPurgeDeps {
 export interface MediaPurgeResult {
   abandoned: number;
   assets: number;
+  /** P-1054: rejected, hidden, unmatched, failed or released media past its date (M2–M4). */
+  flagged: number;
+  /** P-1054: raw uploads deleted from quarantine after processing (M1). */
+  rawUploads: number;
   voiceAnswers: number;
   removedAnswers: number;
   held: number;
@@ -318,6 +388,8 @@ export const runMediaPurge = async (
     signal,
   );
   const assets = await purgeAssets(database, storage.targets, softDeletedDue(now), signal);
+  const flagged = await purgeAssets(database, storage.targets, flaggedDue(now), signal);
+  const rawUploads = await sweepRawUploads(database, storage.targets, signal);
   const voiceAnswers = await purgeAssets(
     database,
     storage.targets,
@@ -326,7 +398,7 @@ export const runMediaPurge = async (
   );
   const removedAnswers = await purgeRemovedAnswers(database, cutoff, signal);
   const held = await countHeld(database, now, cutoff);
-  return { abandoned, assets, voiceAnswers, removedAnswers, held };
+  return { abandoned, assets, flagged, rawUploads, voiceAnswers, removedAnswers, held };
 };
 
 /** The part `retention.purge` runs (MOD-04's; MOD-16-WRK-03 adds the others). */

@@ -13,6 +13,11 @@ import { defineJob } from '../platform/job';
  * `unpublish` revision and an `unpublish` publish run, so `site.publish` purges its page within the
  * 24-hour SLA. Rows are locked in id order, so a run and an admin's withdrawal cannot deadlock. An
  * archived, withdrawn story is never taken again. Ids and counts only in the log.
+ *
+ * P-1054 (TRX-830, M10 stage 1): the story's photos (`image_id`, `photo_ids`, the couple's own,
+ * consented) are archived in the media library with it, so they are no longer exported, granted
+ * or reused; the API refuses to unarchive one while a withdrawn story uses it. Deleting their
+ * objects is stage 2 (a retention period counsel sets).
  */
 
 export const STORIES_WITHDRAW_JOB = 'stories.withdraw';
@@ -26,6 +31,22 @@ export interface StoriesWithdrawOptions {
 const DUE = sql`s.status <> 'archived' AND (
     s.consent_status = 'withdrawn'
     OR EXISTS (SELECT 1 FROM story_consents c WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))`;
+
+/** Archives a withdrawn story's photos in the media library (P-1054, M10); answers how many. */
+export const archiveStoryPhotos = async (
+  tx: Parameters<Parameters<typeof withWorkerTx>[1]>[0],
+  storyId: string,
+): Promise<number> => {
+  const archived = (await tx.execute(sql`
+    UPDATE media_library m
+       SET archived_at = now(), version = m.version + 1, updated_at = now()
+      FROM stories s
+     WHERE s.id = ${storyId}::uuid
+       AND (m.id = s.image_id OR m.id = ANY (s.photo_ids))
+       AND m.archived_at IS NULL
+    RETURNING m.id`)) as unknown as unknown[];
+  return archived.length;
+};
 
 export const withdrawStories = async (
   database: Database,
@@ -64,6 +85,7 @@ export const withdrawStories = async (
                  status = 'archived'
            WHERE id = ${story.id}::uuid`);
         counted.stories += 1;
+        await archiveStoryPhotos(tx, story.id);
         if (story.live) {
           // As the admin withdrawal: the unpublish is a revision holding the row as it now is (a
           // restore copies back only the fields an editor may set), then the site rebuilds.

@@ -1,5 +1,5 @@
 import { withWorkerTx } from '@1minitman/db';
-import { getObjectBytes } from '@1minitman/storage';
+import { getObjectBytes, sha256Hex } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { AbuseRule } from '../media/abuse-rules';
@@ -7,7 +7,7 @@ import type { MediaStorage } from '../media/settings';
 import type { Transcriber } from '../media/transcriber';
 import { decideTranscript, type PromptModeration } from '../media/transcript-moderation';
 import { defineJob } from '../platform/job';
-import { HASH_MISMATCH_LABEL, matchesRecordedHash } from './media-process';
+import { HASH_MISMATCH_LABEL, REVIEW_RENDITION } from './media-process';
 
 export const MEDIA_TRANSCRIBE_JOB = 'media.transcribe' as const;
 
@@ -15,8 +15,9 @@ export const MEDIA_TRANSCRIBE_JOB = 'media.transcribe' as const;
 export const TRANSCRIPTION_UNAVAILABLE = { transcription: 'unavailable' } as const;
 
 /**
- * P-1053 (TRX-829): the marks a recording whose quarantine object is not the file `complete`
- * checked leaves: no transcript (the answer waits for a person) and why.
+ * P-1053 (TRX-829): the marks a recording whose object is not the file that was checked leaves:
+ * no transcript (the answer waits for a person) and why. Since P-1054 the object is the `review`
+ * rendition, checked against the SHA-256 `media.process` recorded with it.
  */
 export const TRANSCRIPTION_REFUSED = {
   ...TRANSCRIPTION_UNAVAILABLE,
@@ -55,9 +56,8 @@ interface VoiceRow {
   kind: string;
   status: string;
   deleted: boolean;
-  storage_key: string;
-  /** `media_assets.sha256` as hex (P-1053). */
-  sha256: string | null;
+  /** `variants.review` (P-1054): the re-encoded recording `media.process` stored. */
+  review: unknown;
   mime_type: string;
   duration_ms: number | null;
   locale: string;
@@ -82,12 +82,32 @@ interface VoiceRow {
  * need no unique key of their own. An asset that is gone, deleted, not a voice prompt or not active is
  * skipped. Without storage settings it is skipped in `local` and fails elsewhere.
  *
- * P-1053 (TRX-829): the transcriber reads the recording from quarantine, so the object is hashed
- * first and must be the file `complete` checked (`media_assets.sha256`). One that is not (or an
- * asset with no recorded hash) is never sent to the vendor: the asset is marked
- * {@link TRANSCRIPTION_REFUSED}, so the poller stops sending it and its answer waits for a person.
- * The log carries the asset's id only. A recording missing from quarantine fails the attempt.
+ * P-1054 (TRX-830, M1): the transcriber reads the `review` rendition from the variants bucket,
+ * the recording `media.process` re-encoded (metadata stripped), never the raw upload in quarantine,
+ * which is deleted once the asset settles. P-1053's check is kept on that rendition: when
+ * `media.process` recorded its SHA-256 (every rendition stored since P-1054) the object is hashed
+ * first and must match; one that does not is never sent to the vendor: the asset is marked
+ * {@link TRANSCRIPTION_REFUSED}, so the poller stops sending it and its answer waits for a person. A
+ * rendition stored before P-1054 has no recorded hash and is read as it is (members cannot write the
+ * variants bucket). The log carries the asset's id only. An asset with no review rendition, or one
+ * missing from the bucket, fails the attempt.
  */
+/** `variants.review` as `media.process` writes it; null when there is none. */
+const reviewOf = (
+  value: unknown,
+): { key: string; mime: string | null; sha256: string | null } | null => {
+  // The raw query may hand jsonb back as text.
+  const entry: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+  if (!entry || typeof entry !== 'object') return null;
+  const { key, mime, sha256 } = entry as { key?: unknown; mime?: unknown; sha256?: unknown };
+  if (typeof key !== 'string' || key.length === 0) return null;
+  return {
+    key,
+    mime: typeof mime === 'string' ? mime : null,
+    sha256: typeof sha256 === 'string' ? sha256 : null,
+  };
+};
+
 export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
   defineJob({
     name: 'media.transcribe',
@@ -95,8 +115,9 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
     async handle({ media_id: mediaId }, { database, logger, signal }) {
       const [row] = (await database.db.execute(sql`
         SELECT m.id::text AS id, m.user_id::text AS user_id, m.kind::text AS kind,
-               m.status::text AS status, m.deleted_at IS NOT NULL AS deleted, m.storage_key,
-               encode(m.sha256, 'hex') AS sha256, m.mime_type, m.duration_ms, u.locale::text AS locale,
+               m.status::text AS status, m.deleted_at IS NOT NULL AS deleted,
+               m.variants -> ${REVIEW_RENDITION} AS review, m.mime_type, m.duration_ms,
+               u.locale::text AS locale,
                m.transcript IS NOT NULL AS has_transcript,
                pa.id::text AS answer_id, pa.moderation_status::text AS answer_status
           FROM media_assets m
@@ -126,13 +147,15 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
         }
         throw new Error(`media.transcribe is not configured: set ${storage.missing.join(', ')}`);
       }
+      const review = reviewOf(row.review);
+      if (!review) throw new Error('the recording has no review rendition');
       const recording = await getObjectBytes(
-        storage.targets.quarantine,
-        row.storage_key,
+        storage.targets.variants,
+        review.key,
         signal ? { signal } : {},
       );
-      if (!recording) throw new Error('the recording is not in quarantine');
-      if (!matchesRecordedHash(recording, row.sha256)) {
+      if (!recording) throw new Error('the review rendition is not in the variants bucket');
+      if (review.sha256 !== null && sha256Hex(recording) !== review.sha256) {
         await database.db.execute(sql`
           UPDATE media_assets
              SET moderation_labels = moderation_labels || ${JSON.stringify(TRANSCRIPTION_REFUSED)}::jsonb
@@ -143,9 +166,9 @@ export const createMediaTranscribe = (deps: MediaTranscribeDeps) =>
         return;
       }
       const result = await deps.transcriber.transcribe({
-        // The upload stays in quarantine; `media.process` writes renditions to variants only.
-        source: { target: storage.targets.quarantine, key: row.storage_key },
-        mimeType: row.mime_type,
+        // The re-encoded rendition, never the raw upload (P-1054).
+        source: { target: storage.targets.variants, key: review.key },
+        mimeType: review.mime ?? row.mime_type,
         durationMs: row.duration_ms === null ? null : Number(row.duration_ms),
         languageHint: row.locale,
         ...(signal ? { signal } : {}),

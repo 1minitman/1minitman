@@ -106,21 +106,30 @@ export const postgresGrantsStore = (deps: {
       return withAuditedAdminTx(database, context, async (tx, audit) => {
         const [document] = (await tx.execute(sql`
           SELECT d.visibility, d.status::text AS status, d.live_revision_id IS NOT NULL AS live,
-                 m.status AS file_status
+                 m.status AS file_status,
+                 m.archived_at IS NOT NULL OR (m.expires_at IS NOT NULL AND m.expires_at <= now())
+                   AS file_withdrawn
             FROM investor_documents d LEFT JOIN media_library m ON m.id = d.file_id
            WHERE d.id = ${documentId}::uuid FOR UPDATE OF d`)) as unknown as {
           visibility: string;
           status: string;
           live: boolean;
           file_status: string | null;
+          file_withdrawn: boolean | null;
         }[];
         if (!document) throw new ProblemError('not_found');
         const live =
           document.status !== 'archived' && (document.status === 'published' || document.live);
-        if (document.visibility !== 'gated' || !live || document.file_status !== 'ready') {
+        // P-1054 (TRX-830, M10): nor is a file that is archived or past its licence or consent.
+        if (
+          document.visibility !== 'gated' ||
+          !live ||
+          document.file_status !== 'ready' ||
+          document.file_withdrawn === true
+        ) {
           throw new ProblemError('illegal_state', {
             detail:
-              'Only a live, on-request (gated) document with a ready file is granted (MOD-15 rule 17).',
+              'Only a live, on-request (gated) document with a ready, current file is granted (MOD-15 rule 17).',
           });
         }
         let locale: AppLocale = 'en';

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import { getObjectBytes } from '@1minitman/storage';
-import { decide, lengthLimitMs, type DecideInput } from './decide';
+import { decide, lengthLimitMs, purgePlanOf, type DecideInput } from './decide';
 import {
   placeholderProviders,
   placeholderFaceMatcherFromProcess,
@@ -10,7 +10,7 @@ import {
   stripJpegMetadata,
 } from './placeholders';
 import { mediaStorageFromEnv } from './settings';
-import { storableDuration } from '../jobs/media-process';
+import { processErrorOf, storableDuration } from '../jobs/media-process';
 
 const base: DecideInput = {
   kind: 'photo',
@@ -21,6 +21,7 @@ const base: DecideInput = {
   face: 'match',
   moderation: 'approved',
   colourFilterDetected: false,
+  durationRequired: false,
 };
 
 describe('decide (rules 9, 10, 13)', () => {
@@ -139,6 +140,55 @@ describe('decide (rules 9, 10, 13)', () => {
       'media_review',
       'face_mismatch_review',
     ]);
+  });
+});
+
+// P-1054 (TRX-830): M5's length check and M2's purge schedule, as pure rules.
+describe('decide and the purge plan (P-1054)', () => {
+  test('a timed kind without a duration is rejected (duration_unknown)', () => {
+    const required = { ...base, durationRequired: true, face: 'not_required' as const };
+    for (const kind of ['clip', 'voice_prompt', 'voice_intro', 'chat_voice'] as const) {
+      expect(decide({ ...required, kind, durationMs: null })).toEqual({
+        status: 'rejected',
+        removeSlot: true,
+        hideSlot: false,
+        cases: [],
+        reason: 'duration_unknown',
+      });
+      // Measured: the length limit decides, as before.
+      expect(decide({ ...required, kind, durationMs: 4_000 }).status).toBe('active');
+    }
+    // Untimed kinds need no length.
+    expect(decide({ ...required, kind: 'photo', face: 'match', durationMs: null }).status).toBe(
+      'active',
+    );
+    expect(decide({ ...required, kind: 'chat_image', durationMs: null }).status).toBe('active');
+    // Outside production (not required) an unmeasured length passes.
+    expect(decide({ ...base, kind: 'clip', durationMs: null }).status).toBe('active');
+  });
+
+  test('the outcome-to-reason mapping: a rejection for the moderation period, a face mismatch for its own, nothing else', () => {
+    expect(purgePlanOf({ status: 'rejected', reason: 'too_long' })).toEqual({
+      reason: 'pipeline_rejected',
+      daysKey: 'media.moderation_purge_days',
+      fallbackDays: 180,
+    });
+    for (const reason of ['moderation_rejected', 'colour_filter', 'duration_unknown'] as const) {
+      expect(purgePlanOf({ status: 'rejected', reason })?.reason).toBe('pipeline_rejected');
+    }
+    expect(purgePlanOf({ status: 'processing', reason: 'face_no_match' })).toEqual({
+      reason: 'face_no_match',
+      daysKey: 'media.face_no_match_purge_days',
+      fallbackDays: 30,
+    });
+    expect(purgePlanOf({ status: 'processing', reason: 'review' })).toBeNull();
+    expect(purgePlanOf({ status: 'active', reason: 'active' })).toBeNull();
+  });
+
+  test('an attempt failure is recorded by a short code, never its message', () => {
+    expect(processErrorOf(new PlaceholderProviderError())).toBe('provider_unavailable');
+    expect(processErrorOf(new Error('u/some/key went wrong'))).toBe('process_failed');
+    expect(processErrorOf('not an error')).toBe('process_failed');
   });
 });
 

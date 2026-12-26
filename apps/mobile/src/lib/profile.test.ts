@@ -87,6 +87,18 @@ describe('PM1 helpers (P-0664)', () => {
     ).toBe('checking');
   });
 
+  test('a failed upload shows a failed badge, never an endless checking (P-1054)', () => {
+    // Processing gave up: its face check and moderation stay pending.
+    const failed = photo('x', 2, {
+      status: 'failed',
+      face_match: 'pending',
+      moderation_status: 'pending',
+    });
+    expect(slotBadge(failed)).toBe('failed');
+    expect(slotBadge({ ...failed, is_main: true })).toBe('failed');
+    expect(slotBadge({ ...failed, hidden_reason: 'pending_upgrade' })).toBe('failed');
+  });
+
   test('a move keeps the main photo first; one that changes nothing is null', () => {
     const ids = (slots: Slot[] | null) => slots?.map((s) => s.media_id) ?? null;
     expect(ids(moveSlot([main, a, b, c], 3, 1))).toEqual(['m', 'c', 'a', 'b']);

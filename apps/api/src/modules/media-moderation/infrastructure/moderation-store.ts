@@ -325,12 +325,33 @@ const applyMediaPlan = async (
   audit: AuditFn | null,
 ): Promise<CaseRow[]> => {
   if (plan.cases === 'decide') {
+    // P-1054 (TRX-830, M2): a reject or a hide schedules the purge, kept
+    // `media.moderation_purge_days` (180 until the owner and counsel confirm) for a complaint or an
+    // appeal, an earlier date (a member's delete) kept; an approval cancels it, except the date of a
+    // member's own delete.
+    const purgeReason =
+      plan.status === 'rejected'
+        ? 'moderation_rejected'
+        : plan.status === 'hidden'
+          ? 'moderation_hidden'
+          : null;
+    const purge = purgeReason
+      ? sql`purge_reason = ${purgeReason},
+            purge_after = LEAST(purge_after, now() + make_interval(days => COALESCE((
+              SELECT CASE WHEN jsonb_typeof(value) = 'number' AND (value #>> '{}')::numeric BETWEEN 1 AND 730
+                          THEN (value #>> '{}')::numeric::int END
+                FROM remote_config WHERE key = 'media.moderation_purge_days'), 180)))`
+      : plan.status === 'active'
+        ? sql`purge_reason = NULL,
+              purge_after = CASE WHEN deleted_at IS NULL THEN NULL ELSE purge_after END`
+        : sql`purge_reason = purge_reason`;
     try {
       await tx.execute(sql`
         UPDATE media_assets
            SET status = ${plan.status}::media_status_t,
                moderation_status = ${plan.moderationStatus}::moderation_status_t,
-               face_match = ${plan.faceMatch}::face_match_t
+               face_match = ${plan.faceMatch}::face_match_t,
+               ${purge}
          WHERE id = ${row.id}::uuid`);
     } catch (error) {
       asIllegalState(error);

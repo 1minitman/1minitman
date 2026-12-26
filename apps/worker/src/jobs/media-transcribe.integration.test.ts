@@ -26,7 +26,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   const WORD = `zq${run.replace(/[0-9]/g, '')}word`;
   let member: string;
   let ruleId: string;
-  // P-1053: the job hashes the recording in quarantine before the vendor reads it.
+  // P-1053: the job hashes the recording before the vendor reads it; since P-1054 that is the
+  // `review` rendition in the variants bucket, against the SHA-256 recorded with it.
   const s3 = startLocalS3();
   const target = (bucket: string) => ({
     endpoint: s3.endpoint,
@@ -84,17 +85,22 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   const voice = async (values: { status?: string; kind?: string; deleted?: boolean } = {}) => {
     n += 1;
     const kind = values.kind ?? 'voice_prompt';
-    // The recording complete checked: in quarantine, its SHA-256 on the row (P-1053).
-    const key = `u/${member}/${run}-${n}/voice`;
+    // The raw upload's key, and the review rendition media.process stored with its SHA-256
+    // (P-1054): the job reads the rendition, never quarantine.
+    const upload = `u/${member}/${run}-${n}/voice`;
+    const key = `u/${member}/${run}-${n}/original.ogg`;
     const recording = new TextEncoder().encode(`OggS${String(n).padStart(5, '0')}`);
-    s3.seed('media-quarantine', key, recording, 'audio/ogg');
+    s3.seed('media-variants', key, recording, 'audio/ogg');
+    const variants = {
+      review: { key, mime: 'audio/ogg', bytes: recording.length, sha256: sha256Hex(recording) },
+    };
     const [media] = await owner<{ id: string }[]>`
       INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
-                                moderation_status, deleted_at, sha256)
-      VALUES (${member}::uuid, ${kind}::media_kind_t, ${key},
+                                moderation_status, deleted_at, sha256, variants)
+      VALUES (${member}::uuid, ${kind}::media_kind_t, ${upload},
               'audio/ogg', ${recording.length}, 4000, ${values.status ?? 'active'}::media_status_t,
               'approved', ${values.deleted ? new Date() : null},
-              decode(${sha256Hex(recording)}, 'hex'))
+              decode(${sha256Hex(recording)}, 'hex'), ${JSON.stringify(variants)}::text::jsonb)
       RETURNING id::text AS id`;
     const [prompt] = await owner<
       { id: number }[]
@@ -108,7 +114,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
         RETURNING id::text AS id`;
       answer = row!.id;
     }
-    return { media: media!.id, answer, key };
+    return { media: media!.id, answer, key, upload };
   };
   const answerOf = async (id: string) => {
     const [row] = await owner<
@@ -135,12 +141,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     const { transcriber, calls } = fixed('I love jollof and long walks');
     await job(transcriber).handle({ media_id: media }, context());
     expect(calls[0]).toMatchObject({
-      source: { key: `u/${member}/${run}-${n}/voice` },
+      source: { key: `u/${member}/${run}-${n}/original.ogg` },
       mimeType: 'audio/ogg',
       durationMs: 4000,
       languageHint: 'en',
     });
-    expect(calls[0]!.source.target.bucket).toBe('media-quarantine');
+    expect(calls[0]!.source.target.bucket).toBe('media-variants');
     expect((await mediaOf(media)).transcript).toBe('I love jollof and long walks');
     expect(await answerOf(answer!)).toMatchObject({
       status: 'approved',
@@ -210,7 +216,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   test('P-1053: a recording replaced in quarantine after complete is never sent to the vendor: marked refused, the answer waits for a person, the poller stops', async () => {
     const { media, answer, key } = await voice();
     await owner`UPDATE prompt_answers SET moderation_status = 'pending' WHERE id = ${answer}::uuid`;
-    s3.seed('media-quarantine', key, new TextEncoder().encode('OggSswap!'), 'audio/ogg');
+    // Since P-1054 the job reads the review rendition: the swapped object is that one.
+    s3.seed('media-variants', key, new TextEncoder().encode('OggSswap!'), 'audio/ogg');
     const { transcriber, calls } = fixed('a swapped recording');
     const logger = recordingLogger();
     await job(transcriber).handle({ media_id: media }, { database: worker, logger });
@@ -238,12 +245,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
 
   test('P-1053: a recording missing from quarantine fails the attempt without a call', async () => {
     const { media, key } = await voice();
-    s3.objects.delete(`media-quarantine/${key}`);
+    // Since P-1054 the job reads the review rendition: that object is the one missing.
+    s3.objects.delete(`media-variants/${key}`);
     const { transcriber, calls } = fixed('anything');
     await expect(job(transcriber).handle({ media_id: media }, context())).rejects.toThrow(
-      'not in quarantine',
+      'not in the variants bucket',
     );
     expect(calls).toHaveLength(0);
+  });
+
+  // P-1054 (TRX-830, M1): the raw upload may already be gone from quarantine.
+  test('transcribes from the review rendition, never quarantine', async () => {
+    const { media, key, upload } = await voice();
+    s3.seed(
+      'media-quarantine',
+      upload,
+      new TextEncoder().encode('OggSraw-with-metadata'),
+      'audio/ogg',
+    );
+    const { transcriber, calls } = fixed('from the rendition');
+    await job(transcriber).handle({ media_id: media }, context());
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.source.target.bucket).toBe('media-variants');
+    expect(calls[0]!.source.key).toBe(key);
+    expect((await mediaOf(media)).transcript).toBe('from the rendition');
+    // A rendition stored before P-1054 has no recorded hash: it is read as it is.
+    const legacy = await voice();
+    await owner`
+      UPDATE media_assets SET variants = variants #- '{review,sha256}' WHERE id = ${legacy.media}::uuid`;
+    s3.seed('media-variants', legacy.key, new TextEncoder().encode('OggSre-encoded'), 'audio/ogg');
+    const second = fixed('legacy rendition');
+    await job(second.transcriber).handle({ media_id: legacy.media }, context());
+    expect(second.calls).toHaveLength(1);
+    // No review rendition at all: the attempt fails without a call.
+    const none = await voice();
+    await owner`UPDATE media_assets SET variants = '{}'::jsonb WHERE id = ${none.media}::uuid`;
+    const third = fixed('anything');
+    await expect(
+      job(third.transcriber).handle({ media_id: none.media }, context()),
+    ).rejects.toThrow('no review rendition');
+    expect(third.calls).toHaveLength(0);
   });
 
   test('a rule whose pattern does not compile is logged by key and skipped; the answer is still decided', async () => {

@@ -145,7 +145,8 @@ describe.skipIf(!ready)('0255 · CMS media processing (P-0857)', () => {
       internal: null,
       uploading: null,
       unprocessed: null,
-      unprocessedVideo: seen.cases.unprocessedVideo,
+      // Since 0318 (P-1054, M9): a video without renditions (not sanitised) is not usable either.
+      unprocessedVideo: null,
     });
     expect(seen.article).toEqual({ hero_image_id: null, seo: { og_image: null, title: 'S' } });
     expect(seen.kept).toEqual({
@@ -176,7 +177,8 @@ describe.skipIf(!ready)('0255 · CMS media processing (P-0857)', () => {
       processedImage: true,
       unprocessedImage: false,
       unprocessedIllustration: false,
-      unprocessedVideo: true,
+      // Since 0318 (P-1054, M9): a video is listed only once sanitised (renditions made).
+      unprocessedVideo: false,
     });
   });
 

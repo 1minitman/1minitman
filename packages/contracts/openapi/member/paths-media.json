@@ -572,7 +572,8 @@
               "active",
               "hidden",
               "rejected",
-              "deleted"
+              "deleted",
+              "failed"
             ]
           },
           "face_match": {

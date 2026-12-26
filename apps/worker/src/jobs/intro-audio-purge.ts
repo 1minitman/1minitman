@@ -1,4 +1,5 @@
 import type { Database, QuerySql } from '@1minitman/db';
+import { variantKeys } from '../media/purge';
 import { MEDIA_BUCKETS, type MediaObjectStore, type MediaStorage } from '../media/storage';
 import { defineJob } from '../platform/job';
 
@@ -9,6 +10,8 @@ import { defineJob } from '../platform/job';
 // while the locks are held, then `finish_intro_purge()` deletes the rows. A failed object delete
 // rolls the batch back; a commit that fails after the objects went leaves the rows for the next
 // run, where deleting a missing object succeeds. Logs counts only: no id, key, body or transcript.
+// P-1054 (TRX-830, M3): the asset's renditions in the variants bucket (`media.process` writes the
+// `review` one) are deleted with its upload; they are read from the assets the claim locked.
 
 /** Rows per transaction: small, so the locks are not held across many storage calls. */
 export const INTRO_PURGE_BATCH = 25;
@@ -37,11 +40,25 @@ export const purgeIntroBatch = async (
 ) => {
   const [claim] = await tx<Claimed[]>`SELECT * FROM claim_intro_purge(${batchSize}::int)`;
   const { o_ids: ids, o_storage_keys: keys, o_held: held } = claim!;
+  const options = signal ? { signal } : {};
   let objects = 0;
   for (const key of keys) {
     for (const bucket of MEDIA_BUCKETS) {
-      await store.delete(bucket, key, signal ? { signal } : {});
+      await store.delete(bucket, key, options);
       objects += 1;
+    }
+  }
+  if (keys.length > 0) {
+    // The claim locked these assets; their renditions go before finish_intro_purge deletes the rows.
+    const rows = await tx<{ variants: unknown }[]>`
+      SELECT variants FROM media_assets WHERE storage_key = ANY (${tx.array(keys)}::text[])`;
+    for (const row of rows) {
+      const variants: unknown =
+        typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
+      for (const key of variantKeys(variants)) {
+        await store.delete('variants', key, options);
+        objects += 1;
+      }
     }
   }
   if (ids.length === 0) return { claimed: 0, messages: 0, media: 0, objects, held };
