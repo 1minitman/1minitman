@@ -423,6 +423,10 @@ GRANT EXECUTE ON FUNCTION detach_monthly_partition(text, date) TO app_worker;
 GRANT EXECUTE ON FUNCTION purge_onboarding_user(uuid) TO app_worker;
 -- erasure.run deletes a tombstoned member's grants and role history (P-0697, migration 0209).
 GRANT EXECUTE ON FUNCTION erase_member_entitlements(uuid) TO app_worker;
+-- P-1037 (TRX-813, migration 0305): webhooks.scrub empties old and unverified webhook bodies, and
+-- erasure.run a member's.
+GRANT EXECUTE ON FUNCTION scrub_webhook_events(integer, integer) TO app_worker;
+GRANT EXECUTE ON FUNCTION scrub_member_webhook_events(uuid) TO app_worker;
 -- erasure.run spares the messages the message purge would keep (0093's rule; P-0697).
 GRANT EXECUTE ON FUNCTION message_purge_held(uuid, uuid) TO app_worker;
 -- A36's retention check intro_voice_notes_overdue counts as the purge does, held notes excepted (P-0704).
@@ -575,6 +579,8 @@ GRANT EXECUTE ON FUNCTION chat_media_variants(uuid, uuid[]) TO app_api;
 -- P-0852 (TRX-626, TRX-639, migration 0248): the edge's /get and QR counts, member API only (the
 -- route checks the edge's signature first; web_redirects_daily itself stays out of app_api's reach).
 GRANT EXECUTE ON FUNCTION record_redirect_counts(jsonb) TO app_api;
+-- P-1038 (TRX-814, migration 0304): a redirect batch counted once, in the same transaction.
+GRANT EXECUTE ON FUNCTION claim_redirect_batch(sha256_hash) TO app_api;
 -- P-0859 (TRX-633, migration 0260): a website job application, member API only (the route runs the
 -- public form pipeline first; careers_jobs and job_applications stay out of app_api's reach, 0155).
 GRANT EXECUTE ON FUNCTION submit_job_application(uuid, uuid, jsonb, uuid) TO app_api;
@@ -693,6 +699,11 @@ GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, 
 -- only that definer calls it.
 -- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
 GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
+-- Migration 0303 (P-1034, TRX-810): D17's Incognito and distance switches. The member writes the two
+-- profiles columns only through set_profile_privacy() (SECURITY DEFINER; the column UPDATE stays
+-- withheld above); incognito_entitled() is read by the member API's spec-profile and deck reads.
+GRANT EXECUTE ON FUNCTION set_profile_privacy(uuid, boolean, boolean) TO app_api;
+GRANT EXECUTE ON FUNCTION incognito_entitled(member_role_t) TO app_api;
 
 -- Age checks (MOD-09-API-05, P-0502, migration 0178): the member API writes nothing here directly
 -- (the ID goes through submit_age_check(), a guarded definer) and reads, under row-level security,
@@ -896,6 +907,9 @@ GRANT SELECT (id) ON analytics_events TO app_api;
 -- (rule 16), and nothing else needs it.
 REVOKE ALL ON stats_view_refreshes FROM app_api;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON stats_view_refreshes FROM app_admin_api, app_worker;
+-- P-1038 (TRX-814; migration 0304): the hashes of counted edge redirect batches. Only
+-- claim_redirect_batch() reads or writes them, as their owner; no app login needs the table.
+REVOKE ALL ON redirect_event_batches FROM app_api, app_admin_api, app_worker;
 
 -- P-0959 (TRX-734, GAP-MOD18-23; migration 0267) · The member API's login holds no privilege on
 -- an object without row security unless it uses it: these 29 tables and views are read and written

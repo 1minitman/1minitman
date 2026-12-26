@@ -277,6 +277,9 @@ describe.skipIf(!ready)('0301 · privacy fixes (P-1032)', () => {
        WHERE p.proname IN ('discovery_candidates', 'send_direct_spec', 'delete_message')
        ORDER BY p.proname`;
     const after = await rolledBack(owner, async (tx) => {
+      // P-1034 (TRX-810): 0303 later replaces discovery_candidates, so the state to keep is the one
+      // this file leaves: run it once to set it, then check a second run changes nothing.
+      await tx.unsafe(MIGRATION);
       const before = [...(await state(tx))];
       await tx`UPDATE rate_limit_policies SET max_requests = 25 WHERE key = 'member.location'`;
       await tx.unsafe(MIGRATION);
