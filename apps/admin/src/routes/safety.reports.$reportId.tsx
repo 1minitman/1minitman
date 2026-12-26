@@ -1,7 +1,16 @@
-import { Button, Field, Notice, Select, StatusBadge, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  StatusBadge,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState, type ReactNode } from 'react';
+import { useState, type ReactNode, type Ref } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
@@ -246,14 +255,18 @@ function ReasonField({
 function Panel({
   title,
   testId,
+  scope,
   children,
 }: {
   title: string;
   testId: string;
+  /** P-1079 (TRX-855): where a refused send looks for the field to focus. */
+  scope?: Ref<HTMLElement>;
   children: ReactNode;
 }) {
   return (
     <section
+      ref={scope}
       className="flex flex-col gap-3 rounded-md border border-border p-4"
       data-testid={testId}
     >
@@ -274,14 +287,19 @@ function TriageForm({ report, onReload }: { report: AdminReport; onReload: () =>
   const [shown, setShown] = useState(false);
   const [stale, setStale] = useState(false);
   const body = triageBody(report, draft, reason);
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { scopeRef, focusInvalid } = useInvalidSubmit();
   const save = async () => {
     setShown(true);
-    if (!body || !reasonOk(reason)) return;
+    if (!body || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.triage(body);
     if (outcome === 'stale') setStale(true);
   };
   return (
-    <Panel title={t('admin.reports.triage')} testId="report.triage">
+    <Panel title={t('admin.reports.triage')} testId="report.triage" scope={scopeRef}>
       {stale ? (
         <div data-testid="report.stale">
           <Notice tone="warning" title={t('admin.reports.stale')}>
@@ -375,13 +393,18 @@ function ResolveForm({ report }: { report: AdminReport }) {
   const [code, setCode] = useState('');
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { scopeRef, focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setShown(true);
-    if (resolution === '' || code === '' || !reasonOk(reason)) return;
+    if (resolution === '' || code === '' || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     await actions.resolve({ resolution, resolution_code: code, reason: reason.trim() });
   };
   return (
-    <Panel title={t('admin.reports.resolve')} testId="report.resolve">
+    <Panel title={t('admin.reports.resolve')} testId="report.resolve" scope={scopeRef}>
       <Field
         label={t('admin.reports.resolution')}
         required
@@ -453,15 +476,20 @@ function DuplicateForm({ report }: { report: AdminReport }) {
   const [reason, setReason] = useState('');
   const [shown, setShown] = useState(false);
   const [refused, setRefused] = useState<'no_primary' | 'self' | undefined>();
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { scopeRef, focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setShown(true);
     setRefused(undefined);
-    if (primary.trim() === '' || !reasonOk(reason)) return;
+    if (primary.trim() === '' || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.duplicate(primary, reason);
     if (outcome === 'no_primary' || outcome === 'self') setRefused(outcome);
   };
   return (
-    <Panel title={t('admin.reports.duplicate')} testId="report.duplicate">
+    <Panel title={t('admin.reports.duplicate')} testId="report.duplicate" scope={scopeRef}>
       <Field
         label={t('admin.reports.primary_ref')}
         required

@@ -1,4 +1,12 @@
-import { Button, Dialog, Field, Notice, Select, TextArea } from '@1minitman/ui-web';
+import {
+  Button,
+  Dialog,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState, type ReactNode } from 'react';
 import { t } from '../lib/i18n';
 import { REASON_MAX, reasonOk, type RejectReason } from '../lib/media-moderation';
@@ -55,9 +63,12 @@ export function MediaDecisionDialog({
     setCode('');
     setShown(false);
   };
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const confirm = () => {
     setShown(true);
     if (ok) onConfirm(reason.trim(), needsCode ? code : undefined);
+    else focusInvalid();
   };
   return (
     <Dialog

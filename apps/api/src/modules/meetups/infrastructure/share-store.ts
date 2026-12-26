@@ -31,7 +31,7 @@ export const postgresShareStore = (database: Database): ShareStore => ({
         venue_area: string | null;
         venue_latitude: number;
         venue_longitude: number;
-        match_first_name: string | null;
+        match_nickname: string | null;
         match_verified: boolean | null;
         alerted: boolean;
         member_phone: string | null;
@@ -41,7 +41,7 @@ export const postgresShareStore = (database: Database): ShareStore => ({
         tx,
         sql`SELECT v.meetup_title, ${iso(sql`v.starts_at`)} AS starts_at, ${iso(sql`v.ends_at`)} AS ends_at,
                    v.venue_name, v.venue_area, v.venue_latitude, v.venue_longitude,
-                   v.match_first_name, v.match_verified, v.alerted, v.member_phone,
+                   v.match_nickname, v.match_verified, v.alerted, v.member_phone,
                    v.coarse_latitude, v.coarse_longitude
               FROM meetup_share_view(${hashOf(hash)}) v`,
       );
@@ -54,7 +54,7 @@ export const postgresShareStore = (database: Database): ShareStore => ({
         venueArea: r.venue_area,
         venueLatitude: Number(r.venue_latitude),
         venueLongitude: Number(r.venue_longitude),
-        matchFirstName: r.match_first_name,
+        matchNickname: r.match_nickname,
         matchVerified: r.match_verified,
         alerted: Boolean(r.alerted),
         memberPhone: r.member_phone,

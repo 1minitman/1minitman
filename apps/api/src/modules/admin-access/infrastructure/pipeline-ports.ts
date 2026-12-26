@@ -3,6 +3,11 @@ import { isIP } from 'node:net';
 import { adminPermissions, adminSessions, adminUsers, remoteConfig } from '@1minitman/db/schema';
 import { and, eq, gt, sql } from 'drizzle-orm';
 import type { AdminAuthPorts, AdminCheck, AdminCheckInput } from '../../../platform/auth/admin';
+import {
+  documentedAdminPermission,
+  REASON_EXEMPT_ROUTES,
+  REASON_WRITE_METHODS,
+} from '../../../platform/auth/reason-exempt';
 import { SURFACES } from '@1minitman/contracts';
 import { deviceRequiredSql, reachesDeviceSetup } from './device-enforcement';
 
@@ -197,7 +202,40 @@ export const reauthWindowFromConfig = (database: Database) => async (): Promise<
   return row?.value;
 };
 
-/** The five checks after the session, on the admin pool. */
+/**
+ * P-1042 (TRX-818; survey P-1040, ruling 11): defence in depth for `requires_reason`. Each route's
+ * request schema already requires `reason`; this refuses a write of a flagged permission that
+ * arrives without one, before the handler, unless the route is on `REASON_EXEMPT_ROUTES`. Reads are
+ * never asked: the flag is about the permission's actions.
+ */
+const reasonCheck =
+  (database: Database): AdminCheck =>
+  async ({ permission, request }: AdminCheckInput) => {
+    if (!REASON_WRITE_METHODS.has(request.method) || !request.route) return allow;
+    // Only the route's own documented permission: a probe of another one is not the route's act.
+    if (documentedAdminPermission(request.route) !== permission) return allow;
+    if (REASON_EXEMPT_ROUTES[request.route]) return allow;
+    const [flag] = await database.db
+      .select({ requiresReason: adminPermissions.requiresReason })
+      .from(adminPermissions)
+      .where(eq(adminPermissions.key, permission))
+      .limit(1);
+    if (!flag) return { allow: false, code: 'permission', details: { permission } };
+    if (!flag.requiresReason) return allow;
+    const body = await request.readJson?.();
+    const reason =
+      body !== null && typeof body === 'object' ? (body as { reason?: unknown }).reason : undefined;
+    if (typeof reason === 'string' && reason.trim().length > 0) return allow;
+    return {
+      allow: false,
+      code: 'validation',
+      details: {
+        errors: [{ path: 'reason', code: 'required', message: 'A reason is required.' }],
+      },
+    };
+  };
+
+/** The six checks after the session, on the admin pool. */
 export const createPipelinePorts = (
   database: Database,
   now: () => Date = () => new Date(),
@@ -208,4 +246,5 @@ export const createPipelinePorts = (
   scope: scopeCheck(database),
   ip: ipCheck(database),
   reauth: reauthCheck(database, now, readWindow),
+  reason: reasonCheck(database),
 });

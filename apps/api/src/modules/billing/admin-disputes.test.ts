@@ -58,8 +58,12 @@ const recording = () => {
     },
     get: (...args) => {
       calls.push({ method: 'get', args });
+      return Promise.resolve(null);
+    },
+    view: (...args) => {
+      calls.push({ method: 'view', args });
       return Promise.resolve(
-        args[0] === ID
+        args[1] === ID
           ? {
               ...dispute,
               evidence: [],
@@ -146,6 +150,15 @@ describe('admin disputes', () => {
     const missing = await app.request(`/admin/v1/billing/disputes/${crypto.randomUUID()}`);
     expect(missing.status).toBe(404);
     expect((await app.request('/admin/v1/billing/disputes?status=open')).status).toBe(422);
+    // P-1042 (TRX-818): the detail is the audited view (member.view), never the plain read.
+    expect(calls.some((c) => c.method === 'get')).toBe(false);
+    const views = calls.filter((c) => c.method === 'view');
+    expect(views.map((c) => c.args[1])).toEqual([ID, expect.any(String)]);
+    expect(views[0]!.args[0] as AuditContext).toMatchObject({
+      actorKind: 'admin',
+      adminId: ADMIN,
+      permissionKey: 'billing.read',
+    });
   });
 
   test('accept and decline: the decision with its reason as billing.disputes (202)', async () => {

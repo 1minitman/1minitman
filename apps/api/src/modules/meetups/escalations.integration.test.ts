@@ -97,26 +97,38 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
   let queueDesk: Who;
   let otherQueue: Who;
   let noDesk: Who;
+  /** P-1042 (TRX-818): the desk in Nigeria without `users.pii.read`. */
+  let ngNoPii: Who;
+  /** P-1042: the desk in Nigeria with `users.pii.read` for Ghana only. */
+  let ngPiiGhana: Who;
   let suspended = '';
   let n = 0;
 
   const makeAdmin = async (
     label: string,
     scope: { kind: string; value?: string },
-    permission = 'safety.escalations',
+    permission: string | readonly string[] = 'safety.escalations',
     status: 'active' | 'suspended' = 'active',
+    /** A second role at its own scope (P-1042: `users.pii.read` scoped apart from the desk). */
+    also?: { permission: string; scope: { kind: string; value?: string } },
   ): Promise<Who> => {
+    const permissions = typeof permission === 'string' ? [permission] : [...permission];
     const adminId = await withAdminTx(database, async (tx) => {
-      const [role] = await tx
-        .insert(adminRoles)
-        .values({
-          key: `t_desk_${label}_${letters}`,
-          name: `Test ${label}`,
-          description: 'A15 safety desk test role',
-        })
-        .returning({ id: adminRoles.id });
-      roleIds.push(role!.id);
-      await tx.insert(adminRolePermissions).values({ roleId: role!.id, permissionKey: permission });
+      const role = async (suffix: string, keys: readonly string[]) => {
+        const [made] = await tx
+          .insert(adminRoles)
+          .values({
+            key: `t_desk_${label}${suffix}_${letters}`,
+            name: `Test ${label}${suffix}`,
+            description: 'A15 safety desk test role',
+          })
+          .returning({ id: adminRoles.id });
+        roleIds.push(made!.id);
+        await tx
+          .insert(adminRolePermissions)
+          .values(keys.map((key) => ({ roleId: made!.id, permissionKey: key })));
+        return made!;
+      };
       const [user] = await tx
         .insert(adminUsers)
         .values({
@@ -128,12 +140,17 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
           passwordSetAt: new Date(),
         })
         .returning({ id: adminUsers.id });
-      await tx.insert(adminUserRoles).values({
-        adminId: user!.id,
-        roleId: role!.id,
-        scopeKind: scope.kind as 'global',
-        ...(scope.value ? { scopeValue: scope.value } : {}),
-      });
+      const grants = [{ suffix: '', keys: permissions, scope }];
+      if (also) grants.push({ suffix: '_b', keys: [also.permission], scope: also.scope });
+      for (const grant of grants) {
+        const made = await role(grant.suffix, grant.keys);
+        await tx.insert(adminUserRoles).values({
+          adminId: user!.id,
+          roleId: made.id,
+          scopeKind: grant.scope.kind as 'global',
+          ...(grant.scope.value ? { scopeValue: grant.scope.value } : {}),
+        });
+      }
       await tx.insert(adminMfaFactors).values({
         adminId: user!.id,
         kind: 'totp',
@@ -144,7 +161,9 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
       return user!.id;
     });
     admins.push(adminId);
-    if (permission === 'safety.escalations' && status === 'active') deskHolders.push(adminId);
+    if (permissions.includes('safety.escalations') && status === 'active') {
+      deskHolders.push(adminId);
+    }
     if (status !== 'active') return { adminId, cookie: '' };
     const [factor] = await database.db
       .select({ id: adminMfaFactors.id })
@@ -242,8 +261,15 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     lagos = Number(l!.id);
     abuja = Number(a!.id);
     global = await makeAdmin('global', { kind: 'global' });
-    nigeria = await makeAdmin('ng', { kind: 'country', value: 'NG' });
-    ghana = await makeAdmin('gh', { kind: 'country', value: 'GH' });
+    // P-1042 (TRX-818): a number reveal needs `users.pii.read` (with its step-up) as well.
+    const deskAndPii = ['safety.escalations', 'users.pii.read'];
+    nigeria = await makeAdmin('ng', { kind: 'country', value: 'NG' }, deskAndPii);
+    ghana = await makeAdmin('gh', { kind: 'country', value: 'GH' }, deskAndPii);
+    ngNoPii = await makeAdmin('ngnopii', { kind: 'country', value: 'NG' });
+    ngPiiGhana = await makeAdmin('ngpiigh', { kind: 'country', value: 'NG' }, undefined, 'active', {
+      permission: 'users.pii.read',
+      scope: { kind: 'country', value: 'GH' },
+    });
     lagosOnly = await makeAdmin('lagos', { kind: 'city', value: String(lagos) });
     queueDesk = await makeAdmin('queue', { kind: 'queue', value: 'safety_desk' });
     otherQueue = await makeAdmin('otherq', { kind: 'queue', value: 'face_mismatch_review' });
@@ -843,6 +869,104 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
         await call(nigeria, 'POST', `/escalations/${help}/reveal`, { reason, kind: 'coarse_area' }),
       ),
     ).toEqual({ kind: 'coarse_area', phone: null, coarse_area: null });
+  });
+
+  test('P-1042 (TRX-818) M4: each detail open writes member.view for the member and the other member of a date; the queue and a 404 write none', async () => {
+    const memberViews = async (userId: string) =>
+      database.db.execute<{ action: string; permission_key: string | null; admin_id: string }>(sql`
+        SELECT action, permission_key, admin_id::text AS admin_id FROM admin_audit_log
+         WHERE target_id = ${userId} ORDER BY id`);
+    const a = await member('NG', lagos);
+    const { meetupId, checkinId, other } = await missedDate(a);
+    const id = await escalation(a, 'missed_checkin', 2, { meetupId, checkinId });
+    expect((await call(nigeria, 'GET', '/escalations?limit=100')).status).toBe(200);
+    expect((await call(ghana, 'GET', `/escalations/${id}`)).status).toBe(404);
+    expect([...(await memberViews(a))]).toEqual([]);
+    expect((await call(nigeria, 'GET', `/escalations/${id}`)).status).toBe(200);
+    const viewed = { action: 'member.view', permission_key: 'safety.escalations' };
+    expect([...(await memberViews(a))]).toEqual([{ ...viewed, admin_id: nigeria.adminId }]);
+    expect([...(await memberViews(other))]).toEqual([{ ...viewed, admin_id: nigeria.adminId }]);
+    // The escalation is not the target: the members are.
+    expect(await auditOf(id)).toEqual([]);
+    // A help escalation with no date shows one member: one row.
+    const b = await member('NG', lagos);
+    const help = await escalation(b, 'need_help', 1);
+    expect((await call(nigeria, 'GET', `/escalations/${help}`)).status).toBe(200);
+    expect(await auditOf(b)).toEqual(['member.view']);
+  });
+
+  test('P-1042 (TRX-818) R8: a number reveal needs users.pii.read covering the member, a fresh step-up and a reason; the coarse area keeps the desk rule', async () => {
+    const a = await member('NG', lagos, phone('0011'));
+    const [contact] = await database.db.execute<{ id: string }>(sql`
+      INSERT INTO trusted_contacts (user_id, name, phone, channel, status, opt_in_sent_at, opted_in_at)
+      VALUES (${a}::uuid, 'Kemi', '+2348039990051', 'sms', 'active', now(), now())
+      RETURNING id::text AS id`);
+    const id = await escalation(a, 'need_help', 1);
+    const post = (who: Who, body: string, key: string = crypto.randomUUID()) =>
+      app.request(`/admin/v1/escalations/${id}/reveal`, {
+        method: 'POST',
+        headers: {
+          cookie: who.cookie,
+          'cf-connecting-ip': '203.0.113.9',
+          'idempotency-key': key,
+          'content-type': 'application/json',
+        },
+        body,
+      });
+    const reveal = (who: Who, body: Json, key?: string) => post(who, JSON.stringify(body), key);
+    const memberPhone = { reason, kind: 'member_phone' };
+    const contactPhone = { reason, kind: 'contact_phone', trusted_contact_id: contact!.id };
+    const area = { reason, kind: 'coarse_area' };
+
+    // The desk without `users.pii.read`: 403 naming it for either number, and for a body that
+    // cannot be read (fail closed); the coarse area still opens on the desk's permission.
+    for (const body of [memberPhone, contactPhone]) {
+      const refused = await reveal(ngNoPii, body);
+      expect(refused.status).toBe(403);
+      expect(await json(refused)).toMatchObject({ reason: 'permission' });
+    }
+    // An unreadable body is refused before the handler: the guard's reason check (P-1042 R11) asks
+    // the desk permission's reason first, so it is a 422, never a reveal.
+    expect((await post(ngNoPii, '{not json')).status).toBe(422);
+    expect((await reveal(ngNoPii, area)).status).toBe(200);
+
+    // `users.pii.read` for Ghana only: the Nigerian member's number is 404, as any scope miss.
+    expect((await reveal(ngPiiGhana, memberPhone)).status).toBe(404);
+    expect((await reveal(ngPiiGhana, contactPhone)).status).toBe(404);
+    expect((await reveal(ngPiiGhana, area)).status).toBe(200);
+
+    // A stale step-up: 403 reauth_required, and the Idempotency-Key is not spent: after a fresh
+    // step-up the same key reveals the number.
+    const stale = await makeAdmin('ngstale', { kind: 'country', value: 'NG' }, [
+      'safety.escalations',
+      'users.pii.read',
+    ]);
+    await database.db.execute(sql`
+      UPDATE admin_sessions SET reauth_at = now() - interval '1 day'
+       WHERE admin_id = ${stale.adminId}::uuid AND revoked_at IS NULL`);
+    const key = crypto.randomUUID();
+    const refused = await reveal(stale, memberPhone, key);
+    expect(refused.status).toBe(403);
+    expect(await json(refused)).toMatchObject({ reason: 'reauth_required' });
+    expect((await reveal(stale, area)).status).toBe(200);
+    // No reason: 422, also with the step-up fresh.
+    await database.db.execute(sql`
+      UPDATE admin_sessions SET reauth_at = now()
+       WHERE admin_id = ${stale.adminId}::uuid AND revoked_at IS NULL`);
+    expect((await reveal(stale, { kind: 'member_phone' })).status).toBe(422);
+    expect(await json(await reveal(stale, memberPhone, key))).toEqual({
+      kind: 'member_phone',
+      phone: phone('0011'),
+      coarse_area: null,
+    });
+
+    // Only what was revealed is audited: three areas and the one number.
+    expect(await auditOf(id)).toEqual([
+      'escalation.location.reveal',
+      'escalation.location.reveal',
+      'escalation.location.reveal',
+      'escalation.member_phone.reveal',
+    ]);
   });
 
   test('rule 30: a deactivated admin’s open escalations go to the admin picked where their scope covers them, else back to the desk; closed ones keep their assignee; a rerun moves none', async () => {

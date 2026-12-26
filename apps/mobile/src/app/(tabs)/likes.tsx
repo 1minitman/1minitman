@@ -1,7 +1,7 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -19,6 +19,7 @@ import {
 } from '@/lib/likes';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { useFlag } from '@/stores/flags';
+import { RemoteImage } from '@/components/remote-image';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -174,7 +175,7 @@ export default function LikesScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: direction === name }}
               onPress={() => setDirection(name)}
-              className={`min-h-11 justify-center rounded px-3 ${direction === name ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${direction === name ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`likes.tab.${name}`}
             >
               <Text className={direction === name ? 'text-inverse-fg' : 'text-fg'}>
@@ -219,11 +220,7 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
     <>
       <View className="aspect-[3/4] w-full bg-border">
         {photo ? (
-          <Image
-            source={{ uri: photo }}
-            className="h-full w-full"
-            blurRadius={item.blurred ? 20 : 0}
-          />
+          <RemoteImage uri={photo} className="h-full w-full" blurRadius={item.blurred ? 20 : 0} />
         ) : null}
       </View>
       <View className="gap-0.5 p-2">

@@ -1,4 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
+import { Image } from 'expo-image';
 import * as SecureStore from 'expo-secure-store';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
@@ -13,6 +14,7 @@ import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
 import { CONFIG } from './config.test-support';
 import { outbox, useOutboxStore } from './outbox';
 import { clearLocalData } from './sign-out';
+import { armIntro, isIntroArmed } from './use-intro-session';
 import { defineKey, kv } from './storage/kv';
 import { z } from 'zod';
 
@@ -22,6 +24,13 @@ jest.mock('./auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 'this-device-only',
   deleteItemAsync: jest.fn(() => Promise.resolve()),
+}));
+
+jest.mock('expo-image', () => ({
+  Image: {
+    clearMemoryCache: jest.fn(() => Promise.resolve(true)),
+    clearDiskCache: jest.fn(() => Promise.resolve(true)),
+  },
 }));
 
 const CACHED = defineKey('test.cached', z.string(), 'none');
@@ -102,6 +111,25 @@ describe('clearLocalData', () => {
     useSupportOutboxStore.setState({ refused: [{ id: 'x', body: 'Private', error: null }] });
     await clearLocalData(new QueryClient());
     expect(useSupportOutboxStore.getState().refused).toEqual([]);
+  });
+
+  it('forgets the intros this member opened: the next member must tap Start (P-1045)', async () => {
+    armIntro('0190f0f0-0000-7000-8000-0000000000a9');
+    await clearLocalData(new QueryClient());
+    expect(isIntroArmed('0190f0f0-0000-7000-8000-0000000000a9')).toBe(false);
+  });
+
+  it("empties the image caches, memory and disk: no member's photo stays (P-1044)", async () => {
+    await clearLocalData(new QueryClient());
+    expect(Image.clearMemoryCache).toHaveBeenCalled();
+    expect(Image.clearDiskCache).toHaveBeenCalled();
+  });
+
+  it('a cache that cannot be emptied still lets the rest of the sign-out run, then says so', async () => {
+    jest.mocked(Image.clearDiskCache).mockRejectedValueOnce(new Error('disk'));
+    useMenuStore.getState().show();
+    await expect(clearLocalData(new QueryClient())).resolves.toBeUndefined();
+    expect(useMenuStore.getState().open).toBe(false);
   });
 
   it('closes the menu, where sign-out is pressed', async () => {

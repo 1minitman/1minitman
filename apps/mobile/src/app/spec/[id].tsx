@@ -2,7 +2,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { SpecClip } from '@/components/discovery/spec-clip';
@@ -23,6 +23,8 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
+import { handOffSheet } from '@/lib/safety';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -148,9 +150,9 @@ export default function SpecProfileScreen() {
               testID="spec.photos"
             >
               {photos.map((url, index) => (
-                <Image
+                <RemoteImage
                   key={url}
-                  source={{ uri: url }}
+                  uri={url}
                   accessibilityLabel={fillMessage(t('spec.photo'), {
                     position: index + 1,
                     count: photos.length,
@@ -255,13 +257,10 @@ export default function SpecProfileScreen() {
               testID="spec.block"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/block/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    surface: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, surface: 'spec_profile' },
                 });
               }}
             />
@@ -271,13 +270,10 @@ export default function SpecProfileScreen() {
               testID="spec.report"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/report/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    context: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, context: 'spec_profile' },
                 });
               }}
             />

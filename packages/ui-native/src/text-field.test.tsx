@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { useState } from 'react';
+import { themes } from '@1minitman/tokens';
 import { TextField } from './text-field';
 
 const toggle = {
@@ -141,5 +142,29 @@ describe('TextField', () => {
     const input = screen.getByTestId('field');
     expect(input.props.accessibilityLabel).toBe('Email');
     expect(input.props['aria-label']).toBe('Email');
+  });
+
+  it('grows with the text and shows its placeholder in fg-3, multiline from the top (P-1075)', async () => {
+    await render(
+      <TextField label="Message" placeholder="Say hello" multiline value="" testID="field" />,
+    );
+    const input = screen.getByLabelText('Message');
+    expect(input.props.placeholderTextColor).toBe(themes.light['fg-3']);
+    expect(input.props.textAlignVertical).toBe('top');
+    expect(input.props.className).toContain('min-h-12');
+    expect(input.props.className).not.toMatch(/(^| )h-\d/);
+  });
+
+  it('a caller can still set its own placeholder colour', async () => {
+    await render(
+      <TextField
+        label="Code"
+        placeholder="000"
+        placeholderTextColor="#123456"
+        value=""
+        testID="f"
+      />,
+    );
+    expect(screen.getByLabelText('Code').props.placeholderTextColor).toBe('#123456');
   });
 });

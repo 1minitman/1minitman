@@ -51,7 +51,7 @@ export const EffectTray = ({
           accessibilityRole="radio"
           accessibilityState={{ checked: selected === effect.key }}
           className={`min-h-12 justify-center rounded-full px-3 ${
-            selected === effect.key ? 'bg-inverse-bg' : 'border border-border'
+            selected === effect.key ? 'bg-inverse-bg' : 'border border-border-strong'
           }`}
           onPress={() => onSelect(selected === effect.key ? null : effect.key)}
           testID={`chat.effect.pick.${effect.key}`}

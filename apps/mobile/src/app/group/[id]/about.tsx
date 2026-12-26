@@ -25,6 +25,7 @@ import {
 import { GROUPS_KEY } from '@/lib/groups';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
+import { handOffSheet } from '@/lib/safety';
 
 /**
  * D13A a group's details as a member sees them (MOD-12-MOB-04, P-0869), from D13's header. Anyone
@@ -265,7 +266,8 @@ export default function GroupAboutScreen() {
           label={t('groups.about.report')}
           variant="secondary"
           testID="about.report"
-          onPress={() =>
+          onPress={() => {
+            handOffSheet(group.id, { name: group.name });
             router.push({
               pathname: '/report/[userId]',
               params: {
@@ -273,10 +275,9 @@ export default function GroupAboutScreen() {
                 context: 'group_info',
                 subjectType: 'group',
                 subjectId: group.id,
-                name: group.name,
               },
-            })
-          }
+            });
+          }}
         />
         {member ? (
           <Button
