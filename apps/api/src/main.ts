@@ -72,6 +72,7 @@ import {
   variantCardPhotoSigner,
 } from './modules/discovery';
 import { assertAppEnv, createDatabase, withMemberTx } from '@1minitman/db';
+import { vendorTimeoutReader } from './platform/vendor-timeout';
 import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
@@ -138,6 +139,7 @@ import { createQueueRegistry, moderationCaseReassigner } from './modules/review-
 import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
+import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
 import { postgresStoryStore } from './modules/stories';
 import { createEntitlementResolver, createEntitlementSignal } from '@1minitman/entitlements';
 import {
@@ -171,6 +173,7 @@ import {
   SPOTLIGHT_PERMISSION,
 } from './modules/spotlight';
 import {
+  ESTIMATE_MAX_AGE_SETTING,
   createAnnouncementRepository,
   createMemberAnnouncements,
   createMemberPushTokens,
@@ -204,6 +207,7 @@ import {
   registerBirthDateRectifyExecutor,
   registerLegalHoldExecutors,
   registerPrivacyExecutors,
+  PRIVACY_EVIDENCE_SETTING,
 } from './modules/privacy';
 import {
   createAdminExportStore,
@@ -212,6 +216,7 @@ import {
   postgresMemberExportStore,
 } from './modules/privacy';
 import {
+  wholeWithin,
   createConfigAdminRepository,
   createConfigBootstrapModule,
   createPlatformConfigModule,
@@ -262,6 +267,7 @@ import {
   redisEntitlementCache,
 } from './modules/member-identity';
 import {
+  REPORT_SCREENSHOTS_SETTING,
   createReports,
   postgresAbuseRuleEvaluator,
   postgresReportStore,
@@ -378,7 +384,11 @@ import {
   subscribeToPolicyChanges,
   checkRateLimit,
 } from './platform/rate-limit';
-import { createAdminSearch, createAdminSearchRegistry } from './platform/search';
+import {
+  createAdminSearch,
+  createAdminSearchRegistry,
+  SEARCH_QUERY_SETTINGS,
+} from './platform/search';
 import { createConsoleRepository } from './modules/console';
 import { postgresAgeCheckSubmitter } from './modules/safety-age-check';
 import {
@@ -579,6 +589,12 @@ if (!sessionTokens) {
     missing: ['JWT_PRIVATE_KEY', 'JWT_PUBLIC_KEY'],
   });
 }
+// P-1005 (TRX-781; migration 0293): each vendor call reads its timeout key when it is made, and
+// uses the coded value when the key is unset or out of its bounds, or cannot be read (a config
+// read that fails must not fail the vendor call it times). The readers run only once requests
+// arrive, after `platformConfig` below exists.
+const vendorTimeout = vendorTimeoutReader((key) => platformConfig.remoteConfig.get(key));
+const breachTimeoutMs = vendorTimeout('vendors.pwned.timeout_ms');
 // The credential core (MOD-03-API-01), shared by sign-in, the password reset and the password
 // change (MOD-03-API-08).
 const credentialCore = createCredentialCore({
@@ -586,13 +602,15 @@ const credentialCore = createCredentialCore({
   redis,
   redisTimeoutMs: redisCommandTimeout,
   rateLimits,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   integrity: integrityVerifierFor(env.APP_ENV),
   logger,
 });
 // Field encryption of `_enc` columns (TRX-057, 1MM-ADR-0083): KMS in production, the local
 // master key before it. Without a key every `_enc` read and write refuses (503).
-const fieldKeys = fieldKeySourceFromEnv(env);
+const fieldKeys = fieldKeySourceFromEnv(env, {
+  timeoutMs: vendorTimeout('vendors.aws.timeout_ms'),
+});
 if (!fieldKeys) {
   logger.warn('field encryption is off: TOTP factors cannot be used', {
     missing: [env.APP_ENV === 'production' ? 'AWS_KMS_KEY_ID' : 'FIELD_ENCRYPTION_KEY'],
@@ -613,7 +631,7 @@ const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   otp: credentialCore.otp,
   store: createResetStore(database),
-  tokens: createRedisResetTokens(redis, redisCommandTimeout),
+  tokens: createRedisResetTokens(redis),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
   ...(sessionTokens
@@ -651,7 +669,7 @@ const memberAuthPorts = {
 };
 // Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
 const presence = createPresenceWriter({
-  live: redisLivePresence(redis, redisCommandTimeout),
+  live: redisLivePresence(redis),
   preferences: postgresPreferenceSource(database),
   entitlements: memberEntitlements,
 });
@@ -683,7 +701,12 @@ const webhooks = createWebhookIntake({
 
 // Notifications (MOD-11-API-01): the enqueue port, the e-mail and SMS senders, and the Resend and
 // Termii webhooks on the intake above.
-const notifications = createNotifications({ env, webhooks, logger });
+const notifications = createNotifications({
+  env,
+  webhooks,
+  logger,
+  sendTimeoutMs: vendorTimeout('vendors.default.timeout_ms'),
+});
 
 // MOD-10-API-03: the RevenueCat webhook on the same intake; 503 until its secret is set.
 registerBillingWebhooks({ env, webhooks, logger });
@@ -731,7 +754,11 @@ if (!invoiceStorage && env.APP_ENV !== 'local') {
 }
 const exportsStorage =
   (env.R2_ENDPOINT || env.R2_ACCOUNT_ID) && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY
-    ? createR2Storage({ ...r2ConfigFromEnv(env), timeoutMs: storageSettings.timeoutMs })
+    ? createR2Storage({
+        ...r2ConfigFromEnv(env),
+        timeoutMs: storageSettings.timeoutMs,
+        digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
+      })
     : null;
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
@@ -767,11 +794,10 @@ const adminAccess = createAdminAccess({
     pendingSeconds: signInSetting['admin.pending_signin_seconds'],
     state: createRedisSignInState(redis, undefined, {
       pendingSeconds: signInSetting['admin.pending_signin_seconds'],
-      timeoutMs: redisCommandTimeout,
     }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
-    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+    breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   },
 });
 // MOD-02-API-05: flag, remote-config and maintenance changes through the approval engine.
@@ -840,6 +866,23 @@ const adminSearch = createAdminSearch({
   registry: adminSearchRegistry,
   ports: adminAccess.ports,
   logger,
+  // P-1008 (TRX-784, GAP-MOD00-82): the console's search length, within the contract's 2..100.
+  queryLength: async () => ({
+    min: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_min_chars',
+        SEARCH_QUERY_SETTINGS.min.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.min,
+    ),
+    max: wholeWithin(
+      await platformConfig.remoteConfig.getOr(
+        'admin.search_query_max_chars',
+        SEARCH_QUERY_SETTINGS.max.fallback,
+      ),
+      SEARCH_QUERY_SETTINGS.max,
+    ),
+  }),
 });
 // The admin event stream (MOD-00-API-07): MOD-01 decides who receives each event.
 const adminStream = createAdminStreamHub({
@@ -999,8 +1042,7 @@ const memberSignup = createEmailSignupModule({
 const memberOnboarding = createOnboardingModule({
   database,
   redis,
-  redisTimeoutMs: redisCommandTimeout,
-  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL }),
+  breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   outbox: notifications.outbox,
   logger,
 });
@@ -1200,7 +1242,7 @@ const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
 // photo through the cards' signer. Null without storage.
 const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
-const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
+const unreadBadge = redisUnreadBadge(redis);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
@@ -1284,6 +1326,7 @@ const memberOAuth =
         signIn: memberSignIn,
         sessions: sessionTokens,
         audiences: oauthAudiencesFromEnv(env),
+        jwksTimeoutMs: vendorTimeout('vendors.oauth_jwks.timeout_ms'),
         logger,
         ...(codeEmailSender ? { sender: codeEmailSender } : {}),
       })
@@ -1319,6 +1362,7 @@ const memberSignInMethods = memberOAuth
       redisTimeoutMs: redisCommandTimeout,
       core: credentialCore,
       audiences: oauthAudiencesFromEnv(env),
+      jwksTimeoutMs: vendorTimeout('vendors.oauth_jwks.timeout_ms'),
       logger,
     })
   : null;
@@ -1337,7 +1381,7 @@ const memberIntros = createIntroService({
     cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-  presence: redisIntroPresence(redis, redisCommandTimeout),
+  presence: redisIntroPresence(redis),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
   signMedia: chatMediaSigning(variantSigner),
@@ -1399,7 +1443,7 @@ const app = createApp({
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
-    redis: redisProbe(redis, redisCommandTimeout),
+    redis: redisProbe(redis),
   }),
   surfaces: {
     rateLimits,
@@ -1446,6 +1490,15 @@ const app = createApp({
         exportsStorage,
         storageSettings.linkSeconds,
       ),
+    },
+    // MOD-15-API-06 grants (P-0871, TRX-646): grants on the admin login, opens on the member one.
+    investorGrants: {
+      grants: postgresGrantsStore({
+        database: adminDatabase,
+        cipher: fieldKeys ? createFieldCipher(fieldKeys) : null,
+        appEnv: env.APP_ENV,
+      }),
+      open: postgresOpenStore(database, exportsStorage),
     },
     // MOD-15-API-09 part b (P-0913, TRX-688): story shares; W08 carries the partner's link.
     stories: postgresStoryStore(database, fieldKeys ? createFieldCipher(fieldKeys) : null),
@@ -1535,7 +1588,11 @@ const app = createApp({
     profilePreferences,
     ...(memberMedia ? { memberMedia } : {}),
     // MOD-10-API-04a: web checkout; 503 until Flutterwave is configured, 403 until GAP-MOD10-50.
-    webCheckout: createWebCheckoutModule({ database, env }),
+    webCheckout: createWebCheckoutModule({
+      database,
+      env,
+      flutterwaveTimeoutMs: vendorTimeout('vendors.flutterwave.timeout_ms'),
+    }),
     trials: createTrials(database, { secret: env.TRIAL_IDENTITY_KEY, appEnv: env.APP_ENV }),
     mediaModeration: {
       moderation: mediaModeration,
@@ -1821,6 +1878,15 @@ const app = createApp({
       abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
       announce: conversationCloser.announceClosed,
       logger,
+      // P-1008 (TRX-784): at most the contract's 5.
+      screenshotsMax: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'reports.screenshots_max',
+            REPORT_SCREENSHOTS_SETTING.fallback,
+          ),
+          REPORT_SCREENSHOTS_SETTING,
+        ),
     }),
     memberBlocks: createBlockService({
       store: postgresBlockStore(database),
@@ -2019,6 +2085,15 @@ const app = createApp({
           }
         : { deny: tokenServiceDown, revoke: tokenServiceDown },
     }),
+    // P-1008 (TRX-784): at most the contract's 10.
+    privacyEvidenceMax: async () =>
+      wholeWithin(
+        await platformConfig.remoteConfig.getOr(
+          'privacy.evidence_max',
+          PRIVACY_EVIDENCE_SETTING.fallback,
+        ),
+        PRIVACY_EVIDENCE_SETTING,
+      ),
     // MOD-16-API-05c (P-0704): A36 Retention and Biometrics; counts and dates only.
     privacyRetention: createAdminRetentionReads(adminDatabase),
     // MOD-16-API-03 (P-0627): A36 Exports; never the storage key.
@@ -2039,7 +2114,18 @@ const app = createApp({
         },
       }),
     },
-    notificationBroadcasts: { repository: createBroadcastRepository(adminDatabase) },
+    notificationBroadcasts: {
+      repository: createBroadcastRepository(adminDatabase),
+      // P-1008 (TRX-784, GAP-MOD11-33).
+      estimateMaxAgeMinutes: async () =>
+        wholeWithin(
+          await platformConfig.remoteConfig.getOr(
+            'notifications.broadcast_estimate_max_age_minutes',
+            ESTIMATE_MAX_AGE_SETTING.fallback,
+          ),
+          ESTIMATE_MAX_AGE_SETTING,
+        ),
+    },
     waitlistAdmin: createWaitlistAdminStore(adminDatabase),
     notificationAnnouncements: { repository: createAnnouncementRepository(adminDatabase) },
     notificationLogs: createDeliveryLogs({ database: adminDatabase }),
