@@ -208,6 +208,7 @@ const logExecuted = async (
         log.target,
         { deletion_id: row.id, user_id: row.user_id, executed_at: row.executed_at },
         signal,
+        log.hmacKey,
       );
       await database.db.execute(sql`
         UPDATE account_deletions SET erasure_logged_at = now()
