@@ -204,16 +204,11 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
       [i.a, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'moved_on' }],
       [i.b, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'expired' }],
     ]);
-    // GET /v1/matches/{id}: intro_expired and the intro expired for the other; moved_on for the mover.
+    // GET /v1/matches/{id}: the match is closed, so since P-1030 (H2, H3) it reads as an unknown id
+    // (404) for both, exactly as after an expiry; neither learns who moved on.
     const reader = postgresMatchReader(database);
-    expect(await reader.match(i.b, i.matchId)).toMatchObject({
-      status: 'intro_expired',
-      introStatus: 'expired',
-    });
-    expect(await reader.match(i.a, i.matchId)).toMatchObject({
-      status: 'moved_on',
-      introStatus: 'decided',
-    });
+    expect(await reader.match(i.b, i.matchId)).toBeNull();
+    expect(await reader.match(i.a, i.matchId)).toBeNull();
     // The intro reads: the other is answered as for an expired intro; the stored rows are unchanged.
     expect(await refusal(service().open(i.b, i.id))).toBe('expired');
     expect(await refusal(service().decide(i.b, i.id, 'keep'))).toBe('not_found');
@@ -243,15 +238,10 @@ describe.skipIf(!memberUrl || !adminUrl)('the intro decision on PostgreSQL', () 
       [i.a, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'expired' }],
       [i.b, 'intro.decided', { intro_session_id: i.id, match_id: i.matchId, outcome: 'moved_on' }],
     ]);
+    // GET /v1/matches/{id}: closed, so 404 for both since P-1030 (H2, H3), as after an expiry.
     const reader = postgresMatchReader(database);
-    expect(await reader.match(i.a, i.matchId)).toMatchObject({
-      status: 'intro_expired',
-      introStatus: 'expired',
-    });
-    expect(await reader.match(i.b, i.matchId)).toMatchObject({
-      status: 'moved_on',
-      introStatus: 'decided',
-    });
+    expect(await reader.match(i.a, i.matchId)).toBeNull();
+    expect(await reader.match(i.b, i.matchId)).toBeNull();
     // The keeper's open, decide and skip answer as after an expiry; nothing more is sent.
     frames.length = 0;
     expect(await refusal(service().open(i.a, i.id))).toBe('expired');
