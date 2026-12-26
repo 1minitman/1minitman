@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BrandMark } from '../components/brand-mark';
 import { healthQuery } from '../lib/api';
+import { t } from '../lib/i18n';
+import { serviceBadge } from '../lib/service-badge';
 import { MaintenanceBanner } from '../maintenance/maintenance-banner';
 
 export interface FrameProps {
@@ -25,6 +27,7 @@ export interface FrameProps {
  */
 export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps) => {
   const health = useQuery(healthQuery);
+  const badge = serviceBadge(health);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -59,13 +62,7 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
       {/* A status message (WCAG 4.1.3): the line changes without a page load and takes no focus,
           so the region is here from the first render and its new text is announced. */}
       <div role="status" data-testid="web.status.api" className="mt-auto">
-        {health.isPending ? (
-          <StatusBadge>Checking the service</StatusBadge>
-        ) : health.isError ? (
-          <StatusBadge tone="error">Service not reachable</StatusBadge>
-        ) : (
-          <StatusBadge tone="success">Service running · {health.data.environment}</StatusBadge>
-        )}
+        <StatusBadge tone={badge.tone}>{t(badge.key, badge.values)}</StatusBadge>
       </div>
     </main>
   );

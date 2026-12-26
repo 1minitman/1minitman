@@ -1,7 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { api, installRequestGuard } from '../lib/api';
-import { syncCatalogue, type Published } from '../lib/catalogue';
+import type { Locale } from '@1minitman/i18n';
+import { publishedFetcher, syncCatalogue } from '../lib/catalogue';
 import { setPublished, lookup, t } from '../lib/i18n';
+import { activeLocale, onLocaleChange } from '../lib/locale';
 import { clientIdsOf, type ClientIds } from '../lib/oauth';
 import { maintenanceOf, recheckNeeded, RECHECK_MS, type Maintenance } from '../lib/maintenance';
 
@@ -42,10 +44,31 @@ const subscribe = (listener: () => void) => {
 
 const storage = () => (typeof localStorage === 'undefined' ? undefined : localStorage);
 
-const fetchPublished = async (): Promise<Published | undefined> => {
-  const { data } = await api.GET('/v1/i18n/{locale}', { params: { path: { locale: 'en' } } });
-  return data ? { version: data.version, strings: data.strings } : undefined;
+/** `GET /v1/i18n/{locale}` for the active locale (P-1090): the copy maintenance shows, too. */
+const fetchPublished = publishedFetcher((path, init) => api.GET(path, init));
+
+/** The published versions the last config named (`i18n`), per locale. */
+let versions: Readonly<Partial<Record<Locale, number>>> = {};
+
+/** Lays the active locale's published catalogue over the bundle. */
+const syncActive = () => {
+  const locale = activeLocale();
+  return syncCatalogue(versions[locale], {
+    locale,
+    storage: storage(),
+    fetchPublished,
+    // A catalogue that arrives after the locale changed again is not laid over the new one.
+    apply: (strings) => {
+      if (activeLocale() === locale) setPublished(strings);
+    },
+  });
 };
+
+// Another locale (the member signed in or out): its published strings, never the old ones.
+onLocaleChange(() => {
+  setPublished({});
+  void syncActive();
+});
 
 /**
  * Reads the config. A config that cannot be read changes nothing: at boot the app goes on with
@@ -60,11 +83,8 @@ export const readConfig = async (): Promise<boolean> => {
     if (!state.loaded) set({ ...state, loaded: true });
     return false;
   }
-  await syncCatalogue(data.i18n.en, {
-    storage: storage(),
-    fetchPublished,
-    apply: setPublished,
-  });
+  versions = data.i18n;
+  await syncActive();
   set({
     loaded: true,
     maintenance: maintenanceOf(data.maintenance),
