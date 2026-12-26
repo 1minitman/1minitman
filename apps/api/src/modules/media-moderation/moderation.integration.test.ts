@@ -410,8 +410,21 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       `https://signed.example.test/variants/u/${userId}/x/original.jpg`,
     );
     expect(body.cases as Json[]).toHaveLength(1);
+    // P-1042 (TRX-818): opening the item writes member.view for its owner, under media.moderate.
+    const views = async () =>
+      (
+        await database.db.execute<{ action: string; target_type: string; permission_key: string }>(
+          sql`SELECT action, target_type, permission_key FROM admin_audit_log
+               WHERE target_id = ${userId} ORDER BY id`,
+        )
+      ).map((r) => ({ ...r }));
+    const view = { action: 'member.view', target_type: 'users', permission_key: 'media.moderate' };
+    expect(await views()).toEqual([view]);
+    expect(await auditOf(mediaId)).toEqual([]);
     expect((await call(ghana, 'GET', `/media/${mediaId}`)).status).toBe(404);
     expect((await call(global, 'GET', `/media/${crypto.randomUUID()}`)).status).toBe(404);
+    // A refusal (out of scope) writes nothing.
+    expect(await views()).toEqual([view]);
   });
 
   test('detail: the media’s newest media.history_max actions, read per request (P-1007)', async () => {

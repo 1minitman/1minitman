@@ -90,6 +90,8 @@ interface Person {
   activeDaysAgo?: number | null;
   incognito?: boolean;
   showDistance?: boolean;
+  /** P-1034: Incognito applies only to a role holding discovery.incognito (SUPER, Gold). */
+  role?: string;
   prefs?: {
     showMe?: string;
     ageMin?: number;
@@ -102,11 +104,12 @@ interface Person {
 let serial = 0;
 const person = async (p: Person = {}): Promise<string> => {
   serial += 1;
-  const verified = p.verified ?? false;
+  // A paid role is verified (the users CHECK).
+  const verified = p.verified ?? ['ACTIVE', 'CLASSIC', 'SUPER'].includes(p.role ?? '');
   const active = p.activeDaysAgo === undefined ? 0 : p.activeDaysAgo;
   const [row] = await worker<{ id: string }[]>`
     INSERT INTO users (email, first_name, role, status, is_verified, verified_at, last_active_at)
-    VALUES (${`p0621-${randomUUID()}@example.test`}, 'Synthetic', 'BASIC', 'active', ${verified},
+    VALUES (${`p0621-${randomUUID()}@example.test`}, 'Synthetic', ${p.role ?? 'BASIC'}::member_role_t, 'active', ${verified},
             ${verified ? new Date() : null},
             ${active === null ? null : sql_days(active)})
     RETURNING id`;
@@ -187,8 +190,10 @@ beforeAll(async () => {
   kept.likeUndone = await person();
   out.passedTwice = await person();
   kept.passedOnce = await person();
-  out.incognito = await person({ incognito: true });
-  kept.incognitoLiked = await person({ incognito: true });
+  out.incognito = await person({ incognito: true, role: 'SUPER' });
+  kept.incognitoLiked = await person({ incognito: true, role: 'SUPER' });
+  // P-1034 (TRX-810): Incognito stored but no longer Gold (a lapse): kept, the choice not applied.
+  kept.incognitoLapsed = await person({ incognito: true, role: 'CLASSIC' });
   out.restricted = await person();
   kept.restrictionLifted = await person();
   kept.restrictionOtherScope = await person();

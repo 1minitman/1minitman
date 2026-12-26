@@ -11,6 +11,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { ObjectStorage } from '../../../platform/storage/port';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { scopeAllows, withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import {
   claimCases,
   decideCases,
@@ -626,12 +627,15 @@ export const postgresModerationStore = (
     ];
   },
 
+  // P-1042 (TRX-818): opening one item shows the owner's photo or recording (a signed preview),
+  // so it writes `member.view` for the owner in the read's transaction. A 404 (unknown or outside
+  // scope) rolls back and writes nothing.
   async detail(actor, mediaId) {
     const seconds = deps.linkSeconds ? await deps.linkSeconds() : PREVIEW_SECONDS;
-    return database.db.transaction(async (tx) => {
-      const row = await mediaRow(tx as unknown as Tx, mediaId, false);
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const row = await mediaRow(tx, mediaId, false);
       if (!row) throw new ProblemError('not_found');
-      const all = await casesFor(tx as unknown as Tx, {
+      const all = await casesFor(tx, {
         table: SOURCE,
         id: mediaId,
         kinds: MEDIA_CASE_KINDS,
@@ -656,6 +660,7 @@ export const postgresModerationStore = (
          LIMIT ${deps.historyMax?.() ?? MEDIA_HISTORY_SETTINGS['media.history_max'].fallback}`);
       const [stored] = await tx.execute<{ variants: Parameters<typeof previewOf>[0] }>(sql`
         SELECT variants FROM media_assets WHERE id = ${mediaId}::uuid`);
+      await recordMemberView(audit, row.user_id);
       return {
         ...mediaFields(row),
         preview: previewOf(stored?.variants ?? null, deps.storage, seconds),

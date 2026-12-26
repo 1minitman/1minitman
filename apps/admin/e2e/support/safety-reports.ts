@@ -172,9 +172,11 @@ export const answerSafetyReports = (console: FakeConsole) => {
           ? String(a.sla_due_at).localeCompare(String(b.sla_due_at))
           : b.created_at.localeCompare(a.created_at),
     );
+    // P-1042 (TRX-818): as the API, a list row carries no reporter and no `details`.
+    const rows = items.map(({ reporter: _reporter, details: _details, ...row }) => row);
     return {
       status: 200,
-      json: { items, next_cursor: null, prev_cursor: null, has_more: false },
+      json: { items: rows, next_cursor: null, prev_cursor: null, has_more: false },
     };
   });
   console.answer('GET /admin/v1/cases/reasons', () => ({

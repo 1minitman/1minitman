@@ -321,7 +321,7 @@ import {
   ESCALATIONS_PAGE_SETTINGS,
   VENUES_PAGE_SETTINGS,
   createMeetups,
-  createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -631,7 +631,7 @@ const memberRecovery = createPasswordReset({
   ...(codeEmailSender ? { sender: codeEmailSender } : {}),
   otp: credentialCore.otp,
   store: createResetStore(database),
-  tokens: createRedisResetTokens(redis),
+  tokens: createRedisResetTokens(redis, redisCommandTimeout),
   newPassword: credentialCore.newPassword,
   otpTtlMinutes: () => credentialConfig.otpTtlMinutes(),
   ...(sessionTokens
@@ -669,7 +669,7 @@ const memberAuthPorts = {
 };
 // Live presence (P-0437, TRX-238): each heartbeat refreshes or removes `presence:{user_id}`.
 const presence = createPresenceWriter({
-  live: redisLivePresence(redis),
+  live: redisLivePresence(redis, redisCommandTimeout),
   preferences: postgresPreferenceSource(database),
   entitlements: memberEntitlements,
 });
@@ -713,22 +713,9 @@ registerBillingWebhooks({ env, webhooks, logger });
 
 // A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
 // only with Twilio's auth token and the API's public URL (the signature covers the full URL);
-// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
-if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
-  webhooks.register(
-    createTwilioSmsWebhookVendor({
-      authToken: env.TWILIO_AUTH_TOKEN,
-      publicApiUrl: env.PUBLIC_API_URL,
-    }),
-  );
-} else if (env.APP_ENV !== 'local') {
-  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
-    missing: [
-      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
-      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
-    ],
-  });
-}
+// otherwise 503 like every unconfigured vendor (P-1038), so nothing unsigned is ever taken. The
+// worker applies the stored replies.
+registerTwilioSmsWebhook({ env, webhooks, logger });
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
@@ -794,6 +781,7 @@ const adminAccess = createAdminAccess({
     pendingSeconds: signInSetting['admin.pending_signin_seconds'],
     state: createRedisSignInState(redis, undefined, {
       pendingSeconds: signInSetting['admin.pending_signin_seconds'],
+      timeoutMs: redisCommandTimeout,
     }),
     cipher: createFieldCipher(fieldKeys),
     passkeys: createPasskeyVerifier(env.ADMIN_CONSOLE_ORIGIN),
@@ -1042,6 +1030,7 @@ const memberSignup = createEmailSignupModule({
 const memberOnboarding = createOnboardingModule({
   database,
   redis,
+  redisTimeoutMs: redisCommandTimeout,
   breach: createRangeBreachCheck({ baseUrl: env.PWNED_RANGE_URL, timeoutMs: breachTimeoutMs }),
   outbox: notifications.outbox,
   logger,
@@ -1242,7 +1231,7 @@ const cardPhotoSigner = variantCardPhotoSigner(database, variantSigner);
 // photo through the cards' signer. Null without storage.
 const chatSigner = postgresChatSigner(database, variantSigner, cardPhotoSigner);
 const specConsent = databaseAppliedSpecConsent();
-const unreadBadge = redisUnreadBadge(redis);
+const unreadBadge = redisUnreadBadge(redis, redisCommandTimeout);
 // The badge is a cached count: a failure to update it never fails the read (rule 23: no member data).
 const onBadgeError = (error: unknown) =>
   logger.warn('unread badge update failed', {
@@ -1381,7 +1370,7 @@ const memberIntros = createIntroService({
     cache: redisEntitlementCache(redis, redisCommandTimeout),
   }),
   abuse: postgresAbuseRuleEvaluator({ database, logger, limiter: rateLimits.limiter }),
-  presence: redisIntroPresence(redis),
+  presence: redisIntroPresence(redis, redisCommandTimeout),
   publish: (userId, frame) => gateway.publishToUser(userId, frame as never),
   logger,
   signMedia: chatMediaSigning(variantSigner),
@@ -1443,7 +1432,7 @@ const app = createApp({
   observability: { metrics, telemetry },
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
-    redis: redisProbe(redis),
+    redis: redisProbe(redis, redisCommandTimeout),
   }),
   surfaces: {
     rateLimits,
@@ -1707,6 +1696,16 @@ const app = createApp({
       // MOD-03-API-08: the member's own account and the read-only entitlements (ruling R2).
       repository: createAccountRepository(database),
       entitlements: memberEntitlements,
+      // P-1030 (TRX-806): Show active status off removes the live key at once; on restores it.
+      activeStatusSaved: async (memberId, shown) => {
+        try {
+          await presence.activeStatusSaved(memberId, shown);
+        } catch (error) {
+          logger.warn('live presence not updated after a settings change', {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
       ...(memberSignIn ? { signIn: memberSignIn } : {}),
     },
     memberSignup,

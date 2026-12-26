@@ -223,7 +223,7 @@ export default function Filters() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: on }}
                   onPress={() => (on ? undefined : edit({ show_me: value }))}
-                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                   testID={`filters.showMe.${value}`}
                 >
                   <Text className={on ? 'text-inverse-fg' : 'text-fg'}>
@@ -254,7 +254,7 @@ export default function Filters() {
                         : [...draft.intentions, value],
                     })
                   }
-                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                  className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                   testID={`filters.intention.${value}`}
                 >
                   <Text className={on ? 'text-inverse-fg' : 'text-fg'}>

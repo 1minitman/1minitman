@@ -5,6 +5,7 @@ import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import { signEvidenceOriginal } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
 import { CASE_HISTORY_SETTINGS } from '../../safety-cases/infrastructure/case-store';
@@ -371,12 +372,15 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
     },
 
     async detail(actor: AppealActor, appealId: string, slaHours: number) {
-      return detailOf(
-        database.db,
-        await inScope(database.db, actor, appealId, slaHours),
-        actor.adminId,
-        history(),
-      );
+      // P-1042 (TRX-818; P-1040 R1, STD-11 THR-55): the detail shows the member, their appeal text
+      // and their sanction history, so each open writes `member.view` for the member, in the
+      // read's transaction, as the case detail does.
+      return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+        const row = await inScope(tx, actor, appealId, slaHours);
+        const detail = await detailOf(tx, row, actor.adminId, history());
+        await recordMemberView(audit, row.user_id);
+        return detail;
+      });
     },
 
     /** Rule 24 first; then the appeal's case is claimed and the appeal goes `in_review`. */

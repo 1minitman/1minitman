@@ -12,6 +12,7 @@ import { CONFIG } from '@/lib/config.test-support';
 import { kv } from '@/lib/storage/kv';
 import { SNOOZE_KEY, StartGated } from '@/lib/version-gate';
 import { AUTH_LINKS } from '@/lib/auth/links';
+import { hasStarted, keepPendingLink, resetColdStartForTest } from '@/lib/cold-start';
 
 jest.mock('expo-router', () => {
   const { Text } = jest.requireActual<typeof ReactNative>('react-native');
@@ -44,6 +45,7 @@ beforeEach(() => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
 afterEach(() => {
+  resetColdStartForTest();
   mockSteps.length = 0;
   kv.remove(SNOOZE_KEY);
   kv.remove(CONFIG_CACHE);
@@ -87,6 +89,29 @@ describe('A0 entry', () => {
     refresh.mockResolvedValue(network(true));
     await render(<Entry />);
     await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/specs'));
+  });
+
+  it('a link that started the app continues there once the start-up has run (P-1045)', async () => {
+    useSessionStore.getState().setMember({
+      id: '0190a000-0000-7000-8000-000000000216',
+      status: 'active',
+      onboarding_step: 10,
+      onboarding_completed_at: '2026-12-01T00:00:00.000Z',
+      locale: 'en',
+    });
+    keepPendingLink('/billing/grace');
+    refresh.mockResolvedValue(network(true));
+    expect(hasStarted()).toBe(false);
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).toHaveTextContent('/billing/grace'));
+    expect(hasStarted()).toBe(true);
+  });
+
+  it('a signed-out start keeps the link for after the sign-in and opens the welcome flow (P-1045)', async () => {
+    keepPendingLink('/billing/grace');
+    refresh.mockResolvedValue(network(true));
+    await render(<Entry />);
+    await waitFor(() => expect(screen.getByTestId('redirect')).not.toHaveTextContent('/billing'));
   });
 
   it('A0 with no network → A0·E → Try again → A0 → first screen', async () => {

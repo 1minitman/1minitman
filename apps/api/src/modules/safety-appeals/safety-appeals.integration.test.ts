@@ -404,6 +404,29 @@ describe.skipIf(!url)('A16 appeals on PostgreSQL', () => {
     }
   });
 
+  test('P-1042 (TRX-818) M4: each detail open writes member.view for the member; the list and a 404 write none', async () => {
+    const ng = await appealed('warning');
+    await ids(decider);
+    expect((await call(ghana, 'GET', `/appeals/${ng.appealId}`)).status).toBe(404);
+    expect(await auditOf(ng.userId)).toEqual([]);
+    for (let open = 0; open < 2; open += 1) {
+      expect((await call(decider, 'GET', `/appeals/${ng.appealId}`)).status).toBe(200);
+    }
+    const rows = await database.db.execute<{
+      action: string;
+      permission_key: string | null;
+      admin_id: string | null;
+    }>(sql`
+      SELECT action, permission_key, admin_id::text AS admin_id FROM admin_audit_log
+       WHERE target_id = ${ng.userId} ORDER BY id`);
+    expect([...rows]).toEqual([
+      { action: 'member.view', permission_key: 'appeals.decide', admin_id: decider.adminId },
+      { action: 'member.view', permission_key: 'appeals.decide', admin_id: decider.adminId },
+    ]);
+    // The appeal is not the target: the member is.
+    expect(await auditOf(ng.appealId)).toEqual([]);
+  });
+
   test('claim: never the original decider; it makes and claims the appeal case', async () => {
     const one = await appealed('restricted');
     const refused = await claim(original, one.appealId);

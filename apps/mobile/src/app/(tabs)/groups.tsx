@@ -199,7 +199,7 @@ export default function GroupsScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: topic === key }}
                   className={`min-h-12 justify-center rounded-full px-3 ${
-                    topic === key ? 'bg-inverse-bg' : 'border border-border'
+                    topic === key ? 'bg-inverse-bg' : 'border border-border-strong'
                   }`}
                   onPress={() => {
                     select();

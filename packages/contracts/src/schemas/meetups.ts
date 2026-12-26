@@ -304,8 +304,13 @@ export const MeetupRsvpSchema = z
   .object({
     user_id: z.uuid(),
     status: RsvpStatusSchema,
-    added_to_calendar: z.boolean(),
-    responded_at: at.nullable(),
+    added_to_calendar: z.boolean().openapi({
+      description:
+        "Whether this member added the date to their calendar. Always false for the other person's RSVP (P-1033).",
+    }),
+    responded_at: at.nullable().openapi({
+      description: "When this member answered. Always null for the other person's RSVP (P-1033).",
+    }),
   })
   .openapi('MeetupRsvp');
 
@@ -346,7 +351,10 @@ export const MeetupSchema = z
     capacity: z.number().int().min(MEETUP_CAPACITY_MIN).max(MEETUP_CAPACITY_MAX).nullable(),
     join_rule: MeetupJoinRuleSchema,
     status: MeetupStatusSchema,
-    share_with_trusted: z.boolean(),
+    share_with_trusted: z.boolean().openapi({
+      description:
+        "The creator's choice to share the meet-up with their trusted contacts. False unless you are the creator (P-1033).",
+    }),
     invite_expires_at: at.nullable(),
     cancelled_at: at.nullable(),
     cancel_reason_code: MeetupCancelReasonSchema.nullable(),
@@ -490,7 +498,7 @@ export const ShareTokenParamsSchema = z
  * `GET /public/v1/share/{token}`: exactly what `meetup_share_view()` (0142) returns. `kind` is
  * `missed_checkin` once the member's check-in is alerted or escalated; only then are
  * `member_phone` and `coarse_area` (two decimals, about 1 km) set. Never chat content, the match's
- * phone or an exact location (rule 18). The emergency number of §4.1 is not returned by the
+ * phone, legal name or an exact location (rule 18; P-1030: `match.nickname`, `first_name` null). The emergency number of §4.1 is not returned by the
  * function (GAP-MOD13-14).
  */
 export const PublicShareSchema = z
@@ -498,7 +506,13 @@ export const PublicShareSchema = z
     kind: z.enum(['date_shared', 'missed_checkin']),
     meetup: z.object({ title: z.string(), starts_at: at, ends_at: at }),
     venue: z.object({ name: z.string(), area: z.string().nullable(), location: VenuePointSchema }),
-    match: z.object({ first_name: z.string().nullable(), verified: z.boolean().nullable() }),
+    // P-1030 (TRX-806): the match by nickname. `first_name` stays for compatibility and is always
+    // null: a legal first name is never shown to a trusted contact.
+    match: z.object({
+      nickname: z.string().nullable(),
+      first_name: z.string().nullable(),
+      verified: z.boolean().nullable(),
+    }),
     member_phone: E164Schema.nullable(),
     coarse_area: CoarseAreaSchema.nullable(),
   })

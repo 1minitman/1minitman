@@ -45,6 +45,12 @@ export interface AccountRoutesDeps {
   status?: { own(memberId: string): Promise<OwnStatus> };
   /** P-0882 (TRX-035): the tab badges' counts. Absent: every count 0. */
   unread?: UnreadCounts;
+  /**
+   * P-1030 (TRX-806): run once a settings save that changed `show_active_status` has committed,
+   * never inside it: the live presence follows at once (discovery's presence writer, passed in so
+   * this module does not import discovery).
+   */
+  activeStatusSaved?: (memberId: string, shown: boolean) => Promise<void>;
 }
 
 /** The member's own D2 status in `GET /v1/me`. */
@@ -136,9 +142,17 @@ export const mountAccountRoutes = (router: Router, deps: AccountRoutesDeps): Rou
 
   router.openapi(meSettingsPutRoute, async (c) => {
     const change = c.req.valid('json');
-    const settings = found(
-      await need(deps.repository).updateSettings(currentMember(c).memberId, change),
-    );
+    const memberId = currentMember(c).memberId;
+    const repository = need(deps.repository);
+    // P-1030: the value before the save, read only when the body names the switch.
+    const before =
+      deps.activeStatusSaved && change.show_active_status !== undefined
+        ? await repository.settings(memberId)
+        : null;
+    const settings = found(await repository.updateSettings(memberId, change));
+    if (before && before.show_active_status !== settings.show_active_status) {
+      await deps.activeStatusSaved?.(memberId, settings.show_active_status === true);
+    }
     return c.json(settings as never, 200);
   });
 
