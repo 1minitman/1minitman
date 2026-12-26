@@ -186,6 +186,12 @@ export default function ChatScreen() {
   const [noChat, setNoChat] = useState(false);
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const [actionFailed, setActionFailed] = useState<string | null>(null);
+  // P-1103: the same functions on every render, so a memoised row redraws only for its own data.
+  const refetchThread = useCallback(() => void thread.refetch(), [thread]);
+  const openActions = useCallback((message: Parameters<typeof setActionsFor>[0]) => {
+    setActionFailed(null);
+    setActionsFor(message);
+  }, []);
   const [options, setOptions] = useState(false);
   const callsOn = useFlag('calls.enabled');
   const typingSent = useRef(0);
@@ -758,11 +764,8 @@ export default function ChatScreen() {
               seen={seen === item.message.id}
               me={me}
               dataSaver={dataSaver}
-              onBroken={() => void thread.refetch()}
-              onActions={(message) => {
-                setActionFailed(null);
-                setActionsFor(message);
-              }}
+              onBroken={refetchThread}
+              onActions={openActions}
             />
           )
         }
