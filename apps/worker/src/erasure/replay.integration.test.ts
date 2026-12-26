@@ -265,4 +265,60 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('replayErasures', () => {
     ).toBe(0);
     expect(quiet.lines.some((line) => line.message.includes('before the dump'))).toBe(true);
   });
+
+  /** A log of its own, so the counts are exactly this test's (review of #1028). */
+  const ownLog = (name: string): ErasureLogStorage => ({ ok: true, target: target(name) });
+
+  test("review of #1028: an entry pairing one member's deletion with another member is refused; nobody is erased", async () => {
+    const b = await dueMember();
+    const a = await member();
+    const log = ownLog('backups-other-member');
+    // As anyone holding the backups token could write: B's scheduled deletion, naming A.
+    if (!log.ok) throw new Error('unreachable');
+    await writeErasureLogEntry(log.target, {
+      deletion_id: b.deletionId,
+      user_id: a,
+      executed_at: new Date().toISOString(),
+    });
+    const counts = await replayErasures(worker, deps({ log: () => log }), {
+      logger: recordingLogger(),
+      since: DUMP,
+    });
+    expect(counts).toMatchObject({ logged: 1, replayed: 0, alreadyErased: 0, held: 0, failed: 1 });
+    expect(await userOf(a)).toEqual({ status: 'active', first_name: 'Synthetic' });
+    expect((await userOf(b.userId))!.status).toBe('deletion_pending');
+    const rows = await owner<{ user_id: string; status: string }[]>`
+      SELECT user_id::text AS user_id, status::text AS status FROM account_deletions
+       WHERE user_id = ANY (${lit([a, b.userId])}::uuid[])`;
+    expect(rows.map((r) => ({ ...r }))).toEqual([{ user_id: b.userId, status: 'scheduled' }]);
+  });
+
+  test('review of #1028: a member under a legal hold is held, not erased, and counted as not done', async () => {
+    const h = await dueMember();
+    const [adminRow] = await owner<{ id: string }[]>`
+      INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+      VALUES (${`p1060.${run}.hold@example.invalid`}, 'Test Admin', 'hold', 'active', 'not-a-real-hash')
+      RETURNING id::text AS id`;
+    try {
+      await owner`INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+                  VALUES ('user', ${h.userId}::uuid, 'Synthetic hold', ${adminRow!.id}::uuid,
+                          now() + interval '30 days', 'live')`;
+      const log = ownLog('backups-held');
+      if (!log.ok) throw new Error('unreachable');
+      await writeErasureLogEntry(log.target, {
+        deletion_id: h.deletionId,
+        user_id: h.userId,
+        executed_at: new Date().toISOString(),
+      });
+      const counts = await replayErasures(worker, deps({ log: () => log }), {
+        logger: recordingLogger(),
+        since: DUMP,
+      });
+      expect(counts).toMatchObject({ logged: 1, replayed: 0, held: 1, failed: 1 });
+      expect((await userOf(h.userId))!.status).toBe('deletion_pending');
+    } finally {
+      await owner`DELETE FROM legal_holds WHERE requested_by = ${adminRow!.id}::uuid`;
+      await owner`DELETE FROM admin_users WHERE id = ${adminRow!.id}::uuid`;
+    }
+  });
 });
