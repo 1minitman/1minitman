@@ -183,9 +183,15 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     });
     const key = renditionKey(member, id, 'original.jpg');
     const blurredKey = renditionKey(member, id, BLURRED_FILE);
+    // P-1054: each rendition carries its SHA-256 (media.transcribe checks the review one).
     expect(row.variants).toEqual({
-      review: { key, mime: 'image/jpeg', bytes: STRIPPED.length },
-      blurred: { key: blurredKey, mime: 'image/jpeg', bytes: PLACEHOLDER_BLURRED_JPEG.length },
+      review: { key, mime: 'image/jpeg', bytes: STRIPPED.length, sha256: sha256Hex(STRIPPED) },
+      blurred: {
+        key: blurredKey,
+        mime: 'image/jpeg',
+        bytes: PLACEHOLDER_BLURRED_JPEG.length,
+        sha256: sha256Hex(PLACEHOLDER_BLURRED_JPEG),
+      },
     });
     expect(s3.objects.get(`media-variants/${key}`)?.body).toEqual(STRIPPED);
     expect(s3.objects.get(`media-variants/${blurredKey}`)?.body).toEqual(PLACEHOLDER_BLURRED_JPEG);
@@ -347,6 +353,10 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
     const member = await newMember();
     const id = await upload(member, 'photo');
     await expect(runJob(id, providers({ blurred: null }))).rejects.toThrow('no blurred rendition');
+    // P-1054: the next attempt waits for its back-off; the test lets it start at once.
+    await worker.db.execute(
+      sql`UPDATE media_assets SET next_process_at = NULL WHERE id = ${id}::uuid`,
+    );
     await expect(
       runJob(
         id,
@@ -720,6 +730,183 @@ describe.skipIf(!databaseTestsReady)('media.process on PostgreSQL and S3 (MOD-04
       expect({ failed, status: (await asset(id)).status }).toEqual({
         failed: 'the upload is in neither quarantine nor originals',
         status: 'processing',
+      });
+    });
+  });
+
+  // P-1054 (TRX-830): the raw upload, the purge schedule, the attempt cap and the length check.
+  describe('media lifecycle (P-1054)', () => {
+    const lifecycle = async (id: string) => {
+      const [row] = await worker.db.execute<Record<string, unknown>>(sql`
+        SELECT status::text AS status, raw_deleted_at IS NOT NULL AS raw_deleted, purge_reason,
+               round(extract(epoch FROM purge_after - now()) / 86400)::int AS purge_in_days,
+               process_attempts, next_process_at > now() AS backing_off, process_error,
+               EXISTS (SELECT 1 FROM profile_media WHERE media_id = a.id) AS slotted
+          FROM media_assets a WHERE id = ${id}::uuid`);
+      return row!;
+    };
+    const quarantined = (member: string, id: string) =>
+      s3.objects.has(`media-quarantine/u/${member}/${id}`);
+
+    test('the raw upload leaves quarantine once the asset settles (active, rejected, waiting for review)', async () => {
+      const member = await newMember();
+      const active = await upload(member, 'photo', 1);
+      const rejected = await upload(member, 'photo', 2);
+      const waiting = await upload(member, 'photo', 3);
+      await runJob(active, providers());
+      await runJob(rejected, providers({ moderation: 'rejected' }));
+      await runJob(waiting, providers({ moderation: 'flagged' }));
+      for (const id of [active, rejected, waiting]) {
+        expect(quarantined(member, id)).toBe(false);
+        expect((await lifecycle(id)).raw_deleted).toBe(true);
+      }
+      // The renditions stay: only the raw upload, EXIF and all, goes.
+      expect(s3.objects.has(`media-variants/${renditionKey(member, active, 'original.jpg')}`)).toBe(
+        true,
+      );
+    });
+
+    test('a member under a legal hold keeps the raw upload', async () => {
+      const member = await newMember();
+      const id = await upload(member, 'photo');
+      const [admin] = await worker.db.execute<{ id: string }>(sql`
+        INSERT INTO admin_users (email, full_name, display_name, status, password_hash)
+        VALUES (${`media.${run}.hold@example.com`}, 'Test Admin', 'hold', 'active', 'not-a-real-hash')
+        RETURNING id::text AS id`);
+      try {
+        await worker.db.execute(sql`
+          INSERT INTO legal_holds (scope_kind, scope_id, reason, requested_by, review_at, status)
+          VALUES ('user', ${member}::uuid, 'Synthetic hold', ${admin!.id}::uuid,
+                  now() + interval '30 days', 'pending_approval')`);
+        await runJob(id, providers());
+        expect(await lifecycle(id)).toMatchObject({ status: 'active', raw_deleted: false });
+        expect(quarantined(member, id)).toBe(true);
+      } finally {
+        await worker.db.execute(sql`DELETE FROM legal_holds WHERE scope_id = ${member}::uuid`);
+        await worker.db.execute(sql`DELETE FROM admin_users WHERE id = ${admin!.id}::uuid`);
+      }
+    });
+
+    test('a rejection and a face that does not match are scheduled for the purge; an active asset is not', async () => {
+      const member = await newMember();
+      const rejected = await upload(member, 'photo', 1);
+      const unmatched = await upload(member, 'photo', 2);
+      const active = await upload(member, 'photo', 3);
+      await runJob(rejected, providers({ moderation: 'rejected' }));
+      await runJob(unmatched, providers({ face: 'no_match' }));
+      await runJob(active, providers());
+      expect(await lifecycle(rejected)).toMatchObject({
+        purge_reason: 'pipeline_rejected',
+        purge_in_days: 180,
+      });
+      expect(await lifecycle(unmatched)).toMatchObject({
+        status: 'processing',
+        purge_reason: 'face_no_match',
+        purge_in_days: 30,
+      });
+      expect(await lifecycle(active)).toMatchObject({ purge_reason: null, purge_in_days: null });
+    });
+
+    test('a failing asset is retried with backoff and ends failed after max_attempts, alerting once', async () => {
+      const member = await newMember();
+      const id = await upload(member, 'photo');
+      const alerts: unknown[] = [];
+      const notifier = () => ({
+        jobFailed: async (failure: unknown) => {
+          alerts.push(failure);
+          return { notified: 1 };
+        },
+      });
+      let calls = 0;
+      const broken: MediaProviders = {
+        ...providers(),
+        transcoder: {
+          process: async () => {
+            calls += 1;
+            throw new Error('transcoder down');
+          },
+        },
+      };
+      const job = createMediaProcess({ storage, providers: () => broken, notifier });
+      const attempt = () =>
+        job.handle({ media_id: id }, { database: worker, logger: recordingLogger() });
+      const sent = async () => {
+        const ids: string[] = [];
+        await pollMediaPipeline({
+          database: worker,
+          queue: {
+            upsert: async (_n: string, data: object) => (
+              ids.push((data as { media_id: string }).media_id),
+              { jobs: ['job'], updated: 0, inserted: 1 }
+            ),
+          } as never,
+          batchSize: 1000,
+        });
+        return ids.includes(id);
+      };
+      const due = () =>
+        worker.db.execute(
+          sql`UPDATE media_assets SET next_process_at = now() - interval '1 second' WHERE id = ${id}::uuid`,
+        );
+
+      await expect(attempt()).rejects.toThrow('transcoder down');
+      expect(await lifecycle(id)).toMatchObject({
+        status: 'processing',
+        process_attempts: 1,
+        backing_off: true,
+        process_error: 'process_failed',
+      });
+      // Inside the wait: a queue retry does nothing and the poller does not send it.
+      await attempt();
+      expect(calls).toBe(1);
+      expect(await sent()).toBe(false);
+      await due();
+      expect(await sent()).toBe(true);
+      await expect(attempt()).rejects.toThrow('transcoder down');
+      expect((await lifecycle(id)).process_attempts).toBe(2);
+      await due();
+      // The third and last attempt gives up: failed, kept in its slot, purged later, one alert.
+      await attempt();
+      expect(calls).toBe(3);
+      expect(await lifecycle(id)).toMatchObject({
+        status: 'failed',
+        process_attempts: 3,
+        process_error: 'process_failed',
+        purge_reason: 'pipeline_failed',
+        purge_in_days: 30,
+        slotted: true,
+        // A failed upload keeps its raw file until its purge.
+        raw_deleted: false,
+      });
+      expect(alerts).toEqual([
+        { job: 'media.process', jobId: expect.stringContaining(`${id}@`), reason: 'run_failed' },
+      ]);
+      expect(await sent()).toBe(false);
+      await attempt();
+      expect({ calls, alerts: alerts.length }).toEqual({ calls: 3, alerts: 1 });
+    });
+
+    test('a timed kind without a measured length is rejected in production (duration_unknown) and passes elsewhere with a warning', async () => {
+      const member = await newMember();
+      const inProduction = await upload(member, 'voice_prompt');
+      await createMediaProcess({
+        storage,
+        providers: () => providers({ durationMs: null }),
+        appEnv: 'production',
+      }).handle({ media_id: inProduction }, { database: worker, logger: recordingLogger() });
+      expect(await asset(inProduction)).toMatchObject({ status: 'rejected', duration_ms: null });
+      const elsewhere = await upload(member, 'clip');
+      const logger = recordingLogger();
+      await createMediaProcess({
+        storage,
+        providers: () => providers({ durationMs: null }),
+        appEnv: 'staging',
+      }).handle({ media_id: elsewhere }, { database: worker, logger });
+      expect(await asset(elsewhere)).toMatchObject({ status: 'active', duration_ms: null });
+      expect(logger.lines).toContainEqual({
+        level: 'warn',
+        message: 'media length not measured: passed outside production',
+        fields: { media_id: elsewhere, kind: 'clip' },
       });
     });
   });

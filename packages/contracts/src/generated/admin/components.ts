@@ -5727,7 +5727,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5794,7 +5794,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5867,7 +5867,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             /** @enum {string} */

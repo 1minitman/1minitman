@@ -609,6 +609,9 @@ GRANT EXECUTE ON FUNCTION story_partner_token(sha256_hash, text) TO app_api;
 -- preview token first; the CMS tables themselves stay out of app_api's reach, 0155).
 GRANT EXECUTE ON FUNCTION content_live_export(text) TO app_api;
 GRANT EXECUTE ON FUNCTION content_preview(text, uuid, text) TO app_api;
+-- P-1070 (TRX-846, migration 0319): retention.purge keeps an archived library item while live
+-- content names it; only the worker's CMS media part asks.
+GRANT EXECUTE ON FUNCTION media_library_live_uses(uuid) TO app_worker;
 -- MOD-16-API-04 (P-0624, TRX-407, migration 0196): AS3 deletion and AS5 Keep, for the member API
 -- only, for the caller's own account (0007 actor guard). MOD-16-API-05 grants its own caller.
 GRANT EXECUTE ON FUNCTION request_account_deletion(uuid, text[], text, boolean, text, boolean, text) TO app_api;

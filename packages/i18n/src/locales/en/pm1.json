@@ -34,5 +34,6 @@
   "pm1.lifestyle": "Lifestyle",
   "pm1.career": "Career",
   "pm1.premiumOnly": "Shown on your profile with Premium",
-  "pm1.badge.waiting": "Visible once you upgrade"
+  "pm1.badge.waiting": "Visible once you upgrade",
+  "pm1.badge.failed": "Couldn't process"
 }
