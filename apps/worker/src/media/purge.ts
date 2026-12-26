@@ -39,13 +39,17 @@ export const ABANDON_MARGIN_SETTING = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Held as evidence: a report or an appeal points at the asset. `report_evidence` would lose the link
- * (ON DELETE SET NULL) and `appeal_evidence` refuses the delete (RESTRICT), so the asset and its
- * objects stay until MOD-09 releases the case (TRX-207). Held under a legal hold on its member
- * (`has_legal_hold('user', …)`, a hold waiting for approval included): retention jobs keep the
- * data while it is live [SQL legal_holds] (GAP-MOD10-90, coordinator 15 Dec 2026).
+ * Held as evidence: a report or an appeal points at the asset. `appeal_evidence` refuses the delete
+ * (RESTRICT), so the asset and its objects stay until MOD-09 releases the case (TRX-207). A
+ * `report_evidence` row holds it only until `evidence.freeze` has settled it (P-1063, migration
+ * 0316): once its file is copied (or was found gone), the evidence no longer needs the live asset,
+ * and the row loses the link (ON DELETE SET NULL, which 0316's trigger allows only then). Held
+ * under a legal hold on its member (`has_legal_hold('user', …)`, a hold waiting for approval
+ * included): retention jobs keep the data while it is live [SQL legal_holds] (GAP-MOD10-90,
+ * coordinator 15 Dec 2026).
  */
-const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r WHERE r.media_id = m.id)
+const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r
+                                 WHERE r.media_id = m.id AND r.frozen_state IS NULL)
                 AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)
                 AND NOT has_legal_hold('user', m.user_id)`;
 

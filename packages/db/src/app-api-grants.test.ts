@@ -575,6 +575,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'email_unsubscribe_target(p_token_hash sha256_hash)': 'definer',
   'enforce_config_approval()': 'invoker, via PUBLIC',
   'enforce_max_children()': 'invoker, via PUBLIC',
+  'evidence_freeze_only()': 'invoker, via PUBLIC',
   'flutterwave_subscription_actionable(p_subscription uuid)': 'definer',
   'forbid_consent_mutation()': 'invoker, via PUBLIC',
   'forbid_mutation()': 'invoker, via PUBLIC',

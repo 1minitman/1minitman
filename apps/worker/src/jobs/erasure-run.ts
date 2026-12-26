@@ -5,6 +5,7 @@ import { writeErasureLogEntry, type ErasureLogStorage } from '../erasure/log';
 import { TOMBSTONE_RULED, unsignedCounselRows } from '../erasure/manifest';
 import { eraseMemberRows, type StepCounts } from '../erasure/steps';
 import type { ExportStorage } from '../exports/settings';
+import { freezeEvidence } from '../evidence/freeze';
 import { purgeMemberMedia } from '../media/purge';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
@@ -111,6 +112,10 @@ type Outcome =
  * erased, never less:
  *   1. a legal hold on the member skips it (MOD-16 rule 19), counted on the row;
  *   2. the export archives leave the `exports` bucket, the hold re-checked immediately before;
+ *      then the report and appeal evidence that points at the member's media is frozen
+ *      (evidence/freeze.ts; P-1063, coordinator's ruling): the copies are evidence, kept for its
+ *      12-month retention, and a copy that cannot be written fails the attempt before any row or
+ *      object goes, so it is retried;
  *   3. one transaction: the deletion locked and still scheduled and due, the hold checked once more,
  *      then every row (erasure/steps.ts), the media soft-deleted, the deletion `executed`;
  *   4. the media objects go asset by asset (media/purge.ts), each re-checking evidence and the hold
@@ -142,6 +147,14 @@ const eraseOne = async (
     }
   }
   await afterArchives?.();
+
+  if (deps.media.ok) {
+    const frozen = await freezeEvidence(database, deps.media, {
+      memberId: member,
+      ...(signal ? { signal } : {}),
+    });
+    if (frozen.failed > 0) throw new Error('evidence freeze failed');
+  }
 
   const result = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`

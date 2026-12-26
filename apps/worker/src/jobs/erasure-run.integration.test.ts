@@ -768,6 +768,93 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(await templateOf(unbanned.userId)).toEqual({ deleted: true, fingerprint: false });
   });
 
+  test('P-1063: a reported photo of the erased member is frozen in the run, before its live objects go; the copy stays', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const reporter = await member();
+    const reportId = await report(reporter, me);
+    // A processed photo: its clean original and its `review` rendition.
+    const image = await photo(me);
+    const renditionKey = `u/${me}/${image.id}/review.webp`;
+    await put(media.targets.variants, renditionKey, new Uint8Array([7, 8, 9]));
+    await owner`UPDATE media_assets
+                   SET variants = ${JSON.stringify({ review: { key: renditionKey, mime: 'image/webp', bytes: 3 } })}::text::jsonb
+                 WHERE id = ${image.id}::uuid`;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id)
+      VALUES (${reportId}::uuid, 'media', ${image.id}::uuid) RETURNING id::text AS id`;
+
+    const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
+    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 1, exports: 0 });
+
+    // The copy was made from the live rendition, so before the purge deleted it.
+    const copyKey = `e/frozen/r/${reportId}/${row!.id}`;
+    const [evidence] = await owner<
+      { frozen_state: string; frozen_key: string; frozen_mime: string; media_id: string | null }[]
+    >`SELECT frozen_state, frozen_key, frozen_mime, media_id::text AS media_id
+        FROM report_evidence WHERE id = ${row!.id}::uuid`;
+    expect(evidence).toEqual({
+      frozen_state: 'copied',
+      frozen_key: copyKey,
+      frozen_mime: 'image/webp',
+      media_id: null,
+    });
+    expect(await headObject(media.targets.originals, copyKey)).toEqual(
+      expect.objectContaining({ bytes: 3 }),
+    );
+    // The live objects and the asset row are gone.
+    expect(await headObject(media.targets.originals, image.key)).toBeNull();
+    expect(await headObject(media.targets.variants, renditionKey)).toBeNull();
+    expect(
+      await owner`SELECT 1 FROM media_assets WHERE id = ${image.id}::uuid`.then((r) => r.length),
+    ).toBe(0);
+  });
+
+  test('P-1063: a frozen copy that cannot be written fails the deletion before anything goes', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const reporter = await member();
+    const reportId = await report(reporter, me);
+    const image = await photo(me);
+    const renditionKey = `u/${me}/${image.id}/review.webp`;
+    await put(media.targets.variants, renditionKey, new Uint8Array([7, 8, 9]));
+    await owner`UPDATE media_assets
+                   SET variants = ${JSON.stringify({ review: { key: renditionKey, mime: 'image/webp', bytes: 3 } })}::text::jsonb
+                 WHERE id = ${image.id}::uuid`;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id)
+      VALUES (${reportId}::uuid, 'media', ${image.id}::uuid) RETURNING id::text AS id`;
+    // The evidence token's store is unreachable: the rendition reads, the copy cannot be written.
+    const unreachable = { ...media.targets.originals, endpoint: 'http://127.0.0.1:9' };
+    const broken: MediaStorage = {
+      ...(media as Extract<MediaStorage, { ok: true }>),
+      evidence: { quarantine: unreachable, originals: unreachable },
+    };
+
+    const counts = await runErasure(
+      worker,
+      { media: broken, exports: exportsOk },
+      { onlyIds: [deletionId], logger: recordingLogger() },
+    );
+    expect(counts).toEqual({ executed: 0, held: 0, failed: 1, media: 0, exports: 0 });
+    expect(await deletionRow(deletionId)).toEqual(
+      expect.objectContaining({ status: 'scheduled', executed: false, attempts: 1 }),
+    );
+    const [user] = await owner<{ status: string; deleted: boolean; email: string }[]>`
+      SELECT status::text AS status, deleted_at IS NOT NULL AS deleted, email
+        FROM users WHERE id = ${me}::uuid`;
+    expect({ ...user }).toEqual(
+      expect.objectContaining({ status: 'deletion_pending', deleted: false }),
+    );
+    expect(user!.email).toContain(`p0697.${run}.`);
+    const [asset] = await owner<{ deleted: boolean }[]>`
+      SELECT deleted_at IS NOT NULL AS deleted FROM media_assets WHERE id = ${image.id}::uuid`;
+    expect(asset).toEqual({ deleted: false });
+    expect(await headObject(media.targets.originals, image.key)).not.toBeNull();
+    expect(await headObject(media.targets.variants, renditionKey)).not.toBeNull();
+    const [evidence] = await owner<{ frozen_state: string | null; media_id: string | null }[]>`
+      SELECT frozen_state, media_id::text AS media_id FROM report_evidence WHERE id = ${row!.id}::uuid`;
+    expect({ ...evidence }).toEqual({ frozen_state: null, media_id: image.id });
+  });
+
   test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
     const held = await dueMember();
     const image = await photo(held.userId);

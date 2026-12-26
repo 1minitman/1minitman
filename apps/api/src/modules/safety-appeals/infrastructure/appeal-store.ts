@@ -3,6 +3,7 @@ import { appeals } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
@@ -279,13 +280,30 @@ const signed = (
     storage_key: string;
     mime_type?: string | null;
     variants: Record<string, { key?: unknown }> | null;
+    frozen_state?: string | null;
+    frozen_key?: string | null;
+    frozen_mime?: string | null;
   },
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
   seconds: number,
   /** P-1055 (TRX-831): evidence is signed with the evidence token; the media one without it. */
   evidenceStorage: Pick<ObjectStorage, 'presignDownload'> | undefined = storage,
 ) => {
-  const none = { media_id: item.media_id, url: null, url_expires_at: null };
+  // P-1063 (GAP-MOD09-101): the frozen copy first, in `originals` with the evidence store, at the
+  // same life and with the type it was copied as; it outlives the live upload.
+  if (item.frozen_state === 'copied' && item.frozen_key && evidenceStorage) {
+    const copy = evidenceStorage.presignDownload(
+      { bucket: 'originals', key: item.frozen_key },
+      { expiresInSeconds: seconds, ...linkHeaders(item.frozen_mime) },
+    );
+    return {
+      media_id: item.media_id,
+      url: copy.url,
+      url_expires_at: copy.expiresAt.toISOString(),
+      frozen: true,
+    };
+  }
+  const none = { media_id: item.media_id, url: null, url_expires_at: null, frozen: false };
   if (item.kind === 'evidence') {
     if (!evidenceStorage) return none;
     const link = signEvidenceOriginal(
@@ -301,7 +319,7 @@ const signed = (
       seconds,
     );
     return link
-      ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
+      ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at, frozen: false }
       : none;
   }
   if (!storage) return none;
@@ -311,7 +329,12 @@ const signed = (
     { bucket: 'variants', key: rendition.key },
     { expiresInSeconds: seconds },
   );
-  return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
+  return {
+    media_id: item.media_id,
+    url: link.url,
+    url_expires_at: link.expiresAt.toISOString(),
+    frozen: false,
+  };
 };
 
 export interface AppealStoreDeps {
@@ -588,8 +611,12 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           storage_key: string;
           mime_type: string;
           variants: Record<string, { key?: unknown }> | null;
+          frozen_state: string | null;
+          frozen_key: string | null;
+          frozen_mime: string | null;
         }>(sql`
           SELECT e.id, e.caption, e.media_id::text AS media_id, m.user_id::text AS user_id,
+                 e.frozen_state, e.frozen_key, e.frozen_mime,
                  m.kind::text AS kind,
                  CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS status,
                  m.storage_key, m.mime_type, m.variants
