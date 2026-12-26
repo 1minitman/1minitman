@@ -37,7 +37,8 @@ export function QueueTabs<V extends string>({
               'min-h-9 rounded-full border px-3 text-body-sm',
               active
                 ? 'border-fg bg-fg font-bold text-bg'
-                : 'border-border text-fg hover:bg-surface',
+                : // P-1080 (TRX-856): a control's outline uses the 3:1 control border.
+                  'border-border-strong text-fg hover:bg-surface',
             )}
             data-testid={`${testId}.${tab.value ?? 'all'}`}
           >

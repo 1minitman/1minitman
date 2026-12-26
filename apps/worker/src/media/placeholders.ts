@@ -16,34 +16,83 @@ export class PlaceholderProviderError extends Error {
   }
 }
 
-/** JPEG segments that carry metadata: APP1 (EXIF, XMP), APP2 (ICC is kept), APP13 (IPTC). */
-const METADATA_MARKERS = new Set([0xe1, 0xed]);
+/** `ICC_PROFILE\0`: the one APP2 segment kept (colour, no personal data). */
+const ICC = Array.from('ICC_PROFILE\0', (c) => c.charCodeAt(0));
+/** `JFIF\0`: the one APP0 kept. */
+const JFIF = Array.from('JFIF\0', (c) => c.charCodeAt(0));
 
 /**
- * A JPEG without its metadata segments (APP1: EXIF and GPS, XMP; APP13: IPTC). Bytes that are not a
- * well-formed JPEG header are returned unchanged. The image data after Start of Scan is copied as
- * it is.
+ * Whether a segment before the image data is kept. P-1055 (TRX-831): every application segment
+ * goes (APP1 EXIF, GPS and XMP; APP2 MPF, whose secondary images carry their own EXIF; APP3 to
+ * APP13, IPTC among them; APP15) and comments (COM) too, except JFIF (APP0), the ICC colour
+ * profile (APP2 `ICC_PROFILE`) and Adobe's colour transform (APP14), which a decoder needs. Every
+ * other marker (tables, frame, restart interval) is image structure and kept.
  */
-export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array => {
-  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
+const keepSegment = (bytes: Uint8Array, at: number, marker: number, length: number): boolean => {
+  if (marker === 0xfe) return false;
+  if (marker < 0xe0 || marker > 0xef) return true;
+  if (marker === 0xee) return true;
+  // JFIF only, and only with no thumbnail (review of #1024: a JFXX APP0 carries one): the
+  // identifier, then version, units and densities, then a 0 x 0 thumbnail and nothing after.
+  if (marker === 0xe0) {
+    return (
+      length === 16 &&
+      JFIF.every((b, i) => bytes[at + 4 + i] === b) &&
+      bytes[at + 16] === 0 &&
+      bytes[at + 17] === 0
+    );
+  }
+  if (marker === 0xe2)
+    return length - 2 >= ICC.length && ICC.every((b, i) => bytes[at + 4 + i] === b);
+  return false;
+};
+
+/**
+ * A JPEG without its metadata, ending at its first End of Image: anything after it (the MPF
+ * secondary images, appended data) is dropped. The entropy-coded data of each scan is copied as
+ * it is; a progressive JPEG's later tables and scans are read the same way. P-1055: bytes that are
+ * not a well-formed JPEG give null, and the caller refuses them (before, they were passed on
+ * unchanged, metadata and all).
+ */
+export const stripJpegMetadata = (bytes: Uint8Array): Uint8Array | null => {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
   const out: number[] = [0xff, 0xd8];
   let at = 2;
-  while (at + 4 <= bytes.length) {
-    if (bytes[at] !== 0xff) return bytes;
+  while (at + 2 <= bytes.length) {
+    if (bytes[at] !== 0xff) return null;
     const marker = bytes[at + 1]!;
-    // Start of Scan: the rest is entropy-coded data, copied whole.
-    if (marker === 0xda) {
-      for (let i = at; i < bytes.length; i += 1) out.push(bytes[i]!);
+    // Fill bytes before a marker.
+    if (marker === 0xff) {
+      at += 1;
+      continue;
+    }
+    if (marker === 0xd9) {
+      out.push(0xff, 0xd9);
       return Uint8Array.from(out);
     }
+    if (at + 4 > bytes.length) return null;
     const length = (bytes[at + 2]! << 8) | bytes[at + 3]!;
-    if (length < 2 || at + 2 + length > bytes.length) return bytes;
-    if (!METADATA_MARKERS.has(marker)) {
+    if (length < 2 || at + 2 + length > bytes.length) return null;
+    if (marker === 0xda) {
+      // Start of Scan: its header, then the entropy-coded data up to the next marker that is not
+      // a stuffed 0xff00 or a restart (0xffd0 to 0xffd7).
+      let end = at + 2 + length;
+      while (end + 1 < bytes.length) {
+        const next = bytes[end + 1]!;
+        if (bytes[end] === 0xff && next !== 0x00 && (next < 0xd0 || next > 0xd7)) break;
+        end += 1;
+      }
+      if (end + 1 >= bytes.length) return null;
+      for (let i = at; i < end; i += 1) out.push(bytes[i]!);
+      at = end;
+      continue;
+    }
+    if (keepSegment(bytes, at, marker, length)) {
       for (let i = at; i < at + 2 + length; i += 1) out.push(bytes[i]!);
     }
     at += 2 + length;
   }
-  return bytes;
+  return null;
 };
 
 const EXTENSIONS: Record<string, string> = {
@@ -69,6 +118,8 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
     process: ({ kind, mime, bytes }) => {
       guard();
       const clean = mime === 'image/jpeg' ? stripJpegMetadata(bytes) : bytes;
+      // A JPEG that cannot be read is never stored as if clean (P-1055).
+      if (!clean) return Promise.reject(new Error('the upload is not a well-formed JPEG'));
       return Promise.resolve({
         renditions: [{ name: `original.${EXTENSIONS[mime] ?? 'bin'}`, mime, bytes: clean }],
         // A fixed grey square, never derived from the upload.

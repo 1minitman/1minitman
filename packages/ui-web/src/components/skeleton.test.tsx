@@ -19,7 +19,8 @@ describe('LoadingRegion', () => {
   it('marks the region busy at once but shows the skeleton only after 300 ms', () => {
     const { container } = render(view(true));
     const region = screen.getByRole('status', { name: 'Loading members' });
-    expect(region).toHaveAttribute('aria-busy', 'true');
+    // P-1080 (TRX-856): the busy marker is on the content inside the live region.
+    expect(region.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(container.querySelector('.animate-skeleton')).toBeNull();
 
     act(() => {
@@ -30,6 +31,17 @@ describe('LoadingRegion', () => {
       vi.advanceTimersByTime(1);
     });
     expect(container.querySelector('.animate-skeleton')).not.toBeNull();
+  });
+
+  it('puts its label in the live region as text once the skeleton shows (P-1080 (TRX-856))', () => {
+    render(view(true));
+    const region = screen.getByRole('status', { name: 'Loading members' });
+    expect(region).not.toHaveAttribute('aria-busy');
+    expect(region.textContent).toBe('');
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(region).toHaveTextContent('Loading members');
   });
 
   it('never shows a skeleton when the load finishes inside 300 ms', () => {

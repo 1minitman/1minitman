@@ -44,6 +44,13 @@ const length = (text: string) => Array.from(text.trim()).length;
  * "Not this time" only leaves: the intro waits until it expires (plan Q1). Without the Black
  * Badge (403 `entitlement`) it says so; B0 is not built (GAP-MOD07-37). Copy: GAP-MOD08-61.
  */
+/**
+ * The number under the ring: every second, or with reduced motion in 10 s steps, rounded up so it
+ * never says less time than is left (1MM-STD-03 section 7.3; P-1077).
+ */
+export const shownLeft = (left: number, still: boolean) =>
+  still ? Math.ceil(left / 10) * 10 : left;
+
 export default function IntroScreen() {
   const t = useTranslate();
   const router = useRouter();
@@ -304,7 +311,7 @@ export default function IntroScreen() {
           <Text variant="h3" testID="intro.clock">
             {left === 0
               ? t('intro.timeUp')
-              : fillMessage(t('intro.timeLeft'), { time: clock(left) })}
+              : fillMessage(t('intro.timeLeft'), { time: clock(shownLeft(left, still)) })}
           </Text>
         </View>
       )}

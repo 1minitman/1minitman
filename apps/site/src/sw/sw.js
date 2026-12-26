@@ -149,7 +149,9 @@ async function navigate(request) {
   } catch {
     const saved = await savedPage(url.pathname);
     if (saved) return saved;
-    const offline = await savedPage(`${localePrefix(url.pathname)}/offline`);
+    // A locale the build left out (P-1084) has no offline page: the English one serves.
+    const offline =
+      (await savedPage(`${localePrefix(url.pathname)}/offline`)) ?? (await savedPage('/offline'));
     return offline ?? Response.error();
   }
 }

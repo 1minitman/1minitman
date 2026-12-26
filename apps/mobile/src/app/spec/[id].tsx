@@ -1,4 +1,4 @@
-import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { Button, Skeleton, Text, useReduceMotion } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState, type ComponentRef } from 'react';
@@ -49,6 +49,8 @@ import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
 export default function SpecProfileScreen() {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
   // P-1076: the screen's title takes the screen reader's focus when it opens.
   const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
@@ -243,7 +245,12 @@ export default function SpecProfileScreen() {
         ))}
       </View>
       {actions ? (
-        <Modal transparent animationType="slide" visible onRequestClose={() => setActions(false)}>
+        <Modal
+          transparent
+          animationType={reduceMotion ? 'fade' : 'slide'}
+          visible
+          onRequestClose={() => setActions(false)}
+        >
           <Pressable
             className="flex-1 bg-black/40"
             accessibilityRole="button"

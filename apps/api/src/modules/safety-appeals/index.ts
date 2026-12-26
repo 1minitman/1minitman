@@ -29,6 +29,7 @@ export const createSafetyAppealsModule = ({
   config,
   registry,
   storage,
+  evidenceStorage,
   lift = unavailableLift,
   credits = pendingCredits,
   historyItems,
@@ -37,6 +38,8 @@ export const createSafetyAppealsModule = ({
   config: Pick<RemoteConfigReader, 'getOr'>;
   registry: QueueRegistry;
   storage?: Pick<ObjectStorage, 'presignDownload'>;
+  /** P-1055 (TRX-831): signs appeal evidence; `storage` does without it. */
+  evidenceStorage?: Pick<ObjectStorage, 'presignDownload'>;
   /** MOD-05's lift and unban once merged; the 503 placeholder until then (GAP-MOD09-56). */
   lift?: LiftPort;
   /** MOD-10's credit command once built; until then owed days answer 503 (GAP-MOD09-57). */
@@ -51,6 +54,7 @@ export const createSafetyAppealsModule = ({
       lift,
       credits,
       ...(storage ? { storage } : {}),
+      ...(evidenceStorage ? { evidenceStorage } : {}),
       ...(historyItems ? { historyItems } : {}),
       // P-0995: an evidence link lives `storage.download_url_seconds` (migration 0281).
       linkSeconds: async () =>

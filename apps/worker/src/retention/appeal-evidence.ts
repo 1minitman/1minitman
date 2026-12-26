@@ -1,7 +1,9 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
+import type { ObjectTarget } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import type { JobContext } from '../platform/job';
 import { releaseEvidenceAssets } from './evidence-release';
+import { deleteFrozenCopies, frozenCopyTarget, type FrozenCopyDeps } from './frozen-copies';
 import type { RetentionPart } from './parts';
 import { readReportEvidenceMonths, REPORT_EVIDENCE_BATCH } from './report-evidence';
 
@@ -22,7 +24,10 @@ import { readReportEvidenceMonths, REPORT_EVIDENCE_BATCH } from './report-eviden
 //     restriction's `action_id`): legal holds have no case scope (`user`, `report`, `conversation`,
 //     `contact_submission`), so the case is held through the case's subject (`user`) and the
 //     reports of that case (`report`: sourced on it, or joined to it through `reports.case_id`).
-// Each batch is one transaction: the rows are deleted, then each asset none of the remaining
+// Each batch is one transaction: the rows are claimed (`FOR UPDATE SKIP LOCKED`), each row's
+// frozen copy is deleted from `originals` with the evidence token (P-1063, migration 0316;
+// frozen-copies.ts: a failed delete rolls the batch back), the rows are deleted, then each asset
+// none of the remaining
 // evidence, age checks or media reports refers to is released for the media part
 // (evidence-release.ts; appeal evidence always names an asset, `media_id` NOT NULL, RESTRICT).
 // Counts only, never ids; a failure names the key or the step, never a value.
@@ -38,6 +43,8 @@ export interface AppealEvidenceCounts {
 
 export interface AppealEvidenceOptions {
   signal?: AbortSignal;
+  /** Where the rows' frozen copies are deleted (P-1063); null or absent: rows with one wait. */
+  copies?: ObjectTarget | null;
   /** Tests only: rows per transaction. */
   batchSize?: number;
   /** Tests only: consider the evidence of these appeals and no others (the suites share a database). */
@@ -72,15 +79,37 @@ const kept = sql`(
                                OR r.case_id = c.id)
                           AND has_legal_hold('report', r.id)))))`;
 
+/** Without a store for frozen copies, a row that has one is not due (it waits for storage). */
+const copyDue = (copies: ObjectTarget | null) => (copies ? sql`true` : sql`e.frozen_key IS NULL`);
+
 /** One batch in one transaction; answers the rows deleted and the assets released. */
-const purgeBatch = (database: Database, months: number, scope: string | null, size: number) =>
+const purgeBatch = (
+  database: Database,
+  months: number,
+  scope: string | null,
+  size: number,
+  copies: ObjectTarget | null,
+  signal?: AbortSignal,
+) =>
   withWorkerTx(database, async (tx) => {
+    const claimed = (await tx.execute(sql`
+      SELECT e.id::text AS id, e.frozen_key
+        FROM appeal_evidence e JOIN appeals a ON a.id = e.appeal_id
+       WHERE ${due(months, scope)} AND ${copyDue(copies)} AND NOT ${kept}
+       ORDER BY e.id
+       LIMIT ${size}
+         FOR UPDATE OF e SKIP LOCKED`)) as unknown as { id: string; frozen_key: string | null }[];
+    if (claimed.length === 0) return { evidence: 0, assetsReleased: 0 };
+    if (copies) {
+      await deleteFrozenCopies(
+        copies,
+        claimed.map((row) => row.frozen_key),
+        signal,
+      );
+    }
     const gone = (await tx.execute(sql`
-      DELETE FROM appeal_evidence WHERE id IN (
-        SELECT e.id FROM appeal_evidence e JOIN appeals a ON a.id = e.appeal_id
-         WHERE ${due(months, scope)} AND NOT ${kept}
-         ORDER BY e.id
-         LIMIT ${size})
+      DELETE FROM appeal_evidence
+       WHERE id = ANY (${`{${claimed.map((row) => row.id).join(',')}}`}::uuid[])
       RETURNING media_id::text AS media_id`)) as unknown as { media_id: string }[];
     return {
       evidence: gone.length,
@@ -94,14 +123,19 @@ const purgeBatch = (database: Database, months: number, scope: string | null, si
 /** Deletes every due evidence row, batch by batch, until a short batch or the signal aborts. */
 export const purgeAppealEvidence = async (
   database: Database,
-  { signal, batchSize = REPORT_EVIDENCE_BATCH, onlyAppealIds }: AppealEvidenceOptions = {},
+  {
+    signal,
+    batchSize = REPORT_EVIDENCE_BATCH,
+    onlyAppealIds,
+    copies = null,
+  }: AppealEvidenceOptions = {},
 ): Promise<AppealEvidenceCounts> => {
   const months = await readReportEvidenceMonths(database);
   const scope = uuidLiteral(onlyAppealIds);
   const counts: AppealEvidenceCounts = { evidence: 0, assetsReleased: 0, held: 0 };
   for (;;) {
     if (signal?.aborted) break;
-    const batch = await purgeBatch(database, months, scope, batchSize);
+    const batch = await purgeBatch(database, months, scope, batchSize, copies, signal);
     counts.evidence += batch.evidence;
     counts.assetsReleased += batch.assetsReleased;
     if (batch.evidence < batchSize) break;
@@ -117,16 +151,26 @@ export const purgeAppealEvidence = async (
 };
 
 /** The part `retention.purge` runs after report evidence (MOD-09's data, P-0655's rule). */
-export const appealEvidenceRetentionPart = (
-  options: Pick<AppealEvidenceOptions, 'batchSize' | 'onlyAppealIds'> = {},
-): RetentionPart => ({
+export const appealEvidenceRetentionPart = ({
+  storage,
+  appEnv,
+  ...options
+}: Pick<AppealEvidenceOptions, 'batchSize' | 'onlyAppealIds'> &
+  FrozenCopyDeps = {}): RetentionPart => ({
   name: 'appeal-evidence',
   // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
   rules: ['evidence'],
   owner: 'MOD-09',
   async run(context: JobContext) {
+    const deps: FrozenCopyDeps = {
+      ...(storage ? { storage } : {}),
+      ...(appEnv ? { appEnv } : {}),
+    };
+    // The key first: a bad value fails the part before storage is read.
+    await readReportEvidenceMonths(context.database);
     const counts = await purgeAppealEvidence(context.database, {
       ...options,
+      copies: frozenCopyTarget(deps, 'appeal-evidence'),
       ...(context.signal ? { signal: context.signal } : {}),
     });
     return { ...counts };

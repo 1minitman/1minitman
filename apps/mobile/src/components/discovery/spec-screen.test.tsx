@@ -453,4 +453,16 @@ describe('D4 a spec profile', () => {
     await open();
     expect(screen.getByTestId('spec.loading')).toBeOnTheScreen();
   });
+
+  it('with reduced motion the actions sheet fades in, never slides (P-1077)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    // The sheet's own host element, up to the Modal that presents it.
+    type HostNode = { props: { animationType?: string }; parent: HostNode | null };
+    let node: HostNode | null = screen.getByTestId('spec.actions') as unknown as HostNode;
+    while (node && node.props.animationType === undefined) node = node.parent;
+    expect(node?.props.animationType).toBe('fade');
+  });
 });

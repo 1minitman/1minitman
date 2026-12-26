@@ -38,9 +38,13 @@ const ackMinutes = async (tx: Tx): Promise<number> => {
     SELECT value FROM remote_config WHERE key = ${SUPPORT_ESCALATION_SLA_KEY}`);
   const minutes = row?.value;
   if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1) {
-    throw new ProblemError('dependency_unavailable', {
-      detail: `The escalation target is not set (${SUPPORT_ESCALATION_SLA_KEY}).`,
-    });
+    throw new ProblemError(
+      'dependency_unavailable',
+      {
+        detail: `The escalation target is not set (${SUPPORT_ESCALATION_SLA_KEY}).`,
+      },
+      { expected: true },
+    );
   }
   return minutes;
 };

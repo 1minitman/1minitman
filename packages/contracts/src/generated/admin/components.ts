@@ -1089,10 +1089,11 @@ export interface components {
                 caption: string | null;
                 media: {
                     /** Format: uuid */
-                    media_id: string;
+                    media_id: string | null;
                     url: string | null;
                     /** Format: date-time */
                     url_expires_at: string | null;
+                    frozen: boolean;
                 };
             }[];
             watermark: {
@@ -5241,6 +5242,7 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             reason: string;
+            allow_mass_drop?: boolean;
         };
         AdminJobPage: {
             items: components["schemas"]["AdminJob"][];
@@ -5725,7 +5727,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5792,7 +5794,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5865,7 +5867,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             /** @enum {string} */
@@ -8748,7 +8750,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9219,10 +9221,11 @@ export interface components {
             }[] | null;
             media: {
                 /** Format: uuid */
-                media_id: string;
+                media_id: string | null;
                 url: string | null;
                 /** Format: date-time */
                 url_expires_at: string | null;
+                frozen: boolean;
             } | null;
             call: {
                 /** Format: date-time */

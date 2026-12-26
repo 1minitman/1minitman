@@ -129,8 +129,12 @@ export const checkRateLimit = async (
     return { outcome: decision.outcome, policy, retryAfterSeconds: decision.retryAfterSeconds };
   } catch (error) {
     const refuse = failsClosed(policy);
+    // `outcome` lets the log pipeline count the limiter's Redis failures (P-1088, TRX-864); the
+    // alert itself comes from the worker's Redis probe (`vendor.down`, P-1096), not from here.
     const details = {
       policy: policy.key,
+      outcome: 'unavailable',
+      fails: refuse ? 'closed' : 'open',
       error: error instanceof Error ? error.message : String(error),
     };
     // Both are alert-worthy (rule 5); a refusal is an error because members are turned away.

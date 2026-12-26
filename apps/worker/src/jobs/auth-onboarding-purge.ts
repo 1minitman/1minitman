@@ -87,6 +87,8 @@ export const purgeOnboardingAccounts = async (
     const due = await database.sql<{ id: string }[]>`
       SELECT id FROM users
        WHERE status = 'onboarding'
+         -- P-1058 (TRX-834): never a member under a legal hold (the function refuses one too).
+         AND NOT has_legal_hold('user', id)
          AND created_at <= now() - make_interval(days => ${outcome.days})
          AND NOT (id = ANY(${[...done]}::uuid[]))
          AND (${scope}::uuid[] IS NULL OR id = ANY(${scope}::uuid[]))

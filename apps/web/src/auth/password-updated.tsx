@@ -2,6 +2,7 @@ import { Button, Notice } from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
+import { applyMemberLocale } from '../lib/locale';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { Frame } from './frame';
 import type { Step } from './steps';
@@ -14,7 +15,10 @@ import type { Step } from './steps';
 export const PasswordUpdated = ({ go }: { go: (step: Step) => void }) => {
   const me = useMutation({
     mutationFn: () => call(api.GET('/v1/me')),
-    onSuccess: (answer) => go({ kind: 'home', accountStatus: answer.status }),
+    onSuccess: (answer) => {
+      applyMemberLocale(answer);
+      go({ kind: 'home', accountStatus: answer.status });
+    },
   });
   return (
     <Frame

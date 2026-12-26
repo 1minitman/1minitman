@@ -405,7 +405,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       >
         {isOpenEnded(draft) ? (
           <div className="mb-3" data-testid="case_decide.open_ended">
-            <Notice tone="warning" title={t('admin.case_decide.open_ended_title')}>
+            <Notice live tone="warning" title={t('admin.case_decide.open_ended_title')}>
               {t('admin.case_decide.open_ended_body', {
                 decision: decision === '' ? '' : decisionLabel(decision),
               })}
@@ -423,7 +423,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         ) : null}
         {draft.needsOffLadder ? (
           <div data-testid="case_decide.off_ladder_block">
-            <Notice tone="warning" title={t('admin.case_decide.off_ladder_title')}>
+            <Notice live tone="warning" title={t('admin.case_decide.off_ladder_title')}>
               {t('admin.case_decide.off_ladder_body')}
             </Notice>
             <Field

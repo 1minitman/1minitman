@@ -79,8 +79,8 @@ test.describe('the A19 ledger (P-0888)', () => {
     const payments = page.getByTestId('billing.payments');
     await expect(payments).toContainText('$9.75');
     await expect(payments.getByTestId('billing.credit')).toHaveText('− $1.67 credit');
-    await expect(payments.getByTestId('billing.credit')).toHaveAttribute(
-      'aria-label',
+    // P-1080 (TRX-856): the spoken form is visually hidden text, not an aria-label.
+    await expect(payments.getByTestId('billing.credit.words')).toHaveText(
       'credit of 1 dollar 67 cents',
     );
   });
@@ -91,10 +91,7 @@ test.describe('the A19 ledger (P-0888)', () => {
     await open(page, '/revenue/transactions');
     const table = page.getByTestId('billing.transactions_table');
     await expect(table.getByTestId('billing.amount')).toHaveText(['$2.50', '$9.75', '$2.50']);
-    await expect(table.getByTestId('billing.amount').nth(1)).toHaveAttribute(
-      'aria-label',
-      '9 dollars 75 cents',
-    );
+    await expect(table.getByTestId('billing.amount.words').nth(1)).toHaveText('9 dollars 75 cents');
     await expect(table.getByTestId('billing.credit')).toHaveText(['− $1.67 credit']);
     await expect(table.getByTestId('billing.charged').nth(1)).toHaveText('NGN 15,600.00');
     await page.getByTestId('billing.kind_filter').selectOption('upgrade');

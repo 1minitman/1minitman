@@ -35,7 +35,8 @@ const builtFile = (out, route) =>
 
 /**
  * @param {{ source: URL, removal: URL, remove?: boolean, locales: string[], offlinePath: string, keepPaths: string[], fonts: RegExp }} options
- *   `locales` are the path prefixes ('' for the default locale). `fonts` picks, among the font
+ *   `locales` are the path prefixes ('' for the default locale); a prefix whose offline page
+ *   this build did not make (a disabled locale) is skipped. `fonts` picks, among the font
  *   files the kept stylesheets name, the ones to keep. `remove: true` ships `removal` as sw.js:
  *   the worker that deletes what was stored and unregisters itself on every device.
  */
@@ -65,7 +66,12 @@ export default function serviceWorker({
         for (const prefix of locales) {
           const offline = `${prefix}${offlinePath}`;
           const offlineFile = builtFile(out, offline);
-          if (!offlineFile) throw new Error(`The offline page ${offline} was not built.`);
+          if (!offlineFile) {
+            // P-1084: a locale the config disables is not built (STD-17 §7); English always is.
+            if (prefix === '') throw new Error(`The offline page ${offline} was not built.`);
+            logger.info(`${offline} not built (locale not enabled): not kept`);
+            continue;
+          }
           for (const route of [offline, ...keepPaths.map((path) => `${prefix}${path}`)]) {
             const file = builtFile(out, route);
             if (!file) continue; // A legal page that is not built yet.
