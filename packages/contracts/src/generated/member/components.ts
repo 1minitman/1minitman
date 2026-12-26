@@ -302,7 +302,27 @@ export interface components {
                     latency_ms?: number;
                     detail?: string;
                 };
+                migrations: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
+                worker?: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
             };
+        };
+        WorkerHealth: {
+            /** @enum {string} */
+            status: "up" | "down";
+            at?: string;
+            age_seconds?: number;
+            version?: string;
+            detail?: string;
         };
         AbuseRulePack: {
             version: string;
