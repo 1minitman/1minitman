@@ -142,13 +142,15 @@ export const processEvidence = async (
   // deleted at once; nothing of it reaches `originals`.
   const problem = upload ? documentProblem(asset.mime_type, upload) : null;
   if (problem) {
-    await deleteObject(targets.quarantine, asset.storage_key, options);
+    // The status first (review of #1024): if the delete then fails, a retry finds the asset
+    // settled and leaves it; the raw upload goes with the rejected media's purge.
     await withWorkerTx(database, (tx) =>
       tx.execute(sql`
         UPDATE media_assets
            SET status = 'rejected', face_match = 'not_required', moderation_status = 'rejected'
          WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
     );
+    await deleteObject(targets.quarantine, asset.storage_key, options);
     return problem;
   }
   if (upload) {

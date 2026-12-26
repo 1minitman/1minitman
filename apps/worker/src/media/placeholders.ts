@@ -18,6 +18,8 @@ export class PlaceholderProviderError extends Error {
 
 /** `ICC_PROFILE\0`: the one APP2 segment kept (colour, no personal data). */
 const ICC = Array.from('ICC_PROFILE\0', (c) => c.charCodeAt(0));
+/** `JFIF\0`: the one APP0 kept. */
+const JFIF = Array.from('JFIF\0', (c) => c.charCodeAt(0));
 
 /**
  * Whether a segment before the image data is kept. P-1055 (TRX-831): every application segment
@@ -29,7 +31,17 @@ const ICC = Array.from('ICC_PROFILE\0', (c) => c.charCodeAt(0));
 const keepSegment = (bytes: Uint8Array, at: number, marker: number, length: number): boolean => {
   if (marker === 0xfe) return false;
   if (marker < 0xe0 || marker > 0xef) return true;
-  if (marker === 0xe0 || marker === 0xee) return true;
+  if (marker === 0xee) return true;
+  // JFIF only, and only with no thumbnail (review of #1024: a JFXX APP0 carries one): the
+  // identifier, then version, units and densities, then a 0 x 0 thumbnail and nothing after.
+  if (marker === 0xe0) {
+    return (
+      length === 16 &&
+      JFIF.every((b, i) => bytes[at + 4 + i] === b) &&
+      bytes[at + 16] === 0 &&
+      bytes[at + 17] === 0
+    );
+  }
   if (marker === 0xe2)
     return length - 2 >= ICC.length && ICC.every((b, i) => bytes[at + 4 + i] === b);
   return false;

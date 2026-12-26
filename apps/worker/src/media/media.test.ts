@@ -162,7 +162,8 @@ describe('stripJpegMetadata', () => {
   });
 
   test('P-1055: MPF, every other APPn and comments go; JFIF, ICC and Adobe stay', () => {
-    const jfif = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0]);
+    // JFIF 1.01, no units, 1:1, and a 0 x 0 thumbnail: the one APP0 kept.
+    const jfif = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
     const mpf = segment(0xe2, [0x4d, 0x50, 0x46, 0, 1, 2]);
     const app3 = segment(0xe3, [3]);
     const app15 = segment(0xef, [15]);
@@ -194,6 +195,26 @@ describe('stripJpegMetadata', () => {
       ...quant,
       ...scan,
     ]);
+  });
+
+  test('review of #1024: an APP0 with a thumbnail (JFXX, or JFIF with one) goes', () => {
+    const jfxx = segment(0xe0, [0x4a, 0x46, 0x58, 0x58, 0, 0x10, 0xff, 0xd8, 0xff, 0xd9]);
+    const thumbed = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 9, 9, 9]);
+    // Each rule alone: JFIF of the right size with a 1 x 1 thumbnail declared, and JFIF with no
+    // thumbnail but bytes after it.
+    const declared = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1]);
+    const trailing = segment(0xe0, [0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 7]);
+    const jpeg = Uint8Array.from([
+      0xff,
+      0xd8,
+      ...jfxx,
+      ...thumbed,
+      ...declared,
+      ...trailing,
+      ...quant,
+      ...scan,
+    ]);
+    expect([...stripJpegMetadata(jpeg)!]).toEqual([0xff, 0xd8, ...quant, ...scan]);
   });
 
   test('P-1055: nothing after the first End of Image is kept (MPF images with their own EXIF)', () => {
