@@ -641,6 +641,8 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
     'definer',
   'raise_escalation(p_user uuid, p_kind escalation_kind_t, p_report uuid, p_meetup uuid, p_checkin uuid, p_client uuid)':
     'definer',
+  'raise_sms_cap_alert(p_policy text, p_subject text, p_window_start timestamp with time zone)':
+    'definer',
   'read_watermark(p_conversation uuid)': 'definer',
   'record_export_download(p_user uuid, p_export uuid)': 'definer',
   'record_liveness_result(p_member uuid, p_session uuid, p_status verification_result_t)':

@@ -6,7 +6,14 @@ import { createAdminGuards, createMemberGuards, type MemberAuthPorts } from '../
 import { denyAllAdminAuthPorts } from '../platform/auth/admin';
 import { createMemoryIdempotencyStore } from '../platform/idempotency';
 import { createLogger } from '../platform/logger';
-import type { RateLimiter, RateLimitPolicy, RateLimits } from '../platform/rate-limit';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+  type RateLimiter,
+  type RateLimitPolicy,
+  type RateLimits,
+} from '../platform/rate-limit';
 import { createInMemoryRealtime } from '../platform/realtime';
 import {
   createMemoryWebhookStore,
@@ -95,5 +102,56 @@ describe('the reset start through the real member surface (P-1049)', () => {
       body: JSON.stringify({ email: 'nobody@example.test' }),
     });
     expect(counted).toEqual(expect.arrayContaining(['reset.start.ip', 'reset.start.global']));
+  });
+});
+
+describe('code checks per address through the real member surface (P-1051)', () => {
+  const VERIFY_ROUTES = [
+    '/v1/auth/password/reset/verify',
+    '/v1/auth/email/verify',
+    '/v1/auth/phone/verify',
+    '/v1/auth/device/verify',
+  ];
+  const check = (app: ReturnType<typeof appWith>, path: string, ip: string) =>
+    app.request(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'cf-connecting-ip': ip },
+      body: '{}',
+    });
+
+  test('otp.verify.ip: one count over every verify route; at the limit each goes on, one over is 429', async () => {
+    const policies = createPolicyStore(
+      staticPolicySource([
+        {
+          key: 'otp.verify.ip',
+          scope: 'ip',
+          maxRequests: VERIFY_ROUTES.length,
+          windowSeconds: 900,
+          lockoutSeconds: null,
+          algorithm: 'sliding_window',
+          isActive: true,
+        },
+      ]),
+    );
+    await policies.reload();
+    const app = appWith({ policies, limiter: createMemoryRateLimiter() });
+    const statuses: number[] = [];
+    for (const path of VERIFY_ROUTES)
+      statuses.push((await check(app, path, '198.51.100.20')).status);
+    // Up to the limit each route goes on to its own answer (no service here: 422 or 503).
+    expect(statuses.filter((s) => s === 429)).toEqual([]);
+    for (const path of VERIFY_ROUTES) {
+      expect((await check(app, path, '198.51.100.20')).status).toBe(429);
+    }
+    // Another address has its own allowance.
+    expect((await check(app, VERIFY_ROUTES[0]!, '198.51.100.21')).status).not.toBe(429);
+  });
+
+  test('each verify route counts otp.verify.ip', async () => {
+    for (const path of VERIFY_ROUTES) {
+      const counted: string[] = [];
+      await check(appWith(recording(counted)), path, '198.51.100.9');
+      expect(counted).toContain('otp.verify.ip');
+    }
   });
 });

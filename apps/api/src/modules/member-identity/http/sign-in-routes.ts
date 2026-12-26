@@ -18,6 +18,7 @@ import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-lim
 import type { CodeSent, MemberSignIn } from '../application/member-sign-in';
 import type { SignInOutcome } from '../application/sign-in';
 import { deviceDetails } from '../domain/device';
+import { OTP_VERIFY_IP_POLICY } from '../domain/otp';
 import { answerTokens, clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the sign-in service (no signing key, database or Redis), every route answers 503. */
@@ -150,6 +151,8 @@ export const mountSignInRoutes = (router: Router, deps: SignInRoutesDeps): Route
     return c.json(codeSent(sent), 202);
   });
 
+  // P-1051 (TRX-827): code checks per address, beside the per-number and per-address locks.
+  router.on('POST', '/auth/device/verify', rateLimit(deps.rateLimits, OTP_VERIFY_IP_POLICY));
   router.openapi(deviceVerifyRoute, async (c) => {
     const body = c.req.valid('json');
     const web = webMode(c, deps.web);

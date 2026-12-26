@@ -20,8 +20,9 @@ import type { FormTokens } from '../domain/token';
 //      `site_settings.maintenance.exempt_forms` (the safety report) [OD-32];
 //   2. `Content-Type: application/json`, else 415 `unsupported_media_type` [WEB §5.10];
 //   3. the browser's `Origin` among CORS_ALLOWED_ORIGINS, else 403 `csrf_failed` (THR-49);
-//   4. `public.forms`, 10 an hour per caller, counted on the hashed address (429 `rate_limited`);
-//      a form that opts in with `overLimit: 'flag'` (the safety report) is never refused here: the
+//   4. a form with its own cap (`FORM_POLICIES`, P-1051) counts it first; then `public.forms`, 10
+//      an hour per caller over every form, counted on the hashed address (429 `rate_limited`); a
+//      form refused by its own cap does not use the shared allowance. A form that opts in with `overLimit: 'flag'` (the safety report) is never refused here: the
 //      request goes on flagged (`overFormLimit(c)`), so a report is held, never lost (P-0565,
 //      TRX-350; coordinator, 15 Dec 2026);
 //   5. `Idempotency-Key`, required; a replay answers the first result (TRX-012);
@@ -32,6 +33,21 @@ import type { FormTokens } from '../domain/token';
 //   8. HTML stripped from every text field before the route reads the body.
 // The body size cap (64 KiB on /public/v1) is the surface's, before any of this (BODY_LIMITS).
 // No CAPTCHA (plan rule 13; RES-01: Turnstile not used).
+
+/**
+ * P-1051 (TRX-827): each website form's own cap per caller address, besides `public.forms`, which
+ * stays the overall cap: both apply. Counted on the form's submission and its uploads, not on the
+ * token routes (confirmations, preferences). The safety report has none: it is never refused for
+ * volume, only flagged.
+ */
+export const FORM_POLICIES: Readonly<Record<string, string>> = {
+  contact: 'public.forms.contact',
+  investor_contact: 'public.forms.investor_contact',
+  careers_apply: 'public.forms.careers_apply',
+  story_submission: 'public.forms.story_submission',
+  newsletter: 'public.forms.newsletter',
+  waitlist: 'public.forms.waitlist',
+};
 
 /** The envelope fields every public form body carries (MOD-14 plan §4.4). */
 export const FORM_TOKEN_FIELD = 'form_token';
@@ -163,14 +179,27 @@ const formChecks = (deps: PublicFormDeps, form: string, options: PublicFormOptio
     await next();
   });
 
-/**
- * Steps 1 to 5 alone, for the routes a website page calls with a token it already holds (the
- * newsletter's confirm, preferences and unsubscribe, MOD-11-API-07): no form token or honeypot.
- */
-export const publicTokenPipeline = (
-  deps: Pick<PublicFormDeps, 'siteConfig' | 'rateLimits' | 'idempotency' | 'allowedOrigins'>,
+type TokenPipelineDeps = Pick<
+  PublicFormDeps,
+  'siteConfig' | 'rateLimits' | 'idempotency' | 'allowedOrigins'
+>;
+
+/** A limit counted as `overLimit` says: refused (the default) or let through flagged. */
+const formLimit = (
+  rateLimits: RateLimits,
+  policyKey: string,
+  options: Pick<PublicFormOptions, 'overLimit'>,
+) =>
+  options.overLimit === 'flag'
+    ? flagOverLimit(rateLimits, policyKey)
+    : rateLimit(rateLimits, policyKey);
+
+/** Steps 1 to 5; `ownPolicy`, when given, is counted before `public.forms`. */
+const limitedPipeline = (
+  deps: TokenPipelineDeps,
   form: string,
-  options: Pick<PublicFormOptions, 'overLimit'> = {},
+  options: Pick<PublicFormOptions, 'overLimit'>,
+  ownPolicy: string | undefined,
 ): MiddlewareHandler<AppEnv>[] => [
   websiteFormGuard(deps.siteConfig, form),
   createMiddleware<AppEnv>(async (c, next) => {
@@ -182,11 +211,20 @@ export const publicTokenPipeline = (
     c.header('Cache-Control', 'no-store');
     await next();
   }),
-  options.overLimit === 'flag'
-    ? flagOverLimit(deps.rateLimits, 'public.forms')
-    : rateLimit(deps.rateLimits, 'public.forms'),
+  ...(ownPolicy === undefined ? [] : [formLimit(deps.rateLimits, ownPolicy, options)]),
+  formLimit(deps.rateLimits, 'public.forms', options),
   idempotent(deps.idempotency),
 ];
+
+/**
+ * Steps 1 to 5 alone, for the routes a website page calls with a token it already holds (the
+ * newsletter's confirm, preferences and unsubscribe, MOD-11-API-07): no form token or honeypot.
+ */
+export const publicTokenPipeline = (
+  deps: TokenPipelineDeps,
+  form: string,
+  options: Pick<PublicFormOptions, 'overLimit'> = {},
+): MiddlewareHandler<AppEnv>[] => limitedPipeline(deps, form, options, undefined);
 
 /**
  * The middleware a website form route attaches before its handler:
@@ -197,6 +235,6 @@ export const publicFormPipeline = (
   form: string,
   options: PublicFormOptions,
 ): MiddlewareHandler<AppEnv>[] => [
-  ...publicTokenPipeline(deps, form, options),
+  ...limitedPipeline(deps, form, options, FORM_POLICIES[form]),
   formChecks(deps, form, options),
 ];
