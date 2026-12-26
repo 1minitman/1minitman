@@ -366,10 +366,20 @@ const SnapshotMessageSchema = z.object({
   safety_flags: z.array(z.string()),
 });
 const SignedMediaSchema = z.object({
-  media_id: z.uuid(),
-  /** A short-lived signed GET of the processed rendition; the viewer watermarks it. */
+  /**
+   * The asset the evidence was taken from; null once the asset itself is gone (a reported photo
+   * purged after its frozen copy was made, P-1063) and only the frozen copy remains.
+   */
+  media_id: z.uuid().nullable(),
+  /**
+   * A short-lived signed GET; the viewer watermarks it. The evidence's frozen copy when it has one
+   * (`frozen` true; P-1063, GAP-MOD09-101), else the live asset: a processed photo or clip's
+   * rendition, or an evidence upload's clean copy.
+   */
   url: z.string().nullable(),
   url_expires_at: z.iso.datetime().nullable(),
+  /** True when `url` is the evidence's frozen copy, which outlives the live asset (P-1063). */
+  frozen: z.boolean(),
 });
 
 export const AdminEvidenceItemSchema = z

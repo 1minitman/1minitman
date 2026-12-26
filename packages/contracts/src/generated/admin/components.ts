@@ -1089,10 +1089,11 @@ export interface components {
                 caption: string | null;
                 media: {
                     /** Format: uuid */
-                    media_id: string;
+                    media_id: string | null;
                     url: string | null;
                     /** Format: date-time */
                     url_expires_at: string | null;
+                    frozen: boolean;
                 };
             }[];
             watermark: {
@@ -9175,10 +9176,11 @@ export interface components {
             }[] | null;
             media: {
                 /** Format: uuid */
-                media_id: string;
+                media_id: string | null;
                 url: string | null;
                 /** Format: date-time */
                 url_expires_at: string | null;
+                frozen: boolean;
             } | null;
             call: {
                 /** Format: date-time */
