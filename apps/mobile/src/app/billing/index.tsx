@@ -21,6 +21,7 @@ import {
   storeNameKey,
   trialStage,
   type MemberBilling,
+  usePurchaseLinkOut,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
@@ -55,6 +56,7 @@ export default function PlanAndBilling() {
   const webApp = useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null);
   const go = (route: string) => () => router.push(route as Href);
   const open = (url: string) => () => void Linking.openURL(url).catch(() => undefined);
+  const cardLink = usePurchaseLinkOut();
 
   const noticeOf = (data: MemberBilling): Notice | null => {
     const subscription = data.subscription;
@@ -168,14 +170,19 @@ export default function PlanAndBilling() {
         {cardLine ? (
           <View className="gap-1" testID="bl1.card">
             <Text>{cardLine}</Text>
-            {webApp ? (
+            {/* P-1110: entering card details is a payment link; only while the link-out is allowed. */}
+            {cardLink ? (
               <Button
                 label={t('billing.card.change')}
                 variant="ghost"
                 testID="bl1.card.change"
-                onPress={open(webApp)}
+                onPress={open(cardLink)}
               />
-            ) : null}
+            ) : (
+              <Text muted testID="bl1.card.manageOnWeb">
+                {t('billing.payment.manageOnWeb')}
+              </Text>
+            )}
           </View>
         ) : null}
         <Button

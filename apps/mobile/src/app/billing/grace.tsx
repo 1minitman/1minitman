@@ -9,7 +9,6 @@ import { BillingReadError } from '@/components/billing/read-error';
 import { LapseLink } from '@/components/billing/lapse-link';
 import {
   BILLING_KEY,
-  BILLING_WEB_APP_KEY,
   GRACE_DAYS_DEFAULT,
   billingCalls,
   graceDay,
@@ -18,6 +17,7 @@ import {
   longDate,
   manageUrl,
   storeNameKey,
+  usePurchaseLinkOut,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
 import { fillMessage } from '@/lib/format';
@@ -46,7 +46,8 @@ export default function Grace() {
     z.number().int().min(1).max(60),
     GRACE_DAYS_DEFAULT,
   );
-  const webApp = useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null);
+  // P-1110: the web link only while the link-out is allowed (store-billed plans keep the store's).
+  const webApp = usePurchaseLinkOut();
   const subscription = billing.data?.subscription ?? null;
   const stage = graceStage(graceDay(subscription, graceDays, billing.dataUpdatedAt));
   const url = manageUrl(billing.data, webApp);
@@ -93,6 +94,10 @@ export default function Grace() {
             testID="bl5.update"
             onPress={() => void Linking.openURL(url).catch(() => undefined)}
           />
+        ) : subscription && !isStoreBilled(subscription) ? (
+          <Text muted testID="bl5.manageOnWeb">
+            {t('billing.payment.manageOnWeb')}
+          </Text>
         ) : null}
       </View>
     );

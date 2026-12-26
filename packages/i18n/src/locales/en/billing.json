@@ -92,5 +92,7 @@
   "billing.card.change": "Change card",
   "billing.lapse.link": "What to keep when your plan ends",
   "billing.lapse.renew": "Renew instead",
-  "billing.lapse.renewNote": "Your plan keeps going where you pay for it, and nothing is hidden."
+  "billing.lapse.renewNote": "Your plan keeps going where you pay for it, and nothing is hidden.",
+  "billing.purchase.unavailable": "Buying a plan isn't available in this app yet.",
+  "billing.payment.manageOnWeb": "Manage your payment on the 1minitman website."
 }

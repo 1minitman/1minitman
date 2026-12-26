@@ -9,6 +9,8 @@ import {
 import { z } from 'zod';
 import { api, parseResponse } from './api';
 import { reportError } from './sentry';
+import { useFlag } from '@/stores/flags';
+import { useConfig } from './config';
 
 /**
  * Plan & billing on mobile (MOD-10-MOB-03 minus BL1 and restore, P-0899): the member's own billing
@@ -178,3 +180,15 @@ export const longDate = (iso: string, locale: string): string =>
 /** Amounts are US cents (rule 16): "$12.99"; a refund shows as a negative amount. */
 export const money = (cents: number, locale: string): string =>
   new Intl.NumberFormat(tagOf(locale), { style: 'currency', currency: 'USD' }).format(cents / 100);
+
+/**
+ * The web checkout the app may open to buy or renew a plan (P-1110, TRX-884): `billing.web_app_url`
+ * (https only), and only while `payments.flutterwave_link_out` is on. Null otherwise, and the
+ * screen offers no web purchase (Apple 3.1.1, Google Play payments; MOD-10's default is off).
+ * Managing a plan already billed on the web (change card, cancel, update payment) does not use it.
+ */
+export const usePurchaseLinkOut = (): string | null => {
+  const allowed = useFlag('payments.flutterwave_link_out');
+  const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
+  return allowed ? webApp : null;
+};
