@@ -1,11 +1,12 @@
 import { Button, Text } from '@1minitman/ui-native';
-import { useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { useState, type ComponentRef } from 'react';
+import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
 import { ErrorText } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { faceStatus, profileCalls, slotBadge, type FaceStatus } from '@/lib/profile';
 import type { Me } from '@/lib/settings';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 type MediaSlot = Me['media'][number];
 
@@ -39,6 +40,8 @@ export const MediaSheet = ({
   onDeleted: (slot: MediaSlot, undoUntil: string) => void;
   onClose: () => void;
 }) => {
+  // P-1076: the sheet's heading takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -79,7 +82,7 @@ export const MediaSheet = ({
         testID="pm2.backdrop"
       />
       <View className="gap-3 rounded-t-lg bg-bg px-4 pb-8 pt-4" testID="pm2">
-        <Text variant="title" accessibilityRole="header">
+        <Text ref={titleRef} variant="title" accessibilityRole="header">
           {`${t(`pm1.${slot.kind}`)} ${position}`}
         </Text>
         {status ? (

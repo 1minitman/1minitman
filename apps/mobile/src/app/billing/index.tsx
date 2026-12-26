@@ -137,10 +137,9 @@ export default function PlanAndBilling() {
           <View
             className="gap-2 rounded border border-border p-3"
             accessibilityRole="summary"
-            accessibilityLiveRegion="polite"
             testID={`bl1.notice.${data.banner}`}
           >
-            <Text>{notice.text}</Text>
+            <Text accessibilityLiveRegion="polite">{notice.text}</Text>
             {notice.action && notice.onPress ? (
               <Button
                 label={notice.action}

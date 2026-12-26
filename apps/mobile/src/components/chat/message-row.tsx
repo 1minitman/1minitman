@@ -131,7 +131,14 @@ export const MessageRow = ({
             {quoted}
           </Text>
         ) : null}
-        {photos ? <ImageGrid message={message} dataSaver={dataSaver} onBroken={onBroken} /> : null}
+        {photos ? (
+          <ImageGrid
+            message={message}
+            dataSaver={dataSaver}
+            onBroken={onBroken}
+            from={mine ? null : senderName}
+          />
+        ) : null}
         {voice ? (
           <VoicePlayer
             url={message.attachments[0]?.url ?? null}
