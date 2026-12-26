@@ -40,11 +40,11 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
       SELECT key, label_key, entitlement_key, sort, is_active AS active
         FROM plan_compare_rows ORDER BY sort`;
     const entitlements = await owner<{ key: string }[]>`SELECT key FROM entitlements`;
-    expect(rows).toHaveLength(25);
+    expect(rows).toHaveLength(26); // 0303 (P-1034) adds discovery.incognito's, off
     expect(new Set(rows.map((r) => r.entitlement_key))).toEqual(
       new Set(entitlements.map((e) => e.key)),
     );
-    expect(rows.map((r) => r.sort)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+    expect(rows.map((r) => r.sort)).toEqual(Array.from({ length: 26 }, (_, i) => i + 1));
     expect({ ...rows[0] }).toEqual({
       key: 'discovery_specs_per_day',
       label_key: 'compare.discovery_specs_per_day',
@@ -54,6 +54,7 @@ describe.skipIf(!ready)('migration 0113: what MOD-10 rulings accept', () => {
     });
     expect(rows.filter((r) => !r.active).map((r) => r.entitlement_key)).toEqual([
       'calls.audio_video',
+      'discovery.incognito',
     ]);
   });
 

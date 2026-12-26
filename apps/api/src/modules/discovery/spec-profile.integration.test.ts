@@ -72,12 +72,15 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
 
   /** A member at a coarse point `east` hundredths of a degree from the run's spot. */
   const member = async ({
-    role = 'ACTIVE',
+    role: asked,
     east = 0,
     showDistance = true,
     incognito = false,
   }: { role?: string; east?: number; showDistance?: boolean; incognito?: boolean } = {}) => {
     n += 1;
+    // P-1034 (TRX-810): Incognito applies only to Gold (discovery.incognito), so an Incognito
+    // member is Gold unless the test says otherwise.
+    const role = asked ?? (incognito ? 'SUPER' : 'ACTIVE');
     const verified = role !== 'BASIC';
     const [row] = await admin.db.execute<{ id: string }>(sql`
       INSERT INTO users (email, first_name, last_name, status, onboarding_step, is_verified,
@@ -157,6 +160,15 @@ describe.skipIf(!ready)('the spec profile on PostgreSQL (MOD-07-API-05)', () => 
       UPDATE reactions SET undone_at = NULL, undone_via = NULL
        WHERE actor_id = ${target}::uuid AND target_id = ${viewer}::uuid`);
     expect((await reader().profile(viewer, target))!.likedViewerOrMatched).toBe(true);
+  });
+
+  test('P-1034: Incognito stored but Gold lapsed (Premium now): the profile opens to anyone', async () => {
+    const viewer = await member();
+    const target = await member({ incognito: true, role: 'CLASSIC' });
+    const [row] = await admin.db.execute<{ incognito: boolean }>(sql`
+      SELECT incognito FROM profiles WHERE user_id = ${target}::uuid`);
+    expect(row!.incognito).toBe(true);
+    expect((await reader().profile(viewer, target))?.incognito).toBe(false);
   });
 
   test('a pass from them is not a like: an Incognito member who passed on the viewer stays hidden', async () => {

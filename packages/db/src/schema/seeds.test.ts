@@ -188,7 +188,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   test('rate_limit_policies: the 34 policies', async () => {
     // Seeded policies only: the API's rate-limit tests add `test.` policies while this suite runs.
     // 0193 (P-0610, TRX-395) adds the two `public.unsubscribe.*` policies; 0233 (P-0802, TRX-577)
-    // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`.
+    // adds `privacy.request`; 0301 (P-1032, TRX-808) adds `member.location`; 0304 (P-1038, TRX-814)
+    // adds `webhooks.inbound`.
     const seeded = admin.db
       .select({ key: rateLimitPolicies.key })
       .from(rateLimitPolicies)
@@ -228,6 +229,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
       'signup.device',
       'signup.ip',
       'trusted_contacts.add',
+      'webhooks.inbound',
     ]);
   });
 

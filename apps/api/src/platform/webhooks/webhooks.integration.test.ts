@@ -1,6 +1,6 @@
 import { createTestNotifications } from '../../modules/notifications';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, recordWebhookEvent, type Database } from '@1minitman/db';
 import postgres from 'postgres';
 import { createApp } from '../../app';
 import { createCheckReadiness } from '../../modules/system';
@@ -99,6 +99,29 @@ describe.skipIf(!url || !ownerUrl)('webhook intake on PostgreSQL with a fake ven
       { signature_valid: false, status: 'ignored', event_type: 'thing.happened' },
     ]);
     expect(enqueued.some((e) => e.eventType === 'thing.happened' && e.id === eventId)).toBe(false);
+  });
+
+  test('P-1038 L1: an invalid signature is stored with payload {}, whoever writes it', async () => {
+    const eventId = `${prefix}-forged-body`;
+    const body = JSON.stringify({ id: eventId, type: 'thing.happened', data: 'unverified' });
+    expect((await post(body, signFake('not-the-secret', body))).status).toBe(401);
+    // The store refuses an unverified body too, whatever the caller hands it.
+    const direct = `${prefix}-forged-direct`;
+    await recordWebhookEvent(db, {
+      provider: 'carrier',
+      eventId: direct,
+      eventType: 'thing.happened',
+      signatureValid: false,
+      payload: { data: 'unverified' },
+      status: 'ignored',
+    });
+    const rows = await db.sql<{ event_id: string; signature_valid: boolean; payload: unknown }[]>`
+      SELECT event_id, signature_valid, payload FROM webhook_events
+       WHERE provider = 'carrier' AND event_id IN (${eventId}, ${direct}) ORDER BY event_id`;
+    expect([...rows]).toEqual([
+      { event_id: eventId, signature_valid: false, payload: {} },
+      { event_id: direct, signature_valid: false, payload: {} },
+    ]);
   });
 
   test('a duplicate (provider, event_id) is acknowledged and ignored, also in parallel', async () => {
