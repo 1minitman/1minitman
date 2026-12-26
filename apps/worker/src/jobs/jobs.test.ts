@@ -56,6 +56,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['privacy-evidence', 'MOD-16'],
     ['groups.deleted', 'MOD-12'],
     ['group_invites.old', 'MOD-12'],
+    // P-1070 (TRX-846): archived CMS media, and a withdrawn story's photos within a day.
+    ['cms-media', 'MOD-15'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });
