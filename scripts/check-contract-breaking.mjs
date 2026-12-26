@@ -97,6 +97,9 @@ const branchesOf = (doc, schema) => {
  * union is checked against every branch, so a field one branch drops is reported. When the old
  * schema is itself a union, each of its branches must be kept by the new schema in the same way
  * (by some branch, if the new one is a union), so a union already released cannot shrink.
+ * An array is followed into its `items` (P-1048, TRX-824), reported as `field[].name`, so a field
+ * dropped from a page's rows is a break like one dropped from the page itself. An array whose
+ * `items` disappear is reported as `field[]`.
  */
 export const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') => {
   const before = flattened(oldDoc, oldSchema);
@@ -119,6 +122,11 @@ export const removedFields = (oldDoc, oldSchema, newDoc, newSchema, path = '') =
     const next = after.properties?.[name];
     if (!next) out.push(`${path}${name}`);
     else out.push(...removedFields(oldDoc, child, newDoc, next, `${path}${name}.`));
+  }
+  if (before.items) {
+    const field = path.endsWith('.') ? path.slice(0, -1) : path;
+    if (!after.items) out.push(`${field}[]`);
+    else out.push(...removedFields(oldDoc, before.items, newDoc, after.items, `${field}[].`));
   }
   return out;
 };

@@ -87,6 +87,72 @@ test('a union nested in a field is followed the same way', () => {
   ]);
 });
 
+// P-1048 (TRX-824): arrays are followed into their `items`, so a field dropped from a page's rows
+// (P-1042's report list lost `reporter` and `details` unseen) is a break.
+const row = {
+  type: 'object',
+  properties: { id: { type: 'string' }, reporter: { type: 'string' }, details: { type: 'string' } },
+};
+const page = (items) => ({
+  type: 'object',
+  properties: { items: { type: 'array', items }, next_cursor: { type: 'string' } },
+});
+
+test('a field dropped from the rows of a page fails, named by its path through the array', () => {
+  const slim = { type: 'object', properties: { id: { type: 'string' } } };
+  assert.deepEqual(
+    contractBreaks('member', doc(page(row)), doc(page(slim))),
+    removed('items[].reporter', 'items[].details'),
+  );
+});
+
+test('rows that keep every field, or gain one, pass; through $ref as well', () => {
+  const grown = { ...row, properties: { ...row.properties, status: { type: 'string' } } };
+  assert.deepEqual(contractBreaks('member', doc(page(row)), doc(page(grown))), []);
+  const old = doc(page(ref('Row')), { Row: row });
+  assert.deepEqual(contractBreaks('member', old, doc(page(ref('Row2')), { Row2: grown })), []);
+  assert.deepEqual(
+    contractBreaks(
+      'member',
+      old,
+      doc(page(ref('Row')), { Row: { ...row, properties: { id: row.properties.id } } }),
+    ),
+    removed('items[].reporter', 'items[].details'),
+  );
+});
+
+test('an array that loses its items, a top-level array and nested arrays are followed', () => {
+  const noItems = {
+    type: 'object',
+    properties: { items: { type: 'array' }, next_cursor: { type: 'string' } },
+  };
+  assert.deepEqual(contractBreaks('member', doc(page(row)), doc(noItems)), removed('items[]'));
+  const slim = { type: 'object', properties: { id: { type: 'string' } } };
+  assert.deepEqual(
+    contractBreaks(
+      'member',
+      doc({ type: 'array', items: row }),
+      doc({ type: 'array', items: slim }),
+    ),
+    removed('[].reporter', '[].details'),
+  );
+  const nest = (inner) =>
+    page({ type: 'object', properties: { tags: { type: 'array', items: inner } } });
+  assert.deepEqual(
+    contractBreaks('member', doc(nest(row)), doc(nest(slim))),
+    removed('items[].tags[].reporter', 'items[].tags[].details'),
+  );
+});
+
+test('rows that became a union keep their fields when a branch keeps them', () => {
+  const slim = { type: 'object', properties: { id: { type: 'string' } } };
+  assert.deepEqual(contractBreaks('member', doc(page(row)), doc(page({ anyOf: [row, slim] }))), []);
+  assert.deepEqual(
+    contractBreaks('member', doc(page(row)), doc(page({ anyOf: [slim] }))),
+    removed('items[].reporter', 'items[].details'),
+  );
+});
+
 test('a released union keeps every branch: adding a branch or nothing passes', () => {
   const released = doc({ anyOf: [tokenPair, webToken] });
   const third = { type: 'object', properties: { status: { type: 'string' } } };
