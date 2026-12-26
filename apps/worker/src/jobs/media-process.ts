@@ -1,3 +1,4 @@
+import { documentProblem, type DocumentProblem } from '../media/document-check';
 import { MEDIA_PROCESS_JOB, MediaProcessJobSchema } from '@1minitman/contracts';
 import {
   recomputeProfileStrength,
@@ -170,6 +171,15 @@ export const refuseMismatch = async (
  * `age_checks.view_document` or the appeal's evidence permission. A retry that finds the raw upload
  * gone but the clean copy stored only finishes the status change.
  */
+/**
+ * How evidence was settled (P-1053 and P-1055, merged in #1024): the recorded hash is checked
+ * first, so only the bytes `complete` verified are examined; then the document check.
+ */
+export type EvidenceOutcome =
+  | { outcome: 'evidence' }
+  | { outcome: 'hash_mismatch' }
+  | { outcome: 'evidence_refused'; problem: DocumentProblem };
+
 export const processEvidence = async (
   database: Database,
   targets: { quarantine: ObjectTarget; originals: ObjectTarget },
@@ -183,14 +193,30 @@ export const processEvidence = async (
     sha256: string | null;
   },
   signal?: AbortSignal,
-): Promise<'active' | 'rejected'> => {
+): Promise<EvidenceOutcome> => {
   const options = signal ? { signal } : {};
   const upload = await getObjectBytes(targets.quarantine, asset.storage_key, options);
   if (upload) {
-    // P-1053: only the file `complete` checked is cleaned and kept.
+    // P-1053: only the file `complete` checked is examined, cleaned and kept.
     if (!matchesRecordedHash(upload, asset.sha256)) {
       await refuseMismatch(database, targets.quarantine, asset, signal);
-      return 'rejected';
+      return { outcome: 'hash_mismatch' };
+    }
+    // P-1055 (TRX-831; GAP-MOD04-43): evidence a person will open carries nothing that runs, acts
+    // or embeds. A PDF that does (or that cannot be read through) is rejected and its raw upload
+    // deleted at once; nothing of it reaches `originals`.
+    const problem = documentProblem(asset.mime_type, upload);
+    if (problem) {
+      // The status first (review of #1024): if the delete then fails, a retry finds the asset
+      // settled and leaves it; the raw upload goes with the rejected media's purge.
+      await withWorkerTx(database, (tx) =>
+        tx.execute(sql`
+          UPDATE media_assets
+             SET status = 'rejected', face_match = 'not_required', moderation_status = 'rejected'
+           WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
+      );
+      await deleteObject(targets.quarantine, asset.storage_key, options);
+      return { outcome: 'evidence_refused', problem };
     }
     const cleaned = await providers.transcoder.process({
       kind: 'evidence',
@@ -210,7 +236,7 @@ export const processEvidence = async (
          SET status = 'active', face_match = 'not_required'
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
   );
-  return 'active';
+  return { outcome: 'evidence' };
 };
 
 export interface MediaProcessDeps {
@@ -230,11 +256,18 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
       const providers = deps.providers();
       if (asset.kind === 'evidence') {
-        const done = await processEvidence(database, storage.targets, providers, asset, signal);
+        // P-1055: with the evidence token when one is set.
+        const done = await processEvidence(
+          database,
+          storage.evidence ?? storage.targets,
+          providers,
+          asset,
+          signal,
+        );
         logger.info('media processed', {
           media_id: asset.id,
           kind: asset.kind,
-          outcome: done === 'rejected' ? 'hash_mismatch' : 'evidence',
+          ...done,
         });
         return;
       }

@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -307,7 +308,8 @@ export const openAgeCheckDocument = async (
   }
   const link = storage.presignDownload(
     { bucket: 'originals', key: media.key },
-    { expiresInSeconds: linkSeconds, responseContentType: media.mime },
+    // P-1055 (TRX-831): the accepted type, and a PDF saved rather than shown (`linkHeaders`).
+    { expiresInSeconds: linkSeconds, ...linkHeaders(media.mime) },
   );
   return { url: link.url, mime_type: media.mime, expires_at: link.expiresAt.toISOString() };
 };

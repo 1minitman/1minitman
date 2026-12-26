@@ -394,18 +394,31 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
   });
 
   describe('the ID document (GAP-MOD09-23, GAP-MOD09-61)', () => {
-    const signed: { bucket: string; key: string; seconds: number | undefined; mime?: string }[] =
-      [];
+    const signed: {
+      bucket: string;
+      key: string;
+      seconds: number | undefined;
+      mime?: string;
+      disposition?: string;
+    }[] = [];
     const storage = {
       presignDownload: (
         ref: { bucket: string; key: string },
-        options?: { expiresInSeconds?: number; responseContentType?: string },
+        options?: {
+          expiresInSeconds?: number;
+          responseContentType?: string;
+          responseContentDisposition?: string;
+        },
       ) => {
         signed.push({
           bucket: ref.bucket,
           key: ref.key,
           seconds: options?.expiresInSeconds,
           mime: options?.responseContentType,
+          // P-1055: the disposition is signed too.
+          ...(options?.responseContentDisposition
+            ? { disposition: options.responseContentDisposition }
+            : {}),
         });
         return { url: `https://r2.test/${ref.bucket}/${ref.key}`, expiresAt: new Date(0) };
       },
@@ -470,6 +483,7 @@ describe.skipIf(!url)('A14 age check on PostgreSQL', () => {
           key: `u/${subject}/id-${run}`,
           seconds: 300,
           mime: 'image/jpeg',
+          disposition: 'inline',
         },
         audits: [
           {

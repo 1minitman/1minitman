@@ -277,22 +277,26 @@ const signed = (
     kind: string;
     status: string;
     storage_key: string;
+    mime_type?: string | null;
     variants: Record<string, { key?: unknown }> | null;
   },
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
   seconds: number,
+  /** P-1055 (TRX-831): evidence is signed with the evidence token; the media one without it. */
+  evidenceStorage: Pick<ObjectStorage, 'presignDownload'> | undefined = storage,
 ) => {
   const none = { media_id: item.media_id, url: null, url_expires_at: null };
-  if (!storage) return none;
   if (item.kind === 'evidence') {
+    if (!evidenceStorage) return none;
     const link = signEvidenceOriginal(
-      storage,
+      evidenceStorage,
       {
         mediaId: item.media_id,
         userId: item.user_id,
         kind: item.kind,
         status: item.status,
         storageKey: item.storage_key,
+        mimeType: item.mime_type ?? null,
       },
       seconds,
     );
@@ -300,6 +304,7 @@ const signed = (
       ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
       : none;
   }
+  if (!storage) return none;
   const rendition = item.variants?.review ?? item.variants?.original;
   if (!rendition || typeof rendition.key !== 'string') return none;
   const link = storage.presignDownload(
@@ -314,6 +319,8 @@ export interface AppealStoreDeps {
   lift: LiftPort;
   credits: CreditPort;
   storage?: Pick<ObjectStorage, 'presignDownload'>;
+  /** P-1055: the evidence token's store; `storage` signs evidence without it. */
+  evidenceStorage?: Pick<ObjectStorage, 'presignDownload'>;
   /** Reads `storage.download_url_seconds` for an evidence link (P-0995); 300 s without it. */
   linkSeconds?: () => Promise<number>;
   /** `cases.history_items`, read per detail (P-1007); else 50. */
@@ -575,12 +582,13 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           kind: string;
           status: string;
           storage_key: string;
+          mime_type: string;
           variants: Record<string, { key?: unknown }> | null;
         }>(sql`
           SELECT e.id, e.caption, e.media_id::text AS media_id, m.user_id::text AS user_id,
                  m.kind::text AS kind,
                  CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS status,
-                 m.storage_key, m.variants
+                 m.storage_key, m.mime_type, m.variants
             FROM appeal_evidence e JOIN media_assets m ON m.id = e.media_id
            WHERE e.appeal_id = ${row.id}::uuid ORDER BY e.created_at, e.id`);
         const [me] = await tx.execute<{ display_name: string }>(sql`
@@ -591,7 +599,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signed(item, deps.storage, seconds),
+            media: signed(item, deps.storage, seconds, deps.evidenceStorage ?? deps.storage),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,

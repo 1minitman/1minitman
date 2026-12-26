@@ -486,10 +486,11 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
         media_kind: string | null;
         media_status: string | null;
         storage_key: string | null;
+        mime_type: string | null;
         created_at: string;
       }>(sql`
         SELECT e.id, e.kind, e.media_id, e.snapshot, m.user_id AS media_user_id, m.variants,
-               m.kind::text AS media_kind, m.storage_key,
+               m.kind::text AS media_kind, m.storage_key, m.mime_type,
                CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS media_status,
                ${iso(sql`e.created_at`)} AS created_at
           FROM report_evidence e
@@ -529,6 +530,7 @@ export const postgresSafetyReports = (deps: ReportStoreDeps): SafetyReports => (
                       kind: item.media_kind,
                       status: item.media_status,
                       storageKey: item.storage_key,
+                      mimeType: item.mime_type,
                     },
                     seconds,
                   )

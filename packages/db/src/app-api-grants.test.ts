@@ -327,7 +327,11 @@ const ALLOW: Record<string, { needs: string; columns?: ColumnPrivileges; why: st
   },
   venues: { needs: 'S', why: 'venue search and meet-up details' },
   vibe_tags: { needs: 'S', why: 'vibe tag catalogue' },
-  web_uploads: { needs: 'S,I,U', why: 'website upload slots and attachment' },
+  web_uploads: {
+    needs: 'S,I',
+    columns: { UPDATE: ['attached_to_id', 'attached_to_type'] },
+    why: 'website upload slots, and the contact form attach (contact-store.ts; P-1055: never scan_status)',
+  },
   webhook_events: { needs: 'S,I,U', why: 'inbound webhook ledger' },
 };
 

@@ -968,6 +968,10 @@ REVOKE INSERT ON moderation_actions
 REVOKE UPDATE ON international_countries, lapse_choices, partner_preference_languages,
                 partner_preference_options, partner_preference_sections
   FROM app_api;
+-- P-1055 (TRX-831; migration 0311): the contact form's attach is the member API's only write to
+-- web_uploads, so it holds UPDATE on those two columns only (never scan_status).
+REVOKE UPDATE ON web_uploads FROM app_api;
+GRANT UPDATE (attached_to_type, attached_to_id) ON web_uploads TO app_api;
 
 -- P-0976 (TRX-751, GAP-MOD00-99; migration 0280) · The member API's login holds exactly the sequence
 -- privileges it uses: the blanket grant above gives USAGE and SELECT on every sequence; it keeps
