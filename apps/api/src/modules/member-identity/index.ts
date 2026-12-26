@@ -1,6 +1,7 @@
 import type { Database, Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import type { Logger } from '../../platform/logger';
+import type { LiveNumber } from '../../platform/settings';
 import type { BreachCheck } from '../../platform/passwords/breach';
 import type { RateLimits } from '../../platform/rate-limit/middleware';
 import type { IntegrityVerifier } from './application/credential-ports';
@@ -13,6 +14,7 @@ import {
   argon2CodeHasher,
   createPolicyCounter,
   createRedisResendCooldown,
+  createRedisWrongPasswordThrottle,
 } from './infrastructure/credential-adapters';
 import { createCredentialConfig, createCredentialStore } from './infrastructure/credential-store';
 import {
@@ -34,6 +36,8 @@ import { postgresDeviceBans } from './infrastructure/device-bans';
 export interface CredentialCoreDeps {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   rateLimits: RateLimits;
   breach: BreachCheck;
   integrity: IntegrityVerifier;
@@ -47,12 +51,19 @@ export const createCredentialCore = (deps: CredentialCoreDeps) => {
   return {
     otp: createOtpService({
       store,
-      cooldown: createRedisResendCooldown(deps.redis),
+      cooldown: createRedisResendCooldown(deps.redis, deps.redisTimeoutMs),
       config,
       counter,
       hasher: argon2CodeHasher,
     }),
-    lockout: createLockoutService({ store, counter }),
+    lockout: createLockoutService({
+      store,
+      counter,
+      throttle: createRedisWrongPasswordThrottle(deps.redis),
+      ...(config.wrongPasswordDelayMs
+        ? { wrongPasswordDelayMs: () => config.wrongPasswordDelayMs!() }
+        : {}),
+    }),
     newPassword: (raw: string) => checkNewPassword({ config, breach: deps.breach }, raw),
     integrity: (input: Parameters<IntegrityVerifier['verify']>[0]) =>
       checkIntegrity(deps.integrity, deps.logger, input),
@@ -151,6 +162,8 @@ export type SignInModule = MemberSignIn & {
 export const createSignInModule = (deps: {
   database: Database;
   redis: RedisClient;
+  /** The live `vendors.redis.command_timeout_ms` (P-1006); the coded 100 ms without it. */
+  redisTimeoutMs?: LiveNumber;
   core: CredentialCore;
   sessions: SessionTokensType;
   logger: Logger;
@@ -165,6 +178,7 @@ export const createSignInModule = (deps: {
   const pending = createRedisPendingSignIns({
     redis: deps.redis,
     ttlMinutes: () => createCredentialConfig(deps.database).otpTtlMinutes(),
+    timeoutMs: deps.redisTimeoutMs,
   });
   const service = createMemberSignIn({
     database: deps.database,
@@ -291,7 +305,7 @@ export {
 } from './http/sign-in-methods-routes';
 
 // The member's entitlement cache key, for modules that change entitlements (MOD-06-API-06).
-export { entitlementCacheKey } from './infrastructure/onboarding-store';
+export { entitlementCacheKey, redisSessionCleanup } from './infrastructure/onboarding-store';
 // MOD-06-API-03: the badge phone step matches a challenge to the number it was sent to.
 export { destinationHash } from './domain/otp';
 export type { OtpService } from './application/otp-service';

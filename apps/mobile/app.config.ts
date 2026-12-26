@@ -143,6 +143,9 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
       backgroundColor: INK,
     },
     package: appId('APP_ANDROID_PACKAGE'),
+    // P-1044 (1MM-STD-12 section 3.4): nothing of the app's goes into Android's cloud or
+    // device-to-device backups (the refresh token is device-only anyway).
+    allowBackup: false,
   },
   web: { favicon: './assets/images/favicon.png' },
   plugins: [

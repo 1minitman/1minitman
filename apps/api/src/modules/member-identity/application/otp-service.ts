@@ -83,7 +83,15 @@ export const createOtpService = (deps: OtpServiceDeps) => {
   const lockedFor = (seconds: number) =>
     new ProblemError('locked', { until: iso(new Date(now().getTime() + seconds * 1000)) });
 
-  /** Refuses while a wrong-code lock runs for this destination. */
+  /**
+   * P-1050 (TRX-826): wrong codes are counted, and locked, per code (the destination and the
+   * challenge), not per destination: a stranger guessing at a code that went to someone else can
+   * lock that code only, and the owner gets a working one through a fresh start, itself bounded
+   * by the send policy (`otp.send`, `otp.send.email`) and the resend cool-down.
+   */
+  const codeSubject = (destination: string, challengeId: string) => `${destination}:${challengeId}`;
+
+  /** Refuses while a wrong-code lock runs for this code. */
   const assertNotLocked = async (channel: OtpChannel, subject: string) => {
     const seconds = await deps.counter.lockRemaining(verifyPolicyKey(channel), subject);
     if (seconds > 0) throw lockedFor(seconds);
@@ -94,7 +102,6 @@ export const createOtpService = (deps: OtpServiceDeps) => {
     const resendSeconds = await deps.config.otpResendSeconds();
     if (ttlMinutes > OTP_MAX_TTL_MINUTES) throw new ProblemError('dependency_unavailable');
     const subject = destinationHash(input.channel, input.destination);
-    await assertNotLocked(input.channel, subject);
 
     // One code per destination per otp.resend_seconds (rule 6), across purposes.
     const cooldown = await deps.cooldown.start(subject, resendSeconds);
@@ -161,8 +168,8 @@ export const createOtpService = (deps: OtpServiceDeps) => {
    */
   const verify = async (input: VerifyOtpInput): Promise<OtpChallenge> => {
     const subject = destinationHash(input.channel, input.destination);
-    await assertNotLocked(input.channel, subject);
     const challenge = await deps.store.liveChallenge(subject, input.purpose);
+    if (challenge) await assertNotLocked(input.channel, codeSubject(subject, challenge.id));
     return checkCode(challenge, input.channel, subject, input.code);
   };
 
@@ -181,7 +188,7 @@ export const createOtpService = (deps: OtpServiceDeps) => {
     if (!challenge || challenge.purpose !== input.purpose || challenge.consumedAt !== null) {
       throw new ProblemError('code_expired');
     }
-    await assertNotLocked(input.channel, challenge.destinationHash);
+    await assertNotLocked(input.channel, codeSubject(challenge.destinationHash, challenge.id));
     return checkCode(challenge, input.channel, challenge.destinationHash, input.code);
   };
 
@@ -212,10 +219,11 @@ export const createOtpService = (deps: OtpServiceDeps) => {
   ): Promise<never> => {
     const attempts = await deps.store.recordWrongCode(challenge.id);
     const policyKey = verifyPolicyKey(channel);
-    let counted = await deps.counter.hit(policyKey, subject);
+    const counter = codeSubject(subject, challenge.id);
+    let counted = await deps.counter.hit(policyKey, counter);
     // The try that uses the last allowance starts the lock (rule 7: 3 tries then the lock).
     if (counted.outcome === 'allowed' && counted.remaining === 0) {
-      counted = await deps.counter.hit(policyKey, subject);
+      counted = await deps.counter.hit(policyKey, counter);
     }
     if (counted.outcome === 'unavailable' && counted.refuse) {
       throw new ProblemError('dependency_unavailable');

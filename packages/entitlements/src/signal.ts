@@ -28,7 +28,11 @@ export interface EntitlementSignalRedis {
   publish(channel: string, message: string): Promise<unknown>;
 }
 
-/** Every Redis command here has a timeout (1MM-STD-16 section 6). */
+/**
+ * Every Redis command here has a timeout (1MM-STD-16 section 6). The coded default; the caller
+ * may supply the live `vendors.redis.publish_timeout_ms` as a getter (P-1006, TRX-782), read on
+ * each signal. This package reads no settings itself.
+ */
 export const ENTITLEMENT_SIGNAL_TIMEOUT_MS = 1_000;
 
 export interface EntitlementSignal {
@@ -53,10 +57,11 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promi
 export const createEntitlementSignal = (deps: {
   redis: EntitlementSignalRedis;
   onError?: (memberId: string, error: unknown) => void;
-  timeoutMs?: number;
+  timeoutMs?: number | (() => number);
 }): EntitlementSignal => ({
   async changed(memberId) {
-    const ms = deps.timeoutMs ?? ENTITLEMENT_SIGNAL_TIMEOUT_MS;
+    const timeout = deps.timeoutMs ?? ENTITLEMENT_SIGNAL_TIMEOUT_MS;
+    const ms = typeof timeout === 'function' ? timeout() : timeout;
     try {
       await withTimeout(deps.redis.del(entitlementCacheKey(memberId)), ms, 'ent clear');
       await withTimeout(

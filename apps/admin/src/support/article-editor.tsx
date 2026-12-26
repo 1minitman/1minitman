@@ -7,6 +7,7 @@ import {
   TextArea,
   TextInput,
   useToast,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
@@ -106,11 +107,14 @@ export function ArticleEditor({
         ? t(FIELD_ERROR[field])
         : undefined;
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const save = async () => {
     const errors = articleErrors(form);
     setShown(errors);
     setDuplicate(false);
     setRefused([]);
+    if (errors.length > 0) focusInvalid();
     if (errors.length > 0 || unchanged) return;
     setBusy(true);
     try {

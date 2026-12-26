@@ -21,12 +21,15 @@ import { postgresIncidents } from './index';
 // admin app with the real guard (step-up from the permission's flags, migration 0205).
 
 const url = process.env.ADMIN_DATABASE_URL;
+/** P-1042 (migration 0306): the admin API cannot insert chain runs, so the fixture uses the owner. */
+const ownerUrl = process.env.DATABASE_MIGRATION_URL;
 
 type Who = { adminId: string; cookie: string };
 type Json = Record<string, unknown>;
 
-describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
+describe.skipIf(!url || !ownerUrl)('the security incidents register on PostgreSQL', () => {
   let database: Database;
+  let owner: Database;
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   const run = crypto.randomUUID().slice(0, 8);
@@ -113,7 +116,7 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
     return row!.id;
   };
   const chainRun = async () => {
-    const [row] = await database.db.execute<{ id: string }>(sql`
+    const [row] = await owner.db.execute<{ id: string }>(sql`
       INSERT INTO admin_audit_chain_runs (range_from, range_to, finished_at, result, break_cause,
                                           first_bad_chain_seq)
       VALUES (now() - interval '1 day', now(), now(), 'broken', 'chain_mismatch', 1)
@@ -132,6 +135,7 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
 
   beforeAll(async () => {
     database = createDatabase({ url: url ?? '', surface: 'admin', appEnv: 'local', max: 6 });
+    owner = createDatabase({ url: ownerUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
     access = createAdminAccess({ appEnv: 'local', database });
     lead = await makeAdmin('lead', ['security.incidents']);
     stale = await makeAdmin('stale', ['security.incidents']);
@@ -152,6 +156,11 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    if (chainRunIds.length > 0) {
+      await owner.db.execute(
+        sql`DELETE FROM admin_audit_chain_runs WHERE id = ANY(${`{${chainRunIds.join(',')}}`}::uuid[])`,
+      );
+    }
     await withSharedTablesLock(
       () =>
         withAdminTx(database, async (tx) => {
@@ -164,11 +173,6 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
           if (alertIds.length > 0) {
             await tx.execute(
               sql`DELETE FROM admin_security_alerts WHERE id = ANY(${ids(alertIds)})`,
-            );
-          }
-          if (chainRunIds.length > 0) {
-            await tx.execute(
-              sql`DELETE FROM admin_audit_chain_runs WHERE id = ANY(${ids(chainRunIds)})`,
             );
           }
           await tx.execute(sql`
@@ -187,6 +191,7 @@ describe.skipIf(!url)('the security incidents register on PostgreSQL', () => {
       url,
     );
     await database.close();
+    await owner.close();
   });
 
   const call = (

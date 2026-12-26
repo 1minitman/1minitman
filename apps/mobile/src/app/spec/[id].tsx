@@ -1,8 +1,15 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useCallback, useState, type ComponentRef } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type Text as NativeText,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { SpecClip } from '@/components/discovery/spec-clip';
@@ -23,6 +30,9 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
+import { handOffSheet } from '@/lib/safety';
+import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -39,6 +49,8 @@ import { useDeckStore } from '@/stores/deck';
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
 export default function SpecProfileScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const router = useRouter();
   const tap = useHaptic('selection');
@@ -66,6 +78,11 @@ export default function SpecProfileScreen() {
   const canDirectSpec = perWeek(entitlements.data?.entitlements) !== null;
   const [photo, setPhoto] = useState(0);
   const [actions, setActions] = useState(false);
+  // P-1076: the sheet's first action takes focus when it opens; More gets it back when it closes.
+  const [sheetTitleRef, sheetOpenerRef] = useSheetFocus<
+    ComponentRef<typeof Pressable>,
+    ComponentRef<typeof Pressable>
+  >(actions);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -129,6 +146,7 @@ export default function SpecProfileScreen() {
       <View className="flex-row items-center justify-between px-4">
         <AuthHeader onBack={() => router.back()} title="" />
         <Button
+          ref={sheetOpenerRef}
           label={t('spec.more')}
           variant="ghost"
           testID="spec.more"
@@ -148,12 +166,13 @@ export default function SpecProfileScreen() {
               testID="spec.photos"
             >
               {photos.map((url, index) => (
-                <Image
+                <RemoteImage
                   key={url}
-                  source={{ uri: url }}
-                  accessibilityLabel={fillMessage(t('spec.photo'), {
+                  uri={url}
+                  accessibilityLabel={fillMessage(t('spec.photo.label'), {
                     position: index + 1,
                     count: photos.length,
+                    name: profile.nickname,
                   })}
                   style={{ width, height: (width * 4) / 3 }}
                   testID={`spec.photo.${index}`}
@@ -169,7 +188,9 @@ export default function SpecProfileScreen() {
         ) : null}
         <View className="gap-2 px-4 pt-3">
           <View className="flex-row items-center gap-2">
-            <Text variant="h2">{`${profile.nickname}, ${profile.age}`}</Text>
+            <Text ref={titleRef} variant="h2" accessibilityRole="header">
+              {`${profile.nickname}, ${profile.age}`}
+            </Text>
             {profile.is_verified ? (
               <Text
                 className="text-fg-2"
@@ -225,6 +246,7 @@ export default function SpecProfileScreen() {
         <Modal transparent animationType="slide" visible onRequestClose={() => setActions(false)}>
           <Pressable
             className="flex-1 bg-black/40"
+            accessibilityRole="button"
             accessibilityLabel={t('pm2.close')}
             onPress={() => setActions(false)}
             testID="spec.actions.backdrop"
@@ -250,18 +272,16 @@ export default function SpecProfileScreen() {
               {t('spec.hideNote')}
             </Text>
             <Button
+              ref={sheetTitleRef}
               label={fillMessage(t('spec.block'), { name: profile.nickname })}
               variant="secondary"
               testID="spec.block"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/block/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    surface: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, surface: 'spec_profile' },
                 });
               }}
             />
@@ -271,13 +291,10 @@ export default function SpecProfileScreen() {
               testID="spec.report"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/report/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    context: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, context: 'spec_profile' },
                 });
               }}
             />

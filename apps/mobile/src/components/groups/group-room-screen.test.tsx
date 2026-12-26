@@ -383,7 +383,6 @@ describe('D13 message actions', () => {
         context: 'chat_actions',
         subjectType: 'group_message',
         subjectId: gmsg(3, OTHER).id,
-        name: 'Amaka',
       },
     });
   });

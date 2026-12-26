@@ -51,6 +51,12 @@ interface OutboxFields {
   scheduledFor?: Date;
   /** Delivered without sound (quiet hours). */
   silent?: boolean;
+  /**
+   * The member this is about: the one who liked, wrote, invited (P-1033, TRX-809). A block
+   * between the recipient and them suppresses it while it waits, and delivery copies it to the
+   * inbox row, which the block then deletes.
+   */
+  actorUserId?: string;
 }
 
 /** What produced the message: a catalogue template, a broadcast, or both [SQL ck_notifications_source]. */
@@ -91,6 +97,7 @@ const toRow = (n: OutboxNotification): typeof notifications.$inferInsert => {
     dedupeKey: n.dedupeKey ?? null,
     collapseKey: n.collapseKey ?? null,
     silent: n.silent ?? false,
+    actorUserId: n.actorUserId ?? null,
     ...(n.scheduledFor ? { scheduledFor: n.scheduledFor } : {}),
   };
   if (n.recipient.kind === 'member') {

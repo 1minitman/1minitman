@@ -309,7 +309,7 @@ export const adminAgeCheckDocumentRoute = createRoute({
   path: '/age-checks/{id}/document',
   summary: 'Open the ID a member sent for an age check',
   description:
-    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. The ID is kept after the decision for `retention.age_check_id_days` (12 months, DB-06) and opens in that time; then `retention.purge` deletes it, and the route answers 404 `not_found` (P-1053). Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(
@@ -355,7 +355,7 @@ export const adminReportListRoute = createRoute({
   path: '/reports',
   summary: 'Reports',
   description:
-    'Report-centric list; `public_ref` finds one report. Frozen evidence is not here: it opens only through the evidence route.',
+    'Report-centric list; `public_ref` finds one report. A row carries no `reporter` and no `details` (P-1042, MOD-09 rule 1): the detail answers them. Frozen evidence is not here: it opens only through the evidence route.',
   request: { query: AdminReportListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -369,7 +369,7 @@ export const adminReportGetRoute = createRoute({
   path: '/reports/{id}',
   summary: 'One report',
   description:
-    'The report as the list shows it, by id, for a link to one report (P-0653). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
+    'The report by id, for a link to one report (P-0653), with the reporter and their `details`, which the list leaves out. Each open writes one `member.view` audit row per member shown (the reporter and the reported member; P-1042). Outside the admin’s scope, or unknown, it is 404 `not_found`. The `ETag` is the report’s version, the `If-Match` of a triage. Frozen evidence is not here: it opens only through the evidence route.',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),
@@ -544,7 +544,7 @@ export const adminAppealGetRoute = createRoute({
   path: '/appeals/{id}',
   summary: 'One appeal',
   description:
-    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24).',
+    'The original decision, the appeal text and the member’s history. `can_decide` is false for the original decider (rule 24). Each open writes one `member.view` audit row for the member (P-1042).',
   request: { params: AdminSafetyIdParamsSchema },
   responses: {
     ...problemResponses(...READ, 'not_found'),

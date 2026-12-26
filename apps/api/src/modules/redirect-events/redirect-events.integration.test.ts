@@ -1,5 +1,6 @@
 import { createDatabase, type Database } from '@1minitman/db';
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import postgres from 'postgres';
 import {
   mountRedirectEventsRoutes,
@@ -80,12 +81,17 @@ const row = (over: Record<string, unknown> = {}) => ({
 });
 const batch = (...rows: unknown[]) => JSON.stringify({ rows: rows.length ? rows : [row()] });
 
-const recording = (result: number | 'invalid' = 1) => {
+const recording = (result: number | 'invalid' | 'duplicate' = 1) => {
   const calls: RedirectCount[][] = [];
+  const hashes: string[] = [];
   const store: RedirectCountStore = {
-    record: (rows) => (calls.push([...rows]), Promise.resolve(result)),
+    record: (rows, { batchHash }) => (
+      calls.push([...rows]),
+      hashes.push(batchHash),
+      Promise.resolve(result)
+    ),
   };
-  return { store, calls };
+  return { store, calls, hashes };
 };
 const problem = async (res: Response) => {
   const body = (await res.json()) as { reason: string; detail?: string };
@@ -174,6 +180,23 @@ describe('redirect-events route', () => {
     expect(calls).toEqual([]);
   });
 
+  test('P-1038 L4: the batch is identified by the SHA-256 of exactly the signed material, timestamp + "." + raw body', async () => {
+    const { store, hashes } = recording();
+    const { post } = setup({ secret: SECRET, store });
+    const raw = batch();
+    expect((await post(raw)).status).toBe(204);
+    expect((await post(raw, { timestamp: String(NOW + 1) })).status).toBe(204);
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    expect(hashes).toEqual([sha(`${NOW}.${raw}`), sha(`${NOW + 1}.${raw}`)]);
+  });
+
+  test('P-1038 L4: a batch already counted gets the same 204 as the first', async () => {
+    const { store } = recording('duplicate');
+    const res = await setup({ secret: SECRET, store }).post(batch());
+    expect(res.status).toBe(204);
+    expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
   test('400 bad_request for a signed body that is not JSON', async () => {
     const { store, calls } = recording();
     const res = await setup({ secret: SECRET, store }).post('{rows:');
@@ -248,6 +271,35 @@ describe.skipIf(!memberUrl || !ownerUrl)('redirect-events on PostgreSQL', () => 
       { day: today(), event: 'qr_scan', store: 'google_play', country: 'NG', hits: 7 },
       { day: today(), event: 'store_redirect', store: 'app_store', country: 'NG', hits: 2 },
     ]);
+  });
+
+  test('P-1038 L4: a replay inside the window, or the edge retrying, is counted once with the same 204', async () => {
+    const { post } = setup({ secret: SECRET, store: postgresRedirectCountStore(member) });
+    const src = `${SRC}-r`;
+    const raw = batch(row({ src, hits: 3 }));
+    const answers = [
+      await post(raw),
+      await post(raw),
+      ...(await Promise.all([post(raw), post(raw)])),
+    ];
+    expect(answers.map((r) => r.status)).toEqual([204, 204, 204, 204]);
+    const hits = async () =>
+      [
+        ...(await owner<{ hits: number }[]>`
+          SELECT hits FROM web_redirects_daily WHERE src = ${src}`),
+      ].map((r) => r.hits);
+    expect(await hits()).toEqual([3]);
+    // The same rows signed at another second are another batch.
+    expect((await post(raw, { timestamp: String(NOW + 1) })).status).toBe(204);
+    expect(await hits()).toEqual([6]);
+    await owner`DELETE FROM web_redirects_daily WHERE src = ${src}`;
+  });
+
+  test('P-1038 L4: a batch the definer refuses keeps no hash, so it is not a duplicate later', async () => {
+    const { post } = setup({ secret: SECRET, store: postgresRedirectCountStore(member) });
+    const raw = batch(row({ src: SRC, day: daysAgo(3) }));
+    expect((await post(raw)).status).toBe(422);
+    expect((await post(raw)).status).toBe(422);
   });
 
   test('a day out of range: 422 from the definer, and nothing of the batch lands', async () => {

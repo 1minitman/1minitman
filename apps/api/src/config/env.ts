@@ -149,7 +149,8 @@ const EnvSchema = z
     /**
      * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
      * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
-     * signing secret is empty has no route. `infra/README.md` ("Messaging vendors") has the steps.
+     * signing secret is empty answers 503 (P-1038). `infra/README.md` ("Messaging vendors") has
+     * the steps.
      */
     RESEND_API_KEY: z.string().default(''),
     /** `Name <address@domain>`, on the domain verified at Resend. */

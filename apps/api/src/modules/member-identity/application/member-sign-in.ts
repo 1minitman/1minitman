@@ -171,8 +171,8 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     });
 
   /** Rule 8 counts a wrong password; the try that starts the pause answers 423. */
-  const wrongPassword = async (email: string, memberId: string | null) => {
-    const until = await deps.lockout.recordWrongPassword(email, memberId);
+  const wrongPassword = async (email: string, memberId: string | null, ip?: string | null) => {
+    const until = await deps.lockout.recordWrongPassword(email, memberId, ip);
     return until
       ? new ProblemError('locked', { until: until.toISOString() })
       : new ProblemError('invalid_credentials');
@@ -215,7 +215,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     }
 
     try {
-      await deps.lockout.assertNotLocked(email);
+      await deps.lockout.assertNotLocked(email, input.ip);
     } catch (error) {
       if (error instanceof ProblemError && error.code === 'locked') {
         await refused(who, 'locked', input.ip);
@@ -226,7 +226,7 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
     // The check runs before `account` is tested, so an unknown address costs the same (rule 4).
     const matches = await passwordMatches(input.password, account);
     if (!account || !matches) {
-      const refusal = await wrongPassword(email, account?.id ?? null);
+      const refusal = await wrongPassword(email, account?.id ?? null, input.ip);
       await refused(who, refusal.code === 'locked' ? 'locked' : 'invalid_credentials', input.ip);
       throw refusal;
     }

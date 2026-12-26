@@ -34,8 +34,11 @@ import {
   maskUserAgent,
 } from '../domain/masking';
 import {
+  AUDIT_TARGET_KEY_TABLES,
   AUDITED_TABS,
   headerBanners,
+  MEMBER_ID_AUDIT_TARGETS,
+  MEMBER_ROW_AUDIT_TARGETS,
   MEMBER_TAB_VIEW_ACTION,
   NARROW_VIEW,
   OVERVIEW_ITEMS_KEY,
@@ -44,8 +47,10 @@ import {
   VIEW_FLAGS,
   VIEW_PERMISSIONS,
   type Member360Part,
+  type MemberRowAuditTarget,
   type TabView,
 } from '../domain/member-360';
+import { IDENTIFIER_SEARCH_ACTION } from './directory-store';
 import { memberInScope } from './member-scope';
 import { recordMemberView } from './member-view';
 
@@ -133,6 +138,75 @@ export const columnsOf = (spec: SectionSpec, view: TabView, memberId: string): S
 
 /** The member's id as a uuid parameter. */
 const uid = (memberId: string) => sql`${memberId}::uuid`;
+
+/**
+ * P-1042 (TRX-818): for each audit target kind that names one of the member's rows, the ids of
+ * the member's rows of that kind, as `target_id` text. Each table is read as a key only
+ * (`AUDIT_TARGET_KEY_TABLES`); the subquery's alias never reaches a select list. A report names
+ * its reported member only, never its reporter (MOD-09 rule 1); an identity link names both of
+ * its members; a legal hold only when it holds the member's account (`scope_kind = 'user'`).
+ */
+const MEMBER_ROW_IDS: Record<MemberRowAuditTarget, (id: SQL) => SQL> = {
+  account_restriction: (id) =>
+    sql`SELECT kar.id::text FROM account_restrictions kar WHERE kar.user_id = ${id}`,
+  age_verification_request: (id) =>
+    sql`SELECT kav.id::text FROM age_verification_requests kav WHERE kav.user_id = ${id}`,
+  appeal: (id) => sql`SELECT kap.id::text FROM appeals kap WHERE kap.user_id = ${id}`,
+  badge_application: (id) =>
+    sql`SELECT kba.id::text FROM badge_applications kba WHERE kba.user_id = ${id}`,
+  billing_credit: (id) =>
+    sql`SELECT kbc.id::text FROM billing_credits kbc WHERE kbc.user_id = ${id}`,
+  data_export_requests: (id) =>
+    sql`SELECT kde.id::text FROM data_export_requests kde WHERE kde.user_id = ${id}`,
+  disputes: (id) =>
+    sql`SELECT kdp.id::text FROM disputes kdp JOIN transactions kdt ON kdt.id = kdp.transaction_id
+         WHERE kdt.user_id = ${id}`,
+  entitlement_grant: (id) =>
+    sql`SELECT keg.id::text FROM entitlement_grants keg WHERE keg.user_id = ${id}`,
+  identity_link: (id) =>
+    sql`SELECT kil.id::text FROM identity_links kil
+         WHERE kil.user_id = ${id} OR kil.linked_user_id = ${id}`,
+  legal_holds: (id) =>
+    sql`SELECT klh.id::text FROM legal_holds klh
+         WHERE klh.scope_kind = 'user' AND klh.scope_id = ${id}`,
+  media_asset: (id) => sql`SELECT kma.id::text FROM media_assets kma WHERE kma.user_id = ${id}`,
+  moderation_case: (id) =>
+    sql`SELECT kmc.id::text FROM moderation_cases kmc WHERE kmc.subject_user_id = ${id}`,
+  privacy_requests: (id) =>
+    sql`SELECT kpr.id::text FROM privacy_requests kpr WHERE kpr.user_id = ${id}`,
+  prompt_answer: (id) => sql`SELECT kpa.id::text FROM prompt_answers kpa WHERE kpa.user_id = ${id}`,
+  report: (id) => sql`SELECT krp.id::text FROM reports krp WHERE krp.reported_user_id = ${id}`,
+  reverification_request: (id) =>
+    sql`SELECT krv.id::text FROM reverification_requests krv WHERE krv.user_id = ${id}`,
+  safety_escalation: (id) =>
+    sql`SELECT kse.id::text FROM safety_escalations kse WHERE kse.user_id = ${id}`,
+  subscriptions: (id) => sql`SELECT ksb.id::text FROM subscriptions ksb WHERE ksb.user_id = ${id}`,
+  support_tickets: (id) =>
+    sql`SELECT kst.id::text FROM support_tickets kst WHERE kst.user_id = ${id}`,
+  transactions: (id) => sql`SELECT ktx.id::text FROM transactions ktx WHERE ktx.user_id = ${id}`,
+};
+
+/**
+ * P-1042 (TRX-818): the audit rows that name the member (alias `al`), every kind of
+ * `MEMBER_AUDIT_TARGETS` by its own target id, and an identifier search that found the member
+ * among several (`after.member_ids`; one match is its `target_id`).
+ */
+export const memberAuditMatch = (memberId: string): SQL => {
+  const id = uid(memberId);
+  const direct = sql.join(
+    MEMBER_ID_AUDIT_TARGETS.map((kind) => sql`${kind}`),
+    sql`, `,
+  );
+  const clauses: SQL[] = [
+    sql`(al.target_type IN (${direct}) AND al.target_id = ${memberId}::text)`,
+    ...MEMBER_ROW_AUDIT_TARGETS.map(
+      (kind) => sql`(al.target_type = ${kind} AND al.target_id IN (${MEMBER_ROW_IDS[kind](id)}))`,
+    ),
+    sql`(al.action = ${IDENTIFIER_SEARCH_ACTION}
+         AND al.after -> 'member_ids' @> jsonb_build_array(${memberId}::text))`,
+  ];
+  return sql`(${sql.join(clauses, sql` OR `)})`;
+};
 
 /** A provider id's last four characters, cut in the database: the id never leaves it. */
 const last4 = (value: SQL, name: string) =>
@@ -735,8 +809,10 @@ export const SECTION_SPECS: {
   audit: {
     // `before` and `after` are masked by the writer; the acting admin's address and user agent
     // are masked here as every address in Member 360 is.
+    // P-1042 (TRX-818): every audit row that names the member (`memberAuditMatch`), not only
+    // `target_type = 'users'`: the actions on the member are written under their own kinds.
     entries: {
-      sources: ['admin_audit_log'],
+      sources: ['admin_audit_log', ...AUDIT_TARGET_KEY_TABLES],
       columns: cols([
         at(sql`al.created_at`, 'created_at'),
         sql`al.actor_kind::text AS actor_kind`,
@@ -752,8 +828,7 @@ export const SECTION_SPECS: {
         sql`al.user_agent AS _user_agent`,
         sql`al.request_id`,
       ]),
-      from: (id) => sql`FROM admin_audit_log al
-        WHERE al.target_type = 'users' AND al.target_id = ${id}::text`,
+      from: (id) => sql`FROM admin_audit_log al WHERE ${memberAuditMatch(id)}`,
       keyset: { key: sql`al.created_at`, kind: 'timestamp', id: sql`al.id`, idKind: 'bigint' },
       item: ({ _ip, _user_agent, ...row }) => ({
         ...row,
@@ -1653,15 +1728,19 @@ export const SECTION_SPECS: {
   // `users.read`. GAP-MOD05-12 (PLACEHOLDER): typed items, provisional kinds, no wording.
   timeline: {
     items: {
+      // P-1042 (TRX-818): with the admin actions' key tables (`memberAuditMatch`), once each.
       sources: [
-        'users',
-        'account_restrictions',
-        'appeals',
-        'reports',
-        'media_assets',
-        'subscriptions',
-        'consent_records',
-        'admin_audit_log',
+        ...new Set([
+          'users',
+          'account_restrictions',
+          'appeals',
+          'reports',
+          'media_assets',
+          'subscriptions',
+          'consent_records',
+          'admin_audit_log',
+          ...AUDIT_TARGET_KEY_TABLES,
+        ]),
       ],
       columns: cols([
         at(sql`t.at`, 'at'),
@@ -1747,8 +1826,7 @@ function timelineUnion(memberId: string, view: TabView): SQL {
     branches.push(
       sql`SELECT al.created_at, 'admin_action', 'admin_audit_log', al.id::text
             FROM admin_audit_log al
-           WHERE al.target_type = 'users' AND al.target_id = ${memberId}::text
-             AND al.action NOT IN (${skipped})`,
+           WHERE ${memberAuditMatch(memberId)} AND al.action NOT IN (${skipped})`,
     );
   }
   return sql.join(branches, sql` UNION ALL `);
@@ -2066,16 +2144,21 @@ const safetyTicketsInView = async (
 /**
  * MOD-05-API-03b: the flags of `TabView` this part reads, each true when the admin holds its
  * permission in a scope covering the member (rule 2), as the tab's own permission is matched.
+ * P-1042 (TRX-818): and only when the route's guard pipeline cleared the flag's permission for
+ * this request (`cleared`, step-up included): holding it is not enough, a `requires_reauth`
+ * permission (`privacy.requests`) needs fresh MFA here as everywhere else (rule 1).
  */
 const viewOf = async (
   database: Database,
   context: AdminAuditContext,
   memberId: string,
   part: Member360Part,
+  cleared: readonly (keyof TabView)[],
   tx: Tx,
 ): Promise<TabView> => {
   const view = { ...NARROW_VIEW };
   for (const flag of VIEW_FLAGS[part] ?? []) {
+    if (!cleared.includes(flag)) continue;
     if (flag === 'safetyTickets') {
       view[flag] = await safetyTicketsInView(database, context.adminId, memberId, tx);
       continue;
@@ -2135,11 +2218,11 @@ export const createMember360Store = (
   database: Database,
   { signer }: Member360StoreOptions = {},
 ): Member360Reads => ({
-  async overview({ context, memberId, today = new Date() }) {
+  async overview({ context, memberId, cleared, today = new Date() }) {
     try {
       const value = await withAuditedAdminTx(database, context, async (tx, audit) => {
         await inScope(database, context, memberId, tx);
-        const view = await viewOf(database, context, memberId, 'overview', tx);
+        const view = await viewOf(database, context, memberId, 'overview', cleared, tx);
         const read = await readOverview(tx, memberId, today, view, signer);
         // Rule 7: `member.view` in the transaction of the read it records.
         await recordMemberView(audit, memberId);
@@ -2158,7 +2241,7 @@ export const createMember360Store = (
       // put in the context, scopes the member (#396; review of #402).
       const open = async (tx: Tx) => {
         await inScope(database, input.context, input.memberId, tx);
-        return viewOf(database, input.context, input.memberId, input.tab, tx);
+        return viewOf(database, input.context, input.memberId, input.tab, input.cleared, tx);
       };
       const value = AUDITED_TABS.includes(input.tab)
         ? await withAuditedAdminTx(database, input.context, async (tx, audit) =>

@@ -1,8 +1,8 @@
 import { palette } from '@1minitman/tokens';
 import { Button, LogoRing, Text } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
-import { useRef, useState } from 'react';
-import { Modal, View } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Modal, View, type Text as NativeText } from 'react-native';
 import {
   oauthCalls,
   type OAuthCalls,
@@ -17,6 +17,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { useRetryWait } from '@/lib/use-wait';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSignInStore } from '@/stores/sign-in';
+import { useSheetFocus } from '@/lib/a11y-focus';
 
 /**
  * Google and Apple sign-in from L1 and S1·E (MOD-03-MOB-04; boards S1, S2, S1·E). While the
@@ -100,6 +101,8 @@ export const ProviderSheet = ({
   provider: Provider | null;
   onCancel: () => void;
 }) => {
+  // P-1076: the sheet's heading takes the screen reader's focus when it opens.
+  const [sheetTitleRef] = useSheetFocus<ComponentRef<typeof NativeText>, null>(provider !== null);
   const t = useTranslate();
   const name = provider ? t(`auth.provider.${provider}`) : '';
   return (
@@ -125,6 +128,7 @@ export const ProviderSheet = ({
           </View>
           <View className="gap-2">
             <Text
+              ref={sheetTitleRef}
               variant="title"
               accessibilityRole="header"
               accessibilityLiveRegion="polite"

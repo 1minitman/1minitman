@@ -144,7 +144,9 @@ describe('D4 a spec profile', () => {
     await open();
     expect(await screen.findByText('Amaka, 27')).toBeOnTheScreen();
     expect(calls.spec).toHaveBeenCalledWith(ID);
-    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe('Photo 1 of 2');
+    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe(
+      'Photo 1 of 2 of Amaka',
+    );
     expect(screen.getByTestId('spec.photoCount')).toHaveTextContent('Photo 1 of 2');
     expect(screen.getByTestId('spec.verified')).toBeOnTheScreen();
     expect(screen.getByTestId('spec.distance')).toHaveTextContent('Within 5 km');
@@ -402,7 +404,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.block'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: ID, surface: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, surface: 'spec_profile' },
     });
     expect(screen.queryByTestId('spec.actions')).toBeNull();
     await fireEvent.press(screen.getByTestId('spec.more'));
@@ -410,7 +412,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: ID, context: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, context: 'spec_profile' },
     });
     expect(calls.hide).not.toHaveBeenCalled();
   });

@@ -1,4 +1,12 @@
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState, type ReactNode } from 'react';
 import type { SentRequest } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
@@ -80,10 +88,15 @@ export function ReasonForm({
     setDraft((current) => ({ ...current, ...next }));
   };
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const send = async (confirmed: boolean) => {
     setShown(true);
     setServer(undefined);
-    if (problems.length > 0 || !reasonOk(reason)) return;
+    if (problems.length > 0 || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     if (lastInCategory && !confirmed) {
       setConfirming(true);
       return;

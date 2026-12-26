@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { sha256Hex } from '@1minitman/storage';
+import { startLocalS3 } from '@1minitman/storage/testing';
 import { PgBoss } from 'pg-boss';
 import postgres from 'postgres';
 import { createMediaTranscribe, MEDIA_TRANSCRIBE_JOB } from '../jobs/media-transcribe';
@@ -16,9 +18,12 @@ import type { Transcriber } from './transcriber';
 // handler's guard without calling the vendor. The asset is this run's own: every assertion is
 // about its key, since the suites share one queue database.
 
+// P-1053: the handler hashes the recording in quarantine before the vendor is called.
+const s3 = startLocalS3();
+const RECORDING = new TextEncoder().encode('OggSdedup');
 const target = {
-  endpoint: 'https://r2.example.test',
-  credentials: { accessKeyId: 'x', secretAccessKey: 'y', region: 'auto' },
+  endpoint: s3.endpoint,
+  credentials: { ...s3.credentials, region: 'auto' },
 };
 const storage = (): MediaStorage => ({
   ok: true,
@@ -47,11 +52,13 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         VALUES (${`dedupe.${run}@example.test`}, 'Synthetic', 'active', 10, 'en')
         RETURNING id::text AS id`;
       member = user!.id;
+      s3.seed('media-quarantine', `u/${member}/${run}/voice`, RECORDING, 'audio/ogg');
       const [asset] = await owner<{ id: string }[]>`
         INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, duration_ms, status,
-                                  moderation_status)
-        VALUES (${member}::uuid, 'chat_voice', ${`u/${member}/${run}/voice`}, 'audio/ogg', 9, 4000,
-                'active', 'approved')
+                                  moderation_status, sha256)
+        VALUES (${member}::uuid, 'chat_voice', ${`u/${member}/${run}/voice`}, 'audio/ogg',
+                ${RECORDING.length}, 4000, 'active', 'approved',
+                decode(${sha256Hex(RECORDING)}, 'hex'))
         RETURNING id::text AS id`;
       media = asset!.id;
       boss = new PgBoss({
@@ -78,6 +85,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       await owner`DELETE FROM users WHERE id = ${member}::uuid`;
       await owner.end();
       await worker.close();
+      await s3.stop();
     });
 
     /** This asset's jobs that are waiting (not yet fetched). */

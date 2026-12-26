@@ -1,11 +1,12 @@
 import { Button, Text } from '@1minitman/ui-native';
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, View } from 'react-native';
+import { useEffect, useState, type ComponentRef } from 'react';
+import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { COACH_TIPS, coachDone, loadCoachDone, saveCoachDone } from '@/lib/sign-up/coach';
 import { useSessionStore } from '@/stores/session';
+import { useFocusOnMount } from '@/lib/a11y-focus';
 
 /** The board's dim over everything but the spotlight: Ink at 74%. */
 const DIM = 'rgba(10, 10, 10, 0.74)';
@@ -19,6 +20,8 @@ const DIM = 'rgba(10, 10, 10, 0.74)';
  * host has it; without it the overline leaves the name out.
  */
 export const FirstRunCoach = ({ name }: { name?: string | null }) => {
+  // P-1076: the sheet's heading takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const tap = useHaptic('selection');
   const active = useSessionStore((state) => state.member?.status === 'active');
@@ -71,7 +74,7 @@ export const FirstRunCoach = ({ name }: { name?: string | null }) => {
           <Text variant="label" muted>
             {overline}
           </Text>
-          <Text variant="h3" accessibilityRole="header">
+          <Text ref={titleRef} variant="h3" accessibilityRole="header">
             {t(tip.title)}
           </Text>
           <Text variant="body-sm" muted>

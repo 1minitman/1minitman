@@ -7,11 +7,13 @@ import {
   rateLimitKeys,
   type RateLimits,
 } from '../../../platform/rate-limit/middleware';
+import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type {
   CodeHasher,
   IntegrityVerifier,
   PolicyCounter,
   ResendCooldown,
+  WrongPasswordThrottle,
 } from '../application/credential-ports';
 import { INTEGRITY_VERDICTS, type IntegrityVerdict } from '../domain/device';
 
@@ -26,7 +28,13 @@ export const otpCooldownKey = (destinationHash: string) => `otp:cooldown:${desti
  */
 export const COOLDOWN_TIMEOUT_MS = 100;
 
-const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
+// P-1006, TRX-782: the timeout may be the live `vendors.redis.command_timeout_ms`, read at each command.
+const withTimeout = async <T>(
+  work: Promise<T>,
+  timeoutMs: LiveNumber,
+  what: string,
+): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -43,7 +51,7 @@ const withTimeout = async <T>(work: Promise<T>, ms: number, what: string): Promi
 /** The resend cool-down in Redis: `SET NX EX`, and `TTL` when one is already running. */
 export const createRedisResendCooldown = (
   redis: RedisClient,
-  timeoutMs: number = COOLDOWN_TIMEOUT_MS,
+  timeoutMs: LiveNumber = COOLDOWN_TIMEOUT_MS,
 ): ResendCooldown => ({
   async start(destinationHash, seconds) {
     const key = otpCooldownKey(destinationHash);
@@ -64,6 +72,100 @@ export const createRedisResendCooldown = (
     }
   },
 });
+
+/** P-1050 (TRX-826): the held-answer slot per account and the past-the-count mark per address. */
+export const wrongPasswordSlotKey = (accountHash: string) => `login:slot:${accountHash}`;
+export const wrongPasswordMarkKey = (pairHash: string) => `login:past:${pairHash}`;
+
+/** Deletes the slot only while it holds the caller's token (review of #1023). */
+const RELEASE_SLOT =
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0";
+
+/**
+ * The bound on held sign-in answers in Redis. A Redis failure reads as no slot held, no mark, and
+ * a slot that cannot be taken ('unavailable': the answer is not delayed); the lockouts themselves
+ * fail closed through their policies.
+ */
+export const createRedisWrongPasswordThrottle = (
+  redis: RedisClient,
+  timeoutMs: number = COOLDOWN_TIMEOUT_MS,
+): WrongPasswordThrottle => {
+  const run = (command: string, args: string[]) =>
+    withTimeout(redis.send(command, args), timeoutMs, 'sign-in throttle');
+  return {
+    async take(accountHash, ms) {
+      try {
+        const token = crypto.randomUUID();
+        const set: unknown = await run('SET', [
+          wrongPasswordSlotKey(accountHash),
+          token,
+          'NX',
+          'PX',
+          String(Math.max(1, Math.ceil(ms))),
+        ]);
+        return set === 'OK' ? { kind: 'taken', token } : { kind: 'busy' };
+      } catch {
+        return { kind: 'unavailable' };
+      }
+    },
+    async release(accountHash, token) {
+      await run('EVAL', [RELEASE_SLOT, '1', wrongPasswordSlotKey(accountHash), token]).catch(
+        () => undefined,
+      );
+    },
+    async held(accountHash) {
+      const found: unknown = await run('EXISTS', [wrongPasswordSlotKey(accountHash)]).catch(
+        () => 0,
+      );
+      return found === 1;
+    },
+    async mark(pairHash, seconds) {
+      await run('SET', [
+        wrongPasswordMarkKey(pairHash),
+        '1',
+        'EX',
+        String(Math.max(1, seconds)),
+      ]).catch(() => undefined);
+    },
+    async marked(pairHash) {
+      const found: unknown = await run('EXISTS', [wrongPasswordMarkKey(pairHash)]).catch(() => 0);
+      return found === 1;
+    },
+  };
+};
+
+/** The same throttle in memory, for tests and single-process tools. */
+export const createMemoryWrongPasswordThrottle = (
+  now: () => number = Date.now,
+): WrongPasswordThrottle => {
+  const until = new Map<string, number>();
+  const tokens = new Map<string, string>();
+  const live = (key: string) => (until.get(key) ?? 0) > now();
+  return {
+    take(accountHash, ms) {
+      const key = wrongPasswordSlotKey(accountHash);
+      if (live(key)) return Promise.resolve({ kind: 'busy' } as const);
+      const token = crypto.randomUUID();
+      until.set(key, now() + ms);
+      tokens.set(key, token);
+      return Promise.resolve({ kind: 'taken', token } as const);
+    },
+    release(accountHash, token) {
+      const key = wrongPasswordSlotKey(accountHash);
+      if (tokens.get(key) === token) {
+        until.delete(key);
+        tokens.delete(key);
+      }
+      return Promise.resolve();
+    },
+    held: (accountHash) => Promise.resolve(live(wrongPasswordSlotKey(accountHash))),
+    mark(pairHash, seconds) {
+      until.set(wrongPasswordMarkKey(pairHash), now() + seconds * 1000);
+      return Promise.resolve();
+    },
+    marked: (pairHash) => Promise.resolve(live(wrongPasswordMarkKey(pairHash))),
+  };
+};
 
 /** The same cool-down in memory, for tests and single-process tools. */
 export const createMemoryResendCooldown = (now: () => number = Date.now): ResendCooldown => {

@@ -14,6 +14,7 @@ import {
 import { createFieldCipher, fieldKeySourceFromEnv } from '@1minitman/storage';
 import { RedisClient } from 'bun';
 import { SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
+import { publishTimeoutMs } from '../platform/redis-timeouts';
 import { createInboxSignal, type InboxRedis } from './inbox-signal';
 
 // What `notifications.deliver` needs from the process, read when each run starts (as the export
@@ -132,7 +133,8 @@ export const deliverySettingsFromEnv = (
     smsSenders,
     push,
     sendTimeoutMs,
-    inbox: redisUrl ? createInboxSignal(connect(redisUrl)) : null,
+    // P-1006 (TRX-782): the publish timeout is the key last read by the runner.
+    inbox: redisUrl ? createInboxSignal(connect(redisUrl), publishTimeoutMs) : null,
     cipher: source ? createFieldCipher(source) : null,
     ...(consoleOrigin ? { consoleOrigin } : {}),
     ...(siteUrl ? { siteUrl } : {}),

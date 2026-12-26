@@ -100,7 +100,6 @@ export interface MessageRow {
   effectKey: string | null;
   meetupId: string | null;
   safetyVerdict: string;
-  safetyFlags: string[];
   createdAt: string;
   /** The keyset position: `created_at` in microseconds since the epoch. */
   cursorKey: string;

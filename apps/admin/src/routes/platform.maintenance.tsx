@@ -8,6 +8,7 @@ import {
   SegmentedControl,
   StatusBadge,
   TextInput,
+  useGroupError,
   useToast,
   type DataTableColumn,
 } from '@1minitman/ui-web';
@@ -349,6 +350,8 @@ function ScheduleForm() {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : server[field];
   };
+  // P-1079 (TRX-855): the platforms error is tied to the platforms group.
+  const platformsError = useGroupError(errorOf('platforms'));
 
   const submit = () => {
     setTried(true);
@@ -400,7 +403,7 @@ function ScheduleForm() {
         onChange={(kind: Kind) => change({ kind })}
         data-testid="maintenance.kind"
       />
-      <fieldset className="flex flex-col gap-1">
+      <fieldset className="flex flex-col gap-1" {...platformsError.group}>
         <legend className="font-bold">{t('admin.maintenance.field_where')}</legend>
         <span className="flex flex-wrap gap-4">
           {WHERE.map((where) => (
@@ -421,7 +424,11 @@ function ScheduleForm() {
             </label>
           ))}
         </span>
-        {errorOf('platforms') ? <p className="text-error">{errorOf('platforms')}</p> : null}
+        {errorOf('platforms') ? (
+          <p id={platformsError.errorId} className="text-error">
+            {errorOf('platforms')}
+          </p>
+        ) : null}
       </fieldset>
       <div className="grid gap-4 md:grid-cols-2">
         <Field

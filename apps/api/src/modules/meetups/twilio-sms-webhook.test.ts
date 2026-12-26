@@ -13,6 +13,7 @@ import {
 import {
   classifyReply,
   createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   STOP_REPLIES,
   twilioSignature,
   YES_REPLIES,
@@ -151,5 +152,44 @@ describe('/webhooks/twilio-sms: a trusted contact reply', () => {
     expect(() =>
       createTwilioSmsWebhookVendor({ authToken: TOKEN, publicApiUrl: 'not a url' }),
     ).toThrow('PUBLIC_API_URL');
+  });
+});
+
+describe('P-1038 (TRX-814, L9): /webhooks/twilio-sms unconfigured', () => {
+  const routesFor = (env: { TWILIO_AUTH_TOKEN?: string; PUBLIC_API_URL?: string }) => {
+    const store = createMemoryWebhookStore();
+    const intake = createWebhookIntake({
+      store,
+      queue: { enqueue: () => Promise.resolve() },
+      logger: createLogger('error'),
+    });
+    const warnings: unknown[] = [];
+    const logger = { ...createLogger('error'), warn: (...args: unknown[]) => warnings.push(args) };
+    registerTwilioSmsWebhook({ env: { APP_ENV: 'staging', ...env }, webhooks: intake, logger });
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    app.route('/', mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake));
+    return { app, store, warnings };
+  };
+
+  test('without the token or the public URL the route answers 503, stores nothing, and names what is missing', async () => {
+    for (const env of [{ PUBLIC_API_URL: API }, { TWILIO_AUTH_TOKEN: TOKEN }, {}]) {
+      const { app, store, warnings } = routesFor(env);
+      const fields = inbound();
+      const res = await post(app, fields, signByHand(URL_CALLED, fields));
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { reason: string }).reason).toBe('dependency_unavailable');
+      expect(store.rows.size).toBe(0);
+      expect(warnings).toHaveLength(1);
+    }
+  });
+
+  test('with both, the signed reply is taken', async () => {
+    const { app, store } = routesFor({ TWILIO_AUTH_TOKEN: TOKEN, PUBLIC_API_URL: API });
+    const fields = inbound();
+    expect((await post(app, fields, signByHand(URL_CALLED, fields))).status).toBe(200);
+    expect(store.rows.size).toBe(1);
   });
 });

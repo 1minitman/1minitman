@@ -127,6 +127,19 @@ const settingsFields = {
   show_plan_ring: z.boolean(),
   send_read_receipts: z.boolean(),
   locale: AppLocaleSchema,
+  /**
+   * P-1034 (TRX-810): D17's two profile switches (`profiles`). `show_distance`: others see how
+   * far away you are. `incognito` (Gold, `discovery.incognito`; ADR-0064): only members you liked
+   * see you in their specs. The stored choice is answered as set; after Gold ends it is kept but
+   * not applied until Gold returns.
+   */
+  show_distance: z.boolean().openapi({
+    description: 'Others see your distance. Your own choice; not a paid feature (P-1034).',
+  }),
+  incognito: z.boolean().openapi({
+    description:
+      'Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034).',
+  }),
 };
 
 /**

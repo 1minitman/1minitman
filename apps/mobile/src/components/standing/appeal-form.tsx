@@ -1,5 +1,5 @@
 import type { MessageKey } from '@1minitman/i18n';
-import { Button, Text } from '@1minitman/ui-native';
+import { Button, Text, useThemeColor } from '@1minitman/ui-native';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
@@ -74,6 +74,8 @@ export const AppealForm = ({
     <View className="gap-2" testID={testID}>
       <Text variant="title">{title}</Text>
       <TextInput
+        placeholderTextColor={useThemeColor('fg-3')}
+        maxFontSizeMultiplier={2}
         multiline
         value={text}
         onChangeText={setText}
