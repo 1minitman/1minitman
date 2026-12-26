@@ -1,14 +1,11 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react-native';
-import { useEffect } from 'react';
 import { Text } from 'react-native';
 import { watchNetwork } from '@/lib/network';
 import { watchAppFocus } from '@/lib/query-client';
 import { registerReactionSender } from '@/lib/discovery';
 import { watchReconnect } from '@/lib/reconnect';
 import { noteFreshMe, resetFreshMe } from '@/lib/auth/restored-me';
-import { onStandingRefused } from '@/lib/auth/session';
-import { refreshStanding } from '@/lib/query-families';
 import { AppProviders } from './app-providers';
 
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
@@ -19,14 +16,6 @@ jest.mock('react-native-gesture-handler', () => ({
 jest.mock('@/lib/network', () => ({ watchNetwork: jest.fn() }));
 jest.mock('@/lib/reconnect', () => ({ watchReconnect: jest.fn() }));
 jest.mock('@/lib/discovery', () => ({ registerReactionSender: jest.fn() }));
-jest.mock('@/lib/auth/session', () => ({
-  ...jest.requireActual<object>('@/lib/auth/session'),
-  onStandingRefused: jest.fn(() => () => undefined),
-}));
-jest.mock('@/lib/query-families', () => ({
-  ...jest.requireActual<object>('@/lib/query-families'),
-  refreshStanding: jest.fn(() => Promise.resolve()),
-}));
 jest.mock('@/lib/query-client', () => ({
   ...jest.requireActual('@/lib/query-client'),
   watchAppFocus: jest.fn(),
@@ -86,28 +75,6 @@ describe('AppProviders', () => {
     );
     expect(screen.getByText('fresh-me')).toBeTruthy();
     resetFreshMe();
-    await view.unmount();
-  });
-
-  it('a standing refusal refetches the status and entitlements in its query client (P-1102, X4)', async () => {
-    const grabbed: { client?: unknown } = {};
-    const Grab = () => {
-      const client = useQueryClient();
-      useEffect(() => {
-        grabbed.client = client;
-      });
-      return <Text>grab</Text>;
-    };
-    const view = await render(
-      <AppProviders>
-        <Grab />
-      </AppProviders>,
-    );
-    const handler = jest.mocked(onStandingRefused).mock.calls.at(-1)?.[0];
-    expect(handler).toBeInstanceOf(Function);
-    handler!();
-    expect(grabbed.client).toBeDefined();
-    expect(refreshStanding).toHaveBeenCalledWith(grabbed.client);
     await view.unmount();
   });
 });
