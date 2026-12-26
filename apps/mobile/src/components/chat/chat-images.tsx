@@ -1,11 +1,12 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import type { Message } from '@/lib/thread';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * D9's photo attach (P-0817): one photo at a time from the library, re-encoded with no metadata
@@ -117,9 +118,9 @@ export const ImageGrid = ({
           );
         }
         return (
-          <Image
+          <RemoteImage
             key={attachment.id}
-            source={{ uri: attachment.url }}
+            uri={attachment.url}
             accessibilityLabel={label}
             className="h-32 w-32 rounded"
             onError={onBroken}

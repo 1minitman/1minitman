@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, chatsCalls, rowTime } from '@/lib/chats';
@@ -26,6 +26,7 @@ import {
 } from '@/lib/thread';
 import { useThread } from '@/lib/use-thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
 
 /** Search in this chat waits for a pause in typing, as D8's does. */
 const SEARCH_PAUSE_MS = 300;
@@ -312,9 +313,9 @@ export default function ChatDetailsScreen() {
         ) : (
           <View className="flex-row flex-wrap gap-1">
             {shown.map((item) => (
-              <Image
+              <RemoteImage
                 key={item.id}
-                source={{ uri: item.url! }}
+                uri={item.url!}
                 className="h-24 w-24 rounded"
                 accessibilityLabel={fillMessage(t('chat.details.media.item'), {
                   time: rowTime(item.created_at, media.dataUpdatedAt, locale),

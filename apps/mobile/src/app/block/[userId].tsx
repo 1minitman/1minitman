@@ -12,6 +12,7 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
+import { forgetMember } from '@/lib/forget-member';
 
 /**
  * H4 Block (MOD-09-MOB-01, P-0747, TRX-524; plan §7 row 2): a sheet. Confirm ("Block {name}",
@@ -50,7 +51,9 @@ export default function BlockSheet() {
       noteBlocked(userId);
       setBlock(made);
       setUndoOpen(true);
-      // The pair stop seeing each other at once: every list read again.
+      // The pair stop seeing each other at once: nothing of theirs stays cached (P-1044), and
+      // every list is read again.
+      forgetMember(queryClient, [userId]);
       void queryClient.invalidateQueries();
     } catch (thrown) {
       say(thrown);
