@@ -184,6 +184,13 @@ describe('text and formats in the active locale', () => {
     expect(t(up.key, up.values)).toBe('Service running · staging');
   });
 
+  test('a health answer whose environment is not a string is thrown for the error boundary', () => {
+    const malformed = { environment: {} } as unknown as { environment: string };
+    expect(() => serviceBadge({ isPending: false, isError: false, data: malformed })).toThrow(
+      TypeError,
+    );
+  });
+
   test('the tab title before the first page is the catalogue’s (W-3)', () => {
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
     expect(html).toContain(`<title>${t('web.title')}</title>`);
