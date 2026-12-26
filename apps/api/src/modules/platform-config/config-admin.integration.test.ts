@@ -495,17 +495,20 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
   });
 
   test('GAP-MOD02-34: an approved flag or remote-config change rings the super admins, then config.changed', async () => {
-    const bellOf = async (link: string) =>
-      await database.db
-        .select({ type: adminNotifications.type, title: adminNotifications.title })
-        .from(adminNotifications)
-        .where(
-          and(
-            eq(adminNotifications.adminId, superAdmin.adminId),
-            eq(adminNotifications.link, link),
-          ),
-        )
-        .orderBy(adminNotifications.createdAt);
+    // Rows behind one link that name one key: remote config links to its list page (P-1105).
+    const bellOf = async (link: string, key: string) =>
+      (
+        await database.db
+          .select({ type: adminNotifications.type, title: adminNotifications.title })
+          .from(adminNotifications)
+          .where(
+            and(
+              eq(adminNotifications.adminId, superAdmin.adminId),
+              eq(adminNotifications.link, link),
+            ),
+          )
+          .orderBy(adminNotifications.createdAt)
+      ).filter((row) => row.title.endsWith(` ${key}`));
     const newsOf = (key: string) =>
       news
         .filter(
@@ -550,11 +553,11 @@ describe.skipIf(!url || !ownerUrl)('the admin config API on PostgreSQL', () => {
       { value: 2, reason },
       { 'if-match': await etagOf(path) },
     );
-    expect([await bellOf(`/platform/remote-config/${key}`), newsOf(key)]).toEqual([[], []]);
+    expect([await bellOf('/platform/remote-config', key), newsOf(key)]).toEqual([[], []]);
     await approve(asked);
     expect([
-      await bellOf(`/platform/flags/${flag}`),
-      await bellOf(`/platform/remote-config/${key}`),
+      await bellOf(`/platform/flags/${flag}`, flag),
+      await bellOf('/platform/remote-config', key),
       newsOf(flag),
       newsOf(key),
     ]).toEqual([

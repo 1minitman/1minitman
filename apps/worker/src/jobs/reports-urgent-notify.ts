@@ -1,4 +1,4 @@
-import { EventTypeSchema, TimestampSchema } from '@1minitman/contracts';
+import { ADMIN_NOTICE_LINKS, EventTypeSchema, TimestampSchema } from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
@@ -46,7 +46,7 @@ export const UNBELLED_ALERT_MINUTES: WholeSetting = {
 
 export const urgentReportDedupeKey = (reportId: string) => `urgent-report:${reportId}`;
 export const urgentReportLink = (caseId: string | null) =>
-  caseId ? `/safety/cases/${caseId}` : '/safety/reports';
+  caseId ? ADMIN_NOTICE_LINKS.case(caseId) : ADMIN_NOTICE_LINKS.reports();
 
 /** The admin stream message, as the API hub publishes one (`permission: null`: this admin only). */
 export const urgentReportMessage = (

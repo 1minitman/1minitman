@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { otpFailoverState, type FailoverState, type QuerySql } from '@1minitman/db';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
@@ -10,7 +11,6 @@ import { notifySuperAdmins } from '../platform/super-admins';
 /** A probe that has not answered after this long failed (GAP-MOD02-32: fixed, not a key). */
 export const PROBE_TIMEOUT_MS = 5_000;
 export const VENDOR_FAILOVER_TYPE = 'vendor.failover';
-export const VENDORS_LINK = '/platform/vendors';
 
 /** What a probe stores: no body, header or address, ever. */
 export interface ProbeResult {
@@ -122,7 +122,7 @@ export const checkVendors = async (
     notified = await notifySuperAdmins(sql, {
       type: VENDOR_FAILOVER_TYPE,
       title: `${before.active ?? '-'} → ${after.active ?? '-'}`,
-      link: VENDORS_LINK,
+      link: ADMIN_NOTICE_LINKS.vendors(),
       dedupeKey: `${VENDOR_FAILOVER_TYPE}:${changed}:${streak ?? 'none'}`,
     });
   }

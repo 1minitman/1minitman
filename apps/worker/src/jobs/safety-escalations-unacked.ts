@@ -1,8 +1,12 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { readWholeSetting, type WholeSetting } from '../config/settings';
 import { defineJob } from '../platform/job';
 import { ESCALATION_PERMISSION } from './checkin-jobs';
+
+/** The escalation's page without its id; the SQL appends the id (P-1105, ADMIN_NOTICE_LINKS). */
+const ESCALATION_LINK_PREFIX = ADMIN_NOTICE_LINKS.escalation('');
 
 // `safety.escalations_unacked` (P-1086, TRX-862; P-1082 survey #4; migration 0320), every minute:
 // an escalation nobody has acknowledged within `safety.ack_alert_minutes` (5: TR §14, ADR-0036,
@@ -43,7 +47,7 @@ export const alertUnackedEscalations = async (
       INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
       SELECT DISTINCT u.id, ${ESCALATION_UNACKED_TYPE}, 1,
              'Unacknowledged escalation ' || e.public_ref,
-             '/safety/escalations/' || e.id::text,
+             ${ESCALATION_LINK_PREFIX}::text || e.id::text,
              ${`${ESCALATION_UNACKED_TYPE}:`} || e.id::text
         FROM safety_escalations e
         CROSS JOIN admin_users u
