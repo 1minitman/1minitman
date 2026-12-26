@@ -7,7 +7,8 @@ import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platf
 // The admin's job applications (MOD-15-API-09 part a, P-0859; TRX-633; [ADM A29]; MOD-15 rule 20)
 // on the admin API's login. `job_applications` has no version column: an application's `ETag` is a
 // digest of what an edit may change (status and notes), so an edit made since the read is a 412.
-// A CV opens only by a signed, short-lived download of a clean upload, served as an attachment.
+// A CV opens only by a signed, short-lived download of a clean upload, served as an attachment,
+// and only while the stored object is still the file the scan passed (P-1053).
 
 export interface ApplicationRow {
   id: string;
@@ -59,6 +60,25 @@ const clean = ({ cursor_at: _cursor, ...row }: Raw): ApplicationRow => row;
 const EXTENSIONS: Record<string, string> = {
   'application/pdf': 'pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+};
+
+/**
+ * Whether the web upload at `key` in quarantine is still the file its scan recorded (P-1053,
+ * TRX-829): a HEAD on its size, then a streamed SHA-256 (the storage digest `complete` uses) against
+ * the recorded hash. A missing object, or a clean mark with no size or hash, does not match.
+ */
+export const matchesScan = async (
+  storage: Pick<ObjectStorage, 'head' | 'digest'>,
+  key: string,
+  recorded: { bytes: number | string | null; sha256: string | null },
+): Promise<boolean> => {
+  const bytes = Number(recorded.bytes);
+  if (recorded.sha256 === null || !Number.isSafeInteger(bytes) || bytes <= 0) return false;
+  const ref = { bucket: 'quarantine' as const, key };
+  const stored = await storage.head(ref);
+  if (!stored || stored.bytes !== bytes) return false;
+  const digest = await storage.digest(ref, { maxBytes: bytes });
+  return digest.outcome === 'hashed' && digest.bytes === bytes && digest.sha256 === recorded.sha256;
 };
 
 export const postgresApplicationsStore = (
@@ -131,13 +151,16 @@ export const postgresApplicationsStore = (
       const seconds = linkSeconds ? await linkSeconds() : DEFAULT_DOWNLOAD_URL_SECONDS;
       return withAuditedAdminTx(database, context, async (tx, audit) => {
         const [row] = (await tx.execute(sql`
-          SELECT a.reference, u.storage_key, u.mime_type, u.scan_status
+          SELECT a.reference, u.storage_key, u.mime_type, u.scan_status, u.bytes,
+                 encode(u.sha256, 'hex') AS sha256
             FROM job_applications a LEFT JOIN web_uploads u ON u.id = a.cv_upload_id
            WHERE a.id = ${id}::uuid`)) as unknown as {
           reference: string;
           storage_key: string | null;
           mime_type: string | null;
           scan_status: string | null;
+          bytes: number | null;
+          sha256: string | null;
         }[];
         if (!row) throw new ProblemError('not_found');
         if (!row.storage_key || row.scan_status !== 'clean') {
@@ -146,6 +169,13 @@ export const postgresApplicationsStore = (
               row.scan_status === 'pending'
                 ? 'The CV has not been scanned; until the real scanner runs it stays closed (GAP-MOD14-37).'
                 : 'The CV did not pass its scan.',
+          });
+        }
+        // P-1053: the stored object must still be the file the scan passed, its size and SHA-256
+        // as recorded with the clean mark, or nothing is signed.
+        if (!(await matchesScan(storage, row.storage_key, row))) {
+          throw new ProblemError('media_not_ready', {
+            detail: 'The stored CV is not the file that was scanned; it stays closed.',
           });
         }
         await audit({

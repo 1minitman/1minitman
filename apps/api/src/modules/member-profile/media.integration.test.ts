@@ -319,12 +319,17 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const url = new URL(grant.url);
         expect(url.origin).toBe(local.endpoint);
         expect(url.pathname).toBe(`/${QUARANTINE}/u/${member}/${grant.media_id}`);
+        // P-1053: create-only (If-None-Match signed and returned); 0310 set the seeded life to 300.
         expect(url.searchParams.get('X-Amz-SignedHeaders')).toBe(
-          'content-length;content-type;host',
+          'content-length;content-type;host;if-none-match',
         );
-        expect(url.searchParams.get('X-Amz-Expires')).toBe('600');
-        expect(grant.headers).toEqual({ 'Content-Type': 'image/jpeg', 'Content-Length': '1000' });
-        expect(grant.expires_at).toBe(new Date(START.getTime() + 600_000).toISOString());
+        expect(url.searchParams.get('X-Amz-Expires')).toBe('300');
+        expect(grant.headers).toEqual({
+          'Content-Type': 'image/jpeg',
+          'If-None-Match': '*',
+          'Content-Length': '1000',
+        });
+        expect(grant.expires_at).toBe(new Date(START.getTime() + 300_000).toISOString());
         expect(await assetRow(grant.media_id)).toMatchObject({
           status: 'quarantine',
           storage_key: `u/${member}/${grant.media_id}`,
@@ -357,7 +362,7 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
         const again = (await (await askUrl(member, {}, body)).res.json()) as Grant;
         expect(again.media_id).toBe(first.media_id);
         expect(again.url).not.toBe(first.url);
-        expect(again.expires_at).toBe(new Date(clock.getTime() + 600_000).toISOString());
+        expect(again.expires_at).toBe(new Date(clock.getTime() + 300_000).toISOString());
         // A changed declaration of the same file is taken over by the open upload.
         const png = (await (
           await askUrl(member, { mime_type: 'image/png' }, body)
