@@ -241,4 +241,20 @@ export const session = createSessionClient({
 });
 
 setAccessTokenRefresh(session.refreshAccessToken);
-setStandingRefusalHandler(() => void session.rereadMember());
+let standingRefused: () => void = () => undefined;
+
+/**
+ * What else a standing refusal refreshes (P-1102): set by the app's providers, which refetch the
+ * account status and entitlements at once. Returns the stop function.
+ */
+export const onStandingRefused = (handler: () => void): (() => void) => {
+  standingRefused = handler;
+  return () => {
+    if (standingRefused === handler) standingRefused = () => undefined;
+  };
+};
+
+setStandingRefusalHandler(() => {
+  standingRefused();
+  void session.rereadMember();
+});

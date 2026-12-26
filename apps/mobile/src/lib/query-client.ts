@@ -2,6 +2,7 @@ import { MutationCache, QueryCache, QueryClient, focusManager } from '@tanstack/
 import { AppState, type AppStateStatus } from 'react-native';
 import { toAppError } from './errors';
 import { REQUEST_POLICY } from './policy';
+import { freshFor, refetchOnFocus } from './query-families';
 import { reportError } from './sentry';
 
 /**
@@ -33,6 +34,9 @@ export const createQueryClient = () =>
       queries: {
         retry: shouldRetryQuery,
         retryDelay: (attempt) => retryDelay(attempt),
+        // P-1102 (TRX-876): freshness and focus refetch by family (`query-families.ts`).
+        staleTime: freshFor,
+        refetchOnWindowFocus: refetchOnFocus,
       },
       mutations: { retry: false },
     },

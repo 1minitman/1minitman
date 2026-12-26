@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { onFreshMe } from '@/lib/auth/restored-me';
-import { session } from '@/lib/auth/session';
+import { onStandingRefused, session } from '@/lib/auth/session';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { useSessionStore } from '@/stores/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
@@ -15,6 +15,7 @@ import { registerHelpSenders } from '@/lib/help';
 import { registerLocaleSender } from '@/lib/language';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
+import { refreshStanding } from '@/lib/query-families';
 import { watchReconnect } from '@/lib/reconnect';
 import { ME_KEY } from '@/lib/settings';
 import { clearLocalData } from '@/lib/sign-out';
@@ -58,6 +59,10 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
     () => onFreshMe((me, at) => queryClient.setQueryData(ME_KEY, me, { updatedAt: at })),
     [queryClient],
   );
+
+  // P-1102: a 403 `suspended` or 409 `deletion_state` refetches the status and entitlements now,
+  // however fresh they were (P-1012, X4).
+  useEffect(() => onStandingRefused(() => void refreshStanding(queryClient)), [queryClient]);
 
   useEffect(() => {
     const stopNetwork = watchNetwork();
