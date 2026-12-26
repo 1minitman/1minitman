@@ -207,17 +207,6 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     jobs: ['retention.purge'],
     source: '1MM-DB-06 §4 (Age-check ID); P-1053 (TRX-829); not in 1MM-DB-06 §5',
   },
-  // Not a 1MM-DB-06 §5 row: the website's media library (MOD-15), which DB-06 does not cover,
-  // purged since P-1070 (TRX-846; migration 0319); both periods are the owner's and counsel's.
-  {
-    id: 'cms_archived_media',
-    data: 'media_library rows and their objects (quarantine original, variants renditions)',
-    keptFor:
-      "A withdrawn story's photos retention.story_withdrawn_media_hours (24, owner to confirm) after the withdrawal; other archived items retention.cms_archived_media_days (unset: kept) after archiving",
-    then: 'Files and row deleted; kept while named live, behind an investor document or press item, or under a legal hold on a story partner',
-    jobs: ['retention.purge'],
-    source: 'P-1070 (TRX-846); DB-06 silent: periods set by counsel',
-  },
   // Not a 1MM-DB-06 §5 row: privacy request evidence (P-0759; TRX-536; migration 0222), owned by
   // the request, its period proposed pending legal confirmation (GAP-MOD16-60).
   {

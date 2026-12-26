@@ -45,20 +45,29 @@ export const ABANDON_MARGIN_SETTING = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Held as evidence: a report or an appeal points at the asset. `report_evidence` would lose the link
- * (ON DELETE SET NULL) and `appeal_evidence` refuses the delete (RESTRICT), so the asset and its
- * objects stay until MOD-09 releases the case (TRX-207). Held under a legal hold on its member
- * (`has_legal_hold('user', …)`, a hold waiting for approval included): retention jobs keep the
- * data while it is live [SQL legal_holds] (GAP-MOD10-90, coordinator 15 Dec 2026). P-1054 (TRX-830,
- * M2): also held while an age check points at it, a report is about it (the references
- * `evidence-release.ts` respects), or a moderation case on it is still open (a face review the
- * member asked for, a media review).
+ * Held as evidence: a report or an appeal points at the asset. `appeal_evidence` refuses the delete
+ * (RESTRICT), so the asset and its objects stay until MOD-09 releases the case (TRX-207). A
+ * `report_evidence` row holds it only until `evidence.freeze` has settled it (P-1063, migration
+ * 0316): once its file is copied (or was found gone), the evidence no longer needs the live asset,
+ * and the row loses the link (ON DELETE SET NULL, which 0316's trigger allows only then). Held
+ * under a legal hold on its member (`has_legal_hold('user', …)`, a hold waiting for approval
+ * included): retention jobs keep the data while it is live [SQL legal_holds] (GAP-MOD10-90,
+ * coordinator 15 Dec 2026).
+ * P-1054 (TRX-830, M2): also held while an age check points at it, a report is about it (unless that
+ * report's evidence row for it is frozen), or a moderation case on it is still open.
  */
-const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r WHERE r.media_id = m.id)
+// P-1054 with P-1063: a report whose subject is the media holds it unless that report's
+// evidence row for the media is frozen ('copied' or 'source_missing' both count, coordinator
+// 26 Dec 2026); a subject report with no evidence row holds it until the report is purged.
+const notHeld = sql`NOT EXISTS (SELECT 1 FROM report_evidence r
+                                 WHERE r.media_id = m.id AND r.frozen_state IS NULL)
                 AND NOT EXISTS (SELECT 1 FROM appeal_evidence a WHERE a.media_id = m.id)
                 AND NOT EXISTS (SELECT 1 FROM age_verification_requests av WHERE av.media_id = m.id)
                 AND NOT EXISTS (SELECT 1 FROM reports rs
-                                 WHERE rs.subject_type = 'media' AND rs.subject_id = m.id)
+                                 WHERE rs.subject_type = 'media' AND rs.subject_id = m.id
+                                   AND NOT EXISTS (SELECT 1 FROM report_evidence e
+                                                    WHERE e.report_id = rs.id AND e.media_id = m.id
+                                                      AND e.frozen_state IS NOT NULL))
                 AND NOT EXISTS (SELECT 1 FROM moderation_cases c
                                  WHERE c.source_table = 'media_assets' AND c.source_id = m.id
                                    AND c.status NOT IN ('decided', 'closed'))
