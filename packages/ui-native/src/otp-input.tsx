@@ -55,7 +55,7 @@ export const OtpInput = ({
             key={index}
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
-            className={`h-12 min-w-touch flex-1 items-center justify-center rounded-sm border ${
+            className={`min-h-12 min-w-touch flex-1 items-center justify-center rounded-sm border ${
               error ? 'border-error' : current ? 'border-fg' : 'border-border-strong'
             }`}
             testID={`${testID}.box.${index}`}
@@ -78,7 +78,7 @@ export const OtpInput = ({
         editable={editable}
         autoFocus={autoFocus}
         caretHidden
-        className="absolute inset-0 text-transparent opacity-0"
+        className="absolute inset-0 text-transparent opacity-[0.02]"
         testID={testID}
       />
     </Pressable>

@@ -51,7 +51,7 @@ const MODES = [
   <div class="mx-auto flex h-16 max-w-(--container-page) items-center gap-6 px-4 md:h-[72px]">
     <a
       href={localizedPath(locale, '/')}
-      aria-label="1minitman home"
+      aria-label={t('site.header.homeLabel')}
       class="flex items-center gap-2 text-h3 font-extrabold"
       data-testid="header.brand.home"
     >
@@ -60,7 +60,7 @@ const MODES = [
     </a>
     {
       links.length > 0 && (
-        <nav aria-label="Main" class="hidden gap-6 md:flex">
+        <nav aria-label={t('site.header.navLabel')} class="hidden gap-6 md:flex">
           {links.map((link) => (
             <a href={localizedPath(locale, link.path)} class="text-body text-fg-2 hover:text-fg">
               {link.label}

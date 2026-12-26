@@ -149,6 +149,9 @@ importers:
       '@1minitman/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@1minitman/redaction':
+        specifier: workspace:*
+        version: link:../../packages/redaction
       '@1minitman/ui-web':
         specifier: workspace:*
         version: link:../../packages/ui-web
@@ -158,6 +161,9 @@ importers:
       '@hookform/resolvers':
         specifier: 'catalog:'
         version: 7.0.10(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.7)
+      '@sentry/react':
+        specifier: 11.16.0
+        version: 11.16.0(react@19.3.0)
       '@simplewebauthn/browser':
         specifier: 14.0.0
         version: 14.0.0
@@ -370,6 +376,9 @@ importers:
       expo-haptics:
         specifier: ~58.0.8
         version: 58.0.8(expo@58.1.4)
+      expo-image:
+        specifier: ~58.0.19
+        version: 58.0.19(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
       expo-image-manipulator:
         specifier: ~58.0.16
         version: 58.0.16(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)
@@ -391,6 +400,9 @@ importers:
       expo-router:
         specifier: ~58.1.1
         version: 58.1.1(ad33946889f5a043c024330f5e15d99a)
+      expo-screen-capture:
+        specifier: ~58.0.6
+        version: 58.0.6(expo@58.1.4)(react@19.3.0)
       expo-secure-store:
         specifier: ~58.0.4
         version: 58.0.4(expo@58.1.4)
@@ -6165,6 +6177,17 @@ packages:
     peerDependencies:
       expo: '*'
 
+  expo-image@58.0.19:
+    resolution: {integrity: sha512-coIyqT5vv1wAcHnfqMyKeeyqj2vjGvVhihf5BTbcyf1sqLVU7tkCWyO+AA9ilmqCF0/1NkhevNLW/iu6bGaaVg==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
+      react-native: '*'
+      react-native-web: '*'
+    peerDependenciesMeta:
+      react-native-web:
+        optional: true
+
   expo-json-utils@58.0.1:
     resolution: {integrity: sha512-jNHNElOUPz2/vW3CbDKRn6tTF6eE9wwVbh/Isnqp5c/CdTcONzFVR3YHN3WQ05PnkmieyEqVfeOusOd1X9FDtQ==}
 
@@ -6280,6 +6303,12 @@ packages:
         optional: true
       react-server-dom-webpack:
         optional: true
+
+  expo-screen-capture@58.0.6:
+    resolution: {integrity: sha512-mJLGEyoP0TiQjxL/+x0pmvx9/QXVzGa4vywVLeH2InEPUTGsqWm5AYW6fQghauch5RmafkMr6oyoxy8RZu/zoA==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
 
   expo-secure-store@58.0.4:
     resolution: {integrity: sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==}
@@ -15294,6 +15323,13 @@ snapshots:
       expo: 58.1.4(@babel/core@7.29.13)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.1)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.3(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
       expo-image-loader: 58.0.3(expo@58.1.4)
 
+  expo-image@58.0.19(expo@58.1.4)(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0):
+    dependencies:
+      expo: 58.1.4(@babel/core@7.29.13)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.1)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.3(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
+      react-native: 0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0)
+      sf-symbols-typescript: 2.2.0
+
   expo-json-utils@58.0.1: {}
 
   expo-keep-awake@58.0.4(expo@58.1.4)(react@19.3.0):
@@ -15420,6 +15456,11 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'
+
+  expo-screen-capture@58.0.6(expo@58.1.4)(react@19.3.0):
+    dependencies:
+      expo: 58.1.4(@babel/core@7.29.13)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.1.1)(react-dom@19.3.0(react@19.3.0))(react-native-worklets@0.13.3(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.2(@babel/core@7.29.13)(@react-native/metro-config@0.88.2(@babel/core@7.29.13))(@types/react@19.3.0)(react@19.3.0))(react@19.3.0)(typescript@6.0.3)
+      react: 19.3.0
 
   expo-secure-store@58.0.4(expo@58.1.4):
     dependencies:

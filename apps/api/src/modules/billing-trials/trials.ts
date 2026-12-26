@@ -72,7 +72,11 @@ export const refusalOf = (code: string | undefined): ProblemError | null => {
     case 'MT004':
       return new ProblemError('dependency_unavailable', { detail: 'Identity not available.' });
     case 'MT005':
-      return new ProblemError('dependency_unavailable', { detail: 'No trial on the price.' });
+      return new ProblemError(
+        'dependency_unavailable',
+        { detail: 'No trial on the price.' },
+        { expected: true },
+      );
     default:
       return null;
   }

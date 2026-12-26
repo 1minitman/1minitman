@@ -1,7 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
-import IntroScreen from '@/app/intro/[matchId]/index';
+import IntroScreen, { shownLeft } from '@/app/intro/[matchId]/index';
+import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
@@ -21,6 +22,8 @@ jest.mock('expo-router', () => ({
   },
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// D6's focus effect here is the refetch; leaving once blocked is tested in its own file (P-1044).
+jest.mock('@/lib/use-leave-if-blocked', () => ({ useLeaveIfBlocked: jest.fn() }));
 const mockHaptic = jest.fn();
 jest.mock('@/lib/haptics', () => ({ useHaptic: jest.fn(() => mockHaptic) }));
 jest.mock('@/lib/discovery', () => ({
@@ -124,6 +127,9 @@ const open = async () => {
 };
 
 beforeEach(() => {
+  // Opened from D5 (the member's tap arms it, P-1045); a link is tested on its own below.
+  clearArmedIntros();
+  armIntro('0190f0f0-0000-7000-8000-0000000000a9');
   jest.clearAllMocks();
   mockBus.clear();
   mockFocus.effect = null;
@@ -228,15 +234,20 @@ test('a 429 holds Send until its wait is over (P-1012)', async () => {
 });
 
 test('10 s left: the double-soft haptic plays once', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
   calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW + 8_000).toISOString() }));
   await open();
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:08 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  // P-1076 (1MM-STD-03 section 7.4 rule 5): the turning point is said, once.
+  expect(announce).toHaveBeenCalledWith('0:08 left');
+  announce.mockClear();
   // The next tick: still under 10 s, no second haptic.
   jest.spyOn(Date, 'now').mockReturnValue(NOW + 1_000);
   await act(() => new Promise((r) => setTimeout(r, 1_100)));
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:07 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
+  expect(announce).not.toHaveBeenCalled();
 });
 
 test('untimed: no ring', async () => {
@@ -422,4 +433,26 @@ describe('MF2 voice notes (P-0863)', () => {
     expect(calls.sendVoice).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('intro.voice.error')).toBeOnTheScreen();
   });
+});
+
+test('from a link: nothing opens the intro until the member taps Start (P-1045)', async () => {
+  clearArmedIntros();
+  await open();
+  expect(screen.getByTestId('intro.start.body')).toHaveTextContent(/starts once you're both here/);
+  expect(calls.open).not.toHaveBeenCalled();
+  // Focus (the first one is the opening's own, so twice) does not open it either.
+  await act(() => mockFocus.effect?.());
+  await act(() => mockFocus.effect?.());
+  expect(calls.open).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByTestId('intro.start'));
+  await flush();
+  expect(calls.open).toHaveBeenCalledTimes(1);
+});
+
+test('with reduced motion the number steps every 10 s, never below the time left (P-1077)', () => {
+  expect(shownLeft(43, true)).toBe(50);
+  expect(shownLeft(40, true)).toBe(40);
+  expect(shownLeft(1, true)).toBe(10);
+  expect(shownLeft(0, true)).toBe(0);
+  expect(shownLeft(43, false)).toBe(43);
 });

@@ -4,6 +4,8 @@
 // Built as <details>, so it opens and its links work without JavaScript; the script hides the
 // languages the config disables, keeps the anchor, stores the choice and closes on Escape.
 import { translate, type Locale } from '@1minitman/i18n';
+import { PUBLIC_API_URL } from 'astro:env/client';
+import { buildLocales } from '../lib/build-locales';
 import { BUILT_NATIVE_NAMES, switcherItems, type SiteLocaleCode } from '../lib/language';
 
 interface Props {
@@ -15,7 +17,9 @@ interface Props {
   place: 'header' | 'footer';
 }
 const { locale, path, available, place } = Astro.props;
-const items = switcherItems(locale, path, available);
+// P-1084: one link per locale this build makes; the config read below still hides any it
+// disables later, until the rebuild that change queues.
+const items = switcherItems(locale, path, available, await buildLocales(PUBLIC_API_URL));
 const label = translate(locale, 'site.language.label');
 const current = BUILT_NATIVE_NAMES[locale];
 ---

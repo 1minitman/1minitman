@@ -4,7 +4,7 @@ import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ProblemError, type ProblemDetails } from '../errors';
-import type { AppEnv } from './context';
+import type { AppEnv, RequestProblem } from './context';
 import { matchedRoutes } from 'hono/route';
 import { errorSummary, framesOnly } from '@1minitman/redaction';
 
@@ -40,12 +40,40 @@ export const requestPathForOutput = (c: Context<AppEnv>) => {
   return template ?? c.req.path;
 };
 
-/** Writes `application/problem+json`; `instance` is the route template (see `requestPathForOutput`). */
+/** What a problem carries besides its body (P-1088, TRX-864); see `RequestProblem`. */
+export interface ProblemOptions {
+  /** Log-only ids from the server's session context; never in the body or Sentry. */
+  fields?: Record<string, string>;
+  /** A 5xx that describes a state, not a fault (`ProblemError`'s `expected`). */
+  expected?: boolean;
+  /** The error that was thrown, when one was. */
+  error?: unknown;
+}
+
+/**
+ * Writes `application/problem+json`; `instance` is the route template (see `requestPathForOutput`).
+ * It also records the problem on the context (`problem`), so the request's log line, Sentry and
+ * the rollup see every problem, thrown or answered directly (P-1088, TRX-864).
+ */
 export const problemResponse = (
   c: Context<AppEnv>,
   code: ProblemCode,
   details: ProblemDetails = {},
+  options: ProblemOptions = {},
 ) => {
+  const status = PROBLEM_CODES[code].status;
+  // A 5xx answered directly (a guard's fail-closed refusal) has no error of its own: one made
+  // here gives Sentry the stack of the place that answered.
+  const error =
+    options.error ??
+    (status >= 500 ? new ProblemError(code, { detail: details.detail }) : undefined);
+  c.set('problem', {
+    code,
+    status,
+    ...(options.fields ? { fields: options.fields } : {}),
+    expected: options.expected === true || code === 'maintenance',
+    ...(error !== undefined ? { error } : {}),
+  });
   const body = buildProblem(code, requestPathForOutput(c), c.get('requestId'), details);
   const headers: Record<string, string> = { 'Content-Type': PROBLEM_CONTENT_TYPE };
   if (body.retry_after_seconds !== undefined) {
@@ -74,13 +102,25 @@ const HTTP_EXCEPTION_CODES: Partial<Record<number, ProblemCode>> = {
   504: 'provider_timeout',
 };
 
+/**
+ * The problem this request was answered with, or undefined. A problem recorded by a response that
+ * was not sent (one guard of `requireAnyAdmin` refused, another let the request through) does not
+ * count: its status must be the response's.
+ */
+export const currentProblem = (c: Context<AppEnv>): RequestProblem | undefined => {
+  const problem = c.get('problem');
+  return problem && problem.status === c.res.status ? problem : undefined;
+};
+
 export const notFoundHandler: NotFoundHandler<AppEnv> = (c) => problemResponse(c, 'not_found');
 
 export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
-  if (error instanceof ProblemError) return problemResponse(c, error.code, error.details);
+  if (error instanceof ProblemError) {
+    return problemResponse(c, error.code, error.details, { error, expected: error.expected });
+  }
   if (error instanceof HTTPException) {
     const code = HTTP_EXCEPTION_CODES[error.status];
-    if (code) return problemResponse(c, code);
+    if (code) return problemResponse(c, code, {}, { error });
   }
   // A failed query's message holds its parameters (P-0468): for one, only the driver code and the
   // cause's class are logged, and the stack keeps its frames, not the message line.
@@ -91,5 +131,5 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
     ...(summary.cause ? { cause: summary.cause } : {}),
     stack: summary.query ? framesOnly(error) : error.stack,
   });
-  return problemResponse(c, 'internal');
+  return problemResponse(c, 'internal', {}, { error });
 };

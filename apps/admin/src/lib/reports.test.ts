@@ -118,6 +118,7 @@ describe('A14 reports (P-0791)', () => {
       media_id: '0191a2b3-c4d5-7e6f-8a9b-9f0000000001',
       url: 'https://media.example.test/x',
       url_expires_at: '2026-12-21T10:05:00Z',
+      frozen: false,
     };
     expect(mediaExpired(media, now)).toBe(false);
     expect(mediaExpired(media, now + 5 * 60_000)).toBe(true);

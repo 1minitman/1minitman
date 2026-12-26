@@ -50,6 +50,22 @@ test.describe('member actions (A11)', () => {
     await expect(page.getByTestId('member_actions.ban')).toHaveCount(0);
   });
 
+  test('Escape closes the open list and puts focus back on Actions (P-1080 (TRX-856))', async ({
+    page,
+  }) => {
+    await open(page, { permissions: ['users.read', 'sessions.revoke'] });
+    const opener = page.getByTestId('member_actions.open');
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Tab');
+    await expect(page.getByTestId('member_actions.revoke_sessions')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByTestId('member_actions.revoke_sessions')).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  });
+
   test('rule 15: an under-18 reason is offered in the Ban dialog only', async ({ page }) => {
     await open(page);
     await page.getByTestId('member_actions.open').click();

@@ -8,8 +8,10 @@ import {
   SegmentedControl,
   StatusBadge,
   TextInput,
+  useGroupError,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -338,6 +340,8 @@ function ScheduleForm() {
   const { sent, add } = useSent();
   const [draft, setDraft] = useState<MaintenanceDraft>(newMaintenanceDraft);
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const errors = maintenanceErrors(draft);
   // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
   const [server, setServer] = useState<Partial<Record<MaintenanceField, string>>>({});
@@ -349,11 +353,16 @@ function ScheduleForm() {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : server[field];
   };
+  // P-1079 (TRX-855): the platforms error is tied to the platforms group.
+  const platformsError = useGroupError(errorOf('platforms'));
 
   const submit = () => {
     setTried(true);
     setServer({});
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     create.mutate(maintenanceBody(draft), {
       onSuccess: (request) => {
         add([request]);
@@ -367,6 +376,7 @@ function ScheduleForm() {
         const fields = fieldErrorsOf(problem, SERVER_FIELDS, (field) => t(FIELD_LABEL[field]));
         if (anyFieldError(fields)) {
           setServer(fields);
+          focusInvalid();
           return;
         }
         toast.show({ tone: 'error', message: problemMessage(problem) });
@@ -385,6 +395,7 @@ function ScheduleForm() {
       </h2>
       <SentNotices sent={sent} />
       <ErrorSummary
+        focused
         errors={
           tried && errors.length > 0
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
@@ -400,7 +411,7 @@ function ScheduleForm() {
         onChange={(kind: Kind) => change({ kind })}
         data-testid="maintenance.kind"
       />
-      <fieldset className="flex flex-col gap-1">
+      <fieldset className="flex flex-col gap-1" {...platformsError.group}>
         <legend className="font-bold">{t('admin.maintenance.field_where')}</legend>
         <span className="flex flex-wrap gap-4">
           {WHERE.map((where) => (
@@ -421,7 +432,11 @@ function ScheduleForm() {
             </label>
           ))}
         </span>
-        {errorOf('platforms') ? <p className="text-error">{errorOf('platforms')}</p> : null}
+        {errorOf('platforms') ? (
+          <p id={platformsError.errorId} className="text-error">
+            {errorOf('platforms')}
+          </p>
+        ) : null}
       </fieldset>
       <div className="grid gap-4 md:grid-cols-2">
         <Field

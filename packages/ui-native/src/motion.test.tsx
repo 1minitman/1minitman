@@ -2,7 +2,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import type * as Reanimated from 'react-native-reanimated';
 import { useReducedMotion } from 'react-native-reanimated';
-import { useReduceMotion } from './motion';
+import type { ReactNode } from 'react';
+import { ReduceMotionProvider, useReduceMotion } from './motion';
 
 jest.mock('react-native-reanimated', () => ({
   ...jest.requireActual<typeof Reanimated>('react-native-reanimated'),
@@ -55,5 +56,35 @@ describe('useReduceMotion', () => {
     });
     expect(seen[0]).toBe(true);
     expect(seen).not.toContain(false);
+  });
+});
+
+describe("the member's own choice (user_settings.reduce_motion, P-1077)", () => {
+  const withMember =
+    (value: boolean | null) =>
+    ({ children }: { children: ReactNode }) => (
+      <ReduceMotionProvider value={value}>{children}</ReduceMotionProvider>
+    );
+  const phone = (enabled: boolean) => {
+    jest.mocked(useReducedMotion).mockReturnValue(enabled);
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(enabled);
+  };
+
+  it('true wins over a phone that moves', async () => {
+    phone(false);
+    const hook = await renderHook(() => useReduceMotion(), { wrapper: withMember(true) });
+    expect(hook.result.current).toBe(true);
+  });
+
+  it('false wins over a phone set to reduce motion', async () => {
+    phone(true);
+    const hook = await renderHook(() => useReduceMotion(), { wrapper: withMember(false) });
+    expect(hook.result.current).toBe(false);
+  });
+
+  it('null follows the phone', async () => {
+    phone(true);
+    const hook = await renderHook(() => useReduceMotion(), { wrapper: withMember(null) });
+    expect(hook.result.current).toBe(true);
   });
 });

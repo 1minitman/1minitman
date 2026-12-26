@@ -1,9 +1,11 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { writeErasureLogEntry, type ErasureLogStorage } from '../erasure/log';
 import { TOMBSTONE_RULED, unsignedCounselRows } from '../erasure/manifest';
 import { eraseMemberRows, type StepCounts } from '../erasure/steps';
 import type { ExportStorage } from '../exports/settings';
+import { freezeEvidence } from '../evidence/freeze';
 import { purgeMemberMedia } from '../media/purge';
 import type { MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
@@ -11,6 +13,9 @@ import type { Logger } from '../platform/logger';
 
 /** Deletions handled per run; the next run takes the rest. */
 export const ERASURE_RUN_BATCH = 25;
+
+/** Executed deletions whose log object is still to be written, caught up per run (P-1060). */
+export const ERASURE_LOG_BATCH = 100;
 
 /** The longest error text kept on the deletion (0209's check): a code and a class, never data. */
 const ERROR_MAX = 200;
@@ -52,6 +57,8 @@ export interface ErasureRunDeps {
   /** Read at run time, so a worker without storage settings still starts. */
   media: () => MediaStorage;
   exports: () => ExportStorage;
+  /** The erasure log outside the database (P-1060, TRX-836; 1MM-DB-06 §10.2), read at run time. */
+  log: () => ErasureLogStorage;
   /** Read when each run starts (fail closed: unset or empty is gated like production). */
   appEnv: () => string | undefined;
 }
@@ -105,6 +112,10 @@ type Outcome =
  * erased, never less:
  *   1. a legal hold on the member skips it (MOD-16 rule 19), counted on the row;
  *   2. the export archives leave the `exports` bucket, the hold re-checked immediately before;
+ *      then the report and appeal evidence that points at the member's media is frozen
+ *      (evidence/freeze.ts; P-1063, coordinator's ruling): the copies are evidence, kept for its
+ *      12-month retention, and a copy that cannot be written fails the attempt before any row or
+ *      object goes, so it is retried;
  *   3. one transaction: the deletion locked and still scheduled and due, the hold checked once more,
  *      then every row (erasure/steps.ts), the media soft-deleted, the deletion `executed`;
  *   4. the media objects go asset by asset (media/purge.ts), each re-checking evidence and the hold
@@ -136,6 +147,14 @@ const eraseOne = async (
     }
   }
   await afterArchives?.();
+
+  if (deps.media.ok) {
+    const frozen = await freezeEvidence(database, deps.media, {
+      memberId: member,
+      ...(signal ? { signal } : {}),
+    });
+    if (frozen.failed > 0) throw new Error('evidence freeze failed');
+  }
 
   const result = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -169,10 +188,64 @@ const eraseOne = async (
   return { kind: 'executed', counts: result.counts, media: mediaPurged, exports: deletedKeys.size };
 };
 
-/** Every scheduled deletion now due, least recently held first, so held ones never starve the rest. */
+interface ExecutedDeletion {
+  id: string;
+  user_id: string;
+  executed_at: string;
+}
+
+/**
+ * Writes the log object of each executed deletion not yet logged (`erasure_logged_at` NULL), then
+ * marks it. `ids` limits it to those deletions; `scope` to a run's `onlyIds`. A failed write is
+ * logged (its error label only) and left for the next run: it never fails or undoes the erasure.
+ */
+const logExecuted = async (
+  database: Database,
+  log: Extract<ErasureLogStorage, { ok: true }>,
+  scope: string | null,
+  { logger, signal }: { logger?: Logger; signal?: AbortSignal },
+): Promise<{ logged: number; failed: number }> => {
+  const rows = (await database.db.execute(sql`
+    SELECT id::text AS id, user_id::text AS user_id,
+           to_char(executed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS executed_at
+      FROM account_deletions
+     WHERE status = 'executed' AND executed_at IS NOT NULL AND erasure_logged_at IS NULL
+       AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
+     ORDER BY executed_at, id
+     LIMIT ${ERASURE_LOG_BATCH}`)) as unknown as ExecutedDeletion[];
+  const result = { logged: 0, failed: 0 };
+  for (const row of rows) {
+    if (signal?.aborted) break;
+    try {
+      await writeErasureLogEntry(
+        log.target,
+        { deletion_id: row.id, user_id: row.user_id, executed_at: row.executed_at },
+        signal,
+        log.hmacKey,
+      );
+      await database.db.execute(sql`
+        UPDATE account_deletions SET erasure_logged_at = now()
+         WHERE id = ${row.id}::uuid AND erasure_logged_at IS NULL`);
+      result.logged += 1;
+    } catch (error) {
+      result.failed += 1;
+      logger?.error('erasure log write failed; retried next run', {
+        deletion: row.id,
+        error: errorLabel(error),
+      });
+    }
+  }
+  return result;
+};
+
+/**
+ * Every scheduled deletion now due, least recently held first, so held ones never starve the rest.
+ * With the erasure log configured, executed deletions not yet logged are written first (the catch
+ * up), and each deletion executed here is written once its transaction has committed.
+ */
 export const runErasure = async (
   database: Database,
-  deps: { media: MediaStorage; exports: ExportStorage },
+  deps: { media: MediaStorage; exports: ExportStorage; log?: ErasureLogStorage },
   {
     signal,
     logger,
@@ -187,6 +260,9 @@ export const runErasure = async (
   } = {},
 ): Promise<ErasureRunCounts> => {
   const scope = onlyIds ? `{${onlyIds.join(',')}}` : null;
+  const log = deps.log?.ok ? deps.log : null;
+  const logContext = { ...(logger ? { logger } : {}), ...(signal ? { signal } : {}) };
+  if (log) await logExecuted(database, log, scope, logContext);
   const due = (await database.db.execute(sql`
     SELECT id::text AS id, user_id::text AS user_id, keep_face_fingerprint
       FROM account_deletions
@@ -206,6 +282,14 @@ export const runErasure = async (
         counts.executed += 1;
         counts.media += outcome.media;
         counts.exports += outcome.exports;
+        // After the commit; its failures are its own, never the erasure's (P-1060).
+        if (log)
+          await logExecuted(database, log, `{${deletion.id}}`, logContext).catch((error) =>
+            logger?.error('erasure log write failed; retried next run', {
+              deletion: deletion.id,
+              error: errorLabel(error),
+            }),
+          );
       }
     } catch (error) {
       counts.failed += 1;
@@ -220,10 +304,41 @@ export const runErasure = async (
 };
 
 /**
+ * The run's storage: the media and exports buckets and the erasure log. Missing settings fail the
+ * run before it touches a row, except in `local`, where the objects (and the log) are skipped with
+ * a warning.
+ */
+export const erasureStorage = (
+  deps: Pick<ErasureRunDeps, 'media' | 'exports' | 'log'>,
+  appEnv: string,
+  logger: Logger,
+): { media: MediaStorage; exports: ExportStorage; log: ErasureLogStorage } => {
+  const media = deps.media();
+  const exports = deps.exports();
+  const log = deps.log();
+  const missing = [
+    ...(media.ok ? [] : media.missing),
+    ...(exports.ok ? [] : exports.missing),
+    ...(log.ok ? [] : log.missing),
+  ];
+  if (missing.length > 0 && appEnv !== 'local') {
+    throw new Error(`erasure.run is not configured: set ${missing.join(', ')}`);
+  }
+  if (missing.length > 0) logger.warn('erasure.run objects skipped: not configured', { missing });
+  // P-1064 (review of #1030): unsigned entries are accepted by the replay only by date (`--since`),
+  // so a hosted worker without the key says so on every run. Not fatal: erasure must not wait on it.
+  if (log.ok && !log.hmacKey && appEnv !== 'local') {
+    logger.warn('erasure log entries are unsigned: ERASURE_LOG_HMAC_KEY is not set');
+  }
+  return { media, exports, log };
+};
+
+/**
  * `erasure.run` (MOD-16-WRK-02 part two, P-0697; TRX-474; [TR §11]; 1MM-DB-06 §6): daily
  * (migration 0209). Destructive: never run on demand. Refuses to run in production until the
- * tombstone is ruled and counsel signs the manifest. Without storage settings it runs only in
- * `local` (the objects wait for retention.purge); elsewhere it fails before touching a row.
+ * tombstone is ruled and counsel signs the manifest. Without storage or erasure log settings it runs
+ * only in `local` (the objects wait for retention.purge, the log for a configured run); elsewhere it
+ * fails before touching a row.
  */
 export const createErasureRun = (deps: ErasureRunDeps) =>
   defineJob({
@@ -232,19 +347,8 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
       const appEnv = deps.appEnv() ?? '';
       const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
-      const media = deps.media();
-      const exports = deps.exports();
-      const missing = [...(media.ok ? [] : media.missing), ...(exports.ok ? [] : exports.missing)];
-      if (missing.length > 0 && appEnv !== 'local') {
-        throw new Error(`erasure.run is not configured: set ${missing.join(', ')}`);
-      }
-      if (missing.length > 0)
-        logger.warn('erasure.run objects skipped: not configured', { missing });
-      const counts = await runErasure(
-        database,
-        { media, exports },
-        signal ? { signal, logger } : { logger },
-      );
+      const storage = erasureStorage(deps, appEnv, logger);
+      const counts = await runErasure(database, storage, signal ? { signal, logger } : { logger });
       if (counts.executed + counts.held + counts.failed > 0)
         logger.info('erasure run', { ...counts });
     },

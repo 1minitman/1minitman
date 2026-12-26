@@ -123,7 +123,9 @@ export const mediaTx = (tx: Tx, memberId: string, signer?: VariantSigner): Media
           INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, sha256,
                                     upgrade_plan)
           SELECT next.id, ${member}, ${upload.kind}::media_kind_t,
-                 'u/' || ${memberId} || '/' || next.id::text, ${upload.mimeType}, ${upload.bytes},
+                 -- P-1055 (TRX-831): evidence under its own prefix (0311's insert policy).
+                 CASE WHEN ${upload.kind}::media_kind_t = 'evidence' THEN 'e/' ELSE 'u/' END
+                   || ${memberId} || '/' || next.id::text, ${upload.mimeType}, ${upload.bytes},
                  decode(${upload.sha256}, 'hex'), ${upload.upgradePlan}::plan_t
             FROM next
           RETURNING ${ASSET_COLUMNS}`),

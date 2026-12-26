@@ -134,12 +134,26 @@ describe('states', () => {
           tone="warning"
           title="You're offline."
           icon={Flag}
+          live
           action={<a href="/x">Details</a>}
         />
       </>,
     );
     expect(screen.getByRole('alert')).toHaveTextContent("Couldn't load evidence.");
     expect(screen.getByRole('status')).toHaveTextContent("You're offline.");
+  });
+
+  it('Notice is not a live region by default unless it is an error (P-1080 (TRX-856))', () => {
+    render(
+      <>
+        <Notice tone="info" title="Kill switches turn off at once." />
+        <Notice tone="success" title="Saved." />
+        <Notice title="Read only." />
+      </>,
+    );
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Kill switches turn off at once.')).toBeVisible();
   });
 
   it('ApprovalNotice gives the id, the expiry and the link', () => {

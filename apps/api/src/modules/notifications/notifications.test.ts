@@ -189,7 +189,8 @@ describe('/webhooks/termii signature', () => {
       eventId: 'tm_1:dnd_active_on_phone_number',
       eventType: 'sms.dnd_active_on_phone_number',
     });
-    expect(vendor.handles('sms.delivered')).toBe(true);
+    // P-1038 (L2): no consumer reads a receipt yet, so none is handed to processing.
+    expect(vendor.handles('sms.delivered')).toBe(false);
     expect(vendor.parse(termiiRequest('{"status":"Delivered"}'))).toBeNull();
     expect(vendor.parse(termiiRequest('{"message_id":"tm_1","status":" "}'))).toBeNull();
   });
@@ -229,7 +230,26 @@ describe('createNotifications()', () => {
       [...store.rows.values()].map((row) => [row.provider, row.eventType, row.status]),
     ).toEqual([
       ['resend', 'email.bounced', 'received'],
-      ['termii', 'sms.dnd_active_on_phone_number', 'received'],
+      ['termii', 'sms.dnd_active_on_phone_number', 'ignored'],
+    ]);
+  });
+
+  test('P-1038 L2: a verified Termii receipt is stored as ignored, signature valid, and never handed on', async () => {
+    const { store, intake } = intakeWith();
+    createNotifications({
+      env: env({ TERMII_SECRET_KEY: TERMII_SECRET }),
+      webhooks: intake,
+      logger: createLogger('error'),
+    });
+    const res = await post(routes(intake), '/termii', termiiRequest(receipt));
+    expect(res.status).toBe(200);
+    expect([...store.rows.values()]).toEqual([
+      expect.objectContaining({
+        provider: 'termii',
+        eventId: 'tm_1:dnd_active_on_phone_number',
+        signatureValid: true,
+        status: 'ignored',
+      }),
     ]);
   });
 
@@ -262,13 +282,19 @@ describe('createNotifications()', () => {
     }
   });
 
-  test('without a signing secret a vendor has no route, and the missing names are logged', async () => {
-    const { intake } = intakeWith();
+  test('P-1038 L9: without a signing secret a vendor answers 503 so it retries, stores nothing, and the missing names are logged', async () => {
+    const { store, intake } = intakeWith();
     const { logger, lines } = capture();
     createNotifications({ env: env(), webhooks: intake, logger });
     const app = routes(intake);
-    expect((await post(app, '/resend', resendRequest(bounce))).status).toBe(404);
-    expect((await post(app, '/termii', termiiRequest(receipt))).status).toBe(404);
+    for (const res of [
+      await post(app, '/resend', resendRequest(bounce)),
+      await post(app, '/termii', termiiRequest(receipt)),
+    ]) {
+      expect(res.status).toBe(503);
+      expect(((await res.json()) as { reason: string }).reason).toBe('dependency_unavailable');
+    }
+    expect(store.rows.size).toBe(0);
     expect(lines).toEqual([
       {
         level: 'warn',

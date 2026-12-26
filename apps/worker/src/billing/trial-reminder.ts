@@ -1,4 +1,6 @@
 import { enqueueNotification, withWorkerTx, type Database } from '@1minitman/db';
+import { formatMediumDate, formatUsd } from '@1minitman/i18n';
+import { planName, storeName } from './member-copy';
 
 // `billing.trial_reminder` (MOD-10-WRK-01, P-0521; plan §4.2, §4.3 rule 12; TRX-309). Hourly: N16
 // "Your free trial ends tomorrow" once, in the 24 hours before a store trial's first charge
@@ -12,11 +14,6 @@ import { enqueueNotification, withWorkerTx, type Database } from '@1minitman/db'
 export const TRIAL_REMINDER_BATCH = 200;
 /** N16 goes out this long before the charge [UF §10.2]. */
 export const TRIAL_REMINDER_HOURS = 24;
-
-const STORE_NAMES: Record<string, string> = { app_store: 'App Store', google_play: 'Google Play' };
-
-/** The price as shown in N16's copy: US dollars (GAP-MOD10-70: the store's local price). */
-export const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export const runTrialReminders = async (
   database: Database,
@@ -44,14 +41,18 @@ export const runTrialReminders = async (
       provider: string;
       trial_end: string;
       cents: number;
+      locale: string;
+      tz: string;
     }[]
   >`
     SELECT s.id::text AS id, s.user_id::text AS user_id, s.plan_code::text AS plan,
            s.provider::text AS provider, s.trial_end::text AS trial_end,
-           p.amount_usd_cents::int AS cents
+           p.amount_usd_cents::int AS cents,
+           u.locale::text AS locale, coalesce(pr.timezone, 'Africa/Lagos') AS tz
       FROM subscriptions s
       JOIN users u ON u.id = s.user_id
       JOIN prices p ON p.id = s.price_id
+      LEFT JOIN profiles pr ON pr.user_id = s.user_id
      WHERE s.status = 'trialing' AND s.provider IN ('app_store', 'google_play')
        AND s.trial_end > ${now.toISOString()}::timestamptz AND s.trial_end <= ${until.toISOString()}::timestamptz
        AND u.deleted_at IS NULL AND u.status <> 'deleted' ${scoped}
@@ -59,15 +60,18 @@ export const runTrialReminders = async (
   let reminded = 0;
   for (const row of due) {
     if (signal?.aborted) break;
+    // P-1083 (1MM-STD-17 §6): the plan and store in the member's locale, the day as a medium date
+    // in their locale and zone, and the price in the brand format (US dollars in every locale until
+    // GAP-STD17-02; GAP-MOD10-70: the store's local price).
     const result = await withWorkerTx(database, (tx) =>
       enqueueNotification(tx, {
         templateCode: 'N16',
         recipient: { kind: 'member', userId: row.user_id },
         params: {
-          plan: row.plan === 'gold' ? 'Gold' : 'Premium',
-          amount: usd(row.cents),
-          date: new Date(row.trial_end).toISOString().slice(0, 10),
-          store: STORE_NAMES[row.provider] ?? row.provider,
+          plan: planName(row.plan, row.locale),
+          amount: formatUsd(row.cents),
+          date: formatMediumDate(new Date(row.trial_end), row.locale, row.tz),
+          store: storeName(row.provider, row.locale),
         },
         dedupeKey: `n16:${row.id}:${new Date(row.trial_end).toISOString()}`,
       }),

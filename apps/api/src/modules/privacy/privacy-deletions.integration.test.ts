@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, withMemberTx, type Database } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import {
   adminAuditLog,
@@ -462,9 +463,29 @@ describe.skipIf(!ready)('member deletion, Keep and Erase now on PostgreSQL (MOD-
     for (const sessionId of [pair.sessionId, other.sessionId]) {
       expect(await redis.exists(sessionDenyKey(sessionId))).toBe(true);
     }
-    expect(await n20(id)).toEqual([{ date: scheduled_for }]);
+    // P-1083: a medium date in the member's locale and zone (en, the profile's Africa/Lagos).
+    expect(await n20(id)).toEqual([
+      { date: formatMediumDate(new Date(scheduled_for as string), 'en', 'Africa/Lagos') },
+    ]);
     // The revoked session is refused at once.
     expect((await keep(pair)).status).toBe(401);
+  });
+
+  test("rule 14 (P-1083): N20's date is a medium date in the member's locale and time zone", async () => {
+    const { id, pair } = await reauthed();
+    await database.db.execute(sql`UPDATE users SET locale = 'fr' WHERE id = ${id}::uuid`);
+    await database.db.execute(
+      sql`UPDATE profiles SET timezone = 'America/New_York' WHERE user_id = ${id}::uuid`,
+    );
+    const res = await ask(pair);
+    expect(res.status).toBe(201);
+    const { scheduled_for } = await json(res);
+    const [{ date }] = (await n20(id)) as [{ date: string }];
+    expect(date).toBe(
+      formatMediumDate(new Date(scheduled_for as string), 'fr', 'America/New_York'),
+    );
+    // The month as a word, never all-numeric, and never the instant itself.
+    expect(date).toMatch(/^\d{1,2} \p{L}+\.? \d{4}$/u);
   });
 
   test('rule 16: store_cancel_warned for an active or grace App Store subscription, not a cancelled one', async () => {

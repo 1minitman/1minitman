@@ -7,6 +7,7 @@ import {
   Select,
   TextInput,
   useToast,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -106,6 +107,8 @@ function GrantForm({ startRole, onClose }: { startRole: string; onClose: () => v
     reason: '',
   });
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const [refusal, setRefusal] = useState<string>();
   const role = useQuery({ ...roleQuery(draft.roleId), enabled: draft.roleId !== '' });
   const holders = useQuery({
@@ -132,7 +135,11 @@ function GrantForm({ startRole, onClose }: { startRole: string; onClose: () => v
   const submit = () => {
     setTried(true);
     setRefusal(undefined);
-    if (done || block || errors.length > 0 || writes.isPending) return;
+    if (done || block || writes.isPending) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     writes.mutate([{ op: 'grant', body: grantBody(draft) }], {
       onSuccess: (result) => {
         add(result.sent);
@@ -147,9 +154,10 @@ function GrantForm({ startRole, onClose }: { startRole: string; onClose: () => v
   const holderNames = new Intl.ListFormat('en-GB').format(others.map((id) => adminName(id, names)));
 
   return (
-    <div className="flex flex-col gap-4" data-testid="grant.form">
+    <div ref={summaryScope} className="flex flex-col gap-4" data-testid="grant.form">
       {tried && errors.length > 0 ? (
         <ErrorSummary
+          focused
           errors={errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))}
         />
       ) : null}

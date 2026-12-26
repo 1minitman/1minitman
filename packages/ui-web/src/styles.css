@@ -99,6 +99,16 @@
     outline: 2px solid var(--fg);
     outline-offset: 2px;
   }
+  /*
+   * P-1080 (TRX-856): reflow at 320 px (WCAG 1.4.10). A label that holds its text and a
+   * fixed-width TextInput/Select frame in one row may wrap the frame below the text and is
+   * never wider than its container; the frame's `max-w-full` then shrinks it to fit.
+   */
+  label:has(> [data-control-frame]) {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

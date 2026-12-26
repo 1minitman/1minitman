@@ -4,7 +4,9 @@
 // and the history rows, so this file only words and formats them. Both are shown whatever
 // `payments.flutterwave_web` says: the flag gates payment actions only (coordinator, 23 Dec 2026).
 
+import { formatMediumDate, formattingLocale, formatUsd, type Locale } from '@1minitman/i18n';
 import type { MessageKey } from './i18n';
+import { activeLocale } from './locale';
 
 /** The banners of `GET /v1/me/billing` (`BillingBanner`). */
 export type Banner =
@@ -46,28 +48,33 @@ export const isHttpsUrl = (value: string | null | undefined): value is string =>
   }
 };
 
-/** "23 Dec 2026", as the web app writes dates (en-GB, the member's own time zone). */
-export const dayOf = (iso: string, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    ...(timeZone ? { timeZone } : {}),
-  }).format(new Date(iso));
+/**
+ * "23 Dec 2026": the medium date of the active locale (1MM-STD-17 §6, `formatMediumDate`), in the
+ * member's own time zone (the browser's when none is given).
+ */
+export const dayOf = (iso: string, timeZone?: string, locale: Locale = activeLocale()) =>
+  formatMediumDate(
+    new Date(iso),
+    locale,
+    timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+  );
 
-/** "$2.50": USD cents with two decimals (1MM-STD-04 §17: prices show two decimals). */
-export const usd = (cents: number) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(cents / 100);
+/**
+ * "$2.50": USD cents in the brand format, two decimals in every locale (1MM-STD-04 §17,
+ * 1MM-STD-17 §6 `formatUsd`). A fraction of a cent rounds to the nearest cent.
+ */
+export const usd = (cents: number) => formatUsd(Math.round(cents));
 
 /**
  * What the card was charged in its own currency, when that is not USD: "NGN 3,750.00" from
- * minor units, with that currency's own number of decimals. Null when there is nothing to add
+ * minor units, with that currency's own number of decimals, in the active locale's formatting
+ * locale (en-NG for English and Naijá). Null when there is nothing to add
  * or the currency is not one Intl knows.
  */
 export const charged = (minor: number | null, currency: string | null): string | null => {
   if (minor === null || !currency || currency.toUpperCase() === 'USD') return null;
   try {
-    const format = new Intl.NumberFormat('en-GB', {
+    const format = new Intl.NumberFormat(formattingLocale(activeLocale()), {
       style: 'currency',
       currency: currency.toUpperCase(),
       currencyDisplay: 'code',

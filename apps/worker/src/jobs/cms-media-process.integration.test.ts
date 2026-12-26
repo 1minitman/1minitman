@@ -42,8 +42,10 @@ describe.skipIf(!ready)('cms.media.process on PostgreSQL and S3 (P-0857)', () =>
     },
   });
   // A JPEG with an APP1 (EXIF) segment, and the same without it.
-  const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9]);
-  const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9]);
+  const JPEG = Uint8Array.from([
+    0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+  ]);
+  const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]);
   const PDF = new TextEncoder().encode('%PDF-1.7 synthetic');
   const MP4 = Uint8Array.from([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 

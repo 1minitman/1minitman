@@ -39,6 +39,7 @@ import { ME_KEY, settingsCalls } from '@/lib/settings';
 import { useGroupRoom } from '@/lib/use-group-room';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { handOffSheet } from '@/lib/safety';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -553,7 +554,7 @@ export default function GroupRoomScreen() {
                   key={emoji}
                   accessibilityRole="button"
                   accessibilityLabel={fillMessage(t('chat.reactWith'), { emoji })}
-                  className="rounded-full bg-surface px-3 py-2"
+                  className="min-h-touch justify-center rounded-full bg-surface px-3 py-2"
                   testID={`group.react.${emoji}`}
                   onPress={() => react(actionsFor, emoji)}
                 >
@@ -601,6 +602,7 @@ export default function GroupRoomScreen() {
               onPress={() => {
                 const target = actionsFor;
                 setActionsFor(null);
+                handOffSheet(target.sender_id ?? '', { name: target.sender_nickname ?? '' });
                 router.push({
                   pathname: '/report/[userId]',
                   params: {
@@ -608,7 +610,6 @@ export default function GroupRoomScreen() {
                     context: 'chat_actions',
                     subjectType: 'group_message',
                     subjectId: target.id,
-                    name: target.sender_nickname ?? '',
                   },
                 });
               }}

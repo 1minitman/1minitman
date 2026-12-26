@@ -1,13 +1,7 @@
-import { useEffect, useState } from 'react';
-import {
-  AccessibilityInfo,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-  type TextInputProps,
-} from 'react-native';
+import { useState } from 'react';
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native';
 import { Text } from './text';
+import { useThemeColor } from './theme';
 
 /** The words of the Show / Hide control. The component has no words of its own. */
 export interface TextFieldToggle {
@@ -47,7 +41,8 @@ export interface TextFieldProps extends Omit<
 }
 
 /**
- * A labelled single-line input, 48 px high, with a hint, an error and an optional Show / Hide
+ * A labelled input, at least 48 px high and growing with the system text size (P-1075; 1MM-STD-03
+ * section 7.1), its placeholder in `fg-3` (4.5:1 or more on `bg` in both themes), with a hint, an error and an optional Show / Hide
  * control. Every word arrives as a prop. Native has no `aria-describedby`: the hint or the error
  * becomes the input's accessibility hint, and the error is also announced: as an assertive live
  * region on Android, and through `announceForAccessibility` on iOS, where neither the live region
@@ -72,11 +67,10 @@ export const TextField = ({
     onRevealedChange?.(next);
   };
   const described = error || hint || undefined;
+  const placeholder = useThemeColor('fg-3');
 
-  // iOS has no live regions and does not speak `alert`: announce each new error (review of #357).
-  useEffect(() => {
-    if (error && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(error);
-  }, [error]);
+  // iOS has no live regions and does not speak `alert`: the error's live-region Text announces
+  // itself there (P-1076; review of #357).
 
   return (
     <View className={`gap-2 ${className}`}>
@@ -84,13 +78,15 @@ export const TextField = ({
         {label}
       </Text>
       <View
-        className={`h-12 flex-row items-center rounded-sm border bg-bg ${
+        className={`min-h-12 flex-row items-center rounded-sm border bg-bg ${
           error ? 'border-error' : 'border-border-strong'
         }`}
       >
         <TextInput
           maxFontSizeMultiplier={2}
-          className="h-12 flex-1 px-4 font-body text-16 text-fg"
+          className="min-h-12 flex-1 px-4 py-3 font-body text-16 text-fg"
+          placeholderTextColor={placeholder}
+          textAlignVertical={input.multiline ? 'top' : 'center'}
           {...input}
           // After the spread: the visible label stays the accessible name, whatever is passed.
           accessibilityLabel={label}
@@ -106,7 +102,7 @@ export const TextField = ({
             accessibilityLabel={shown ? toggle.hideLabel : toggle.showLabel}
             onPress={() => setShown(!shown)}
             hitSlop={4}
-            className="h-12 min-w-touch items-center justify-center px-3"
+            className="min-h-12 min-w-touch items-center justify-center px-3"
             testID={toggle.testID}
           >
             <Text variant="caption">{shown ? toggle.hideText : toggle.showText}</Text>

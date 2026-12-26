@@ -9,6 +9,7 @@ import {
   TextInput,
   Timeline,
   useToast,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -103,6 +104,8 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
   const [draft, setDraft] = useState<FlagDraft>(() => (flag ? flagDraft(flag) : newFlagDraft()));
   const [rules, setRules] = useState<RuleKind[]>(() => shownRules(draft));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const errors = flagErrors(draft, mode);
   const body = flag ? patchBody(draft, flag) : undefined;
   const unchanged = flag !== undefined && body === undefined;
@@ -130,7 +133,11 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
 
   const submit = () => {
     setTried(true);
-    if (errors.length > 0 || unchanged || stale) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
+    if (unchanged || stale) return;
     const request =
       flag && base && body
         ? ({ op: 'change', flag, etag: base.etag, body } as const)
@@ -162,7 +169,7 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
   const waiting = flag ? pendingFor(flag.key) : [];
 
   return (
-    <div className="flex flex-col gap-6" data-testid="flag.editor">
+    <div ref={summaryScope} className="flex flex-col gap-6" data-testid="flag.editor">
       <SentNotices sent={sent} />
       {stale ? (
         <div data-testid="flag.stale">
@@ -180,7 +187,7 @@ export function FlagEditor({ read, onDone }: { read?: FlagRead; onDone: () => vo
         </div>
       ) : null}
       <FlagPendingNotices requests={waiting} names={names} onlyMine={onlyMine} />
-      <ErrorSummary errors={shownErrors} />
+      <ErrorSummary errors={shownErrors} focused />
 
       <Field
         id={FIELD_ID.key}

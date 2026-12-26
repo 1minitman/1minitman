@@ -1,11 +1,12 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { useMediaUpload } from '@/lib/use-media-upload';
 import type { Message } from '@/lib/thread';
+import { RemoteImage } from '@/components/remote-image';
 
 /**
  * D9's photo attach (P-0817): one photo at a time from the library, re-encoded with no metadata
@@ -72,10 +73,13 @@ export const ImageGrid = ({
   message,
   dataSaver,
   onBroken,
+  from = null,
 }: {
   message: Pick<Message, 'id' | 'attachments'>;
   dataSaver: boolean;
   onBroken: () => void;
+  /** The other member's name for their photos (P-1076); null for the member's own. */
+  from?: string | null;
 }) => {
   const t = useTranslate();
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
@@ -83,9 +87,10 @@ export const ImageGrid = ({
   return (
     <View className="flex-row flex-wrap gap-1" testID={`chat.photos.${message.id}`}>
       {ordered.map((attachment) => {
-        const label = fillMessage(t('chat.image.label'), {
+        const label = fillMessage(t(from ? 'chat.image.labelFrom' : 'chat.image.label'), {
           position: attachment.position + 1,
           count: ordered.length,
+          ...(from ? { name: from } : {}),
         });
         if (!attachment.url) {
           return (
@@ -117,9 +122,9 @@ export const ImageGrid = ({
           );
         }
         return (
-          <Image
+          <RemoteImage
             key={attachment.id}
-            source={{ uri: attachment.url }}
+            uri={attachment.url}
             accessibilityLabel={label}
             className="h-32 w-32 rounded"
             onError={onBroken}

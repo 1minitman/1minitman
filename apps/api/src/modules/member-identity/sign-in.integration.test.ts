@@ -920,6 +920,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
       expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
         refused: 'token_reuse',
+        sessionId: expect.any(String),
       });
     } finally {
       out.mockRestore();

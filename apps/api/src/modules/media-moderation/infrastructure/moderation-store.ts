@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import {
   recomputeProfileStrength,
   strengthPlanOfRole,
@@ -11,6 +12,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { ObjectStorage } from '../../../platform/storage/port';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { scopeAllows, withAuditedAdminTx, type AuditFn } from '../../admin-access';
+import { recordMemberView } from '../../member-administration';
 import {
   claimCases,
   decideCases,
@@ -456,6 +458,10 @@ const PREVIEW_SECONDS = 300;
  * transcoder wrote one, else `original` (the upload with EXIF and GPS stripped). The raw upload in
  * quarantine is never signed. None: the media is still processing.
  */
+/** `u/<user>/<media>/<rendition>`: the variants key `media.process` writes (as the variant signer). */
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const RENDITION_KEY = new RegExp(`^u/${UUID}/${UUID}/[A-Za-z0-9._-]{1,80}$`);
+
 const previewOf = (
   variants: Record<string, { key?: unknown; mime?: unknown }> | null,
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
@@ -463,9 +469,14 @@ const previewOf = (
 ) => {
   const rendition = variants?.review ?? variants?.original;
   if (!storage || !rendition || typeof rendition.key !== 'string') return null;
+  // P-1055 (TRX-831): only a rendition key the pipeline makes is signed, with the type it kept.
+  if (!RENDITION_KEY.test(rendition.key)) return null;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: seconds },
+    {
+      expiresInSeconds: seconds,
+      ...linkHeaders(typeof rendition.mime === 'string' ? rendition.mime : null),
+    },
   );
   return {
     url: link.url,
@@ -500,10 +511,15 @@ const thumbnailOf = (
           (next[1].bytes as number) < (best[1].bytes as number) ? next : best,
         )
       : (kept.find(([name]) => name === 'review') ?? kept[0] ?? [null, null]);
-  if (!smallest) return { preview_url: null, preview_expires_at: null };
+  if (!smallest || !RENDITION_KEY.test(smallest.key as string)) {
+    return { preview_url: null, preview_expires_at: null };
+  }
   const link = storage.presignDownload(
     { bucket: 'variants', key: smallest.key as string },
-    { expiresInSeconds: seconds },
+    {
+      expiresInSeconds: seconds,
+      ...linkHeaders(typeof smallest.mime === 'string' ? smallest.mime : null),
+    },
   );
   return { preview_url: link.url, preview_expires_at: link.expiresAt.toISOString() };
 };
@@ -647,12 +663,15 @@ export const postgresModerationStore = (
     ];
   },
 
+  // P-1042 (TRX-818): opening one item shows the owner's photo or recording (a signed preview),
+  // so it writes `member.view` for the owner in the read's transaction. A 404 (unknown or outside
+  // scope) rolls back and writes nothing.
   async detail(actor, mediaId) {
     const seconds = deps.linkSeconds ? await deps.linkSeconds() : PREVIEW_SECONDS;
-    return database.db.transaction(async (tx) => {
-      const row = await mediaRow(tx as unknown as Tx, mediaId, false);
+    return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
+      const row = await mediaRow(tx, mediaId, false);
       if (!row) throw new ProblemError('not_found');
-      const all = await casesFor(tx as unknown as Tx, {
+      const all = await casesFor(tx, {
         table: SOURCE,
         id: mediaId,
         kinds: MEDIA_CASE_KINDS,
@@ -677,6 +696,7 @@ export const postgresModerationStore = (
          LIMIT ${deps.historyMax?.() ?? MEDIA_HISTORY_SETTINGS['media.history_max'].fallback}`);
       const [stored] = await tx.execute<{ variants: Parameters<typeof previewOf>[0] }>(sql`
         SELECT variants FROM media_assets WHERE id = ${mediaId}::uuid`);
+      await recordMemberView(audit, row.user_id);
       return {
         ...mediaFields(row),
         preview: previewOf(stored?.variants ?? null, deps.storage, seconds),

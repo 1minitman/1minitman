@@ -5,10 +5,12 @@ import {
   EmptyState,
   Field,
   Notice,
+  Select,
   StatusBadge,
   TextInput,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
@@ -30,6 +32,7 @@ import { dataTableLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
 import {
   algorithmLabel,
+  ifDownText,
   lockoutText,
   limitText,
   rateLimitBody,
@@ -57,10 +60,10 @@ import { useMediaQuery } from '../shell/use-media-query';
 
 // Admin spec A31 `/platform/rate-limits` (MOD-02-ADM-02a), board A31f: every policy the API
 // enforces, with how it is counted, its limit and lockout, the routes it covers and its status.
-// A change to the limit, window or lockout is a request a second admin approves (GAP-MOD02-26),
-// sent with the policy's version and behind "Confirm it's you". The board's hit counts are
-// MOD-17's (GAP-MOD02-63); the on-off switch stays read-only (GAP-MOD02-65). Editing needs 1024 px
-// (Q17).
+// A change to the limit, window, lockout or what happens when the limiter is down (`fail_closed`,
+// P-1056) is a request a second admin approves (GAP-MOD02-26), sent with the policy's version and
+// behind "Confirm it's you". The board's hit counts are MOD-17's (GAP-MOD02-63); the on-off switch
+// stays read-only (GAP-MOD02-65). Editing needs 1024 px (Q17).
 
 export const Route = createFileRoute('/platform/rate-limits')({ component: RateLimits });
 
@@ -195,6 +198,11 @@ function PolicyTable({
       cell: (row) => lockoutText(row.lockout_seconds),
     },
     {
+      id: 'if_down',
+      header: t('admin.rate_limits.column_if_down'),
+      cell: (row) => ifDownText(row.fail_closed),
+    },
+    {
       id: 'applies',
       header: t('admin.rate_limits.column_applies'),
       cell: (row) => <span className="font-mono text-body-sm break-all">{row.applies_to}</span>,
@@ -230,10 +238,14 @@ const FIELD_ID: Record<RateLimitField, string> = {
   max_requests: 'rate-limit-max',
   window_seconds: 'rate-limit-window',
   lockout_seconds: 'rate-limit-lockout',
+  fail_closed: 'rate-limit-if-down',
   reason: 'rate-limit-reason',
 };
 
-/** "Edit <policy>": the policy read with its version, then the three numbers and a reason. */
+/**
+ * "Edit <policy>": the policy read with its version, then the three numbers, what happens when the
+ * limiter is down, and a reason.
+ */
 function EditDialog({
   policyKey,
   onClose,
@@ -297,17 +309,22 @@ function EditForm({
   const toast = useToast();
   const [draft, setDraft] = useState<RateLimitDraft>(() => rateLimitDraft(row));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const errors = rateLimitErrors(row, draft);
   const errorOf = (field: RateLimitField) => {
     const found = errors.find((error) => error.field === field);
     return tried && found ? t(found.message) : undefined;
   };
-  const set = (field: keyof RateLimitDraft) => (value: string) =>
+  const set = (field: Exclude<keyof RateLimitDraft, 'fail_closed'>) => (value: string) =>
     setDraft((current) => ({ ...current, [field]: value }));
 
   const submit = () => {
     setTried(true);
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { key: row.key, etag, body: rateLimitBody(row, draft) },
       {
@@ -335,6 +352,7 @@ function EditForm({
       </p>
       <LastChange row={row} />
       <ErrorSummary
+        focused
         errors={
           tried
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))
@@ -391,6 +409,25 @@ function EditForm({
             onChange={(event) => set('lockout_seconds')(event.target.value)}
             data-testid="rate-limits.lockout"
           />
+        )}
+      </Field>
+      <Field
+        id={FIELD_ID.fail_closed}
+        label={t('admin.rate_limits.column_if_down')}
+        hint={t('admin.rate_limits.hint_now', { value: ifDownText(row.fail_closed) })}
+      >
+        {(control) => (
+          <Select
+            {...control}
+            value={draft.fail_closed ? 'refuse' : 'allow'}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, fail_closed: event.target.value === 'refuse' }))
+            }
+            data-testid="rate-limits.if-down"
+          >
+            <option value="allow">{ifDownText(false)}</option>
+            <option value="refuse">{ifDownText(true)}</option>
+          </Select>
         )}
       </Field>
       <p>

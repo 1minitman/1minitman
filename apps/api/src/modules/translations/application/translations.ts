@@ -3,6 +3,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { AuditContext } from '../../admin-access';
 import {
   catalogueETag,
+  MAX_DROPPED_KEYS,
   nextCatalogue,
   serializeCatalogue,
   sha256Hex,
@@ -88,6 +89,10 @@ export interface PublishPlan {
   sha256: string;
   stringsCount: number;
   changed: number;
+  /** Keys with no row left that this publish removed (P-1095), in key order. */
+  dropped: string[];
+  /** Whether more than MAX_DROPPED_KEYS were dropped under `allow_mass_drop` (P-1095). */
+  massDropAllowed: boolean;
 }
 
 export interface TranslationsRepository {
@@ -124,7 +129,11 @@ export interface TranslationsRepository {
     context: AuditContext,
     adminId: string,
     locale: Locale,
-    plan: (previous: PublishRecord | null, rows: CatalogueRow[]) => Promise<PublishPlan>,
+    plan: (
+      previous: PublishRecord | null,
+      rows: CatalogueRow[],
+      existingKeys: ReadonlySet<string>,
+    ) => Promise<PublishPlan>,
   ): Promise<PublishPlan & { publishedAt: Date }>;
   /**
    * The bundle import (TRX-036): inserts the rows the locale lacks and never touches one it has,
@@ -248,20 +257,36 @@ export const createTranslations = (deps: {
       return row;
     },
 
-    publish: (context: AuditContext, adminId: string, locale: Locale) => {
+    publish: (
+      context: AuditContext,
+      adminId: string,
+      locale: Locale,
+      options: { allowMassDrop?: boolean } = {},
+    ) => {
       // Refused before anything is read or recorded (GAP-MOD02-17).
       if (!snapshots.durable) {
         return Promise.reject(
-          new ProblemError('dependency_unavailable', {
-            detail: 'translations cannot be published here until the snapshot bucket exists',
-          }),
+          new ProblemError(
+            'dependency_unavailable',
+            {
+              detail: 'translations cannot be published here until the snapshot bucket exists',
+            },
+            { expected: true },
+          ),
         );
       }
-      return repository.publish(context, adminId, locale, async (previous, rows) => {
+      return repository.publish(context, adminId, locale, async (previous, rows, existingKeys) => {
         const base = previous
           ? (JSON.parse(await readSnapshot(previous)) as { strings: Strings }).strings
           : {};
-        const { strings, changed } = nextCatalogue(base, rows);
+        const { strings, changed, dropped } = nextCatalogue(base, rows, existingKeys);
+        // P-1095: dropping many keys at once needs the explicit flag, before anything is written.
+        if (dropped.length > MAX_DROPPED_KEYS && !options.allowMassDrop) {
+          throw new ProblemError('illegal_state', {
+            cause: 'mass_drop',
+            detail: `this publish would drop ${dropped.length} keys; send allow_mass_drop to confirm`,
+          });
+        }
         if (changed === 0) throw new ProblemError('illegal_state', { cause: 'nothing_to_publish' });
         const version = (previous?.version ?? 0) + 1;
         const body = serializeCatalogue(locale, version, strings);
@@ -274,7 +299,15 @@ export const createTranslations = (deps: {
             detail: 'the snapshot could not be written',
           });
         }
-        return { version, storageKey, sha256, stringsCount: Object.keys(strings).length, changed };
+        return {
+          version,
+          storageKey,
+          sha256,
+          stringsCount: Object.keys(strings).length,
+          changed,
+          dropped,
+          massDropAllowed: dropped.length > MAX_DROPPED_KEYS,
+        };
       });
     },
 

@@ -130,7 +130,7 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
       </label>
       {shown ? (
         <div
-          className="absolute top-full left-0 z-20 mt-1 w-150 max-w-[calc(100vw-2rem)] rounded-sm border bg-card pt-1.5 pb-2 shadow-menu"
+          className="absolute top-full left-0 z-20 mt-1 w-150 max-w-[calc(100vw-2rem)] rounded-sm border border-border-strong bg-card pt-1.5 pb-2 shadow-menu"
           data-testid="shell.search.results"
         >
           <div id={listId} role="listbox" aria-label={t('admin.search.results')}>
@@ -156,7 +156,9 @@ export const GlobalSearch = forwardRef<HTMLInputElement>(function GlobalSearch(_
                       onPointerMove={() => setActive(at)}
                       className={cn(
                         'flex cursor-pointer items-center gap-3 px-3.5 py-2',
-                        at === active && 'bg-sunken',
+                        // P-1080 (TRX-856): an inset ring in the focus-ring colour, not only
+                        // the faint fill, marks the option Enter opens.
+                        at === active && 'bg-sunken inset-ring-2 inset-ring-fg',
                       )}
                     >
                       <span className="min-w-0 flex-1">

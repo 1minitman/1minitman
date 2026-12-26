@@ -105,7 +105,7 @@ export const WelcomeFrame = ({
         </View>
       )}
 
-      <View className="h-11 flex-row justify-center">
+      <View className="min-h-touch flex-row justify-center">
         {Array.from({ length: WELCOME_STEPS }, (_, index) => index + 1).map((dot) => (
           <Pressable
             key={dot}
@@ -116,7 +116,7 @@ export const WelcomeFrame = ({
             })}
             accessibilityState={{ selected: dot === step }}
             testID={`welcome.dot.${dot}`}
-            className="h-11 w-5 items-center justify-center"
+            className="min-h-touch min-w-touch items-center justify-center"
             onPress={() => (dot === step ? undefined : go(welcomeRoute(dot)))}
           >
             <View

@@ -1,7 +1,9 @@
 import { ErrorState } from '@1minitman/ui-web';
 import { useRouter } from '@tanstack/react-router';
+import { useEffect } from 'react';
 import { t } from '../lib/i18n';
 import { errorStateLabels } from '../lib/labels';
+import { reportError } from '../lib/telemetry';
 
 // The page's own code may still be arriving when the reload settles, so the heading is looked
 // for over a short while rather than once.
@@ -28,12 +30,15 @@ const focusPageHeading = (triesLeft = HEADING_TRIES) => {
 
 /**
  * Shown in place of a page that threw while rendering or loading (admin spec section 1.5).
- * The rest of the shell stays usable. The error itself goes to the console for now; it is
- * reported to Sentry once the DSN is set (the reporter is wired with that setting).
+ * The rest of the shell stays usable. The error goes to the browser console and, when the build
+ * has `VITE_ADMIN_SENTRY_DSN`, to Sentry, once per error (P-1088).
  */
 export const RouteError = ({ error }: { error: unknown }) => {
   const router = useRouter();
-  console.error(error);
+  useEffect(() => {
+    console.error(error);
+    reportError(error);
+  }, [error]);
   return (
     <ErrorState
       title={t('admin.shell.error_title')}

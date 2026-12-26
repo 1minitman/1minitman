@@ -416,6 +416,8 @@ describe('D1 My Specs', () => {
     await open();
     await screen.findByText('Amaka, 26');
     expect(screen.queryByTestId('deck.counter')).toBeNull();
+    // P-1076: at the largest text size the header's controls wrap to a second line.
+    expect(screen.getByTestId('specs.header').props.className).toContain('flex-wrap');
     await fireEvent.press(screen.getByTestId('specs.menu'));
     expect(show).toHaveBeenCalled();
   });

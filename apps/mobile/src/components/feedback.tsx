@@ -47,7 +47,7 @@ export const ErrorText = ({
   className?: string;
   testID: string;
 }) => {
-  useAnnounce(children);
+  // The live-region Text says it on iOS too (P-1076: the kit's Text announces itself there).
   return (
     <Text
       variant="body-sm"
