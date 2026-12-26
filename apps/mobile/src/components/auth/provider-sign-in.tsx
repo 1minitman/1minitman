@@ -1,5 +1,5 @@
 import { palette } from '@1minitman/tokens';
-import { Button, LogoRing, Text } from '@1minitman/ui-native';
+import { Button, LogoRing, Text, useReduceMotion } from '@1minitman/ui-native';
 import { useRouter } from 'expo-router';
 import { useRef, useState, type ComponentRef } from 'react';
 import { Modal, View, type Text as NativeText } from 'react-native';
@@ -101,12 +101,19 @@ export const ProviderSheet = ({
   provider: Provider | null;
   onCancel: () => void;
 }) => {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
   // P-1076: the sheet's heading takes the screen reader's focus when it opens.
   const [sheetTitleRef] = useSheetFocus<ComponentRef<typeof NativeText>, null>(provider !== null);
   const t = useTranslate();
   const name = provider ? t(`auth.provider.${provider}`) : '';
   return (
-    <Modal visible={provider !== null} transparent animationType="slide" onRequestClose={onCancel}>
+    <Modal
+      visible={provider !== null}
+      transparent
+      animationType={reduceMotion ? 'fade' : 'slide'}
+      onRequestClose={onCancel}
+    >
       {/* The menu's scrim (ink at the same opacity): the sheet sits over a dimmed L1. */}
       <View className="flex-1 justify-end">
         <View

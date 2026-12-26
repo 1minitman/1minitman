@@ -1,5 +1,5 @@
 import { size } from '@1minitman/tokens';
-import { Button, Text, TextField, useThemeColor } from '@1minitman/ui-native';
+import { Button, Text, TextField, useThemeColor, useReduceMotion } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -34,6 +34,8 @@ export const AGE_BLOCKED_ROUTE = '/age-blocked';
  * and shows C1·X. "Change date" closes the sheet with the fields kept.
  */
 export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date }) => {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -182,7 +184,7 @@ export const BirthdayScreen = ({ now = () => new Date() }: { now?: () => Date })
       <Modal
         visible={sheet && birth !== null}
         transparent
-        animationType="slide"
+        animationType={reduceMotion ? 'fade' : 'slide'}
         onRequestClose={() => setSheet(false)}
       >
         <View className="flex-1 justify-end" style={{ backgroundColor: SCRIM }}>

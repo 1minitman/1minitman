@@ -1,4 +1,4 @@
-import { Button, Text } from '@1minitman/ui-native';
+import { Button, Text, useReduceMotion } from '@1minitman/ui-native';
 import { useState, type ComponentRef } from 'react';
 import { Modal, Pressable, View, type Text as NativeText } from 'react-native';
 import { ErrorText } from '@/components/feedback';
@@ -40,6 +40,8 @@ export const MediaSheet = ({
   onDeleted: (slot: MediaSlot, undoUntil: string) => void;
   onClose: () => void;
 }) => {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
   // P-1076: the sheet's heading takes the screen reader's focus when it opens.
   const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
@@ -74,7 +76,12 @@ export const MediaSheet = ({
           : null;
 
   return (
-    <Modal transparent animationType="slide" onRequestClose={onClose} visible>
+    <Modal
+      transparent
+      animationType={reduceMotion ? 'fade' : 'slide'}
+      onRequestClose={onClose}
+      visible
+    >
       <Pressable
         className="flex-1 bg-black/40"
         accessibilityLabel={t('pm2.close')}
