@@ -16,11 +16,23 @@ import {
   type ObjectTarget,
 } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting } from '../config/settings';
 import { BLURRED_FILE, BLURRED_RENDITION, blurredProblem } from '../media/blur';
-import { decide, SCHEMA_CLIP_MAX_MS, SCHEMA_VOICE_MAX_MS, type Outcome } from '../media/decide';
+import {
+  decide,
+  FACE_NO_MATCH_PURGE_DAYS,
+  MODERATION_PURGE_DAYS,
+  purgePlanOf,
+  SCHEMA_CLIP_MAX_MS,
+  SCHEMA_VOICE_MAX_MS,
+  type Outcome,
+} from '../media/decide';
+import { PlaceholderProviderError } from '../media/placeholders';
 import type { CleanedKind, MediaProviders, ProcessedKind, Rendition } from '../media/ports';
 import type { MediaStorage } from '../media/settings';
+import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
+import type { Logger } from '../platform/logger';
 
 /*
  * `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2, §4.3 rules 9–13; TRX-205). The API writes the
@@ -34,6 +46,21 @@ import { defineJob } from '../platform/job';
  * not (replaced in quarantine after the check, or no hash recorded) is refused as an invalid upload
  * is: deleted from quarantine, the asset `rejected` (labelled `integrity: hash_mismatch`) and its
  * slot removed. The log carries the asset's id only.
+ *
+ * P-1054 (TRX-830):
+ * - M1: once the asset settles (active, rejected, or waiting for a person) the raw upload, EXIF and
+ *   GPS intact, is deleted from quarantine and `raw_deleted_at` set; nothing reads it after this
+ *   job (transcription reads the `review` rendition). A member under a legal hold keeps it. A
+ *   delete that fails is left to the media part of retention.purge, which sweeps what is left.
+ * - M2: a rejection is kept `media.moderation_purge_days` and a face that does not match
+ *   `media.face_no_match_purge_days` (`purge_reason`, `purge_after`), then retention.purge deletes it.
+ * - M4: each attempt is claimed before the file is read (`process_attempts`, `next_process_at`:
+ *   `media.process.retry_minutes`, doubled each time), so a retry inside the wait does nothing;
+ *   after `media.process.max_attempts` the asset turns `failed` with a short code
+ *   (`process_error`), keeps its slot so the member sees it failed, is scheduled for the purge
+ *   (`pipeline_failed`, `media.soft_delete_days`) and one `job.failed` alert is raised.
+ * - M5: in production a clip or recording whose length was not measured is rejected
+ *   (`duration_unknown`); elsewhere the placeholder cannot measure, so it passes with a warning.
  */
 
 /** An asset the pipeline still has to process: `processing` with a pending face match or moderation. */
@@ -48,7 +75,38 @@ interface AssetRow {
   storage_key: string;
   /** `media_assets.sha256` as hex: the hash `complete` checked; null when none was recorded. */
   sha256: string | null;
+  /** This attempt's number, counted when it was claimed (P-1054). */
+  process_attempts: number;
 }
+
+/** P-1054 (TRX-830, M4): attempts before an upload is failed (migration 0318). */
+export const MAX_ATTEMPTS_SETTING = {
+  key: 'media.process.max_attempts',
+  fallback: 3,
+  min: 1,
+  max: 10,
+} as const;
+/** P-1054 (M4): the wait after the first failed attempt, doubled after each (migration 0318). */
+export const RETRY_MINUTES_SETTING = {
+  key: 'media.process.retry_minutes',
+  fallback: 5,
+  min: 1,
+  max: 1440,
+} as const;
+/**
+ * P-1054 (M4): a failed upload is purged as soft-deleted media is (1MM-DB-06 §5: 30 days), on the
+ * key `media/purge.ts` reads (`SOFT_DELETE_DAYS_KEY`; not imported, as purge.ts imports this file).
+ */
+const FAILED_PURGE_DAYS = {
+  key: 'media.soft_delete_days',
+  fallback: 30,
+  min: 1,
+  max: 3650,
+} as const;
+
+/** Why an attempt failed: `media_assets.process_error` (0318's CHECK: lower case and `_`). */
+export type ProcessError =
+  'object_missing' | 'provider_unavailable' | 'blurred_invalid' | 'process_failed';
 
 /** The kinds this job handles; the poller sends no other (P-0804). */
 export const PROCESSED_KIND_LIST = [
@@ -66,15 +124,120 @@ const PROCESSED_KINDS = new Set<string>(PROCESSED_KIND_LIST);
 /** The kinds matched against the member's face template: profile photos and clips only. */
 const FACE_MATCHED = new Set<string>(['photo', 'clip']);
 
-const loadAsset = async (database: Database, mediaId: string): Promise<AssetRow | null> => {
+/**
+ * Claims one attempt (P-1054, M4): an asset still waiting, of a kind this job handles, under the
+ * attempt cap and past its wait, has its attempt counted and the next one pushed back before
+ * anything reads the file, so a queue retry inside the wait, or a worker that dies mid-attempt,
+ * never makes another attempt at once. Null when there is nothing to do now.
+ */
+const claimAsset = async (
+  database: Database,
+  mediaId: string,
+  maxAttempts: number,
+  retryMinutes: number,
+): Promise<AssetRow | null> => {
   const [row] = await withWorkerTx(database, (tx) =>
     tx.execute<Record<string, unknown>>(sql`
-      SELECT id::text AS id, user_id::text AS user_id, kind::text AS kind, mime_type, storage_key,
-             encode(sha256, 'hex') AS sha256
-        FROM media_assets WHERE id = ${mediaId}::uuid AND ${UNPROCESSED}`),
+      UPDATE media_assets
+         SET process_attempts = process_attempts + 1,
+             next_process_at = now() + make_interval(
+               mins => (${retryMinutes}::int * power(2, process_attempts))::int)
+       WHERE id = ${mediaId}::uuid AND ${UNPROCESSED}
+         AND kind::text = ANY (${`{${PROCESSED_KIND_LIST.join(',')}}`}::text[])
+         AND process_attempts < ${maxAttempts}
+         AND (next_process_at IS NULL OR next_process_at <= now())
+      RETURNING id::text AS id, user_id::text AS user_id, kind::text AS kind, mime_type,
+                storage_key, encode(sha256, 'hex') AS sha256, process_attempts`),
   );
   if (!row || !PROCESSED_KINDS.has(String(row.kind))) return null;
-  return row as unknown as AssetRow;
+  return { ...(row as unknown as AssetRow), process_attempts: Number(row.process_attempts) };
+};
+
+/** The short code an attempt's failure is recorded under; never the message (it may name a key). */
+export const processErrorOf = (error: unknown): ProcessError => {
+  if (error instanceof PlaceholderProviderError) return 'provider_unavailable';
+  if (error instanceof MissingUpload) return 'object_missing';
+  if (error instanceof BlurredInvalid) return 'blurred_invalid';
+  return 'process_failed';
+};
+
+/** The upload is not where it should be (quarantine, or originals for evidence). */
+class MissingUpload extends Error {}
+/** A photo's blurred rendition is missing or not small enough (P-0445). */
+class BlurredInvalid extends Error {}
+
+/**
+ * Records a failed attempt (P-1054, M4). At the last one the asset, if it still waits, turns
+ * `failed` with the code, keeps its slot (the member sees it failed and deletes or replaces it),
+ * is scheduled for the purge (`pipeline_failed`) and one `job.failed` alert is raised. Answers
+ * whether it gave up.
+ */
+const recordFailure = async (
+  database: Database,
+  notifier: FailureNotifier,
+  logger: Logger,
+  asset: AssetRow,
+  maxAttempts: number,
+  code: ProcessError,
+): Promise<boolean> => {
+  const last = asset.process_attempts >= maxAttempts;
+  const failedDays = last ? await readWholeSetting(database, FAILED_PURGE_DAYS) : 0;
+  const gaveUp = await withWorkerTx(database, async (tx) => {
+    const rows = await tx.execute(sql`
+      UPDATE media_assets
+         SET process_error = ${code},
+             status = ${last ? sql`'failed'::media_status_t` : sql`status`},
+             next_process_at = ${last ? null : sql`next_process_at`},
+             purge_reason = ${last ? 'pipeline_failed' : sql`purge_reason`},
+             purge_after = ${last ? sql`now() + make_interval(days => ${failedDays}::int)` : sql`purge_after`}
+       WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}
+      RETURNING id`);
+    if (!last || rows.length === 0) return false;
+    await recomputeProfileStrength(tx, asset.user_id, await strengthPlanOfRole(tx, asset.user_id));
+    return true;
+  });
+  logger.warn('media not processed', {
+    media_id: asset.id,
+    error: code,
+    attempt: asset.process_attempts,
+    gave_up: gaveUp,
+  });
+  if (gaveUp) {
+    // One alert per give-up; the time is part of the id, so a later give-up is a new alert.
+    await notifier.jobFailed({
+      job: MEDIA_PROCESS_JOB,
+      jobId: `${asset.id}@${new Date().toISOString()}`,
+      reason: 'run_failed',
+    });
+  }
+  return gaveUp;
+};
+
+/**
+ * Deletes the raw upload from quarantine once the asset no longer needs it (P-1054, M1) and marks
+ * it (`raw_deleted_at`). A member under a legal hold keeps it (coordinator ruling 2). Answers
+ * whether it was deleted.
+ */
+export const releaseRawUpload = async (
+  database: Database,
+  quarantine: ObjectTarget,
+  asset: { id: string; storage_key: string },
+  signal?: AbortSignal,
+): Promise<boolean> => {
+  const [due] = await withWorkerTx(database, (tx) =>
+    tx.execute(sql`
+      SELECT 1 FROM media_assets m
+       WHERE m.id = ${asset.id}::uuid AND m.raw_deleted_at IS NULL
+         AND NOT has_legal_hold('user', m.user_id)`),
+  );
+  if (!due) return false;
+  await deleteObject(quarantine, asset.storage_key, signal ? { signal } : {});
+  await withWorkerTx(database, (tx) =>
+    tx.execute(sql`
+      UPDATE media_assets SET raw_deleted_at = now()
+       WHERE id = ${asset.id}::uuid AND raw_deleted_at IS NULL`),
+  );
+  return true;
 };
 
 /** A live face template exists for the member (`face_templates`, not deleted). */
@@ -114,19 +277,22 @@ export const REVIEW_RENDITION = 'review';
 export const renditionKey = (userId: string, mediaId: string, name: string) =>
   `u/${userId}/${mediaId}/${name}`;
 
+/** Stores a rendition; answers its SHA-256 (hex), recorded with it in `variants` (P-1054). */
 const storeRendition = async (
   target: ObjectTarget,
   key: string,
   rendition: Rendition,
   signal?: AbortSignal,
-) => {
+): Promise<string> => {
   const file = new Blob([rendition.bytes], { type: rendition.mime });
+  const sha256 = sha256Hex(rendition.bytes);
   await putObject(
     target,
     key,
-    { file, sha256: sha256Hex(rendition.bytes), contentType: rendition.mime },
+    { file, sha256, contentType: rendition.mime },
     signal ? { signal } : {},
   );
+  return sha256;
 };
 
 /** The label a refused upload carries in `moderation_labels` (P-1053). */
@@ -149,11 +315,15 @@ export const refuseMismatch = async (
   signal?: AbortSignal,
 ): Promise<boolean> => {
   await deleteObject(quarantine, asset.storage_key, signal ? { signal } : {});
+  // P-1054 (M1, M2): the quarantine object is gone, and the rejection is purged as others are.
+  const days = await readWholeSetting(database, MODERATION_PURGE_DAYS);
   return withWorkerTx(database, async (tx) => {
     const rejected = await tx.execute(sql`
       UPDATE media_assets
          SET status = 'rejected',
-             moderation_labels = moderation_labels || ${JSON.stringify(HASH_MISMATCH_LABEL)}::jsonb
+             moderation_labels = moderation_labels || ${JSON.stringify(HASH_MISMATCH_LABEL)}::jsonb,
+             raw_deleted_at = now(), purge_reason = 'pipeline_rejected',
+             purge_after = now() + make_interval(days => ${days}::int)
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}
       RETURNING id`);
     if (rejected.length === 0) return false;
@@ -228,12 +398,12 @@ export const processEvidence = async (
     await storeRendition(targets.originals, asset.storage_key, clean, signal);
     await deleteObject(targets.quarantine, asset.storage_key, options);
   } else if (!(await headObject(targets.originals, asset.storage_key, options))) {
-    throw new Error('the upload is in neither quarantine nor originals');
+    throw new MissingUpload('the upload is in neither quarantine nor originals');
   }
   await withWorkerTx(database, (tx) =>
     tx.execute(sql`
       UPDATE media_assets
-         SET status = 'active', face_match = 'not_required'
+         SET status = 'active', face_match = 'not_required', raw_deleted_at = now()
        WHERE id = ${asset.id}::uuid AND ${UNPROCESSED}`),
   );
   return { outcome: 'evidence' };
@@ -242,117 +412,164 @@ export const processEvidence = async (
 export interface MediaProcessDeps {
   storage: () => MediaStorage;
   providers: () => MediaProviders;
+  /**
+   * The process's `APP_ENV` (P-1054, M5): only production requires a measured length. Default: the
+   * process environment's, `local` when unset (as the placeholder providers read it).
+   */
+  appEnv?: string;
+  /** Raises the give-up alert (P-1054, M4); the console notification by default. */
+  notifier?: (database: Database) => FailureNotifier;
 }
+
+type ReadyStorage = Extract<MediaStorage, { ok: true }>;
 
 export const createMediaProcess = (deps: MediaProcessDeps) =>
   defineJob({
     name: MEDIA_PROCESS_JOB,
     payload: MediaProcessJobSchema,
     async handle({ media_id: mediaId }, { database, logger, signal }) {
-      const asset = await loadAsset(database, mediaId);
-      if (!asset) return;
+      // Checked before an attempt is claimed: a worker without storage spends none.
       const storage = deps.storage();
       if (!storage.ok)
         throw new Error(`media storage is not configured: ${storage.missing.join(', ')}`);
-      const providers = deps.providers();
-      if (asset.kind === 'evidence') {
-        // P-1055: with the evidence token when one is set.
-        const done = await processEvidence(
+      const maxAttempts = await readWholeSetting(database, MAX_ATTEMPTS_SETTING);
+      const retryMinutes = await readWholeSetting(database, RETRY_MINUTES_SETTING);
+      const asset = await claimAsset(database, mediaId, maxAttempts, retryMinutes);
+      if (!asset) return;
+      try {
+        await processClaimed(deps, database, logger, storage, asset, signal);
+      } catch (error) {
+        const notifier = (deps.notifier ?? postgresFailureNotifier)(database);
+        const gaveUp = await recordFailure(
           database,
-          storage.evidence ?? storage.targets,
-          providers,
+          notifier,
+          logger,
           asset,
-          signal,
+          maxAttempts,
+          processErrorOf(error),
         );
-        logger.info('media processed', {
-          media_id: asset.id,
-          kind: asset.kind,
-          ...done,
-        });
-        return;
+        // Not the last attempt: the attempt fails (logged, reported) and the poller sends the asset
+        // again once its wait is over.
+        if (!gaveUp) throw error;
       }
+    },
+  });
 
-      const upload = await getObjectBytes(
-        storage.targets.quarantine,
-        asset.storage_key,
-        signal ? { signal } : {},
-      );
-      if (!upload) throw new Error('the upload is not in quarantine');
-      // P-1053: before the transcoder or any check, the bytes must be the file complete checked.
-      if (!matchesRecordedHash(upload, asset.sha256)) {
-        await refuseMismatch(database, storage.targets.quarantine, asset, signal);
-        logger.warn('media refused: not the file that was checked', {
-          media_id: asset.id,
-          outcome: 'hash_mismatch',
-        });
-        return;
-      }
-      const transcoded = await providers.transcoder.process({
-        kind: asset.kind,
-        mime: asset.mime_type,
-        bytes: upload,
-      });
-      const first = transcoded.renditions[0];
-      if (!first) throw new Error('the transcoder made no rendition');
-      // A photo is never stored without a blurred rendition that passes the check (P-0445): the
-      // attempt fails and is retried, and the asset stays waiting.
-      if (asset.kind === 'photo') {
-        const problem = blurredProblem(transcoded.blurred);
-        if (problem) throw new Error(problem);
-      }
-      const variants: Record<string, { key: string; mime: string; bytes: number }> = {};
-      for (const [index, rendition] of transcoded.renditions.entries()) {
-        const key = renditionKey(asset.user_id, asset.id, rendition.name);
-        await storeRendition(storage.targets.variants, key, rendition, signal);
-        // jsonb keeps no key order: the rendition the matcher and moderator see is named `review`,
-        // the one A13's preview signs (agreed with MOD-04-API-05).
-        variants[index === 0 ? REVIEW_RENDITION : rendition.name] = {
-          key,
-          mime: rendition.mime,
-          bytes: rendition.bytes.length,
-        };
-      }
-      if (asset.kind === 'photo' && transcoded.blurred) {
-        const key = renditionKey(asset.user_id, asset.id, BLURRED_FILE);
-        await storeRendition(storage.targets.variants, key, transcoded.blurred, signal);
-        variants[BLURRED_RENDITION] = {
-          key,
-          mime: transcoded.blurred.mime,
-          bytes: transcoded.blurred.bytes.length,
-        };
-      }
-      // No template yet (the face check comes after the photo step): nothing to match against, so
-      // no match is required; liveness.template matches the media once one exists (TRX-226).
-      const face =
-        !FACE_MATCHED.has(asset.kind) || !(await hasLiveTemplate(database, asset.user_id))
-          ? { result: 'not_required' as const, score: null, faceCount: null }
-          : await providers.faceMatcher.compare({
-              userId: asset.user_id,
-              kind: asset.kind as 'photo' | 'clip',
-              rendition: first,
-            });
-      const moderation = await providers.moderator.review({
-        kind: asset.kind as ProcessedKind,
-        rendition: first,
-      });
+/** One claimed attempt: every step after the claim. Throws when the attempt fails. */
+const processClaimed = async (
+  deps: MediaProcessDeps,
+  database: Database,
+  logger: Logger,
+  storage: ReadyStorage,
+  asset: AssetRow,
+  signal?: AbortSignal,
+) => {
+  const providers = deps.providers();
+  if (asset.kind === 'evidence') {
+    // P-1055: with the evidence token when one is set.
+    const done = await processEvidence(
+      database,
+      storage.evidence ?? storage.targets,
+      providers,
+      asset,
+      signal,
+    );
+    logger.info('media processed', { media_id: asset.id, kind: asset.kind, ...done });
+    return;
+  }
 
-      const settled = await withWorkerTx(database, async (tx) => {
-        // Taken again under a lock: another attempt may have finished first.
-        const [still] = await tx.execute(sql`
+  const upload = await getObjectBytes(
+    storage.targets.quarantine,
+    asset.storage_key,
+    signal ? { signal } : {},
+  );
+  if (!upload) throw new MissingUpload('the upload is not in quarantine');
+  // P-1053: before the transcoder or any check, the bytes must be the file complete checked.
+  if (!matchesRecordedHash(upload, asset.sha256)) {
+    await refuseMismatch(database, storage.targets.quarantine, asset, signal);
+    logger.warn('media refused: not the file that was checked', {
+      media_id: asset.id,
+      outcome: 'hash_mismatch',
+    });
+    return;
+  }
+  const transcoded = await providers.transcoder.process({
+    kind: asset.kind,
+    mime: asset.mime_type,
+    bytes: upload,
+  });
+  const first = transcoded.renditions[0];
+  if (!first) throw new Error('the transcoder made no rendition');
+  // A photo is never stored without a blurred rendition that passes the check (P-0445): the
+  // attempt fails and is retried, and the asset stays waiting.
+  if (asset.kind === 'photo') {
+    const problem = blurredProblem(transcoded.blurred);
+    if (problem) throw new BlurredInvalid(problem);
+  }
+  // Each rendition's SHA-256 is recorded with it (P-1054): a reader (media.transcribe) checks
+  // the bytes it reads are the ones stored here.
+  const variants: Record<string, { key: string; mime: string; bytes: number; sha256: string }> = {};
+  for (const [index, rendition] of transcoded.renditions.entries()) {
+    const key = renditionKey(asset.user_id, asset.id, rendition.name);
+    const sha256 = await storeRendition(storage.targets.variants, key, rendition, signal);
+    // jsonb keeps no key order: the rendition the matcher and moderator see is named `review`,
+    // the one A13's preview signs (agreed with MOD-04-API-05).
+    variants[index === 0 ? REVIEW_RENDITION : rendition.name] = {
+      key,
+      mime: rendition.mime,
+      bytes: rendition.bytes.length,
+      sha256,
+    };
+  }
+  if (asset.kind === 'photo' && transcoded.blurred) {
+    const key = renditionKey(asset.user_id, asset.id, BLURRED_FILE);
+    const sha256 = await storeRendition(storage.targets.variants, key, transcoded.blurred, signal);
+    variants[BLURRED_RENDITION] = {
+      key,
+      mime: transcoded.blurred.mime,
+      bytes: transcoded.blurred.bytes.length,
+      sha256,
+    };
+  }
+  // No template yet (the face check comes after the photo step): nothing to match against, so
+  // no match is required; liveness.template matches the media once one exists (TRX-226).
+  const face =
+    !FACE_MATCHED.has(asset.kind) || !(await hasLiveTemplate(database, asset.user_id))
+      ? { result: 'not_required' as const, score: null, faceCount: null }
+      : await providers.faceMatcher.compare({
+          userId: asset.user_id,
+          kind: asset.kind as 'photo' | 'clip',
+          rendition: first,
+        });
+  const moderation = await providers.moderator.review({
+    kind: asset.kind as ProcessedKind,
+    rendition: first,
+  });
+
+  const production = (deps.appEnv ?? process.env.APP_ENV ?? 'local') === 'production';
+  const purgeDays: Record<string, number> = {
+    [MODERATION_PURGE_DAYS.key]: await readWholeSetting(database, MODERATION_PURGE_DAYS),
+    [FACE_NO_MATCH_PURGE_DAYS.key]: await readWholeSetting(database, FACE_NO_MATCH_PURGE_DAYS),
+  };
+  const settled = await withWorkerTx(database, async (tx) => {
+    // Taken again under a lock: another attempt may have finished first.
+    const [still] = await tx.execute(sql`
           SELECT 1 FROM media_assets WHERE id = ${asset.id}::uuid AND ${UNPROCESSED} FOR UPDATE`);
-        if (!still) return null;
-        const outcome: Outcome = decide({
-          kind: asset.kind as ProcessedKind,
-          durationMs: transcoded.durationMs,
-          clipMaxSeconds: await configSeconds(tx, 'media.clip_max_seconds', 30),
-          voiceMaxSeconds: await configSeconds(tx, 'intro.voice_max_seconds', 20),
-          chatVoiceMaxSeconds: await configSeconds(tx, 'chat.voice_max_seconds', 60),
-          face: face.result,
-          moderation: moderation.result,
-          colourFilterDetected: transcoded.colourFilterDetected,
-        });
-        // moderation_labels is merged, never replaced: other jobs add their own (WRK-02's transcription).
-        await tx.execute(sql`
+    if (!still) return null;
+    const outcome: Outcome = decide({
+      kind: asset.kind as ProcessedKind,
+      durationMs: transcoded.durationMs,
+      clipMaxSeconds: await configSeconds(tx, 'media.clip_max_seconds', 30),
+      voiceMaxSeconds: await configSeconds(tx, 'intro.voice_max_seconds', 20),
+      chatVoiceMaxSeconds: await configSeconds(tx, 'chat.voice_max_seconds', 60),
+      face: face.result,
+      moderation: moderation.result,
+      colourFilterDetected: transcoded.colourFilterDetected,
+      durationRequired: production,
+    });
+    const purge = purgePlanOf(outcome);
+    // moderation_labels is merged, never replaced: other jobs add their own (WRK-02's transcription).
+    await tx.execute(sql`
           UPDATE media_assets
              SET variants = ${JSON.stringify(variants)}::jsonb,
                  duration_ms = ${storableDuration(asset.kind as ProcessedKind, transcoded.durationMs)},
@@ -363,46 +580,67 @@ export const createMediaProcess = (deps: MediaProcessDeps) =>
                  moderation_labels = moderation_labels || ${JSON.stringify(moderation.labels)}::jsonb,
                  ai_generated_score = ${moderation.aiGeneratedScore},
                  colour_filter_detected = ${transcoded.colourFilterDetected},
-                 status = ${outcome.status}::media_status_t
+                 status = ${outcome.status}::media_status_t,
+                 process_error = NULL, next_process_at = NULL,
+                 purge_reason = ${purge?.reason ?? null},
+                 purge_after = ${
+                   purge
+                     ? sql`now() + make_interval(days => ${purgeDays[purge.daysKey] ?? purge.fallbackDays}::int)`
+                     : sql`purge_after`
+                 }
            WHERE id = ${asset.id}::uuid`);
-        if (outcome.removeSlot) {
-          await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
-        } else if (outcome.hideSlot) {
-          // A main photo cannot be hidden (CHECK); only active media is shown, so it waits as it is.
-          await tx.execute(sql`
+    if (outcome.removeSlot) {
+      await tx.execute(sql`DELETE FROM profile_media WHERE media_id = ${asset.id}::uuid`);
+    } else if (outcome.hideSlot) {
+      // A main photo cannot be hidden (CHECK); only active media is shown, so it waits as it is.
+      await tx.execute(sql`
             UPDATE profile_media SET hidden_reason = 'moderation'
              WHERE media_id = ${asset.id}::uuid AND NOT is_main`);
-        }
-        if (outcome.abuseHit) {
-          // 0229: one flag hit per rejected chat image (never auto_restrict); the rule may be off.
-          await tx.execute(sql`
+    }
+    if (outcome.abuseHit) {
+      // 0229: one flag hit per rejected chat image (never auto_restrict); the rule may be off.
+      await tx.execute(sql`
             INSERT INTO abuse_rule_hits (rule_id, user_id, surface, subject_ref, action_taken)
             SELECT r.id, ${asset.user_id}::uuid, 'message', ${asset.id}::uuid, r.action
               FROM abuse_rules r WHERE r.key = 'chat_image_rejected' AND r.is_active`);
-        }
-        for (const kind of outcome.cases) {
-          await tx.execute(sql`
+    }
+    for (const kind of outcome.cases) {
+      await tx.execute(sql`
             INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country, sla_due_at)
             SELECT ${kind}::case_kind_t, u.id, 'media_assets', ${asset.id}::uuid, u.country,
                    now() + make_interval(hours => COALESCE((
                      SELECT (value #>> '{}')::int FROM remote_config WHERE key = 'media.review_sla_hours'), 24))
               FROM users u WHERE u.id = ${asset.user_id}::uuid
             ON CONFLICT (kind, source_table, source_id) DO NOTHING`);
-        }
-        if (outcome.status !== 'processing') {
-          await recomputeProfileStrength(
-            tx,
-            asset.user_id,
-            await strengthPlanOfRole(tx, asset.user_id),
-          );
-        }
-        return outcome;
-      });
-      if (settled)
-        logger.info('media processed', {
-          media_id: asset.id,
-          kind: asset.kind,
-          outcome: settled.reason,
-        });
-    },
+    }
+    if (outcome.status !== 'processing') {
+      await recomputeProfileStrength(
+        tx,
+        asset.user_id,
+        await strengthPlanOfRole(tx, asset.user_id),
+      );
+    }
+    return outcome;
   });
+  if (!settled) return;
+  logger.info('media processed', {
+    media_id: asset.id,
+    kind: asset.kind,
+    outcome: settled.reason,
+  });
+  const timed = ['clip', 'voice_prompt', 'voice_intro', 'chat_voice'].includes(asset.kind);
+  if (timed && transcoded.durationMs === null && !production) {
+    // P-1054 (M5): the placeholder cannot measure; production would have rejected it.
+    logger.warn('media length not measured: passed outside production', {
+      media_id: asset.id,
+      kind: asset.kind,
+    });
+  }
+  // P-1054 (M1): settled, so the raw upload is no longer needed. A failed delete is left to the
+  // retention sweep and never fails the attempt (the asset has settled).
+  try {
+    await releaseRawUpload(database, storage.targets.quarantine, asset, signal);
+  } catch {
+    logger.warn('raw upload not deleted; the retention sweep retries', { media_id: asset.id });
+  }
+};

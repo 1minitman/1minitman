@@ -715,7 +715,8 @@ export const publishFacts = async (
     const rows = (await tx.execute(sql`
       SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
              expires_at, archived_at, status, licence, internal_only,
-             processed_at IS NOT NULL AS processed
+             processed_at IS NOT NULL AS processed,
+             jsonb_array_length(renditions) > 0 AS sanitised
         FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
     for (const m of rows) {
       media.set(String(m.id), {
@@ -729,6 +730,7 @@ export const publishFacts = async (
         archivedAt: dateOrNull(m.archived_at),
         ready: m.status === 'ready',
         processed: m.processed === true,
+        sanitised: m.sanitised === true,
         licence: String(m.licence),
         internalOnly: m.internal_only === true,
       });
@@ -1264,6 +1266,15 @@ export const postgresCmsStore = (database: Database): CmsStore => {
             UPDATE stories SET consent_status = 'withdrawn', withdrawn_at = now(),
                    status = 'archived'
              WHERE id = ${storyId}::uuid`);
+          // P-1054 (TRX-830, M10 stage 1): the couple's photos are archived with their consent,
+          // as stories.withdraw does, so they are not exported, granted or reused.
+          await tx.execute(sql`
+            UPDATE media_library m
+               SET archived_at = now(), version = m.version + 1, updated_at = now()
+              FROM stories s
+             WHERE s.id = ${storyId}::uuid
+               AND (m.id = s.image_id OR m.id = ANY (s.photo_ids))
+               AND m.archived_at IS NULL`);
           const after = (await readRow(tx, 'stories', storyId))!;
           if (live) {
             await writeRevision(

@@ -300,20 +300,45 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(at({ expiresAt: new Date('2026-12-15T12:00:00Z') })).toEqual(['6:media_expired']);
     expect(at({ expiresAt: new Date('2026-12-15T12:00:01Z') })).toEqual([]);
     expect(at({ altTextKey: null, decorative: true })).toEqual([]);
-    expect(at({ kind: 'video', altTextKey: null })).toEqual([]);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: true })).toEqual([]);
     // P-0769 (Q1): an upload that has not passed its complete check never publishes.
     expect(at({ ready: false })).toEqual(['6:media_not_ready']);
     // P-0857 (TRX-631): a ready image or illustration publishes only once processed; other kinds
     // are not re-encoded, and an upload not ready is named for that alone.
     expect(at({ processed: false })).toEqual(['6:media_unprocessed']);
     expect(at({ kind: 'illustration', processed: false })).toEqual(['6:media_unprocessed']);
-    expect(at({ kind: 'video', altTextKey: null, processed: false })).toEqual([]);
+    expect(at({ kind: 'video', altTextKey: null, processed: false, sanitised: true })).toEqual([]);
     expect(at({ ready: false, processed: false })).toEqual(['6:media_not_ready']);
     const og = (id: string) => base({ row: { ...base().row, og_image_id: id } });
     expect(validatePublish(og('0190a000-0000-7000-8000-000000000009'))).toEqual([
       expect.objectContaining({ rule: 6, path: 'og_image_id', reason: 'media_missing' }),
     ]);
     expect(codes(og(M1))).toEqual([]);
+  });
+
+  // P-1054 (TRX-830, M9; coordinator ruling 3): the public site shows a video only once a cleaned
+  // copy exists; documents, investor documents included, publish as they are.
+  test('a public-site video is refused at publish until sanitised; a document is not', () => {
+    const at = (values: Partial<MediaFacts>) =>
+      codes(base({ sections: [header, feature(M1)], media: new Map([media(M1, values)]) }));
+    expect(at({ kind: 'video', altTextKey: null })).toEqual(['6:media_unsanitised']);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: false })).toEqual([
+      '6:media_unsanitised',
+    ]);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: true })).toEqual([]);
+    expect(at({ kind: 'document', altTextKey: null })).toEqual([]);
+    // Not ready is named for that alone.
+    expect(at({ kind: 'video', altTextKey: null, ready: false })).toEqual(['6:media_not_ready']);
+    const doc = (kind: string) =>
+      base({
+        table: 'investor_documents',
+        sections: undefined,
+        row: { kind: 'update', visibility: 'gated', file_id: M1 },
+        approver: { legal: true, safety: false },
+        media: new Map([media(M1, { kind, altTextKey: null, internalOnly: true })]),
+      });
+    expect(codes(doc('document'))).toEqual([]);
+    expect(codes(doc('video'))).toEqual([]);
   });
 
   test('rule 7: a figure with no source', () => {
