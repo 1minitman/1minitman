@@ -259,6 +259,7 @@ const COUNTED_SCOPES: Readonly<Record<string, string>> = {
   'login.account': 'account',
   'login.account_ip': 'account',
   'login.ip': 'ip',
+  'media.complete': 'account',
   'media.upload': 'account',
   'member.location': 'account',
   'messages.user': 'account',
