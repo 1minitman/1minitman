@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import en from './locales/en';
 import {
+  argumentNames,
   DEFAULT_TIME_ZONE,
   formatMediumDate,
   formatMessage,
   formattingLocale,
   formatUsd,
+  isWellFormed,
   LOCALES,
   PLURAL_LOCALE,
 } from './index';
@@ -99,5 +101,20 @@ describe('formatMessage (GAP-STD17-01)', () => {
         }
       }
     }
+  });
+});
+
+describe('which wordings may stand in for each other (P-1085)', () => {
+  test('argumentNames: places and ICU arguments, each once, sorted', () => {
+    expect(argumentNames('{name} has {count, plural, one {# {thing}} other {# {thing}s}}')).toEqual(
+      ['count', 'name', 'thing'],
+    );
+    expect(argumentNames('No places.')).toEqual([]);
+  });
+
+  test('isWellFormed: plain text always; ICU only when it parses', () => {
+    expect(isWellFormed('Hi {name}')).toBe(true);
+    expect(isWellFormed(MEMBERS)).toBe(true);
+    expect(isWellFormed('{count, plural, one {# x}')).toBe(false);
   });
 });
