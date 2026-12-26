@@ -21,6 +21,9 @@ const signingKey = (secret: string): Buffer | null => {
   return key.length > 0 ? key : null;
 };
 
+/** `/webhooks/resend`. */
+export const RESEND_WEBHOOK_PATH = 'resend';
+
 export interface ResendWebhookOptions {
   /** `RESEND_WEBHOOK_SECRET`: the signing secret of the webhook endpoint, `whsec_…`. */
   secret: string;
@@ -34,7 +37,7 @@ export const createResendWebhookVendor = (options: ResendWebhookOptions): Webhoo
 
   return {
     provider: 'resend',
-    path: 'resend',
+    path: RESEND_WEBHOOK_PATH,
     verify: ({ rawBody, headers }) => {
       const id = headers.get('svix-id');
       const timestamp = headers.get('svix-timestamp');

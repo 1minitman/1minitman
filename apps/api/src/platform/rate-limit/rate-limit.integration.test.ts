@@ -97,6 +97,8 @@ const SEEDED: [string, string, number, number, number | null][] = [
   ['discovery.count', 'account', 30, 60, null],
   // Migration 0301 (P-1032, TRX-808): location saves.
   ['member.location', 'account', 20, 3600, null],
+  // Migration 0304 (P-1038, TRX-814): every inbound vendor webhook, per caller address.
+  ['webhooks.inbound', 'ip', 600, 60, null],
 ];
 
 describe.skipIf(!ready)('policies from PostgreSQL', () => {
