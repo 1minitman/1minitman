@@ -268,9 +268,9 @@ describe('D10 details', () => {
       has_more: false,
     });
     await open();
-    expect(screen.getByTestId(`details.media.${item(1, null).id}`).props.source).toEqual({
-      uri: 'https://media.example.test/a.webp',
-    });
+    expect(screen.getByTestId(`details.media.${item(1, null).id}`).props.source).toEqual([
+      { uri: 'https://media.example.test/a.webp' },
+    ]);
     expect(screen.queryByTestId(`details.media.${item(2, null).id}`)).toBeNull();
   });
 

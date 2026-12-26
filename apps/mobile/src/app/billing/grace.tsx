@@ -24,6 +24,7 @@ import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL5 Payment didn't go through (MOD-10-MOB-03, P-0899): a failed renewal keeps the plan for
@@ -33,6 +34,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * address is not set). Coming back, the plan is read again.
  */
 export default function Grace() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);

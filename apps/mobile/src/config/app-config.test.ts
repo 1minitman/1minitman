@@ -83,3 +83,9 @@ describe('app.config: plain HTTP for a local build only (P-0974)', () => {
     expect(manifestMod(config)).toBeUndefined();
   });
 });
+
+describe('app.config: no Android backups (P-1044)', () => {
+  test.each(['local', 'dev', 'staging', 'production'])('%s: allowBackup is off', (env) => {
+    expect(load(env).config.android?.allowBackup).toBe(false);
+  });
+});

@@ -11,6 +11,7 @@ import { useLikesFilterStore } from './likes';
 import { clearBlockedHere } from './safety';
 import { clearArmedIntros } from './use-intro-session';
 import { useChatOutboxStore } from './chat-outbox';
+import { clearImageCaches } from './image-cache';
 import { secureStore } from './storage/secure';
 import { useSupportOutboxStore } from './support';
 
@@ -58,6 +59,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => useChatOutboxStore.setState({ dropped: [] }));
   // Messages to support the server refused are this member's words (P-0878).
   step(() => useSupportOutboxStore.setState({ refused: [] }));
+  // Every member's photos the device fetched: memory and disk (1MM-STD-12 section 3.5, P-1044).
+  await clearImageCaches().catch((thrown: unknown) => failures.push(thrown));
 
   if (failures.length > 0) throw failures[0];
 };

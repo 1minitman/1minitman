@@ -340,10 +340,15 @@ export const messageDeleteRoute = createRoute({
   path: '/messages/{id}',
   summary: 'Delete my message (D9)',
   description:
-    'Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.',
+    'Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`. 409 `conversation_not_live` when the conversation is closed or hidden for the caller, or either member has blocked the other, as a send answers there (P-1032); nothing is sent then.',
   request: { params: MessageIdParamsSchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'not_found', 'rate_limited'),
+    ...problemResponses(
+      ...memberGuardProblems(),
+      'not_found',
+      'conversation_not_live',
+      'rate_limited',
+    ),
     204: { description: 'Deleted.' },
   },
 });
