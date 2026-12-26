@@ -13,6 +13,8 @@ import {
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { recordingLogger } from '../platform/test-support';
 import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
 import { createExportBuild, memberExportKey } from './export-build';
@@ -812,6 +814,44 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     const [user] = await owner<{ status: string }[]>`
       SELECT status::text AS status FROM users WHERE id = ${failing.userId}::uuid`;
     expect(user!.status).toBe('deletion_pending');
+  });
+
+  // P-1086 (TRX-862; P-1082 #12): erasure.alert_after_attempts at its seeded 3.
+  test('a deletion at its third failed attempt alerts once by its id, and is still tried on every run; one with fewer failures never alerts', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const stuck = await dueMember();
+      const fresh = await dueMember();
+      await archive(stuck.userId);
+      await archive(fresh.userId);
+      await owner`UPDATE account_deletions SET attempts = 1 WHERE id = ${stuck.deletionId}::uuid`;
+      const unreachable: ExportStorage = {
+        ok: true,
+        target: { ...exportsOk.target, endpoint: 'http://127.0.0.1:9' },
+      };
+      const options = {
+        onlyIds: [stuck.deletionId, fresh.deletionId],
+        notifier: postgresFailureNotifier(worker),
+      };
+      // Run one: attempts 2 and 1, no alert yet.
+      expect((await runErasure(worker, { media, exports: unreachable }, options)).failed).toBe(2);
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(0);
+      // Run two: attempts 3 and 2; the first alerts, the second does not.
+      expect((await runErasure(worker, { media, exports: unreachable }, options)).failed).toBe(2);
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(1);
+      expect(await watcher.jobFailed('erasure.run', fresh.deletionId)).toBe(0);
+      // Runs three and four on the stuck one: still tried (attempts 5), no second alert.
+      const only = { ...options, onlyIds: [stuck.deletionId] };
+      for (let n = 0; n < 2; n += 1) {
+        expect((await runErasure(worker, { media, exports: unreachable }, only)).failed).toBe(1);
+      }
+      expect(await deletionRow(stuck.deletionId)).toEqual(
+        expect.objectContaining({ status: 'scheduled', attempts: 5 }),
+      );
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(1);
+    } finally {
+      await watcher.remove();
+    }
   });
 
   test('production is refused until the tombstone is ruled and counsel signs; elsewhere storage is required', async () => {

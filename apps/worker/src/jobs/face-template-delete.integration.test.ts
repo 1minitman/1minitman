@@ -7,6 +7,8 @@ import {
   localMasterKeySource,
   type FieldCipher,
 } from '@1minitman/storage';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
@@ -277,6 +279,38 @@ describe.skipIf(!databaseTestsReady)('face_template.delete', () => {
       { onlyUsers: ids },
     );
     expect(outcome.deleted).toBe(FACE_TEMPLATE_DELETE_BATCH + 2);
+  });
+
+  // P-1086 (TRX-862; P-1082 #12): the stuck rule, with jobs.stuck_item_hours at its seeded 24.
+  test('a template still not deleted 24 hours after its withdrawal, or one that will not open, alerts once; a newer failure, a ban hold and a deleted one never do; each is still tried', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const old = await template();
+      const recent = await template();
+      const banned = await template({ retainedForBan: true });
+      const unreadable = await template({ sealed: new Uint8Array([1, 2, 3]) });
+      const done = await template();
+      await worker.sql`UPDATE face_templates SET deleted_at = now() - interval '25 hours'
+                        WHERE user_id = ANY(${[old, banned, done]}::uuid[])`;
+      await worker.sql`UPDATE face_templates SET deleted_at = now() - interval '2 hours'
+                        WHERE user_id = ${recent}`;
+      const ids = [old, recent, banned, unreadable, done];
+      const { vendor, calls } = recordingVendor(new Set([`ref-${old}`, `ref-${recent}`]));
+      const options = { onlyUsers: ids, notifier: postgresFailureNotifier(worker) };
+      for (let n = 0; n < 2; n += 1) {
+        expect(
+          await deleteWithdrawnTemplates(worker, { vendor, cipher }, recordingLogger(), options),
+        ).toMatchObject({ failed: 2, unreadable: 1 });
+      }
+      // Both failing templates were tried on each run.
+      expect(calls.filter((c) => c.ref === `ref-${old}`)).toHaveLength(2);
+      const alerts = await Promise.all(
+        ids.map((id) => watcher.jobFailed('face_template.delete', id)),
+      );
+      expect(alerts).toEqual([1, 0, 0, 1, 0]);
+    } finally {
+      await watcher.remove();
+    }
   });
 
   test('the job runs the pass with the settings read at run time and logs the outcome', async () => {

@@ -5,8 +5,15 @@ import {
   FieldEncryptionUnavailableError,
   type FieldCipher,
 } from '@1minitman/storage';
+import { readWholeSetting } from '../config/settings';
+import {
+  jobFailedKey,
+  postgresFailureNotifier,
+  type FailureNotifier,
+} from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems, STUCK_ITEM_HOURS } from '../platform/stuck-items';
 import {
   placeholderLivenessVendor,
   type LivenessVendorDeletion,
@@ -17,6 +24,8 @@ export const FACE_TEMPLATE_REF_COLUMN = 'face_templates.vendor_template_ref_enc'
 
 /** Templates considered per page; each one is settled in its own statement. */
 export const FACE_TEMPLATE_DELETE_BATCH = 50;
+
+export const FACE_TEMPLATE_DELETE_JOB = 'face_template.delete';
 
 export interface FaceTemplateDeleteDeps {
   vendor: LivenessVendorDeletion;
@@ -50,6 +59,52 @@ interface WaitingRow {
   deleted_at: string;
 }
 
+export interface FaceTemplateDeleteOptions {
+  signal?: AbortSignal;
+  /** Tests only: consider these members' templates and no others (the suites share a database). */
+  onlyUsers?: readonly string[];
+  /** P-1086: `job.failed` for a stuck template; absent, none is written (the job passes it). */
+  notifier?: FailureNotifier;
+}
+
+/**
+ * Rule 21 at the vendor (P-0416; the pass below), then the stuck rule (P-1086, TRX-862; P-1082
+ * #12): a template whose reference will not open alerts at once (no retry can open it), and one
+ * withdrawn longer than `jobs.stuck_item_hours` and still not deleted at the vendor alerts then (a
+ * vendor that keeps failing, a missing field key). Once per template
+ * (`job.failed:face_template.delete:<member id>`), by the member's id only; each is still tried on
+ * every run. A template a ban holds is kept on purpose and never alerted.
+ */
+export const deleteWithdrawnTemplates = async (
+  database: Database,
+  deps: FaceTemplateDeleteDeps,
+  logger: Logger,
+  options: FaceTemplateDeleteOptions = {},
+): Promise<FaceTemplateDeleteOutcome> => {
+  const unreadableIds: string[] = [];
+  const outcome = await deletePass(database, deps, logger, options, unreadableIds);
+  if (options.notifier) {
+    const hours = await readWholeSetting(database, STUCK_ITEM_HOURS);
+    const scope = options.onlyUsers ? [...options.onlyUsers] : null;
+    const stuck = await database.sql<{ id: string }[]>`
+      SELECT user_id::text AS id FROM face_templates t
+       WHERE deleted_at IS NOT NULL AND vendor_deleted_at IS NULL AND NOT retained_for_ban
+         AND deleted_at <= now() - make_interval(hours => ${hours}::int)
+         ${scope ? database.sql`AND user_id = ANY(${scope}::uuid[])` : database.sql``}
+         AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                          WHERE n.dedupe_key = ${jobFailedKey(FACE_TEMPLATE_DELETE_JOB, '')} || t.user_id::text)
+       ORDER BY deleted_at, user_id
+       LIMIT ${FACE_TEMPLATE_DELETE_BATCH}`;
+    await raiseStuckItems(
+      options.notifier,
+      FACE_TEMPLATE_DELETE_JOB,
+      [...unreadableIds, ...stuck.map((row) => row.id)],
+      logger,
+    );
+  }
+  return outcome;
+};
+
 /**
  * Rule 21 at the vendor (MOD-06-API-06, P-0416; TRX-225). A consent withdrawal marks the member's
  * template (`face_templates.deleted_at`, in the API's transaction); this deletes each marked
@@ -66,18 +121,12 @@ interface WaitingRow {
  * - No field key: the run stops before calling the vendor and the rows wait. A reference that will
  *   not open is logged by member id and skipped; the vendor throwing is logged and retried.
  */
-export const deleteWithdrawnTemplates = async (
+const deletePass = async (
   database: Database,
   deps: FaceTemplateDeleteDeps,
   logger: Logger,
-  {
-    signal,
-    onlyUsers,
-  }: {
-    signal?: AbortSignal;
-    /** Tests only: consider these members' templates and no others (the suites share a database). */
-    onlyUsers?: readonly string[];
-  } = {},
+  { signal, onlyUsers }: FaceTemplateDeleteOptions,
+  unreadableIds: string[],
 ): Promise<FaceTemplateDeleteOutcome> => {
   const scope = onlyUsers ? [...onlyUsers] : null;
   const scoped = scope ? database.sql`AND user_id = ANY(${scope}::uuid[])` : database.sql``;
@@ -120,6 +169,7 @@ export const deleteWithdrawnTemplates = async (
           return { ...outcome, stopped: 'no_field_key' };
         }
         outcome.unreadable += 1;
+        unreadableIds.push(row.user_id);
         logger.error('face template reference unreadable', { user_id: row.user_id });
         continue;
       }
@@ -183,14 +233,12 @@ export const faceTemplateDeleteFromProcess = (
 
 export const createFaceTemplateDelete = (options: { deps: () => FaceTemplateDeleteDeps }) =>
   defineJob({
-    name: 'face_template.delete',
+    name: FACE_TEMPLATE_DELETE_JOB,
     async handle(_payload, { database, logger, signal }) {
-      const outcome = await deleteWithdrawnTemplates(
-        database,
-        options.deps(),
-        logger,
-        signal ? { signal } : {},
-      );
+      const outcome = await deleteWithdrawnTemplates(database, options.deps(), logger, {
+        ...(signal ? { signal } : {}),
+        notifier: postgresFailureNotifier(database),
+      });
       logger.info('face_template.delete finished', { ...outcome });
     },
   });

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import type { LivenessVendorDeletion } from '../verification/liveness-vendor';
@@ -156,6 +158,38 @@ describe.skipIf(!databaseTestsReady)('liveness.purge', () => {
         })
       ).deleted,
     ).toBe(1);
+  });
+
+  // P-1086 (TRX-862; P-1082 #12): the stuck rule, with jobs.stuck_item_hours at its seeded 24.
+  test('a video still not deleted 24 hours after it became due alerts once by session id; one due more recently, one not due and one deleted never do; each is still tried', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const user = await member();
+      const aged = await session(user, null, LIVENESS_VIDEO_MAX_DAYS + 2);
+      const decidedApp = await application(await member(), 'approved');
+      await worker.sql`UPDATE badge_applications SET decided_at = now() - interval '25 hours'
+                        WHERE id = ${decidedApp}`;
+      const decidedLong = await session(user, decidedApp);
+      const decidedNow = await session(user, await application(await member(), 'approved'));
+      const notDue = await session(user, await application(await member(), 'in_review'), 10);
+      const deleted = await session(user, null, LIVENESS_VIDEO_MAX_DAYS + 2);
+      const failing = [aged, decidedLong, decidedNow];
+      const refs = await worker.sql<{ ref: string }[]>`
+        SELECT vendor_session_id AS ref FROM liveness_sessions WHERE id = ANY(${failing}::uuid[])`;
+      const { vendor, calls } = recordingVendor(new Set(refs.map((r) => r.ref)));
+      const options = { onlyUsers: [user], notifier: postgresFailureNotifier(worker) };
+      for (let n = 0; n < 2; n += 1) {
+        expect((await purgeLivenessVideos(worker, vendor, recordingLogger(), options)).failed).toBe(
+          3,
+        );
+      }
+      expect(calls).toHaveLength(7);
+      const ids = [aged, decidedLong, decidedNow, notDue, deleted];
+      const alerts = await Promise.all(ids.map((id) => watcher.jobFailed('liveness.purge', id)));
+      expect(alerts).toEqual([1, 1, 0, 0, 0]);
+    } finally {
+      await watcher.remove();
+    }
   });
 
   test('more than one page; a stopping worker ends the run; the job logs its outcome', async () => {

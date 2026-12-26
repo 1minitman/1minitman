@@ -4,6 +4,7 @@ import { loadEnv } from './config/env';
 import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
+import { FAILED_JOBS_POLL_INTERVAL_MS, reportFailedQueueJobs } from './platform/failed-jobs';
 import { createLogger, errorLabel } from './platform/logger';
 import { grantJobReads } from './platform/queue-grants';
 import { createSentryReporter } from './platform/reporter';
@@ -103,6 +104,21 @@ const privacyEvidence = startPollLoop({
   pass: () => pollPrivacyEvidence({ database, queue: boss }),
 });
 
+// P-1086 (TRX-862): jobs that failed without runAttempt (a timeout, a crash) raise job.failed.
+// pgboss.job is read through the queue login and never written; the notice is the worker's.
+const failedJobs = startPollLoop({
+  name: 'failed_jobs',
+  intervalMs: FAILED_JOBS_POLL_INTERVAL_MS,
+  logger,
+  pass: () =>
+    reportFailedQueueJobs({
+      queue: boss.getDb(),
+      database,
+      notifier: postgresFailureNotifier(database),
+      logger,
+    }),
+});
+
 const shutdown = createShutdown({
   logger,
   steps: [
@@ -111,6 +127,7 @@ const shutdown = createShutdown({
     () => livenessTemplates.stop(),
     () => transcriptions.stop(),
     () => privacyEvidence.stop(),
+    () => failedJobs.stop(),
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),
