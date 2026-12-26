@@ -1,4 +1,9 @@
-import { detectKey, readDetectThresholds, type DetectThresholds } from '@1minitman/contracts';
+import {
+  ADMIN_NOTICE_LINKS,
+  detectKey,
+  readDetectThresholds,
+  type DetectThresholds,
+} from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
@@ -60,7 +65,7 @@ const evaluate = async (
       // The title is the rule, an identifier the console words by type and rule (as MOD-01's).
       await tx.execute(sql`
         INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
-        SELECT DISTINCT u.id, ${SECURITY_ALERT_EVENT}, 1, ${def.rule}, '/network/detections',
+        SELECT DISTINCT u.id, ${SECURITY_ALERT_EVENT}, 1, ${def.rule}, ${ADMIN_NOTICE_LINKS.detections()},
                'detection:' || d.id
           FROM unnest(${`{${created.join(',')}}`}::uuid[]) AS d(id)
           CROSS JOIN admin_users u

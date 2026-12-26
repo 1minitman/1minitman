@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import {
   ESCALATION_ROW_SELECT as SELECT_ROW,
   isoTime as iso,
@@ -420,7 +421,7 @@ export const postgresEscalationsStore = (
         INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
         SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
                ${`${NOTICE_LABELS[row.kind] ?? 'Escalation'} ${row.public_ref}`},
-               ${`/safety/escalations/${row.id}`}, ${`${ESCALATION_NOTICE_TYPE}:${row.id}`}
+               ${ADMIN_NOTICE_LINKS.escalation(row.id)}, ${`${ESCALATION_NOTICE_TYPE}:${row.id}`}
           FROM admin_users u
           JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL
                                   AND (ur.expires_at IS NULL OR ur.expires_at > now())

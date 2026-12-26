@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import { translate, type MessageKey } from '@1minitman/i18n';
 import { sql } from 'drizzle-orm';
@@ -110,7 +111,7 @@ export const createApprovalAnnouncer =
     const values = sql.join(
       recipients.map(
         (adminId) =>
-          sql`(${adminId}::uuid, ${notificationType}, ${title}, ${`/access/approvals/${row.id}`},
+          sql`(${adminId}::uuid, ${notificationType}, ${title}, ${ADMIN_NOTICE_LINKS.approval(row.id)},
                ${`approval:${row.id}:${status}`})`,
       ),
       sql`, `,

@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import type { Chargeback, FlutterwaveChargebacks } from '@1minitman/billing';
 import { readWholeSetting } from '../config/settings';
@@ -197,7 +198,7 @@ export const syncDisputes = async (
       deps.database,
       CHARGEBACK_UNMATCHED_TYPE,
       id,
-      '/revenue/disputes',
+      ADMIN_NOTICE_LINKS.disputes(),
       `${CHARGEBACK_UNMATCHED_TYPE}:${id}`,
     );
   }
@@ -213,7 +214,7 @@ export const syncDisputes = async (
       deps.database,
       DISPUTE_DUE_TYPE,
       id,
-      `/revenue/disputes/${id}`,
+      ADMIN_NOTICE_LINKS.dispute(id),
       `${DISPUTE_DUE_TYPE}:${id}`,
     );
   }

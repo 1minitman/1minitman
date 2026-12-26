@@ -1,4 +1,4 @@
-import { AuditChainRunParamsSchema } from '@1minitman/contracts';
+import { ADMIN_NOTICE_LINKS, AuditChainRunParamsSchema } from '@1minitman/contracts';
 import {
   AUDIT_CHAIN_BATCH_SIZE,
   auditChainBounds,
@@ -261,7 +261,7 @@ const openIncident = async (
 const notifyBroken = async (database: Database, key: string, title: string): Promise<number> => {
   const rows = await database.sql<{ admin_id: string }[]>`
     INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
-    SELECT DISTINCT u.id, ${CHAIN_BROKEN_TYPE}, 1, ${title}, '/audit',
+    SELECT DISTINCT u.id, ${CHAIN_BROKEN_TYPE}, 1, ${title}, ${ADMIN_NOTICE_LINKS.auditChain()},
            ${`${CHAIN_BROKEN_TYPE}:${key}`}
       FROM admin_users u
       JOIN admin_user_roles ur ON ur.admin_id = u.id

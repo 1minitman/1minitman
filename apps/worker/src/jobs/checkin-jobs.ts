@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import {
   enqueueNotification,
   raiseEscalation,
@@ -147,7 +148,7 @@ export const escalateMissedCheckins = async (
               INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
               SELECT DISTINCT u.id, ${ESCALATION_NOTICE_TYPE}, 1,
                      ${`Missed check-in ${raised.value.publicRef}`},
-                     ${`/safety/escalations/${raised.value.id}`},
+                     ${ADMIN_NOTICE_LINKS.escalation(raised.value.id)},
                      ${`${ESCALATION_NOTICE_TYPE}:${raised.value.id}`}
                 FROM admin_users u
                 JOIN admin_user_roles ur ON ur.admin_id = u.id AND ur.revoked_at IS NULL

@@ -412,7 +412,7 @@ describe.skipIf(!ready || !throwaway)(
             const bellRow = {
               type: CHAIN_BROKEN_TYPE,
               priority: 1,
-              link: '/audit',
+              link: '/access/audit/chain',
               dedupe_key: `${CHAIN_BROKEN_TYPE}:${original.chainSeq}`,
             };
             expect([...(await bell())]).toEqual([bellRow]);
@@ -525,7 +525,12 @@ describe.skipIf(!ready || !throwaway)(
             incident_id: outcome.incidentId,
           });
           const key = `${CHAIN_BROKEN_TYPE}:null_chain_seq:1`;
-          const bellRow = { type: CHAIN_BROKEN_TYPE, priority: 1, link: '/audit', dedupe_key: key };
+          const bellRow = {
+            type: CHAIN_BROKEN_TYPE,
+            priority: 1,
+            link: '/access/audit/chain',
+            dedupe_key: key,
+          };
           expect([...(await bell())].filter((row) => row.dedupe_key === key)).toEqual([bellRow]);
           // The same count found again: the same incident, no second bell row.
           const again = await verifyWith(fixture);
