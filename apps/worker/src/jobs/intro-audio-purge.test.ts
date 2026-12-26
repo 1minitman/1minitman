@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test';
 import { runAttempt } from '../platform/attempt';
 import { defineJob } from '../platform/job';
 import { catalogueRow, fakeDeps, recordingLogger, unusedDatabase } from '../platform/test-support';
-import { createIntroAudioPurge } from './intro-audio-purge';
+import type { MediaBucket } from '../media/storage';
+import { createIntroAudioPurge, purgeIntroBatch } from './intro-audio-purge';
 import { jobs } from './index';
 
 // intro.audio.purge without media settings (MOD-08-WRK-02, TRX-269; GAP-MOD08-46): only this job
@@ -65,4 +66,40 @@ test('through the runner: this job’s attempt fails, and another job on the sam
   });
   expect(ran).toBe(1);
   expect(JSON.stringify(logger.lines)).not.toContain('synthetic');
+});
+
+test('the variants bucket is called: a purge deletes the renditions as well as the upload (P-1054)', async () => {
+  const deletes: string[] = [];
+  const store = {
+    delete: (bucket: MediaBucket, key: string) => {
+      deletes.push(`${bucket}/${key}`);
+      return Promise.resolve();
+    },
+  };
+  const calls: string[] = [];
+  const tx = Object.assign(
+    (strings: TemplateStringsArray) => {
+      const text = strings.join('?');
+      calls.push(text);
+      if (text.includes('claim_intro_purge')) {
+        return Promise.resolve([{ o_ids: ['m1'], o_storage_keys: ['u/a/m/upload'], o_held: 0 }]);
+      }
+      if (text.includes('FROM media_assets')) {
+        return Promise.resolve([
+          {
+            variants: JSON.stringify({ review: { key: 'u/a/m/original.ogg', mime: 'audio/ogg' } }),
+          },
+        ]);
+      }
+      return Promise.resolve([{ o_messages: 1, o_media: 1 }]);
+    },
+    { array: (values: unknown[]) => values },
+  );
+  const outcome = await purgeIntroBatch(tx as never, store, 25);
+  expect(deletes).toEqual([
+    'quarantine/u/a/m/upload',
+    'originals/u/a/m/upload',
+    'variants/u/a/m/original.ogg',
+  ]);
+  expect(outcome).toMatchObject({ claimed: 1, messages: 1, media: 1, objects: 3 });
 });

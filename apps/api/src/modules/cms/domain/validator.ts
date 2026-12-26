@@ -36,6 +36,11 @@ export interface MediaFacts {
    * renditions made) or re-checked its signature. Images and illustrations publish only then.
    */
   processed: boolean;
+  /**
+   * P-1054 (TRX-830, M9): the file has a cleaned copy (`renditions` not empty). A video publishes on
+   * the public site only then; nothing makes one yet (GAP-MOD04-04). Absent: read as not sanitised.
+   */
+  sanitised?: boolean;
   /** `licence` [SQL]: a story's photos are the couple's own (`owned`; P-0855, Q3). */
   licence?: string;
   /** `internal_only`: never on the public CDN; a gated investor file must be (P-0855, Q6). */
@@ -52,6 +57,13 @@ export interface StoryConsentFacts {
 
 /** The kinds re-encoded into renditions by `cms.media.process` (P-0857, TRX-631). */
 export const PROCESSED_MEDIA_KINDS: ReadonlySet<string> = new Set(['image', 'illustration']);
+
+/**
+ * P-1054 (TRX-830, M9; coordinator ruling 3, 26 Dec 2026): kinds the public site shows only once a
+ * cleaned copy exists, since the original may carry metadata (a video's GPS and device). Documents,
+ * investor documents included, still publish as they are.
+ */
+export const SANITISED_MEDIA_KINDS: ReadonlySet<string> = new Set(['video']);
 
 /** A section of the page being published, with the block it shows. */
 export interface SectionFacts {
@@ -328,6 +340,20 @@ export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
       // the owner's media provider exists (GAP-MOD04-04), production never processes an image.
       out.push(
         issue(6, ref.path, 'media_unprocessed', 'The image has not been processed for the website'),
+      );
+    } else if (
+      SANITISED_MEDIA_KINDS.has(media.kind) &&
+      media.sanitised !== true &&
+      facts.table !== 'investor_documents'
+    ) {
+      // P-1054 (M9): the public site never serves a video whose metadata was not stripped.
+      out.push(
+        issue(
+          6,
+          ref.path,
+          'media_unsanitised',
+          'The video has not been cleaned for the website (its metadata may show where it was made)',
+        ),
       );
     }
     if (media.archivedAt || (media.expiresAt && media.expiresAt <= facts.now)) {

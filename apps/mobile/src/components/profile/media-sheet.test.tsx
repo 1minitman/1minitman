@@ -69,6 +69,16 @@ describe('PM2 sheet', () => {
     expect(screen.getByTestId('pm2.status')).toHaveTextContent(text);
   });
 
+  // P-1054 (TRX-830, M4): processing gave up; the member is told so and can delete it.
+  test('a failed upload says it could not be processed, never checking, and can be deleted', async () => {
+    await open(slot({ status: 'failed', face_match: 'pending', moderation_status: 'pending' }));
+    expect(screen.getByTestId('pm2.status')).toHaveTextContent(
+      "We couldn't process this file, so it isn't shown. Delete it and add another one.",
+    );
+    expect(screen.queryByTestId('pm2.makeMain')).toBeNull();
+    expect(screen.getByTestId('pm2.delete')).toBeOnTheScreen();
+  });
+
   test('a shown photo can become the main one; the API answer is read again and the sheet closes', async () => {
     calls.makeMain.mockResolvedValue([]);
     const on = await open(slot());

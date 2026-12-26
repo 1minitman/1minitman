@@ -445,6 +445,40 @@ describe.skipIf(!ready)('the media library on PostgreSQL (P-0769)', () => {
     expect(rows[2]!.after).toMatchObject({ credit: 'Studio', archived: true });
   });
 
+  // P-1054 (TRX-830, M10 stage 1): the couple's withdrawal is not undone from the library.
+  test("unarchiving a withdrawn story's photo is refused", async () => {
+    const id = await readyItem();
+    const other = await readyItem();
+    const edit = (target: string, body: Record<string, unknown>, tag: string) =>
+      call(
+        editor,
+        'PATCH',
+        `/cms/media/${target}`,
+        { ...body, reason: REASON },
+        { 'if-match': tag },
+      );
+    expect((await edit(id, { archived: true }, '"2"')).status).toBe(200);
+    expect((await edit(other, { archived: true }, '"2"')).status).toBe(200);
+    const [story] = (await database.db.execute(sql`
+      INSERT INTO stories (slug, locale, title, body_md, consent_scopes, photo_ids, consent_status,
+                           withdrawn_at)
+      VALUES (${`p1054-story-${run}`}, 'en', 'Synthetic story', 'Body', '{text,photos}',
+              ARRAY[${id}]::uuid[], 'withdrawn', now())
+      RETURNING id::text AS id`)) as unknown as { id: string }[];
+    try {
+      const refused = await edit(id, { archived: false }, '"3"');
+      expect(refused.status).toBe(422);
+      expect(JSON.stringify(await json(refused))).toContain('consent_withdrawn');
+      expect((await stored(id)).version).toBe(3);
+      // Another archived item, no withdrawn story: unarchived as before.
+      const back = await edit(other, { archived: false }, '"3"');
+      expect(back.status).toBe(200);
+      expect(await json(back)).toMatchObject({ archived_at: null, version: 4 });
+    } finally {
+      await database.db.execute(sql`DELETE FROM stories WHERE id = ${story!.id}::uuid`);
+    }
+  });
+
   test('Q1: the publish validator refuses an item not ready, and (P-0857) a ready image not yet processed; a processed one passes rule 6', async () => {
     const { body } = await upload();
     const pending = String(body.media_id);

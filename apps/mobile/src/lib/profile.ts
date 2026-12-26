@@ -54,7 +54,7 @@ export const missingInPlanOrder = (hint: readonly StrengthElement[]): StrengthEl
 
 export type MeEntitlements = z.infer<typeof MeEntitlementsSchema>;
 export type SlotKind = MediaSlot['kind'];
-export type SlotBadge = 'main' | 'checking' | 'rejected' | 'waiting';
+export type SlotBadge = 'main' | 'checking' | 'rejected' | 'failed' | 'waiting';
 
 export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
 
@@ -174,10 +174,13 @@ export const slotCap = (entitlements: MeEntitlements, kind: SlotKind): number | 
 
 /**
  * A slot's badge: MAIN for the main photo; CHECKING while the file is in quarantine or processing
- * or its face check is pending; rejected when moderation refused it. Otherwise none.
+ * or its face check is pending; rejected when moderation refused it; failed when processing gave up
+ * (P-1054, TRX-830: the server's `failed`, never an endless CHECKING). Otherwise none.
  */
 export const slotBadge = (slot: MediaSlot): SlotBadge | null => {
   if (slot.moderation_status === 'rejected') return 'rejected';
+  // Its face check and moderation stay pending: processing never finished, so it is not checking.
+  if (slot.status === 'failed') return 'failed';
   if (
     slot.status === 'quarantine' ||
     slot.status === 'processing' ||

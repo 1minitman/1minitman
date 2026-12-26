@@ -302,4 +302,126 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
       ),
     ).rejects.toThrow('applications.purge is not configured');
   });
+
+  // P-1054 (TRX-830, M10 stage 1): the couple's photos go with their consent.
+  test('a withdrawn story archives its photos', async () => {
+    const media: string[] = [];
+    const photo = async (archived = false) => {
+      const id = crypto.randomUUID();
+      await owner`
+        INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
+                                   licence_ref, status, consent_ref, archived_at)
+        VALUES (${id}::uuid, ${`cms/${id}/f.jpg`}, 'image', 'image/jpeg', 1, 'alt.synthetic',
+                'owned', 'LOG-1', 'ready', 'consent-synthetic',
+                ${archived ? new Date(Date.now() - 86_400_000).toISOString() : null}::timestamptz)`;
+      media.push(id);
+      return id;
+    };
+    try {
+      const [image, first, second, earlier, unrelated] = [
+        await photo(),
+        await photo(),
+        await photo(),
+        await photo(true),
+        await photo(),
+      ];
+      const id = await story('published');
+      await replica(
+        (tx) => tx`
+          UPDATE stories SET image_id = ${image}::uuid,
+                 photo_ids = ARRAY[${first}, ${second}, ${earlier}]::uuid[],
+                 consent_scopes = '{text,photos}'
+           WHERE id = ${id}::uuid`,
+      );
+      await consent(id, true);
+      const before = await owner<{ id: string; archived_at: Date | null; version: number }[]>`
+        SELECT id::text AS id, archived_at, version FROM media_library WHERE id = ANY(${media}::uuid[])`;
+      expect(await withdrawStories(worker, { onlyIds: [id] })).toEqual({
+        stories: 1,
+        unpublished: 1,
+      });
+      const after = new Map(
+        (
+          await owner<{ id: string; archived_at: Date | null; version: number }[]>`
+            SELECT id::text AS id, archived_at, version FROM media_library
+             WHERE id = ANY(${media}::uuid[])`
+        ).map((row) => [row.id, row]),
+      );
+      const was = new Map(before.map((row) => [row.id, row]));
+      for (const archived of [image, first, second]) {
+        expect(after.get(archived)!.archived_at).not.toBeNull();
+        expect(after.get(archived)!.version).toBe(was.get(archived)!.version + 1);
+      }
+      // Archived before: kept as it was. Not the story's: untouched.
+      expect(after.get(earlier)).toEqual(was.get(earlier)!);
+      expect(after.get(unrelated)!.archived_at).toBeNull();
+    } finally {
+      await replica(
+        (tx) =>
+          tx`UPDATE stories SET image_id = NULL, photo_ids = '{}' WHERE id = ANY(${stories}::uuid[])`,
+      );
+      await owner`DELETE FROM media_library WHERE id = ANY(${media}::uuid[])`;
+    }
+  });
+
+  test('a story archived before the withdrawal (by erasure, or by an editor before a partner withdrew) still has its photos archived (P-1054)', async () => {
+    const media: string[] = [];
+    const photo = async () => {
+      const id = crypto.randomUUID();
+      await owner`
+        INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
+                                   licence_ref, status, consent_ref)
+        VALUES (${id}::uuid, ${`cms/${id}/f.jpg`}, 'image', 'image/jpeg', 1, 'alt.synthetic',
+                'owned', 'LOG-1', 'ready', 'consent-synthetic')`;
+      media.push(id);
+      return id;
+    };
+    const archivedOf = async (ids: string[]) =>
+      (
+        await owner<{ archived: boolean }[]>`
+          SELECT archived_at IS NOT NULL AS archived FROM media_library
+           WHERE id = ANY(${ids}::uuid[])`
+      ).map((row) => row.archived);
+    try {
+      // Erasure's shape: the story archived and marked withdrawn, its photos left in use. Both are
+      // archived (with their date, as 0001's CHECK needs) when their photos are set, below.
+      const erased = await story('draft', { marked: true });
+      const erasedPhotos = [await photo(), await photo()];
+      // An editor archived it first; a partner withdrew afterwards.
+      const edited = await story('draft');
+      const editedPhotos = [await photo()];
+      for (const [id, [image, ...rest]] of [
+        [erased, erasedPhotos],
+        [edited, editedPhotos],
+      ] as const) {
+        await replica(
+          (tx) => tx`
+            UPDATE stories SET image_id = ${image!}::uuid, photo_ids = ${rest}::uuid[],
+                   consent_scopes = '{text,photos}', status = 'archived', archived_at = now()
+             WHERE id = ${id}::uuid`,
+        );
+      }
+      await consent(edited, true);
+      // Neither was live, so nothing is unpublished; the editor's story is marked withdrawn now.
+      expect(await withdrawStories(worker, { onlyIds: [erased, edited] })).toEqual({
+        stories: 1,
+        unpublished: 0,
+      });
+      expect(await archivedOf([...erasedPhotos, ...editedPhotos])).toEqual([true, true, true]);
+      const [marked] = await owner<{ consent_status: string }[]>`
+        SELECT consent_status FROM stories WHERE id = ${edited}::uuid`;
+      expect(marked!.consent_status).toBe('withdrawn');
+      // Done: a second run finds nothing due.
+      expect(await withdrawStories(worker, { onlyIds: [erased, edited] })).toEqual({
+        stories: 0,
+        unpublished: 0,
+      });
+    } finally {
+      await replica(
+        (tx) =>
+          tx`UPDATE stories SET image_id = NULL, photo_ids = '{}' WHERE id = ANY(${stories}::uuid[])`,
+      );
+      await owner`DELETE FROM media_library WHERE id = ANY(${media}::uuid[])`;
+    }
+  });
 });

@@ -26,6 +26,8 @@ export const MEDIA_STATUSES = [
   'hidden',
   'rejected',
   'deleted',
+  // P-1054 (TRX-830, M4): processing gave up after its attempts; the app shows a failed tile.
+  'failed',
 ] as const;
 export const FACE_MATCHES = [
   'pending',

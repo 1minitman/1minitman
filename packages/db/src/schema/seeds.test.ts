@@ -148,7 +148,9 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0307 (TRX-825, P-1049) adds sms.allowed_countries, not public, set (the launch markets).
     // 0308 (TRX-826, P-1050) adds login.wrong_password_delay_ms, not public, set (2000).
     // 0310 (TRX-829, P-1053) adds retention.age_check_id_days, not public, set to 365.
-    expect(row).toEqual({ all: 266, public: 65, notSet: 19 });
+    // 0318 (TRX-830, P-1054) adds media.moderation_purge_days, media.face_no_match_purge_days,
+    // media.process.max_attempts and media.process.retry_minutes, none public, all set.
+    expect(row).toEqual({ all: 270, public: 65, notSet: 19 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

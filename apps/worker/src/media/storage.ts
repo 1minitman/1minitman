@@ -3,9 +3,11 @@ import { loadEnv, type WorkerEnv } from '../config/env';
 
 // The worker's media storage port (MOD-08-WRK-02, TRX-269): deletes media objects in the media
 // buckets ([TR §4.3]) with the media token. `intro.audio.purge` is its first user; a voice note
-// is in `quarantine` until `media.process` (MOD-04-WRK-01) copies it to `originals`.
+// is in `quarantine` until `media.process` (MOD-04-WRK-01) writes its renditions to `variants`.
+// P-1054 (TRX-830, M3): `variants` is reachable too, so a purged voice note's renditions go.
 
-export type MediaBucket = 'quarantine' | 'originals';
+export type MediaBucket = 'quarantine' | 'originals' | 'variants';
+/** The buckets an asset's storage key is deleted from; renditions have keys of their own. */
 export const MEDIA_BUCKETS: readonly MediaBucket[] = ['quarantine', 'originals'];
 
 export interface MediaObjectStore {
@@ -24,6 +26,7 @@ type MediaEnv = Partial<
     | 'R2_SECRET_ACCESS_KEY'
     | 'R2_BUCKET_QUARANTINE'
     | 'R2_BUCKET_ORIGINALS'
+    | 'R2_BUCKET_VARIANTS'
   >
 >;
 
@@ -38,6 +41,7 @@ export const mediaStorageFromEnv = (
     R2_SECRET_ACCESS_KEY: env.R2_SECRET_ACCESS_KEY,
     R2_BUCKET_QUARANTINE: env.R2_BUCKET_QUARANTINE,
     R2_BUCKET_ORIGINALS: env.R2_BUCKET_ORIGINALS,
+    R2_BUCKET_VARIANTS: env.R2_BUCKET_VARIANTS,
   };
   const missing = Object.entries(required)
     .filter(([, value]) => !value)
@@ -46,6 +50,7 @@ export const mediaStorageFromEnv = (
   const buckets: Record<MediaBucket, string> = {
     quarantine: env.R2_BUCKET_QUARANTINE!,
     originals: env.R2_BUCKET_ORIGINALS!,
+    variants: env.R2_BUCKET_VARIANTS!,
   };
   const target = (bucket: MediaBucket): ObjectTarget => ({
     endpoint: env.R2_ENDPOINT ?? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,

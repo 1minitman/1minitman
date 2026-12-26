@@ -4,7 +4,7 @@
 export type MediaDecision = 'approve' | 'reject' | 'hide' | 'escalate';
 export type FaceMatch = 'pending' | 'match' | 'no_match' | 'manual_review' | 'not_required';
 export type MediaStatus =
-  'quarantine' | 'processing' | 'active' | 'hidden' | 'rejected' | 'deleted';
+  'quarantine' | 'processing' | 'active' | 'hidden' | 'rejected' | 'deleted' | 'failed';
 export type ModerationStatus = 'pending' | 'approved' | 'flagged' | 'rejected';
 
 export interface MediaState {

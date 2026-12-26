@@ -45,6 +45,8 @@ export const MEDIA_STATUSES = [
   'hidden',
   'rejected',
   'deleted',
+  // P-1054 (TRX-830, M4; migration 0317): media.process gave up on the upload.
+  'failed',
 ] as const;
 export type MediaStatus = (typeof MEDIA_STATUSES)[number];
 export const mediaStatus = pgEnum('media_status_t', MEDIA_STATUSES);
@@ -177,6 +179,14 @@ export const mediaAssets = pgTable('media_assets', {
   purgeAfter: timestamp('purge_after', TIMESTAMPTZ),
   /** P-0886 (TRX-661, 0256): the plan a photo or clip was taken for in an upgrade flow. */
   upgradePlan: plan('upgrade_plan'),
+  /** P-1054 (TRX-830, 0318): when the raw upload left quarantine (M1). */
+  rawDeletedAt: timestamp('raw_deleted_at', TIMESTAMPTZ),
+  /** P-1054 (0318): why the asset is purged at `purge_after` without a member delete (M2). */
+  purgeReason: text('purge_reason'),
+  /** P-1054 (0318): media.process attempts, the next one's time and the last failure (M4). */
+  processAttempts: smallint('process_attempts').notNull().default(0),
+  nextProcessAt: timestamp('next_process_at', TIMESTAMPTZ),
+  processError: text('process_error'),
 });
 
 /** Ordered photo and clip slots; the main photo is always slot 1 (PM1, PM2, P4). PII: personal. */

@@ -552,6 +552,26 @@ export const createCmsMediaService = (deps: CmsMediaDeps): CmsMediaService => {
         if (fields.dark_variant_id === id) {
           issues.push(contentIssue('dark_variant_id', 'invalid', 'Not the item itself'));
         }
+        // P-1054 (TRX-830, M10 stage 1): a photo of a story whose consent was withdrawn stays
+        // archived; the couple's withdrawal is not undone from the library.
+        if (fields.archived === false && before.archived_at !== null) {
+          const [withdrawn] = (await tx.execute(sql`
+            SELECT 1 FROM stories s
+             WHERE (s.image_id = ${id}::uuid OR ${id}::uuid = ANY (s.photo_ids))
+               AND (s.consent_status = 'withdrawn' OR s.withdrawn_at IS NOT NULL
+                    OR EXISTS (SELECT 1 FROM story_consents c
+                                WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))
+             LIMIT 1`)) as unknown as unknown[];
+          if (withdrawn) {
+            issues.push(
+              contentIssue(
+                'archived',
+                'consent_withdrawn',
+                'A story whose consent was withdrawn uses this photo, so it stays archived',
+              ),
+            );
+          }
+        }
         if (issues.length > 0) throw invalid(issues);
         const set: SQL[] = keys.map((f) => {
           const value = fields[f];

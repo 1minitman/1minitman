@@ -1,7 +1,8 @@
 import { MEDIA_PROCESS_JOB } from '@1minitman/contracts';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import { PROCESSED_KIND_LIST, UNPROCESSED } from '../jobs/media-process';
+import { readWholeSetting } from '../config/settings';
+import { MAX_ATTEMPTS_SETTING, PROCESSED_KIND_LIST, UNPROCESSED } from '../jobs/media-process';
 import { enqueueOnce, type KeyedQueue } from '../platform/enqueue';
 
 /*
@@ -12,6 +13,10 @@ import { enqueueOnce, type KeyedQueue } from '../platform/enqueue';
  * sent again. The status predicate stays inside `idx_media_pipeline`. Only kinds `media.process`
  * handles are sent (P-0804): an asset of any other kind would be skipped by the job and stay
  * pending, and enough of them, oldest first, would fill every batch and starve the rest.
+ *
+ * P-1054 (TRX-830, M4): an asset is sent only once its wait after a failed attempt is over
+ * (`next_process_at`) and while it has attempts left (`media.process.max_attempts`); a `failed` one
+ * is no longer `processing`, so it is never sent again.
  */
 
 export const MEDIA_POLL_BATCH = 50;
@@ -24,10 +29,13 @@ export const pollMediaPipeline = async (deps: {
   queue: MediaQueue;
   batchSize?: number;
 }): Promise<{ sent: number }> => {
+  const maxAttempts = await readWholeSetting(deps.database, MAX_ATTEMPTS_SETTING);
   const rows = await withWorkerTx(deps.database, (tx) =>
     tx.execute<{ id: string }>(sql`
       SELECT id::text AS id FROM media_assets
        WHERE ${UNPROCESSED} AND kind::text = ANY (${`{${PROCESSED_KIND_LIST.join(',')}}`}::text[])
+         AND process_attempts < ${maxAttempts}
+         AND (next_process_at IS NULL OR next_process_at <= now())
        ORDER BY created_at LIMIT ${deps.batchSize ?? MEDIA_POLL_BATCH}`),
   );
   let sent = 0;

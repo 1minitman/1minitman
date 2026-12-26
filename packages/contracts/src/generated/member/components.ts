@@ -38,7 +38,7 @@ export interface components {
             position: number;
             is_main: boolean;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
             /** @enum {string} */
@@ -2491,7 +2491,7 @@ export interface components {
             /** @enum {string} */
             kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
             /** @enum {string} */
