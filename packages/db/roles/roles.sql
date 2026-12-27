@@ -1038,4 +1038,3 @@ BEGIN
     PERFORM match_partition_privileges(item.part);
   END LOOP;
 END $$;
-
