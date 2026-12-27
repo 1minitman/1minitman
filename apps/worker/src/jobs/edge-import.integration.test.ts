@@ -16,8 +16,8 @@ import {
 } from './edge-import';
 
 // edge.import (P-1121, TRX-895) on PostgreSQL: Cloudflare's events stored once each, as a prefix,
-// a user-agent family and a path without its query. Each test reads its own instant in 2027 so
-// the window (which starts from the newest imported event) is its own; its rows go at the end.
+// a user-agent family and a path without its query. Each test reads its own instant in 2027, later
+// than every earlier test's (the window starts from the newest imported event); rows go at the end.
 
 const CHROME =
   'Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -150,8 +150,10 @@ describe.skipIf(!databaseTestsReady)('edge.import', () => {
     const later = new Date(now.getTime() + 15 * 60_000);
     const next = await importEdgeEvents(worker, cf, logger, { now: later });
     expect(next.stored).toBe(1);
-    // The window started 10 minutes before the newest stored event (now − 1 min).
-    expect(cf.calls.at(-1)).toStartWith(new Date(now.getTime() - 11 * 60_000).toISOString());
+    // The overlap read started 10 minutes before the newest stored event (now − 1 min); the next
+    // read starts at that event.
+    expect(cf.calls.at(-2)).toStartWith(new Date(now.getTime() - 11 * 60_000).toISOString());
+    expect(cf.calls.at(-1)).toStartWith(new Date(now.getTime() - 60_000).toISOString());
   });
 
   test('pages up to its cap, then the next run goes on from what was stored', async () => {
@@ -163,6 +165,31 @@ describe.skipIf(!databaseTestsReady)('edge.import', () => {
     const second = await importEdgeEvents(worker, cf, logger, { now, pageSize: 10, maxPages: 2 });
     expect(second.stored).toBe(5);
     expect(second.more).toBe(false);
+  });
+
+  test('an overlap denser than a run reads does not stop the import (review): new events are stored', async () => {
+    const now = new Date('2027-03-20T12:00:00Z');
+    // An attack: 30 events in the last 10 minutes, all stored already.
+    const dense = Array.from({ length: 30 }, (_, i) => event(now, 9.5 - i * 0.3));
+    const cf = fakeSecurityEvents(dense);
+    expect((await importEdgeEvents(worker, cf, logger, { now })).stored).toBe(30);
+    // Twelve more arrive after them. With 5-event pages and 4 pages a run (one for the overlap),
+    // the overlap alone would fill every page; the run still stores the new ones.
+    const later = new Date(now.getTime() + 15 * 60_000);
+    cf.events.push(...Array.from({ length: 12 }, (_, i) => event(later, 12 - i)));
+    const run = await importEdgeEvents(worker, cf, logger, {
+      now: later,
+      pageSize: 5,
+      maxPages: 4,
+    });
+    expect(run).toMatchObject({ overlapCapped: true, stored: 12, more: false });
+  });
+
+  test('an event without a ray id is skipped, so it cannot be stored again every run', async () => {
+    const now = new Date('2027-03-21T12:00:00Z');
+    const cf = fakeSecurityEvents([event(now, 5, { rayId: '' }), event(now, 4, { rayId: '  ' })]);
+    const outcome = await importEdgeEvents(worker, cf, logger, { now });
+    expect(outcome).toMatchObject({ read: 2, stored: 0, skipped: 2 });
   });
 
   test('the placeholder in production: not configured, nothing read or stored, no failure', async () => {
@@ -185,7 +212,7 @@ describe.skipIf(!databaseTestsReady)('edge.import', () => {
   });
 
   test('Cloudflare unreachable or rate-limited: the run throws (pg-boss retries) and stores nothing', async () => {
-    const now = new Date('2027-03-06T12:00:00Z');
+    const now = new Date('2027-04-01T12:00:00Z');
     const cf = fakeSecurityEvents([event(now, 10)]);
     cf.failNext('rate_limited', 30);
     const failed = await importEdgeEvents(worker, cf, logger, { now }).catch((e: unknown) => e);

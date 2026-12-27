@@ -13,10 +13,12 @@ import type { Logger } from '../platform/logger';
 // edge.import (MOD-17-WRK-01, P-1121; TRX-895; MOD-17 plan §4.2, every 15 minutes; [DDR B51]).
 // Copies Cloudflare's security events into `edge_security_events` for the WAF page.
 //
-// - The window: from the newest event already imported, less EDGE_IMPORT_OVERLAP_MS (late events,
-//   and a page split at one instant), or EDGE_IMPORT_FIRST_LOOKBACK_MS back on the first run or
-//   after a long outage, up to now. Pages come oldest first; at most EDGE_IMPORT_MAX_PAGES a run,
-//   and the next run goes on from what was stored.
+// - Two windows a run, pages oldest first, at most EDGE_IMPORT_MAX_PAGES in all: the overlap, the
+//   last EDGE_IMPORT_OVERLAP_MS up to the newest event already imported (late events, a page split
+//   at one instant), with at most a quarter of the pages; then everything after that newest event,
+//   up to now, with the rest. So a run always moves on, even when the overlap alone holds more than
+//   a run reads (an attack): it never re-reads the same window run after run (review). The first
+//   run, or one after a long outage, reads from EDGE_IMPORT_FIRST_LOOKBACK_MS back.
 // - Stored once: `(occurred_at, ray_id)` is unique (migration 0330), so reading an event again adds
 //   nothing (`ON CONFLICT DO NOTHING`). A run that reads the same window twice changes nothing.
 // - Stored pseudonymous, as the table's comment and 1MM-DB-06 require: the address becomes its /24
@@ -53,8 +55,10 @@ export interface EdgeImportOutcome {
   /** Events skipped for an action the table does not allow. */
   skipped: number;
   pages: number;
-  /** Pages were left for the next run. */
+  /** Pages after the newest stored event were left for the next run. */
   more: boolean;
+  /** The overlap held more than its share of pages; late events beyond it are not read again. */
+  overlapCapped: boolean;
   /** The PLACEHOLDER port in production: nothing read or stored. */
   notConfigured: boolean;
 }
@@ -95,6 +99,7 @@ export const importEdgeEvents = async (
     skipped: 0,
     pages: 0,
     more: false,
+    overlapCapped: false,
     notConfigured: false,
   };
   // As ISO 8601 text, whatever the client's type parsers make of a timestamptz.
@@ -103,78 +108,96 @@ export const importEdgeEvents = async (
       FROM edge_security_events WHERE ray_id IS NOT NULL`;
   const floor = now.getTime() - EDGE_IMPORT_FIRST_LOOKBACK_MS;
   const newestMs = newest?.at ? Date.parse(newest.at) : Number.NaN;
-  const since = new Date(
-    Number.isFinite(newestMs) ? Math.max(newestMs - EDGE_IMPORT_OVERLAP_MS, floor) : floor,
-  );
+  const hasNewest = Number.isFinite(newestMs) && newestMs > floor;
 
-  let cursor: string | undefined;
-  do {
-    if (options.signal?.aborted) break;
-    let page;
-    try {
-      page = await port.listSecurityEvents(
-        { since, until: now, limit: pageSize, ...(cursor ? { cursor } : {}) },
-        options.signal,
-      );
-    } catch (error) {
-      if (error instanceof CloudflarePlaceholderError) {
-        outcome.notConfigured = true;
-        return outcome;
-      }
-      throw error;
-    }
-    outcome.pages += 1;
-    outcome.read += page.events.length;
+  /** Stores one page: an unknown action, or an event without a ray id, is skipped and counted. */
+  const store = async (events: readonly EdgeSecurityEvent[]) => {
     const kept: EdgeSecurityEvent[] = [];
-    for (const event of page.events) {
-      if (ACTIONS.has(event.action)) kept.push(event);
+    for (const event of events) {
+      // A NULL or empty key never conflicts, so such an event would be stored again every run.
+      if (ACTIONS.has(event.action) && event.rayId.trim() !== '') kept.push(event);
       else outcome.skipped += 1;
     }
-    if (kept.length > 0) {
-      // One JSON parameter for the page, typed column by column in SQL (a null address or ASN
-      // inside a parameter array has no type postgres.js can infer).
-      const payload = JSON.stringify(
-        kept.map((e) => ({
-          occurred_at: e.occurredAt.toISOString(),
-          ray_id: e.rayId,
-          rule_id: e.ruleId,
-          rule_name: e.ruleName?.slice(0, RULE_NAME_MAX) ?? null,
-          action: e.action,
-          ip: addressOf(e.clientIp),
-          asn: Number.isInteger(e.asn) && e.asn! > 0 ? e.asn : null,
-          country: countryOf(e.country),
-          user_agent_family: userAgentFamily(e.userAgent),
-          host: e.host?.slice(0, HOST_MAX) || null,
-          path: pathOnly(e.path),
-        })),
-      );
-      const rows = await database.sql<{ n: number }[]>`
-        WITH added AS (
-          INSERT INTO edge_security_events
-            (occurred_at, ray_id, rule_id, rule_name, action, ip_prefix, asn, country,
-             user_agent_family, host, path)
-          SELECT occurred_at, ray_id, rule_id, rule_name, action,
-                 CASE WHEN ip IS NULL THEN NULL
-                      ELSE network(set_masklen(ip, CASE family(ip) WHEN 4 THEN 24 ELSE 48 END))
-                 END,
-                 asn, country, user_agent_family, host, path
-            FROM jsonb_to_recordset(${payload}::jsonb) AS t(
-                   occurred_at timestamptz, ray_id text, rule_id text, rule_name text, action text,
-                   ip inet, asn integer, country text, user_agent_family text, host text, path text)
-          ON CONFLICT (occurred_at, ray_id) DO NOTHING
-          RETURNING 1
-        )
-        SELECT count(*)::int AS n FROM added`;
-      outcome.stored += rows[0]?.n ?? 0;
-    }
-    cursor = page.next;
-    if (cursor && outcome.pages >= maxPages) {
-      outcome.more = true;
-      break;
-    }
-  } while (cursor);
+    if (kept.length === 0) return;
+    // One JSON parameter for the page, typed column by column in SQL (a null address or ASN
+    // inside a parameter array has no type postgres.js can infer).
+    const payload = JSON.stringify(
+      kept.map((e) => ({
+        occurred_at: e.occurredAt.toISOString(),
+        ray_id: e.rayId,
+        rule_id: e.ruleId,
+        rule_name: e.ruleName?.slice(0, RULE_NAME_MAX) ?? null,
+        action: e.action,
+        ip: addressOf(e.clientIp),
+        asn: Number.isInteger(e.asn) && e.asn! > 0 ? e.asn : null,
+        country: countryOf(e.country),
+        user_agent_family: userAgentFamily(e.userAgent),
+        host: e.host?.slice(0, HOST_MAX) || null,
+        path: pathOnly(e.path),
+      })),
+    );
+    const rows = await database.sql<{ n: number }[]>`
+      WITH added AS (
+        INSERT INTO edge_security_events
+          (occurred_at, ray_id, rule_id, rule_name, action, ip_prefix, asn, country,
+           user_agent_family, host, path)
+        SELECT occurred_at, ray_id, rule_id, rule_name, action,
+               CASE WHEN ip IS NULL THEN NULL
+                    ELSE network(set_masklen(ip, CASE family(ip) WHEN 4 THEN 24 ELSE 48 END))
+               END,
+               asn, country, user_agent_family, host, path
+          FROM jsonb_to_recordset(${payload}::jsonb) AS t(
+                 occurred_at timestamptz, ray_id text, rule_id text, rule_name text, action text,
+                 ip inet, asn integer, country text, user_agent_family text, host text, path text)
+        ON CONFLICT (occurred_at, ray_id) DO NOTHING
+        RETURNING 1
+      )
+      SELECT count(*)::int AS n FROM added`;
+    outcome.stored += rows[0]?.n ?? 0;
+  };
+
+  /** Reads one window within a page budget, storing each page; true when pages were left. */
+  const readWindow = async (since: Date, until: Date, budget: number): Promise<boolean> => {
+    let cursor: string | undefined;
+    let used = 0;
+    do {
+      if (options.signal?.aborted || outcome.notConfigured) return false;
+      let page;
+      try {
+        page = await port.listSecurityEvents(
+          { since, until, limit: pageSize, ...(cursor ? { cursor } : {}) },
+          options.signal,
+        );
+      } catch (error) {
+        if (error instanceof CloudflarePlaceholderError) {
+          outcome.notConfigured = true;
+          return false;
+        }
+        throw error;
+      }
+      used += 1;
+      outcome.pages += 1;
+      outcome.read += page.events.length;
+      await store(page.events);
+      cursor = page.next;
+      if (cursor && used >= budget) return true;
+    } while (cursor);
+    return false;
+  };
+
+  if (hasNewest) {
+    const overlapBudget = Math.max(1, Math.floor(maxPages / 4));
+    const from = new Date(Math.max(newestMs - EDGE_IMPORT_OVERLAP_MS, floor));
+    outcome.overlapCapped = await readWindow(from, new Date(newestMs), overlapBudget);
+  }
+  if (!outcome.notConfigured) {
+    const from = new Date(hasNewest ? newestMs : floor);
+    outcome.more = await readWindow(from, now, Math.max(1, maxPages - outcome.pages));
+  }
   if (outcome.skipped > 0) {
-    logger.warn('edge.import skipped events with an unknown action', { skipped: outcome.skipped });
+    logger.warn('edge.import skipped events (unknown action or no ray id)', {
+      skipped: outcome.skipped,
+    });
   }
   return outcome;
 };
