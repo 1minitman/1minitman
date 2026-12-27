@@ -543,6 +543,13 @@ data and never goes in the repository.
    `app_queue`. Without it the worker creates them as the login, and the next `pnpm db:roles` stops
    with a hint: connect as the queue login and run `REASSIGN OWNED BY <queue login> TO app_queue;`
    and the `ALTER ROLE` above.
+   Statement limits (P-1144): every `pnpm db:roles`, the deploy's own included, sets
+   `statement_timeout` on each login for this database only (member API 5 s, admin API 15 s,
+   worker 120 s; none for the migration, queue and backup logins). It needs the right to alter
+   those logins, which the role that created them has (the Neon owner). If the migration login
+   cannot (a dedicated migrator, GAP-MOD00-43 (c)), `db:roles` prints a warning per login and
+   carries on: then run, as the Neon owner, once per login,
+   `ALTER ROLE <login> IN DATABASE <database> SET statement_timeout = '<5000ms|15000ms|120000ms>';`.
 5. Add the sealed variables of the table to each service.
 6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
    merge into `develop` then migrates, deploys and runs the smoke check. No repository is

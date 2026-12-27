@@ -26,11 +26,31 @@ export interface DatabaseOptions {
   /** Shown in pg_stat_activity, e.g. "api" or "worker". */
   applicationName?: string;
   /**
+   * The longest one statement may run inside this pool's transaction helpers, in milliseconds
+   * (P-1144, TRX-918). Defaults by surface (`STATEMENT_TIMEOUT_MS`). It is set per transaction
+   * with `set_config(…, true)`, never as a start-up parameter: Neon's transaction-mode pooler
+   * refuses those, and a session `SET` would leak to the next request [1MM-DB-05 §3].
+   */
+  statementTimeoutMs?: number;
+  /**
    * Wraps the raw client before Drizzle sees it, so every query of the pool passes through it.
    * The API passes its tracer here (MOD-00-API-09): each query becomes a span of the request.
    */
   instrument?: (sql: postgres.Sql) => postgres.Sql;
 }
+
+/**
+ * The statement limit per surface (P-1144, TRX-918; coordinator ruling, 27 Dec 2026): a member
+ * request never waits on one query longer than 5 s (the deck's budget is 300 ms; P-1137 found a
+ * 28 s deck query holding a pool connection after its client had gone); admin reads get 15 s; the
+ * worker's batch jobs 120 s, a guard against a runaway rather than a budget. Migrations do not use
+ * the helpers and are not limited.
+ */
+export const STATEMENT_TIMEOUT_MS: Readonly<Record<DatabaseSurface, number>> = {
+  member: 5_000,
+  admin: 15_000,
+  worker: 120_000,
+};
 
 /**
  * Opens a connection pool and returns the Drizzle database plus the raw client.
@@ -43,8 +63,12 @@ export const createDatabase = ({
   max = 10,
   applicationName = '1minitman',
   instrument,
+  statementTimeoutMs = STATEMENT_TIMEOUT_MS[surface],
 }: DatabaseOptions) => {
   if (!appEnv) throw new Error('createDatabase: appEnv is required (APP_ENV)');
+  if (!Number.isInteger(statementTimeoutMs) || statementTimeoutMs < 1) {
+    throw new Error('createDatabase: statementTimeoutMs must be a whole number of milliseconds');
+  }
   const raw = postgres(url, {
     max,
     // Startup parameters. `app.env` is deliberately not one: it is a per-login role setting
@@ -59,6 +83,7 @@ export const createDatabase = ({
     sql,
     surface,
     appEnv,
+    statementTimeoutMs,
     close: () => sql.end({ timeout: 5 }),
   };
 };
