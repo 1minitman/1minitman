@@ -11,7 +11,15 @@ import { describe, expect, test } from 'bun:test';
  * - `note`: what a row does not cover, and where that is recorded.
  *
  * The board stays "API in progress" until OPS-01 (task 15) and a staging publish run, which are
- * the owner's (§8, the API gate); this file is the rules' half.
+ * the owner's (§8, the API gate); this file is the rules' half. OPS-01's code is P-1128 (TRX-902:
+ * the Cloudflare Pages deployer behind `site.publish`'s port, apps/worker/src/site); what remains
+ * is the owner's: the tokens, the site-only workflow (P-1129) and the staging run.
+ *
+ * Ruling on that evidence (coordinator, 27 Dec 2026): the staging publish run counts only when its
+ * `cms_publish_runs` row is `succeeded` within 5 minutes AND its `deployment_id` is set and does
+ * not start with `placeholder-` (the in-memory placeholder's ids, apps/worker/src/site/
+ * placeholders.ts, which answers only in local, dev and test and refuses in staging and
+ * production). This file checks test titles, not run records: the reviewer checks that row.
  */
 interface Row {
   proof: string[];

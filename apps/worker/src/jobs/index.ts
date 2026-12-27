@@ -91,6 +91,7 @@ import { partitionsEnsure } from './partitions-ensure';
 import { ipRollupsPurge } from './ip-rollups-purge';
 import { createIpRulesSync } from './ip-rules-sync';
 import { ipAccessRulesFromProcess } from '../edge/placeholders';
+import { siteDeployerFromProcess } from '../site/placeholders';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
@@ -162,9 +163,11 @@ export const retentionParts: RetentionPart[] = [
   // P-1070 (TRX-846): CMS media, a withdrawn story's photos after
   // retention.story_withdrawn_media_hours (24) and other archived items after
   // retention.cms_archived_media_days (unset until counsel sets it).
+  // GAP-MOD15-34 (P-1128): and its copy on the website CDN, by prefix.
   cmsArchivedMediaPart({
     storage: mediaStorageFromProcess,
     appEnv: process.env.APP_ENV ?? 'local',
+    site: siteDeployerFromProcess,
   }),
 ];
 
@@ -201,8 +204,9 @@ export const jobs: JobDefinition[] = [
   waitlistPurge,
   betaInvitesExpire,
   shareLinksExpire,
-  // MOD-15-WRK-01a (P-0853, TRX-627): the website publish pipeline. No deployer is configured
-  // until MOD-15-OPS-01, so queued runs wait (coordinator, 22 Dec 2026).
+  // MOD-15-WRK-01a (P-0853, TRX-627): the website publish pipeline. MOD-15-OPS-01 (P-1128): the
+  // Cloudflare Pages deployer once its settings exist; until then the placeholder, which keeps
+  // queued runs waiting outside local, dev and test (coordinator, 27 Dec 2026).
   contentSchedule,
   siteRebuild,
   sitePublish,

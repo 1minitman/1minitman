@@ -1,10 +1,16 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { cmsRenditionKey } from '../jobs/cms-media-process';
 import { bounded, EVIDENCE_DELETE_TIMEOUT_MS } from '../jobs/evidence-purge';
 import { variantKeys } from '../media/purge';
 import type { MediaStorage, MediaTargets } from '../media/settings';
 import type { JobContext } from '../platform/job';
+import {
+  SiteDeployPlaceholderError,
+  type SiteDeployer,
+  type SiteDeployerSource,
+} from '../site/deployer';
 import type { RetentionCounts, RetentionPart } from './parts';
 
 // The CMS media part of `retention.purge` (P-1070; TRX-846; migration 0319; M10 stage 2). The
@@ -29,6 +35,19 @@ import type { RetentionCounts, RetentionPart } from './parts';
 // its original and every rendition are deleted (a missing object counts as deleted; each call
 // bounded), then its row (every foreign key to it is ON DELETE SET NULL). A storage failure rolls
 // the transaction back, so the row stays for the next run. Counts only, never ids.
+//
+// GAP-MOD15-34 (P-1128, TRX-902; MOD-15-OPS-01): the website's CDN copy of the item is purged too,
+// by the prefix siteMediaPrefix(id), after the storage deletes and before the row goes. The
+// placeholder deployer (no CDN copy exists without OPS-01) skips it; an unavailable or refusing
+// host throws, which rolls the item's transaction back, so it waits for the next run.
+
+/**
+ * The site path prefix of a library item's files on the website CDN: the key its renditions are
+ * written under, `cms/{id}/` (cmsRenditionKey, apps/worker/src/jobs/cms-media-process.ts:87, the
+ * same shape as the API's cmsMediaKey, apps/api/src/modules/cms/domain/media.ts:108), at the site
+ * root. Assumes the site build serves renditions at that path (plan open question 2).
+ */
+export const siteMediaPrefix = (id: string) => `/${cmsRenditionKey(id, '')}`;
 
 /** Items claimed per query; the part loops until a batch purges nothing. */
 export const CMS_MEDIA_BATCH = 100;
@@ -85,6 +104,8 @@ export interface CmsMediaOptions {
   deleteTimeoutMs?: number;
   /** Tests only: consider these library items and no others (the suites share a database). */
   onlyMediaIds?: readonly string[];
+  /** GAP-MOD15-34: the website deployer whose CDN copy is purged; absent, none is. */
+  site?: SiteDeployer;
 }
 
 const uuidLiteral = (ids: readonly string[] | undefined): string | null =>
@@ -158,6 +179,7 @@ const purgeOne = (
   selectors: Selectors,
   timeoutMs: number,
   signal?: AbortSignal,
+  site?: SiteDeployer,
 ): Promise<'withdrawn' | 'archived' | null> =>
   withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -174,6 +196,18 @@ const purgeOne = (
     const renditions: unknown =
       typeof row.renditions === 'string' ? JSON.parse(row.renditions) : row.renditions;
     for (const key of variantKeys(renditions)) await remove(targets.variants, key);
+    if (site) {
+      try {
+        await bounded(
+          (bound) => site.purge({ prefixes: [siteMediaPrefix(id)] }, bound),
+          timeoutMs,
+          signal,
+        );
+      } catch (error) {
+        // No CDN copy exists while the deployer is a placeholder; anything else keeps the row.
+        if (!(error instanceof SiteDeployPlaceholderError)) throw error;
+      }
+    }
     await tx.execute(sql`DELETE FROM media_library WHERE id = ${id}::uuid`);
     return row.withdrawn ? 'withdrawn' : 'archived';
   });
@@ -187,6 +221,7 @@ export const purgeCmsMedia = async (
     batchSize = CMS_MEDIA_BATCH,
     deleteTimeoutMs = EVIDENCE_DELETE_TIMEOUT_MS,
     onlyMediaIds,
+    site,
   }: CmsMediaOptions = {},
 ): Promise<CmsMediaCounts> => {
   const hours = parseStoryWithdrawnMediaHours(
@@ -229,7 +264,15 @@ export const purgeCmsMedia = async (
     let batch = 0;
     for (const { id } of due) {
       if (signal?.aborted) break;
-      const cohort = await purgeOne(database, targets, id, selectors, deleteTimeoutMs, signal);
+      const cohort = await purgeOne(
+        database,
+        targets,
+        id,
+        selectors,
+        deleteTimeoutMs,
+        signal,
+        site,
+      );
       if (cohort === 'withdrawn') counts.purgedWithdrawn += 1;
       if (cohort === 'archived') counts.purgedArchived += 1;
       if (cohort) batch += 1;
@@ -251,6 +294,8 @@ export interface CmsMediaPartDeps {
   /** Read at run time, so a worker without storage settings still starts. */
   storage: () => MediaStorage;
   appEnv: string;
+  /** GAP-MOD15-34 (P-1128): the website deployer, read at run time; absent, no CDN purge. */
+  site?: SiteDeployerSource;
   /** Tests only. */
   options?: Pick<CmsMediaOptions, 'batchSize' | 'deleteTimeoutMs' | 'onlyMediaIds'>;
 }
@@ -277,8 +322,10 @@ export const cmsArchivedMediaPart = (deps: CmsMediaPartDeps): RetentionPart => (
         `retention.purge cms-media is not configured: set ${storage.missing.join(', ')}`,
       );
     }
+    const site = deps.site ? await deps.site(context.database) : undefined;
     const counts = await purgeCmsMedia(context.database, storage.targets, {
       ...deps.options,
+      ...(site ? { site } : {}),
       ...(context.signal ? { signal: context.signal } : {}),
     });
     return { ...counts };
