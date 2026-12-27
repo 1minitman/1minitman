@@ -44,7 +44,7 @@ const ports = new Map<string, IpAccessRulesPort>();
 
 /**
  * The port for this process, read when each run starts: the placeholder (one store per process)
- * until the real adapter lands with `CLOUDFLARE_API_TOKEN` and `vendor_settings.cloudflare.zone_id`.
+ * until the real adapter lands with `CLOUDFLARE_WAF_TOKEN` and `vendor_settings.cloudflare.zone_id`.
  */
 export const ipAccessRulesFromProcess = (
   env: Record<string, string | undefined> = process.env,

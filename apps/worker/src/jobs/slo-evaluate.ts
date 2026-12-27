@@ -2,7 +2,7 @@ import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { QuerySql } from '@1minitman/db';
 import { readBoundedSettings, type BoundedSetting } from '../config/settings';
 import { defineJob } from '../platform/job';
-import { PROBE_ROUTES } from '../platform/probe-routes';
+import { DECK_ROUTE_KEY, PROBE_ROUTES } from '../platform/probe-routes';
 import { notifySuperAdmins } from '../platform/super-admins';
 
 // `slo.evaluate` (P-1089, TRX-865; P-1082 survey #6, #15; OPS-06; migration 0328), every minute.
@@ -28,12 +28,28 @@ import { notifySuperAdmins } from '../platform/super-admins';
 // after any minute that clears it, with no state of its own, and a missed run loses nothing. The
 // look-back is `EPISODE_HORIZON_MINUTES`; an episode longer than that is raised again once per
 // horizon, as a reminder. The rollups are read only while a rule holds now.
+//
+// P-1099 (TRX-873): the latency SLO, `api.latency`, priority 1, to the super admins (coordinator
+// ruling, 26 Dec 2026: "use the source's p95 where one is named; otherwise p95 over 1,000 ms for
+// 15 min"; `alerts.latency.*`, migration 0328). A route (`route_key` and `method`) with traffic
+// in every minute of the last `window_minutes` (15) and a p95 over its budget in each, with at
+// least `alerts.slo.min_requests` (50) requests (429s out) in the window, so a quiet route does
+// not page; a minute with no traffic breaks the run (coordinator ruling, 27 Dec 2026: the strict
+// reading; a low-volume route rarely alerts, a known blind spot). Budgets: the deck
+// (`DECK_ROUTE_KEY`) `deck_p95_ms` (300, [TR] §15.1); any other GET `read_p95_ms` (200) and
+// POST, PUT, PATCH and DELETE `write_p95_ms` (400), MOD-00:494 ("API p95 reads < 200 ms, writes
+// < 400 ms at the origin"); `WS`, the member socket's upgrade, is neither a read nor a write, so
+// `default_p95_ms` (1,000). HEAD and OPTIONS are not rolled up (observe.ts), so need no budget.
+// The rollups keep one p95 per platform and country (and status class, so 429 and 5xx answers
+// are in it: the rollups cannot split them); a minute's p95 is their largest, as the network traffic store merges them (MOD-00 GAP (d): an exact p95 needs a
+// histogram column). One alert per route and episode, keyed as the burn's.
 
 export const SLO_EVALUATE_JOB = 'slo.evaluate';
 export const SLO_BURN_TYPE = 'slo.burn';
 export const ERROR_SPIKE_TYPE = 'api.error_spike';
 /** How far back an episode's first minute is looked for (6 hours). */
 export const EPISODE_HORIZON_MINUTES = 360;
+export const LATENCY_TYPE = 'api.latency';
 
 const MINUTE_MS = 60_000;
 
@@ -132,6 +148,18 @@ export const readMinutes = async (
   return seriesOf(first, end, rows);
 };
 
+/** The latency keys of migration 0328 (P-1099), and the burn floor they share. */
+export const LATENCY_SETTINGS = {
+  readMs: whole('alerts.latency.read_p95_ms', 200, 10, 60_000),
+  writeMs: whole('alerts.latency.write_p95_ms', 400, 10, 60_000),
+  deckMs: whole('alerts.latency.deck_p95_ms', 300, 10, 60_000),
+  defaultMs: whole('alerts.latency.default_p95_ms', 1000, 10, 60_000),
+  window: whole('alerts.latency.window_minutes', 15, 1, 240),
+  minRequests: SLO_SETTINGS.minRequests,
+} as const;
+
+export type LatencySettings = Record<keyof typeof LATENCY_SETTINGS, number>;
+
 /** A decimal key as thousandths, so ratios are compared on whole numbers (no float edge). */
 const milli = (value: number) => BigInt(Math.round(value * 1000));
 
@@ -142,7 +170,7 @@ export const burnsFaster = (window: Counts, rate: number, targetPct: number): bo
     milli(rate) * milli(100 - targetPct) * BigInt(window.requests);
 
 /** errors / requests > pct %. */
-const shareOver = (window: Counts, pct: number): boolean =>
+export const shareOver = (window: Counts, pct: number): boolean =>
   window.requests > 0 && BigInt(window.errors) * 100_000n > milli(pct) * BigInt(window.requests);
 
 /** The window's share over `multiplier` times the baseline's; never on an empty or clean baseline. */
@@ -186,7 +214,11 @@ export const errorSpike =
  * The episode the rule is in at `end`, as its dedupe suffix, or null when the rule does not hold:
  * the ISO minute it began, or `ongoing:<horizon bucket>` when it holds over the whole horizon.
  */
-export const episodeOf = (rule: Rule, series: MinuteSeries, end: number): string | null => {
+export const episodeOf = <S = MinuteSeries>(
+  rule: (series: S, end: number) => boolean,
+  series: S,
+  end: number,
+): string | null => {
   if (!rule(series, end)) return null;
   for (let at = end - 1; at > end - EPISODE_HORIZON_MINUTES; at -= 1) {
     if (!rule(series, at)) return new Date((at + 1) * MINUTE_MS).toISOString();
@@ -257,6 +289,151 @@ export const evaluateSlo = async (
   return outcome;
 };
 
+/** Per-minute counts of one key (a channel, a provider), as `keyedEpisodes` reads them. */
+export interface KeyedMinute {
+  key: string;
+  minute: string;
+  errors: string;
+  requests: string;
+}
+
+/**
+ * P-1099: the episode (dedupe suffix) of each key for which `rule` holds at `end`, from per-minute
+ * counts `read` returns for `[first, end)` (only the keys named, when it names any). As
+ * `evaluateSlo`: the last `reach` minutes first, the horizon only for the keys that hold now.
+ */
+export const keyedEpisodes = async (
+  read: (first: number, end: number, only: readonly string[] | null) => Promise<KeyedMinute[]>,
+  rule: Rule,
+  end: number,
+  reach: number,
+): Promise<Map<string, string>> => {
+  const grouped = (rows: KeyedMinute[], first: number) => {
+    const keys = new Map<string, KeyedMinute[]>();
+    for (const row of rows) keys.set(row.key, [...(keys.get(row.key) ?? []), row]);
+    return new Map([...keys].map(([key, list]) => [key, seriesOf(first, end, list)]));
+  };
+  const recent = grouped(await read(end - reach, end, null), end - reach);
+  const holding = [...recent].filter(([, series]) => rule(series, end)).map(([key]) => key);
+  const episodes = new Map<string, string>();
+  if (holding.length === 0) return episodes;
+  const first = end - EPISODE_HORIZON_MINUTES - reach;
+  const series = grouped(await read(first, end, holding), first);
+  for (const key of holding.sort()) {
+    const episode = episodeOf(rule, series.get(key) ?? seriesOf(first, end, []), end);
+    if (episode) episodes.set(key, episode);
+  }
+  return episodes;
+};
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+/** The p95 budget of a route (P-1099): the deck, a read, a write, or the default. */
+export const budgetOf = (routeKey: string, method: string, s: LatencySettings): number => {
+  if (method === 'GET') return routeKey === DECK_ROUTE_KEY ? s.deckMs : s.readMs;
+  if (WRITE_METHODS.has(method)) return s.writeMs;
+  return s.defaultMs;
+};
+
+interface Minute {
+  p95: number;
+  requests: number;
+}
+
+/** One route's minutes: the largest p95 and the requests (429s out) of each minute with a p95. */
+export interface RouteMinutes {
+  budget: number;
+  minutes: ReadonlyMap<number, Minute>;
+}
+
+/**
+ * The latency rule at `end`: every minute of the window has traffic and a p95 over the budget, and
+ * the window holds at least `minRequests` requests. A minute with no traffic breaks it.
+ */
+export const overBudget =
+  (s: LatencySettings) =>
+  (route: RouteMinutes, end: number): boolean => {
+    let requests = 0;
+    for (let at = end - s.window; at < end; at += 1) {
+      const minute = route.minutes.get(at);
+      if (!minute || minute.p95 <= route.budget) return false;
+      requests += minute.requests;
+    }
+    return requests >= s.minRequests;
+  };
+
+/** The rollups of `[first, end)` per route, method and minute (probe routes out). */
+const readRouteMinutes = async (
+  sql: QuerySql,
+  s: LatencySettings,
+  first: number,
+  end: number,
+  only: readonly string[] | null,
+): Promise<Map<string, RouteMinutes>> => {
+  const rows = await sql<
+    { route_key: string; method: string; minute: string; p95: number; requests: string }[]
+  >`
+    SELECT route_key, method,
+           (extract(epoch FROM bucket_start)::bigint / 60)::text AS minute,
+           max(p95_ms) AS p95,
+           sum(requests - rate_limited)::text AS requests
+      FROM api_request_rollups
+     WHERE bucket_start >= ${new Date(first * MINUTE_MS).toISOString()}::timestamptz
+       AND bucket_start < ${new Date(end * MINUTE_MS).toISOString()}::timestamptz
+       AND route_key <> ALL(${[...PROBE_ROUTES]}::text[])
+       AND p95_ms IS NOT NULL
+       AND ${only ? sql`(method || ' ' || route_key) = ANY(${[...only]}::text[])` : sql`true`}
+     GROUP BY 1, 2, 3`;
+  const out = new Map<string, RouteMinutes & { minutes: Map<number, Minute> }>();
+  for (const row of rows) {
+    const key = `${row.method} ${row.route_key}`;
+    const route = out.get(key) ?? {
+      budget: budgetOf(row.route_key, row.method, s),
+      minutes: new Map<number, Minute>(),
+    };
+    out.set(key, route);
+    route.minutes.set(Number(row.minute), { p95: Number(row.p95), requests: Number(row.requests) });
+  }
+  return out;
+};
+
+export interface LatencyOutcome {
+  /** Each route over its budget now, as `METHOD route_key`, with its episode. */
+  routes: { route: string; episode: string }[];
+  notified: number;
+}
+
+/** The latency SLO at `now` (P-1099), on the pool or inside the caller's transaction. */
+export const evaluateLatency = async (
+  sql: QuerySql,
+  s: LatencySettings,
+  { now = new Date() }: { now?: Date } = {},
+): Promise<LatencyOutcome> => {
+  const end = Math.floor(now.getTime() / MINUTE_MS);
+  const rule = overBudget(s);
+  const recent = await readRouteMinutes(sql, s, end - s.window, end, null);
+  const holding = [...recent].filter(([, route]) => rule(route, end)).map(([key]) => key);
+  const outcome: LatencyOutcome = { routes: [], notified: 0 };
+  if (holding.length === 0) return outcome;
+  const first = end - EPISODE_HORIZON_MINUTES - s.window;
+  const series = await readRouteMinutes(sql, s, first, end, holding);
+  for (const key of holding.sort()) {
+    const route = series.get(key) ?? recent.get(key)!;
+    const episode = episodeOf(rule, route, end);
+    if (!episode) continue;
+    outcome.routes.push({ route: key, episode });
+    outcome.notified += await notifySuperAdmins(sql, {
+      type: LATENCY_TYPE,
+      title: key,
+      // The overview until A32 exists, as the burn (MOD-17-ADM-01).
+      link: ADMIN_NOTICE_LINKS.overview(),
+      dedupeKey: `${LATENCY_TYPE}:${key}:${episode}`,
+      priority: 1,
+    });
+  }
+  return outcome;
+};
+
 export const sloEvaluate = defineJob({
   name: SLO_EVALUATE_JOB,
   // Every minute: an attempt never outlives the next run.
@@ -264,8 +441,13 @@ export const sloEvaluate = defineJob({
   async handle(_payload, { database, logger }) {
     const settings = await readBoundedSettings(database.sql, SLO_SETTINGS);
     const outcome = await evaluateSlo(database.sql, settings);
-    if (outcome.fast || outcome.slow || outcome.spike)
-      logger.warn('slo rules holding', { ...outcome });
-    else logger.info('slo evaluated', { ...outcome });
+    const latency = await evaluateLatency(
+      database.sql,
+      await readBoundedSettings(database.sql, LATENCY_SETTINGS),
+    );
+    const fields = { ...outcome, slowRoutes: latency.routes.map((r) => r.route) };
+    if (outcome.fast || outcome.slow || outcome.spike || latency.routes.length > 0)
+      logger.warn('slo rules holding', fields);
+    else logger.info('slo evaluated', fields);
   },
 });
