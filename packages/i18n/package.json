@@ -20,6 +20,6 @@
     "typescript": "catalog:"
   },
   "dependencies": {
-    "intl-messageformat": "12.2.1"
+    "intl-messageformat": "12.2.2"
   }
 }
