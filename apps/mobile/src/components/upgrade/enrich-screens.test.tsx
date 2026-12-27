@@ -15,6 +15,7 @@ import { useNetworkStore } from '@/lib/network';
 import { profileCalls, type MeEntitlements } from '@/lib/profile';
 import { settingsCalls, type Me } from '@/lib/settings';
 import { upgradeCalls, type UpgradeView } from '@/lib/upgrade';
+import { useFlagsStore } from '@/stores/flags';
 
 // MOD-04-MOB-04 (P-0924): P1, P2, P4 and GD4 against a stand-in API and router.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -154,6 +155,8 @@ const show = async (ui: ReactElement) => {
 };
 
 beforeEach(() => {
+  // P-1110: these tests describe the link-out allowed; the flag-off state has its own tests.
+  useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': true });
   jest.clearAllMocks();
   mockParams = {};
   useNetworkStore.setState({ online: true });
@@ -470,6 +473,29 @@ describe('P4 and GD4 photos and clips', () => {
     await fireEvent.press(screen.getByTestId('media.skip'));
     await waitFor(() => expect(open).toHaveBeenCalledTimes(2));
     expect(mockStart).not.toHaveBeenCalled();
+  });
+
+  it('with the link-out off: no payment button and no web checkout, an honest line instead (P-1110)', async () => {
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    mockParams = { plan: 'premium', flow: 'premium' };
+    view.mockResolvedValue(
+      flowView('premium', [
+        { step: 'lifestyle', done: true },
+        { step: 'career', done: true },
+        { step: 'preferences', done: true },
+        { step: 'media', done: false },
+        { step: 'pay', done: false },
+      ]),
+    );
+    await show(<UpgradeMedia />);
+    expect(screen.queryByTestId('media.pay')).toBeNull();
+    expect(screen.getByTestId('media.payUnavailable')).toHaveTextContent(
+      "Buying a plan isn't available in this app yet.",
+    );
+    // Skip moves on without opening the web checkout.
+    await fireEvent.press(screen.getByTestId('media.skip'));
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('with no billing web app (or not https) there is no payment button', async () => {
