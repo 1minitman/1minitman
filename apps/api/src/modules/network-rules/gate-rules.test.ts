@@ -10,10 +10,16 @@ import { describe, expect, test } from 'bun:test';
  *   waits whole (`whole: true`): nothing it describes is built yet.
  * - `note`: what a row does not cover, and where that is recorded.
  *
- * Rulings (api-coordinator, 24 Dec 2026): rules 2 and 4 cite their API halves, only the Cloudflare
- * leg pending on MOD-17-WRK-01; rules 16 and 18 pending whole on MOD-17-API-06 and WRK-01, which
- * wait on the owner's Cloudflare token (OPS-01). The API gate's staging simulation needs a
- * credential-stuffing threshold (GAP-MOD17-07, owner): pending the owner, not provable in CI.
+ * Rulings (api-coordinator, 24 Dec 2026): rules 2 and 4 cite their API halves. The API gate's
+ * staging simulation needs a credential-stuffing threshold (GAP-MOD17-07, owner): pending the
+ * owner, not provable in CI.
+ *
+ * Rulings (coordinator, 27 Dec 2026; P-1120, TRX-894): MOD-17-WRK-01 (`ip_rules.sync`) and
+ * MOD-17-API-06 (the WAF page) are built behind Cloudflare ports. Rules 2 and 4 are proved on our
+ * side against the recording Cloudflare fake (the approval files the sync run; the run pushes,
+ * deletes and converges); rules 16 and 18 are proved whole by their tests. The leg at the real
+ * Cloudflare (the owner's token, MOD-17-OPS-01) is not an API-gate item: it is an exit-gate staging
+ * proof under MOD-17-OPS-01, so nothing waits here.
  */
 interface Row {
   proof: string[];
@@ -36,8 +42,9 @@ const CSD = 'packages/contracts/src/schemas/security-detect.test.ts';
 const CNR = 'packages/contracts/src/schemas/admin-network-rules.test.ts';
 const RLA = 'packages/db/src/rate-limit-approval.test.ts';
 const AMU = 'apps/api/src/modules/admin-access/admin-management.test.ts';
-
-const OPS = 'MOD-17-WRK-01 (OPS-01: the owner’s Cloudflare token)';
+const NW = 'apps/api/src/modules/network-waf/network-waf.integration.test.ts';
+const WS = 'apps/worker/src/jobs/ip-rules-sync.integration.test.ts';
+const WE = 'apps/worker/src/edge/cloudflare.test.ts';
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -49,6 +56,7 @@ const GATE_RULES: Record<number, Row> = {
       `${NL} › rule 1 (#831 review): a session.revoked for this tab’s own session ends the stream, as in the admin hub`,
       `${NL} › rule 1 (#831 review): network.read is asked again on every heartbeat; once it is removed the stream ends`,
       `${NL} › rule 1 (#831 review): when the access check itself fails, the stream ends (fail closed)`,
+      `${NW} › rule 1: the WAF page needs network.read`,
     ],
     note: 'security.incidents, its reason and step-up: network-incidents.integration.test.ts (its titles predate the rule numbers).',
   },
@@ -56,8 +64,10 @@ const GATE_RULES: Record<number, Row> = {
     proof: [
       `${NR} › rules 1–3: a deny rule is asked (202), refused to the requester as approver, written on a second holder's approval, listed; audit rows mask the network`,
       `${ND} › rules 2 and 7: a block proposed by network.respond links the detection at once; approved by a holder of security.ip_lists it writes the rule; the responder cannot approve`,
+      `${NR} › rule 2: an approved create, update or removal files one ip_rules.sync run in the same transaction`,
+      `${WS} › rule 2: an approved scope-all deny rule is pushed by the next run, tagged as ours; cf_rule_id and synced_at are recorded`,
     ],
-    pending: `${OPS}: the approved rule at Cloudflare within 60 s (ip_rules.sync)`,
+    note: 'At Cloudflare within 60 s: the approval files the run, which the run-request poller starts within seconds; proved against the fake. The real Cloudflare leg is an exit-gate staging proof under MOD-17-OPS-01 (ruling of 27 Dec 2026).',
   },
   3: {
     proof: [
@@ -70,8 +80,9 @@ const GATE_RULES: Record<number, Row> = {
       `${IPI} › rule 4, no restart: an expired or removed rule stops refusing; a new one starts`,
       `${IPU} › rule 4: an expired rule stops refusing at once, inside the cache window; a new rule waits for the window`,
       `${NR} › rules 4 and 5: a live deny rule's expiry is changed and the rule removed, each through approval; a removed rule cannot be changed again`,
+      `${WS} › rule 4: an expired and a removed rule are deleted at Cloudflare and cf_rule_id cleared; a rerun calls nothing`,
     ],
-    pending: `${OPS}: an expired or removed rule taken off Cloudflare (ip_rules.sync)`,
+    note: 'Proved against the Cloudflare fake; the real Cloudflare leg is an exit-gate staging proof under MOD-17-OPS-01 (ruling of 27 Dec 2026).',
   },
   5: {
     proof: [
@@ -144,10 +155,11 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   16: {
-    proof: [],
-    whole: true,
-    pending:
-      'MOD-17-API-06 and MOD-17-WRK-01 (OPS-01): no Cloudflare client exists yet, so nothing but IP Access Rules can be changed there',
+    proof: [
+      `${WS} › rule 16: a sync changes only IP Access Rules it tagged; an untagged rule is never deleted`,
+      `${WE} › rule 16: the IP access port has no method that changes anything but IP Access Rules`,
+      `${NW} › rule 16: reading the WAF page makes no change at Cloudflare`,
+    ],
   },
   17: {
     proof: [
@@ -155,20 +167,16 @@ const GATE_RULES: Record<number, Row> = {
     ],
   },
   18: {
-    proof: [],
-    whole: true,
-    pending:
-      'MOD-17-API-06 (OPS-01): the WAF page and its last-known status (GAP-MOD17-03 applied the Redis key)',
+    proof: [
+      `${NW} › rule 18: Cloudflare unreachable: 200 with the last known status and its time`,
+      `${NW} › rule 18: drift entries are listed as a warning whether or not Cloudflare answers; API-only rules are not drift`,
+      `${NW} › rule 18: nothing known yet is unknown, not an error`,
+    ],
   },
 };
 
 /** What waits, and on which task: the gate is claimed when this is empty. */
-const PENDING: Record<number, string> = {
-  2: 'MOD-17-WRK-01',
-  4: 'MOD-17-WRK-01',
-  16: 'MOD-17-API-06',
-  18: 'MOD-17-API-06',
-};
+const PENDING: Record<number, string> = {};
 
 const ROOT = new URL('../../../../../', import.meta.url);
 

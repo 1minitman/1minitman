@@ -5,6 +5,12 @@ import {
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
 import {
+  createWafReads,
+  createWafStore,
+  redisWafStatusCache,
+  wafReaderFromProcess,
+} from './modules/network-waf';
+import {
   createLiveSamplePublisher,
   createNetworkStream,
   LIVE_WATCH_SETTINGS,
@@ -1688,6 +1694,13 @@ const app = createApp({
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
     networkTraffic: createTrafficStore(adminDatabase),
+    // MOD-17-API-06 (P-1120): the WAF page; the PLACEHOLDER reader until MOD-17-OPS-01's token.
+    networkWaf: createWafReads({
+      store: createWafStore(adminDatabase),
+      cache: redisWafStatusCache(redis, redisCommandTimeout),
+      reader: wafReaderFromProcess(env.APP_ENV),
+      logger,
+    }),
     networkLive,
     safetyReports: {
       reports: safetyReports,
