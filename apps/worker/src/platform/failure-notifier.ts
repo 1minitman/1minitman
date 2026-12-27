@@ -5,10 +5,17 @@ import type { Database } from '@1minitman/db';
  * `site.publish` build that was rolled back (P-0853, TRX-627); `permanent_refusal`: a webhook event
  * its consumer refused for good, which no retry can pass (P-1038, TRX-814); `item_stuck`: the job
  * completes, but one item it works on has kept failing past its job's stuck rule (P-1086,
- * TRX-862; the id is the item's).
+ * TRX-862; the id is the item's); `not_configured`: the job completes, but the vendor it needs is
+ * not configured (P-1120: `ip_rules.sync` with the Cloudflare placeholder in production; one a UTC
+ * day, the id carrying the date).
  */
 export type JobFailureReason =
-  'retries_exhausted' | 'invalid_payload' | 'run_failed' | 'permanent_refusal' | 'item_stuck';
+  | 'retries_exhausted'
+  | 'invalid_payload'
+  | 'run_failed'
+  | 'permanent_refusal'
+  | 'item_stuck'
+  | 'not_configured';
 
 export interface JobFailure {
   job: string;
