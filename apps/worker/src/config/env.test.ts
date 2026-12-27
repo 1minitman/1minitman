@@ -150,3 +150,42 @@ describe('SMS and inbox signal settings (MOD-11-WRK-01b, TRX-151)', () => {
     expect(loadEnv({ ...production, REDIS_URL: redis }).TERMII_API_KEY).toBe(undefined);
   });
 });
+
+describe('external alert settings (P-1087)', () => {
+  test('all optional: blank is unset', () => {
+    const env = loadEnv({ ...base, ALERTS_EMAIL_TO: ' ', ALERTS_CHAT_WEBHOOK_URL: '' });
+    expect([env.ALERTS_EMAIL_TO, env.ALERTS_EMAIL_FROM, env.ALERTS_CHAT_WEBHOOK_URL]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test('the alias must be an address and the webhook a URL', () => {
+    expect(() => loadEnv({ ...base, ALERTS_EMAIL_TO: 'on-call' })).toThrow(/ALERTS_EMAIL_TO/);
+    expect(() => loadEnv({ ...base, ALERTS_CHAT_WEBHOOK_URL: 'chat' })).toThrow(
+      /ALERTS_CHAT_WEBHOOK_URL/,
+    );
+    const set = loadEnv({
+      ...base,
+      ALERTS_EMAIL_TO: 'oncall@example.test',
+      ALERTS_EMAIL_FROM: 'Alerts <alerts@example.test>',
+      ALERTS_CHAT_WEBHOOK_URL: 'https://chat.example.test/hook',
+    });
+    expect(set.ALERTS_EMAIL_TO).toBe('oncall@example.test');
+    expect(set.ALERTS_CHAT_WEBHOOK_URL).toBe('https://chat.example.test/hook');
+  });
+
+  test('the webhook must use https outside local, and its value is never in the error', () => {
+    const hook = 'http://chat.example.test/hook-synthetic';
+    expect(loadEnv({ ...base, ALERTS_CHAT_WEBHOOK_URL: hook }).ALERTS_CHAT_WEBHOOK_URL).toBe(hook);
+    let message = '';
+    try {
+      loadEnv({ ...base, APP_ENV: 'staging', ALERTS_CHAT_WEBHOOK_URL: hook });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain('ALERTS_CHAT_WEBHOOK_URL: must use https outside local');
+    expect(message).not.toContain('hook-synthetic');
+  });
+});

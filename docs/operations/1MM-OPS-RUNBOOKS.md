@@ -41,10 +41,21 @@ DEC-045).
 5. **Who is "on call".** Each alert goes to the holders of one permission, or to the super admins.
    The rota, the incident owner and the deputies are the owner's to name (DEC-045, deferred to
    the MOD-19 launch gate).
-6. **Other channels.** A failed job is also logged and sent to Sentry
+6. **E-mail and chat (P-1087).** Every priority-1 notice, and `job.failed`,
+   `safety.escalation_unacknowledged` and `safety.checkin_not_escalated` whatever their priority,
+   is also sent once per event to the on-call e-mail alias (`ALERTS_EMAIL_TO`) and a team chat
+   webhook (`ALERTS_CHAT_WEBHOOK_URL`) by the worker within about a minute
+   (`apps/worker/src/alerts/deliver.ts`). A message carries the type, priority, time, how many
+   admins it reached and the console link, never the notice's title or body. A channel left unset
+   is off, and the worker warns once at start outside local. The alias and the webhook are the
+   owner's to set.
+7. **The worker itself.** The worker keeps a heartbeat; `GET /health/worker` answers 503 when it is
+   missing or stale, for the uptime monitor (the owner's to set up). `/ready` shows the heartbeat
+   for information only (`apps/worker/src/platform/heartbeat.ts`).
+8. **Other channels.** A failed job is also logged and sent to Sentry
    (`apps/worker/src/platform/attempt.ts`). A sign-in alert also e-mails the admin it names
-   (`apps/api/src/modules/admin-access/infrastructure/alerts-repository.ts`). Paging outside the
-   console (phone, chat): owner to confirm.
+   (`apps/api/src/modules/admin-access/infrastructure/alerts-repository.ts`). Paging by phone:
+   owner to confirm.
 
 ## 2. Alert index
 
@@ -69,6 +80,8 @@ Each row has its own section in section 3.
 | `safety.contact_unreached`         | 1        | Holders of `safety.escalations`                                        | Trusted-contact sender (`apps/worker/src/notifications/trusted-contacts.ts`)        | 3.13    |
 | `safety.escalation_unacknowledged` | 1        | Holders of `safety.escalations`                                        | `safety.escalations_unacked` (`apps/worker/src/jobs/safety-escalations-unacked.ts`) | 3.20    |
 | `safety.checkin_not_escalated`     | 1        | Holders of `safety.escalations`                                        | `checkin.escalate` (`apps/worker/src/jobs/checkin-jobs.ts`)                         | 3.21    |
+| `vendor.down`                      | 1        | Super admins                                                           | `vendor.health` (`apps/worker/src/jobs/vendor-health.ts`)                           | 3.22    |
+| `vendor.recovered`                 | 2        | Super admins                                                           | `vendor.health` (`apps/worker/src/jobs/vendor-health.ts`)                           | 3.23    |
 | `billing.dispute_due`              | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)                | 3.14    |
 | `billing.chargeback_unmatched`     | 1        | Holders of `billing.disputes`                                          | `billing.disputes_sync` (`apps/worker/src/billing/disputes-sync.ts`)                | 3.15    |
 | `billing.role_drift`               | 2        | Holders of `billing.read`                                              | `entitlements.reconcile` (`apps/worker/src/billing/entitlements-reconcile.ts`)      | 3.16    |
@@ -120,7 +133,7 @@ checks, resolve or escalate, and how to confirm it is over.
 
 | Row                 | What to do                                                                                                                                                                                                                                                                                                 |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Priority            | 1 (banner). Link `/audit` (`apps/worker/src/jobs/audit-verify-chain.ts`). The console has no route at that path on `develop`: open A07 `/access/audit/chain` instead.                                                                                                                                      |
+| Priority            | 1 (banner). Link `/access/audit/chain`, A07 (`apps/worker/src/jobs/audit-verify-chain.ts`; P-1105).                                                                                                                                                                                                        |
 | Who gets it         | Holders of `audit.read` (`audit-verify-chain.ts`; coordinator, 8 Dec 2026, TRX-119).                                                                                                                                                                                                                       |
 | What raised it      | `audit.verify_chain`, the nightly walk of the hash-chained audit log, or a range check an admin asked for. Once per break (`audit-verify-chain.ts`).                                                                                                                                                       |
 | What it means       | An audit row fails its link or hash (`chain_mismatch`), or rows were written with no place in the chain (`null_chain_seq`). The job opens or links a security incident, severity 1, category `admin_access_abuse` (`audit-verify-chain.ts`). Treat it as possible tampering [TR §14].                      |
@@ -214,15 +227,15 @@ checks, resolve or escalate, and how to confirm it is over.
 
 ### 3.10 Config change notices
 
-| Row                 | What to do                                                                                                                                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Priority            | 1 (banner). The type is the approval's action; the title is "Config change approved: {target}"; the link is the changed item's console page (`apps/api/src/modules/platform-config/infrastructure/config-news.ts`). |
-| Who gets it         | Super admins (`admin-sql.ts`).                                                                                                                                                                                      |
-| What raised it      | An approved change to a flag, remote-config key, rate limit, vendor (settings or secret rotation), country or city (`platform-executors.ts`, `config-executors.ts`).                                                |
-| What it means       | A platform setting changed after a second admin approved it.                                                                                                                                                        |
-| First checks        | The linked page under `/platform/` and the approval on A06 `/access/approvals`.                                                                                                                                     |
-| Resolve or escalate | None if expected. If not, escalate to a super admin; a reversal is a new change with its own approval.                                                                                                              |
-| Confirm it is over  | The setting shows the intended value.                                                                                                                                                                               |
+| Row                 | What to do                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority            | 1 (banner). The type is the approval's action; the title is "Config change approved: {target}"; the link opens the flag's page for a flag, and the list page for a remote-config key, a rate limit, a vendor, a country or a city (`apps/api/src/modules/platform-config/infrastructure/config-news.ts`; `ADMIN_NOTICE_LINKS`, P-1105). |
+| Who gets it         | Super admins (`admin-sql.ts`).                                                                                                                                                                                                                                                                                                          |
+| What raised it      | An approved change to a flag, remote-config key, rate limit, vendor (settings or secret rotation), country or city (`platform-executors.ts`, `config-executors.ts`).                                                                                                                                                                    |
+| What it means       | A platform setting changed after a second admin approved it.                                                                                                                                                                                                                                                                            |
+| First checks        | The linked page under `/platform/` and the approval on A06 `/access/approvals`.                                                                                                                                                                                                                                                         |
+| Resolve or escalate | None if expected. If not, escalate to a super admin; a reversal is a new change with its own approval.                                                                                                                                                                                                                                  |
+| Confirm it is over  | The setting shows the intended value.                                                                                                                                                                                                                                                                                                   |
 
 ### 3.11 `report.urgent`
 
@@ -286,15 +299,15 @@ checks, resolve or escalate, and how to confirm it is over.
 
 ### 3.16 `billing.role_drift`
 
-| Row                 | What to do                                                                                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Priority            | 2. Title `entitlements.reconcile: N repaired`; link `/billing`, which has no console route on `develop`: open A19 `/revenue/drift` instead (`apps/worker/src/billing/entitlements-reconcile.ts`). |
-| Who gets it         | Holders of `billing.read` (`entitlements-reconcile.ts`).                                                                                                                                          |
-| What raised it      | `entitlements.reconcile`, hourly, once per run that found drift (`entitlements-reconcile.ts`).                                                                                                    |
-| What it means       | Some members' cached role or plan differed from what their grants compute (`v_role_drift`). The job already repaired them and asked the provider to re-sync those with a subscription.            |
-| First checks        | A19 `/revenue/drift` (`apps/admin/src/routes/revenue.drift.tsx`). The list is normally empty.                                                                                                     |
-| Resolve or escalate | A member still listed: "Re-sync from provider" on A19 (`billing.webhooks_replay`, a reason). Drift on every run: escalate to an engineer.                                                         |
-| Confirm it is over  | A19 `/revenue/drift` is empty, and the next hourly run raises no notice.                                                                                                                          |
+| Row                 | What to do                                                                                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Priority            | 2. Title `entitlements.reconcile: N repaired`; link `/revenue/drift`, A19 (`apps/worker/src/billing/entitlements-reconcile.ts`; P-1105).                                               |
+| Who gets it         | Holders of `billing.read` (`entitlements-reconcile.ts`).                                                                                                                               |
+| What raised it      | `entitlements.reconcile`, hourly, once per run that found drift (`entitlements-reconcile.ts`).                                                                                         |
+| What it means       | Some members' cached role or plan differed from what their grants compute (`v_role_drift`). The job already repaired them and asked the provider to re-sync those with a subscription. |
+| First checks        | A19 `/revenue/drift` (`apps/admin/src/routes/revenue.drift.tsx`). The list is normally empty.                                                                                          |
+| Resolve or escalate | A member still listed: "Re-sync from provider" on A19 (`billing.webhooks_replay`, a reason). Drift on every run: escalate to an engineer.                                              |
+| Confirm it is over  | A19 `/revenue/drift` is empty, and the next hourly run raises no notice.                                                                                                               |
 
 ### 3.17 `privacy.request_created`
 
@@ -355,6 +368,30 @@ checks, resolve or escalate, and how to confirm it is over.
 | First checks        | `GET /admin/v1/escalations` for an escalation of that meet-up (A15 is not built yet, MOD-13-ADM-01); A31 `/platform/jobs` for the `checkin.escalate` failure and its error (section 4.1).    |
 | Resolve or escalate | Treat the meet-up as a missed check-in by hand until the escalation exists: owner to confirm the manual steps (the incident playbooks, section 8). Fix the job's failure as in section 4.    |
 | Confirm it is over  | An escalation for the meet-up exists, or the check-in closed; `checkin.escalate` runs without failing.                                                                                       |
+
+### 3.22 `vendor.down`
+
+| Row                 | What to do                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Priority            | 1 (banner). Title: the vendor code only; link `/platform/vendors`, A31 (`apps/worker/src/jobs/vendor-health.ts`).                                                                                                  |
+| Who gets it         | Super admins (`apps/worker/src/platform/super-admins.ts`). Once per outage: the dedupe key names the outage's first failed probe.                                                                                  |
+| What raised it      | `vendor.health`, every minute: `vendor.down_threshold` (3) failed probes in a row for a vendor whose settings carry a `probe_url` (migration 0323, P-1087). A vendor with no `probe_url` is not probed.            |
+| What it means       | The vendor's service has not answered its probe for about three minutes. Features that use it may fail for members; for the OTP SMS vendor, section 6 also applies.                                                |
+| First checks        | A31 `/platform/vendors`: the vendor's card, its health and its 24-hour rate (`apps/admin/src/routes/platform.vendors.tsx`). Then the vendor's own status page.                                                     |
+| Resolve or escalate | Most outages are the vendor's: watch for `vendor.recovered`. If the probe itself is wrong (a changed URL), fix the vendor's `probe_url` on A31 (an approved change). Telling members or support: owner to confirm. |
+| Confirm it is over  | A `vendor.recovered` notice for the same vendor (section 3.23).                                                                                                                                                    |
+
+### 3.23 `vendor.recovered`
+
+| Row                 | What to do                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| Priority            | 2. Title: the vendor code only; link `/platform/vendors` (`apps/worker/src/jobs/vendor-health.ts`). |
+| Who gets it         | Super admins, once per outage (`super-admins.ts`).                                                  |
+| What raised it      | `vendor.health`: the first good probe after a `vendor.down` outage (P-1087).                        |
+| What it means       | The vendor answers its probe again.                                                                 |
+| First checks        | A31 `/platform/vendors`: the vendor's health is back.                                               |
+| Resolve or escalate | None. Note the outage's length for the vendor review, if the owner keeps one.                       |
+| Confirm it is over  | Nothing further: this notice closes the outage.                                                     |
 
 ## 4. Failed jobs: reading, retrying and re-running
 
@@ -501,10 +538,11 @@ These are pointers only. None is written yet.
 
 ## 9. Alerts still to come
 
-Each of these tasks adds its own alert section to section 3, in the same shape: P-1087 (#1054),
-P-1096, P-1089 (SLO and checks, migration 0328) and P-1099 (badge SLA, notification failure rate,
-webhook signature spike, latency). P-1086 (#1049) is in: sections 3.20 and 3.21; its other checks
-raise `job.failed` (section 3.1).
+Each of these tasks adds its own alert section to section 3, in the same shape: P-1096 (Redis,
+#1065), P-1089 (SLO and checks, migration 0328) and P-1099 (badge SLA, notification failure rate,
+webhook signature spike, latency). In already: P-1086 (#1049), sections 3.20 and 3.21, its other
+checks raising `job.failed` (section 3.1); P-1087 (#1054), sections 3.22 and 3.23 and the e-mail
+and chat channel (section 1).
 
 ## 10. How to add an alert
 
@@ -538,7 +576,8 @@ When your task makes the code raise a new `admin_notifications` type:
 
 ## Change log
 
-| Version | Date        | Change                                                                                         |
-| ------- | ----------- | ---------------------------------------------------------------------------------------------- |
-| v0.1    | 26 Dec 2026 | First version: the alerts on `develop` and the standing procedures (P-1098, TRX-872).          |
-| v0.2    | 26 Dec 2026 | Sections 3.20 and 3.21: the alerts P-1086 (#1049) added, at the merge with `develop` (P-1098). |
+| Version | Date        | Change                                                                                                                                                                                      |
+| ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.1    | 26 Dec 2026 | First version: the alerts on `develop` and the standing procedures (P-1098, TRX-872).                                                                                                       |
+| v0.2    | 26 Dec 2026 | Sections 3.20 and 3.21: the alerts P-1086 (#1049) added, at the merge with `develop` (P-1098).                                                                                              |
+| v0.3    | 26 Dec 2026 | Section 1: e-mail and chat, the worker's heartbeat; sections 3.22 and 3.23, `vendor.down` and `vendor.recovered` (P-1087). Sections 3.2, 3.10 and 3.16 describe the links P-1105 corrected. |

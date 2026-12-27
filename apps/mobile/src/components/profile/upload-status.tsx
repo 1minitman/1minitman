@@ -19,7 +19,7 @@ export const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal
         mb: Math.floor(refusal.limit / MB),
       });
     case 'too_long':
-      return fillMessage(t('pm1.upload.refused.too_long'), {
+      return fillMessage(t('pm1.upload.refused.too_long_seconds'), {
         seconds: Math.round(refusal.limit / 1000),
       });
     case 'unavailable':

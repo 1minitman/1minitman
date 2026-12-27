@@ -154,7 +154,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // retention.cms_archived_media_days, not set (counsel), neither public.
     // 0320 (TRX-862, P-1086) adds safety.ack_alert_minutes (5), erasure.alert_after_attempts (3),
     // jobs.stuck_item_hours (24) and reports.unbelled_alert_minutes (15), none public, all set.
-    expect(row).toEqual({ all: 276, public: 65, notSet: 20 });
+    // 0323 (TRX-863, P-1087) adds vendor.down_threshold, not public, set (3).
+    expect(row).toEqual({ all: 277, public: 65, notSet: 20 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

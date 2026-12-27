@@ -3,7 +3,7 @@
   "groups.mine": "My groups",
   "groups.discover": "Discover groups",
   "groups.search": "Search groups",
-  "groups.members": "{count} members",
+  "groups.memberCount": "{count, plural, one {# member} other {# members}}",
   "groups.pending": "Request sent",
   "groups.es4.none": "No groups nearby yet",
   "groups.es4.none.body": "Try another topic, or search for a group by name.",
