@@ -142,7 +142,12 @@ import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
-import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
+import {
+  configurePasswordHashing,
+  createRangeBreachCheck,
+  defaultHashPermits,
+  dummyPasswordHash,
+} from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -472,6 +477,10 @@ import { SERVER_IDLE_TIMEOUT_SECONDS } from './platform/http/server-timeouts';
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'api', env: env.APP_ENV });
+// P-1151 (TRX-925): the Argon2id permits, before anything hashes (the dummy hash below).
+configurePasswordHashing({
+  permits: env.PASSWORD_HASH_CONCURRENCY ?? defaultHashPermits(),
+});
 // Sentry before anything else (MOD-00-API-09, DEC-003): tracing wraps the pools below, so one
 // trace joins a request to its queries (TRX-097). No DSN, no telemetry.
 const telemetry = createSentryTelemetry({

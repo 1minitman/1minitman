@@ -1,6 +1,13 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import type { Database } from '@1minitman/db';
 import { createLogger } from '../../platform/logger';
+import {
+  configurePasswordHashing,
+  createHashLimiter,
+  defaultHashPermits,
+  dummyPasswordHash,
+  hashPassword,
+} from '../../platform/passwords';
 import type { LockoutService } from './application/lockout-service';
 import {
   createMemberSignIn,
@@ -27,9 +34,10 @@ const account = (overrides: Partial<PasswordAccount> = {}): PasswordAccount => (
   ...overrides,
 });
 
-const signInWith = (found: PasswordAccount | null) => {
+/** `real`: the Argon2id check the API uses (P-1151), not the counting fake. */
+const signInWith = (found: PasswordAccount | null, options: { real?: boolean } = {}) => {
   const checked: string[] = [];
-  const passwords: PasswordCheck = {
+  const fake: PasswordCheck = {
     verify: (password, hash) => {
       checked.push(hash);
       return Promise.resolve(hash === STORED && password === 'right');
@@ -44,9 +52,10 @@ const signInWith = (found: PasswordAccount | null) => {
       return Promise.resolve();
     },
   } as unknown as SignInRepository;
+  const wrongPasswords: string[] = [];
   const lockout = {
     assertNotLocked: () => Promise.resolve(),
-    recordWrongPassword: () => Promise.resolve(null),
+    recordWrongPassword: (email: string) => (wrongPasswords.push(email), Promise.resolve(null)),
   } as unknown as LockoutService;
   const signIn = createMemberSignIn({
     database: {} as Database,
@@ -59,7 +68,7 @@ const signInWith = (found: PasswordAccount | null) => {
     integrity: () => Promise.resolve('unavailable'),
     senders: {},
     logger: createLogger('error'),
-    passwords,
+    ...(options.real ? {} : { passwords: fake }),
   });
   const login = (password: string) =>
     signIn.login({
@@ -72,7 +81,7 @@ const signInWith = (found: PasswordAccount | null) => {
       appVersion: null,
       ip: null,
     });
-  return { login, checked, attempts };
+  return { login, checked, attempts, wrongPasswords };
 };
 
 describe('L1 does one Argon2id check on every path (rule 4)', () => {
@@ -99,5 +108,52 @@ describe('L1 does one Argon2id check on every path (rule 4)', () => {
     const { login, checked } = signInWith(account({ mustChange: true }));
     await expect(login('right')).rejects.toMatchObject({ code: 'invalid_credentials' });
     expect(checked).toEqual([STORED]);
+  });
+});
+
+describe('P-1151: a busy hash limiter refuses L1 the same for every address', () => {
+  afterEach(() => configurePasswordHashing({ permits: defaultHashPermits() }));
+
+  /** Every permit taken and no queue: the next check is refused at once. */
+  const saturate = () => {
+    const limiter = createHashLimiter({ permits: 1, queueFactor: 0 });
+    configurePasswordHashing(limiter);
+    let release!: () => void;
+    const held = limiter.run('member', () => new Promise<void>((resolve) => (release = resolve)));
+    return async () => {
+      release();
+      await held;
+    };
+  };
+
+  test('503 with Retry-After for a member and an unknown address, no attempt row, no lockout count', async () => {
+    // Made before the limiter fills, as main.ts makes the dummy hash before it listens.
+    await dummyPasswordHash();
+    const stored = await hashPassword('right');
+    const answers = [];
+    for (const found of [account({ passwordHash: stored }), null]) {
+      const { login, attempts, wrongPasswords } = signInWith(found, { real: true });
+      const release = saturate();
+      const refusal = await login('wrong').catch((error: unknown) => error);
+      await release();
+      expect(refusal).toMatchObject({
+        code: 'dependency_unavailable',
+        status: 503,
+        details: { retry_after_seconds: 2 },
+      });
+      expect(attempts).toEqual([]);
+      expect(wrongPasswords).toEqual([]);
+      answers.push(JSON.stringify(refusal));
+    }
+    // The same answer whether or not the address exists (rule 4).
+    expect(answers[0]).toBe(answers[1]);
+
+    // Positive control: with a free permit the wrong password is counted and recorded.
+    const { login, attempts, wrongPasswords } = signInWith(account({ passwordHash: stored }), {
+      real: true,
+    });
+    await expect(login('wrong')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    expect(attempts).toEqual(['invalid_credentials']);
+    expect(wrongPasswords).toEqual(['member@example.test']);
   });
 });
