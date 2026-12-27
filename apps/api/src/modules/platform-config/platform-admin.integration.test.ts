@@ -333,15 +333,23 @@ describe.skipIf(!url || !queueUrl || !blindUrl)('the platform admin API on Postg
     expect(result).toMatchObject({ ok: true });
     return id;
   };
-  /** The super admin's bell rows behind one console link (GAP-MOD02-34). */
-  const bellOf = async (link: string) =>
-    await database.db
-      .select({ type: adminNotifications.type, title: adminNotifications.title })
-      .from(adminNotifications)
-      .where(
-        and(eq(adminNotifications.adminId, superAdmin.adminId), eq(adminNotifications.link, link)),
-      )
-      .orderBy(adminNotifications.createdAt);
+  /**
+   * The super admin's bell rows behind one console link (GAP-MOD02-34) that name one key: rate
+   * limits and vendors link to their list page, with no key in the link (P-1105).
+   */
+  const bellOf = async (link: string, key: string) =>
+    (
+      await database.db
+        .select({ type: adminNotifications.type, title: adminNotifications.title })
+        .from(adminNotifications)
+        .where(
+          and(
+            eq(adminNotifications.adminId, superAdmin.adminId),
+            eq(adminNotifications.link, link),
+          ),
+        )
+        .orderBy(adminNotifications.createdAt)
+    ).filter((row) => row.title.endsWith(` ${key}`));
   /** The config.changed events the super admin got for one key. */
   const newsOf = (key: string) =>
     news
@@ -400,7 +408,7 @@ describe.skipIf(!url || !queueUrl || !blindUrl)('the platform admin API on Postg
       expect(row).toMatchObject({ max_requests: 7, lockout_seconds: null, approval_id: id });
       expect(publishes).toBe(before + 1);
       // GAP-MOD02-34: the super admins' bell, then config.changed after commit.
-      expect(await bellOf(`/platform/rate-limits/${policy}`)).toEqual([
+      expect(await bellOf('/platform/rate-limits', policy)).toEqual([
         {
           type: 'security.rate_limit.update',
           title: `Config change approved: rate_limit ${policy}`,
@@ -466,7 +474,7 @@ describe.skipIf(!url || !queueUrl || !blindUrl)('the platform admin API on Postg
       expect(card.rotation_due_at).not.toBeNull();
       expect(card.secret_last4).toBe('ab12');
       // One bell row, with the rotation's own title, and config.changed (GAP-MOD02-25, -34).
-      const bell = (await bellOf(`/platform/vendors/${vendor}`)).filter(
+      const bell = (await bellOf('/platform/vendors', vendor)).filter(
         (row) => row.type === VENDOR_ROTATE_NOTIFICATION,
       );
       expect(bell).toEqual([

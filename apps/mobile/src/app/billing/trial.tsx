@@ -4,21 +4,19 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { BillingReadError } from '@/components/billing/read-error';
 import { ErrorText } from '@/components/feedback';
 import {
   BILLING_KEY,
-  BILLING_WEB_APP_KEY,
   TRIAL_KEY,
   billingCalls,
   httpsOnly,
   isStoreBilled,
   longDate,
   trialStage,
+  usePurchaseLinkOut,
 } from '@/lib/billing';
-import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
@@ -42,7 +40,8 @@ export default function Trial() {
   const locale = usePreferencesStore((state) => state.locale);
   const eligibility = useQuery({ queryKey: TRIAL_KEY, queryFn: billingCalls.trial });
   const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
-  const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
+  // P-1110: starting or keeping a plan on the web only while the link-out is allowed.
+  const webApp = usePurchaseLinkOut();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -75,7 +74,11 @@ export default function Trial() {
         testID={testID}
         onPress={() => void Linking.openURL(webApp).catch(() => undefined)}
       />
-    ) : null;
+    ) : (
+      <Text muted testID={`${testID}.unavailable`}>
+        {t('billing.purchase.unavailable')}
+      </Text>
+    );
 
   const body = () => {
     if (eligibility.isPending) return <Skeleton className="h-24 w-full rounded" />;
@@ -93,7 +96,7 @@ export default function Trial() {
       return (
         <View className="gap-3" testID="bl7.offer">
           <Text variant="h2" accessibilityRole="header">
-            {fillMessage(t('billing.trial.offer'), { days: eligibility.data?.trial_days ?? 0 })}
+            {fillMessage(t('billing.trial.offerDays'), { days: eligibility.data?.trial_days ?? 0 })}
           </Text>
           <Text>{t('billing.trial.offerBody')}</Text>
           {onWeb(t('billing.trial.startOnWeb'), 'bl7.start')}

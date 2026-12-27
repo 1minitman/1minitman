@@ -576,6 +576,56 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     expect(profile!.strength).toBeGreaterThan(0);
   });
 
+  // P-1054 (TRX-830, M2): the purge a decision schedules or cancels.
+  test('reject and hide schedule a purge; approve cancels it', async () => {
+    const purgeOf = async (mediaId: string) => {
+      const [row] = await database.db.execute<{ reason: string | null; days: number | null }>(sql`
+        SELECT purge_reason AS reason,
+               round(extract(epoch FROM purge_after - now()) / 86400)::int AS days
+          FROM media_assets WHERE id = ${mediaId}::uuid`);
+      return { ...row! };
+    };
+    const rejected = await waiting({ slot: 'hidden' });
+    expect(
+      (
+        await call(global, 'POST', `/media/${rejected.mediaId}/decide`, {
+          decision: 'reject',
+          reason_code: 'nudity',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await purgeOf(rejected.mediaId)).toEqual({ reason: 'moderation_rejected', days: 180 });
+
+    const hidden = await waiting({ moderation: 'approved' });
+    expect(
+      (await call(global, 'POST', `/media/${hidden.mediaId}/decide`, { decision: 'hide', reason }))
+        .status,
+    ).toBe(200);
+    expect(await purgeOf(hidden.mediaId)).toEqual({ reason: 'moderation_hidden', days: 180 });
+
+    // A face the pipeline found not matching was scheduled; the member asked for a review, and a
+    // reviewer finds it does match: the purge is cancelled.
+    const reviewed = await waiting({
+      cases: ['face_mismatch_review'],
+      faceMatch: 'manual_review',
+      moderation: 'approved',
+    });
+    await database.db.execute(sql`
+      UPDATE media_assets SET purge_reason = 'face_no_match', purge_after = now() + interval '30 days'
+       WHERE id = ${reviewed.mediaId}::uuid`);
+    expect(
+      (
+        await call(global, 'POST', `/media/${reviewed.mediaId}/decide`, {
+          decision: 'approve',
+          face_match: 'match',
+          reason,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await purgeOf(reviewed.mediaId)).toEqual({ reason: null, days: null });
+  });
+
   test('approve a colour-filtered photo: a readable 409, nothing written', async () => {
     const { mediaId } = await waiting({ colour: true });
     const res = await call(global, 'POST', `/media/${mediaId}/decide`, {

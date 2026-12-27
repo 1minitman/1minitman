@@ -11,7 +11,7 @@ import {
 } from '../jobs/erasure-run';
 import type { JobDefinition } from '../platform/job';
 import type { Logger } from '../platform/logger';
-import { listErasureLog, type ErasureLogEntry } from './log';
+import { entrySignature, listErasureLog, type ErasureLogEntry } from './log';
 
 // The erasure replay after a restore (P-1060, TRX-836; 1MM-DB-06 §10.2; 1MM-DB-05 §13): every
 // erasure in the log (log.ts) whose member is not a tombstone in the restored database is scheduled
@@ -81,6 +81,12 @@ export interface ReplayCounts {
   beforeDump: number;
   /** With `dryRun`: the members a real run would erase again. */
   wouldReplay: number;
+  /**
+   * P-1064 (TRX-840): with `ERASURE_LOG_HMAC_KEY` set, entries with no signature, or a wrong one,
+   * are refused and never acted on (also counted in `failed`).
+   */
+  unsigned: number;
+  badSignature: number;
 }
 
 interface DeletionRow {
@@ -173,7 +179,31 @@ export const replayErasures = async (
 
   const { entries, malformed } = await listErasureLog(storage.log.target, signal);
   // A replayed erasure is logged again under its new time: one entry per deletion is enough.
-  const unique = new Map(entries.map((entry) => [entry.deletion_id, entry]));
+  // P-1064: with the key set, only validly signed entries are acted on.
+  const key = storage.log.hmacKey;
+  let unsigned = 0;
+  let badSignature = 0;
+  const trusted = key
+    ? entries.filter((entry) => {
+        // During a rotation an entry signed with the replaced key still counts (DB-05 §13.3).
+        const previous = storage.log.ok ? storage.log.hmacPreviousKey : undefined;
+        const current = entrySignature(entry, key);
+        const signature =
+          current !== 'valid' && previous && entrySignature(entry, previous) === 'valid'
+            ? 'valid'
+            : current;
+        if (signature === 'absent') unsigned += 1;
+        if (signature === 'invalid') badSignature += 1;
+        return signature === 'valid';
+      })
+    : entries;
+  if (unsigned + badSignature > 0) {
+    logger.error('replay: log entries without a valid signature are refused', {
+      unsigned,
+      bad_signature: badSignature,
+    });
+  }
+  const unique = new Map(trusted.map((entry) => [entry.deletion_id, entry]));
   const counts: ReplayCounts = {
     logged: unique.size,
     malformed,
@@ -185,7 +215,10 @@ export const replayErasures = async (
     purgesFailed: 0,
     beforeDump: 0,
     wouldReplay: 0,
+    unsigned,
+    badSignature,
   };
+  counts.failed += unsigned + badSignature;
 
   const due: string[] = [];
   for (const entry of unique.values()) {

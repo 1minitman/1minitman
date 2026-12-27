@@ -11,6 +11,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { REQUESTS_KEY, daysLeft, requestsCalls, type InboxRequest } from '@/lib/requests';
 import { RemoteImage } from '@/components/remote-image';
+import { avatarOf } from '@/lib/photo';
 
 /**
  * Accept and Decline for one request (H7 and H8). Accept opens the conversation (D9), or first shows
@@ -105,15 +106,15 @@ export const RequestCard = ({
         accessibilityLabel={[
           fillMessage(t('requests.nameAge'), { name, age: request.sender.age }),
           request.note,
-          fillMessage(t('requests.daysLeft'), { days }),
+          fillMessage(t('requests.daysLeftCount'), { days }),
         ].join(', ')}
         disabled={!onOpen}
         onPress={onOpen}
         testID={`requests.open.${request.id}`}
       >
         <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
-          {request.sender.photo_url ? (
-            <RemoteImage uri={request.sender.photo_url} className="h-full w-full" />
+          {avatarOf(request.sender) ? (
+            <RemoteImage {...avatarOf(request.sender)!} className="h-full w-full" />
           ) : null}
         </View>
         <View className="flex-1 gap-0.5">
@@ -124,7 +125,7 @@ export const RequestCard = ({
             {request.note}
           </Text>
           <Text variant="caption" muted>
-            {fillMessage(t('requests.daysLeft'), { days })}
+            {fillMessage(t('requests.daysLeftCount'), { days })}
           </Text>
         </View>
       </Pressable>

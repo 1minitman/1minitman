@@ -28,6 +28,7 @@ import { safetyLocationPurge } from './safety-location-purge';
 import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
+import { safetyEscalationsUnacked } from './safety-escalations-unacked';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -39,6 +40,7 @@ import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidenceFreeze } from './evidence-freeze';
 import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
@@ -77,6 +79,7 @@ import {
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
 import { ageCheckIdRetentionPart } from '../retention/age-check-ids';
+import { cmsArchivedMediaPart } from '../retention/cms-media';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
@@ -89,7 +92,7 @@ import { ipRollupsPurge } from './ip-rollups-purge';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
-import { createVendorHealth } from './vendor-health';
+import { createVendorHealth, probeRedisFromEnv } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { waitlistPurge } from './waitlist-purge';
@@ -127,8 +130,15 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
-  reportEvidenceRetentionPart(),
-  appealEvidenceRetentionPart(),
+  // P-1063: each row's frozen copy goes with it (the evidence token's originals).
+  reportEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  appealEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   // P-1053 (TRX-829): an age check's ID, retention.age_check_id_days (365) after the decision.
   ageCheckIdRetentionPart({
     storage: mediaStorageFromProcess,
@@ -147,6 +157,13 @@ export const retentionParts: RetentionPart[] = [
   // MOD-12-WRK-01 (P-0765): deleted groups after 30 days, invites after 90 ([DD §7]).
   deletedGroupsRetentionPart(),
   groupInvitesRetentionPart(),
+  // P-1070 (TRX-846): CMS media, a withdrawn story's photos after
+  // retention.story_withdrawn_media_hours (24) and other archived items after
+  // retention.cms_archived_media_days (unset until counsel sets it).
+  cmsArchivedMediaPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
 ];
 
 /**
@@ -159,6 +176,9 @@ export const jobs: JobDefinition[] = [
   createMediaProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
+    // P-1054 (TRX-830, M5): production requires a measured clip or recording length.
+    appEnv: process.env.APP_ENV ?? 'local',
+    notifier: postgresFailureNotifier,
   }) as JobDefinition,
   // P-0759 (TRX-536): privacy request evidence, cleaned as member evidence (PLACEHOLDER providers).
   createPrivacyEvidenceProcess({
@@ -250,11 +270,15 @@ export const jobs: JobDefinition[] = [
   // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
   checkinDue,
   checkinEscalate,
+  // P-1086 (TRX-862): an escalation unacknowledged after safety.ack_alert_minutes alerts the desk.
+  safetyEscalationsUnacked,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
   // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
   evidencePurge,
+  // P-1063 (TRX-839; GAP-MOD09-101): report and appeal evidence frozen into copies of their own.
+  evidenceFreeze,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
@@ -290,8 +314,9 @@ export const jobs: JobDefinition[] = [
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
-  // whose bucket or directory is read when each run starts.
-  createVendorHealth({ fetcher: fetch }),
+  // whose bucket or directory is read when each run starts. Redis (REDIS_URL, the API's) is
+  // pinged on each run when it is set (P-1096).
+  createVendorHealth({ fetcher: fetch, redis: probeRedisFromEnv }),
   createI18nPublishCheck({ source: snapshotSourceForRun }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,

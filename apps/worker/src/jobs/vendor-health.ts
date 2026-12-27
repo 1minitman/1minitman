@@ -1,16 +1,30 @@
-import { otpFailoverState, type FailoverState, type QuerySql } from '@1minitman/db';
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
+import {
+  otpFailoverState,
+  readVendorDownThreshold,
+  vendorOutage,
+  type FailoverState,
+  type QuerySql,
+} from '@1minitman/db';
+import { RedisClient } from 'bun';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
 import { notifySuperAdmins } from '../platform/super-admins';
 
 // `vendor.health` (MOD-02-WRK-01, [TR §11], TRX-153): every minute, probe each vendor that has a
 // `probe_url`, write one `vendor_health_checks` row per probe, and tell the super admins when the
-// OTP SMS failover turns on or off (GAP-MOD02-32, GAP-MOD02-33).
+// OTP SMS failover turns on or off (GAP-MOD02-32, GAP-MOD02-33), and when a probed vendor goes
+// down or recovers (P-1087, TRX-863). Redis has no settings row: when the worker has REDIS_URL,
+// each run also sends it a PING, recorded as vendor 'redis' (P-1096, TRX-870; MOD-00
+// rate-limiting rule 5, "the outage raises an alert").
 
 /** A probe that has not answered after this long failed (GAP-MOD02-32: fixed, not a key). */
 export const PROBE_TIMEOUT_MS = 5_000;
 export const VENDOR_FAILOVER_TYPE = 'vendor.failover';
-export const VENDORS_LINK = '/platform/vendors';
+/** `vendor.down_threshold` failed probes in a row (P-1087): priority 1, once per outage. */
+export const VENDOR_DOWN_TYPE = 'vendor.down';
+/** The first good probe after an outage (P-1087): priority 2, once per outage. */
+export const VENDOR_RECOVERED_TYPE = 'vendor.recovered';
 
 /** What a probe stores: no body, header or address, ever. */
 export interface ProbeResult {
@@ -21,6 +35,53 @@ export interface ProbeResult {
 }
 
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>;
+
+/** The vendor code of the Redis probe (migration 0325). */
+export const REDIS_VENDOR = 'redis';
+
+/** The part of Bun's `RedisClient` the Redis probe uses. */
+export interface ProbeRedis {
+  send(command: string, args: string[]): Promise<unknown>;
+  close(): void;
+}
+
+/** From `REDIS_URL` (the API's Redis), or null without it: then Redis is not probed. */
+export const probeRedisFromEnv = (
+  env: Record<string, string | undefined> = process.env,
+  connect: (url: string) => ProbeRedis = (url) => new RedisClient(url),
+): ProbeRedis | null => {
+  const url = env.REDIS_URL?.trim();
+  return url ? connect(url) : null;
+};
+
+/**
+ * One PING; ok only on `PONG`. The detail is `pong`, `timeout` or `error`: never the error's text
+ * or the address (P-1096).
+ */
+export const pingRedis = async (
+  redis: ProbeRedis,
+  { timeoutMs = PROBE_TIMEOUT_MS, now = () => performance.now() } = {},
+): Promise<ProbeResult> => {
+  const started = now();
+  const elapsed = () => Math.max(0, Math.round(now() - started));
+  const TIMED_OUT = Symbol('timeout');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const answer = await Promise.race([
+      redis.send('PING', []),
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+      }),
+    ]);
+    if (answer === TIMED_OUT) return { ok: false, latencyMs: elapsed(), detail: 'timeout' };
+    const ok = answer === 'PONG';
+    return { ok, latencyMs: elapsed(), detail: ok ? 'pong' : 'error' };
+  } catch {
+    return { ok: false, latencyMs: elapsed(), detail: 'error' };
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 /**
  * The `probe_url` of a vendor's settings as a URL to probe, or null. Only https, and never one
@@ -64,6 +125,10 @@ export interface VendorHealthOutcome {
   /** Set when this run turned the failover on or off. */
   changed: 'on' | 'off' | null;
   notified: number;
+  /** Vendors whose `vendor.down` this run wrote (P-1087). */
+  down: string[];
+  /** Vendors whose `vendor.recovered` this run wrote (P-1087). */
+  recovered: string[];
 }
 
 const switched = (before: FailoverState, after: FailoverState): 'on' | 'off' | null => {
@@ -72,7 +137,9 @@ const switched = (before: FailoverState, after: FailoverState): 'on' | 'off' | n
 };
 
 /**
- * One run. Probes run side by side, so a run takes at most the probe timeout. Rows are written
+ * One run. Probes run side by side, so a run takes at most the probe timeout; with a Redis
+ * client, Redis's PING is one of them (vendor 'redis'), without one no 'redis' row is written.
+ * Rows are written
  * only when every probe has an outcome; a stop (SIGTERM) before that writes nothing.
  *
  * The failover state is read before and after the rows are written; a change raises
@@ -87,7 +154,14 @@ export const checkVendors = async (
     logger,
     signal,
     timeoutMs,
-  }: { fetcher: Fetch; logger: Logger; signal?: AbortSignal; timeoutMs?: number },
+    redis = null,
+  }: {
+    fetcher: Fetch;
+    logger: Logger;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    redis?: ProbeRedis | null;
+  },
 ): Promise<VendorHealthOutcome> => {
   const vendors = await sql<{ vendor: string; settings: unknown }[]>`
     SELECT vendor, settings FROM vendor_settings ORDER BY vendor`;
@@ -96,13 +170,16 @@ export const checkVendors = async (
     return url ? [{ vendor, url }] : [];
   });
   const before = await otpFailoverState(sql);
-  const results = await Promise.all(
-    targets.map(async ({ vendor, url }) => ({
-      vendor,
-      ...(await probe(fetcher, url, timeoutMs === undefined ? {} : { timeoutMs })),
-    })),
-  );
-  if (signal?.aborted) return { probed: 0, failed: 0, changed: null, notified: 0 };
+  const limit = timeoutMs === undefined ? {} : { timeoutMs };
+  const results = await Promise.all([
+    ...targets.map(async ({ vendor, url }) => ({ vendor, ...(await probe(fetcher, url, limit)) })),
+    ...(redis
+      ? [pingRedis(redis, limit).then((result) => ({ vendor: REDIS_VENDOR, ...result }))]
+      : []),
+  ]);
+  if (signal?.aborted) {
+    return { probed: 0, failed: 0, changed: null, notified: 0, down: [], recovered: [] };
+  }
   if (results.length > 0) {
     await sql`
       INSERT INTO vendor_health_checks ${sql(
@@ -122,26 +199,88 @@ export const checkVendors = async (
     notified = await notifySuperAdmins(sql, {
       type: VENDOR_FAILOVER_TYPE,
       title: `${before.active ?? '-'} → ${after.active ?? '-'}`,
-      link: VENDORS_LINK,
+      link: ADMIN_NOTICE_LINKS.vendors(),
       dedupeKey: `${VENDOR_FAILOVER_TYPE}:${changed}:${streak ?? 'none'}`,
     });
   }
+  const outages = await notifyOutages(
+    sql,
+    results.map((result) => result.vendor),
+  );
   const failed = results.filter((result) => !result.ok);
   logger.info('vendor probes', {
     probed: results.length,
     failed: failed.map((result) => `${result.vendor}:${result.detail}`),
     failover: after.failing,
     ...(changed ? { changed, notified } : {}),
+    ...(outages.down.length > 0 ? { down: outages.down } : {}),
+    ...(outages.recovered.length > 0 ? { recovered: outages.recovered } : {}),
   });
-  return { probed: results.length, failed: failed.length, changed, notified };
+  return { probed: results.length, failed: failed.length, changed, notified, ...outages };
 };
 
-export const createVendorHealth = ({ fetcher }: { fetcher: Fetch }) =>
+/**
+ * P-1087 (TRX-863): each probed vendor's two newest runs of equal outcomes. A run of
+ * `vendor.down_threshold` failed probes or more raises `vendor.down` (priority 1); the first good
+ * probe after such a run raises `vendor.recovered` (priority 2). The dedupe keys name the outage's
+ * first probe, so each is written once per outage, however many runs see it. Returns the vendors
+ * whose notice this run wrote (to at least one super admin).
+ */
+export const notifyOutages = async (
+  sql: QuerySql,
+  vendors: readonly string[],
+): Promise<{ down: string[]; recovered: string[] }> => {
+  const told = { down: [] as string[], recovered: [] as string[] };
+  if (vendors.length === 0) return told;
+  const threshold = await readVendorDownThreshold(sql);
+  for (const vendor of vendors) {
+    const outage = await vendorOutage(sql, vendor, threshold);
+    if (outage.downSince !== null) {
+      const written = await notifySuperAdmins(sql, {
+        type: VENDOR_DOWN_TYPE,
+        title: vendor,
+        link: ADMIN_NOTICE_LINKS.vendors(),
+        dedupeKey: `${VENDOR_DOWN_TYPE}:${vendor}:${outage.downSince}`,
+      });
+      if (written > 0) told.down.push(vendor);
+    }
+    if (outage.recoveredFrom !== null) {
+      const written = await notifySuperAdmins(sql, {
+        type: VENDOR_RECOVERED_TYPE,
+        title: vendor,
+        link: ADMIN_NOTICE_LINKS.vendors(),
+        dedupeKey: `${VENDOR_RECOVERED_TYPE}:${vendor}:${outage.recoveredFrom}`,
+        priority: 2,
+      });
+      if (written > 0) told.recovered.push(vendor);
+    }
+  }
+  return told;
+};
+
+/** `redis` is called once per run; its client is closed when the run ends. */
+export const createVendorHealth = ({
+  fetcher,
+  redis: connect = () => null,
+}: {
+  fetcher: Fetch;
+  redis?: () => ProbeRedis | null;
+}) =>
   defineJob({
     name: 'vendor.health',
     // Every minute: an attempt never outlives the next run.
     expireInSeconds: 50,
     handle: async (_payload, { database, logger, signal }) => {
-      await checkVendors(database.sql, { fetcher, logger, ...(signal ? { signal } : {}) });
+      const redis = connect();
+      try {
+        await checkVendors(database.sql, {
+          fetcher,
+          logger,
+          redis,
+          ...(signal ? { signal } : {}),
+        });
+      } finally {
+        redis?.close();
+      }
     },
   });

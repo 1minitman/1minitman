@@ -44,6 +44,9 @@ const ME = '0190a8a4-0000-7000-8000-000000000441';
 const ADA = '0190a8a4-0000-7000-8000-000000000442';
 const BO = '0190a8a4-0000-7000-8000-000000000443';
 
+/** P-1106: a media id is a UUID in the contract. */
+const M_ADA = '0190a8a4-0000-7000-9000-0000000000ad';
+
 const entitled = (set: Record<string, boolean>): EntitlementResolver => ({
   resolve: () => Promise.resolve({ entitlements: set } as never),
 });
@@ -53,7 +56,7 @@ const ROWS: LikeRow[] = [
     userId: ADA,
     nickname: 'Ada',
     age: 29,
-    mainPhotoMediaId: 'm-ada',
+    mainPhotoMediaId: M_ADA,
     kind: 'like',
     createdAt: '2026-12-12T09:00:00.000Z',
     reactionId: 'r-ada',
@@ -95,10 +98,18 @@ const fakeReader = (opts: { total?: number; saved?: LikesReader['savedFilter'] }
 };
 
 const signer: CardPhotoSigner = {
-  sign: ({ mediaId }) =>
+  sign: ({ mediaId, variant }) =>
     Promise.resolve(
-      mediaId === 'm-none' ? null : { url: `https://media.test/${mediaId}`, expiresAt: 'x' },
+      mediaId === 'm-none'
+        ? null
+        : { url: `https://media.test/${mediaId}${variant ? `/${variant}` : ''}`, expiresAt: 'x' },
     ),
+};
+
+/** P-1106: a photo processed before the named sizes: the main rendition signs, no size does. */
+const legacySigner: CardPhotoSigner = {
+  sign: ({ mediaId, variant }) =>
+    Promise.resolve(variant ? null : { url: `https://media.test/${mediaId}`, expiresAt: 'x' }),
 };
 
 const badge = (fail = false) => {
@@ -151,7 +162,13 @@ describe('the likes list', () => {
           user_id: ADA,
           nickname: 'Ada',
           age: 29,
-          photo_url: 'https://media.test/m-ada',
+          photo_url: `https://media.test/${M_ADA}`,
+          photo_media_id: M_ADA,
+          photo_variants: {
+            avatar: `https://media.test/${M_ADA}/avatar`,
+            card: `https://media.test/${M_ADA}/card`,
+            full: `https://media.test/${M_ADA}/full`,
+          },
           kind: 'like',
           created_at: '2026-12-12T09:00:00.000Z',
         },
@@ -161,6 +178,8 @@ describe('the likes list', () => {
           nickname: 'Bo',
           age: 31,
           photo_url: null,
+          photo_media_id: null,
+          photo_variants: null,
           kind: 'direct',
           created_at: '2026-12-12T08:00:00.000Z',
         },
@@ -350,6 +369,64 @@ describe('the likes list', () => {
     });
     expect((await silent.list(ME, { direction: 'received' })).count).toBe(1);
   });
+
+  test('P-1106: with a one-check signer, each photo is signed once with its sizes, never by sign()', async () => {
+    const asked: string[] = [];
+    const oneCheck: CardPhotoSigner = {
+      sign: () => Promise.reject(new Error('sign() is not used when signWithVariants exists')),
+      signWithVariants: ({ mediaId }) => {
+        asked.push(mediaId);
+        return Promise.resolve({
+          main: { url: `https://media.test/${mediaId}`, expiresAt: 'x' },
+          variants: { avatar: 'https://media.test/a', card: null, full: 'https://media.test/f' },
+        });
+      },
+    };
+    const likes = createLikes({
+      reader: fakeReader().reader,
+      signer: oneCheck,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    const page = await likes.list(ME, { direction: 'received' });
+    expect(asked).toEqual([M_ADA]);
+    expect(page.items[0]).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: { avatar: 'https://media.test/a', card: null, full: 'https://media.test/f' },
+    });
+    const none = createLikes({
+      reader: fakeReader().reader,
+      signer: { ...oneCheck, signWithVariants: () => Promise.resolve(null) },
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    expect((await none.list(ME, { direction: 'received' })).items[0]).toMatchObject({
+      photo_url: null,
+      photo_media_id: null,
+      photo_variants: null,
+    });
+  });
+
+  test('P-1106: a like whose photo was processed before the named sizes keeps its photo_url, with its media id and null sizes; no photo, all null', async () => {
+    const likes = createLikes({
+      reader: fakeReader().reader,
+      signer: legacySigner,
+      entitlements: entitled({ 'likes.see_who': true }),
+      badge: badge().store,
+    });
+    const page = await likes.list(ME, { direction: 'received' });
+    expect(page.items[0]).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: { avatar: null, card: null, full: null },
+    });
+    expect(page.items[1]).toMatchObject({
+      photo_url: null,
+      photo_media_id: null,
+      photo_variants: null,
+    });
+  });
 });
 
 describe('the likes settings', () => {
@@ -390,7 +467,7 @@ describe('the match read', () => {
       nickname: 'Ada',
       age: 29,
       isVerified: true,
-      mainPhotoMediaId: 'm-ada',
+      mainPhotoMediaId: M_ADA,
       distanceKm: 3,
       sharedSpecs: ['smoking:never', 'faith:christian'],
       invisible: false,
@@ -446,7 +523,13 @@ describe('the match read', () => {
         nickname: 'Ada',
         age: 29,
         is_verified: true,
-        photo_url: 'https://media.test/m-ada',
+        photo_url: `https://media.test/${M_ADA}`,
+        photo_media_id: M_ADA,
+        photo_variants: {
+          avatar: `https://media.test/${M_ADA}/avatar`,
+          card: `https://media.test/${M_ADA}/card`,
+          full: `https://media.test/${M_ADA}/full`,
+        },
         distance_band: '5',
         shared_specs: ['smoking:never'],
         active_now: true,
@@ -569,6 +652,23 @@ describe('the match read', () => {
     const { reader, seen } = matchReader({ match: () => Promise.resolve(null) });
     expect((await problemOf(() => views(reader).view(ME, 'mt-1')))?.code).toBe('not_found');
     expect(seen).toEqual([]);
+  });
+
+  test('P-1106: a card whose photo was processed before the named sizes keeps its photo_url, with its media id and null sizes', async () => {
+    const { reader } = matchReader();
+    const read = createMatchViews({
+      reader,
+      signer: legacySigner,
+      consent,
+      presence: { present: () => Promise.resolve(new Set<string>()) },
+      badge: badge().store,
+      entitlements: resolver(true),
+    });
+    expect((await read.view(ME, 'mt-1')).other).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: { avatar: null, card: null, full: null },
+    });
   });
 });
 

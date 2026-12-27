@@ -1,17 +1,37 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
+import { readWholeSetting, type WholeSetting } from '../config/settings';
 import { writeErasureLogEntry, type ErasureLogStorage } from '../erasure/log';
 import { TOMBSTONE_RULED, unsignedCounselRows } from '../erasure/manifest';
 import { eraseMemberRows, type StepCounts } from '../erasure/steps';
 import type { ExportStorage } from '../exports/settings';
+import { freezeEvidence } from '../evidence/freeze';
 import { purgeMemberMedia } from '../media/purge';
 import type { MediaStorage } from '../media/settings';
+import {
+  jobFailedKey,
+  postgresFailureNotifier,
+  type FailureNotifier,
+} from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { raiseStuckItems } from '../platform/stuck-items';
 
 /** Deletions handled per run; the next run takes the rest. */
 export const ERASURE_RUN_BATCH = 25;
+
+/**
+ * P-1086 (TRX-862; coordinator ruling, 26 Dec 2026): a deletion that has failed this many times
+ * raises `job.failed` once (`erasure.alert_after_attempts`, migration 0320). It is still tried on
+ * every run.
+ */
+export const ERASURE_ALERT_AFTER_ATTEMPTS: WholeSetting = {
+  key: 'erasure.alert_after_attempts',
+  fallback: 3,
+  min: 1,
+  max: 50,
+};
 
 /** Executed deletions whose log object is still to be written, caught up per run (P-1060). */
 export const ERASURE_LOG_BATCH = 100;
@@ -111,6 +131,10 @@ type Outcome =
  * erased, never less:
  *   1. a legal hold on the member skips it (MOD-16 rule 19), counted on the row;
  *   2. the export archives leave the `exports` bucket, the hold re-checked immediately before;
+ *      then the report and appeal evidence that points at the member's media is frozen
+ *      (evidence/freeze.ts; P-1063, coordinator's ruling): the copies are evidence, kept for its
+ *      12-month retention, and a copy that cannot be written fails the attempt before any row or
+ *      object goes, so it is retried;
  *   3. one transaction: the deletion locked and still scheduled and due, the hold checked once more,
  *      then every row (erasure/steps.ts), the media soft-deleted, the deletion `executed`;
  *   4. the media objects go asset by asset (media/purge.ts), each re-checking evidence and the hold
@@ -142,6 +166,14 @@ const eraseOne = async (
     }
   }
   await afterArchives?.();
+
+  if (deps.media.ok) {
+    const frozen = await freezeEvidence(database, deps.media, {
+      memberId: member,
+      ...(signal ? { signal } : {}),
+    });
+    if (frozen.failed > 0) throw new Error('evidence freeze failed');
+  }
 
   const result = await withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
@@ -208,6 +240,7 @@ const logExecuted = async (
         log.target,
         { deletion_id: row.id, user_id: row.user_id, executed_at: row.executed_at },
         signal,
+        log.hmacKey,
       );
       await database.db.execute(sql`
         UPDATE account_deletions SET erasure_logged_at = now()
@@ -237,10 +270,13 @@ export const runErasure = async (
     logger,
     onlyIds,
     afterArchives,
+    notifier,
   }: {
     signal?: AbortSignal;
     logger?: Logger;
     onlyIds?: readonly string[];
+    /** P-1086: `job.failed` for a stuck deletion; absent, none is written (the job passes it). */
+    notifier?: FailureNotifier;
     /** Tests only: runs between the archive deletes and the transaction, the window of P-0708. */
     afterArchives?: () => Promise<void>;
   } = {},
@@ -286,7 +322,35 @@ export const runErasure = async (
       logger?.error('erasure failed; retried next run', { deletion: deletion.id, error: label });
     }
   }
+  if (notifier) await alertStuckDeletions(database, notifier, scope, logger);
   return counts;
+};
+
+/**
+ * P-1086 (TRX-862): every scheduled deletion at `erasure.alert_after_attempts` failed attempts or
+ * more that has not yet raised `job.failed` raises it, by the deletion's id, once.
+ */
+const alertStuckDeletions = async (
+  database: Database,
+  notifier: FailureNotifier,
+  scope: string | null,
+  logger?: Logger,
+) => {
+  const after = await readWholeSetting(database, ERASURE_ALERT_AFTER_ATTEMPTS);
+  const stuck = (await database.db.execute(sql`
+    SELECT d.id::text AS id FROM account_deletions d
+     WHERE d.status = 'scheduled' AND d.attempts >= ${after}::int
+       AND (${scope}::uuid[] IS NULL OR d.id = ANY (${scope}::uuid[]))
+       AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                        WHERE n.dedupe_key = ${jobFailedKey('erasure.run', '')} || d.id::text)
+     ORDER BY d.id
+     LIMIT ${ERASURE_RUN_BATCH}`)) as unknown as { id: string }[];
+  await raiseStuckItems(
+    notifier,
+    'erasure.run',
+    stuck.map((row) => row.id),
+    logger,
+  );
 };
 
 /**
@@ -311,6 +375,11 @@ export const erasureStorage = (
     throw new Error(`erasure.run is not configured: set ${missing.join(', ')}`);
   }
   if (missing.length > 0) logger.warn('erasure.run objects skipped: not configured', { missing });
+  // P-1064 (review of #1030): unsigned entries are accepted by the replay only by date (`--since`),
+  // so a hosted worker without the key says so on every run. Not fatal: erasure must not wait on it.
+  if (log.ok && !log.hmacKey && appEnv !== 'local') {
+    logger.warn('erasure log entries are unsigned: ERASURE_LOG_HMAC_KEY is not set');
+  }
   return { media, exports, log };
 };
 
@@ -329,7 +398,11 @@ export const createErasureRun = (deps: ErasureRunDeps) =>
       const refusals = productionRefusals(appEnv);
       if (refusals.length > 0) throw new ErasureRefusedError(refusals);
       const storage = erasureStorage(deps, appEnv, logger);
-      const counts = await runErasure(database, storage, signal ? { signal, logger } : { logger });
+      const counts = await runErasure(database, storage, {
+        ...(signal ? { signal } : {}),
+        logger,
+        notifier: postgresFailureNotifier(database),
+      });
       if (counts.executed + counts.held + counts.failed > 0)
         logger.info('erasure run', { ...counts });
     },

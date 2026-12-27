@@ -15,6 +15,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { LAPSE_KEY, lapseCalls } from '@/lib/lapse';
 import {
   linkedProviders,
+  FRESH_ME_MS,
   ME_KEY,
   phoneHint,
   SETTINGS_KEY,
@@ -53,7 +54,7 @@ export default function Settings() {
     languages?.find((language) => language.code === code)?.native_name ?? code.toUpperCase();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   // GD2 has nothing to offer while no country but the member's own is open (P-0917).
   const noOtherCountries =
     internationalRows(useConfigSection('countries'), me.data?.country).length === 0;
@@ -175,14 +176,7 @@ export default function Settings() {
                 label={t('settings.security')}
                 value={
                   sessions.data
-                    ? fillMessage(
-                        t(
-                          sessions.data.length === 1
-                            ? 'settings.devices.one'
-                            : 'settings.devices.other',
-                        ),
-                        { count: sessions.data.length },
-                      )
+                    ? fillMessage(t('settings.devices'), { count: sessions.data.length })
                     : ''
                 }
                 onPress={open('security')}

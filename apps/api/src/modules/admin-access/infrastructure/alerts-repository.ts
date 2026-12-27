@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import {
   adminNotifications,
@@ -41,8 +42,8 @@ import { liveSessionAt } from './live-session';
 export const ALERT_MANAGER_PERMISSION = 'admins.manage';
 
 /** Where the bell sends each recipient: the admin to their own security page. */
-const OWN_LINK = '/account/security';
-const MANAGER_LINK = '/access/sessions';
+const OWN_LINK = ADMIN_NOTICE_LINKS.ownSecurity();
+const MANAGER_LINK = ADMIN_NOTICE_LINKS.sessions();
 
 /** The incident "This wasn't me" opens [ADM A03]; MOD-17 manages it from there. */
 const INCIDENT = {

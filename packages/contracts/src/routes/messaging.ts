@@ -437,7 +437,8 @@ const CALLS_OFF =
   ' Deferred: 404 `feature_disabled` while `calls.enabled` is off (MF4 shows "Coming soon"; rule 25).';
 
 export const callStartRoute = createRoute({
-  ...route('Calls'),
+  // P-1051 (TRX-827): call starts per member.
+  ...route('Calls', 'calls.user'),
   method: 'post',
   path: '/conversations/{id}/calls',
   summary: 'Start an audio or video call (MF4)',
@@ -454,6 +455,7 @@ export const callStartRoute = createRoute({
       'entitlement',
       'illegal_state',
       'not_found',
+      'rate_limited',
     ),
     200: { description: 'The call and the room token.', content: json(CallJoinSchema) },
   },

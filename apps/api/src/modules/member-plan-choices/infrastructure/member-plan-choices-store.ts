@@ -45,7 +45,11 @@ const entitlementsOf = async (tx: Tx, role: MemberRole, keys: readonly string[])
   const byKey = new Map(found.map((row) => [row.key, row.value]));
   return keys.map((key) => {
     if (!byKey.has(key)) {
-      throw new ProblemError('dependency_unavailable', { detail: `${key} is not set for ${role}` });
+      throw new ProblemError(
+        'dependency_unavailable',
+        { detail: `${key} is not set for ${role}` },
+        { expected: true },
+      );
     }
     const value = byKey.get(key);
     return typeof value === 'number' ? value : null;

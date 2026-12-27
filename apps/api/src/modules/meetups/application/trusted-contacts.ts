@@ -1,5 +1,6 @@
 import type { MeetupWrite } from '@1minitman/db';
 import { ProblemError } from '../../../platform/errors';
+import type { SmsGate } from '../../member-identity';
 import { problemFor } from './meetups';
 
 // LG4's trusted contacts (MOD-13-API-05, P-0568; plan §4.1, rules 13–15; TRX-353). Adds and removes
@@ -45,7 +46,18 @@ export const contactView = (c: TrustedContactRow) => ({
   created_at: c.createdAt,
 });
 
-export const createTrustedContacts = (deps: { store: TrustedContactsStore }) => {
+export interface TrustedContactsDeps {
+  store: TrustedContactsStore;
+  /**
+   * P-1051 (TRX-827): each add queues a paid text (SMS or WhatsApp) to the contact: the number's
+   * country must be in `sms.allowed_countries` (422 `not_allowed`), and the text counts
+   * `sms.country` and `sms.global` (429 over either; 503 when the limiter cannot answer), before
+   * anything is written. Absent (tests of the store), no check.
+   */
+  smsGate?: SmsGate;
+}
+
+export const createTrustedContacts = (deps: TrustedContactsDeps) => {
   /** GET /v1/me/trusted-contacts. */
   const list = async (memberId: string) => ({
     items: (await deps.store.list(memberId)).map(contactView),
@@ -61,6 +73,9 @@ export const createTrustedContacts = (deps: { store: TrustedContactsStore }) => 
       relationship?: string | undefined;
     },
   ) => {
+    if (deps.smsGate) {
+      await deps.smsGate.count(await deps.smsGate.country(body.phone, 'phone'));
+    }
     const written = await deps.store.add(memberId, {
       name: body.name,
       phone: body.phone,

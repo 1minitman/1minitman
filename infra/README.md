@@ -308,6 +308,8 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `TERMII_SECRET_KEY`                                           | yes |        | Sealed | Termii dashboard, Settings, API: the Secret Key (webhook signatures)                                                                                                                        |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes | yes    | Sealed | Twilio console, Account Info; the worker's one-time-code fallback (GAP-MOD02-33, TRX-158)                                                                                                   |
 | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes | yes    | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                                                                                     |
+| `ALERTS_EMAIL_TO`, `ALERTS_EMAIL_FROM`                        |     | yes    | Unset  | Owner item (P-1087): the on-call alias, and a sender on the Resend domain (else `EMAIL_FROM`); unset, alerts by e-mail are off and the worker warns at startup                              |
+| `ALERTS_CHAT_WEBHOOK_URL`                                     |     | yes    | Unset  | Owner item (P-1087): the team chat's incoming webhook (a secret: Sealed once set); unset, alerts by chat are off and the worker warns at startup                                            |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker

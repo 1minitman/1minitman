@@ -164,7 +164,7 @@ export default function GroupAboutScreen() {
           {group.name}
         </Text>
         <Text muted testID="about.subtitle">
-          {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.members'), {
+          {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.memberCount'), {
             count: group.member_count,
           })}`}
         </Text>

@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import type { Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
@@ -13,6 +14,8 @@ import { defineJob } from '../platform/job';
 
 export const HOLD_REVIEW_NOTICE = 'privacy.legal_hold_review_due';
 const PERMISSION = 'privacy.legal_holds';
+/** The hold's link without its id; the statement appends each hold's id. */
+const HOLD_LINK_PREFIX = ADMIN_NOTICE_LINKS.legalHold('');
 
 /** Every due hold's notices, in one statement; answers how many notices were written. */
 export const runHoldsReview = async (database: Database): Promise<number> => {
@@ -37,7 +40,7 @@ export const runHoldsReview = async (database: Database): Promise<number> => {
     INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
     SELECT r.admin_id, ${HOLD_REVIEW_NOTICE}, 2,
            'Legal hold ' || r.public_ref || ' is due for review',
-           '/privacy/legal-holds/' || r.id::text,
+           ${HOLD_LINK_PREFIX}::text || r.id::text,
            ${HOLD_REVIEW_NOTICE} || ':' || r.id::text || ':' ||
              (extract(epoch FROM r.review_at)::bigint)::text
       FROM recipients r

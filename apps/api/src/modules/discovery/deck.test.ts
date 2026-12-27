@@ -30,6 +30,9 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Database } from '@1minitman/db';
 
+/** P-1106: a media id is a UUID in the contract; the card's id ends in its member's last two digits. */
+const PHOTO_PREFIX = '0190a8a4-0000-7000-9000-0000000000';
+
 // MOD-07-API-02 (P-0428): the deck without a database (rules 12–17), the coordinator's sensitive
 // spec guard, and the Redis adapters. The reader's SQL is deck.integration.test.ts.
 
@@ -160,6 +163,8 @@ interface Options {
   outstanding?: number;
   /** P-0777: the `discovery.distance_steps_km` value read; absent when unset. */
   steps?: unknown;
+  /** P-1106: photos processed before the named sizes (the main rendition signs, no size does). */
+  legacy?: boolean;
 }
 
 const harness = (options: Options = {}) => {
@@ -210,7 +215,7 @@ const harness = (options: Options = {}) => {
               nickname: `N${i.slice(-2)}`,
               age: 30,
               isVerified: true,
-              mainPhotoMediaId: `m-${i.slice(-2)}`,
+              mainPhotoMediaId: `${PHOTO_PREFIX}${i.slice(-2)}`,
               invisible: (options.invisible ?? []).includes(i),
             })),
         ),
@@ -227,8 +232,12 @@ const harness = (options: Options = {}) => {
         ),
     },
     signer: {
-      sign: ({ mediaId }) =>
-        Promise.resolve({ url: `https://cdn.test/${mediaId}`, expiresAt: 'x' }),
+      sign: ({ mediaId, variant }) =>
+        Promise.resolve(
+          variant && options.legacy
+            ? null
+            : { url: `https://cdn.test/${mediaId}${variant ? `/${variant}` : ''}`, expiresAt: 'x' },
+        ),
     },
     presence: {
       present: (ids) =>
@@ -330,7 +339,13 @@ describe('deck', () => {
       nickname: 'N01',
       age: 30,
       is_verified: true,
-      photo_url: 'https://cdn.test/m-01',
+      photo_url: `https://cdn.test/${PHOTO_PREFIX}01`,
+      photo_media_id: `${PHOTO_PREFIX}01`,
+      photo_variants: {
+        avatar: `https://cdn.test/${PHOTO_PREFIX}01/avatar`,
+        card: `https://cdn.test/${PHOTO_PREFIX}01/card`,
+        full: `https://cdn.test/${PHOTO_PREFIX}01/full`,
+      },
       distance_band: '2',
       shared_specs: [],
       active_now: true,
@@ -522,6 +537,16 @@ describe('deck', () => {
     expect(
       ((await open.deck.deck(VIEWER, 'international')) as { cards: unknown[] }).cards,
     ).toHaveLength(1);
+  });
+
+  test('P-1106: a card whose photo was processed before the named sizes keeps its photo_url, with its media id and null sizes', async () => {
+    const { deck } = harness({ legacy: true, candidates: [candidate(1)] });
+    const page = (await deck.deck(VIEWER, 'for_you')) as { cards: Record<string, unknown>[] };
+    expect(page.cards[0]).toMatchObject({
+      photo_url: `https://cdn.test/${PHOTO_PREFIX}01`,
+      photo_media_id: `${PHOTO_PREFIX}01`,
+      photo_variants: { avatar: null, card: null, full: null },
+    });
   });
 });
 

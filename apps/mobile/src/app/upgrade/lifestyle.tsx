@@ -22,7 +22,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, firstFieldErrorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { profileCalls } from '@/lib/profile';
-import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { useUpgradeFlow } from '@/lib/upgrade-flow';
 
 const LANGUAGES_KEY = ['options', 'languages'] as const;
@@ -46,7 +46,7 @@ export default function Lifestyle() {
   const queryClient = useQueryClient();
   const online = useIsOnline() !== false;
   const flow = useUpgradeFlow('lifestyle');
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const sets = useQuery({ queryKey: PROFILE_SETS_KEY, queryFn: enrichCalls.profileSets });
   const answers = useQuery({ queryKey: ANSWERS_KEY, queryFn: enrichCalls.answers });
   const languages = useQuery({ queryKey: LANGUAGES_KEY, queryFn: filterCalls.languages });

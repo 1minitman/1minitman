@@ -9,12 +9,16 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { clientIp, rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { PasswordReset } from '../application/password-reset';
+import { OTP_VERIFY_IP_POLICY } from '../domain/otp';
 import { answerTokens, clientKindOf, webMode, type WebSessionOptions } from './web-session';
 
 /** Without the reset service (no database or Redis), every route answers 503. */
 export interface ResetRoutesDeps {
   reset?: PasswordReset;
-  /** P-1049 (TRX-825): the start's per-address and total caps; absent (unit tests), uncapped. */
+  /**
+   * P-1049 (TRX-825): the start's per-address and total caps; P-1051 (TRX-827): the verify's
+   * per-address cap. Absent (unit tests), uncapped.
+   */
   rateLimits?: RateLimits;
   /** The web app's cookie session: in web mode the new session's refresh token is a cookie. */
   web?: WebSessionOptions;
@@ -39,6 +43,12 @@ export const mountResetRoutes = (router: Router, deps: ResetRoutesDeps): Router 
       '/auth/password/reset/start',
       rateLimit(deps.rateLimits, 'reset.start.ip'),
       rateLimit(deps.rateLimits, 'reset.start.global'),
+    );
+    // P-1051 (TRX-827): code checks per address, beside the per-address count of wrong codes.
+    router.on(
+      'POST',
+      '/auth/password/reset/verify',
+      rateLimit(deps.rateLimits, OTP_VERIFY_IP_POLICY),
     );
   }
   router.openapi(passwordResetStartRoute, async (c) => {

@@ -9,9 +9,9 @@ import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import type { Env } from './config/env';
-import { createSystemRouter, type CheckReadiness } from './modules/system';
+import { createSystemRouter, type CheckReadiness, type CheckWorker } from './modules/system';
 import { bodyLimits, type BodyLimitName, type BodyLimitValue } from './platform/body-limit';
-import { edgeCity, requestContext } from './platform/http/middleware';
+import { defaultNoStore, edgeCity, requestContext } from './platform/http/middleware';
 import { errorHandler, notFoundHandler } from './platform/http/problem';
 import { createRouter } from './platform/http/router';
 import type { Logger } from './platform/logger';
@@ -35,6 +35,11 @@ export interface AppDeps {
     Partial<Pick<Env, 'ADMIN_EDGE_SECRET' | 'TRUST_EDGE_CITY_HEADER'>>;
   logger: Logger;
   checkReadiness: CheckReadiness;
+  /**
+   * P-1087 (TRX-863): the worker's heartbeat behind `GET /health/worker`. Left out (tests of
+   * other modules), that route answers 503 `not checked`.
+   */
+  checkWorker?: CheckWorker;
   surfaces: SurfaceDeps;
   /**
    * Request rollups, tracing and error reporting (MOD-00-API-09). The composition root passes
@@ -71,6 +76,7 @@ const systemRouter = (deps: AppDeps) =>
     version: deps.env.APP_VERSION,
     environment: deps.env.APP_ENV,
     checkReadiness: deps.checkReadiness,
+    ...(deps.checkWorker ? { checkWorker: deps.checkWorker } : {}),
   });
 
 /** Composition root for HTTP: pure function of its dependencies, so tests can build an app in memory. */
@@ -78,6 +84,9 @@ export const createApp = (deps: AppDeps) => {
   const app = createRouter();
   const surfaceDeps = deps.surfaces;
 
+  // P-1116 (TRX-890): first, so every response leaves with `Cache-Control: no-store` unless an
+  // allow-listed route chose a cacheable value (`cacheFor`, platform/http/cache.ts).
+  app.use('*', defaultNoStore());
   app.use('*', requestContext(deps.logger));
   // The request span, error report and rollup entry; before the origin lock, so refusals count.
   app.use(

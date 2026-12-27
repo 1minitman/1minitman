@@ -1,4 +1,5 @@
 import { ProblemError } from '../../../platform/errors';
+import { signedPhoto } from '../../member-profile/application/photo-variants';
 import {
   DECK_CACHE_SIZE,
   DEFAULT_SCARCITY_THRESHOLD,
@@ -26,6 +27,7 @@ import type {
 import type { ServedSet } from './served-set';
 import {
   visibleSpecKeys,
+  signCardPhoto,
   type CardPhotoSigner,
   type RestrictionCheck,
   type SpecConsent,
@@ -142,15 +144,18 @@ export const createDeck = (deps: DeckDeps) => {
         const row = rows.get(candidate.userId);
         // A member who left the pool since the cache was built is skipped, never shown.
         if (!row) continue;
+        // P-1106: the media id and named sizes beside the main photo, all null when unsignable.
+        const photo = await signedPhoto(row.mainPhotoMediaId, (mediaId) =>
+          signCardPhoto(deps.signer, candidate.userId, mediaId),
+        );
         cards.push({
           user_id: candidate.userId,
           nickname: row.nickname,
           age: row.age,
           is_verified: row.isVerified,
-          photo_url: row.mainPhotoMediaId
-            ? ((await deps.signer.sign({ userId: candidate.userId, mediaId: row.mainPhotoMediaId }))
-                ?.url ?? null)
-            : null,
+          photo_url: photo.url,
+          photo_media_id: photo.mediaId,
+          photo_variants: photo.variants,
           distance_band: candidate.distanceBand,
           shared_specs: await visibleSpecKeys(
             deps.consent,

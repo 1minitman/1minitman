@@ -1,3 +1,9 @@
+import {
+  signEach,
+  type PhotoVariant,
+  type SignedWithVariants,
+} from '../../member-profile/application/photo-variants';
+
 // Ports of the chat reads (MOD-08-API-05, P-0449).
 
 /** A short-lived read URL and when it lapses. */
@@ -14,15 +20,34 @@ export interface SignedMedia {
  *   (`chat_media_variants()`, migration 0230, P-0809). The answer maps media id to URL; an id left
  *   out signs to null.
  * - `photo`: the other member's main photo (the chat list, search, the request card), only when
- *   shown (P-0825); null otherwise, which the contract allows.
+ *   shown (P-0825); null otherwise, which the contract allows. With `variant` (P-1106) only
+ *   that named size, null when the photo has none.
  */
 export interface ChatSigner {
-  photo(input: { userId: string; mediaId: string }): Promise<string | null>;
+  photo(input: { userId: string; mediaId: string; variant?: PhotoVariant }): Promise<string | null>;
+  /**
+   * P-1106: the main photo and its three sizes after one shown/approved check; null when the main
+   * does not sign. Absent on a signer without that path: {@link signChatPhoto} falls back.
+   */
+  photoWithVariants?(input: {
+    userId: string;
+    mediaId: string;
+  }): Promise<SignedWithVariants | null>;
   attachments(
     viewerId: string,
     mediaIds: readonly string[],
   ): Promise<ReadonlyMap<string, SignedMedia>>;
 }
+
+/** The other member's photo with its sizes (P-1106): one check when the signer can, else each. */
+export const signChatPhoto = (
+  signer: ChatSigner,
+  userId: string,
+  mediaId: string,
+): Promise<SignedWithVariants | null> =>
+  signer.photoWithVariants
+    ? signer.photoWithVariants({ userId, mediaId })
+    : signEach((variant) => signer.photo({ userId, mediaId, ...(variant ? { variant } : {}) }));
 
 export const nullChatSigner: ChatSigner = {
   photo: () => Promise.resolve(null),

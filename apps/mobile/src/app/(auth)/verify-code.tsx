@@ -63,7 +63,7 @@ export default function VerifyCode() {
   const { channel } = sent;
   const minutes = minutesUntil(sent.code.expires_at, now);
   const sentKey = channel === 'sms' ? 'auth.enterCode.sentSms' : 'auth.enterCode.sent';
-  const sentLine = fillMessage(t(`${sentKey}.${minutes === 1 ? 'one' : 'other'}`), {
+  const sentLine = fillMessage(t(sentKey), {
     destination: sent.code.destination_hint,
     minutes,
   });
@@ -78,10 +78,7 @@ export default function VerifyCode() {
     if (!error) return null;
     if (error.reason === 'code_wrong' && channel === 'sms' && error.triesLeft !== null) {
       const count = error.triesLeft;
-      return fillMessage(
-        t(count === 1 ? 'auth.enterCode.wrongSms.one' : 'auth.enterCode.wrongSms.other'),
-        { count },
-      );
+      return fillMessage(t('auth.enterCode.wrongSms'), { count });
     }
     return errorText(t, error);
   })();

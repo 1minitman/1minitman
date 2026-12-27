@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { SignedClient } from './auth/security';
 import { defineKey, kv } from './storage/kv';
+import { dateLocale } from '@/lib/format';
 
 /**
  * The member's own standing (MOD-05-MOB-01, P-0715, TRX-495): `GET /v1/me/account-status` for H6
@@ -68,7 +69,7 @@ export const dataContactOf = (contacts: Record<string, string> | null): string |
 
 /** "28 December 2026": when a temporary sanction ends, in the member's language. */
 export const endDateOf = (iso: string, locale: string): string =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

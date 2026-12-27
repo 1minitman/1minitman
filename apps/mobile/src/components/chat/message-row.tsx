@@ -1,5 +1,5 @@
 import { Button, Text } from '@1minitman/ui-native';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { ImageGrid } from '@/components/chat/chat-images';
 import { EffectTag, effectName } from '@/components/chat/effects';
@@ -59,7 +59,7 @@ export const messageText = (
  * (`system`, `intro_recap`) is a centred line. Long press (or the screen reader's action) opens the
  * message actions. The whole row reads as one item with sender and time (plan §7 D9).
  */
-export const MessageRow = ({
+const MessageRowView = ({
   message,
   mine,
   senderName,
@@ -195,6 +195,9 @@ export const MessageRow = ({
   );
 };
 
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+export const MessageRow = memo(MessageRowView);
+
 /** The seconds until `at`, counted down while the row is on screen; 0 once it has passed. */
 const useSecondsUntil = (at: number | null | undefined) => {
   const left = () => (at ? Math.max(0, Math.ceil((at - Date.now()) / 1000)) : 0);
@@ -261,7 +264,7 @@ export const PendingRow = ({
         ) : null}
         {pending.images?.length ? (
           <Text className="text-inverse-fg" testID={`chat.pending.photos.${pending.clientMsgId}`}>
-            {fillMessage(t('chat.image.count'), { count: pending.images.length })}
+            {fillMessage(t('chat.image.countLabel'), { count: pending.images.length })}
           </Text>
         ) : null}
         {pending.body ? <Text className="text-inverse-fg">{pending.body}</Text> : null}

@@ -1,5 +1,10 @@
 import { z } from '@hono/zod-openapi';
-import { MatchViewSchema, SpecCardSchema } from './discovery';
+import {
+  MatchViewSchema,
+  photoVariantFields,
+  PhotoVariantsSchema,
+  SpecCardSchema,
+} from './discovery';
 import { CursorSchema } from './primitives';
 import { boundedText } from './text';
 
@@ -491,6 +496,9 @@ export const ConversationRowSchema = z
     /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
     other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
+    /** P-1106: the photo's media id and named sizes, both null when `other_photo_url` is. */
+    other_photo_media_id: z.uuid().nullable().optional(),
+    other_photo_variants: PhotoVariantsSchema.nullable().optional(),
     last_message_at: z.iso.datetime().nullable(),
     last_message_preview: z.string().nullable(),
     unread_count: z.number().int().nonnegative(),
@@ -520,6 +528,9 @@ export const ConversationSearchHitSchema = z
     /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
     other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
+    /** P-1106: as on `ConversationRow`. */
+    other_photo_media_id: z.uuid().nullable().optional(),
+    other_photo_variants: PhotoVariantsSchema.nullable().optional(),
     /** `nickname` when the other member's name matched; `message` for a message body. */
     matched: z.enum(['nickname', 'message']),
     message_id: z.uuid().nullable(),
@@ -570,6 +581,7 @@ export const ThreadOtherSchema = z
     user_id: z.uuid(),
     nickname: z.string().nullable(),
     photo_url: z.url().nullable(),
+    ...photoVariantFields,
     is_verified: z.boolean(),
   })
   .openapi('ThreadOther');

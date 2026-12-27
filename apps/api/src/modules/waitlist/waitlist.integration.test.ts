@@ -107,6 +107,13 @@ describe.skipIf(!apiUrl || !ownerUrl)('the waitlist on PostgreSQL', () => {
     expect((await mails(2)).count).toBe(1);
   });
 
+  test('P-1051: the same address with another city answers the same, stores nothing more and sends nothing', async () => {
+    await join(12);
+    expect(await join(12, { cityText: `Other Town ${run}` })).toBe('submitted');
+    expect(await entries(12)).toHaveLength(1);
+    expect((await mails(12)).count).toBe(1);
+  });
+
   test('a live city answers city_live and stores nothing (rule 18)', async () => {
     expect(await join(3, { cityText: undefined, cityId: lagos })).toBe('city_live');
     expect(await entries(3)).toHaveLength(0);

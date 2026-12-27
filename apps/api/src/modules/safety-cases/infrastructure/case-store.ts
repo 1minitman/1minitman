@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { moderationCases } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
@@ -671,7 +672,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
         await tx.execute(sql`
           INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
           VALUES (${adminId}::uuid, 'case.assigned', 'A case was assigned to you',
-                  ${`/safety/cases/${row.id}`}, ${`case.assigned:${row.id}:${adminId}`})`);
+                  ${ADMIN_NOTICE_LINKS.case(row.id)}, ${`case.assigned:${row.id}:${adminId}`})`);
         await audit({
           action: 'case.assign',
           targetType: 'moderation_case',
@@ -741,10 +742,14 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
               // P-0680 (TRX-460): a dismissal finds the automatic restriction wrong and lifts it.
               if (await heldAutomaticRestriction(tx, row.id)) {
                 if (!deps.restrictions.releaseAutomatic) {
-                  throw new ProblemError('dependency_unavailable', {
-                    detail:
-                      'This case holds an automatic restriction that cannot be lifted here yet.',
-                  });
+                  throw new ProblemError(
+                    'dependency_unavailable',
+                    {
+                      detail:
+                        'This case holds an automatic restriction that cannot be lifted here yet.',
+                    },
+                    { expected: true },
+                  );
                 }
                 const released = await deps.restrictions.releaseAutomatic(
                   tx,

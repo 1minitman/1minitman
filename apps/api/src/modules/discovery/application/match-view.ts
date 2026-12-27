@@ -1,5 +1,9 @@
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { ProblemError } from '../../../platform/errors';
+import {
+  signedPhoto,
+  type PhotoVariantUrls,
+} from '../../member-profile/application/photo-variants';
 import { distanceBand, parseDistanceBands } from '../domain/deck';
 import {
   decodeMatchCursor,
@@ -12,7 +16,12 @@ import { canOpenFullProfile } from '../domain/spec-profile';
 import type { PresenceReader } from './deck-ports';
 import type { UnreadBadge } from './likes';
 import { BLACK_BADGE_UPSELL } from './reactions';
-import { visibleSpecKeys, type CardPhotoSigner, type SpecConsent } from './shared-ports';
+import {
+  signCardPhoto,
+  visibleSpecKeys,
+  type CardPhotoSigner,
+  type SpecConsent,
+} from './shared-ports';
 
 // `GET /v1/matches/{id}` (D5, MF1; MOD-07-API-06, P-0432; rule 21; TRX-246). MOD-07 owns the
 // single-match read (ruling R1); MOD-08 extends it (MOD-08-API-02, P-0447, TRX-260;
@@ -62,6 +71,9 @@ export interface MatchCard {
   age: number;
   is_verified: boolean;
   photo_url: string | null;
+  /** P-1106: the main photo's media id and named sizes; null when `photo_url` is. */
+  photo_media_id: string | null;
+  photo_variants: PhotoVariantUrls | null;
   distance_band: string | null;
   shared_specs: string[];
   active_now: boolean;
@@ -107,6 +119,17 @@ export const createMatchViews = (deps: {
   entitlements: EntitlementResolver;
   onBadgeError?: (error: unknown) => void;
 }): MatchViews => {
+  // P-1106: the main photo with its media id and named sizes, all null when unsignable.
+  const cardPhoto = async (userId: string, mainPhotoMediaId: string | null) => {
+    const photo = await signedPhoto(mainPhotoMediaId, (mediaId) =>
+      signCardPhoto(deps.signer, userId, mediaId),
+    );
+    return {
+      photo_url: photo.url,
+      photo_media_id: photo.mediaId,
+      photo_variants: photo.variants,
+    };
+  };
   const cardOf = async (
     memberId: string,
     other: MatchRow['other'],
@@ -117,10 +140,7 @@ export const createMatchViews = (deps: {
     nickname: other.nickname,
     age: other.age,
     is_verified: other.isVerified,
-    photo_url: other.mainPhotoMediaId
-      ? ((await deps.signer.sign({ userId: other.userId, mediaId: other.mainPhotoMediaId }))?.url ??
-        null)
-      : null,
+    ...(await cardPhoto(other.userId, other.mainPhotoMediaId)),
     distance_band: distanceBand(other.distanceKm, bands),
     shared_specs: await visibleSpecKeys(deps.consent, memberId, other.userId, other.sharedSpecs),
     active_now: !other.invisible && present.has(other.userId),
