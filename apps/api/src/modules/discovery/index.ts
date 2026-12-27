@@ -143,7 +143,7 @@ export {
   type DeckCandidate,
 } from './domain/deck';
 export { postgresDeckReader } from './infrastructure/deck-reader';
-export { redisDeckCache, redisPresence } from './infrastructure/redis-deck';
+export { redisDeckCache, redisDeckInvalidation, redisPresence } from './infrastructure/redis-deck';
 export { visibleToViewer } from './infrastructure/visibility';
 
 // MOD-07-API-05 (P-0431, TRX-235): the spec profile (mounted by the follow-up) and the hide list.

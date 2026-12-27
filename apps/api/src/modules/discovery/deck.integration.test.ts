@@ -16,6 +16,8 @@ import { visibleToViewer } from './infrastructure/visibility';
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const run = crypto.randomUUID().slice(0, 8);
+// P-1155: one spot in the Southern Ocean for the run, so cached pages pass the deck's own rules.
+const HERE = `SRID=4326;POINT(${-170 + Math.random() * 340} ${-55 - Math.random() * 5})`;
 
 describe.skipIf(!memberUrl || !adminUrl)(
   'the deck reader and visibility on PostgreSQL (MOD-07-API-02)',
@@ -68,9 +70,9 @@ describe.skipIf(!memberUrl || !adminUrl)(
       const id = row!.id;
       members.push(id);
       await admin.db.execute(sql`
-      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id, incognito)
-      VALUES (${id}::uuid, ${`Dk${n}x`}, current_date - interval '30 years 2 days', 'woman', 'men', 'long_term',
-              ${options.city ?? null}, ${options.incognito ?? false})`);
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id, incognito, location)
+      VALUES (${id}::uuid, ${`Dk${n}x`}, current_date - interval '30 years 2 days', 'woman', 'both', 'long_term',
+              ${options.city ?? null}, ${options.incognito ?? false}, ${HERE}::geography)`);
       return id;
     };
     const photo = async (memberId: string, status: string, moderation: string) => {
@@ -103,7 +105,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(
         sql`UPDATE profiles SET presence_pref = 'invisible' WHERE user_id = ${pending}::uuid`,
       );
-      const rows = await reader().cards(viewer, [ok, pending]);
+      const rows = await reader().cards(viewer, [ok, pending], 'for_you');
       const byId = new Map(rows.map((row) => [row.userId, row]));
       expect(byId.get(ok)).toMatchObject({
         nickname: `Dk${n - 1}x`,
@@ -113,7 +115,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
         invisible: false,
       });
       expect(byId.get(pending)).toMatchObject({ mainPhotoMediaId: null, invisible: true });
-      expect(await reader().cards(viewer, [])).toEqual([]);
+      expect(await reader().cards(viewer, [], 'for_you')).toEqual([]);
     });
 
     test('cards follow profiles_read: a hidden or blocked member’s row is not returned', async () => {
@@ -126,7 +128,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(
         sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}::uuid, ${viewer}::uuid, 'spec_profile')`,
       );
-      expect(await reader().cards(viewer, [hidden, blocker])).toEqual([]);
+      expect(await reader().cards(viewer, [hidden, blocker], 'for_you')).toEqual([]);
     });
 
     test('P-1034: a cached card of a member now Incognito (Gold) who has not liked the viewer is dropped', async () => {
@@ -138,7 +140,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(sql`
         INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
         VALUES (${liker}::uuid, ${viewer}::uuid, 'like', ${crypto.randomUUID()}::uuid)`);
-      const ids = (await reader().cards(viewer, [hidden, liker, lapsed, plain]))
+      const ids = (await reader().cards(viewer, [hidden, liker, lapsed, plain], 'for_you'))
         .map((row) => row.userId)
         .sort();
       expect(ids).toEqual([liker, lapsed, plain].sort());

@@ -157,6 +157,11 @@ export interface MemberSetupDeps {
   abuse: AbuseRuleEvaluator;
   inviteCodeHash: (code: string) => string;
   now?: () => Date;
+  /**
+   * P-1155: after a saved location, the member's cached deck lists are dropped (discovery's
+   * `redisDeckInvalidation`). Never throws; absent, nothing to drop.
+   */
+  deckChanged?: (memberId: string) => Promise<void>;
 }
 
 export interface Caller {
@@ -279,7 +284,7 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
   /** Rules 22–23: C6 and OB3. */
   const setLocation = async (caller: Caller, input: LocationInput): Promise<LocationResult> => {
     const requiresInvite = await deps.config.betaRequiresInvite();
-    return deps.store.inTransaction(caller.memberId, async (tx) => {
+    const saved = await deps.store.inTransaction(caller.memberId, async (tx) => {
       const account = usable(await tx.account());
       if (!account.hasProfile) throw notInOnboardingOrActive();
       const signingUp = account.status === 'onboarding';
@@ -320,6 +325,8 @@ export const createMemberSetup = (deps: MemberSetupDeps) => {
       );
       return { city };
     });
+    await deps.deckChanged?.(caller.memberId);
+    return saved;
   };
 
   /** Rule 21 and C6: append-only consent records. */
