@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  SMOKE_MAX_REDIRECTS,
   cloudflarePagesDeployer,
   commitMessage,
   PURGE_CHUNK,
@@ -215,8 +216,10 @@ describe('MOD-15-OPS-01: the Cloudflare Pages site deployer', () => {
   });
 
   test('the smoke test: 200 passes; anything else, a redirect off the site or no answer fails; Access headers outside production', async () => {
-    const offsite = new Response('', { status: 200 });
-    Object.defineProperty(offsite, 'url', { value: 'https://elsewhere.example/' });
+    const offsite = new Response('', {
+      status: 302,
+      headers: { location: 'https://elsewhere.example/' },
+    });
     const answers: Record<string, () => Response> = {
       'https://site.example.com/': () => new Response('ok', { status: 200 }),
       'https://site.example.com/gone': () => new Response('', { status: 404 }),
@@ -239,6 +242,44 @@ describe('MOD-15-OPS-01: the Cloudflare Pages site deployer', () => {
     const production = stub(() => new Response('ok', { status: 200 }));
     expect(await config(production.fetch, { appEnv: 'production' }).smokeTest(['/'])).toEqual([]);
     expect(production.sent[0]!.headers['CF-Access-Client-Id']).toBeUndefined();
+  });
+
+  test('the smoke test never sends the Access secret off the site: a redirect elsewhere fails unrequested', async () => {
+    const { fetch, sent } = stub((url, init) => {
+      expect(init.redirect).toBe('manual');
+      if (url === 'https://site.example.com/leak')
+        return new Response('', { status: 302, headers: { location: 'https://evil.example/x' } });
+      if (url === 'https://site.example.com/scheme')
+        return new Response('', { status: 301, headers: { location: 'http://site.example.com/' } });
+      return new Response('ok', { status: 200 });
+    });
+    expect(await config(fetch).smokeTest(['/leak', '/scheme'])).toEqual(['/leak', '/scheme']);
+    expect(sent.map((s) => s.url)).toEqual([
+      'https://site.example.com/leak',
+      'https://site.example.com/scheme',
+    ]);
+    expect(sent.some((s) => !s.url.startsWith('https://site.example.com/'))).toBe(false);
+  });
+
+  test('the smoke test follows redirects on the site itself, with the same headers, up to the limit', async () => {
+    const { fetch, sent } = stub((url) => {
+      if (url === 'https://site.example.com/about')
+        return new Response('', { status: 308, headers: { location: '/about/' } });
+      if (url === 'https://site.example.com/about/') return new Response('ok', { status: 200 });
+      if (url === 'https://site.example.com/no-location') return new Response('', { status: 302 });
+      const hop = Number(new URL(url).searchParams.get('n') ?? '0');
+      return new Response('', { status: 302, headers: { location: `/loop?n=${hop + 1}` } });
+    });
+    expect(await config(fetch).smokeTest(['/about', '/no-location', '/loop'])).toEqual([
+      '/no-location',
+      '/loop',
+    ]);
+    expect(sent.slice(0, 2).map((s) => s.url)).toEqual([
+      'https://site.example.com/about',
+      'https://site.example.com/about/',
+    ]);
+    expect(sent[1]!.headers).toMatchObject({ 'CF-Access-Client-Secret': 'access-secret' });
+    expect(sent.filter((s) => s.url.includes('/loop')).length).toBe(SMOKE_MAX_REDIRECTS + 1);
   });
 
   test('HTTP statuses become typed errors; the body is never read into them', async () => {

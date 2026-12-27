@@ -117,6 +117,40 @@ interface PagesDeployment {
 export const runName = (runRef: string) => `cms ${runRef}`;
 export const commitMessage = (runRef: string) => `cms:${runRef}`;
 
+/** Redirects the smoke test follows on the site itself (Pages adds or drops a trailing slash). */
+export const SMOKE_MAX_REDIRECTS = 3;
+
+/**
+ * One smoke-test GET. Redirects are followed by hand and only on the site's own origin: fetch keeps
+ * custom headers on a cross-origin redirect, so following one would hand the staging Access secret
+ * to another host. A redirect off the site fails without being requested.
+ */
+async function smokeOne(
+  fetch: CloudflarePagesConfig['fetch'],
+  start: string,
+  headers: Record<string, string>,
+  signal: AbortSignal | undefined,
+): Promise<boolean> {
+  const origin = new URL(start).origin;
+  let url = start;
+  for (let hop = 0; hop <= SMOKE_MAX_REDIRECTS; hop++) {
+    const response = await fetch(url, {
+      method: 'GET',
+      headers,
+      redirect: 'manual',
+      ...(signal ? { signal } : {}),
+    });
+    await response.body?.cancel().catch(() => {});
+    if (response.status < 300 || response.status >= 400) return response.status === 200;
+    const location = response.headers.get('location');
+    if (!location) return false;
+    const next = new URL(location, url);
+    if (next.origin !== origin) return false;
+    url = next.href;
+  }
+  return false;
+}
+
 export const cloudflarePagesDeployer = (config: CloudflarePagesConfig): SiteDeployer => {
   const [owner = '', name = ''] = config.repository.split('/');
   const repo = `${encodeURIComponent(owner)}/${encodeURIComponent(name)}`;
@@ -298,19 +332,15 @@ export const cloudflarePagesDeployer = (config: CloudflarePagesConfig): SiteDepl
       const failing: string[] = [];
       for (const path of paths) {
         try {
-          const response = await config.fetch(
-            `${origin}${path.startsWith('/') ? path : `/${path}`}`,
-            {
-              method: 'GET',
+          if (
+            !(await smokeOne(
+              config.fetch,
+              `${origin}${path.startsWith('/') ? path : `/${path}`}`,
               headers,
-              // Pages adds or drops a trailing slash with a redirect; one that leaves the site fails.
-              redirect: 'follow',
-              ...(signal ? { signal } : {}),
-            },
-          );
-          await response.body?.cancel().catch(() => {});
-          const left = response.url !== '' && new URL(response.url).origin !== origin;
-          if (response.status !== 200 || left) failing.push(path);
+              signal,
+            ))
+          )
+            failing.push(path);
         } catch {
           failing.push(path);
         }
