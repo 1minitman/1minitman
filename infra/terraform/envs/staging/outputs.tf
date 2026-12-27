@@ -100,12 +100,21 @@ output "access_header_check_expires_at" {
   precondition {
     condition = alltrue([
       for site in module.access_site :
-      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist(["${local.site_host}/*"])
+      site.has_service_token && local.site_host != null && length(setsymmetricdifference(
+        site.destinations,
+        concat(["${local.site_host}/*"], [for host in local.web_access_hosts : "${host}/*"]),
+      )) == 0
     ])
-    error_message = "The header-check token may reach the website's custom host only: the site application must list that host, every path (<host>/*), alone."
+    error_message = "The header-check token may reach the website's and the billing web app's custom hosts only: its application must list those hosts, every path (<host>/*), and nothing else."
   }
   precondition {
-    condition     = !var.access_header_check_token || !contains(local.shared_access_hosts, coalesce(local.site_host, "-"))
-    error_message = "With the header-check token on, the website's custom host must not also be in the shared staging Access application."
+    condition     = !contains(local.header_check_hosts, coalesce(try(var.pages_hosts["admin"].hostname, null), "-"))
+    error_message = "The header-check token must never reach the console's host: it forwards /admin/v1 to the API."
+  }
+  precondition {
+    condition = !var.access_header_check_token || alltrue([
+      for host in local.header_check_hosts : !contains(local.shared_access_hosts, host)
+    ])
+    error_message = "With the header-check token on, the website's and the web app's custom hosts must not also be in the shared staging Access application."
   }
 }

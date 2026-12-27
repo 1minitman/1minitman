@@ -831,14 +831,19 @@ instead (GAP-MOD00-44 (e)).
 **A service token for the deploy's header check** (`MOD-00-OPS-01` follow-up). The deploy reads
 the staging site to check its headers (`check:deployed-headers`), and a program cannot sign in by
 e-mail. With `access_header_check_token = true` in `envs/staging/terraform.tfvars` (it needs
-`pages_hosts.site`), the website's custom host leaves the shared Access application and gets one
-of its own, `1minitman staging site`, with the same e-mail allow list plus a Service Auth policy
-for a new service token, `header-check` (valid one year). It is off by default, so nothing
-changes until it is turned on.
+`pages_hosts.site`), the website's custom host, and since P-1131 the billing web app's
+(`pages_hosts.web`, when set), leave the shared Access application for one of their own,
+`1minitman staging site`, with the same e-mail allow list plus a Service Auth policy for a new
+service token, `header-check` (valid one year). It is off by default, so nothing changes until it
+is turned on.
 
-**Reach: the website's custom host only.** A service token passes Access on every host of the
-application it is attached to. The console host forwards `/admin/v1` to the API, so the token is
-never attached to the application that covers the console; preconditions in the staging
+**Reach: the website's and the billing web app's custom hosts only, never the console's.** A
+service token passes Access on every host of the application it is attached to. The web app's
+host forwards nothing (no Worker route, no Pages Functions or redirects; the app calls the API on
+the API's own host, outside Access), so the token there reads static files only. The console
+host forwards `/admin/v1` to the API, so the token is never attached to the application that
+covers the console, and the deploy's header check skips the console on staging (production has
+no Access and checks it); preconditions in the staging
 root stop the plan with an error if it ever is, and `terraform test` holds them with mocked
 providers (`envs/staging/tests`, run by the CI job `terraform`; `modules/access_app/tests`, run
 by hand). The token's client secret exists
@@ -851,9 +856,9 @@ and 4: the old token stops working on the site at step 3.
 1. Terraform's `CLOUDFLARE_API_TOKEN` also needs **Account, Access: Service Tokens, Edit**; add it
    if `plan` reports a permission error.
 2. Set `access_header_check_token = true` in `terraform.tfvars`.
-3. `terraform plan`: expect the site application to add, with the destination `<site host>/*`,
-   and the shared Access application to change in place (the website's host leaves its
-   destinations; a policy added by hand in the dashboard leaves its policies). On a first run
+3. `terraform plan`: expect the site application to add, with the destinations `<site host>/*`
+   and `<web host>/*`, and the shared Access application to change in place (the two hosts leave
+   its destinations; a policy added by hand in the dashboard leaves its policies). On a first run
    its allow-list policy, the service token and the token's policy add too; the attempt of
    11 Dec 2026 already made those three, so they show no change now. Nothing else. Then
    `terraform apply`. The website's host is never without Access: Terraform creates the site's

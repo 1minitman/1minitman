@@ -191,15 +191,22 @@ module "pages" {
 # covers each custom host, each project's pages.dev host and every preview under it. The API host
 # stays outside Access: the member app, the smoke check and the origin lock need it.
 #
-# With access_header_check_token on, the website's custom host leaves this application for one
-# of its own (module access_site, below), because a service token passes Access on every host
-# of the application it is attached to, and the console host forwards /admin/v1 to the API.
+# With access_header_check_token on, the website's and the billing web app's custom hosts leave
+# this application for one of their own (module access_site, below), because a service token
+# passes Access on every host of the application it is attached to, and the console host forwards
+# /admin/v1 to the API: the console host never joins it (P-1131). The web app's host forwards
+# nothing (no Worker route, no Pages Functions or redirects; it calls the API on its own host,
+# which is outside Access), so the token reaching it reaches static files only.
 locals {
   site_host         = try(var.pages_hosts["site"].hostname, null)
   site_own_access   = var.access_header_check_token && local.site_host != null
   site_access_hosts = local.site_own_access ? [local.site_host] : []
+  web_host          = try(var.pages_hosts["web"].hostname, null)
+  web_access_hosts  = var.access_header_check_token && local.web_host != null ? [local.web_host] : []
+  # Every custom host the header-check token reaches: the website and the billing web app only.
+  header_check_hosts = concat(local.site_access_hosts, local.web_access_hosts)
   # The custom hosts of the shared application: known at plan (its pages.dev hosts are not).
-  shared_access_hosts = [for app, host in var.pages_hosts : host.hostname if !contains(local.site_access_hosts, host.hostname)]
+  shared_access_hosts = [for app, host in var.pages_hosts : host.hostname if !contains(local.header_check_hosts, host.hostname)]
 }
 
 module "access" {
@@ -216,9 +223,9 @@ module "access" {
   session_duration      = var.access_session_duration
   # No service token here, ever: this application covers the console host.
 
-  # Order, so the website's host is never without Access: the site's own application exists
-  # before the host leaves this one, and when the variable is turned off the host is back here
-  # before the site's application is destroyed. For a moment both cover the host: this one as
+  # Order, so the website's and the web app's hosts are never without Access: their own
+  # application exists before the hosts leave this one, and when the variable is turned off the
+  # hosts are back here before that application is destroyed. For a moment both cover the host: this one as
   # the bare host, the site's as `<host>/*` (Cloudflare refused the same bare host in two
   # applications, 409 code 12132, on 11 Dec 2026). If Cloudflare refuses this overlap too, the
   # apply stops before this application changes, with the host still protected here; do not work
@@ -226,18 +233,19 @@ module "access" {
   depends_on = [module.access_site]
 }
 
-# The website's custom host alone, with the same e-mail allow list plus the Service Auth policy
-# of the deploy's header check (MOD-00-OPS-03 follow-up). Off by default. Its destination is the
-# host with every path, `<host>/*`: it covers what the bare host covers (the host and every path
-# under it, per Cloudflare's application paths), and is not the same destination as the bare host
-# the shared application lists until the switch completes (MOD-00-OPS-followup-site-access-overlap).
+# The website's custom host and, since P-1131, the billing web app's, with the same e-mail allow
+# list plus the Service Auth policy of the deploy's header check (MOD-00-OPS-03 follow-up). Never
+# the console's host. Off by default. Each destination is the host with every path, `<host>/*`: it
+# covers what the bare host covers (the host and every path under it, per Cloudflare's application
+# paths), and is not the same destination as the bare host the shared application lists until the
+# switch completes (MOD-00-OPS-followup-site-access-overlap).
 module "access_site" {
   source = "../../modules/access_app"
   count  = var.access_header_check_token ? 1 : 0
 
   account_id            = var.cloudflare_account_id
   name                  = "1minitman ${local.env} site"
-  destinations          = [for host in local.site_access_hosts : "${host}/*"]
+  destinations          = [for host in local.header_check_hosts : "${host}/*"]
   allowed_emails        = var.access_allowed_emails
   allowed_email_domains = var.access_allowed_email_domains
   session_duration      = var.access_session_duration

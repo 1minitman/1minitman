@@ -252,10 +252,11 @@ jobs:
       # billing web app. Read-only GET requests. Outside production the hosts are behind
       # Cloudflare Access (infra/README.md, "Staging protection"), so the check needs a service
       # token: two environment secrets, sent as request headers and never printed; a missing one
-      # fails the job. Only the website's own Access application lets that token through
-      # (infra/terraform/envs/staging/main.tf, the `site` application); the console and the billing
-      # app sit in the shared application, which takes e-mail sign-in only. So outside production
-      # those two are skipped, with a log line, until P-1131 gives the token their hosts too.
+      # fails the job. The token's Access application covers the website's and the billing web
+      # app's hosts (infra/terraform/envs/staging/main.tf, P-1131), never the console's: the console
+      # host forwards /admin/v1 to the API, so a token there would pass Access in front of the
+      # admin API. So outside production the console is skipped, with a log line; production, which
+      # has no Access, checks all three.
       - name: Deployed apps send the built headers
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -279,9 +280,9 @@ jobs:
                         "admin ${ADMIN_CONSOLE_ORIGIN} ${VITE_API_URL}" \
                         "web ${WEB_APP_ORIGIN} ${VITE_API_URL}"; do
             read -r app host api <<< "$target"
-            # P-1131 removes this skip once the token reaches the console's and the web app's hosts.
-            if [ "$ENVIRONMENT" != "production" ] && [ "$app" != "site" ]; then
-              echo "${app}: skipped in '${ENVIRONMENT}': the header-check token does not reach ${host} through Cloudflare Access yet (P-1131)."
+            # The header-check token never reaches the console's host (it forwards /admin/v1).
+            if [ "$ENVIRONMENT" != "production" ] && [ "$app" = "admin" ]; then
+              echo "admin: skipped in '${ENVIRONMENT}': the header-check token never reaches ${host} behind Cloudflare Access, which forwards /admin/v1 (P-1131); production checks it."
               continue
             fi
             EXPECTED_API_ORIGIN=$(origin_of "$api")
