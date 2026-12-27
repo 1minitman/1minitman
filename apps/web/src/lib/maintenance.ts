@@ -1,4 +1,5 @@
-import { DEFAULT_LOCALE, formattingLocale } from '@1minitman/i18n';
+import { formattingLocale, type Locale } from '@1minitman/i18n';
+import { activeLocale } from './locale';
 
 /**
  * Maintenance and read-only mode on the web app (MOD-02-WEB-03; MOD-02 plan §6, rules 11 and 12,
@@ -65,11 +66,11 @@ export const RECHECK_MS = 60_000;
 export const statusHost = (url: string) => new URL(url).host;
 
 /**
- * "02:30 WAT": the end of a window in the reader's own time zone, as OB1 shows it. Nigerian
- * English, the STD-17 section 6 map (P-1093, survey W-6): `en-GB` wrote Lagos as "GMT+1".
+ * "02:30 WAT": the end of a window in the reader's own time zone, as OB1 shows it, in the
+ * formatting locale of the active locale (1MM-STD-17 §6: en-NG names Lagos time "WAT").
  */
-export const windowTime = (iso: string, timeZone?: string) =>
-  new Intl.DateTimeFormat(formattingLocale(DEFAULT_LOCALE), {
+export const windowTime = (iso: string, timeZone?: string, locale: Locale = activeLocale()) =>
+  new Intl.DateTimeFormat(formattingLocale(locale), {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',
