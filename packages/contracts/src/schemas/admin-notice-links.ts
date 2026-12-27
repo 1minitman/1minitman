@@ -29,20 +29,15 @@ export const ADMIN_NOTICE_LINKS = {
   remoteConfig: () => '/platform/remote-config',
   /** `config.changed` for a rate limit: the rate limits page (no per-key route). */
   rateLimits: () => '/platform/rate-limits',
-  /**
-   * `config.changed` for a vendor, `vendor.degraded`, `notifications.failure_rate` (P-1099): the
-   * vendors page (no per-vendor route).
-   */
+  /** `config.changed` for a vendor, `vendor.degraded`: the vendors page (no per-vendor route). */
   vendors: () => '/platform/vendors',
   /** `config.changed` for a country or a city. */
   markets: () => '/platform/markets',
   /** `i18n.publish` news: the translations list. */
   translations: () => '/comms/translations',
   /**
-   * `slo.burn`, `api.error_spike` (P-1089), `api.latency` (P-1099): the console overview (the API's
-   * health and readiness). Follow-up: repoint all three at the network page, A32 (MOD-17-ADM-01),
-   * once it exists. `badge.sla_at_risk` (P-1099) too, until the application page of the badge
-   * review desk exists. Follow-up: repoint it at A12 (MOD-06-ADM-01) once it exists.
+   * `slo.burn`, `api.error_spike` (P-1089): the console overview (the API's health and readiness).
+   * Follow-up: repoint both at the network page, A32 (MOD-17-ADM-01), once it exists.
    */
   overview: () => '/overview',
   /** `security.mfa_gap` (P-1089): the admin without a confirmed MFA factor (A03). */
@@ -52,8 +47,6 @@ export const ADMIN_NOTICE_LINKS = {
    * `partitions.ensure` and `checkin.escalate` are run and switched.
    */
   jobs: () => '/platform/jobs',
-  /** `webhooks.signature_spike` (P-1099): the webhook health page (A31i). */
-  webhooks: () => '/platform/webhooks',
   /** `security.alert` to the admin it names: their own security page. */
   ownSecurity: () => '/account/security',
   /** `security.alert` to the admins who manage sessions. */

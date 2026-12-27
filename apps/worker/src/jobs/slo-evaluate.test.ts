@@ -1,25 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { SURFACES } from '@1minitman/contracts';
+import { healthRoute, readinessRoute, workerHealthRoute } from '@1minitman/contracts/routes';
+import { PROBE_ROUTES } from '../platform/probe-routes';
 import {
-  discoveryDeckRoute,
-  healthRoute,
-  readinessRoute,
-  workerHealthRoute,
-} from '@1minitman/contracts/routes';
-import { DECK_ROUTE_KEY, PROBE_ROUTES } from '../platform/probe-routes';
-import {
-  budgetOf,
   EPISODE_HORIZON_MINUTES,
   episodeOf,
   errorSpike,
   fastBurn,
-  LATENCY_SETTINGS,
-  overBudget,
   seriesOf,
   slowBurn,
   SLO_SETTINGS,
-  type LatencySettings,
-  type RouteMinutes,
   type SloSettings,
 } from './slo-evaluate';
 
@@ -217,75 +206,5 @@ describe('episodes', () => {
     expect(episodeOf(always, none, END + 1)).toBe(a);
     const nextBucket = (Math.floor(END / EPISODE_HORIZON_MINUTES) + 1) * EPISODE_HORIZON_MINUTES;
     expect(episodeOf(always, none, nextBucket)).not.toBe(a);
-  });
-});
-
-// P-1099 (TRX-873): the latency rule on synthetic minutes, at the ruled values.
-describe('latency SLO (P-1099)', () => {
-  const L = Object.fromEntries(
-    Object.entries(LATENCY_SETTINGS).map(([name, setting]) => [name, setting.fallback]),
-  ) as LatencySettings;
-  /** A route whose minutes before END have these p95s (null: no traffic), `requests` each. */
-  const route = (budget: number, p95s: (number | null)[], requests = 10): RouteMinutes => ({
-    budget,
-    minutes: new Map(
-      p95s.flatMap((p95, i) => (p95 === null ? [] : [[END - 1 - i, { p95, requests }] as const])),
-    ),
-  });
-
-  test('fallbacks are the coordinator rulings; the deck key is the contract`s deck route', () => {
-    expect(L).toEqual({
-      readMs: 200,
-      writeMs: 400,
-      deckMs: 300,
-      defaultMs: 1000,
-      window: 15,
-      minRequests: 50,
-    });
-    expect(DECK_ROUTE_KEY).toBe(`${SURFACES.member.basePath}${discoveryDeckRoute.path}`);
-    expect(discoveryDeckRoute.method).toBe('get');
-  });
-
-  test('budgets: the deck 300, other GETs 200, writes 400, the socket 1,000', () => {
-    expect(budgetOf(DECK_ROUTE_KEY, 'GET', L)).toBe(300);
-    expect(budgetOf('/v1/me', 'GET', L)).toBe(200);
-    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE'])
-      expect(budgetOf('/v1/me', method, L)).toBe(400);
-    expect(budgetOf(DECK_ROUTE_KEY, 'POST', L)).toBe(400);
-    expect(budgetOf('/v1/ws', 'WS', L)).toBe(1000);
-  });
-
-  test('over the budget in all 15 minutes fires; at the budget in one does not', () => {
-    const rule = overBudget(L);
-    expect(rule(route(200, Array<number>(15).fill(201)), END)).toBe(true);
-    const oneAt = Array<number>(15).fill(201);
-    oneAt[7] = 200;
-    expect(rule(route(200, oneAt), END)).toBe(false);
-    // A minute before the window does not count.
-    expect(rule(route(200, [...Array<number>(15).fill(201), 100]), END)).toBe(true);
-  });
-
-  test('a minute with no traffic breaks it (the strict reading, 27 Dec 2026)', () => {
-    const quiet: (number | null)[] = Array<number | null>(15).fill(500);
-    quiet[3] = null;
-    expect(overBudget(L)(route(400, quiet), END)).toBe(false);
-    // 14 slow minutes, then the last one quiet: no.
-    expect(overBudget(L)(route(400, [null, ...Array<number>(14).fill(500)]), END)).toBe(false);
-  });
-
-  test('the floor: 49 requests in 15 slow minutes never fire, 50 do; no traffic never fires', () => {
-    const rule = overBudget(L);
-    /** 15 slow minutes, 3 requests each but the last, which has `last`. */
-    const slow = (last: number): RouteMinutes => {
-      const minutes = route(200, Array<number>(15).fill(900), 3).minutes as Map<
-        number,
-        { p95: number; requests: number }
-      >;
-      minutes.set(END - 1, { p95: 900, requests: last });
-      return { budget: 200, minutes };
-    };
-    expect(rule(slow(7), END)).toBe(false);
-    expect(rule(slow(8), END)).toBe(true);
-    expect(rule(route(200, []), END)).toBe(false);
   });
 });
