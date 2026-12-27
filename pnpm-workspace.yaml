@@ -60,9 +60,6 @@ overrides:
 onlyBuiltDependencies:
   - bun
   - esbuild
-  - sharp
-  - '@tailwindcss/oxide'
-  - unrs-resolver
 
 # Install scripts that are known and deliberately not run (strictDepBuilds then lets them pass).
 # @sentry/cli: its postinstall only downloads the binary when the platform package is missing;
