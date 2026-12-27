@@ -93,6 +93,7 @@ describe('the start-up step (P-0714)', () => {
       'spotlight.enabled': false,
       // Not in the answer: stays as the shell starts it (open).
       'registration.open': true,
+      'payments.flutterwave_link_out': false,
     });
   });
 

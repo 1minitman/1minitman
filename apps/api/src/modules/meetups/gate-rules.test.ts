@@ -34,6 +34,9 @@ const MU = 'apps/api/src/modules/meetups/meetups.test.ts';
 const MSI = 'apps/api/src/modules/meetups/meetups-store.integration.test.ts';
 const CON = 'packages/contracts/src/schemas/meetups.test.ts';
 const AEI = 'apps/api/src/modules/meetups/admin-events.integration.test.ts';
+const CS242 = 'packages/db/src/change-set-0242.test.ts';
+const BSU = 'apps/api/src/modules/platform-config/application/bootstrap.test.ts';
+const BSI = 'apps/api/src/modules/platform-config/bootstrap.integration.test.ts';
 
 const GATE_RULES: Record<number, Row> = {
   1: {
@@ -159,9 +162,11 @@ const GATE_RULES: Record<number, Row> = {
   21: {
     proof: [
       `${ESI} › the row and the detail: the queue columns without a name, number or place; the cards with the last four digits only; rule 21: the country’s emergency number`,
+      // P-0851 (merged 22 Dec 2026): `GET /v1/config` gives each country's emergency number.
+      `${BSU} › MOD-13 rule 21 (P-0851): each country carries its emergency number, none when null, flagged when not confirmed`,
+      `${BSI} › MOD-13 rule 21 (P-0851): each country’s emergency number on the member login: none, recorded but not confirmed, confirmed`,
     ],
-    pending:
-      "P-0851: GET /v1/config gives the member's country emergency number (none when NULL, flagged when unverified); LG5's is a client item (GAP-MOD13-14)",
+    note: "LG5's emergency number on the safety screens is a client item (GAP-MOD13-14).",
   },
   22: {
     proof: [
@@ -211,9 +216,10 @@ const GATE_RULES: Record<number, Row> = {
       `${CS154} › rule 29: cancel_meetups_for_pair cancels only the actor’s open dates with that member, and the actor is always the caller`,
       `${MSI} › rule 29: cancelMeetupsForPair cancels the actor’s open dates with the other member only`,
       `${MU} › rule 29: cancelMeetupsForPair gives the number cancelled, and a refusal as its problem`,
+      // P-0850 (merged 22 Dec 2026): MOD-09's block cancels the pair's open dates at finalize.
+      `${CS242} › rule 29: finalize cancels exactly the pair’s open dates as member_cancelled, proposals declined, check-ins cancelled, shares revoked; a rerun changes nothing`,
+      `${CS242} › rule 29: inside the undo window, or after an Undo, finalize cancels nothing`,
     ],
-    pending:
-      "P-0850: MOD-09's block cancels the pair's open dates at finalize; until it merges, nothing calls cancelMeetupsForPair",
   },
   30: {
     proof: [
@@ -228,9 +234,7 @@ const GATE_RULES: Record<number, Row> = {
  */
 const PENDING: Record<number, string> = {
   11: 'GAP-MOD13-03',
-  21: 'P-0851',
   26: 'GAP-MOD13-06',
-  29: 'P-0850',
 };
 
 const ROOT = new URL('../../../../../', import.meta.url);

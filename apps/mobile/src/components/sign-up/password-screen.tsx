@@ -176,10 +176,7 @@ export const PasswordScreen = () => {
         <View className="gap-2">
           {minLength !== null ? (
             <Rule
-              label={fillMessage(
-                t(`auth.newPassword.ruleLength.${minLength === 1 ? 'one' : 'other'}`),
-                { count: minLength },
-              )}
+              label={fillMessage(t('auth.newPassword.ruleLength'), { count: minLength })}
               met={!tooShort}
               testID="signUpPassword.ruleLength"
             />

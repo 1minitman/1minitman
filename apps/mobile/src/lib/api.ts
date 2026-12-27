@@ -2,6 +2,7 @@ import { HEADER } from '@1minitman/contracts';
 import { createMemberClient } from '@1minitman/contracts/client';
 import { queryOptions } from '@tanstack/react-query';
 import type { z } from 'zod';
+import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { appInfo } from './app-info';
 import { env } from './env';
@@ -70,6 +71,8 @@ const sendWith =
     const headers = new Headers(input.headers);
     if (options.platform) headers.set(CLIENT_PLATFORM_HEADER, options.platform);
     headers.set(CLIENT_VERSION_HEADER, options.version);
+    // The member's app language (P-1085, survey M-15): the API's message rules read it.
+    headers.set('Accept-Language', usePreferencesStore.getState().locale);
     if (token) headers.set('Authorization', `Bearer ${token}`);
 
     const controller = new AbortController();

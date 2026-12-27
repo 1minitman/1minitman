@@ -3,10 +3,7 @@
   "common.retry": "Try again",
   "common.pageCrashed": "This page hit a problem on our side. Reload the page to carry on.",
   "common.skipToContent": "Skip to content",
-  "common.ago.minute.one": "1 minute ago",
-  "common.ago.minute.other": "{count} minutes ago",
-  "common.ago.hour.one": "1 hour ago",
-  "common.ago.hour.other": "{count} hours ago",
-  "common.ago.day.one": "yesterday",
-  "common.ago.day.other": "{count} days ago"
+  "common.ago.minute": "{count, plural, one {# minute ago} other {# minutes ago}}",
+  "common.ago.hour": "{count, plural, one {# hour ago} other {# hours ago}}",
+  "common.ago.day": "{count, plural, =1 {yesterday} other {# days ago}}"
 }
