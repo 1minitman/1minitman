@@ -52,10 +52,7 @@ run "on_reaches_the_site_and_web_hosts_only" {
     error_message = "With the switch on, the site application exists and has the token."
   }
   assert {
-    condition = length(setsymmetricdifference(
-      module.access_site[0].destinations,
-      ["staging.example.org/*", "app.staging.example.org/*"],
-    )) == 0
+    condition     = tolist(module.access_site[0].destinations) == tolist(["staging.example.org/*", "app.staging.example.org/*"])
     error_message = "The token's application lists the website's and the web app's custom hosts, every path, and nothing else (not the bare hosts the shared one lists until the switch completes)."
   }
   assert {

@@ -100,10 +100,9 @@ output "access_header_check_expires_at" {
   precondition {
     condition = alltrue([
       for site in module.access_site :
-      site.has_service_token && local.site_host != null && length(setsymmetricdifference(
-        site.destinations,
-        concat(["${local.site_host}/*"], [for host in local.web_access_hosts : "${host}/*"]),
-      )) == 0
+      site.has_service_token && local.site_host != null && tolist(site.destinations) == tolist(
+        concat(["${local.site_host}/*"], [for host in local.web_access_hosts : "${host}/*"])
+      )
     ])
     error_message = "The header-check token may reach the website's and the billing web app's custom hosts only: its application must list those hosts, every path (<host>/*), and nothing else."
   }
