@@ -2,7 +2,7 @@ import { Button, Field, Notice } from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
 import { api } from '../lib/api';
-import { counted, t } from '../lib/i18n';
+import { t } from '../lib/i18n';
 import { call, problemMessage, problemOf } from '../lib/problem';
 import { isLongEnough, newPasswordMessage, passwordMinLength, resetEnded } from '../lib/reset';
 import { useConfig } from '../maintenance/store';
@@ -113,9 +113,7 @@ export const NewPassword = ({ token, go, signedIn }: NewPasswordProps) => {
           )}
         </Field>
         <ul className="flex flex-col gap-1 text-body-sm text-fg-2" data-testid="newPassword.rules">
-          {min !== undefined ? (
-            <li>{counted('auth.newPassword.ruleLength', min, { count: min })}</li>
-          ) : null}
+          {min !== undefined ? <li>{t('auth.newPassword.ruleLength', { count: min })}</li> : null}
           <li>{t('auth.newPassword.ruleBreached')}</li>
         </ul>
         <Field
