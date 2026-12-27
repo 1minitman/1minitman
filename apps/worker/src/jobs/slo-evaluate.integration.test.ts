@@ -2,11 +2,18 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database, type QuerySql } from '@1minitman/db';
 import { readBoundedSettings } from '../config/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
+import { DECK_ROUTE_KEY } from '../platform/probe-routes';
+import { recordingLogger } from '../platform/test-support';
 import {
   ERROR_SPIKE_TYPE,
+  evaluateLatency,
   evaluateSlo,
+  LATENCY_SETTINGS,
+  LATENCY_TYPE,
   SLO_BURN_TYPE,
   SLO_SETTINGS,
+  sloEvaluate,
+  type LatencySettings,
   type SloSettings,
 } from './slo-evaluate';
 
@@ -26,10 +33,12 @@ const iso = (minute: number) => at(minute).toISOString();
 describe.skipIf(!databaseTestsReady)('slo.evaluate on PostgreSQL (P-1089)', () => {
   let database: Database;
   let S: SloSettings;
+  let L: LatencySettings;
 
   beforeAll(async () => {
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
     S = await readBoundedSettings(database.sql, SLO_SETTINGS);
+    L = await readBoundedSettings(database.sql, LATENCY_SETTINGS);
   });
   afterAll(async () => {
     await database.close();
@@ -290,5 +299,190 @@ describe.skipIf(!databaseTestsReady)('slo.evaluate on PostgreSQL (P-1089)', () =
       });
     expect((await run(4)).spike).not.toBeNull();
     expect((await run(3)).spike).toBeNull();
+  });
+
+  // P-1099 (TRX-873): the latency SLO, `api.latency`.
+  interface Slow {
+    route?: string;
+    method?: string;
+    p95: number;
+    requests?: number;
+    platform?: string;
+  }
+  /** One minute's rollup row of a route with this p95. */
+  const timed = (tx: QuerySql, minute: number, m: Slow) => tx`
+    INSERT INTO api_request_rollups
+      (bucket_start, route_key, method, status_class, platform, requests, p95_ms)
+    VALUES (${at(minute).toISOString()}::timestamptz, ${m.route ?? '/v1/p1099/read'},
+            ${m.method ?? 'GET'}, 2, ${m.platform ?? 'ios'}, ${m.requests ?? 10}, ${m.p95})`;
+  /** `count` minutes ending just before `end`, each the same. */
+  const slowSpan = async (tx: QuerySql, end: number, count: number, m: Slow) => {
+    for (let i = 1; i <= count; i += 1) await timed(tx, end - i, m);
+  };
+  const latencyRun = (fill: (tx: QuerySql) => Promise<unknown>, end = END) =>
+    rolledBack(async (tx) => {
+      const admin = await superAdmin(tx);
+      await fill(tx);
+      const outcome = await evaluateLatency(tx, L, { now: at(end) });
+      return {
+        outcome,
+        bell: (await bell(tx, admin)).filter((r) => r.type === LATENCY_TYPE),
+      };
+    });
+
+  test('latency: the job reads the seeded keys, the ruled values', () => {
+    expect(L).toEqual({
+      readMs: 200,
+      writeMs: 400,
+      deckMs: 300,
+      defaultMs: 1000,
+      window: 15,
+      minRequests: 50,
+    });
+  });
+
+  test('latency: the deck at 301 ms for 15 minutes raises api.latency, priority 1, titled by method and route; 300 does not', async () => {
+    const over = await latencyRun((tx) =>
+      slowSpan(tx, END, 15, { route: DECK_ROUTE_KEY, p95: 301 }),
+    );
+    const key = `GET ${DECK_ROUTE_KEY}`;
+    // The rule first held once all 15 minutes of the window had traffic: at END.
+    expect(over.outcome.routes).toEqual([{ route: key, episode: iso(END) }]);
+    expect(over.bell).toEqual([
+      {
+        type: LATENCY_TYPE,
+        priority: 1,
+        title: key,
+        link: '/overview',
+        dedupe_key: `api.latency:${key}:${iso(END)}`,
+      },
+    ]);
+    const at300 = await latencyRun((tx) =>
+      slowSpan(tx, END, 15, { route: DECK_ROUTE_KEY, p95: 300 }),
+    );
+    expect(at300.outcome.routes).toEqual([]);
+    expect(at300.bell).toEqual([]);
+  });
+
+  test('latency budgets: a read at 201 fires, 200 not; a write at 401 fires, 400 not', async () => {
+    const run = async (method: string, p95: number) =>
+      (await latencyRun((tx) => slowSpan(tx, END, 15, { route: '/v1/p1099/x', method, p95 })))
+        .outcome.routes.length;
+    expect(await run('GET', 201)).toBe(1);
+    expect(await run('GET', 200)).toBe(0);
+    expect(await run('POST', 401)).toBe(1);
+    expect(await run('POST', 400)).toBe(0);
+    expect(await run('PATCH', 401)).toBe(1);
+  });
+
+  test('latency: a minute`s p95 is the largest of its platform rows (control: each row alone under)', async () => {
+    const merged = await latencyRun(async (tx) => {
+      await slowSpan(tx, END, 15, { p95: 150, platform: 'ios' });
+      await slowSpan(tx, END, 15, { p95: 250, platform: 'android' });
+    });
+    expect(merged.outcome.routes.map((r) => r.route)).toEqual(['GET /v1/p1099/read']);
+    const under = await latencyRun((tx) => slowSpan(tx, END, 15, { p95: 150 }));
+    expect(under.outcome.routes).toEqual([]);
+  });
+
+  test('latency: one minute at the budget in the window clears it; so does a quiet minute (strict reading)', async () => {
+    const cleared = await latencyRun(async (tx) => {
+      await slowSpan(tx, END, 15, { p95: 900 });
+      await tx`UPDATE api_request_rollups SET p95_ms = 200
+                WHERE route_key = '/v1/p1099/read' AND bucket_start = ${iso(END - 8)}::timestamptz`;
+    });
+    expect(cleared.outcome.routes).toEqual([]);
+    const quiet = await latencyRun(async (tx) => {
+      await slowSpan(tx, END, 15, { p95: 900 });
+      await tx`DELETE FROM api_request_rollups
+                WHERE route_key = '/v1/p1099/read' AND bucket_start = ${iso(END - 8)}::timestamptz`;
+    });
+    expect(quiet.outcome.routes).toEqual([]);
+    expect(quiet.bell).toEqual([]);
+    // Control: all 15 minutes slow fires.
+    const all = await latencyRun((tx) => slowSpan(tx, END, 15, { p95: 900 }));
+    expect(all.outcome.routes.map((r) => r.route)).toEqual(['GET /v1/p1099/read']);
+  });
+
+  test('latency floor: 49 requests (429s out) in 15 slow minutes raise nothing; 50 do', async () => {
+    const run = (last: number) =>
+      latencyRun(async (tx) => {
+        await slowSpan(tx, END - 1, 14, { p95: 900, requests: 3 });
+        // The last minute: `last` requests, 1,000 of them 429s on top.
+        await tx`
+          INSERT INTO api_request_rollups
+            (bucket_start, route_key, method, status_class, requests, rate_limited, p95_ms)
+          VALUES (${iso(END - 1)}::timestamptz, '/v1/p1099/read', 'GET', 4, ${last + 1000},
+                  1000, 900)`;
+      });
+    const below = await run(7);
+    expect(below.outcome.routes).toEqual([]);
+    expect(below.bell).toEqual([]);
+    expect((await run(8)).bell.length).toBe(1);
+  });
+
+  test('latency: the probe routes are left out; the same rows on a member route fire (control)', async () => {
+    for (const probe of ['/health', '/ready', '/health/worker']) {
+      const out = await latencyRun((tx) => slowSpan(tx, END, 15, { route: probe, p95: 5000 }));
+      expect({ probe, routes: out.outcome.routes }).toEqual({ probe, routes: [] });
+    }
+    const control = await latencyRun((tx) =>
+      slowSpan(tx, END, 15, { route: '/v1/p1099/other', p95: 5000 }),
+    );
+    expect(control.outcome.routes.length).toBe(1);
+  });
+
+  test('latency: once per route and episode; a minute under budget ends it, and a new run starts a new one', async () => {
+    const out = await rolledBack(async (tx) => {
+      const admin = await superAdmin(tx);
+      await slowSpan(tx, END, 15, { p95: 900 });
+      await slowSpan(tx, END, 15, { route: '/v1/p1099/second', method: 'DELETE', p95: 900 });
+      const first = await evaluateLatency(tx, L, { now: at(END) });
+      const again = await evaluateLatency(tx, L, { now: at(END) });
+      await timed(tx, END, { p95: 900 });
+      const nextMinute = await evaluateLatency(tx, L, { now: at(END + 1) });
+      // A minute at the budget, then 15 over it again.
+      await timed(tx, END + 1, { p95: 100 });
+      await slowSpan(tx, END + 17, 15, { p95: 900 });
+      const second = await evaluateLatency(tx, L, { now: at(END + 17) });
+      const keys = (await bell(tx, admin))
+        .filter((r) => r.type === LATENCY_TYPE)
+        .map((r) => r.dedupe_key);
+      return { first, again, nextMinute, second, keys };
+    });
+    expect(out.first.routes.map((r) => r.route)).toEqual([
+      'DELETE /v1/p1099/second',
+      'GET /v1/p1099/read',
+    ]);
+    expect(out.first.notified).toBeGreaterThanOrEqual(2);
+    expect(out.again.notified).toBe(0);
+    expect(out.nextMinute.routes.find((r) => r.route === 'GET /v1/p1099/read')?.episode).toBe(
+      iso(END),
+    );
+    expect(out.nextMinute.notified).toBe(0);
+    // The first window without the minute at the budget ends at END + 17.
+    expect(out.second.routes).toEqual([{ route: 'GET /v1/p1099/read', episode: iso(END + 17) }]);
+    expect(out.keys.sort()).toEqual(
+      [
+        `api.latency:DELETE /v1/p1099/second:${iso(END)}`,
+        `api.latency:GET /v1/p1099/read:${iso(END)}`,
+        `api.latency:GET /v1/p1099/read:${iso(END + 17)}`,
+      ].sort(),
+    );
+  });
+
+  test('the slo.evaluate job runs the latency rule and logs the routes it found (the handler)', async () => {
+    const lines = await rolledBack(async (tx) => {
+      await superAdmin(tx);
+      // Positive control: a route of the test's own, slow over the last 16 minutes and this one,
+      // so the window is full even if the minute turns before the handler reads it.
+      const now = Math.floor(Date.now() / 60_000);
+      await slowSpan(tx, now + 1, 17, { route: '/v1/p1099/handler', p95: 5000 });
+      const logger = recordingLogger();
+      await sloEvaluate.handle({}, { database: { sql: tx } as unknown as Database, logger });
+      return logger.lines;
+    });
+    const line = lines.find((l) => l.message === 'slo rules holding');
+    expect(line?.fields?.slowRoutes).toEqual(expect.arrayContaining(['GET /v1/p1099/handler']));
   });
 });
