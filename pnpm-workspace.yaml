@@ -69,9 +69,13 @@ onlyBuiltDependencies:
 # the binary arrives as an optional dependency (@sentry/cli-<platform>), so no script is needed.
 # @parcel/watcher (Jest's file watcher): the same, its script is a node-gyp fallback for
 # platforms without a prebuilt package.
+# workerd (P-1124: wrangler's local runtime): its postinstall checks the platform package
+# (@cloudflare/workerd-<platform>, in the lockfile) and otherwise downloads a tarball outside the
+# lockfile's integrity; `wrangler pages deploy`, our only use, never runs workerd.
 ignoredBuiltDependencies:
   - '@sentry/cli'
   - '@parcel/watcher'
+  - workerd
 
 # Expo / React Native need a flat node_modules layout.
 nodeLinker: hoisted

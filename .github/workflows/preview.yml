@@ -49,7 +49,7 @@ jobs:
     env:
       HUSKY: '0'
       VITE_API_URL: ${{ vars.VITE_API_URL }}
-      WRANGLER_VERSION: 4.160.1
+      # P-1124: wrangler comes from the lockfile (root devDependency), not `npx` at run time.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,7 +91,7 @@ jobs:
             out="$RUNNER_TEMP/wrangler-${app}.ndjson"
             # Any branch other than the project's production branch (`develop`) is a preview. The
             # alias pr-<number>.<project>.pages.dev stays the same across pushes.
-            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" pnpm exec wrangler pages deploy dist \
               --project-name "1minitman-staging-${app}" \
               --branch "pr-${PR_NUMBER}" \
               --commit-hash "${HEAD_SHA}" \
