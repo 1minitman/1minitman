@@ -4,7 +4,7 @@
 // errors: `CloudflareUnavailableError`, `CloudflareRefusedError`, `CloudflarePlaceholderError`.
 //
 // The real adapter (MOD-17-OPS-01) will read the zone's firewall events (GET only) with the same
-// token and zone as the IP rules: `CLOUDFLARE_API_TOKEN`, `vendor_settings.cloudflare.zone_id`.
+// token and zone as the IP rules: `CLOUDFLARE_WAF_TOKEN` (#1091), `vendor_settings.cloudflare.zone_id`.
 //
 // An event comes as Cloudflare gives it, full address and user agent included: `edge.import`
 // reduces it before anything is stored (a /24 or /48 prefix, a user-agent family, a path without
