@@ -1,28 +1,34 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
-import { createDatabase, type Database } from '@1minitman/db';
+import { createDatabase, withMemberTx, type Database } from '@1minitman/db';
+import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createDeck } from './application/deck';
 import type { DeckCache, DeckTab } from './application/deck-ports';
 import type { DeckCandidate } from './domain/deck';
 import { postgresCandidateSource } from './infrastructure/deck-adapters';
 import { postgresDeckReader } from './infrastructure/deck-reader';
-import { DECK_EXCLUSIONS, type DeckExclusion } from './infrastructure/deck-recheck';
+import { DECK_EXCLUSIONS, deckRecheck, type DeckExclusion } from './infrastructure/deck-recheck';
 
-// P-1155 (TRX-929) on PostgreSQL, as app_api: cached deck pages recheck every exclusion rule of
-// discovery_candidates() that `DECK_EXCLUSIONS` marks `page`. The function's definition is pinned
-// by md5, so a change to it fails here until the list is reviewed. For each rule: a viewer, a
-// candidate and a control the function returns are cached; the rule is then met; the function no
-// longer returns the candidate (the rule is the function's), and the deck, serving from the cached
-// list, shows the control only. `list` rules are proved on the function. Members sit at a random
-// spot in the Southern Ocean per case; every row is synthetic and goes with its fixture members.
+// P-1155 (TRX-929) and P-1160 (TRX-934) on PostgreSQL, as app_api: cached deck pages apply every
+// exclusion rule of discovery_candidates() (`DECK_EXCLUSIONS`) live, through deck_recheck()
+// (migration 0338). Both functions' definitions are pinned by md5, so a change to either fails here
+// until the list is reviewed. For each rule: a viewer, a candidate and a control the function
+// returns are cached; the rule is then met; the function no longer returns the candidate (the rule
+// is the function's), deck_recheck() leaves it out of the cached page, and the deck, serving from
+// the cached list, shows the control only. Members sit at a random spot in the Southern Ocean per
+// case; every row is synthetic and goes with its fixture members.
 
 /**
- * md5(pg_get_functiondef('discovery_candidates(uuid, text, integer, boolean)')), migration 0333.
- * A new definition: review `DECK_EXCLUSIONS` and `deckRecheck` against its pool, add a case below
- * for each new rule, then re-pin.
+ * md5(pg_get_functiondef()) of the deck's two functions: discovery_candidates() (migration 0333)
+ * and deck_recheck() (0338). A new definition of either: review `DECK_EXCLUSIONS` and the two
+ * functions' predicates against each other (change-set-0338.test.ts compares them), add a case
+ * below for each new rule, then re-pin.
  */
-const DISCOVERY_CANDIDATES_MD5 = 'd9061676b2fabe1f916e3bd699b83a29';
+const PINS = {
+  'discovery_candidates(uuid, text, integer, boolean)': 'd9061676b2fabe1f916e3bd699b83a29',
+  'deck_recheck(uuid, text, uuid[], boolean)': 'e5fbe8b9c1504b5bff6c75ea057a2031',
+};
 
 const urls = { member: process.env.DATABASE_URL, owner: process.env.DATABASE_MIGRATION_URL };
 const ready = Boolean(urls.member && urls.owner);
@@ -173,13 +179,25 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
       .map((card) => card.user_id)
       .filter((id) => id === pair.target || id === pair.control);
 
+  /** deck_recheck() for the case's two members, in the viewer's member transaction. */
+  const rechecked = async (pair: Pair, tab: 'for_you' | 'international', dealbreakers: boolean) =>
+    (
+      await withMemberTx(database, pair.viewer, (tx) =>
+        tx.execute<{ id: string }>(
+          sql`SELECT id::text AS id FROM (${deckRecheck(pair.viewer, { tab, dealbreakers }, [pair.target, pair.control])}) r`,
+        ),
+      )
+    )
+      .map((row) => row.id)
+      .sort();
+
   const set = (table: 'users' | 'profiles' | 'partner_preferences', id: string, change: string) =>
     owner.unsafe(
       `UPDATE ${table} SET ${change} WHERE ${table === 'users' ? 'id' : 'user_id'} = $1`,
       [id],
     );
 
-  const pageCases: Record<Exclude<DeckExclusion, ListRule>, Case[]> = {
+  const pageCases: Record<DeckExclusion, Case[]> = {
     self: [],
     hidden: [
       {
@@ -205,7 +223,9 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
         apply: (p) => set('profiles', p.target, "birth_date = current_date - interval '50 years'"),
       },
     ],
+    ageForCandidate: [{ apply: (p) => set('partner_preferences', p.target, 'age_min = 40') }],
     showMeViewer: [{ apply: (p) => set('profiles', p.target, "gender = 'man'") }],
+    showMeCandidate: [{ apply: (p) => set('partner_preferences', p.target, "show_me = 'men'") }],
     intentions: [{ apply: (p) => set('profiles', p.target, "intention = 'friends'") }],
     verifiedOnly: [
       {
@@ -241,6 +261,13 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
         apply: (p) =>
           owner`INSERT INTO pair_cooldowns (user_id, other_id, reason, until)
                 VALUES (${p.viewer}, ${p.target}, 'pass', now() + interval '30 days')`,
+      },
+    ],
+    cooldownCandidate: [
+      {
+        apply: (p) =>
+          owner`INSERT INTO pair_cooldowns (user_id, other_id, reason, until)
+                VALUES (${p.target}, ${p.viewer}, 'pass', now() + interval '30 days')`,
       },
     ],
     reactions: [
@@ -286,36 +313,25 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
     ],
   };
 
-  type ListRule = {
-    [K in DeckExclusion]: (typeof DECK_EXCLUSIONS)[K] extends 'list' ? K : never;
-  }[DeckExclusion];
-
-  /** Applied when the list is built: proved on the function. */
-  const listCases: Record<ListRule, Case['apply']> = {
-    ageForCandidate: (p) => set('partner_preferences', p.target, 'age_min = 40'),
-    showMeCandidate: (p) => set('partner_preferences', p.target, "show_me = 'men'"),
-    cooldownCandidate: (p) =>
-      owner`INSERT INTO pair_cooldowns (user_id, other_id, reason, until)
-            VALUES (${p.target}, ${p.viewer}, 'pass', now() + interval '30 days')`,
-  };
-
-  test('discovery_candidates() is the definition DECK_EXCLUSIONS was reviewed against', async () => {
-    const [row] = await owner<{ md5: string }[]>`
-      SELECT md5(pg_get_functiondef('discovery_candidates(uuid, text, integer, boolean)'::regprocedure)) AS md5`;
+  test('discovery_candidates() and deck_recheck() are the definitions DECK_EXCLUSIONS was reviewed against', async () => {
+    const found: Record<string, string> = {};
+    for (const signature of Object.keys(PINS)) {
+      const [row] = await owner<{ md5: string }[]>`
+        SELECT md5(pg_get_functiondef(${signature}::regprocedure)) AS md5`;
+      found[signature] = row!.md5;
+    }
     expect({
-      md5: row!.md5,
-      note: 'discovery_candidates() changed: review DECK_EXCLUSIONS and deckRecheck, then re-pin',
+      md5: found,
+      note: 'a deck function changed: review DECK_EXCLUSIONS and both functions, then re-pin',
     }).toEqual({
-      md5: DISCOVERY_CANDIDATES_MD5,
-      note: 'discovery_candidates() changed: review DECK_EXCLUSIONS and deckRecheck, then re-pin',
+      md5: PINS,
+      note: 'a deck function changed: review DECK_EXCLUSIONS and both functions, then re-pin',
     });
   });
 
-  test('every page rule has a case; every list rule is listed', () => {
-    for (const [rule, where] of Object.entries(DECK_EXCLUSIONS)) {
-      if (where === 'list') expect(Object.keys(listCases)).toContain(rule);
-      else expect(Object.keys(pageCases)).toContain(rule);
-    }
+  test('every rule is applied on the page and has a case', () => {
+    expect(Object.keys(pageCases).sort()).toEqual(Object.keys(DECK_EXCLUSIONS).sort());
+    expect(new Set(Object.values(DECK_EXCLUSIONS))).toEqual(new Set(['page']));
   });
 
   const ruleCases = Object.entries(pageCases).flatMap(([rule, cases]) =>
@@ -332,9 +348,15 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
       const cached = await listed(pair, tab, dealbreakers);
       // The case starts with both members in the function's list.
       expect(cached.map((x) => x.userId).sort()).toEqual([pair.target, pair.control].sort());
+      const recheckTab = tab === 'international' ? 'international' : 'for_you';
+      expect(await rechecked(pair, recheckTab, dealbreakers)).toEqual(
+        [pair.target, pair.control].sort(),
+      );
       await c.apply(pair);
       // The rule is the function's: a list built now leaves the member out.
       expect((await listed(pair, tab, dealbreakers)).map((x) => x.userId)).toEqual([pair.control]);
+      // deck_recheck() leaves the member out of the cached page.
+      expect(await rechecked(pair, recheckTab, dealbreakers)).toEqual([pair.control]);
       // The cached page drops the member and serves the control.
       expect(await served(pair, cached, tab, dealbreakers)).toEqual([pair.control]);
     },
@@ -353,15 +375,18 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
     expect(cards.sort()).toEqual([pair.target, pair.control].sort());
   });
 
-  test.each(Object.entries(listCases))(
-    '%s: applied when the list is built',
-    async (_name, apply) => {
-      const pair = await pairOf('for_you');
-      expect((await listed(pair, 'for_you', false)).map((x) => x.userId).sort()).toEqual(
-        [pair.target, pair.control].sort(),
-      );
-      await apply(pair);
-      expect((await listed(pair, 'for_you', false)).map((x) => x.userId)).toEqual([pair.control]);
-    },
-  );
+  test('deck_recheck() rechecks for the caller only: another viewer is refused (42501)', async () => {
+    const pair = await pairOf('for_you');
+    const asOther = await withMemberTx(database, pair.target, (tx) =>
+      tx.execute(
+        sql`SELECT id FROM (${deckRecheck(pair.viewer, { tab: 'for_you', dealbreakers: false }, [pair.control])}) r`,
+      ),
+    ).then(
+      () => 'ok',
+      (error: { code?: string; cause?: { code?: string } }) => error.cause?.code ?? error.code,
+    );
+    expect(asOther).toBe('42501');
+    // Positive control: the same call as the viewer is served.
+    expect(await rechecked(pair, 'for_you', false)).toEqual([pair.target, pair.control].sort());
+  });
 });

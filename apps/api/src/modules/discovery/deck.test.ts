@@ -177,6 +177,8 @@ interface Options {
 
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
+  /** P-1160: every id list the reader's `cards()` (deck_recheck) was given, in call order. */
+  const cardIds: string[][] = [];
   /** How often the viewer's city (with its name) is read: once a page, never per card. */
   const cityReads = { count: 0 };
   const store = new Map<string, DeckCandidate[]>();
@@ -221,7 +223,8 @@ const harness = (options: Options = {}) => {
         return Promise.resolve(id === null ? null : { id, name: 'Lagos' });
       },
       filters: () => Promise.resolve({ max_distance_km: 30, age_min: 25, age_max: 40 }),
-      cards: (_v, ids) =>
+      cards: (_v, ids) => (
+        cardIds.push([...ids]),
         Promise.resolve(
           ids
             .filter((i) => !(options.gone ?? []).includes(i))
@@ -233,7 +236,8 @@ const harness = (options: Options = {}) => {
               mainPhotoMediaId: `${PHOTO_PREFIX}${i.slice(-2)}`,
               invisible: (options.invisible ?? []).includes(i),
             })),
-        ),
+        )
+      ),
       joinedThisWeek: () => Promise.resolve(options.joined ?? 20),
       otherMarketOpen: () => Promise.resolve(options.otherMarket ?? false),
       waitlistCount: () => Promise.resolve(12),
@@ -284,7 +288,7 @@ const harness = (options: Options = {}) => {
     onServedSetError: (error, step) =>
       calls.push(`served ${step} error ${(error as Error).message}`),
   };
-  return { deck: createDeck(deps), calls, store, served, cityReads, rebuilt };
+  return { deck: createDeck(deps), calls, store, served, cityReads, rebuilt, cardIds };
 };
 
 describe('deck', () => {
@@ -494,6 +498,51 @@ describe('deck', () => {
     none.rebuilt.add(tab);
     await none.deck.deck(VIEWER, tab);
     expect(queries(none.calls)).toBe(1);
+  });
+
+  test('P-1160: cards() (deck_recheck) is only given ids from the viewer’s own cached list or the rebuilt one: cache hit, rebuild, short list, exhausted list', async () => {
+    // deck() takes the member and the tab only, so no request input can reach the id list; this
+    // proves the ids it passes on come from the server-held lists on every path.
+    const listed = (...lists: (readonly DeckCandidate[] | undefined | null)[]) =>
+      new Set(lists.flatMap((list) => (list ?? []).map((c) => c.userId)));
+    const outside = (cardIds: string[][], allowed: Set<string>) =>
+      cardIds.flat().filter((cardId) => !allowed.has(cardId));
+    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+    const rebuilt = Array.from({ length: 12 }, (_, i) => candidate(i + 101));
+    const paths = {
+      hit: { cached, candidates: rebuilt },
+      rebuild: { cached: null, candidates: rebuilt },
+      short: { cached: cached.slice(0, 3), candidates: rebuilt },
+      shortMarked: { cached: cached.slice(0, 3), candidates: rebuilt, marker: true },
+      exhausted: {
+        cached: cached.slice(0, 3),
+        served: cached.slice(0, 3).map((c) => c.userId),
+        candidates: [],
+        marker: true,
+      },
+    } satisfies Record<string, Options>;
+    const seen: Record<string, { calls: number; ids: number; outside: string[] }> = {};
+    for (const [name, options] of Object.entries(paths)) {
+      const h = harness(options);
+      if (name === 'shortMarked' || name === 'exhausted') h.rebuilt.add(tab);
+      for (let page = 0; page < 4; page += 1) await h.deck.deck(VIEWER, tab);
+      seen[name] = {
+        calls: h.cardIds.length,
+        ids: h.cardIds.flat().length,
+        outside: outside(h.cardIds, listed(options.cached, options.candidates)),
+      };
+    }
+    for (const result of Object.values(seen)) expect(result.outside).toEqual([]);
+    // Each path reached the reader with ids, except the exhausted list (nothing left to serve).
+    expect(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.ids > 0]))).toEqual({
+      hit: true,
+      rebuild: true,
+      short: true,
+      shortMarked: true,
+      exhausted: false,
+    });
+    // Positive control: an id from neither list is reported.
+    expect(outside([[id(1), id(999)]], listed(cached))).toEqual([id(999)]);
   });
 
   test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {

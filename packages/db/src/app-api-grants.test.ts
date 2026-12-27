@@ -561,6 +561,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'dealbreaker_match_count(p_viewer uuid, p_candidates uuid[])': 'definer',
   'decide_intro(p_session uuid, p_user uuid, p_decision intro_decision_t)': 'definer',
   'decide_join_request(p_manager uuid, p_group uuid, p_user uuid, p_approve boolean)': 'definer',
+  'deck_recheck(p_viewer uuid, p_tab text, p_ids uuid[], p_dealbreakers boolean)': 'definer',
   'decline_dm_request(p_request uuid, p_user uuid)': 'definer',
   'decline_group_invite(p_member uuid, p_invite uuid)': 'definer',
   'delete_group(p_owner uuid, p_group uuid)': 'definer',

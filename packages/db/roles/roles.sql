@@ -719,6 +719,10 @@ GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, 
 -- only that definer calls it.
 -- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
 GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
+-- Migration 0338 (P-1160, TRX-934): deck_recheck() applies the same exclusions to a cached deck
+-- page's ids (definer, 0007 actor guard, at most 50), for the member API's card read only: for
+-- server-held deck lists only; never pass ids from a request.
+GRANT EXECUTE ON FUNCTION deck_recheck(uuid, text, uuid[], boolean) TO app_api;
 -- Migration 0303 (P-1034, TRX-810): D17's Incognito and distance switches. The member writes the two
 -- profiles columns only through set_profile_privacy() (SECURITY DEFINER; the column UPDATE stays
 -- withheld above); incognito_entitled() is read by the member API's spec-profile and deck reads.
