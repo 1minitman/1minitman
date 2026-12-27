@@ -467,6 +467,7 @@ import {
   pendingRowWebhookQueue,
   postgresWebhookStore,
 } from './platform/webhooks';
+import { SERVER_IDLE_TIMEOUT_SECONDS } from './platform/http/server-timeouts';
 
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
@@ -2269,6 +2270,8 @@ const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
   maxRequestBodySize: MAX_BODY_BYTES,
+  // P-1144: above the admin streams' heartbeat, which Bun's 10 s default cut (server-timeouts.ts).
+  idleTimeout: SERVER_IDLE_TIMEOUT_SECONDS,
   fetch: (request, bunServer) => app.fetch(request, bunServer),
   websocket: gateway.websocket,
 });
