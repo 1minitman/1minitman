@@ -121,6 +121,47 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       expect(await reminders(soon.userId)).toHaveLength(1);
     });
 
+    test("deletion.remind (P-1083): N20's date is a medium date in the member's locale and time zone", async () => {
+      // 23:30 UTC five days from now: still that day in London, already the next day in Lagos.
+      const at = new Date(Math.floor(Date.now() / 86_400_000) * 86_400_000 + 5 * 86_400_000);
+      at.setUTCHours(23, 30, 0, 0);
+      const scheduled = async (locale: string, timeZone?: string) => {
+        const userId = await member();
+        await owner`UPDATE users SET locale = ${locale} WHERE id = ${userId}::uuid`;
+        if (timeZone) {
+          await owner`
+            INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, timezone)
+            VALUES (${userId}::uuid, 'Remind', DATE '1995-01-01', 'woman', 'men', 'long_term', ${timeZone})`;
+        }
+        const [row] = await owner<{ id: string }[]>`
+          INSERT INTO account_deletions (user_id, source, reauth_method, requested_at, scheduled_for)
+          VALUES (${userId}::uuid, 'member', 'password', ${new Date(at.getTime() - 14 * 86_400_000)},
+                  ${at})
+          RETURNING id::text AS id`;
+        return { id: row!.id, userId };
+      };
+      const fr = await scheduled('fr', 'Europe/London');
+      const en = await scheduled('en');
+      expect(await runDeletionRemind(worker, { onlyIds: [fr.id, en.id] })).toBe(2);
+      const dates = async (userId: string) =>
+        (
+          await owner<{ date: string }[]>`
+          SELECT DISTINCT params->>'date' AS date FROM notifications
+           WHERE user_id = ${userId}::uuid AND template_code = 'N20'`
+        ).map((r) => r.date);
+      const medium = (locale: string, timeZone: string) =>
+        new Intl.DateTimeFormat(locale, {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          timeZone,
+        }).format(at);
+      // e.g. "10 janv. 2027" in London for fr; "11 Jan 2027" in Lagos (no profile) for en.
+      expect(await dates(fr.userId)).toEqual([medium('fr', 'Europe/London')]);
+      expect(await dates(en.userId)).toEqual([medium('en-NG', 'Africa/Lagos')]);
+      expect(medium('fr', 'Europe/London')).not.toBe(medium('fr', 'Africa/Lagos'));
+    });
+
     // ---- sensitive.erase ------------------------------------------------------------------------
 
     const optionOf = async (setKey: string, key: string) =>

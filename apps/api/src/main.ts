@@ -247,10 +247,14 @@ import {
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
+  RESET_START_FLOOR_MS,
   resetSessionPorts,
   createRedisResetTokens,
   createResetStore,
   createPhoneSignInModule,
+  createSmsGate,
+  postgresNumberCountry,
+  postgresSmsCapAlert,
   createSessionTokens,
   createOAuthModule,
   createSignInMethodsModule,
@@ -362,6 +366,7 @@ import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
   createR2Storage,
+  evidenceStorageFor,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
   r2ConfigFromEnv,
@@ -645,6 +650,8 @@ const memberRecovery = createPasswordReset({
   ...(sessionTokens
     ? { sessions: resetSessionPorts({ database, tokens: sessionTokens, logger }) }
     : {}),
+  // P-1051 (TRX-827): every start answers after the same least time, whether or not it mails.
+  startFloorMs: RESET_START_FLOOR_MS,
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
 // code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal
@@ -755,6 +762,16 @@ const exportsStorage =
         digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
       })
     : null;
+// P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
+// privacy evidence) is signed with its own token when R2_EVIDENCE_* is set (both or neither, else
+// the API stops here); without it the media token signs it, as before.
+const evidence = evidenceStorageFor(env, exportsStorage, storageSettings.timeoutMs);
+const evidenceStorage = evidence.storage;
+if (exportsStorage && !evidence.ownToken && env.APP_ENV !== 'local') {
+  logger.warn('evidence is signed with the media token: no evidence token set', {
+    missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
+  });
+}
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
@@ -1123,6 +1140,7 @@ const safetyAppeals = createSafetyAppealsModule({
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  ...(evidenceStorage ? { evidenceStorage } : {}),
   lift: mod05Lift({
     signal: accountSignal,
     billing: noopBillingPort,
@@ -1162,7 +1180,8 @@ const safetyCases = createSafetyCasesModule({
 const caseExtras = createCaseExtras(
   adminDatabase,
   caseRestrictions,
-  exportsStorage ?? undefined,
+  // P-1055: the age-check ID links, signed with the evidence token.
+  evidenceStorage ?? undefined,
   storageSettings.linkSeconds,
 );
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
@@ -1171,8 +1190,9 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
-  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
-  ...(exportsStorage ? { storage: exportsStorage } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them;
+  // P-1055: with the evidence token.
+  ...(evidenceStorage ? { storage: evidenceStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -1334,11 +1354,26 @@ const memberOAuth =
 if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
   logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
 }
+// P-1049/P-1051 (TRX-825, TRX-827): the countries a paid text may go to (`sms.allowed_countries`),
+// and the gate phone sign-in and trusted contacts send through (the allow-list, sms.country and
+// sms.global). The Black Badge phone step checks the same list itself.
+const smsAllowedCountries = async (): Promise<readonly string[]> => {
+  const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+};
+const smsGate = createSmsGate({
+  countryOf: postgresNumberCountry(database),
+  allowedCountries: smsAllowedCountries,
+  limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+  // Coordinator, 26 Dec 2026: a reached cap is an ops notice (jobs.read holders), once a window.
+  capReached: postgresSmsCapAlert(database, logger),
+});
 const memberPhone = memberSignIn
   ? createPhoneSignInModule({
       database,
       core: credentialCore,
       signIn: memberSignIn,
+      smsGate,
       appEnv: env.APP_ENV,
       ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
       logger,
@@ -1856,7 +1891,10 @@ const app = createApp({
     // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
     publicSharePage: createSharePage({ store: postgresShareStore(database) }),
     // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
-    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
+    memberTrustedContacts: createTrustedContacts({
+      store: postgresTrustedContactsStore(database),
+      smsGate,
+    }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1949,10 +1987,7 @@ const app = createApp({
       pending: redisPendingPhones(redis, redisCommandTimeout),
       tracking: { ensureDraft, markStepDone, readApplicationView },
       limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
-      allowedCountries: async () => {
-        const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
-        return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
-      },
+      allowedCountries: smsAllowedCountries,
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
@@ -2092,7 +2127,8 @@ const app = createApp({
     privacyEvidence: createPrivacyEvidenceService({
       database: adminDatabase,
       config: platformConfig.remoteConfig,
-      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      // P-1055: privacy evidence moves with the evidence token.
+      ...(evidenceStorage ? { storage: evidenceStorage } : {}),
       appEnv: env.APP_ENV,
       logger,
     }),

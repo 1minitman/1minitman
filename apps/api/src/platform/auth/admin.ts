@@ -171,7 +171,17 @@ const guard = (
       } catch (error) {
         return unavailable(`${step} check`, error);
       }
-      if (!result.allow) return problemResponse(c, result.code, result.details);
+      // P-1088 (1MM-STD-13 section 7.3): a refusal after the session check names the admin and
+      // the session on the log line, from the session the guard itself resolved, never from the
+      // request. Log-only: the response body does not carry them.
+      if (!result.allow) {
+        return problemResponse(c, result.code, result.details, {
+          fields: {
+            admin_id: session.principal.adminId,
+            admin_session_id: session.principal.sessionId,
+          },
+        });
+      }
     }
     c.set('admin', session.principal);
     return next();
@@ -212,7 +222,11 @@ export const requireAnyAdmin = (
         passed = true;
         return Promise.resolve();
       });
-      if (passed) return next();
+      if (passed) {
+        // An earlier guard's refusal was not the answer: its problem must not be logged.
+        c.set('problem', undefined);
+        return next();
+      }
       // An outage (503 `dependency_unavailable`) is not a refusal another permission can get past:
       // answer it at once rather than letting a later guard's 403 hide it (P-0575 after P-0615).
       if (refusal instanceof Response && refusal.status === 503) return refusal;

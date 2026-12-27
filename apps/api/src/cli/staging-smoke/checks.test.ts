@@ -81,6 +81,7 @@ describe('runStagingSmoke', () => {
       'origin: /health is refused',
       'origin: forged Cloudflare headers are refused',
       'r2: the declared type and size are accepted',
+      'r2: a second PUT to a completed upload is refused',
       'r2: another type is refused',
       'r2: another size is refused',
       'r2: an expired URL is refused',
@@ -149,6 +150,7 @@ describe('runStagingSmoke', () => {
       return healthy(input, init);
     };
     expect(failed(await runStagingSmoke(options({ fetch: lax })))).toEqual([
+      'r2: a second PUT to a completed upload is refused',
       'r2: another type is refused',
       'r2: another size is refused',
       'r2: an expired URL is refused',

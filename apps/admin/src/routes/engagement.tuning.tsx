@@ -208,7 +208,7 @@ function Tuning() {
           <div className="flex flex-col gap-4">
             {impact && chosen ? (
               <div data-testid="tuning.impact">
-                <Notice title={t(impact, { count: String(chosen.value) })} />
+                <Notice live title={t(impact, { count: String(chosen.value) })} />
               </div>
             ) : null}
             <KeyPanel key={key} remoteKey={key} cancelTo="/engagement/tuning" />

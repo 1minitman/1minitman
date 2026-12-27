@@ -1,3 +1,4 @@
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import type { Database, Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
@@ -102,9 +103,13 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
   const { database } = deps;
   const storage = (): ObjectStorage => {
     if (!deps.storage) {
-      throw new ProblemError('dependency_unavailable', {
-        detail: 'Evidence files are off: object storage is not set.',
-      });
+      throw new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'Evidence files are off: object storage is not set.',
+        },
+        { expected: true },
+      );
     }
     return deps.storage;
   };
@@ -119,9 +124,13 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
     const parsed = parseUploadLimits(types, sizes);
     const own = parsed ? limitsOfKind(parsed, 'evidence') : null;
     if (!own) {
-      throw new ProblemError('dependency_unavailable', {
-        detail: 'evidence upload limits are not set',
-      });
+      throw new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'evidence upload limits are not set',
+        },
+        { expected: true },
+      );
     }
     return { ...own, ttlSeconds: urlTtlSeconds(ttl, DEFAULT_UPLOAD_URL_SECONDS) };
   };
@@ -293,7 +302,8 @@ export const createPrivacyEvidenceService = (deps: PrivacyEvidenceDeps): Privacy
         }
         const link = storage().presignDownload(
           { bucket: 'originals', key: row.storage_key as string },
-          { expiresInSeconds: seconds },
+          // P-1055 (TRX-831): the link answers with the type the file was accepted as.
+          { expiresInSeconds: seconds, ...linkHeaders(row.mime_type as string) },
         );
         await audit({
           action: EVIDENCE_VIEW_ACTION,

@@ -300,6 +300,12 @@
               "format": "uri"
             }
           },
+          "photo_variants_list": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhotoVariantsEntry"
+            }
+          },
           "interests": {
             "type": "array",
             "items": {
@@ -348,6 +354,42 @@
           "shared_specs",
           "clip",
           "prompts"
+        ]
+      },
+      "PhotoVariantsEntry": {
+        "type": "object",
+        "properties": {
+          "media_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "avatar": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "card": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "full": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
+        "required": [
+          "media_id",
+          "avatar",
+          "card",
+          "full"
         ]
       },
       "SpecProfileClip": {

@@ -33,8 +33,9 @@ export type PutRequest = (
 /**
  * P-1013 (TRX-789) M21: the longest a presigned `PUT` may take before it fails as `timeout` (which
  * may be tried again), so a stalled upload does not stay "uploading" for ever. No shared constant
- * exists; this is the presigned URL's default life (`media.upload.url_ttl_seconds`, 600 s,
- * migration 0052), long enough for the largest clip on a slow connection.
+ * exists; this is the presigned URL's first default life (`media.upload.url_ttl_seconds`, 600 s,
+ * migration 0052; 300 s since 0310), long enough for the largest clip on a slow connection. The
+ * store checks the URL's time when the PUT starts, so a PUT may run past it.
  */
 export const PUT_TIMEOUT_MS = 600_000;
 
@@ -49,7 +50,9 @@ export const xhrPut: PutRequest = (url, headers, body, onProgress) =>
     }
     request.upload.onprogress = (event) => onProgress(event.loaded);
     request.onload = () =>
-      request.status >= 200 && request.status < 300
+      // 412: the URL is create-only (`If-None-Match: *`, P-1053) and the file is stored already, as
+      // when an earlier attempt landed but its answer was lost; complete checks it against the hash.
+      (request.status >= 200 && request.status < 300) || request.status === 412
         ? resolve()
         : reject(
             clientError(request.status >= 500 ? 'no_connection' : 'bad_response', {

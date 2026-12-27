@@ -47,7 +47,9 @@ export const mountMediaRoutes = (router: Router, deps: MediaRoutesDeps): Router 
     c.json(await need().uploadUrl(memberId(c), c.req.valid('json')), 200),
   );
 
-  router.on('POST', '/media/:id/complete', member);
+  // P-1055 (TRX-831): each complete streams the stored object through SHA-256 (up to the upload
+  // cap), so it is capped per member, after sign-in.
+  router.on('POST', '/media/:id/complete', member, rateLimit(deps.rateLimits, 'media.complete'));
   router.openapi(mediaCompleteRoute, async (c) =>
     c.json((await need().complete(memberId(c), c.req.valid('param').id)) as never, 200),
   );

@@ -15,6 +15,11 @@ import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 
 // MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
+const mockPrefetch = jest.fn();
+jest.mock('@/lib/image-cache', () => ({
+  ...jest.requireActual('@/lib/image-cache'),
+  prefetchPhotos: (urls: string[]) => mockPrefetch(urls),
+}));
 jest.mock('@/components/set-up/first-run-coach', () => ({ FirstRunCoach: () => null }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn(), setParams: jest.fn() };
@@ -416,6 +421,8 @@ describe('D1 My Specs', () => {
     await open();
     await screen.findByText('Amaka, 26');
     expect(screen.queryByTestId('deck.counter')).toBeNull();
+    // P-1076: at the largest text size the header's controls wrap to a second line.
+    expect(screen.getByTestId('specs.header').props.className).toContain('flex-wrap');
     await fireEvent.press(screen.getByTestId('specs.menu'));
     expect(show).toHaveBeenCalled();
   });
@@ -424,5 +431,32 @@ describe('D1 My Specs', () => {
     calls.deck.mockReturnValue(new Promise<Deck>(() => {}));
     await open();
     expect(screen.getByTestId('deck.loading')).toBeOnTheScreen();
+  });
+
+  it("fetches the next two cards' card-size photos ahead, and moves on after a swipe (P-1104)", async () => {
+    const sized = (n: number) =>
+      card(n, {
+        photo_url: `https://m.test/${n}.webp`,
+        photo_variants: { avatar: null, card: `https://m.test/${n}-card.webp`, full: null },
+      });
+    calls.deck.mockResolvedValue(deckOf([sized(1), sized(2), sized(3), sized(4), sized(5)]));
+    await open();
+    await screen.findByText('Amaka, 26');
+    await waitFor(() =>
+      expect(mockPrefetch).toHaveBeenLastCalledWith([
+        'https://m.test/2-card.webp',
+        'https://m.test/3-card.webp',
+      ]),
+    );
+    expect(screen.getByTestId('deck.card.photo').props.source).toEqual([
+      { uri: 'https://m.test/1-card.webp' },
+    ]);
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await waitFor(() =>
+      expect(mockPrefetch).toHaveBeenLastCalledWith([
+        'https://m.test/3-card.webp',
+        'https://m.test/4-card.webp',
+      ]),
+    );
   });
 });

@@ -228,6 +228,21 @@ describe('uploadMedia', () => {
     expect(ports.sleep.mock.calls).toEqual([[1000], [2000]]);
   });
 
+  // P-1053 (TRX-829): the URL is create-only. When the first PUT stores the file but its answer is
+  // lost, the retry gets 412, which `xhrPut` resolves (media-upload-ports.test.ts). Safe only
+  // because `complete` re-verifies the stored file's hash, which is called once here.
+  test('P-1053: a PUT whose answer was lost is tried again; the retry (412: already stored) goes on to complete once', async () => {
+    const put = jest
+      .fn<Promise<void>, Parameters<UploadPorts['put']>>()
+      .mockRejectedValueOnce(clientError('no_connection'))
+      .mockResolvedValueOnce();
+    const ports = portsWith({ put });
+    expect((await run(ports)).last.phase).toBe('done');
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[1]?.[0]).toBe(put.mock.calls[0]?.[0]);
+    expect(ports.complete).toHaveBeenCalledTimes(1);
+  });
+
   test('offline, it waits for the connection before each try', async () => {
     const online = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const ports = portsWith({ online });

@@ -110,6 +110,56 @@ export const PLACEHOLDER_COPY = {
   'opt.kids.prefer_not': 'GAP-MOD02-15',
   'opt.kids_want.prefer_not': 'GAP-MOD02-15',
   'opt.smoke.prefer_not': 'GAP-MOD02-15',
+  // GAP-MOD10-120: 18 (P-1083, the invoice PDF's wording; ours, not the owner's)
+  'invoice.billedVia.app_store': 'GAP-MOD10-120',
+  'invoice.billedVia.flutterwave': 'GAP-MOD10-120',
+  'invoice.billedVia.google_play': 'GAP-MOD10-120',
+  'invoice.credit': 'GAP-MOD10-120',
+  'invoice.date': 'GAP-MOD10-120',
+  'invoice.kind.purchase': 'GAP-MOD10-120',
+  'invoice.kind.renewal': 'GAP-MOD10-120',
+  'invoice.kind.trial_conversion': 'GAP-MOD10-120',
+  'invoice.kind.upgrade': 'GAP-MOD10-120',
+  'invoice.number': 'GAP-MOD10-120',
+  'invoice.paidThrough': 'GAP-MOD10-120',
+  'invoice.product.black_badge': 'GAP-MOD10-120',
+  'invoice.product.gold_monthly': 'GAP-MOD10-120',
+  'invoice.product.premium_monthly': 'GAP-MOD10-120',
+  'invoice.regNo': 'GAP-MOD10-120',
+  'invoice.subtotal': 'GAP-MOD10-120',
+  'invoice.title': 'GAP-MOD10-120',
+  'invoice.total': 'GAP-MOD10-120',
+  // GAP-MOD15-35: 6 (P-1084, the website's own wording: meta description, image alts, landmark labels)
+  'site.footer.navLabel': 'GAP-MOD15-35',
+  'site.header.homeLabel': 'GAP-MOD15-35',
+  'site.header.navLabel': 'GAP-MOD15-35',
+  'site.home.description': 'GAP-MOD15-35',
+  'site.home.image1Alt': 'GAP-MOD15-35',
+  'site.home.image2Alt': 'GAP-MOD15-35',
+  // GAP-MOD10-121: 4 (P-1090, the billing web app's own wording: service status and title)
+  'web.status.checking': 'GAP-MOD10-121',
+  'web.status.running': 'GAP-MOD10-121',
+  'web.status.unreachable': 'GAP-MOD10-121',
+  'web.title': 'GAP-MOD10-121',
+  // GAP-STD17-05: 17 (P-1085, the singular forms of member-facing counts, ours: "1 member",
+  // "1 day"; the plural wording is the existing copy)
+  'as1.cleared.creditDays': 'GAP-STD17-05',
+  'as1.side.sentWithin': 'GAP-STD17-05',
+  'billing.lapse.tally.photos': 'GAP-STD17-05',
+  'billing.lapse.tally.photos.any': 'GAP-STD17-05',
+  'billing.lapse.tally.clips': 'GAP-STD17-05',
+  'billing.lapse.tally.clips.any': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations.any': 'GAP-STD17-05',
+  'billing.trial.offerDays': 'GAP-STD17-05',
+  'chat.image.countLabel': 'GAP-STD17-05',
+  'deck.openingSoon.waiting': 'GAP-STD17-05',
+  'filters.count.aboutSpecs': 'GAP-STD17-05',
+  'groups.memberCount': 'GAP-STD17-05',
+  'h6.appeal.sentWithin': 'GAP-STD17-05',
+  'likesFilter.applyCount': 'GAP-STD17-05',
+  'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
+  'requests.daysLeftCount': 'GAP-STD17-05',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -118,5 +168,13 @@ export type PlaceholderGap =
   | 'GAP-MOD09-94'
   | 'GAP-MOD09-47'
   | 'GAP-MOD02-15'
+  // P-1085: plural forms of member-facing counts, raised by api-coordinator on 26 Dec 2026.
+  | 'GAP-STD17-05'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
-  | 'GAP-MOD02-10';
+  | 'GAP-MOD02-10'
+  // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-120'
+  // P-1084: the website's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD15-35'
+  // P-1090: the billing web app's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-121';

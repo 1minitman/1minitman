@@ -23,6 +23,15 @@ export interface Rendition {
   bytes: Uint8Array;
 }
 
+/**
+ * The named sizes of a profile photo (P-1106, TRX-880), stored as `variants.<name>` beside the
+ * renditions. Provider rule: `avatar` is a 256 x 256 square crop, WebP, at most 20 KB; `card` is
+ * 720 x 960 (3:4), AVIF or WebP, at most 80 KB (STD-03 §9.1); `full` is the full-size rendition
+ * the photo has today. Photos only: a chat image, a clip or a voice recording has none.
+ */
+export const PHOTO_SIZES = ['avatar', 'card', 'full'] as const;
+export type PhotoSize = (typeof PHOTO_SIZES)[number];
+
 export interface TranscodeResult {
   /** The renditions to store; the first is the one the face matcher and moderator look at. */
   renditions: Rendition[];
@@ -35,6 +44,11 @@ export interface TranscodeResult {
    * larger. Clips and voice recordings leave it out.
    */
   blurred?: Rendition | null;
+  /**
+   * Photos only (P-1106): the named sizes of {@link PHOTO_SIZES}, each stored under
+   * `variants.<size>` as well; `variants.review` stays the first rendition. Other kinds leave it out.
+   */
+  sized?: Partial<Record<PhotoSize, Rendition>> | null;
   /** A photo with a colour filter never becomes active ([SQL] CHECK). */
   colourFilterDetected: boolean;
   width: number | null;

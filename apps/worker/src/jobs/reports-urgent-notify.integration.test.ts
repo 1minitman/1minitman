@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
 import { adminChannel } from '../realtime/admin-events';
@@ -349,6 +351,49 @@ describe.skipIf(!ready)('reports.urgent_notify on PostgreSQL (P-0651)', () => {
       permission: testPermission,
     });
     expect((await bellsOf(urgent.id)).map((b) => b.admin_id)).toEqual([holder]);
+  });
+
+  // P-1086 (TRX-862; P-1082 #12): reports.unbelled_alert_minutes at its seeded 15.
+  test('a report nobody covers for 15 minutes raises job.failed once by its id; a newer one, and an older one that rang, do not; each is still taken again', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    // A permission nobody holds (the file's own one gains a holder in an earlier test).
+    const nobody = `test.unbelled_${letters(run)}`;
+    await owner`INSERT INTO admin_permissions (key, domain, description)
+                VALUES (${nobody}, 'test', 'P-1086 test permission that nobody holds')`;
+    try {
+      const old = await report('harass', 'GH');
+      const recent = await report('harass', 'GH');
+      await owner`UPDATE reports SET created_at = now() - interval '20 minutes' WHERE id = ${old.id}`;
+      await owner`UPDATE reports SET created_at = now() - interval '5 minutes' WHERE id = ${recent.id}`;
+      const options = {
+        onlyReports: [old.id, recent.id],
+        permission: nobody,
+        notifier: postgresFailureNotifier(worker),
+      };
+      for (let n = 0; n < 2; n += 1) {
+        const outcome = await notifyUrgentReports(worker, null, {
+          ...options,
+          logger: recordingLogger(),
+        });
+        expect(outcome.unbelled).toBe(2);
+      }
+      expect(await watcher.jobFailed('reports.urgent_notify', old.id)).toBe(1);
+      expect(await watcher.jobFailed('reports.urgent_notify', recent.id)).toBe(0);
+      // An old report that someone covers rings, and never alerts.
+      const rung = await report('harass', 'GH');
+      await owner`UPDATE reports SET created_at = now() - interval '20 minutes' WHERE id = ${rung.id}`;
+      await admin('global', null);
+      const outcome = await notifyUrgentReports(worker, null, {
+        logger: recordingLogger(),
+        onlyReports: [rung.id],
+        notifier: postgresFailureNotifier(worker),
+      });
+      expect(outcome).toMatchObject({ reports: 1, unbelled: 0 });
+      expect(await watcher.jobFailed('reports.urgent_notify', rung.id)).toBe(0);
+    } finally {
+      await watcher.remove();
+      await owner`DELETE FROM admin_permissions WHERE key = ${nobody}`;
+    }
   });
 
   test('the job’s wiring tells cases.read holders, and a failed frame is logged, not fatal', async () => {

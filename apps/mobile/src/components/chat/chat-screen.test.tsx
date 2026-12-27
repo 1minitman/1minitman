@@ -903,7 +903,7 @@ describe('D9 photos (P-0817)', () => {
       { uri: 'https://media.example.test/a.jpg' },
     ]);
     expect(screen.getByTestId(`chat.photo.${photo(0, null).id}`).props.accessibilityLabel).toBe(
-      'Photo 1 of 2',
+      'Photo 1 of 2 from Amaka',
     );
     expect(screen.getByTestId(`chat.photo.none.${photo(1, null).id}`)).toHaveTextContent(
       'Photo not available',

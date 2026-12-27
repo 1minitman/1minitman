@@ -121,6 +121,8 @@ test('Before you go: any reasons that fit, Keep closes it; Cancel sends them onc
   await expect(page.getByTestId('manage.cancelled')).toContainText(
     'Cancelled. Your plan ends on 10 Jan 2027.',
   );
+  // P-1080 (TRX-856): the answer to Cancel is announced as a status.
+  await expect(page.getByTestId('manage.cancelled').getByRole('status')).toHaveCount(1);
   const [cancel] = sent(seen, 'POST /v1/billing/flutterwave/subscription/cancel');
   expect(cancel?.body).toEqual({ reasons: ['cost', 'few'] });
   expect(cancel?.headers['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/);

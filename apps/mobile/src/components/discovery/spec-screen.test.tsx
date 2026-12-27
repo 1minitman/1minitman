@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
-import SpecProfileScreen from '@/app/spec/[id]';
+import { AccessibilityInfo, Dimensions } from 'react-native';
+import SpecProfileScreen, { PHOTO_WINDOW } from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { profileCalls } from '@/lib/profile';
@@ -144,7 +144,9 @@ describe('D4 a spec profile', () => {
     await open();
     expect(await screen.findByText('Amaka, 27')).toBeOnTheScreen();
     expect(calls.spec).toHaveBeenCalledWith(ID);
-    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe('Photo 1 of 2');
+    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe(
+      'Photo 1 of 2 of Amaka',
+    );
     expect(screen.getByTestId('spec.photoCount')).toHaveTextContent('Photo 1 of 2');
     expect(screen.getByTestId('spec.verified')).toBeOnTheScreen();
     expect(screen.getByTestId('spec.distance')).toHaveTextContent('Within 5 km');
@@ -450,5 +452,58 @@ describe('D4 a spec profile', () => {
     calls.spec.mockReturnValue(new Promise<SpecProfile>(() => {}));
     await open();
     expect(screen.getByTestId('spec.loading')).toBeOnTheScreen();
+  });
+
+  it('with reduced motion the actions sheet fades in, never slides (P-1077)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    // The sheet's own host element, up to the Modal that presents it.
+    type HostNode = { props: { animationType?: string }; parent: HostNode | null };
+    let node: HostNode | null = screen.getByTestId('spec.actions') as unknown as HostNode;
+    while (node && node.props.animationType === undefined) node = node.parent;
+    expect(node?.props.animationType).toBe('fade');
+  });
+
+  it('shows each photo at the card size, keyed by its media id; the URL when there is no size (P-1104)', async () => {
+    const media = '0190f0f0-0000-7000-8000-0000000000aa';
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      photo_variants_list: [
+        { media_id: media, avatar: null, card: 'https://m.test/1-card.webp', full: null },
+        { media_id: media.replace('aa', 'ab'), avatar: null, card: null, full: null },
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0').props.source).toEqual([
+      { uri: 'https://m.test/1-card.webp', cacheKey: `${media}:card` },
+    ]);
+    expect(screen.getByTestId('spec.photo.1').props.source).toEqual([
+      { uri: PROFILE.photo_urls[1], cacheKey: `${media.replace('aa', 'ab')}:original` },
+    ]);
+  });
+
+  it('loads the photo shown and its neighbours only, never all at once (P-1103)', async () => {
+    const urls = [1, 2, 3, 4].map((n) => `https://media.example.test/${n}.webp`);
+    calls.spec.mockResolvedValue({ ...PROFILE, photo_urls: urls });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.1')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.2.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3.later')).toHaveProp(
+      'accessibilityLabel',
+      'Photo 4 of 4 of Amaka',
+    );
+    // Paged to the third photo: the first is let go, the fourth comes in.
+    await fireEvent(screen.getByTestId('spec.photos'), 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { x: 2 * Dimensions.get('window').width, y: 0 } },
+    });
+    expect(screen.getByTestId('spec.photo.0.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3')).toBeOnTheScreen();
+    expect(PHOTO_WINDOW).toBe(1);
   });
 });

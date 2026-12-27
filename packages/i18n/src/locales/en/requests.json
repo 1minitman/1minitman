@@ -6,7 +6,7 @@
   "requests.empty.pending": "No message requests right now.",
   "requests.empty.filtered": "Nothing filtered.",
   "requests.nameAge": "{name}, {age}",
-  "requests.daysLeft": "{days} days left to reply",
+  "requests.daysLeftCount": "{days, plural, one {# day} other {# days}} left to reply",
   "requests.acceptName": "Accept {name}",
   "requests.declineName": "Decline {name}",
   "requests.decline": "Decline",

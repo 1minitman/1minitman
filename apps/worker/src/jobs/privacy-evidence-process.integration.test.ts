@@ -36,8 +36,10 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
         variants: target('media-variants'),
       },
     });
-    const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9]);
-    const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9]);
+    const JPEG = Uint8Array.from([
+      0xff, 0xd8, 0xff, 0xe1, 0, 4, 1, 2, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9,
+    ]);
+    const STRIPPED = Uint8Array.from([0xff, 0xd8, 0xff, 0xda, 0, 2, 9, 0xff, 0xd9]);
     const PDF = new TextEncoder().encode('%PDF-1.4 synthetic');
     const requests: string[] = [];
 

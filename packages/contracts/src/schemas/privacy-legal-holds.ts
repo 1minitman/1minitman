@@ -13,8 +13,15 @@ import { boundedText } from './text';
 
 const At = z.iso.datetime();
 
-/** `legal_holds.scope_kind` CHECK (0001, 0164), in that order. */
-export const LEGAL_HOLD_SCOPES = ['user', 'report', 'conversation', 'contact_submission'] as const;
+/** `legal_holds.scope_kind` CHECK (0001, 0164, 0313), in that order. */
+export const LEGAL_HOLD_SCOPES = [
+  'user',
+  'report',
+  'conversation',
+  'contact_submission',
+  // P-1058 (TRX-834): an application, so applications.purge can respect a hold (DB-06 row 24).
+  'job_application',
+] as const;
 export const LegalHoldScopeSchema = z.enum(LEGAL_HOLD_SCOPES).openapi('LegalHoldScope');
 export type LegalHoldScope = z.infer<typeof LegalHoldScopeSchema>;
 

@@ -161,7 +161,7 @@ export function PromptRow({
       </p>
       {refused ? (
         <div data-testid="prompt.refused">
-          <Notice tone="warning" title={refused} />
+          <Notice live tone="warning" title={refused} />
         </div>
       ) : null}
       <div className="flex gap-2">

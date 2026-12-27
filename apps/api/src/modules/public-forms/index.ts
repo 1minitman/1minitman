@@ -7,6 +7,7 @@ export { stripHtml, stripHtmlDeep } from './domain/strip-html';
 export { createFormTokens, LOCAL_FORM_TOKEN_KEY } from './domain/token';
 export type { FormTokens, TokenCheck } from './domain/token';
 export {
+  FORM_POLICIES,
   FORM_TOKEN_FIELD,
   HONEYPOT_FIELD,
   overFormLimit,

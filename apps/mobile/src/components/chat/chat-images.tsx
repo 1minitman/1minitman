@@ -73,10 +73,13 @@ export const ImageGrid = ({
   message,
   dataSaver,
   onBroken,
+  from = null,
 }: {
   message: Pick<Message, 'id' | 'attachments'>;
   dataSaver: boolean;
   onBroken: () => void;
+  /** The other member's name for their photos (P-1076); null for the member's own. */
+  from?: string | null;
 }) => {
   const t = useTranslate();
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
@@ -84,9 +87,10 @@ export const ImageGrid = ({
   return (
     <View className="flex-row flex-wrap gap-1" testID={`chat.photos.${message.id}`}>
       {ordered.map((attachment) => {
-        const label = fillMessage(t('chat.image.label'), {
+        const label = fillMessage(t(from ? 'chat.image.labelFrom' : 'chat.image.label'), {
           position: attachment.position + 1,
           count: ordered.length,
+          ...(from ? { name: from } : {}),
         });
         if (!attachment.url) {
           return (

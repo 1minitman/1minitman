@@ -116,6 +116,35 @@ describe.skipIf(!databaseTestsReady)('web_uploads.scan', () => {
     expect((await state(pdf.id))?.scanned).toBe(true);
   });
 
+  test('P-1055: a PDF that acts on open or a DOCX that is only a zip is rejected_type, before the scanner', async () => {
+    const { store, objects } = memoryWebUploadStore();
+    const acting = await insertUpload(worker, made, objects, {
+      mimeType: 'application/pdf',
+      bytes: new TextEncoder().encode(
+        '%PDF-1.7\n1 0 obj << /Type /Catalog /OpenAction 2 0 R >> endobj\n%%EOF\n',
+      ),
+    });
+    const anyZip = await insertUpload(worker, made, objects, {
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      bytes: Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]),
+    });
+    const plain = await insertUpload(worker, made, objects, {
+      mimeType: 'application/pdf',
+      bytes: new TextEncoder().encode('%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n'),
+    });
+    const { scanner, seen } = fixedScanner('clean');
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner,
+      appEnv: 'production',
+      onlyIds: [acting.id, anyZip.id, plain.id],
+    });
+    expect(outcome).toEqual({ clean: 1, infected: 0, rejectedType: 2, unavailable: 0, missing: 0 });
+    expect(seen).toHaveLength(1);
+    expect((await state(acting.id))?.scan_status).toBe('rejected_type');
+    expect((await state(anyZip.id))?.scan_status).toBe('rejected_type');
+    expect((await state(plain.id))?.scan_status).toBe('clean');
+  });
+
   test('in production an image stays pending even when the scanner says clean; a PDF is marked clean', async () => {
     const { store, objects, puts } = memoryWebUploadStore();
     const photo = await insertUpload(worker, made, objects, { bytes: jpeg() });

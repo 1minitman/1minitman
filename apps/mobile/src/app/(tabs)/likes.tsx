@@ -1,7 +1,7 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { memo, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -20,6 +20,8 @@ import {
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { useFlag } from '@/stores/flags';
 import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount } from '@/lib/a11y-focus';
+import { photoCacheKey, photoUri } from '@/lib/photo';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -32,6 +34,8 @@ const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
  * (P-0698); a blurred one opens nothing and carries no id.
  */
 export default function LikesScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const [direction, setDirection] = useState<LikesDirection>('received');
   const [more, setMore] = useState<{
@@ -160,7 +164,7 @@ export default function LikesScreen() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D7">
       <ScrollView contentContainerClassName="grow px-4 pb-8">
-        <Text variant="h2" className="pt-2">
+        <Text ref={titleRef} variant="h2" className="pt-2" accessibilityRole="header">
           {t('likes.title')}
         </Text>
         {summary.data && summary.data.new_likes > 0 ? (
@@ -211,16 +215,28 @@ export default function LikesScreen() {
  * label (rule 19): a plain view, except a "somewhat", which opens MF1's one-sided view ("Someone is
  * curious", P-0884; it carries no id either). One that shows who opens their profile (P-0698).
  */
-const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
+const LikeTileView = ({ item, index }: { item: LikeItem; index: number }) => {
   const t = useTranslate();
   const router = useRouter();
   const kind = t(`likes.kind.${item.kind}`);
-  const photo = item.blurred ? item.blurred_photo_url : item.photo_url;
+  // P-1104: a sharp tile loads the card size (3:4), cached by media id; a blurred one keeps the
+  // server's blurred copy, which has no sizes.
+  const photo = item.blurred
+    ? item.blurred_photo_url
+    : photoUri(item.photo_url, item.photo_variants, 'card');
+  const cacheKey = item.blurred
+    ? undefined
+    : photoCacheKey(item.photo_media_id, item.photo_variants, 'card');
   const body = (
     <>
       <View className="aspect-[3/4] w-full bg-border">
         {photo ? (
-          <RemoteImage uri={photo} className="h-full w-full" blurRadius={item.blurred ? 20 : 0} />
+          <RemoteImage
+            uri={photo}
+            {...(cacheKey ? { cacheKey } : {})}
+            className="h-full w-full"
+            blurRadius={item.blurred ? 20 : 0}
+          />
         ) : null}
       </View>
       <View className="gap-0.5 p-2">
@@ -272,3 +288,6 @@ const LikeTile = ({ item, index }: { item: LikeItem; index: number }) => {
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const LikeTile = memo(LikeTileView);

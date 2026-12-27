@@ -246,7 +246,7 @@ function Matrix() {
         onConfirm={send}
       />
       {editing ? (
-        <Notice className="mb-4" title={t('admin.matrix.editing_title')}>
+        <Notice live className="mb-4" title={t('admin.matrix.editing_title')}>
           <span data-testid="matrix.editing">
             {total === 0
               ? t('admin.matrix.editing_none')

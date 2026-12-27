@@ -4,6 +4,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import { headObject, putObject } from '@1minitman/storage';
 import { startLocalS3 } from '@1minitman/storage/testing';
 import postgres from 'postgres';
+import { erasureLogKey, listErasureLog, type ErasureLogStorage } from '../erasure/log';
 import type { ExportStorage } from '../exports/settings';
 import type { MediaStorage } from '../media/settings';
 import {
@@ -13,6 +14,8 @@ import {
   migrationUrl,
   workerUrl,
 } from '../platform/test-database';
+import { postgresFailureNotifier } from '../platform/failure-notifier';
+import { testAdminHolding } from '../platform/test-admins';
 import { recordingLogger } from '../platform/test-support';
 import { createErasureRun, ErasureRefusedError, runErasure } from './erasure-run';
 import { createExportBuild, memberExportKey } from './export-build';
@@ -53,6 +56,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
   };
   const exportsOk: ExportStorage = { ok: true, target: target('exports') };
   const storage = { media, exports: exportsOk };
+  const logOk: ErasureLogStorage = { ok: true, target: target('backups') };
   const run = crypto.randomUUID().slice(0, 8);
   const users: string[] = [];
   const groups: string[] = [];
@@ -766,6 +770,93 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(await templateOf(unbanned.userId)).toEqual({ deleted: true, fingerprint: false });
   });
 
+  test('P-1063: a reported photo of the erased member is frozen in the run, before its live objects go; the copy stays', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const reporter = await member();
+    const reportId = await report(reporter, me);
+    // A processed photo: its clean original and its `review` rendition.
+    const image = await photo(me);
+    const renditionKey = `u/${me}/${image.id}/review.webp`;
+    await put(media.targets.variants, renditionKey, new Uint8Array([7, 8, 9]));
+    await owner`UPDATE media_assets
+                   SET variants = ${JSON.stringify({ review: { key: renditionKey, mime: 'image/webp', bytes: 3 } })}::text::jsonb
+                 WHERE id = ${image.id}::uuid`;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id)
+      VALUES (${reportId}::uuid, 'media', ${image.id}::uuid) RETURNING id::text AS id`;
+
+    const counts = await runErasure(worker, storage, { onlyIds: [deletionId] });
+    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 1, exports: 0 });
+
+    // The copy was made from the live rendition, so before the purge deleted it.
+    const copyKey = `e/frozen/r/${reportId}/${row!.id}`;
+    const [evidence] = await owner<
+      { frozen_state: string; frozen_key: string; frozen_mime: string; media_id: string | null }[]
+    >`SELECT frozen_state, frozen_key, frozen_mime, media_id::text AS media_id
+        FROM report_evidence WHERE id = ${row!.id}::uuid`;
+    expect(evidence).toEqual({
+      frozen_state: 'copied',
+      frozen_key: copyKey,
+      frozen_mime: 'image/webp',
+      media_id: null,
+    });
+    expect(await headObject(media.targets.originals, copyKey)).toEqual(
+      expect.objectContaining({ bytes: 3 }),
+    );
+    // The live objects and the asset row are gone.
+    expect(await headObject(media.targets.originals, image.key)).toBeNull();
+    expect(await headObject(media.targets.variants, renditionKey)).toBeNull();
+    expect(
+      await owner`SELECT 1 FROM media_assets WHERE id = ${image.id}::uuid`.then((r) => r.length),
+    ).toBe(0);
+  });
+
+  test('P-1063: a frozen copy that cannot be written fails the deletion before anything goes', async () => {
+    const { userId: me, deletionId } = await dueMember();
+    const reporter = await member();
+    const reportId = await report(reporter, me);
+    const image = await photo(me);
+    const renditionKey = `u/${me}/${image.id}/review.webp`;
+    await put(media.targets.variants, renditionKey, new Uint8Array([7, 8, 9]));
+    await owner`UPDATE media_assets
+                   SET variants = ${JSON.stringify({ review: { key: renditionKey, mime: 'image/webp', bytes: 3 } })}::text::jsonb
+                 WHERE id = ${image.id}::uuid`;
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id)
+      VALUES (${reportId}::uuid, 'media', ${image.id}::uuid) RETURNING id::text AS id`;
+    // The evidence token's store is unreachable: the rendition reads, the copy cannot be written.
+    const unreachable = { ...media.targets.originals, endpoint: 'http://127.0.0.1:9' };
+    const broken: MediaStorage = {
+      ...(media as Extract<MediaStorage, { ok: true }>),
+      evidence: { quarantine: unreachable, originals: unreachable },
+    };
+
+    const counts = await runErasure(
+      worker,
+      { media: broken, exports: exportsOk },
+      { onlyIds: [deletionId], logger: recordingLogger() },
+    );
+    expect(counts).toEqual({ executed: 0, held: 0, failed: 1, media: 0, exports: 0 });
+    expect(await deletionRow(deletionId)).toEqual(
+      expect.objectContaining({ status: 'scheduled', executed: false, attempts: 1 }),
+    );
+    const [user] = await owner<{ status: string; deleted: boolean; email: string }[]>`
+      SELECT status::text AS status, deleted_at IS NOT NULL AS deleted, email
+        FROM users WHERE id = ${me}::uuid`;
+    expect({ ...user }).toEqual(
+      expect.objectContaining({ status: 'deletion_pending', deleted: false }),
+    );
+    expect(user!.email).toContain(`p0697.${run}.`);
+    const [asset] = await owner<{ deleted: boolean }[]>`
+      SELECT deleted_at IS NOT NULL AS deleted FROM media_assets WHERE id = ${image.id}::uuid`;
+    expect(asset).toEqual({ deleted: false });
+    expect(await headObject(media.targets.originals, image.key)).not.toBeNull();
+    expect(await headObject(media.targets.variants, renditionKey)).not.toBeNull();
+    const [evidence] = await owner<{ frozen_state: string | null; media_id: string | null }[]>`
+      SELECT frozen_state, media_id::text AS media_id FROM report_evidence WHERE id = ${row!.id}::uuid`;
+    expect({ ...evidence }).toEqual({ frozen_state: null, media_id: image.id });
+  });
+
   test('a held member is skipped and counted; a deletion not yet due is left alone', async () => {
     const held = await dueMember();
     const image = await photo(held.userId);
@@ -814,12 +905,51 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     expect(user!.status).toBe('deletion_pending');
   });
 
+  // P-1086 (TRX-862; P-1082 #12): erasure.alert_after_attempts at its seeded 3.
+  test('a deletion at its third failed attempt alerts once by its id, and is still tried on every run; one with fewer failures never alerts', async () => {
+    const watcher = await testAdminHolding(worker.sql, ['jobs.read']);
+    try {
+      const stuck = await dueMember();
+      const fresh = await dueMember();
+      await archive(stuck.userId);
+      await archive(fresh.userId);
+      await owner`UPDATE account_deletions SET attempts = 1 WHERE id = ${stuck.deletionId}::uuid`;
+      const unreachable: ExportStorage = {
+        ok: true,
+        target: { ...exportsOk.target, endpoint: 'http://127.0.0.1:9' },
+      };
+      const options = {
+        onlyIds: [stuck.deletionId, fresh.deletionId],
+        notifier: postgresFailureNotifier(worker),
+      };
+      // Run one: attempts 2 and 1, no alert yet.
+      expect((await runErasure(worker, { media, exports: unreachable }, options)).failed).toBe(2);
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(0);
+      // Run two: attempts 3 and 2; the first alerts, the second does not.
+      expect((await runErasure(worker, { media, exports: unreachable }, options)).failed).toBe(2);
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(1);
+      expect(await watcher.jobFailed('erasure.run', fresh.deletionId)).toBe(0);
+      // Runs three and four on the stuck one: still tried (attempts 5), no second alert.
+      const only = { ...options, onlyIds: [stuck.deletionId] };
+      for (let n = 0; n < 2; n += 1) {
+        expect((await runErasure(worker, { media, exports: unreachable }, only)).failed).toBe(1);
+      }
+      expect(await deletionRow(stuck.deletionId)).toEqual(
+        expect.objectContaining({ status: 'scheduled', attempts: 5 }),
+      );
+      expect(await watcher.jobFailed('erasure.run', stuck.deletionId)).toBe(1);
+    } finally {
+      await watcher.remove();
+    }
+  });
+
   test('production is refused until the tombstone is ruled and counsel signs; elsewhere storage is required', async () => {
     const quiet = recordingLogger();
     const job = (appEnv: string, configured: boolean) =>
       createErasureRun({
         media: () => (configured ? media : { ok: false, missing: ['R2_BUCKET_ORIGINALS'] }),
         exports: () => (configured ? exportsOk : { ok: false, missing: ['R2_BUCKET_EXPORTS'] }),
+        log: () => (configured ? logOk : { ok: false, missing: ['R2_BACKUPS_ACCESS_KEY_ID'] }),
         appEnv: () => appEnv,
       });
     const aborted = AbortSignal.abort();
@@ -832,9 +962,69 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('erasure.run', () => {
     ).rejects.toBeInstanceOf(ErasureRefusedError);
     await expect(
       job('staging', false).handle({}, { database: worker, logger: quiet, signal: aborted }),
-    ).rejects.toThrow('erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS');
+    ).rejects.toThrow(
+      'erasure.run is not configured: set R2_BUCKET_ORIGINALS, R2_BUCKET_EXPORTS, R2_BACKUPS_ACCESS_KEY_ID',
+    );
     // Local without storage: a warning, then a run (stopped at once here: the run is cancelled).
     await job('local', false).handle({}, { database: worker, logger: quiet, signal: aborted });
     expect(quiet.lines.some((line) => line.message.includes('objects skipped'))).toBe(true);
+  });
+
+  // P-1060 (TRX-836; 1MM-DB-06 §10.2): the erasure log outside the database.
+  const loggedAt = async (id: string) =>
+    (
+      await owner<{ logged: boolean }[]>`
+        SELECT erasure_logged_at IS NOT NULL AS logged FROM account_deletions WHERE id = ${id}::uuid`
+    )[0]!.logged;
+  const logEntriesFor = async (deletionId: string) =>
+    (await listErasureLog(logOk.target)).entries.filter((e) => e.deletion_id === deletionId);
+
+  test('P-1060: an executed erasure writes one log object, ids and time only, and sets erasure_logged_at', async () => {
+    const { userId, deletionId } = await dueMember();
+    const counts = await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(counts.executed).toBe(1);
+    expect(await loggedAt(deletionId)).toBe(true);
+    const entries = await logEntriesFor(deletionId);
+    expect(entries).toHaveLength(1);
+    const [entry] = entries;
+    expect(Object.keys(entry!).sort()).toEqual(['deletion_id', 'executed_at', 'user_id']);
+    expect(entry!.user_id).toBe(userId);
+    const [row] = await owner<{ executed_at: Date }[]>`
+      SELECT executed_at FROM account_deletions WHERE id = ${deletionId}::uuid`;
+    expect(entry!.executed_at).toBe(row!.executed_at.toISOString());
+    expect(await headObject(logOk.target, erasureLogKey(entry!))).not.toBeNull();
+
+    // A second run writes nothing more.
+    await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(await logEntriesFor(deletionId)).toHaveLength(1);
+  });
+
+  test('P-1060: a failed log write keeps the erasure, leaves erasure_logged_at NULL, and the next run writes it', async () => {
+    const { userId, deletionId } = await dueMember();
+    const unreachable: ErasureLogStorage = {
+      ok: true,
+      target: { ...target('backups'), endpoint: 'http://127.0.0.1:9' },
+    };
+    const logger = recordingLogger();
+    const counts = await runErasure(
+      worker,
+      { ...storage, log: unreachable },
+      { onlyIds: [deletionId], logger },
+    );
+    expect(counts).toEqual({ executed: 1, held: 0, failed: 0, media: 0, exports: 0 });
+    expect(await deletionRow(deletionId)).toEqual(
+      expect.objectContaining({ status: 'executed', executed: true }),
+    );
+    expect(await loggedAt(deletionId)).toBe(false);
+    const failure = logger.lines.find((line) => line.message.includes('erasure log write failed'));
+    expect(failure).toBeDefined();
+    expect(JSON.stringify(failure)).not.toContain(userId);
+    expect(await logEntriesFor(deletionId)).toHaveLength(0);
+
+    // The next run catches up before it looks for due deletions.
+    const next = await runErasure(worker, { ...storage, log: logOk }, { onlyIds: [deletionId] });
+    expect(next.executed).toBe(0);
+    expect(await loggedAt(deletionId)).toBe(true);
+    expect(await logEntriesFor(deletionId)).toHaveLength(1);
   });
 });

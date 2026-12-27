@@ -309,7 +309,7 @@ export const adminAgeCheckDocumentRoute = createRoute({
   path: '/age-checks/{id}/document',
   summary: 'Open the ID a member sent for an age check',
   description:
-    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. The ID is kept after the decision for `retention.age_check_id_days` (12 months, DB-06) and opens in that time; then `retention.purge` deletes it, and the route answers 404 `not_found` (P-1053). Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(
@@ -445,7 +445,7 @@ export const adminReportEvidenceRoute = createRoute({
   path: '/reports/{id}/evidence',
   summary: 'Open a report’s frozen evidence',
   description:
-    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A screenshot or reported media item links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one, so it outlives the live asset (P-1063, GAP-MOD09-101); until then, to the live asset.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found', 'dependency_unavailable'),
@@ -595,7 +595,7 @@ export const adminAppealEvidenceRoute = createRoute({
   path: '/appeals/{id}/evidence',
   summary: 'Open an appeal’s screenshots',
   description:
-    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`.',
+    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found'),

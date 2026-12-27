@@ -135,7 +135,13 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     // PM8's voice answers (P-0800). Set here as well as through the expo-audio plugin: its 58.0.12
     // plugin drops the iOS key (`withAudio` discards the permissions plugin's result), so without
     // this the build would have no microphone purpose and recording would crash on iOS.
-    infoPlist: { NSMicrophoneUsageDescription: MICROPHONE_PURPOSE },
+    infoPlist: {
+      NSMicrophoneUsageDescription: MICROPHONE_PURPOSE,
+      // P-1112 (TRX-886): the app's only encryption is HTTPS and the operating system's own
+      // (Keychain, platform crypto), which is exempt; without this key App Store Connect asks
+      // the export-compliance questions on every upload.
+      ITSAppUsesNonExemptEncryption: false,
+    },
   },
   android: {
     adaptiveIcon: {
@@ -146,17 +152,33 @@ const appConfig = ({ config }: ConfigContext): ExpoConfig => ({
     // P-1044 (1MM-STD-12 section 3.4): nothing of the app's goes into Android's cloud or
     // device-to-device backups (the refresh token is device-only anyway).
     allowBackup: false,
+    // P-1112 (TRX-886): permissions that libraries' manifests or the template add and nothing in
+    // the app uses. The photo library goes through the system picker, which needs no storage
+    // permission; screen-capture protection (`usePreventScreenCapture`) needs no media read; no
+    // screen draws over other apps.
+    blockedPermissions: [
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+    ],
   },
   web: { favicon: './assets/images/favicon.png' },
   plugins: [
     'expo-router',
     'expo-font',
-    'expo-secure-store',
+    // P-1112: no Face ID purpose: nothing is stored behind biometric authentication.
+    ['expo-secure-store', { faceIDPermission: false }],
     // Foreground location only (C6): no background or "always" permission, on either platform.
     [
       'expo-location',
       {
         locationWhenInUsePermission: LOCATION_PURPOSE,
+        // P-1112: `false` removes the plugin's generic purposes for what the app never asks:
+        // "Always" location and motion (which also leaves the motion-activity code out).
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
         isIosBackgroundLocationEnabled: false,
         isAndroidBackgroundLocationEnabled: false,
         isAndroidForegroundServiceEnabled: false,

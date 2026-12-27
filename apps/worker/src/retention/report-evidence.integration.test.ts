@@ -418,6 +418,109 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)(
       });
     });
 
+    test('P-1063: a frozen copy is deleted with its row, before it; without a store the row waits; a failed delete keeps both', async () => {
+      const r = await report();
+      const frozenRow = await evidence(r.id);
+      const plainRow = await evidence(r.id);
+      const key = `e/frozen/r/${r.id}/${frozenRow}`;
+      await owner`UPDATE report_evidence
+                     SET frozen_key = ${key}, frozen_mime = 'image/webp', frozen_at = now(),
+                         frozen_state = 'copied'
+                   WHERE id = ${frozenRow}::uuid`;
+      s3.seed('media-originals', key, new TextEncoder().encode('copy'), 'image/webp');
+      const copyStored = () => s3.objects.has(`media-originals/${key}`);
+
+      // No store: the row with a copy is not due; the plain one goes.
+      expect(await purge([r.id])).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(await exists(plainRow)).toBe(false);
+      expect(await exists(frozenRow)).toBe(true);
+
+      // A store that refuses the delete: the batch rolls back, the row and its copy stay.
+      const refusing = {
+        ...(storage() as Extract<MediaStorage, { ok: true }>).targets.originals,
+        fetch: (() =>
+          Promise.resolve(new Response('no', { status: 500 }))) as unknown as typeof fetch,
+      };
+      await expect(purge([r.id], 12, { copies: refusing })).rejects.toThrow();
+      expect(await exists(frozenRow)).toBe(true);
+      expect(copyStored()).toBe(true);
+
+      // With the store: the copy goes, then the row.
+      expect(
+        await purge([r.id], 12, {
+          copies: (storage() as Extract<MediaStorage, { ok: true }>).targets.originals,
+        }),
+      ).toEqual({
+        evidence: 1,
+        assetsReleased: 0,
+        held: 0,
+      });
+      expect(await exists(frozenRow)).toBe(false);
+      expect(copyStored()).toBe(false);
+    });
+
+    test('P-1063: the part deletes copies with the evidence token, skips them without storage in local and fails elsewhere', async () => {
+      const r = await report();
+      const row = await evidence(r.id);
+      const key = `e/frozen/r/${r.id}/${row}`;
+      await owner`UPDATE report_evidence
+                     SET frozen_key = ${key}, frozen_mime = 'image/webp', frozen_at = now(),
+                         frozen_state = 'copied'
+                   WHERE id = ${row}::uuid`;
+      s3.seed('media-originals', key, new TextEncoder().encode('copy'), 'image/webp');
+      const runPart = (part: ReturnType<typeof reportEvidenceRetentionPart>) =>
+        withRemoteConfigForTest({ [REPORT_EVIDENCE_MONTHS_KEY]: 12 }, () =>
+          part.run({ database: worker, logger: recordingLogger() }),
+        );
+      const missing = (): MediaStorage => ({ ok: false, missing: ['R2_ACCESS_KEY_ID'] });
+      await expect(
+        runPart(
+          reportEvidenceRetentionPart({
+            storage: missing,
+            appEnv: 'staging',
+            onlyReportIds: [r.id],
+          }),
+        ),
+      ).rejects.toThrow('retention.purge report-evidence is not configured: set R2_ACCESS_KEY_ID');
+      expect(
+        await runPart(
+          reportEvidenceRetentionPart({ storage: missing, appEnv: 'local', onlyReportIds: [r.id] }),
+        ),
+      ).toEqual({ evidence: 0, assetsReleased: 0, held: 0 });
+      expect(await exists(row)).toBe(true);
+
+      const deletes: string[] = [];
+      const withToken = (): MediaStorage => {
+        const base = storage();
+        if (!base.ok) return base;
+        return {
+          ...base,
+          evidence: {
+            quarantine: base.targets.quarantine,
+            originals: {
+              ...base.targets.originals,
+              fetch: ((input: string | URL | Request, init?: RequestInit) => {
+                deletes.push(`${init?.method} ${new URL(String(input)).pathname}`);
+                return fetch(input, init);
+              }) as typeof fetch,
+            },
+          },
+        };
+      };
+      expect(
+        await runPart(
+          reportEvidenceRetentionPart({
+            storage: withToken,
+            appEnv: 'staging',
+            onlyReportIds: [r.id],
+          }),
+        ),
+      ).toEqual({ evidence: 1, assetsReleased: 0, held: 0 });
+      expect(deletes).toEqual([`DELETE /media-originals/${key}`]);
+      expect(s3.objects.has(`media-originals/${key}`)).toBe(false);
+      expect(await exists(row)).toBe(false);
+    });
+
     test('an aborted job deletes nothing', async () => {
       const r = await report();
       const row = await evidence(r.id);

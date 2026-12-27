@@ -8,6 +8,7 @@ import {
 } from '@1minitman/contracts';
 import { z } from 'zod';
 import { api, parseResponse } from './api';
+import { dateLocale } from './format';
 import { reportError } from './sentry';
 
 /**
@@ -167,7 +168,7 @@ export const trialStage = (eligibility: TrialEligibility | undefined, now: numbe
   return eligibility?.eligible ? ('offer' as const) : null;
 };
 
-const tagOf = (locale: string) => (locale === 'en' ? 'en-GB' : locale);
+const tagOf = (locale: string) => dateLocale(locale);
 
 /** "28 December 2026": renewal, end and trial dates, in the member's language. */
 export const longDate = (iso: string, locale: string): string =>

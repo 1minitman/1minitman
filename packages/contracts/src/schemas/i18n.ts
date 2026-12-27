@@ -104,7 +104,12 @@ export const AdminI18nReviewSchema = z
   .openapi('AdminI18nReview');
 
 export const AdminI18nPublishSchema = z
-  .object({ locale: AppLocaleSchema, reason: AdminReasonSchema })
+  .object({
+    locale: AppLocaleSchema,
+    reason: AdminReasonSchema,
+    /** P-1095: confirms a publish that drops more than 50 retired keys at once. */
+    allow_mass_drop: z.boolean().optional(),
+  })
   .openapi('AdminI18nPublish');
 
 /** One `i18n_publishes` row: the version made live and its snapshot's size and hash. */

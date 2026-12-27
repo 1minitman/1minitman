@@ -203,7 +203,7 @@ export function ArticleEditor({
     <section aria-label={t('admin.help.editor')} data-testid="help.editor">
       {stale ? (
         <div className="mb-3" data-testid="help.stale">
-          <Notice tone="warning" title={t('admin.help.stale')}>
+          <Notice live tone="warning" title={t('admin.help.stale')}>
             <Button variant="secondary" size="compact" onClick={() => void onReload?.()}>
               {t('admin.help.load_latest')}
             </Button>

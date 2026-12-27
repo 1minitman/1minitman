@@ -47,8 +47,10 @@ export function switcherItems(
   current: SiteLocaleCode,
   path: string,
   available: readonly SiteLocaleCode[],
+  /** The locales this build makes (P-1084): a disabled locale has no page, so no link. */
+  built: readonly SiteLocaleCode[] = BUILT_LOCALES,
 ): SwitcherItem[] {
-  return BUILT_LOCALES.map((code) => {
+  return BUILT_LOCALES.filter((code) => built.includes(code)).map((code) => {
     const translated = available.includes(code);
     return {
       code,

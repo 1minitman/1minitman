@@ -290,6 +290,54 @@ describe('the media routes before the service is wired', () => {
     }
   });
 
+  test('P-1055: complete is capped per member (media.complete) before anything is read', async () => {
+    const member = crypto.randomUUID();
+    const fixed: MemberAuthPorts = {
+      ...ports,
+      tokens: {
+        verify: (token) =>
+          Promise.resolve(
+            token === 'good' ? { memberId: member, sessionId: 's', clientKind: 'app' } : null,
+          ),
+      },
+    };
+    const policies = createPolicyStore(
+      staticPolicySource([
+        {
+          key: 'media.complete',
+          scope: 'account',
+          maxRequests: 2,
+          windowSeconds: 3600,
+          lockoutSeconds: null,
+          algorithm: 'sliding_window',
+          isActive: true,
+        },
+      ]),
+    );
+    await policies.reload();
+    const root = createRouter();
+    root.use('*', requestContext(createLogger('error')));
+    root.onError(errorHandler);
+    root.notFound(notFoundHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    mountMediaRoutes(v1, {
+      guards: createMemberGuards(fixed),
+      rateLimits: { policies, limiter: createMemoryRateLimiter() },
+    });
+    root.route('/', v1);
+    const complete = () =>
+      root.request(`/v1/media/${id}/complete`, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer good' },
+      });
+    // Unwired, each allowed call answers 503; the third is refused by the cap first.
+    expect([
+      (await complete()).status,
+      (await complete()).status,
+      (await complete()).status,
+    ]).toEqual([503, 503, 429]);
+  });
+
   test('the default hand-off sends nothing: the processing row is the job', async () => {
     expect(
       await pendingRowMediaQueue.enqueue({
@@ -327,6 +375,26 @@ describe('matchesSignature (evidence on complete, GAP-MOD04-43)', () => {
       matchesSignature('image/heif', heic('mif1')),
       matchesSignature('application/pdf', pdf),
     ]).toEqual(Array(14).fill(true));
+  });
+
+  test('P-1055: an ISO base media file passes only with a brand of its declared type', () => {
+    const box = (brand: string) => bytes([0, 0, 0, 0x18], `ftyp${brand}`);
+    // HEIC and M4A files are ISO base media too: they are not clips.
+    expect(matchesSignature('video/mp4', box('heic'))).toBe(false);
+    expect(matchesSignature('video/mp4', box('M4A '))).toBe(false);
+    expect(matchesSignature('video/quicktime', box('isom'))).toBe(false);
+    expect(matchesSignature('video/quicktime', box('heic'))).toBe(false);
+    expect(matchesSignature('audio/mp4', box('heic'))).toBe(false);
+    expect(matchesSignature('audio/mp4', box('qt  '))).toBe(false);
+    expect(matchesSignature('video/mp4', box('xxxx'))).toBe(false);
+    // The brands phones write.
+    expect(
+      ['isom', 'mp42', 'mp41', 'avc1', 'iso5', 'M4V '].every((b) =>
+        matchesSignature('video/mp4', box(b)),
+      ),
+    ).toBe(true);
+    expect(matchesSignature('video/quicktime', box('qt  '))).toBe(true);
+    expect(['M4A ', 'isom', 'mp42'].every((b) => matchesSignature('audio/mp4', box(b)))).toBe(true);
   });
 
   test('P-0518: the clip and voice types match their own signatures and not each other', () => {

@@ -111,34 +111,47 @@ export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<Smo
     ),
   );
 
-  // ---- Presigned PUT on staging R2 (GAP-MOD00-38: type, size, expiry)
+  // ---- Presigned PUT on staging R2 (GAP-MOD00-38: type, size, expiry; P-1053: create-only)
   const keys: string[] = [];
   const declare = (label: string) => {
     const key = `smoke/${runId}/${label}.jpg`;
     keys.push(key);
     return { key, contentType: UPLOAD_TYPE, bytes: UPLOAD_BYTES };
   };
-  const put = (url: string, bytes: number, contentType: string) =>
-    doFetch(url, {
+  // Every header the upload answers is sent, as the apps send them (`If-None-Match: *` included,
+  // P-1053); only the type is changed where a check asks for another.
+  const put = (
+    upload: { url: string; headers: Record<string, string> },
+    bytes: number,
+    contentType: string,
+  ) =>
+    doFetch(upload.url, {
       method: 'PUT',
       body: new Uint8Array(bytes).fill(0xff),
-      headers: { 'Content-Type': contentType },
+      headers: { ...upload.headers, 'Content-Type': contentType },
     });
 
   // Without an accepted upload, the refusals below could be a bad token rather than R2's check.
   await check('r2: the declared type and size are accepted', async () => {
     const upload = options.storage.presignUpload(declare('accepted'));
-    await expectStatus(await put(upload.url, UPLOAD_BYTES, UPLOAD_TYPE), 200);
+    await expectStatus(await put(upload, UPLOAD_BYTES, UPLOAD_TYPE), 200);
     return '200';
+  });
+  // P-1053 (TRX-829): the URL is create-only; R2 refuses a second PUT once the object exists.
+  await check('r2: a second PUT to a completed upload is refused', async () => {
+    const upload = options.storage.presignUpload(declare('replace'));
+    await expectStatus(await put(upload, UPLOAD_BYTES, UPLOAD_TYPE), 200);
+    await expectStatus(await put(upload, UPLOAD_BYTES, UPLOAD_TYPE), 412);
+    return '412';
   });
   await check('r2: another type is refused', async () => {
     const upload = options.storage.presignUpload(declare('type'));
-    await expectStatus(await put(upload.url, UPLOAD_BYTES, 'image/png'), 403);
+    await expectStatus(await put(upload, UPLOAD_BYTES, 'image/png'), 403);
     return '403';
   });
   await check('r2: another size is refused', async () => {
     const upload = options.storage.presignUpload(declare('size'));
-    await expectStatus(await put(upload.url, UPLOAD_BYTES + 1, UPLOAD_TYPE), 403);
+    await expectStatus(await put(upload, UPLOAD_BYTES + 1, UPLOAD_TYPE), 403);
     return '403';
   });
   await check('r2: an expired URL is refused', async () => {
@@ -146,7 +159,7 @@ export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<Smo
       expiresInSeconds: SHORT_LIFE_SECONDS,
     });
     await sleep(EXPIRY_WAIT_MS);
-    await expectStatus(await put(upload.url, UPLOAD_BYTES, UPLOAD_TYPE), 403);
+    await expectStatus(await put(upload, UPLOAD_BYTES, UPLOAD_TYPE), 403);
     return '403';
   });
 
