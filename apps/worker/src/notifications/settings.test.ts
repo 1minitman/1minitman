@@ -75,8 +75,11 @@ describe('deliverySettingsFromEnv', () => {
     expect((refused as SenderError).message).not.toContain('RESEND_API_KEY');
   });
 
-  test('APP_ENV defaults to local', () => {
-    expect(deliverySettingsFromEnv({}, () => {}).sender.provider).toBe(CONSOLE_PROVIDER);
+  test('APP_ENV is required: none is refused, never read as local (P-1132)', () => {
+    expect(() => deliverySettingsFromEnv({}, () => {})).toThrow(/APP_ENV/);
+    expect(deliverySettingsFromEnv({ APP_ENV: 'local' }, () => {}).sender.provider).toBe(
+      CONSOLE_PROVIDER,
+    );
   });
 
   test('deliverySettingsFromProcess reads this process; the console sink writes to stdout', async () => {
@@ -182,7 +185,9 @@ describe('SMS and the inbox signal (MOD-11-WRK-01b, TRX-151)', () => {
 
 describe('the send timeout (P-1005)', () => {
   test('vendors.default.timeout_ms as the job read it, else the coded 10 s', () => {
-    expect(deliverySettingsFromEnv({}, () => {}).sendTimeoutMs).toBe(SMS_SEND_TIMEOUT_MS);
+    expect(deliverySettingsFromEnv({ APP_ENV: 'local' }, () => {}).sendTimeoutMs).toBe(
+      SMS_SEND_TIMEOUT_MS,
+    );
     expect(
       deliverySettingsFromEnv({ APP_ENV: 'local' }, () => {}, undefined, 4000).sendTimeoutMs,
     ).toBe(4000);

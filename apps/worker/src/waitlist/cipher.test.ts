@@ -21,8 +21,8 @@ describe('the waitlist field cipher (P-0645)', () => {
   });
 
   test('another key, or a changed or malformed value, does not open', async () => {
-    const cipher = fieldCipherFromEnv({ FIELD_ENCRYPTION_KEY: key() })!;
-    const other = fieldCipherFromEnv({ FIELD_ENCRYPTION_KEY: key() })!;
+    const cipher = fieldCipherFromEnv({ APP_ENV: 'local', FIELD_ENCRYPTION_KEY: key() })!;
+    const other = fieldCipherFromEnv({ APP_ENV: 'local', FIELD_ENCRYPTION_KEY: key() })!;
     const sealed = await cipher.encrypt(WAITLIST_IDENTIFIER_COLUMN, ROW, ADDRESS);
     await expect(other.decrypt(WAITLIST_IDENTIFIER_COLUMN, ROW, sealed)).rejects.toThrow();
     const changed = new Uint8Array(sealed);
@@ -34,7 +34,9 @@ describe('the waitlist field cipher (P-0645)', () => {
   });
 
   test('without a key or KMS settings there is no cipher, and production refuses a local key', () => {
-    expect(fieldCipherFromEnv({})).toBeNull();
+    // P-1132: no APP_ENV is refused, never read as local.
+    expect(() => fieldCipherFromEnv({})).toThrow(/APP_ENV/);
+    expect(fieldCipherFromEnv({ APP_ENV: 'local' })).toBeNull();
     expect(fieldCipherFromEnv({ APP_ENV: 'local', FIELD_ENCRYPTION_KEY: '   ' })).toBeNull();
     expect(fieldCipherFromEnv({ APP_ENV: 'production' })).toBeNull();
     expect(() =>

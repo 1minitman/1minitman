@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { loadEnv } from './env';
+import { appEnvFromProcess, loadEnv } from './env';
 
 const base = {
+  APP_ENV: 'local',
   WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
   QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
 };
@@ -59,7 +60,13 @@ describe('e-mail and field encryption settings (MOD-11-followup-field-cipher)', 
   });
 
   test('production needs the Resend key and sender, and refuses the local field key', () => {
-    const production = { ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' };
+    const production = {
+      ...base,
+      APP_ENV: 'production',
+      BACKUP_ENCRYPTION: 'kms',
+      // P-1132: production also signs the erasure log.
+      ERASURE_LOG_HMAC_KEY: 'k'.repeat(32),
+    };
     expect(() => loadEnv(production)).toThrow(/RESEND_API_KEY[\s\S]*EMAIL_FROM/);
     expect(() => loadEnv({ ...production, ...mail })).toThrow(
       /ADMIN_CONSOLE_ORIGIN[\s\S]*PUBLIC_SITE_URL/,
@@ -138,6 +145,7 @@ describe('SMS and inbox signal settings (MOD-11-WRK-01b, TRX-151)', () => {
       ...base,
       APP_ENV: 'production',
       BACKUP_ENCRYPTION: 'kms',
+      ERASURE_LOG_HMAC_KEY: 'k'.repeat(32), // P-1132
       RESEND_API_KEY: 're_synthetic',
       EMAIL_FROM: '1minitman <no-reply@example.test>',
       ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
@@ -187,5 +195,66 @@ describe('external alert settings (P-1087)', () => {
     }
     expect(message).toContain('ALERTS_CHAT_WEBHOOK_URL: must use https outside local');
     expect(message).not.toContain('hook-synthetic');
+  });
+});
+
+// P-1132 (TRX-906; P-1130 H2, M3, M5): the worker refuses to start on a missing environment, a
+// half-set Twilio and an unsigned erasure log in production.
+describe('start-up refusals (P-1132)', () => {
+  const production = {
+    ...base,
+    APP_ENV: 'production',
+    RESEND_API_KEY: 're_test',
+    EMAIL_FROM: 'App <noreply@example.test>',
+    ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
+    PUBLIC_SITE_URL: 'https://example.test',
+    REDIS_URL: 'redis://localhost:6379',
+    ERASURE_LOG_HMAC_KEY: 'k'.repeat(32),
+  };
+
+  test('APP_ENV is required: missing or unknown is refused, never taken as local', () => {
+    const { APP_ENV: _, ...noEnv } = base;
+    expect(() => loadEnv(noEnv)).toThrow(/APP_ENV/);
+    expect(() => loadEnv({ ...base, APP_ENV: 'prod' })).toThrow(/APP_ENV/);
+    expect(loadEnv(base).APP_ENV).toBe('local');
+  });
+
+  test('a job reads APP_ENV through appEnvFromProcess, which refuses rather than defaulting', () => {
+    expect(() => appEnvFromProcess({})).toThrow(/APP_ENV must be one of/);
+    expect(() => appEnvFromProcess({ APP_ENV: '  ' })).toThrow(/APP_ENV/);
+    expect(() => appEnvFromProcess({ APP_ENV: 'Production' })).toThrow(/APP_ENV/);
+    expect(appEnvFromProcess({ APP_ENV: ' staging ' })).toBe('staging');
+  });
+
+  test('production needs ERASURE_LOG_HMAC_KEY; elsewhere it stays optional', () => {
+    const { ERASURE_LOG_HMAC_KEY: _, ...unsigned } = production;
+    expect(() => loadEnv(unsigned)).toThrow(/ERASURE_LOG_HMAC_KEY/);
+    expect(loadEnv(production).ERASURE_LOG_HMAC_KEY).toHaveLength(32);
+    expect(loadEnv({ ...base, APP_ENV: 'staging' }).ERASURE_LOG_HMAC_KEY).toBeUndefined();
+  });
+
+  test('Twilio, as the API selects it: both credentials, and in production a Messaging Service', () => {
+    const sid = { TWILIO_ACCOUNT_SID: 'AC' + '0'.repeat(32) };
+    const both = { ...sid, TWILIO_AUTH_TOKEN: 't'.repeat(32) };
+    // One credential selects Twilio; the other is then required.
+    expect(() => loadEnv({ ...base, APP_ENV: 'staging', ...sid })).toThrow(/TWILIO_AUTH_TOKEN/);
+    // Staging: a from-number or a Messaging Service.
+    expect(() => loadEnv({ ...base, APP_ENV: 'staging', ...both })).toThrow(
+      /TWILIO_MESSAGING_SERVICE_SID/,
+    );
+    expect(
+      loadEnv({ ...base, APP_ENV: 'staging', ...both, TWILIO_FROM_NUMBER: '+15005550006' })
+        .TWILIO_FROM_NUMBER,
+    ).toBe('+15005550006');
+    // Production: only a Messaging Service.
+    expect(() => loadEnv({ ...production, ...both, TWILIO_FROM_NUMBER: '+15005550006' })).toThrow(
+      /TWILIO_MESSAGING_SERVICE_SID/,
+    );
+    expect(
+      loadEnv({ ...production, ...both, TWILIO_MESSAGING_SERVICE_SID: 'MG' + '0'.repeat(32) })
+        .TWILIO_MESSAGING_SERVICE_SID,
+    ).toStartWith('MG');
+    // Local never uses Twilio: nothing is checked there.
+    expect(loadEnv({ ...base, ...sid }).TWILIO_ACCOUNT_SID).toStartWith('AC');
   });
 });

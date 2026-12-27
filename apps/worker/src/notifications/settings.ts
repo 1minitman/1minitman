@@ -16,6 +16,7 @@ import { RedisClient } from 'bun';
 import { SMS_SEND_TIMEOUT_MS, type DeliverySettings } from './deliver';
 import { publishTimeoutMs } from '../platform/redis-timeouts';
 import { createInboxSignal, type InboxRedis } from './inbox-signal';
+import { appEnvFromProcess } from '../config/env';
 
 // What `notifications.deliver` needs from the process, read when each run starts (as the export
 // jobs do), so a worker without them still starts (MOD-11-WRK-01a, TRX-149):
@@ -77,7 +78,7 @@ export const deliverySettingsFromEnv = (
   // `vendors.default.timeout_ms`, read by the job when each run starts (P-1005, TRX-781).
   sendTimeoutMs: number = SMS_SEND_TIMEOUT_MS,
 ): DeliverySettings => {
-  const appEnv = setting(env, 'APP_ENV') ?? 'local';
+  const appEnv = appEnvFromProcess(env);
   const apiKey = setting(env, 'RESEND_API_KEY');
   const from = setting(env, 'EMAIL_FROM');
   const sender =

@@ -12,6 +12,7 @@ import {
   placeholderLivenessVendor,
   type LivenessVendorDeletion,
 } from '../verification/liveness-vendor';
+import { appEnvFromProcess } from '../config/env';
 
 /**
  * The legal ceiling on keeping a liveness video (MOD-06 plan §4.2: "after the decision, at most 30
@@ -172,4 +173,4 @@ export const createLivenessPurge = (options: { vendor: () => LivenessVendorDelet
 
 /** The vendor, read when each run starts (GAP-MOD06-23: the placeholder until the AWS adapter). */
 export const livenessVendorFromProcess = (): LivenessVendorDeletion =>
-  placeholderLivenessVendor(process.env.APP_ENV?.trim() || 'local');
+  placeholderLivenessVendor(appEnvFromProcess());

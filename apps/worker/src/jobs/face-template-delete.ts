@@ -18,6 +18,7 @@ import {
   placeholderLivenessVendor,
   type LivenessVendorDeletion,
 } from '../verification/liveness-vendor';
+import { appEnvFromProcess } from '../config/env';
 
 /** The sealed column's label for the field cipher (P-0423 names it FACE_TEMPLATE_REF_COLUMN). */
 export const FACE_TEMPLATE_REF_COLUMN = 'face_templates.vendor_template_ref_enc';
@@ -216,7 +217,7 @@ const deletePass = async (
 export const faceTemplateDeleteFromProcess = (
   env: Record<string, string | undefined> = process.env,
 ): FaceTemplateDeleteDeps => {
-  const appEnv = env.APP_ENV?.trim() || 'local';
+  const appEnv = appEnvFromProcess(env);
   const source = fieldKeySourceFromEnv({
     APP_ENV: appEnv,
     FIELD_ENCRYPTION_KEY: env.FIELD_ENCRYPTION_KEY?.trim() ?? '',

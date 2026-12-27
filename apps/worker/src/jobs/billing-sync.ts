@@ -17,6 +17,7 @@ import {
 } from '@1minitman/billing';
 import { syncRevenueCatEvents } from '../billing/revenuecat-sync';
 import { defineJob } from '../platform/job';
+import { appEnvFromProcess } from '../config/env';
 
 /** The Redis the signal needs, closed when the run ends. */
 export type SignalRedis = EntitlementSignalRedis & { close(): void };
@@ -173,12 +174,12 @@ export const chargebacksFromProcess = (
 };
 
 /**
- * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV counts as production, so a missing
+ * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV is refused (P-1132), so a missing
  * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local and staging only).
  */
 export const trialIdentityFromProcess = (): TrialIdentitySettings => ({
   secret: process.env.TRIAL_IDENTITY_KEY?.trim() ?? '',
-  appEnv: process.env.APP_ENV?.trim() || 'production',
+  appEnv: appEnvFromProcess(),
 });
 
 export const billingSync = createBillingSync({

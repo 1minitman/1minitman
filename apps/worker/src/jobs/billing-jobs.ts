@@ -5,7 +5,7 @@ import { runEntitlementsReconcile } from '../billing/entitlements-reconcile';
 import { runBillingGrace, type GraceDeps } from '../billing/grace';
 import { runInvoices, type InvoiceStorage } from '../billing/invoices';
 import { runLapsePurge } from '../billing/lapse-purge';
-import { loadEnv } from '../config/env';
+import { loadEnv, appEnvFromProcess } from '../config/env';
 import { exportStorageFromEnv } from '../exports/settings';
 import { runTrialReminders } from '../billing/trial-reminder';
 import { retryFailedWebhooks } from '../billing/webhooks-retry';
@@ -110,7 +110,7 @@ export const createBillingReconcile = (options: {
     },
   });
 
-const productionOnly = (process.env.APP_ENV ?? 'local') === 'production';
+const productionOnly = appEnvFromProcess() === 'production';
 
 export const billingReconcile = createBillingReconcile({
   flutterwave: () => flutterwaveFromProcess().flutterwave,
@@ -204,5 +204,5 @@ export const createInvoicesRender = (options: { storage: () => InvoiceStorage; a
 
 export const invoicesRender = createInvoicesRender({
   storage: invoiceStorageFromProcess,
-  appEnv: process.env.APP_ENV ?? 'local',
+  appEnv: appEnvFromProcess(),
 });

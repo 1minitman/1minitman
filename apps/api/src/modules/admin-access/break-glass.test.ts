@@ -686,7 +686,11 @@ describe.skipIf(!url)('break-glass on PostgreSQL (MOD-01-API-09 (c), rule 24)', 
     lines.length = 0;
     const wrong = argv('close', `${reported}x`);
     expect(await runBreakGlass(wrong, { ADMIN_DATABASE_URL: url }, io)).toBe(1);
-    expect(lines[0]).toContain(`but the database reports ${reported}`);
+    // The test database has no app_environment row, so since P-1132 an environment other than
+    // local is refused at the start-up check itself, before the --env comparison.
+    expect(lines[0]).toContain(
+      `APP_ENV is ${reported}x but the admin database has no app_environment row`,
+    );
     lines.length = 0;
     const close = argv('close');
     expect(await runBreakGlass(close, { ADMIN_DATABASE_URL: url }, io)).toBe(0);

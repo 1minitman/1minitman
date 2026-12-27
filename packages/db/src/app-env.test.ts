@@ -53,11 +53,14 @@ describe.skipIf(!ready)('the environment marker (TRX-187)', () => {
   const check = (env: string | null, appEnv: string) =>
     marked(env, 'app_admin_api', (tx) => checkAppEnv(tx, appEnv, 'admin'));
 
-  test('with no row: production refuses to start, other environments are not checked', async () => {
-    await expect(check(null, 'production')).rejects.toBeInstanceOf(AppEnvMismatchError);
-    await expect(check(null, 'production')).rejects.toThrow(/no app_environment row/);
-    expect(await check(null, 'staging')).toBe('development');
+  test('with no row: every environment but local refuses to start (P-1132)', async () => {
+    for (const appEnv of ['production', 'staging', 'demo', 'dev']) {
+      await expect(check(null, appEnv)).rejects.toBeInstanceOf(AppEnvMismatchError);
+      await expect(check(null, appEnv)).rejects.toThrow(/no app_environment row/);
+    }
     expect(await check(null, 'local')).toBe('development');
+    // The row name of local, as a CLI's --env gives it, is local too.
+    expect(await check(null, 'development')).toBe('development');
   });
 
   test('a row that names the same environment passes, and app_env() reports it', async () => {
@@ -131,11 +134,19 @@ describe.skipIf(!ready)('the environment marker (TRX-187)', () => {
       appEnv: 'staging',
       max: 1,
     });
+    const local = createDatabase({
+      url: urls.admin ?? '',
+      surface: 'admin',
+      appEnv: 'local',
+      max: 1,
+    });
     try {
+      // The test database has no row: production and staging refuse (P-1132), local starts.
       await expect(assertAppEnv(prod)).rejects.toBeInstanceOf(AppEnvMismatchError);
-      expect(await assertAppEnv(staging)).toBe('development');
+      await expect(assertAppEnv(staging)).rejects.toBeInstanceOf(AppEnvMismatchError);
+      expect(await assertAppEnv(local)).toBe('development');
     } finally {
-      await Promise.all([prod.close(), staging.close()]);
+      await Promise.all([prod.close(), staging.close(), local.close()]);
     }
   });
 });

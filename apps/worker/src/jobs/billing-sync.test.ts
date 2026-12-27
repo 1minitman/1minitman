@@ -92,32 +92,37 @@ describe('chargebacksFromProcess (P-0520)', () => {
 
 describe('trialIdentityFromProcess (P-0513, TRX-300 keyed)', () => {
   test('reads TRIAL_IDENTITY_KEY and APP_ENV; an unset APP_ENV counts as production, so nothing falls back unkeyed', () => {
-    expect([
+    expect(
       withEnv(
         { TRIAL_IDENTITY_KEY: ' test-trial-key ', APP_ENV: 'staging' },
         trialIdentityFromProcess,
       ),
+    ).toEqual({ secret: 'test-trial-key', appEnv: 'staging' });
+    // P-1132: an unset or blank APP_ENV is refused (it used to count as production), so it still
+    // never falls back to the unkeyed identity.
+    expect(() =>
       withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: undefined }, trialIdentityFromProcess),
+    ).toThrow(/APP_ENV/);
+    expect(() =>
       withEnv({ TRIAL_IDENTITY_KEY: '', APP_ENV: ' ' }, trialIdentityFromProcess),
-    ]).toEqual([
-      { secret: 'test-trial-key', appEnv: 'staging' },
-      { secret: '', appEnv: 'production' },
-      { secret: '', appEnv: 'production' },
-    ]);
+    ).toThrow(/APP_ENV/);
   });
 });
 
 describe('the worker trial key with nothing set (review)', () => {
   test('no TRIAL_IDENTITY_KEY and no APP_ENV: no key at all, never the unkeyed fallback', () => {
     const fingerprint = new Uint8Array(32).fill(7);
-    expect([
+    // P-1132: with no APP_ENV the run is refused outright, never keyed or unkeyed.
+    expect(() =>
       withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: undefined }, () =>
         trialIdentityKey(fingerprint, trialIdentityFromProcess()),
       ),
+    ).toThrow(/APP_ENV/);
+    expect(
       withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: 'staging' }, () =>
         trialIdentityKey(fingerprint, trialIdentityFromProcess()),
       )?.length,
-    ]).toEqual([null, 32]);
+    ).toBe(32);
   });
 });
 

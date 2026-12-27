@@ -1,6 +1,7 @@
 import { freezeEvidence, type FreezeOptions } from '../evidence/freeze';
 import { mediaStorageFromProcess, type MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
+import { appEnvFromProcess } from '../config/env';
 
 export interface EvidenceFreezeDeps {
   /** Read at run time, so a worker without storage settings still starts. */
@@ -44,5 +45,5 @@ export const createEvidenceFreeze = (deps: EvidenceFreezeDeps) =>
 
 export const evidenceFreeze = createEvidenceFreeze({
   storage: mediaStorageFromProcess,
-  appEnv: process.env.APP_ENV ?? 'local',
+  appEnv: appEnvFromProcess(),
 });
