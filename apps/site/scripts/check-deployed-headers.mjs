@@ -1,7 +1,8 @@
-// Checks that a deployed copy of the website answers with the headers the build wrote into
-// dist/_headers [WEB §3.12]: a host that drops the file, or a proxy rule that rewrites a header,
+// Checks that a deployed copy of the website, the console or the billing web app answers with the
+// headers its build wrote into dist/_headers [WEB §3.12] (P-1115 for the console and the web app): a host that drops the file, or a proxy rule that rewrites a header,
 // shows here and nowhere in the local tests (which serve dist/_headers themselves).
 //   node apps/site/scripts/check-deployed-headers.mjs https://preview.example.org [path/to/_headers]
+//   node apps/site/scripts/check-deployed-headers.mjs https://admin.example.org apps/admin/dist/_headers
 // Read-only: it sends GET requests for a few public paths and nothing else. No dependencies.
 //
 // The build to compare with is the one in apps/site/dist, so build the same commit first. One
@@ -21,12 +22,18 @@ import { fileURLToPath } from 'node:url';
 
 const CSP = 'content-security-policy';
 
-/** `_headers` rules: a path pattern on its own line, then indented `Name: value` lines. */
+/**
+ * `_headers` rules: a path pattern on its own line, then indented `Name: value` lines. An
+ * indented `! Name` detaches a header an earlier matching rule set (the console's and the billing
+ * web app's `/assets/*`, P-1115); it is kept as the name with a null value.
+ */
 export function parseHeaders(text) {
   const rules = [];
   for (const line of text.split('\n')) {
     if (line.trim() === '' || line.trimStart().startsWith('#')) continue;
-    if (/^\s/.test(line)) {
+    if (/^\s/.test(line) && line.trimStart().startsWith('! ') && rules.length > 0) {
+      rules.at(-1).headers.push([line.trimStart().slice(2).trim().toLowerCase(), null]);
+    } else if (/^\s/.test(line)) {
       const at = line.indexOf(':');
       if (at === -1 || rules.length === 0)
         throw new Error(`_headers: cannot read "${line.trim()}"`);
@@ -46,15 +53,17 @@ const matches = (pattern, pathname) =>
   );
 
 /**
- * The headers `_headers` promises for one path: name (lower case) → value. When two matching
- * rules set the same header, Cloudflare Pages sends both values joined by a comma.
+ * The headers `_headers` promises for one path: name (lower case) → value. Rules apply in file
+ * order. When two matching rules set the same header, Cloudflare Pages sends both values joined
+ * by a comma; `! Name` removes what earlier rules set.
  */
 export function expectedFor(rules, pathname) {
   const expected = new Map();
   for (const rule of rules) {
     if (!matches(rule.pattern, pathname)) continue;
     for (const [name, value] of rule.headers) {
-      expected.set(name, expected.has(name) ? `${expected.get(name)}, ${value}` : value);
+      if (value === null) expected.delete(name);
+      else expected.set(name, expected.has(name) ? `${expected.get(name)}, ${value}` : value);
     }
   }
   return expected;
@@ -134,12 +143,19 @@ export function compare(expected, actual, options = {}) {
   return { problems, notes };
 }
 
-/** A page, a page in a locale folder, a file, a fingerprinted file and an address with no page. */
+/**
+ * A page, a page in a locale folder, a file, a fingerprinted file and an address with no page.
+ * The website's fingerprinted files are in `_astro/`; the console's and the billing web app's
+ * (Vite builds, P-1115) in `assets/`. On those two apps every address with no file is the app
+ * shell, so `/fr/` and `/no-such-page` are client routes there.
+ */
 export function pathsToCheck(dist) {
   const paths = ['/', '/fr/', '/favicon.svg', '/no-such-page'];
-  const assets = join(dist, '_astro');
-  const asset = existsSync(assets) && readdirSync(assets).find((name) => name.endsWith('.css'));
-  if (asset) paths.push(`/_astro/${asset}`);
+  for (const folder of ['_astro', 'assets']) {
+    const assets = join(dist, folder);
+    const asset = existsSync(assets) && readdirSync(assets).find((name) => name.endsWith('.css'));
+    if (asset) paths.push(`/${folder}/${asset}`);
+  }
   return paths;
 }
 

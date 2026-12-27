@@ -171,6 +171,10 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
       PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      # The console's and the billing web app's custom hosts, for the deployed header check below
+      # (P-1115): the admin and web entries of the Terraform output `pages_origins`.
+      ADMIN_CONSOLE_ORIGIN: ${{ vars.ADMIN_CONSOLE_ORIGIN }}
+      WEB_APP_ORIGIN: ${{ vars.WEB_APP_ORIGIN }}
       WRANGLER_VERSION: 4.160.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -187,7 +191,7 @@ jobs:
           ENVIRONMENT: ${{ inputs.environment }}
         run: |
           missing=0
-          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
+          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL ADMIN_CONSOLE_ORIGIN WEB_APP_ORIGIN CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN; do
             if [ -z "${!name}" ]; then
               echo "::error::${name} is missing in the '${ENVIRONMENT}' environment."
               missing=1
@@ -243,12 +247,13 @@ jobs:
             fi
           done
           exit "$not_live"
-      # The custom host must now answer with the headers this build wrote (apps/site/dist/_headers,
-      # with the noindex rule added above). Read-only GET requests. Outside production the site is
-      # behind Cloudflare Access (infra/README.md, "Staging protection"), so the check needs a
-      # service token: two environment secrets, sent as request headers and never printed. A
-      # missing one fails the job; the check is never skipped.
-      - name: Deployed site sends the built headers
+      # Each custom host must now answer with the headers its build wrote (apps/<app>/dist/_headers,
+      # with the noindex rule added above): the website, and since P-1115 the console and the
+      # billing web app. Read-only GET requests. Outside production the hosts are behind
+      # Cloudflare Access (infra/README.md, "Staging protection"; one application covers every
+      # Pages host), so the check needs a service token: two environment secrets, sent as request
+      # headers and never printed. A missing one fails the job; the check is never skipped.
+      - name: Deployed apps send the built headers
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
@@ -258,22 +263,35 @@ jobs:
             missing=0
             for name in CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
               if [ -z "${!name}" ]; then
-                echo "::error::Secret ${name} is missing in the '${ENVIRONMENT}' environment: the site is behind Cloudflare Access and the header check needs a service token."
+                echo "::error::Secret ${name} is missing in the '${ENVIRONMENT}' environment: the apps are behind Cloudflare Access and the header check needs a service token."
                 missing=1
               fi
             done
             [ "$missing" -eq 0 ] || exit 1
           fi
-          # The API the deployed site must name in connect-src: the origin of PUBLIC_API_URL.
-          EXPECTED_API_ORIGIN=$(node -e 'console.log(new URL(process.argv[1]).origin)' "$PUBLIC_API_URL")
-          export EXPECTED_API_ORIGIN
-          # A new deployment can take a moment to reach the custom host: up to five tries.
-          for attempt in 1 2 3 4 5; do
-            if pnpm --filter @1minitman/site check:deployed-headers "$PUBLIC_SITE_URL"; then
-              exit 0
+          origin_of() { node -e 'console.log(new URL(process.argv[1]).origin)' "$1"; }
+          failed=0
+          # app, its host, the API its connect-src must name.
+          for target in "site ${PUBLIC_SITE_URL} ${PUBLIC_API_URL}" \
+                        "admin ${ADMIN_CONSOLE_ORIGIN} ${VITE_API_URL}" \
+                        "web ${WEB_APP_ORIGIN} ${VITE_API_URL}"; do
+            read -r app host api <<< "$target"
+            EXPECTED_API_ORIGIN=$(origin_of "$api")
+            export EXPECTED_API_ORIGIN
+            file="apps/${app}/dist/_headers"
+            ok=0
+            # A new deployment can take a moment to reach the custom host: up to five tries.
+            for attempt in 1 2 3 4 5; do
+              if pnpm --filter @1minitman/site check:deployed-headers "$host" "$PWD/$file"; then
+                ok=1
+                break
+              fi
+              echo "${app}: attempt ${attempt} of 5 did not match."
+              [ "$attempt" -eq 5 ] || sleep 20
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::error::${host} does not send the headers of this build (${file})."
+              failed=1
             fi
-            echo "Attempt ${attempt} of 5 did not match."
-            [ "$attempt" -eq 5 ] || sleep 20
           done
-          echo "::error::${PUBLIC_SITE_URL} does not send the headers of this build (apps/site/dist/_headers)."
-          exit 1
+          exit "$failed"
