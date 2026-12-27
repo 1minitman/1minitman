@@ -80,11 +80,18 @@ const repairOne = async (
     return { repaired: true, resync: inserted.length > 0 };
   });
 
-/** One `admin_notifications` row per active `billing.read` holder, once per run. */
+/**
+ * One `admin_notifications` row per active `billing.read` holder, once per run. Priority 1
+ * (P-1089, TRX-865; coordinator ruling, 26 Dec 2026): `v_role_drift` must be empty, so a repair is
+ * an alert, and priority 1 also sends it out (P-1087's external alerts).
+ */
+export const DRIFT_PRIORITY = 1;
+
 const notifyFinance = async (database: Database, runId: string, drifted: number) => {
   const rows = await database.sql<{ admin_id: string }[]>`
-    INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
-    SELECT DISTINCT u.id, ${DRIFT_TYPE}, ${`entitlements.reconcile: ${drifted} repaired`},
+    INSERT INTO admin_notifications (admin_id, type, priority, title, link, dedupe_key)
+    SELECT DISTINCT u.id, ${DRIFT_TYPE}, ${DRIFT_PRIORITY}::smallint,
+           ${`entitlements.reconcile: ${drifted} repaired`},
            ${ADMIN_NOTICE_LINKS.roleDrift()}, ${`${DRIFT_TYPE}:${runId}`}
       FROM admin_users u
       JOIN admin_user_roles ur ON ur.admin_id = u.id
