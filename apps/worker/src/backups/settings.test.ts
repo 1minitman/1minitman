@@ -73,6 +73,7 @@ test('R2_ENDPOINT, the bucket name and PG_DUMP_PATH override the defaults', () =
 
 test('reads the validated process environment (here an explicit one)', () => {
   const settings = backupSettingsFromProcess({
+    APP_ENV: 'local',
     WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
     QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
     ...full,
@@ -186,6 +187,7 @@ test('a public key that does not parse is refused without echoing it', () => {
 
 test('the worker refuses to start in production with the key pair or a private key', () => {
   const base = {
+    APP_ENV: 'local',
     WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
     QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
   };
@@ -203,6 +205,7 @@ test('the worker refuses to start in production with the key pair or a private k
     ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',
     PUBLIC_SITE_URL: 'https://www.example.test',
     REDIS_URL: 'rediss://default:synthetic@redis.example.test:6379',
+    ERASURE_LOG_HMAC_KEY: 'k'.repeat(32), // P-1132
   };
   expect(
     loadEnv({ ...base, ...mail, APP_ENV: 'production', BACKUP_ENCRYPTION: 'kms' })

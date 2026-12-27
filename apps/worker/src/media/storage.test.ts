@@ -73,6 +73,7 @@ describe('mediaStorageFromEnv', () => {
 
   test('read from the process environment when asked', () => {
     const base = {
+      APP_ENV: 'local',
       WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
       QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
     };

@@ -1,4 +1,5 @@
 import { createFieldCipher, fieldKeySourceFromEnv, type FieldCipher } from '@1minitman/storage';
+import { appEnvFromProcess } from '../config/env';
 
 // MOD-06-WRK-followup-liveness-template (P-0423, TRX-226): where a passed face check's template
 // comes from, and how its vendor reference is sealed in `face_templates` (TRX-199: only the worker
@@ -52,7 +53,7 @@ export interface LivenessTemplateSettings {
 export const livenessTemplateSettingsFromEnv = (
   env: Record<string, string | undefined>,
 ): LivenessTemplateSettings => {
-  const appEnv = env.APP_ENV ?? 'local';
+  const appEnv = appEnvFromProcess(env);
   const source = fieldKeySourceFromEnv({
     APP_ENV: appEnv,
     FIELD_ENCRYPTION_KEY: env.FIELD_ENCRYPTION_KEY ?? '',

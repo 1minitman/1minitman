@@ -7,6 +7,7 @@ import {
   type EdgeIpRule,
   type IpAccessRulesPort,
 } from './cloudflare';
+import { appEnvFromProcess } from '../config/env';
 import type { SecurityEventsPort } from './security-events';
 
 // PLACEHOLDER IP Access Rules (MOD-17-WRK-01, P-1120) until MOD-17-OPS-01 brings the owner's
@@ -50,7 +51,7 @@ const ports = new Map<string, IpAccessRulesPort>();
 export const ipAccessRulesFromProcess = (
   env: Record<string, string | undefined> = process.env,
 ): IpAccessRulesPort => {
-  const appEnv = env.APP_ENV?.trim() || 'local';
+  const appEnv = appEnvFromProcess(env);
   let port = ports.get(appEnv);
   if (!port) {
     port = placeholderIpAccessRules(appEnv);
@@ -74,4 +75,4 @@ export const placeholderSecurityEvents = (appEnv: string): SecurityEventsPort =>
 /** The security-events port for this process, read when each run starts (as the IP rules'). */
 export const securityEventsFromProcess = (
   env: Record<string, string | undefined> = process.env,
-): SecurityEventsPort => placeholderSecurityEvents(env.APP_ENV?.trim() || 'local');
+): SecurityEventsPort => placeholderSecurityEvents(appEnvFromProcess(env));

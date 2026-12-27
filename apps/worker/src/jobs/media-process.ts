@@ -39,6 +39,7 @@ import type { MediaStorage } from '../media/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
 import type { Logger } from '../platform/logger';
+import { appEnvFromProcess } from '../config/env';
 
 /*
  * `media.process` (MOD-04-WRK-01; MOD-04 plan §4.2, §4.3 rules 9–13; TRX-205). The API writes the
@@ -564,7 +565,7 @@ const processClaimed = async (
     rendition: first,
   });
 
-  const production = (deps.appEnv ?? process.env.APP_ENV ?? 'local') === 'production';
+  const production = (deps.appEnv ?? appEnvFromProcess()) === 'production';
   const purgeDays: Record<string, number> = {
     [MODERATION_PURGE_DAYS.key]: await readWholeSetting(database, MODERATION_PURGE_DAYS),
     [FACE_NO_MATCH_PURGE_DAYS.key]: await readWholeSetting(database, FACE_NO_MATCH_PURGE_DAYS),

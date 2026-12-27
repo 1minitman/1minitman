@@ -18,7 +18,7 @@ export interface DatabaseOptions {
    * `app_environment` row (TRX-187, migration 0042), which `app_env()` reads first and no login
    * can change. The transaction helpers fall back to this value only when there is neither row
    * nor session setting (local and test databases), and `assertAppEnv` refuses to start when
-   * the row names another environment, or production has no row.
+   * the row names another environment, or any environment but `local` has no row (P-1132).
    */
   appEnv: string;
   /** Maximum connections held by this process. */
@@ -97,9 +97,12 @@ export const checkAppEnv = async (
       `APP_ENV is ${appEnv} but the ${surface} database is marked ${marker} (app_environment); refusing to start against another environment's database`,
     );
   }
-  if (marker === null && appEnv === 'production') {
+  // P-1132 (TRX-906, P-1130 H2): every deployed environment, not only production. A dev, demo or
+  // staging process against an unmarked database cannot tell it is not another environment's.
+  // `local` and its row name `development` (the CLI's --env takes the reported name) are local.
+  if (marker === null && expectedRow(appEnv) !== 'development') {
     throw new AppEnvMismatchError(
-      `APP_ENV is production but the ${surface} database has no app_environment row; the owner sets it once as the migration role (infra/README.md)`,
+      `APP_ENV is ${appEnv} but the ${surface} database has no app_environment row; the owner sets it once as the migration role (infra/README.md)`,
     );
   }
   return reported;

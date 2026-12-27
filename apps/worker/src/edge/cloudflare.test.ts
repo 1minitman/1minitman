@@ -119,7 +119,8 @@ describe('the IP Access Rules port (P-1120)', () => {
     // One store per process and environment, read when each run starts.
     const env = { APP_ENV: 'staging' };
     expect(ipAccessRulesFromProcess(env)).toBe(ipAccessRulesFromProcess(env));
-    expect(ipAccessRulesFromProcess({})).toBe(ipAccessRulesFromProcess({ APP_ENV: 'local' }));
+    // P-1132: no APP_ENV is refused, never read as local.
+    expect(() => ipAccessRulesFromProcess({})).toThrow(/APP_ENV/);
   });
 
   test('the fake fails as asked, and the errors carry codes, never text from Cloudflare', async () => {

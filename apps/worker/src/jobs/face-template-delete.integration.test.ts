@@ -339,6 +339,7 @@ describe('face_template.delete settings', () => {
       ),
     });
     expect(keyed.cipher).not.toBeNull();
-    expect(faceTemplateDeleteFromProcess({}).vendor.name).toBe('placeholder');
+    // P-1132: no APP_ENV is refused, never read as local.
+    expect(() => faceTemplateDeleteFromProcess({})).toThrow(/APP_ENV/);
   });
 });

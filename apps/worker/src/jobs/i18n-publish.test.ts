@@ -129,6 +129,7 @@ describe('snapshotSourceFromEnv (P-0348)', () => {
 
   test('snapshotSourceFromProcess reads the environment when called', () => {
     const base = {
+      APP_ENV: 'local',
       WORKER_DATABASE_URL: 'postgres://u:p@localhost:5432/db',
       QUEUE_DATABASE_URL: 'postgres://u:p@localhost:5432/db',
     };

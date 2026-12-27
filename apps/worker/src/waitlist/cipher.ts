@@ -1,4 +1,5 @@
 import { createFieldCipher, fieldKeySourceFromEnv, type FieldCipher } from '@1minitman/storage';
+import { appEnvFromProcess } from '../config/env';
 
 // The field cipher the waitlist work needs (MOD-15-API-08b, P-0645): to open a waitlist address
 // for the approved export and the launch message, and to seal it again for the outbox. The same
@@ -8,7 +9,7 @@ import { createFieldCipher, fieldKeySourceFromEnv, type FieldCipher } from '@1mi
 export const fieldCipherFromEnv = (env: Record<string, string | undefined>): FieldCipher | null => {
   const read = (name: string) => env[name]?.trim() ?? '';
   const source = fieldKeySourceFromEnv({
-    APP_ENV: read('APP_ENV') || 'local',
+    APP_ENV: appEnvFromProcess(env),
     FIELD_ENCRYPTION_KEY: read('FIELD_ENCRYPTION_KEY'),
     AWS_REGION: read('AWS_REGION'),
     AWS_ACCESS_KEY_ID: read('AWS_ACCESS_KEY_ID'),

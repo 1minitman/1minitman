@@ -121,6 +121,7 @@ import { createWebUploadsPurge } from './web-uploads-purge';
 import { createWebUploadsScan } from './web-uploads-scan';
 import { placeholderUploadScanner } from '../web-uploads/scanner';
 import { webUploadStorageFromProcess } from '../web-uploads/storage';
+import { appEnvFromProcess } from '../config/env';
 
 export { pendingJobs } from './pending';
 
@@ -132,22 +133,22 @@ export { pendingJobs } from './pending';
 export const retentionParts: RetentionPart[] = [
   mediaRetentionPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   unsubscribeTokensRetentionPart(),
   // P-1063: each row's frozen copy goes with it (the evidence token's originals).
   reportEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   appealEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // P-1053 (TRX-829): an age check's ID, retention.age_check_id_days (365) after the decision.
   ageCheckIdRetentionPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
   authRecordsRetentionPart(),
@@ -157,7 +158,7 @@ export const retentionParts: RetentionPart[] = [
   // P-0759 (TRX-536): privacy request evidence, closed or unattached.
   privacyEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // MOD-12-WRK-01 (P-0765): deleted groups after 30 days, invites after 90 ([DD §7]).
   deletedGroupsRetentionPart(),
@@ -167,7 +168,7 @@ export const retentionParts: RetentionPart[] = [
   // retention.cms_archived_media_days (unset until counsel sets it).
   cmsArchivedMediaPart({
     storage: mediaStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
 ];
 
@@ -182,7 +183,7 @@ export const jobs: JobDefinition[] = [
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
     // P-1054 (TRX-830, M5): production requires a measured clip or recording length.
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
     notifier: postgresFailureNotifier,
   }) as JobDefinition,
   // P-0759 (TRX-536): privacy request evidence, cleaned as member evidence (PLACEHOLDER providers).
@@ -237,7 +238,7 @@ export const jobs: JobDefinition[] = [
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
     settings: backupSettingsForRun,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   auditVerifyChain,
   approvalsExpire,
@@ -296,7 +297,7 @@ export const jobs: JobDefinition[] = [
   createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
     storage: exportStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // Deletion and erasure (MOD-16-WRK-02, P-0692): the day-7 reminder and the sensitive answers.
   deletionRemind,
@@ -316,7 +317,7 @@ export const jobs: JobDefinition[] = [
   createExportBuild({ storage: exportStorageFromProcess, media: mediaStorageFromProcess }),
   createExportsPurge({
     storage: exportStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // Break-glass closes when its grant ends (MOD-01-API-09 (c), TRX-123).
   adminBreakGlassExpire,
@@ -349,14 +350,14 @@ export const jobs: JobDefinition[] = [
   // without them only this job fails (GAP-MOD08-46).
   createIntroAudioPurge({
     storage: introPurgeStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // MOD-04-WRK-02 (TRX-207): voice-prompt transcripts behind the PLACEHOLDER transcriber
   // (GAP-MOD04-14), and retention.purge as a list of parts (MOD-16-WRK-03 adds the rest).
   createMediaTranscribe({
     storage: mediaStorageFromProcess,
-    transcriber: placeholderTranscriber(process.env.APP_ENV ?? 'local'),
-    appEnv: process.env.APP_ENV ?? 'local',
+    transcriber: placeholderTranscriber(appEnvFromProcess()),
+    appEnv: appEnvFromProcess(),
   }),
   createRetentionPurge(retentionParts),
   // Deferred block effects after the undo window (MOD-09-WRK-02, TRX-286).
@@ -366,21 +367,21 @@ export const jobs: JobDefinition[] = [
   // bucket is read when each run starts.
   createWebUploadsScan({
     storage: webUploadStorageFromProcess,
-    scanner: placeholderUploadScanner(process.env.APP_ENV ?? 'local'),
-    appEnv: process.env.APP_ENV ?? 'local',
+    scanner: placeholderUploadScanner(appEnvFromProcess()),
+    appEnv: appEnvFromProcess(),
   }),
   createWebUploadsPurge({
     storage: webUploadStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   createContactRetention({
     storage: webUploadStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }),
   // MOD-15-WRK-02b (P-0858, TRX-632): job applications past retention, with their CVs.
   createApplicationsPurge({
     storage: webUploadStorageFromProcess,
-    appEnv: process.env.APP_ENV ?? 'local',
+    appEnv: appEnvFromProcess(),
   }) as JobDefinition,
   helpStaleReview,
   // Ended restrictions and suspensions lifted (MOD-05-WRK-01, TRX-217).

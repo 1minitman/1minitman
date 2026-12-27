@@ -154,6 +154,7 @@ describe('export storage settings', () => {
 
   test('read from the process environment, validated as the worker validates it at start', () => {
     const base = {
+      APP_ENV: 'local',
       WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/test',
       QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/test',
     };

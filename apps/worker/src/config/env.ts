@@ -10,7 +10,11 @@ const optional = z
 
 const EnvSchema = z
   .object({
-    APP_ENV: EnvironmentSchema.default('local'),
+    /**
+     * P-1132 (TRX-906): required, as the API's is. A worker without it used to run every local
+     * fallback (console e-mail and SMS, local buckets, keypair backups) wherever it was deployed.
+     */
+    APP_ENV: EnvironmentSchema,
     APP_VERSION: z.string().default('0.1.0'),
     /** Business data, as the app_worker role (no schema changes). */
     WORKER_DATABASE_URL: z.url(),
@@ -41,7 +45,7 @@ const EnvSchema = z
      */
     ERASURE_LOG_HMAC_KEY: optional.refine((v) => v === undefined || v.length >= 32, {
       message: 'ERASURE_LOG_HMAC_KEY needs at least 32 characters when set',
-    }),
+    }), // P-1132: required in production (below).
     /** During a rotation, the replaced key: still accepted by the replay, never used to sign. */
     ERASURE_LOG_HMAC_KEY_PREVIOUS: optional.refine((v) => v === undefined || v.length >= 32, {
       message: 'ERASURE_LOG_HMAC_KEY_PREVIOUS needs at least 32 characters when set',
@@ -143,6 +147,22 @@ const EnvSchema = z
     ALERTS_EMAIL_FROM: optional,
     /** A team chat's incoming webhook: a JSON `{ "text": … }` POST. A secret: never logged. */
     ALERTS_CHAT_WEBHOOK_URL: optional.pipe(z.url().optional()),
+    // P-1132 (TRX-906): names the worker read outside this schema (P-1130 M3), now validated at
+    // start-up with the rest. Their readers are unchanged.
+    /** Twilio (GAP-MOD11-18), never used on `local`; production needs the Messaging Service. */
+    TWILIO_ACCOUNT_SID: optional,
+    TWILIO_AUTH_TOKEN: optional,
+    TWILIO_MESSAGING_SERVICE_SID: optional,
+    /** Twilio's default or trial sender, outside production only. */
+    TWILIO_FROM_NUMBER: optional,
+    /** Expo's push access token, when the project requires one. */
+    EXPO_PUSH_ACCESS_TOKEN: optional,
+    /** RevenueCat's secret API key (billing.sync, store subscriptions). */
+    REVENUECAT_SECRET_API_KEY: optional,
+    /** Flutterwave's secret key (billing.sync, web subscriptions). */
+    FLUTTERWAVE_SECRET_KEY: optional,
+    /** The key that pseudonymises trial identities (billing.sync). */
+    TRIAL_IDENTITY_KEY: optional,
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -172,6 +192,14 @@ const EnvSchema = z
           code: 'custom',
           path: ['REDIS_URL'],
           message: 'required in production: the worker refreshes inbox badges',
+        });
+      }
+      // P-1132 (P-1130 M5): unsigned erasure entries would be written, and accepted by the replay.
+      if (!env.ERASURE_LOG_HMAC_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['ERASURE_LOG_HMAC_KEY'],
+          message: 'required in production: the worker signs every erasure-log entry (TRX-840)',
         });
       }
       if (env.FIELD_ENCRYPTION_KEY) {
@@ -214,6 +242,38 @@ const EnvSchema = z
         message: 'never set on a worker host; only the restore runbook uses it',
       });
     }
+    // P-1132 (P-1130 M3): Twilio as the API selects it (notifications senders.ts): outside local,
+    // either credential selects it; then both are needed, and production sends only through a
+    // Messaging Service. The worker used to drop to no sender without a word.
+    if (env.APP_ENV !== 'local' && (env.TWILIO_ACCOUNT_SID || env.TWILIO_AUTH_TOKEN)) {
+      for (const name of ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN'] as const) {
+        if (!env[name]) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [name],
+            message: 'Twilio is selected (one of its credentials is set): both are required',
+          });
+        }
+      }
+      if (env.APP_ENV === 'production' && !env.TWILIO_MESSAGING_SERVICE_SID) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TWILIO_MESSAGING_SERVICE_SID'],
+          message: 'production sends SMS through Twilio only with a Messaging Service',
+        });
+      }
+      if (
+        env.APP_ENV !== 'production' &&
+        !env.TWILIO_MESSAGING_SERVICE_SID &&
+        !env.TWILIO_FROM_NUMBER
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TWILIO_MESSAGING_SERVICE_SID'],
+          message: 'Twilio needs a Messaging Service, or outside production a from-number',
+        });
+      }
+    }
   });
 
 export type WorkerEnv = z.infer<typeof EnvSchema>;
@@ -224,6 +284,22 @@ export const loadEnv = (source: Record<string, string | undefined> = process.env
     const lines = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
     throw new Error(
       `Invalid environment. Check .env.development against .env.example:\n${lines.join('\n')}`,
+    );
+  }
+  return parsed.data;
+};
+
+/**
+ * P-1132 (TRX-906): the environment a job reads when each run starts, in place of
+ * `process.env.APP_ENV ?? 'local'`. A missing or unknown value is refused, never taken as local.
+ */
+export const appEnvFromProcess = (
+  source: Record<string, string | undefined> = process.env,
+): z.infer<typeof EnvironmentSchema> => {
+  const parsed = EnvironmentSchema.safeParse(source.APP_ENV?.trim());
+  if (!parsed.success) {
+    throw new Error(
+      `APP_ENV must be one of ${EnvironmentSchema.options.join(', ')}; got ${source.APP_ENV === undefined ? 'nothing' : 'another value'}`,
     );
   }
   return parsed.data;

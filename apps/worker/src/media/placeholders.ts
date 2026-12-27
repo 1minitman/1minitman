@@ -6,6 +6,7 @@ import {
   type Moderator,
   type Transcoder,
 } from './ports';
+import { appEnvFromProcess } from '../config/env';
 
 /*
  * PLACEHOLDER providers (GAP-MOD04-15, PLACEHOLDER; the owner's choice is GAP-MOD04-04): deterministic stand-ins until the
@@ -172,7 +173,7 @@ export const placeholderProviders = (appEnv: string): MediaProviders => {
 /** The placeholders for the process's `APP_ENV`, read when a job runs. */
 export const placeholderProvidersFromProcess = (
   source: Record<string, string | undefined> = process.env,
-): MediaProviders => placeholderProviders(source.APP_ENV ?? 'local');
+): MediaProviders => placeholderProviders(appEnvFromProcess(source));
 
 /** The placeholder face matcher alone (P-0423's re-match), for the process's `APP_ENV`. */
 export const placeholderFaceMatcherFromProcess = (

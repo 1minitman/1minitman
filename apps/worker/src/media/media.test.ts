@@ -471,7 +471,7 @@ describe('storableDuration', () => {
 });
 
 describe('placeholderProvidersFromProcess', () => {
-  test("follows the process's APP_ENV, local by default", async () => {
+  test("follows the process's APP_ENV, which is required (P-1132)", async () => {
     const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
     expect(() =>
       placeholderProvidersFromProcess({ APP_ENV: 'production' }).moderator.review({
@@ -480,16 +480,22 @@ describe('placeholderProvidersFromProcess', () => {
       }),
     ).toThrow(PlaceholderProviderError);
     expect(
-      (await placeholderProvidersFromProcess({}).moderator.review({ kind: 'photo', rendition }))
-        .result,
+      (
+        await placeholderProvidersFromProcess({ APP_ENV: 'local' }).moderator.review({
+          kind: 'photo',
+          rendition,
+        })
+      ).result,
     ).toBe('approved');
+    // P-1132: no APP_ENV is refused, never read as local.
+    expect(() => placeholderProvidersFromProcess({})).toThrow(/APP_ENV/);
   });
 });
 
 describe('placeholderFaceMatcherFromProcess', () => {
   test('matches every face, and refuses in production', async () => {
     const rendition = { name: 'x', mime: 'image/jpeg', bytes: new Uint8Array() };
-    const local = await placeholderFaceMatcherFromProcess({}).compare({
+    const local = await placeholderFaceMatcherFromProcess({ APP_ENV: 'local' }).compare({
       userId: 'u',
       kind: 'photo',
       rendition,

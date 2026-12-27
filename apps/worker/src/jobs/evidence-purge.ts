@@ -3,6 +3,7 @@ import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { mediaStorageFromProcess, type MediaStorage } from '../media/settings';
 import { defineJob } from '../platform/job';
+import { appEnvFromProcess } from '../config/env';
 
 /** The config key of the purge age, and its bounds (migration 0114; GAP-MOD04-28). */
 export const EVIDENCE_PURGE_DAYS_KEY = 'media.evidence_unattached_days';
@@ -212,5 +213,5 @@ export const createEvidencePurge = (deps: EvidencePurgeDeps) =>
 
 export const evidencePurge = createEvidencePurge({
   objects: evidenceObjectsFromProcess,
-  appEnv: process.env.APP_ENV ?? 'local',
+  appEnv: appEnvFromProcess(),
 });
