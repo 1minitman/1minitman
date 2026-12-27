@@ -12,12 +12,15 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import { SiteDeployUnavailableError, type SiteDeployer } from '../site/deployer';
+import { fakeSiteDeployer } from '../site/deployer-fake.test-support';
 import {
   CMS_ARCHIVED_MEDIA_DAYS_KEY,
   cmsArchivedMediaPart,
   parseCmsArchivedMediaDays,
   parseStoryWithdrawnMediaHours,
   purgeCmsMedia,
+  siteMediaPrefix,
   STORY_WITHDRAWN_MEDIA_HOURS_KEY,
 } from './cms-media';
 
@@ -165,11 +168,21 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
   const GONE = { row: 'gone', original: false, renditions: 0 };
 
   const ZERO = { purgedWithdrawn: 0, purgedArchived: 0, archived: 0, held: 0, keptLive: 0 };
-  const purge = (scope: string[], days: number | null = null, over: MediaTargets = targets) =>
+  const purge = (
+    scope: string[],
+    days: number | null = null,
+    over: MediaTargets = targets,
+    site?: SiteDeployer,
+  ) =>
     withRemoteConfigForTest(
       { [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24, [CMS_ARCHIVED_MEDIA_DAYS_KEY]: days },
       () =>
-        purgeCmsMedia(worker, over, { onlyMediaIds: scope, batchSize: 2, deleteTimeoutMs: 1_000 }),
+        purgeCmsMedia(worker, over, {
+          onlyMediaIds: scope,
+          batchSize: 2,
+          deleteTimeoutMs: 1_000,
+          ...(site ? { site } : {}),
+        }),
     );
 
   test('P-1070: a withdrawn story photo past 24 h is purged (original, renditions, row; image_id nulled); one within 24 h is kept; a second run changes nothing', async () => {
@@ -282,6 +295,46 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     // With storage back, the next run purges it.
     expect(await purge([file.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
     expect(await state(file)).toEqual(GONE);
+  });
+
+  test('GAP-MOD15-34: the website CDN copy is purged by the item prefix before the row; the placeholder skips it; an unavailable host keeps the row', async () => {
+    expect(siteMediaPrefix('abc')).toBe('/cms/abc/');
+    const file = await item(0);
+    await story({ image: file.id, withdrawnAgoMs: 48 * HOUR });
+    // The host cannot be reached: the transaction rolls back and the row waits for the next run.
+    const down = fakeSiteDeployer();
+    down.failNext('purge', new SiteDeployUnavailableError('unreachable'));
+    await expect(purge([file.id], null, targets, down.deployer)).rejects.toBeInstanceOf(
+      SiteDeployUnavailableError,
+    );
+    expect((await state(file)).row).toBe('archived');
+    // Back: the CDN copy is purged by prefix, then the row goes.
+    const fake = fakeSiteDeployer();
+    const site: SiteDeployer = {
+      ...fake.deployer,
+      purge: async (target, signal) => {
+        expect((await state(file)).row).toBe('archived');
+        return fake.deployer.purge(target, signal);
+      },
+    };
+    expect(await purge([file.id], null, targets, site)).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect(fake.calls).toEqual([`purge-prefix /cms/${file.id}/`]);
+    expect(await state(file)).toEqual(GONE);
+    // The placeholder (no CDN copy without MOD-15-OPS-01): skipped, the purge goes on.
+    const other = await item(0);
+    await story({ image: other.id, withdrawnAgoMs: 48 * HOUR });
+    const part = cmsArchivedMediaPart({
+      storage: () => ({ ok: true, targets }),
+      appEnv: 'production',
+      site: () => fakeSiteDeployer({ placeholder: true }).deployer,
+      options: { onlyMediaIds: [other.id] },
+    });
+    expect(
+      await withRemoteConfigForTest({ [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24 }, () =>
+        part.run({ database: worker, logger: recordingLogger() }),
+      ),
+    ).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect(await state(other)).toEqual(GONE);
   });
 
   test('the keys: the hours fall back to 24 and are clamped; the days stay unset unless a number', () => {
