@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0333_deck_query_rewrite.sql';
+export const LATEST_MIGRATION = '0334_chat_list_closed_at.sql';
