@@ -462,6 +462,10 @@ GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
 GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
+-- P-1159 (TRX-933; migration 0337) · The member's own users.last_active_at, at most once in 15
+-- minutes, from startSession and refresh. Granted here too: a fresh cluster runs the migrations
+-- before this file creates app_api, so the migration's own grant is skipped there.
+GRANT EXECUTE ON FUNCTION touch_member_activity() TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
