@@ -31,6 +31,9 @@ const plansValue = (value: string): boolean => value === 'no-cache' || PLANS_MAX
  */
 export const CACHEABLE_ROUTES: Readonly<Record<string, CacheValueMatcher>> = {
   'GET /public/v1/config': 'public, max-age=60',
+  // Anonymous today: the same config for every caller. The day this route reads the member (a
+  // flag by plan, a per-member experiment), it must leave `public` (move to `private` or off the
+  // list), or a shared cache could serve one member's config to another (review of #1082).
   'GET /v1/config': 'public, max-age=60',
   'GET /public/v1/legal/{kind}/versions': 'public, max-age=60',
   'GET /public/v1/plans': plansValue,
