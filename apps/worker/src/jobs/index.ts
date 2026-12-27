@@ -29,6 +29,8 @@ import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { safetyEscalationsUnacked } from './safety-escalations-unacked';
+import { sloEvaluate } from './slo-evaluate';
+import { opsChecks } from './ops-checks';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -280,6 +282,9 @@ export const jobs: JobDefinition[] = [
   checkinEscalate,
   // P-1086 (TRX-862): an escalation unacknowledged after safety.ack_alert_minutes alerts the desk.
   safetyEscalationsUnacked,
+  // P-1089 (TRX-865): the availability burn and the 5xx spike; MFA gaps and DEFAULT partitions.
+  sloEvaluate,
+  opsChecks,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,

@@ -35,6 +35,18 @@ export const ADMIN_NOTICE_LINKS = {
   markets: () => '/platform/markets',
   /** `i18n.publish` news: the translations list. */
   translations: () => '/comms/translations',
+  /**
+   * `slo.burn`, `api.error_spike` (P-1089): the console overview (the API's health and readiness).
+   * Follow-up: repoint both at the network page, A32 (MOD-17-ADM-01), once it exists.
+   */
+  overview: () => '/overview',
+  /** `security.mfa_gap` (P-1089): the admin without a confirmed MFA factor (A03). */
+  admin: (id: string) => `/access/admins/${id}`,
+  /**
+   * `db.default_partition`, `safety.checkin_escalate_stale` (P-1089): the Jobs page (A31), where
+   * `partitions.ensure` and `checkin.escalate` are run and switched.
+   */
+  jobs: () => '/platform/jobs',
   /** `security.alert` to the admin it names: their own security page. */
   ownSecurity: () => '/account/security',
   /** `security.alert` to the admins who manage sessions. */

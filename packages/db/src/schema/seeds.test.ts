@@ -155,7 +155,10 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // 0320 (TRX-862, P-1086) adds safety.ack_alert_minutes (5), erasure.alert_after_attempts (3),
     // jobs.stuck_item_hours (24) and reports.unbelled_alert_minutes (15), none public, all set.
     // 0323 (TRX-863, P-1087) adds vendor.down_threshold, not public, set (3).
-    expect(row).toEqual({ all: 277, public: 65, notSet: 20 });
+    // 0328 (TRX-865, P-1089) adds 26: the alerts.slo.*, alerts.error_spike.* and
+    // safety.escalate_stale_minutes keys, and P-1099's alerts.latency.*, alerts.badge_sla.*,
+    // alerts.notification_failures.* and alerts.webhook_signatures.*, none public, all set.
+    expect(row).toEqual({ all: 303, public: 65, notSet: 20 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
@@ -351,13 +354,14 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // `contact.route_submissions` by 0198 (TRX-424), `reports.urgent_notify` by 0202 (TRX-432),
     // and `abuse.auto_restrict` by 0214 (TRX-460), and `privacy_evidence.process` by 0222
     // (TRX-536), `webhooks.scrub` by 0305 (TRX-813; destructive, so not runnable now),
-    // `evidence.freeze` by 0316 (TRX-839), and `safety.escalations_unacked` by 0320 (TRX-862).
+    // `evidence.freeze` by 0316 (TRX-839), `safety.escalations_unacked` by 0320 (TRX-862), and
+    // `slo.evaluate` and `ops.checks` by 0328 (TRX-865).
     // Seeded jobs only: the API and worker tests add `test_wrk_` rows while this suite runs.
     const jobs = await admin.db
       .select()
       .from(workerJobs)
       .where(sql`NOT starts_with(${workerJobs.name}, ${TEST_JOB_PREFIX})`);
-    expect(jobs).toHaveLength(91);
+    expect(jobs).toHaveLength(93);
     expect(jobs.filter((job) => job.isDestructive && job.runNowAllowed)).toEqual([]);
   });
 
