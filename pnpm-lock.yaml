@@ -305,8 +305,8 @@ importers:
         specifier: 'catalog:'
         version: 1.4.5
       pg-boss:
-        specifier: ^12.39.0
-        version: 12.39.0(@opentelemetry/api@1.10.0)
+        specifier: ^12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
@@ -656,8 +656,8 @@ importers:
         specifier: 0.8.4
         version: 0.8.4
       pg-boss:
-        specifier: ^12.39.0
-        version: 12.39.0(@opentelemetry/api@1.10.0)
+        specifier: ^12.43.0
+        version: 12.43.0(@opentelemetry/api@1.10.0)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -5704,8 +5704,8 @@ packages:
     resolution: {integrity: sha512-52r6fkXgxv4GLMjmFcMWRx7X9bw071xTTdrDcdyPGRqU2oE+9pCG0bAOMifSBdLw0JRBZKEF0q3B55qPlLuE8g==}
     engines: {node: '>=6.4.0'}
 
-  cron-parser@5.10.6:
-    resolution: {integrity: sha512-kpoxgQyveO1l29nw+FWdvmotyV7eOSzGHQpxiXOEZIDOjqO1iR6kfgJ0PVHTuV26uBemKq3ppzma7dHFAG7viw==}
+  cron-parser@5.12.0:
+    resolution: {integrity: sha512-yDoIDkBWB+pzzd556dl91UxHK+nTZN5HU7a6IONqIP9Ai3YiOuP/FshROunHxE1ty3T4lbFY4Twewr2wANi4xQ==}
     engines: {node: '>=18'}
 
   cross-spawn@7.1.2:
@@ -8268,8 +8268,8 @@ packages:
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
 
-  pg-boss@12.39.0:
-    resolution: {integrity: sha512-4KE+T1JVr5tmMa9Blg9ILBli4ZdfleA55PiVthGuQu7neHgnr0JD/VJseCET/Sms3HscghDPVo6z5dhPpB2e7g==}
+  pg-boss@12.43.0:
+    resolution: {integrity: sha512-24nRSYpLbPaIzHJ4xyRlfSUDX2UvLcs9QKzZe9sq5uWL15Yh6d/LJXD4NftdhoKZM0qvmbv3QEHamAGBPEB/ng==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     peerDependencies:
@@ -8843,8 +8843,8 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
-  rrule-temporal@2.3.0:
-    resolution: {integrity: sha512-5V5n6ZtD/0eRbMdOeiOqJ3GlIEy/qSWVq0d0zxjgZoD1HcujPT1TMeklwxsPokBnHdxTSlfgWYf7lefrwNKlaA==}
+  rrule-temporal@2.3.2:
+    resolution: {integrity: sha512-NDvcBI/Xclxoih+UiPDfV/1cHeoJqyOa7B0Z0O4SqjVgixuwTR8K0mUCoQekEIEPUiTxac/OfaURzrevRpQK9Q==}
 
   rrweb-cssom@0.8.0:
     resolution: {integrity: sha512-guoltQEx+9aMf2gDZ0s62EcV8lsXR+0w8915TC3ITdn2YueuNjdAYh/levpU9nFaoChh9RUS5ZdQMrKfVEN9tw==}
@@ -15078,7 +15078,7 @@ snapshots:
     dependencies:
       browserslist: 4.29.6
 
-  cron-parser@5.10.6:
+  cron-parser@5.12.0:
     dependencies:
       luxon: 3.7.2
 
@@ -18141,12 +18141,12 @@ snapshots:
 
   pathe@2.0.3: {}
 
-  pg-boss@12.39.0(@opentelemetry/api@1.10.0):
+  pg-boss@12.43.0(@opentelemetry/api@1.10.0):
     dependencies:
       '@opentelemetry/api': 1.10.0
-      cron-parser: 5.10.6
+      cron-parser: 5.12.0
       pg: 8.23.1
-      rrule-temporal: 2.3.0
+      rrule-temporal: 2.3.2
       serialize-error: 13.1.0
     transitivePeerDependencies:
       - pg-native
@@ -18771,7 +18771,7 @@ snapshots:
       '@rolldown/binding-win32-arm64-msvc': 1.6.0
       '@rolldown/binding-win32-x64-msvc': 1.6.0
 
-  rrule-temporal@2.3.0:
+  rrule-temporal@2.3.2:
     dependencies:
       temporal-spec: 1.0.1
 
