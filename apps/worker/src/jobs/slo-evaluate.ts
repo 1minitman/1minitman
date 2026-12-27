@@ -1,0 +1,271 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
+import type { QuerySql } from '@1minitman/db';
+import { readBoundedSettings, type BoundedSetting } from '../config/settings';
+import { defineJob } from '../platform/job';
+import { PROBE_ROUTES } from '../platform/probe-routes';
+import { notifySuperAdmins } from '../platform/super-admins';
+
+// `slo.evaluate` (P-1089, TRX-865; P-1082 survey #6, #15; OPS-06; migration 0328), every minute.
+// Reads the API's 1-minute rollups (`api_request_rollups`, written by the metrics flusher) and
+// tells the super admins about two things (coordinator rulings, 26 Dec 2026; `alerts.slo.*`,
+// `alerts.error_spike.*`):
+//
+// - the availability burn: burn rate = the 5xx share over a window / (1 - target). Fast: over
+//   `fast_burn_rate` (14.4) on both the 60- and the 5-minute window, `slo.burn` priority 1. Slow:
+//   over `slow_burn_rate` (6) on both the 360- and the 30-minute window, `slo.burn` priority 2.
+//   Neither fires unless the long window holds `alerts.slo.min_requests` (50) requests;
+// - the fleet 5xx spike: at least `min_requests` (50) in the 5-minute window and a 5xx share over
+//   `rate_pct` (2%), or over `baseline_multiplier` (3) times the share of the hour before the
+//   window; `api.error_spike`, priority 1.
+//
+// Every route counts but the probe routes (`/ready` and `/health/worker` answer 503 by design);
+// 429s leave the denominator (`rate_limited` counts them per row). The current minute is still
+// being written, so each window ends at the start of the current minute.
+//
+// Once per episode: an episode is a run of consecutive minutes in which the rule holds, so the
+// dedupe key names the minute it began. Each run recomputes, from the rollups, the rule at every
+// minute back to the last minute it did not hold: the key is stable while the episode lasts and new
+// after any minute that clears it, with no state of its own, and a missed run loses nothing. The
+// look-back is `EPISODE_HORIZON_MINUTES`; an episode longer than that is raised again once per
+// horizon, as a reminder. The rollups are read only while a rule holds now.
+
+export const SLO_EVALUATE_JOB = 'slo.evaluate';
+export const SLO_BURN_TYPE = 'slo.burn';
+export const ERROR_SPIKE_TYPE = 'api.error_spike';
+/** How far back an episode's first minute is looked for (6 hours). */
+export const EPISODE_HORIZON_MINUTES = 360;
+
+const MINUTE_MS = 60_000;
+
+const whole = (key: string, fallback: number, min: number, max: number): BoundedSetting => ({
+  key,
+  fallback,
+  min,
+  max,
+  whole: true,
+});
+const number = (key: string, fallback: number, min: number, max: number): BoundedSetting => ({
+  key,
+  fallback,
+  min,
+  max,
+  whole: false,
+});
+
+/** The keys of migration 0328, with its bounds; the fallbacks are the ruled values. */
+export const SLO_SETTINGS = {
+  targetPct: number('alerts.slo.availability_target_pct', 99.9, 90, 99.999),
+  minRequests: whole('alerts.slo.min_requests', 50, 1, 1_000_000),
+  fastRate: number('alerts.slo.fast_burn_rate', 14.4, 1, 1000),
+  fastLong: whole('alerts.slo.fast_long_minutes', 60, 5, 1440),
+  fastShort: whole('alerts.slo.fast_short_minutes', 5, 1, 240),
+  slowRate: number('alerts.slo.slow_burn_rate', 6, 1, 1000),
+  slowLong: whole('alerts.slo.slow_long_minutes', 360, 5, 1440),
+  slowShort: whole('alerts.slo.slow_short_minutes', 30, 1, 240),
+  spikeWindow: whole('alerts.error_spike.window_minutes', 5, 1, 60),
+  spikeMinRequests: whole('alerts.error_spike.min_requests', 50, 1, 1_000_000),
+  spikeRatePct: number('alerts.error_spike.rate_pct', 2, 0.01, 100),
+  spikeMultiplier: number('alerts.error_spike.baseline_multiplier', 3, 1, 100),
+  spikeBaseline: whole('alerts.error_spike.baseline_minutes', 60, 5, 1440),
+} as const;
+
+export type SloSettings = Record<keyof typeof SLO_SETTINGS, number>;
+
+/** Counts of one span of minutes: 5xx answers, and requests less 429s. */
+interface Counts {
+  errors: number;
+  requests: number;
+}
+
+/** Minute totals from `first` (minute number, inclusive) to `end` (exclusive), gaps as zero. */
+export interface MinuteSeries {
+  first: number;
+  end: number;
+  /** Sum of `[from, to)`, clamped to the series. */
+  sum(from: number, to: number): Counts;
+}
+
+export const seriesOf = (
+  first: number,
+  end: number,
+  rows: readonly { minute: string; errors: string; requests: string }[],
+): MinuteSeries => {
+  const length = Math.max(0, end - first);
+  const errors = new Array<number>(length + 1).fill(0);
+  const requests = new Array<number>(length + 1).fill(0);
+  for (const row of rows) {
+    const i = Number(row.minute) - first;
+    if (i < 0 || i >= length) continue;
+    errors[i + 1] = Number(row.errors);
+    requests[i + 1] = Number(row.requests);
+  }
+  for (let i = 1; i <= length; i += 1) {
+    errors[i]! += errors[i - 1]!;
+    requests[i]! += requests[i - 1]!;
+  }
+  const at = (minute: number) => Math.min(length, Math.max(0, minute - first));
+  return {
+    first,
+    end,
+    sum: (from, to) => ({
+      errors: errors[at(to)]! - errors[at(from)]!,
+      requests: requests[at(to)]! - requests[at(from)]!,
+    }),
+  };
+};
+
+/** The rollups of `[first, end)` per minute, without the probe routes, 429s out of the count. */
+export const readMinutes = async (
+  sql: QuerySql,
+  first: number,
+  end: number,
+): Promise<MinuteSeries> => {
+  const rows = await sql<{ minute: string; errors: string; requests: string }[]>`
+    SELECT (extract(epoch FROM bucket_start)::bigint / 60)::text AS minute,
+           sum(errors)::text AS errors,
+           sum(requests - rate_limited)::text AS requests
+      FROM api_request_rollups
+     WHERE bucket_start >= ${new Date(first * MINUTE_MS).toISOString()}::timestamptz
+       AND bucket_start < ${new Date(end * MINUTE_MS).toISOString()}::timestamptz
+       AND route_key <> ALL(${[...PROBE_ROUTES]}::text[])
+     GROUP BY 1`;
+  return seriesOf(first, end, rows);
+};
+
+/** A decimal key as thousandths, so ratios are compared on whole numbers (no float edge). */
+const milli = (value: number) => BigInt(Math.round(value * 1000));
+
+/** errors / requests > rate × (1 − target): the window burns faster than `rate`. */
+export const burnsFaster = (window: Counts, rate: number, targetPct: number): boolean =>
+  window.requests > 0 &&
+  BigInt(window.errors) * 100_000_000n >
+    milli(rate) * milli(100 - targetPct) * BigInt(window.requests);
+
+/** errors / requests > pct %. */
+const shareOver = (window: Counts, pct: number): boolean =>
+  window.requests > 0 && BigInt(window.errors) * 100_000n > milli(pct) * BigInt(window.requests);
+
+/** The window's share over `multiplier` times the baseline's; never on an empty or clean baseline. */
+const overBaseline = (window: Counts, baseline: Counts, multiplier: number): boolean =>
+  window.requests > 0 &&
+  baseline.requests > 0 &&
+  baseline.errors > 0 &&
+  BigInt(window.errors) * BigInt(baseline.requests) * 1000n >
+    milli(multiplier) * BigInt(baseline.errors) * BigInt(window.requests);
+
+/** A rule, asked for the windows that end at minute `end` (exclusive). */
+type Rule = (series: MinuteSeries, end: number) => boolean;
+
+/** The burn floor (coordinator ruling, 27 Dec 2026): the long window needs this many requests. */
+const enough = (window: Counts, s: SloSettings) => window.requests >= s.minRequests;
+
+export const fastBurn =
+  (s: SloSettings): Rule =>
+  (series, end) =>
+    enough(series.sum(end - s.fastLong, end), s) &&
+    burnsFaster(series.sum(end - s.fastLong, end), s.fastRate, s.targetPct) &&
+    burnsFaster(series.sum(end - s.fastShort, end), s.fastRate, s.targetPct);
+
+export const slowBurn =
+  (s: SloSettings): Rule =>
+  (series, end) =>
+    enough(series.sum(end - s.slowLong, end), s) &&
+    burnsFaster(series.sum(end - s.slowLong, end), s.slowRate, s.targetPct) &&
+    burnsFaster(series.sum(end - s.slowShort, end), s.slowRate, s.targetPct);
+
+export const errorSpike =
+  (s: SloSettings): Rule =>
+  (series, end) => {
+    const window = series.sum(end - s.spikeWindow, end);
+    if (window.requests < s.spikeMinRequests) return false;
+    const baseline = series.sum(end - s.spikeWindow - s.spikeBaseline, end - s.spikeWindow);
+    return shareOver(window, s.spikeRatePct) || overBaseline(window, baseline, s.spikeMultiplier);
+  };
+
+/**
+ * The episode the rule is in at `end`, as its dedupe suffix, or null when the rule does not hold:
+ * the ISO minute it began, or `ongoing:<horizon bucket>` when it holds over the whole horizon.
+ */
+export const episodeOf = (rule: Rule, series: MinuteSeries, end: number): string | null => {
+  if (!rule(series, end)) return null;
+  for (let at = end - 1; at > end - EPISODE_HORIZON_MINUTES; at -= 1) {
+    if (!rule(series, at)) return new Date((at + 1) * MINUTE_MS).toISOString();
+  }
+  const bucket = Math.floor(end / EPISODE_HORIZON_MINUTES) * EPISODE_HORIZON_MINUTES;
+  return `ongoing:${new Date(bucket * MINUTE_MS).toISOString()}`;
+};
+
+export interface SloOutcome {
+  /** The episode each rule is in now (its dedupe suffix), or null. */
+  fast: string | null;
+  slow: string | null;
+  spike: string | null;
+  /** Bell rows written this run. */
+  notified: number;
+}
+
+/** The longest span any rule reads back from its end minute. */
+const reach = (s: SloSettings) =>
+  Math.max(s.fastLong, s.fastShort, s.slowLong, s.slowShort, s.spikeWindow + s.spikeBaseline);
+
+/** One evaluation at `now`, on the pool or inside the caller's transaction. */
+export const evaluateSlo = async (
+  sql: QuerySql,
+  settings: SloSettings,
+  { now = new Date() }: { now?: Date } = {},
+): Promise<SloOutcome> => {
+  const end = Math.floor(now.getTime() / MINUTE_MS);
+  const rules = { fast: fastBurn(settings), slow: slowBurn(settings), spike: errorSpike(settings) };
+  const recent = await readMinutes(sql, end - reach(settings), end);
+  const holding = Object.values(rules).some((rule) => rule(recent, end));
+  const outcome: SloOutcome = { fast: null, slow: null, spike: null, notified: 0 };
+  if (!holding) return outcome;
+  // Only now the look-back: the minutes of the horizon, and what each of them reads.
+  const series = await readMinutes(sql, end - EPISODE_HORIZON_MINUTES - reach(settings), end);
+  outcome.fast = episodeOf(rules.fast, series, end);
+  outcome.slow = episodeOf(rules.slow, series, end);
+  outcome.spike = episodeOf(rules.spike, series, end);
+  // The overview until A32 exists (MOD-17-ADM-01; see ADMIN_NOTICE_LINKS.overview).
+  const link = ADMIN_NOTICE_LINKS.overview();
+  if (outcome.fast) {
+    outcome.notified += await notifySuperAdmins(sql, {
+      type: SLO_BURN_TYPE,
+      title: 'fast',
+      link,
+      dedupeKey: `${SLO_BURN_TYPE}:fast:${outcome.fast}`,
+      priority: 1,
+    });
+  }
+  if (outcome.slow) {
+    outcome.notified += await notifySuperAdmins(sql, {
+      type: SLO_BURN_TYPE,
+      title: 'slow',
+      link,
+      dedupeKey: `${SLO_BURN_TYPE}:slow:${outcome.slow}`,
+      priority: 2,
+    });
+  }
+  if (outcome.spike) {
+    outcome.notified += await notifySuperAdmins(sql, {
+      type: ERROR_SPIKE_TYPE,
+      title: 'fleet',
+      link,
+      dedupeKey: `${ERROR_SPIKE_TYPE}:${outcome.spike}`,
+      priority: 1,
+    });
+  }
+  return outcome;
+};
+
+export const sloEvaluate = defineJob({
+  name: SLO_EVALUATE_JOB,
+  // Every minute: an attempt never outlives the next run.
+  expireInSeconds: 50,
+  async handle(_payload, { database, logger }) {
+    const settings = await readBoundedSettings(database.sql, SLO_SETTINGS);
+    const outcome = await evaluateSlo(database.sql, settings);
+    if (outcome.fast || outcome.slow || outcome.spike)
+      logger.warn('slo rules holding', { ...outcome });
+    else logger.info('slo evaluated', { ...outcome });
+  },
+});
