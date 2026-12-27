@@ -171,6 +171,14 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
       PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      # What the console and the billing app tell Sentry and themselves about this build
+      # (GAP-MOD00-46, P-1133): the environment deployed and the commit built. With VITE_APP_ENV
+      # set, the billing app also refuses an API address that is not https. The DSNs are public
+      # values (GitHub environment variables, not secrets); unset leaves error reporting off.
+      VITE_APP_ENV: ${{ inputs.environment }}
+      VITE_RELEASE: ${{ github.sha }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_ADMIN_SENTRY_DSN: ${{ vars.VITE_ADMIN_SENTRY_DSN }}
       WRANGLER_VERSION: 4.160.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
