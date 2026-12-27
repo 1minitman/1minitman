@@ -24,6 +24,9 @@ const withLimit = async <T>(
 ): Promise<T> => {
   const controller = new AbortController();
   const stop = () => controller.abort();
+  // An attempt already replaced before this step starts tells the step at once (P-1101: the
+  // steps start together, so one may start after another has ended the attempt).
+  if (outer.aborted) stop();
   outer.addEventListener('abort', stop);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_resolve, reject) => {
@@ -57,10 +60,21 @@ export const runBootstrap = async ({
   const online = isOnline(state);
   useNetworkStore.setState({ online });
   if (!online) throw clientError('no_connection');
-  for (const step of steps) {
-    if (signal.aborted) return;
-    await withLimit(signal, timeoutMs, (limited) => step.run(limited));
-  }
+  if (signal.aborted) return;
+  // P-1101 (survey P-1097 item 1d): the steps run side by side, not one after another, so the
+  // first screen waits for the slowest call, not for their sum. The launch config call is
+  // unsigned on its own client, so a session restored alongside it changes nothing. When several
+  // fail, a blocking OB1 state wins, then the first failure in the list's order.
+  const settled = await Promise.allSettled(
+    steps.map((step) => withLimit(signal, timeoutMs, (limited) => step.run(limited))),
+  );
+  if (signal.aborted) return;
+  const failures = settled.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason as unknown] : [],
+  );
+  const gated = failures.find((reason) => reason instanceof StartGated);
+  if (gated !== undefined) throw gated;
+  if (failures.length > 0) throw failures[0];
 };
 
 /** No answer from the network: the offline screen, not an error screen. */

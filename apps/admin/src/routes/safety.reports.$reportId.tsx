@@ -302,7 +302,7 @@ function TriageForm({ report, onReload }: { report: AdminReport; onReload: () =>
     <Panel title={t('admin.reports.triage')} testId="report.triage" scope={scopeRef}>
       {stale ? (
         <div data-testid="report.stale">
-          <Notice tone="warning" title={t('admin.reports.stale')}>
+          <Notice live tone="warning" title={t('admin.reports.stale')}>
             <Button variant="secondary" size="compact" onClick={onReload}>
               {t('admin.reports.load_latest')}
             </Button>

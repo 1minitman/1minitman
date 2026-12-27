@@ -37,8 +37,9 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // cms.media.process and site.rebuild from 0152 (TRX-058) + contact.route_submissions from 0198
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
   // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + webhooks.scrub from 0305
-  // (TRX-813); the database test checks the rows.
-  expect(names).toHaveLength(89);
+  // (TRX-813) + evidence.freeze from 0316 (TRX-839) + safety.escalations_unacked from 0320
+  // (TRX-862); the database test checks the rows.
+  expect(names).toHaveLength(91);
 });
 
 test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
@@ -56,6 +57,8 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
     ['privacy-evidence', 'MOD-16'],
     ['groups.deleted', 'MOD-12'],
     ['group_invites.old', 'MOD-12'],
+    // P-1070 (TRX-846): archived CMS media, and a withdrawn story's photos within a day.
+    ['cms-media', 'MOD-15'],
   ]);
   expect(jobs.filter((job) => job.name === 'retention.purge')).toHaveLength(1);
 });

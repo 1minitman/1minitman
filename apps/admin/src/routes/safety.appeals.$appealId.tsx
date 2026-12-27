@@ -379,6 +379,7 @@ function DecidePanel({
       {decision === 'overturn' ? (
         <div data-testid="appeal.overturn_effect">
           <Notice
+            live
             tone="warning"
             title={t(isBan ? 'admin.appeals.overturn_ban' : 'admin.appeals.overturn_effect')}
           />

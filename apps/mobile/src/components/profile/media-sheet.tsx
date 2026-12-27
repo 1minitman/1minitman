@@ -69,11 +69,13 @@ export const MediaSheet = ({
   const status =
     badge === 'rejected'
       ? t('pm2.status.rejected')
-      : badge === 'checking'
-        ? t('pm2.status.checking')
-        : isPhoto
-          ? t(`pm2.status.${face}`)
-          : null;
+      : badge === 'failed'
+        ? t('pm2.status.failed')
+        : badge === 'checking'
+          ? t('pm2.status.checking')
+          : isPhoto
+            ? t(`pm2.status.${face}`)
+            : null;
 
   return (
     <Modal

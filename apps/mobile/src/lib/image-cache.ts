@@ -8,3 +8,12 @@ import { Image } from 'expo-image';
 export const clearImageCaches = async (): Promise<void> => {
   await Promise.allSettled([Image.clearMemoryCache(), Image.clearDiskCache()]);
 };
+
+/**
+ * Fetches photos into the disk cache before they are shown (P-1104: the deck's next cards). A
+ * failure is only a slower photo later, so it is not reported.
+ */
+export const prefetchPhotos = (urls: readonly string[]): void => {
+  if (urls.length === 0) return;
+  void Image.prefetch([...urls], 'disk').catch(() => false);
+};

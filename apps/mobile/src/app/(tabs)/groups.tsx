@@ -2,7 +2,7 @@ import { GROUP_NAME_MAX, GROUP_TOPICS } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState, type ComponentRef } from 'react';
+import { memo, useEffect, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -226,7 +226,7 @@ export default function GroupsScreen() {
  * (P-0868). No distance is shown. The icon is a generic one while the icon set is not
  * chosen (GAP-MOD12-26).
  */
-const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
+const GroupRowView = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
   const t = useTranslate();
   const router = useRouter();
   const members = fillMessage(t('groups.memberCount'), { count: group.member_count });
@@ -277,3 +277,6 @@ const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean })
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const GroupRow = memo(GroupRowView);

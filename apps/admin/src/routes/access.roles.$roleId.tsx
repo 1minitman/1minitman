@@ -120,7 +120,9 @@ function RoleDetail() {
           <ChevronLeft aria-hidden focusable={false} className="size-4" />
           {t('admin.role.back')}
         </Link>
-        <h1 className="flex flex-wrap items-center gap-2 text-title">
+        {/* P-1080 (TRX-856): focusable like PageHeader's h1, so the shell's move to the new
+            page's heading lands here and not on <main>. */}
+        <h1 tabIndex={-1} className="flex flex-wrap items-center gap-2 text-title outline-none">
           {role.data.name}
           <StatusBadge form="soft">{t('admin.rbac.read_only')}</StatusBadge>
         </h1>

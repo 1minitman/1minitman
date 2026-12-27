@@ -34,7 +34,7 @@ import { useIsOnline } from '@/lib/network';
 import { outbox, useOutboxStore } from '@/lib/outbox';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
-import { ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import {
   CHAT_VOICE_MAX_DEFAULT,
   ChatVoiceMaxSchema,
@@ -94,7 +94,9 @@ export default function ChatScreen() {
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
+  const me =
+    useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS }).data?.id ??
+    null;
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
@@ -184,6 +186,12 @@ export default function ChatScreen() {
   const [noChat, setNoChat] = useState(false);
   const [actionsFor, setActionsFor] = useState<Message | null>(null);
   const [actionFailed, setActionFailed] = useState<string | null>(null);
+  // P-1103: the same functions on every render, so a memoised row redraws only for its own data.
+  const refetchThread = useCallback(() => void thread.refetch(), [thread]);
+  const openActions = useCallback((message: Parameters<typeof setActionsFor>[0]) => {
+    setActionFailed(null);
+    setActionsFor(message);
+  }, []);
   const [options, setOptions] = useState(false);
   const callsOn = useFlag('calls.enabled');
   const typingSent = useRef(0);
@@ -756,11 +764,8 @@ export default function ChatScreen() {
               seen={seen === item.message.id}
               me={me}
               dataSaver={dataSaver}
-              onBroken={() => void thread.refetch()}
-              onActions={(message) => {
-                setActionFailed(null);
-                setActionsFor(message);
-              }}
+              onBroken={refetchThread}
+              onActions={openActions}
             />
           )
         }

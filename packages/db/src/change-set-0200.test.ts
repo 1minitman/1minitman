@@ -144,11 +144,9 @@ describe.skipIf(!ready)('migration 0200: the public waitlist through two functio
     });
     expect(out.first).toEqual({ outcome: 'submitted', confirm_due: true });
     expect(out.again).toEqual({ outcome: 'submitted', confirm_due: false });
-    expect(out.elsewhere).toEqual({ outcome: 'submitted', confirm_due: true });
-    expect(out.rows).toEqual([
-      { status: 'pending', city_text: null, token: true },
-      { status: 'pending', city_text: 'Somewhere', token: false },
-    ]);
+    // 0321 (P-1051, TRX-827): one live entry per address, so another city changes nothing either.
+    expect(out.elsewhere).toEqual({ outcome: 'submitted', confirm_due: false });
+    expect(out.rows).toEqual([{ status: 'pending', city_text: null, token: true }]);
   });
 
   test('a live city answers city_live and stores nothing (rule 18)', async () => {

@@ -2,7 +2,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
-import type { VariantSigner } from '../member-profile/infrastructure/variant-signer';
+import {
+  createVariantSigner,
+  type VariantSigner,
+} from '../member-profile/infrastructure/variant-signer';
+import { postgresChatSigner } from '../messaging';
 import { databaseAppliedSpecConsent, variantCardPhotoSigner } from './index';
 
 // P-0618 (TRX-403) on PostgreSQL, as app_api: the cards' photo signer signs only an active,
@@ -156,6 +160,126 @@ describe.skipIf(!ready)('the cards’ adapters on PostgreSQL (P-0618)', () => {
       await variantCardPhotoSigner(database, signer).sign({ userId: ada, mediaId: voice }),
     ).toBeNull();
     expect(asked).toEqual([]);
+  });
+
+  test('P-1106: with a variant only that named size signs; a photo processed before the sizes signs null for each, its main URL unchanged', async () => {
+    const ada = await member();
+    const sized = await photo(ada);
+    const legacy = await photo(ada);
+    const hidden = await photo(ada, { hidden: 'member' });
+    const entry = (media: string, name: string) => ({
+      key: `u/${ada}/${media}/${name}`,
+      mime: 'image/webp',
+    });
+    await owner`
+      UPDATE media_assets SET variants = variants || ${owner.json({
+        avatar: entry(sized, 'avatar.webp'),
+        card: entry(sized, 'card.webp'),
+        full: entry(sized, 'full.webp'),
+      })} WHERE id = ${sized}`;
+    await owner`
+      UPDATE media_assets SET variants = variants || ${owner.json({
+        avatar: entry(hidden, 'avatar.webp'),
+      })} WHERE id = ${hidden}`;
+    const cards = variantCardPhotoSigner(
+      database,
+      createVariantSigner({
+        storage: {
+          presignDownload: (ref) => ({
+            url: `https://store.test/${ref.bucket}/${ref.key}`,
+            expiresAt: new Date('2026-12-26T10:05:00Z'),
+          }),
+        },
+        ttlSeconds: () => Promise.resolve(300),
+      }),
+    );
+    const url = async (mediaId: string, variant?: 'avatar' | 'card' | 'full') =>
+      (await cards.sign({ userId: ada, mediaId, ...(variant ? { variant } : {}) }))?.url ?? null;
+    for (const size of ['avatar', 'card', 'full'] as const) {
+      expect(await url(sized, size)).toBe(
+        `https://store.test/variants/u/${ada}/${sized}/${size}.webp`,
+      );
+      expect(await url(legacy, size)).toBeNull();
+    }
+    expect(await url(legacy)).toBe(`https://store.test/variants/u/${ada}/${legacy}/review.jpg`);
+    expect(await url(sized)).toBe(`https://store.test/variants/u/${ada}/${sized}/review.jpg`);
+    // The card checks come first: a hidden photo's size does not sign either.
+    expect(await url(hidden, 'avatar')).toBeNull();
+  });
+
+  test('P-1106: signWithVariants makes one shown/approved check per photo (sign() with each size made four); the chat signer uses it', async () => {
+    const ada = await member();
+    const sized = await photo(ada);
+    const hidden = await photo(ada, { hidden: 'member' });
+    await owner`
+      UPDATE media_assets SET variants = variants || ${owner.json({
+        avatar: { key: `u/${ada}/${sized}/avatar.webp`, mime: 'image/webp' },
+        card: { key: `u/${ada}/${sized}/card.webp`, mime: 'image/webp' },
+      })} WHERE id = ${sized}`;
+    // Every check is one member transaction: count them on the pool.
+    let transactions = 0;
+    const counted = {
+      ...database,
+      db: new Proxy(database.db, {
+        get(target, property, receiver) {
+          if (property === 'transaction') {
+            return (...args: unknown[]) => {
+              transactions += 1;
+              return (target.transaction as (...a: unknown[]) => unknown)(...args);
+            };
+          }
+          return Reflect.get(target, property, receiver) as unknown;
+        },
+      }),
+    } as Database;
+    const storage = {
+      presignDownload: (ref: { bucket: string; key: string }) => ({
+        url: `https://store.test/${ref.bucket}/${ref.key}`,
+        expiresAt: new Date('2026-12-26T10:05:00Z'),
+      }),
+    };
+    const cards = variantCardPhotoSigner(
+      counted,
+      createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(300) }),
+    );
+    const base = `https://store.test/variants/u/${ada}/${sized}`;
+    expect(await cards.signWithVariants!({ userId: ada, mediaId: sized })).toEqual({
+      main: { url: `${base}/review.jpg`, expiresAt: '2026-12-26T10:05:00.000Z' },
+      variants: { avatar: `${base}/avatar.webp`, card: `${base}/card.webp`, full: null },
+    });
+    expect(transactions).toBe(1);
+    // Before: the main and each size by sign(), one check each.
+    transactions = 0;
+    await cards.sign({ userId: ada, mediaId: sized });
+    for (const variant of ['avatar', 'card', 'full'] as const) {
+      await cards.sign({ userId: ada, mediaId: sized, variant });
+    }
+    expect(transactions).toBe(4);
+    // A hidden photo: one check, nothing signed; no storage: nothing at all.
+    transactions = 0;
+    expect(await cards.signWithVariants!({ userId: ada, mediaId: hidden })).toBeNull();
+    expect(transactions).toBe(1);
+    expect(
+      await variantCardPhotoSigner(counted, undefined).signWithVariants!({
+        userId: ada,
+        mediaId: sized,
+      }),
+    ).toBeNull();
+    expect(transactions).toBe(1);
+    // An unsignable main (no review rendition) signs no size either.
+    const bare = await photo(ada);
+    await owner`UPDATE media_assets SET variants = '{}'::jsonb WHERE id = ${bare}`;
+    expect(await cards.signWithVariants!({ userId: ada, mediaId: bare })).toBeNull();
+    // The chat reads' photo signer goes through the same one check.
+    transactions = 0;
+    const chat = postgresChatSigner(counted, undefined, cards);
+    expect(await chat.photoWithVariants!({ userId: ada, mediaId: sized })).toEqual({
+      url: `${base}/review.jpg`,
+      variants: { avatar: `${base}/avatar.webp`, card: `${base}/card.webp`, full: null },
+    });
+    expect(await chat.photoWithVariants!({ userId: ada, mediaId: hidden })).toBeNull();
+    expect(transactions).toBe(2);
+    expect(postgresChatSigner(counted, undefined).photoWithVariants).toBeUndefined();
   });
 
   test('consent: the port defers to shared_spec_keys(), naming no sensitive set (TRX-252)', async () => {

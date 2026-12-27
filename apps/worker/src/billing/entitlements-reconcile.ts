@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { randomUUID } from 'node:crypto';
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
@@ -84,7 +85,7 @@ const notifyFinance = async (database: Database, runId: string, drifted: number)
   const rows = await database.sql<{ admin_id: string }[]>`
     INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
     SELECT DISTINCT u.id, ${DRIFT_TYPE}, ${`entitlements.reconcile: ${drifted} repaired`},
-           '/billing', ${`${DRIFT_TYPE}:${runId}`}
+           ${ADMIN_NOTICE_LINKS.roleDrift()}, ${`${DRIFT_TYPE}:${runId}`}
       FROM admin_users u
       JOIN admin_user_roles ur ON ur.admin_id = u.id
                               AND ur.revoked_at IS NULL

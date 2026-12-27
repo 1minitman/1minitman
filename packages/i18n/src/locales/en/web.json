@@ -110,5 +110,9 @@
   "web.billing.trial.keepNote": "You'll be charged today and your free trial ends now.",
   "web.billing.trial.used": "You've had your free trial.",
   "web.billing.trial.unavailable": "The free trial can't be started right now. Try again later.",
-  "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it."
+  "web.billing.return.paidPlan": "Paid. You're on {plan}; open the 1minitman app to use it.",
+  "web.status.checking": "Checking the service",
+  "web.status.unreachable": "Service not reachable",
+  "web.status.running": "Service running · {environment}",
+  "web.title": "Billing · 1minitman"
 }

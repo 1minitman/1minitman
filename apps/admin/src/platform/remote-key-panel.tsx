@@ -8,6 +8,7 @@ import {
   TextArea,
   Timeline,
   useToast,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -127,6 +128,8 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
   const [reason, setReason] = useState('');
   const [view, setView] = useState<View>('editor');
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const errors = valueErrors(text, reason, row);
   const parsed = parseValue(text, row);
   const errorOf = (field: ValueField) => {
@@ -143,7 +146,10 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
   const submit = () => {
     setTried(true);
     if (stale) return;
-    if (errors.length > 0 || !parsed.ok) return;
+    if (errors.length > 0 || !parsed.ok) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { key: row.key, etag, value: parsed.value, reason },
       {
@@ -166,7 +172,7 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div ref={summaryScope} className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 id="remote-key" className="font-mono text-heading-sm font-bold break-all">
           {row.key}
@@ -197,6 +203,7 @@ function ValueEditor({ read, cancelTo }: { read: RemoteRead; cancelTo: CancelTo 
       ) : null}
       <FlagPendingNotices requests={pendingFor(row.key)} names={names} onlyMine={onlyMine} />
       <ErrorSummary
+        focused
         errors={
           tried
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))

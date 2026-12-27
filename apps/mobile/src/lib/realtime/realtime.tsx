@@ -8,6 +8,7 @@ import { session } from '../auth/session';
 import { env } from '../env';
 import { useNetworkStore } from '../network';
 import { ENTITLEMENTS_KEY } from '../profile';
+import { resyncLive } from '../query-families';
 import { reportError } from '../sentry';
 import { STANDING_KEY } from '../standing';
 import {
@@ -93,7 +94,8 @@ export const RealtimeProvider = ({
       if (now.online !== before.online) socket.networkChanged(now.online !== false);
     });
     const offs = [
-      socket.bus.on('resync', () => void queryClient.invalidateQueries()),
+      // P-1102: after a gap, the socket's reads once; not every query in the cache.
+      socket.bus.on('resync', () => void resyncLive(queryClient)),
       socket.bus.on('account.restricted', () => {
         void queryClient.invalidateQueries({ queryKey: STANDING_KEY });
         void queryClient.invalidateQueries({ queryKey: ENTITLEMENTS_KEY });

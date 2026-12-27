@@ -13,6 +13,7 @@ import { AppError } from './errors';
 import { uuidv7 } from './id';
 import { recordDropped } from './dropped-writes';
 import { outbox as appOutbox, type Outbox } from './outbox';
+import { photoUri } from './photo';
 
 /**
  * D1 My Specs (MOD-07-MOB-01, P-0676): the deck and the reactions. Nearby and New are not
@@ -173,3 +174,21 @@ export const timeLeft = (until: string, now: number): { hours: number; minutes: 
   const left = Math.max(0, Date.parse(until) - now);
   return { hours: Math.floor(left / 3_600_000), minutes: Math.floor((left % 3_600_000) / 60_000) };
 };
+
+/**
+ * The photo a deck card shows and the deck prefetches (P-1104, survey P-1097 item 3a): the
+ * card size, else the photo's own URL. The same string for both, so a prefetched photo is the
+ * one the card finds in the disk cache.
+ */
+export const deckPhoto = (card: Pick<SpecCard, 'photo_url' | 'photo_variants'>): string | null =>
+  photoUri(card.photo_url, card.photo_variants, 'card');
+
+/** How many cards after the one shown have their photo fetched ahead (P-1104). */
+export const DECK_PREFETCH = 2;
+
+/** The photos of the next cards, to fetch before they are swiped to (P-1104). */
+export const nextDeckPhotos = (queue: readonly Pick<SpecCard, 'photo_url' | 'photo_variants'>[]) =>
+  queue
+    .slice(1, 1 + DECK_PREFETCH)
+    .map(deckPhoto)
+    .filter((url): url is string => url !== null);

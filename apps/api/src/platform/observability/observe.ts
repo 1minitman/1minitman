@@ -2,8 +2,11 @@ import { MEMBER_WS_PATH } from '@1minitman/contracts';
 import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { matchedRoutes } from 'hono/route';
+import { PROBLEM_CODES } from '@1minitman/contracts';
+import type { AppEnv, RequestProblem } from '../http/context';
+import { HTTPException } from 'hono/http-exception';
 import { ProblemError } from '../errors';
-import type { AppEnv } from '../http/context';
+import { currentProblem } from '../http/problem';
 import { ipPrefix } from './ip-prefix';
 import { userAgentFamily } from './user-agent';
 import {
@@ -80,11 +83,66 @@ const country = (c: Context): string => {
   return value && /^[A-Z]{2}$/.test(value) && value !== 'XX' ? value : UNKNOWN_COUNTRY;
 };
 
-/** The registry code of a problem response, read from the error that produced it. */
-const errorCode = (c: Context, status: number): string | null => {
+/**
+ * The registry code of a problem response, read from the problem `problemResponse` recorded, so a
+ * problem answered directly (a guard, the rate limiter) keeps its code too (P-1088). A 5xx with no
+ * problem (`/ready` while degraded) counts as `internal`.
+ */
+const errorCode = (problem: RequestProblem | undefined, status: number): string | null => {
   if (status < 400) return null;
-  if (c.error instanceof ProblemError) return c.error.code;
+  if (problem) return problem.code;
   return status >= 500 ? 'internal' : null;
+};
+
+/** At most this many Sentry events per reason and route per minute, per instance. */
+export const SENTRY_EVENTS_PER_MINUTE = 10;
+
+/**
+ * The Sentry cap (P-1088): an outage answers every request with the same 5xx, and without a cap
+ * each one would be an event and spend the plan's quota. Counts per `reason route` in the current
+ * minute; the map starts again each minute, so it stays small.
+ */
+export const createSentryCap = (now: () => number, limit = SENTRY_EVENTS_PER_MINUTE) => {
+  let minute = -1;
+  const counts = new Map<string, number>();
+  return (reason: string, route: string): boolean => {
+    const current = Math.floor(now() / 60_000);
+    if (current !== minute) {
+      minute = current;
+      counts.clear();
+    }
+    const key = `${reason} ${route}`;
+    const count = counts.get(key) ?? 0;
+    if (count >= limit) return false;
+    counts.set(key, count + 1);
+    return true;
+  };
+};
+
+/**
+ * What Sentry gets for a handled 5xx: the code, the message and the stack only, never the
+ * problem's extension members (`ProblemError.details`) or log-only fields.
+ */
+/** An error no code turned into a problem: `errorHandler` answered 500 `internal` for it. */
+const unhandled = (problem: RequestProblem): boolean =>
+  problem.error !== undefined &&
+  !(problem.error instanceof ProblemError) &&
+  !(problem.error instanceof HTTPException);
+
+const reportable = (problem: RequestProblem): Error => {
+  const source = problem.error;
+  const message =
+    source instanceof Error && source.message !== ''
+      ? source.message
+      : PROBLEM_CODES[problem.code].title;
+  const error = new Error(`${problem.code}: ${message}`);
+  error.name = 'ProblemError';
+  if (source instanceof Error && source.stack !== undefined) {
+    const header = source.message === '' ? source.name : `${source.name}: ${source.message}`;
+    const frames = source.stack.startsWith(header) ? source.stack.slice(header.length) : '';
+    error.stack = `${error.name}: ${error.message}${frames}`;
+  }
+  return error;
 };
 
 export interface ObserveOptions {
@@ -100,8 +158,9 @@ export interface ObserveOptions {
  * by the origin lock or a rate limit is counted too. Recording is synchronous and cannot throw;
  * the write happens later in the flusher.
  */
-export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) =>
-  createMiddleware<AppEnv>(async (c, next) => {
+export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) => {
+  const allow = createSentryCap(now);
+  return createMiddleware<AppEnv>(async (c, next) => {
     const started = performance.now();
     const requestId = c.get('requestId');
     await telemetry.traceRequest(
@@ -120,9 +179,22 @@ export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) 
           const routeKey = routeKeyOf(c);
           span.setRoute(c.req.method, routeKey);
           span.setStatus(status);
-          // An error the handler did not turn into a problem: the error handler answered 500.
-          if (c.error && !(c.error instanceof ProblemError) && status >= 500) {
-            telemetry.captureException(c.error, { request_id: requestId, route: routeKey });
+          const problem = currentProblem(c);
+          // 1MM-STD-13 section 7.5 (P-1088): every unexpected 5xx goes to Sentry, handled or not;
+          // an expected one (a state, not a fault) does not. Capped per reason and route.
+          if (problem && problem.status >= 500 && !problem.expected) {
+            if (allow(problem.code, routeKey)) {
+              const tags = { request_id: requestId, route: routeKey, reason: problem.code };
+              // An error the handler did not turn into a problem keeps its own grouping; a
+              // problem groups by reason and route, so an outage is one issue.
+              if (unhandled(problem)) {
+                telemetry.captureException(problem.error, tags);
+              } else {
+                telemetry.captureException(reportable(problem), tags, {
+                  fingerprint: [problem.code, routeKey],
+                });
+              }
+            }
           }
           const method = rollupMethod(c, routeKey);
           if (!method) return;
@@ -141,7 +213,7 @@ export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) 
             bytesOut: length(c.res.headers.get('content-length')),
             ipPrefix: ipPrefix(c.get('clientIp')),
             appVersion: version && SEMVER.test(version) ? version : null,
-            errorCode: errorCode(c, status),
+            errorCode: errorCode(problem, status),
             userAgentFamily: userAgentFamily(c.req.header('user-agent')),
           });
         } catch {
@@ -150,3 +222,4 @@ export const observe = ({ metrics, telemetry, now = Date.now }: ObserveOptions) 
       },
     );
   });
+};

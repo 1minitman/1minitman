@@ -205,17 +205,87 @@
                 "required": [
                   "status"
                 ]
+              },
+              "migrations": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  },
+                  "latency_ms": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "worker": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  },
+                  "latency_ms": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
               }
             },
             "required": [
               "database",
-              "redis"
+              "redis",
+              "migrations"
             ]
           }
         },
         "required": [
           "status",
           "checks"
+        ]
+      },
+      "WorkerHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "age_seconds": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "PublicSiteConfig": {
@@ -2379,7 +2449,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Readiness probe (database and Redis)",
+        "summary": "Readiness probe (database, Redis and migrations; the worker for information)",
         "security": [],
         "x-rate-limit-policy": null,
         "responses": {
@@ -2425,6 +2495,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/worker": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Worker liveness probe (its heartbeat)",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "The worker wrote its heartbeat within the last 90 seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealth"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No heartbeat, or an older one: the worker is down or cannot reach Redis.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealth"
                 }
               }
             }

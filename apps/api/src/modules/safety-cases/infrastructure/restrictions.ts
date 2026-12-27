@@ -56,9 +56,13 @@ export const banPermissionHelp = (error: unknown): never => {
 export const unavailableRestrictions: RestrictionPort = {
   apply() {
     return Promise.reject(
-      new ProblemError('dependency_unavailable', {
-        detail: 'Sanctions from a case are not available yet. Dismiss or escalate instead.',
-      }),
+      new ProblemError(
+        'dependency_unavailable',
+        {
+          detail: 'Sanctions from a case are not available yet. Dismiss or escalate instead.',
+        },
+        { expected: true },
+      ),
     );
   },
 };

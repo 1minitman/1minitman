@@ -8,6 +8,7 @@ import {
   StatusBadge,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
@@ -76,6 +77,7 @@ function Jobs() {
       {done.map(({ request, kind }) => (
         <div key={request.id} className="mb-4" data-testid="jobs.requested">
           <Notice
+            live
             tone="success"
             title={t(kind === 'run' ? 'admin.jobs.run_requested' : 'admin.jobs.retry_requested', {
               job: request.job_name,
@@ -280,6 +282,8 @@ function ActionDialog({
   const toast = useToast();
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const length = reason.trim().length;
   const error =
     length < LIMITS.reason.min || length > LIMITS.reason.max ? t('admin.jobs.error_reason') : null;
@@ -287,7 +291,10 @@ function ActionDialog({
 
   const submit = () => {
     setTried(true);
-    if (error) return;
+    if (error) {
+      focusInvalid();
+      return;
+    }
     act.mutate(
       { action, reason: reason.trim() },
       {
@@ -320,7 +327,7 @@ function ActionDialog({
             {t('admin.jobs.retry_error', { error: lastError(job) ?? '' })}
           </p>
         ) : null}
-        <ErrorSummary errors={tried && error ? [{ id: REASON_ID, message: error }] : []} />
+        <ErrorSummary errors={tried && error ? [{ id: REASON_ID, message: error }] : []} focused />
         <ReasonField
           id={REASON_ID}
           value={reason}

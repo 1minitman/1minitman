@@ -38,7 +38,7 @@ export interface components {
             position: number;
             is_main: boolean;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
             /** @enum {string} */
@@ -143,6 +143,14 @@ export interface components {
         GroupMemberStatus: "active" | "pending_approval" | "invited" | "left" | "removed" | "banned";
         /** @enum {string} */
         GroupRole: "owner" | "admin" | "member";
+        PhotoVariants: {
+            /** Format: uri */
+            avatar: string | null;
+            /** Format: uri */
+            card: string | null;
+            /** Format: uri */
+            full: string | null;
+        } | null;
         MessageReaction: {
             /** Format: uuid */
             message_id: string;
@@ -198,6 +206,9 @@ export interface components {
             is_verified: boolean;
             /** Format: uri */
             photo_url: string | null;
+            /** Format: uuid */
+            photo_media_id?: string | null;
+            photo_variants?: components["schemas"]["PhotoVariants"];
             distance_band: string | null;
             shared_specs: string[];
             active_now: boolean;
@@ -302,7 +313,27 @@ export interface components {
                     latency_ms?: number;
                     detail?: string;
                 };
+                migrations: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
+                worker?: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
             };
+        };
+        WorkerHealth: {
+            /** @enum {string} */
+            status: "up" | "down";
+            at?: string;
+            age_seconds?: number;
+            version?: string;
+            detail?: string;
         };
         AbuseRulePack: {
             version: string;
@@ -831,6 +862,9 @@ export interface components {
             other_nickname: string | null;
             /** Format: uri */
             other_photo_url: string | null;
+            /** Format: uuid */
+            other_photo_media_id?: string | null;
+            other_photo_variants?: components["schemas"]["PhotoVariants"];
             /** Format: date-time */
             last_message_at: string | null;
             last_message_preview: string | null;
@@ -858,6 +892,9 @@ export interface components {
             other_nickname: string | null;
             /** Format: uri */
             other_photo_url: string | null;
+            /** Format: uuid */
+            other_photo_media_id?: string | null;
+            other_photo_variants?: components["schemas"]["PhotoVariants"];
             /** @enum {string} */
             matched: "nickname" | "message";
             /** Format: uuid */
@@ -893,6 +930,9 @@ export interface components {
             nickname: string | null;
             /** Format: uri */
             photo_url: string | null;
+            /** Format: uuid */
+            photo_media_id?: string | null;
+            photo_variants?: components["schemas"]["PhotoVariants"];
             is_verified: boolean;
         } | null;
         Message: {
@@ -1493,6 +1533,9 @@ export interface components {
             age: number;
             /** Format: uri */
             photo_url: string | null;
+            /** Format: uuid */
+            photo_media_id?: string | null;
+            photo_variants?: components["schemas"]["PhotoVariants"];
             kind: components["schemas"]["LikesKind"];
             /** Format: date-time */
             created_at: string;
@@ -2491,7 +2534,7 @@ export interface components {
             /** @enum {string} */
             kind: "photo" | "clip" | "voice_prompt" | "evidence" | "voice_intro" | "chat_voice" | "chat_image";
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             face_match: "pending" | "match" | "no_match" | "manual_review" | "not_required";
             /** @enum {string} */
@@ -2865,12 +2908,23 @@ export interface components {
             is_verified: boolean;
             intention: components["schemas"]["Intention"] & (string | null);
             photo_urls: string[];
+            photo_variants_list?: components["schemas"]["PhotoVariantsEntry"][];
             interests: string[];
             bio: string | null;
             distance_band: string | null;
             shared_specs: string[];
             clip: components["schemas"]["SpecProfileClip"];
             prompts: components["schemas"]["SpecProfilePrompt"][];
+        };
+        PhotoVariantsEntry: {
+            /** Format: uuid */
+            media_id: string;
+            /** Format: uri */
+            avatar: string | null;
+            /** Format: uri */
+            card: string | null;
+            /** Format: uri */
+            full: string | null;
         };
         SpecProfileClip: {
             /** Format: uri */

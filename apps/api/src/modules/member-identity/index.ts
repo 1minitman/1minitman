@@ -225,6 +225,7 @@ export { postgresAccountStatus } from './infrastructure/account-status';
 export {
   createPasswordReset,
   normaliseEmail,
+  RESET_START_FLOOR_MS,
   RESETTABLE_STATUSES,
   type PasswordReset,
   type PasswordResetDeps,
@@ -311,3 +312,14 @@ export { destinationHash } from './domain/otp';
 export type { OtpService } from './application/otp-service';
 // P-0948: the local member seed saves its location through the location PUT's own store.
 export { setupTx } from './infrastructure/member-setup-store';
+// P-1051 (TRX-827): the country allow-list and SMS caps before a paid text (phone sign-in here,
+// trusted contacts in meetups).
+export {
+  createSmsGate,
+  type SmsCapReached,
+  type SmsCount,
+  type SmsGate,
+  type SmsGateDeps,
+  type SmsLimiter,
+} from './application/sms-gate';
+export { postgresNumberCountry, postgresSmsCapAlert } from './infrastructure/sms-gate-store';

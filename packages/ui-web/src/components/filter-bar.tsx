@@ -69,6 +69,12 @@ export const FilterBar = ({
   const [draft, setDraft] = useState(search?.value ?? '');
   const [sheetOpen, setSheetOpen] = useState(false);
   const committed = useRef(search?.value ?? '');
+  // P-1108 (TRX-882): the debounced write calls the newest `onChange`, never the one of the
+  // render that started the wait, which can hold filters the URL no longer has.
+  const latestSearch = useRef(search);
+  useEffect(() => {
+    latestSearch.current = search;
+  });
   const searchId = useId();
 
   // The URL can change the value from outside (Clear all, back button, a saved view).
@@ -90,8 +96,10 @@ export const FilterBar = ({
       search.isExactIdentifier?.(value) === true;
     if (!allowed) return;
     const timer = setTimeout(() => {
+      // The URL may have taken this value meanwhile (Clear all, back): nothing to write.
+      if (value === committed.current) return;
       committed.current = value;
-      search.onChange(value);
+      latestSearch.current?.onChange(value);
     }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // Only the typed text restarts the wait; the callbacks may be new functions every render.
@@ -152,6 +160,9 @@ export const FilterBar = ({
           variant="ghost"
           size="compact"
           onClick={() => {
+            // P-1108: Clear all writes the URL itself; an emptied draft schedules no search write
+            // of its own, which could land after it and bring back a filter it took off.
+            committed.current = '';
             setDraft('');
             onClearAll();
           }}

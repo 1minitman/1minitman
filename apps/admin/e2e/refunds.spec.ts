@@ -62,7 +62,10 @@ test.describe('A20 refunds (P-0890)', () => {
   }) => {
     const { console } = await open(page, `/revenue/refunds/new?transaction_id=${UPGRADE_TX}`);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Refund this payment');
-    await expect(page.getByTestId('refund.remainder')).toHaveText('$9.75');
+    // P-1080 (TRX-856): the figures are shown, and the amount is read in words.
+    const remainder = page.getByTestId('refund.remainder');
+    await expect(remainder.locator('[aria-hidden="true"]')).toHaveText('$9.75');
+    await expect(remainder.locator('.sr-only')).toHaveText('9 dollars 75 cents');
     await expect(page.getByTestId('refund.four_eyes')).toHaveText(
       'A second admin must approve every refund before anything is paid back.',
     );

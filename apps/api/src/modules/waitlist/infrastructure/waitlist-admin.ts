@@ -159,9 +159,13 @@ export const createWaitlistAdminStore = (database: Database): WaitlistAdminStore
       );
       const days = setting ? Number(setting.value) : Number.NaN;
       if (!Number.isInteger(days) || days < 1) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'Invites are off until the invite life is set (waitlist.invite_valid_days).',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'Invites are off until the invite life is set (waitlist.invite_valid_days).',
+          },
+          { expected: true },
+        );
       }
       const [entry] = await rows(
         tx,

@@ -159,4 +159,19 @@ describe.skipIf(!databaseTestsReady)('intro.audio.purge', () => {
       [0, 0],
     ]);
   });
+
+  test("a purged voice intro's variants are deleted", async () => {
+    const due = await intro();
+    const review = `u/${due.b}/${due.media}/original.ogg`;
+    await worker.sql`
+      UPDATE media_assets
+         SET variants = ${JSON.stringify({ review: { key: review, mime: 'audio/ogg', bytes: 10 } })}::text::jsonb
+       WHERE id = ${due.media}::uuid`;
+    const { store, deletes } = memoryStore();
+    const outcome = await purgeIntroAudio(worker, store);
+    expect(await left(due)).toEqual([0, 0]);
+    expect(deletes).toContain(`variants/${review}`);
+    expect(deletes).toContain(`quarantine/${due.key}`);
+    expect(outcome.objects).toBeGreaterThanOrEqual(3);
+  });
 });

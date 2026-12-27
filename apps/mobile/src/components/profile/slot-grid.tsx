@@ -92,7 +92,7 @@ export const SlotGrid = ({
             ) : null}
             {badge ? (
               <View
-                className={`absolute left-1 top-1 rounded-sm px-1.5 ${badge === 'rejected' ? 'bg-error' : 'bg-inverse-bg'}`}
+                className={`absolute left-1 top-1 rounded-sm px-1.5 ${badge === 'rejected' || badge === 'failed' ? 'bg-error' : 'bg-inverse-bg'}`}
                 // P-1075 (P-1081 M-19): never wider than the tile; a longer label (French, larger
                 // text) wraps inside it instead of running off.
                 style={{ maxWidth: BADGE_MAX_W }}

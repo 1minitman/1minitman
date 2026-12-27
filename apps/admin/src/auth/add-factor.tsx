@@ -1,4 +1,12 @@
-import { Button, CopyButton, Field, Notice, StatusBadge, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  CopyButton,
+  Field,
+  Notice,
+  StatusBadge,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useMutation } from '@tanstack/react-query';
 import { useMemo, useState, type FormEvent } from 'react';
 import { encode } from 'uqr';
@@ -70,6 +78,8 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
   const [notice, setNotice] = useState<Notification>();
   const [labelError, setLabelError] = useState<'passkey' | 'app'>();
   const [codeError, setCodeError] = useState<string>();
+  // P-1080 (TRX-856): a refused send moves focus to the first invalid field.
+  const { focusInvalid } = useInvalidSubmit();
   const canPasskey = passkeysEnabled && passkeysSupported();
   const optionsKey = useActionKey();
   const verifyKey = useActionKey();
@@ -194,6 +204,7 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
       }
       if (problem.reason === 'code_wrong' || problem.reason === 'validation') {
         setCodeError(t('admin.auth.code_wrong_title'));
+        focusInvalid();
         return;
       }
       fail(error, t('admin.security.action_failed'));
@@ -207,7 +218,11 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
     if (busy) return;
     setNotice(undefined);
     const label = passkeyLabel.trim();
-    if (label === '') return setLabelError('passkey');
+    if (label === '') {
+      setLabelError('passkey');
+      focusInvalid();
+      return;
+    }
     setLabelError(undefined);
     passkey.mutate(label);
   };
@@ -217,7 +232,11 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
     if (busy) return;
     setNotice(undefined);
     const label = appLabel.trim();
-    if (label === '') return setLabelError('app');
+    if (label === '') {
+      setLabelError('app');
+      focusInvalid();
+      return;
+    }
     setLabelError(undefined);
     start.mutate(label);
   };
@@ -228,7 +247,9 @@ export const AddFactor = ({ passkeysEnabled, onAdded, onStep }: AddFactorProps) 
     setNotice(undefined);
     const digits = code.replace(/\s/g, '');
     if (!/^\d{6}$/.test(digits)) {
-      return setCodeError(t('error.field.invalid_format', { label: t('admin.enrol.code6') }));
+      setCodeError(t('error.field.invalid_format', { label: t('admin.enrol.code6') }));
+      focusInvalid();
+      return;
     }
     setCodeError(undefined);
     confirm.mutate({ factor_id: setup.factor_id, code: digits });

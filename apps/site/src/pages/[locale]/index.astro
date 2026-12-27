@@ -1,10 +1,12 @@
 ---
-import { DEFAULT_LOCALE, LOCALES, type Locale } from '@1minitman/i18n';
+import type { Locale } from '@1minitman/i18n';
+import { PUBLIC_API_URL } from 'astro:env/client';
 import HomePage from '../../components/HomePage.astro';
+import { buildLocales, localeParams } from '../../lib/build-locales';
 
-// /pcm/ and /fr/. English is served from the root page.
-export const getStaticPaths = () =>
-  LOCALES.filter((locale) => locale !== DEFAULT_LOCALE).map((locale) => ({ params: { locale } }));
+// /pcm/ and /fr/, for each locale the config enables (P-1084, STD-17 §7): a disabled one has no
+// page and is served the 404. English is served from the root page.
+export const getStaticPaths = async () => localeParams(await buildLocales(PUBLIC_API_URL));
 
 const locale = Astro.params.locale as Locale;
 ---
