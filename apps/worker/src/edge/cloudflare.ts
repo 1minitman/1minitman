@@ -6,7 +6,7 @@ import { cidrPrefix, cloudflareAcceptsCidr } from '@1minitman/contracts';
 // (MOD-17-OPS-01) will send only GET under the zone and POST or DELETE on
 // `/zones/:zone/firewall/access_rules/rules[/:id]`; the token's scope is a second layer.
 //
-// Future configuration, names only: the token `CLOUDFLARE_API_TOKEN`, a Railway sealed variable
+// Future configuration, names only: the token `CLOUDFLARE_WAF_TOKEN`, a Railway sealed variable
 // referenced from `vendor_settings` (`cloudflare`, its `secret_ref`); the zone
 // `vendor_settings.cloudflare.zone_id` (settings, not a secret).
 //
