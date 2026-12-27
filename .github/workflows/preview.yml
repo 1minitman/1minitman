@@ -49,6 +49,13 @@ jobs:
     env:
       HUSKY: '0'
       VITE_API_URL: ${{ vars.VITE_API_URL }}
+      # A preview is built against staging, and says so (GAP-MOD00-46, P-1133): the commit is the
+      # pull request's head. The DSNs are the preview environment's public variables; unset
+      # leaves error reporting off.
+      VITE_APP_ENV: staging
+      VITE_RELEASE: ${{ github.event.pull_request.head.sha || github.sha }}
+      VITE_SENTRY_DSN: ${{ vars.VITE_SENTRY_DSN }}
+      VITE_ADMIN_SENTRY_DSN: ${{ vars.VITE_ADMIN_SENTRY_DSN }}
       WRANGLER_VERSION: 4.160.1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
