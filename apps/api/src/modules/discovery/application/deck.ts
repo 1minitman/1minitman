@@ -54,7 +54,17 @@ export interface DeckDeps {
   refill?: RefillQueue;
   /** A queue failure never fails the deck (the list still serves; the next request asks again). */
   onRefillError?: (error: unknown) => void;
+  /**
+   * P-1150 (TRX-924): a served-set read that fails (a Redis timeout under load) never fails the
+   * deck: the page is served without the day's de-dup (rule 13's "no repeat within a day" is an
+   * ordering rule). A failed write is a 503 with Retry-After instead: the set is what lets the
+   * member react to the cards (P-0430), so a page it does not record is never shown.
+   */
+  onServedSetError?: (error: unknown, step: 'read' | 'write') => void;
 }
+
+/** P-1150: the Retry-After of the deck's 503 when the served set cannot record the page. */
+export const DECK_SERVED_RETRY_AFTER_SECONDS = 2;
 
 export const createDeck = (deps: DeckDeps) => {
   return {
@@ -98,10 +108,19 @@ export const createDeck = (deps: DeckDeps) => {
         counter.remaining === null
           ? pageAllowance(null, 0)
           : pageAllowance(counter.remaining, await deps.quota.outstanding(memberId, localDay));
+      // P-1150: the first failed read stops the reads (each would wait out its own timeout); what
+      // was read is kept and the rest counts as unserved.
+      let readFailed = false;
       const servedOf = async (candidates: readonly DeckCandidate[]) => {
         const seen = new Set<string>();
-        for (const { userId } of candidates) {
-          if (await deps.served.has(memberId, userId, localDay)) seen.add(userId);
+        if (readFailed) return seen;
+        try {
+          for (const { userId } of candidates) {
+            if (await deps.served.has(memberId, userId, localDay)) seen.add(userId);
+          }
+        } catch (error) {
+          readFailed = true;
+          deps.onServedSetError?.(error, 'read');
         }
         return seen;
       };
@@ -121,14 +140,22 @@ export const createDeck = (deps: DeckDeps) => {
         }
       }
       const { page, rest } = servePage(cached, seen, allowance);
-      await deps.cache.set(memberId, tab, rest);
+      // P-1150: recorded before the cache moves on, so a page the set refused stays in the list.
       if (page.length > 0) {
-        await deps.served.add(
-          memberId,
-          page.map((candidate) => candidate.userId),
-          localDay,
-        );
+        try {
+          await deps.served.add(
+            memberId,
+            page.map((candidate) => candidate.userId),
+            localDay,
+          );
+        } catch (error) {
+          deps.onServedSetError?.(error, 'write');
+          throw new ProblemError('dependency_unavailable', {
+            retry_after_seconds: DECK_SERVED_RETRY_AFTER_SECONDS,
+          });
+        }
       }
+      await deps.cache.set(memberId, tab, rest);
 
       const rows = new Map(
         (

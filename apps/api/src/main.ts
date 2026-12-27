@@ -1334,6 +1334,14 @@ const discoveryDeck = createDeck({
     logger.warn('feed refill request failed', {
       error: error instanceof Error ? error.message : String(error),
     }),
+  // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
+  onServedSetError: (error, step) =>
+    logger.warn(
+      step === 'read'
+        ? 'served set unavailable, deck served without the day de-dup'
+        : 'served set unavailable, deck page refused',
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
