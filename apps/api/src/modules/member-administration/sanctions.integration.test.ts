@@ -638,7 +638,7 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
       adminId: lead.adminId,
       permission: 'users.restrict',
     };
-    expect(
+    await expect(
       store.create(
         'restricted',
         broken,

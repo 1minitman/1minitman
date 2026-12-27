@@ -401,7 +401,7 @@ describe.skipIf(!ready)('Redis rate limiter', () => {
     const dead = new RedisClient('redis://127.0.0.1:1', { connectionTimeout: 50, maxRetries: 0 });
     try {
       const limiter = createRedisRateLimiter(dead, 50);
-      expect(limiter.consume(freshKeys(), rule())).rejects.toThrow();
+      await expect(limiter.consume(freshKeys(), rule())).rejects.toThrow();
       const store = createPolicyStore(postgresPolicySource(database!));
       await store.reload();
       const rateLimits: RateLimits = { policies: store, limiter };

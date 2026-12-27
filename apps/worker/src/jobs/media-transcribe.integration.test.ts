@@ -365,7 +365,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     const { transcriber, calls } = fixed('anything');
     await job(transcriber, 'local', missing).handle({ media_id: media }, context());
     expect(calls).toHaveLength(0);
-    expect(
+    await expect(
       job(transcriber, 'staging', missing).handle({ media_id: media }, context()),
     ).rejects.toThrow('R2_ACCESS_KEY_ID');
     expect(job(transcriber).payload!.safeParse({ mediaId: media }).success).toBe(false);

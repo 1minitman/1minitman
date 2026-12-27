@@ -430,7 +430,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
       level: 'warn',
       fields: { missing: ['R2_ACCESS_KEY_ID'] },
     });
-    expect(
+    await expect(
       runMediaPurge({ storage: missing, appEnv: 'staging' }, { database: worker, logger }),
     ).rejects.toThrow('R2_ACCESS_KEY_ID');
     const skipped = await mediaRetentionPart({ storage: missing, appEnv: 'local' }).run({

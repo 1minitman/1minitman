@@ -137,7 +137,7 @@ describe('the sanctions service', () => {
     ).toEqual(sanction);
     expect(warnings).toHaveLength(2);
     // A suspension that no longer exists has no start to count lost days from.
-    expect(sanctions.liftSuspension(actor, 'm1', 'gone', { reason: 'r' })).rejects.toThrow();
+    await expect(sanctions.liftSuspension(actor, 'm1', 'gone', { reason: 'r' })).rejects.toThrow();
   });
 
   test('a member outside the admin scope is 404 and nothing is written (rule 2)', async () => {
@@ -171,7 +171,7 @@ describe('the sanctions service', () => {
       () => sanctions.liftRestriction(actor, 'm1', 'r1', { reason: 'r' }),
       () => sanctions.liftSuspension(actor, 'm1', 'r1', { reason: 'r' }),
     ]) {
-      expect(call()).rejects.toMatchObject({ code: 'not_found' });
+      await expect(call()).rejects.toMatchObject({ code: 'not_found' });
     }
     await Bun.sleep(0);
     expect(writes).toBe(0);

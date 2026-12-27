@@ -29,6 +29,6 @@ describe('insertUnlessEmailTaken', () => {
       ),
     ).toEqual([]);
     const other = { cause: { constraint_name: 'users_pkey' } };
-    expect(insertUnlessEmailTaken(txFailing(other), sql`SELECT 1`)).rejects.toBe(other);
+    await expect(insertUnlessEmailTaken(txFailing(other), sql`SELECT 1`)).rejects.toBe(other);
   });
 });
