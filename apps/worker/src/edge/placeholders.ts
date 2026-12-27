@@ -7,6 +7,7 @@ import {
   type EdgeIpRule,
   type IpAccessRulesPort,
 } from './cloudflare';
+import type { SecurityEventsPort } from './security-events';
 
 // PLACEHOLDER IP Access Rules (MOD-17-WRK-01, P-1120) until MOD-17-OPS-01 brings the owner's
 // Cloudflare token. In production every call throws CloudflarePlaceholderError: `ip_rules.sync`
@@ -44,7 +45,7 @@ const ports = new Map<string, IpAccessRulesPort>();
 
 /**
  * The port for this process, read when each run starts: the placeholder (one store per process)
- * until the real adapter lands with `CLOUDFLARE_API_TOKEN` and `vendor_settings.cloudflare.zone_id`.
+ * until the real adapter lands with `CLOUDFLARE_WAF_TOKEN` and `vendor_settings.cloudflare.zone_id`.
  */
 export const ipAccessRulesFromProcess = (
   env: Record<string, string | undefined> = process.env,
@@ -57,3 +58,20 @@ export const ipAccessRulesFromProcess = (
   }
   return port;
 };
+
+/**
+ * PLACEHOLDER security events (P-1121, `edge.import`) until MOD-17-OPS-01: in production every
+ * read throws CloudflarePlaceholderError (the import then records "not configured" and stores
+ * nothing); elsewhere there are no events.
+ */
+export const placeholderSecurityEvents = (appEnv: string): SecurityEventsPort => ({
+  async listSecurityEvents() {
+    if (appEnv === 'production') throw new CloudflarePlaceholderError();
+    return { events: [] };
+  },
+});
+
+/** The security-events port for this process, read when each run starts (as the IP rules'). */
+export const securityEventsFromProcess = (
+  env: Record<string, string | undefined> = process.env,
+): SecurityEventsPort => placeholderSecurityEvents(env.APP_ENV?.trim() || 'local');
