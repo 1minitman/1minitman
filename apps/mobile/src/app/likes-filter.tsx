@@ -138,7 +138,7 @@ export default function LikesFilterScreen() {
         </View>
         {failure ? <ErrorText testID="d7f.error">{failure}</ErrorText> : null}
         <Button
-          label={fillMessage(t('likesFilter.apply'), { count })}
+          label={fillMessage(t('likesFilter.applyCount'), { count })}
           testID="d7f.apply"
           disabled={saving || !online}
           onPress={() => void apply()}

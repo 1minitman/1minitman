@@ -192,7 +192,7 @@ export const clamp = (value: number, min: number, max: number) =>
 
 /** How a count reads: which copy key, and its `{count}`. */
 export type CountWording =
-  | { key: 'filters.count.about'; count: number }
+  | { key: 'filters.count.aboutSpecs'; count: number }
   | { key: 'filters.count.more'; count: number }
   | { key: 'filters.count.few' }
   | { key: 'filters.count.none' };
@@ -201,7 +201,7 @@ export const countWording = (answer: DiscoveryCount): CountWording => {
   if (answer.more) return { key: 'filters.count.more', count: DISCOVERY_COUNT_CAP };
   if (answer.few) return { key: 'filters.count.few' };
   if (answer.count === 0) return { key: 'filters.count.none' };
-  return { key: 'filters.count.about', count: answer.count };
+  return { key: 'filters.count.aboutSpecs', count: answer.count };
 };
 
 export type LiveCount =

@@ -93,7 +93,7 @@ export default function Trial() {
       return (
         <View className="gap-3" testID="bl7.offer">
           <Text variant="h2" accessibilityRole="header">
-            {fillMessage(t('billing.trial.offer'), { days: eligibility.data?.trial_days ?? 0 })}
+            {fillMessage(t('billing.trial.offerDays'), { days: eligibility.data?.trial_days ?? 0 })}
           </Text>
           <Text>{t('billing.trial.offerBody')}</Text>
           {onWeb(t('billing.trial.startOnWeb'), 'bl7.start')}

@@ -52,7 +52,7 @@ export default function SomeoneCurious() {
     return (
       <View className="gap-3">
         <Text variant="h2" accessibilityRole="header" testID="maybe.count">
-          {fillMessage(t(count === 1 ? 'maybe.curious.one' : 'maybe.curious.other'), { count })}
+          {fillMessage(t('maybe.curious'), { count })}
         </Text>
         {seesWho ? null : (
           <Text muted testID="maybe.seeWho">
