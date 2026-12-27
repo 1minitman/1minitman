@@ -10,17 +10,8 @@
 // reduces it before anything is stored (a /24 or /48 prefix, a user-agent family, a path without
 // its query), so this port is the only place a full address passes through.
 
-/** The actions `edge_security_events.action` allows (its CHECK, migration 0001). */
-export const EDGE_EVENT_ACTIONS = [
-  'block',
-  'challenge',
-  'js_challenge',
-  'managed_challenge',
-  'log',
-  'allow',
-  'skip',
-] as const;
-export type EdgeEventAction = (typeof EDGE_EVENT_ACTIONS)[number];
+// The actions `edge_security_events.action` allows (its CHECK), as the table's model lists them.
+export { EDGE_EVENT_ACTIONS, type EdgeEventAction } from '@1minitman/db/schema';
 
 /** One security event, as Cloudflare reports it. */
 export interface EdgeSecurityEvent {
