@@ -18,5 +18,8 @@
     "@types/bun": "catalog:",
     "bun": "catalog:",
     "typescript": "catalog:"
+  },
+  "dependencies": {
+    "intl-messageformat": "12.2.1"
   }
 }

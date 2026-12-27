@@ -4,14 +4,12 @@ import { useRouter } from 'expo-router';
 import { useState, type ReactNode } from 'react';
 import { Linking, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { z } from 'zod';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
-import { BILLING_KEY, BILLING_WEB_APP_KEY, billingCalls, manageUrl } from '@/lib/billing';
+import { BILLING_KEY, billingCalls, manageUrl, usePurchaseLinkOut } from '@/lib/billing';
 import { CONVERSATIONS_KEY, chatsCalls, everyConversation } from '@/lib/chats';
-import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
+import { fillMessage, dateLocale } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import {
@@ -32,7 +30,7 @@ import { useCaptureProtection } from '@/lib/capture-protection';
 type Kept = { media: string[]; conversations: string[] };
 
 const dateOf = (iso: string, locale: string) =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -63,10 +61,8 @@ export default function LapseChoices() {
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   // "Renew instead" (P-0934): where the plan is billed, as BL1's manage link (https only).
   const billing = useQuery({ queryKey: BILLING_KEY, queryFn: billingCalls.billing });
-  const renewUrl = manageUrl(
-    billing.data,
-    useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null),
-  );
+  // P-1110: renewing a web plan is a purchase, so its link only while the link-out is allowed.
+  const renewUrl = manageUrl(billing.data, usePurchaseLinkOut());
   // Every page, under its own key (the chats tab keeps one page under CONVERSATIONS_KEY): BL6's
   // kept chats are chosen from all of them (P-1011, M19).
   const chats = useQuery({
@@ -153,8 +149,8 @@ export default function LapseChoices() {
   ) => (
     <Text variant="body-sm" muted={limit === null || n <= limit} testID={testID}>
       {limit === null
-        ? fillMessage(t(`billing.lapse.count.${key}.any`), { count: n })
-        : fillMessage(t(`billing.lapse.count.${key}`), { count: n, max: limit })}
+        ? fillMessage(t(`billing.lapse.tally.${key}.any`), { count: n })
+        : fillMessage(t(`billing.lapse.tally.${key}`), { count: n, max: limit })}
     </Text>
   );
 

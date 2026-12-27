@@ -8,7 +8,8 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test-support/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    // deploy/: the security headers the build writes into dist/_headers (P-1115).
+    include: ['src/**/*.test.{ts,tsx}', 'deploy/**/*.test.ts'],
     env: { VITE_API_URL: 'http://localhost:4000', VITE_APP_ENV: 'local' },
     css: false,
     coverage: {

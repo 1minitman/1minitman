@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { compareCatalogue } from '../platform/catalogue';
+import { recordingLogger } from '../platform/test-support';
 import { jobs, pendingJobs, retentionParts } from './index';
 
 const NAME = /^[a-z0-9_]+(\.[a-z0-9_]+)+$/; // the worker_jobs.name CHECK, digits allowed by 0015
@@ -82,4 +83,38 @@ test('the registered erasure.run refuses to run when APP_ENV is unset or empty',
     if (saved === undefined) delete process.env.APP_ENV;
     else process.env.APP_ENV = saved;
   }
+});
+
+// P-1120 (MOD-17-WRK-01): `ip_rules.sync` is registered and builds its Cloudflare port from the
+// process when each run starts. With APP_ENV=production the port is the PLACEHOLDER, so the
+// registered job marks the due rules `not_configured` and raises the day's notice; nothing else.
+test('ip_rules.sync is registered, not pending, and reads its Cloudflare port from the process at each run', async () => {
+  const job = jobs.find((j) => j.name === 'ip_rules.sync');
+  expect(job?.expireInSeconds).toBe(240);
+  expect(pendingJobs.map((p) => p.name)).not.toContain('ip_rules.sync');
+  expect(pendingJobs.map((p) => p.name)).toContain('edge.import');
+  const statements: string[] = [];
+  const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
+    const text = strings.join('?');
+    if (/^\s*(UPDATE|INSERT)/.test(text)) {
+      statements.push(
+        `${text.replace(/\s+/g, ' ').trim().slice(0, 60)} | ${values.filter((v) => typeof v === 'string').join(',')}`,
+      );
+    }
+    return Promise.resolve(Object.assign([], { count: 2 }));
+  };
+  const before = process.env.APP_ENV;
+  process.env.APP_ENV = 'production';
+  try {
+    await job!.handle({}, { database: { sql } as never, logger: recordingLogger() });
+  } finally {
+    if (before === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = before;
+  }
+  expect(statements).toHaveLength(2);
+  expect(statements[0]).toContain("UPDATE ip_access_rules SET sync_error = 'not_configured'");
+  expect(statements[1]).toContain('INSERT INTO admin_notifications');
+  expect(statements[1]).toMatch(
+    /job\.failed:ip_rules\.sync:cloudflare_not_configured:\d{4}-\d{2}-\d{2}/,
+  );
 });

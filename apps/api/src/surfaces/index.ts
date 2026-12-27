@@ -263,6 +263,7 @@ import {
   type IpRuleReads,
 } from '../modules/network-rules';
 import { mountTrafficRoutes, type TrafficStore } from '../modules/network-traffic';
+import { mountWafRoutes, type WafReads } from '../modules/network-waf';
 import { mountNetworkStreamRoutes, type NetworkStream } from '../modules/network-live';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
@@ -531,6 +532,8 @@ export interface SurfaceDeps {
   networkDetections?: DetectionStore;
   /** MOD-17-API-03a (P-0844): the network reads. Left out, the routes answer 503. */
   networkTraffic?: TrafficStore;
+  /** MOD-17-API-06 (P-1120): the WAF page. Left out, the route answers 503. */
+  networkWaf?: WafReads;
   /** MOD-17-API-03b (P-0845): the Live stream. Left out, the route answers 503. */
   networkLive?: NetworkStream;
   /**
@@ -1579,6 +1582,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountTrafficRoutes(router, {
       guards: deps.auth.admin,
       ...(deps.networkTraffic ? { traffic: deps.networkTraffic } : {}),
+    });
+    // MOD-17-API-06 (P-1120): the WAF page, read only (rules 16 and 18).
+    mountWafRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.networkWaf ? { waf: deps.networkWaf } : {}),
     });
     // MOD-17-API-03b (P-0845): the Live stream of sampled requests.
     mountNetworkStreamRoutes(router, {

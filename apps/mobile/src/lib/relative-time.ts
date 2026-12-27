@@ -27,17 +27,9 @@ const platformFormat = (locale: string): Intl.RelativeTimeFormat | null => {
 
 /** The app's own words for `count` units ago (count ≥ 1). */
 const ownWords = (count: number, unit: RelativeUnit, t: Translate): string => {
-  if (unit === 'minute') {
-    return count === 1
-      ? t('common.ago.minute.one')
-      : fillMessage(t('common.ago.minute.other'), { count });
-  }
-  if (unit === 'hour') {
-    return count === 1
-      ? t('common.ago.hour.one')
-      : fillMessage(t('common.ago.hour.other'), { count });
-  }
-  return count === 1 ? t('common.ago.day.one') : fillMessage(t('common.ago.day.other'), { count });
+  if (unit === 'minute') return fillMessage(t('common.ago.minute'), { count });
+  if (unit === 'hour') return fillMessage(t('common.ago.hour'), { count });
+  return fillMessage(t('common.ago.day'), { count });
 };
 
 /** `count` units ago, in the app's language: the platform's wording if it has one, else ours. */

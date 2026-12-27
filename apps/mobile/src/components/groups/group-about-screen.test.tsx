@@ -95,6 +95,13 @@ beforeEach(() => {
 });
 
 describe('D13A for a member', () => {
+  it('a group of one says "1 member" (P-1085)', async () => {
+    room.detail.mockResolvedValue(detail({ member_count: 1 }));
+    await open();
+    expect(screen.getByTestId('about.subtitle')).toHaveTextContent('Books · 1 member');
+    expect(screen.getByTestId('about.subtitle')).not.toHaveTextContent('1 members');
+  });
+
   it('the group, how it is joined and who posts, its rules and its members as plain rows', async () => {
     await open();
     expect(screen.getByTestId('screen.D13A')).toBeOnTheScreen();

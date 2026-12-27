@@ -1,4 +1,5 @@
 import { memberConfigRoute } from '@1minitman/contracts/routes';
+import { cacheFor } from '../../../platform/http/cache';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { ConfigBootstrapReader } from '../application/bootstrap';
@@ -16,7 +17,7 @@ export const mountConfigRoute = (router: Router, bootstrap: ConfigBootstrapReade
       version: query.version,
       ...(query.os_version !== undefined ? { osVersion: query.os_version } : {}),
     });
-    c.header('Cache-Control', 'public, max-age=60');
+    cacheFor(c, 'public, max-age=60');
     return c.json(body, 200);
   });
   return router;

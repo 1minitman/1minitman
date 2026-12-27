@@ -377,15 +377,15 @@ checks, resolve or escalate, and how to confirm it is over.
 
 ### 3.22 `vendor.down`
 
-| Row                 | What to do                                                                                                                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Priority            | 1 (banner). Title: the vendor code only; link `/platform/vendors`, A31 (`apps/worker/src/jobs/vendor-health.ts`).                                                                                                  |
-| Who gets it         | Super admins (`apps/worker/src/platform/super-admins.ts`). Once per outage: the dedupe key names the outage's first failed probe.                                                                                  |
-| What raised it      | `vendor.health`, every minute: `vendor.down_threshold` (3) failed probes in a row for a vendor whose settings carry a `probe_url` (migration 0323, P-1087). A vendor with no `probe_url` is not probed.            |
-| What it means       | The vendor's service has not answered its probe for about three minutes. Features that use it may fail for members; for the OTP SMS vendor, section 6 also applies.                                                |
-| First checks        | A31 `/platform/vendors`: the vendor's card, its health and its 24-hour rate (`apps/admin/src/routes/platform.vendors.tsx`). Then the vendor's own status page.                                                     |
-| Resolve or escalate | Most outages are the vendor's: watch for `vendor.recovered`. If the probe itself is wrong (a changed URL), fix the vendor's `probe_url` on A31 (an approved change). Telling members or support: owner to confirm. |
-| Confirm it is over  | A `vendor.recovered` notice for the same vendor (section 3.23).                                                                                                                                                    |
+| Row                 | What to do                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Priority            | 1 (banner). Title: the vendor code only; link `/platform/vendors`, A31 (`apps/worker/src/jobs/vendor-health.ts`).                                                                                                                                                                                                                                                                                                                                                                                      |
+| Who gets it         | Super admins (`apps/worker/src/platform/super-admins.ts`). Once per outage: the dedupe key names the outage's first failed probe.                                                                                                                                                                                                                                                                                                                                                                      |
+| What raised it      | `vendor.health`, every minute: `vendor.down_threshold` (3) failed probes in a row for a vendor whose settings carry a `probe_url` (migration 0323, P-1087). A vendor with no `probe_url` is not probed. Redis is probed too, with one PING each run when the worker has `REDIS_URL`, as vendor `redis` (migration 0325, P-1096).                                                                                                                                                                       |
+| What it means       | The vendor's service has not answered its probe for about three minutes. Features that use it may fail for members; for the OTP SMS vendor, section 6 also applies.                                                                                                                                                                                                                                                                                                                                    |
+| First checks        | A31 `/platform/vendors`: the vendor's card, its health and its 24-hour rate (`apps/admin/src/routes/platform.vendors.tsx`). Then the vendor's own status page. For `redis` there is no card (Redis has no vendor settings row): this notice is the only Redis health signal; check the Redis provider's status, and expect the API's rate limiter to refuse the policies that fail closed (the lockouts and the paid-send caps, 503) and let the others through while Redis is down (DEC-002, P-1050). |
+| Resolve or escalate | Most outages are the vendor's: watch for `vendor.recovered`. If the probe itself is wrong (a changed URL), fix the vendor's `probe_url` on A31 (an approved change). Telling members or support: owner to confirm.                                                                                                                                                                                                                                                                                     |
+| Confirm it is over  | A `vendor.recovered` notice for the same vendor (section 3.23).                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ### 3.23 `vendor.recovered`
 
@@ -608,13 +608,13 @@ These are pointers only. None is written yet.
 
 ## 9. Alerts still to come
 
-Each of these tasks adds its own alert section to section 3, in the same shape: P-1096 (Redis,
-#1065) and P-1099 (badge SLA, notification failure rate, webhook signature spike, latency; its
-thresholds are already seeded by migration 0328 as `alerts.latency.*`, `alerts.badge_sla.*`,
-`alerts.notification_failures.*` and `alerts.webhook_signatures.*`). In already: P-1086 (#1049),
-sections 3.20 and 3.21, its other checks raising `job.failed` (section 3.1); P-1087 (#1054),
-sections 3.22 and 3.23 and the e-mail and chat channel (section 1); P-1089 (migration 0328),
-sections 3.24 to 3.28, and `billing.role_drift` at priority 1 (section 3.16).
+Each of these tasks adds its own alert section to section 3, in the same shape: P-1099 (badge SLA,
+notification failure rate, webhook signature spike, latency; its thresholds are already seeded by
+migration 0328 as `alerts.latency.*`, `alerts.badge_sla.*`, `alerts.notification_failures.*` and
+`alerts.webhook_signatures.*`). In already: P-1086 (#1049), sections 3.20 and 3.21, its other
+checks raising `job.failed` (section 3.1); P-1087 (#1054), sections 3.22 and 3.23 and the e-mail
+and chat channel (section 1); P-1096 (#1065), Redis as vendor `redis` in section 3.22; P-1089
+(migration 0328), sections 3.24 to 3.28, and `billing.role_drift` at priority 1 (section 3.16).
 
 ## 10. How to add an alert
 
@@ -656,4 +656,5 @@ When your task makes the code raise a new `admin_notifications` type:
 | v0.1    | 26 Dec 2026 | First version: the alerts on `develop` and the standing procedures (P-1098, TRX-872).                                                                                                                                                                                        |
 | v0.2    | 26 Dec 2026 | Sections 3.20 and 3.21: the alerts P-1086 (#1049) added, at the merge with `develop` (P-1098).                                                                                                                                                                               |
 | v0.3    | 26 Dec 2026 | Section 1: e-mail and chat, the worker's heartbeat; sections 3.22 and 3.23, `vendor.down` and `vendor.recovered` (P-1087). Sections 3.2, 3.10 and 3.16 describe the links P-1105 corrected.                                                                                  |
-| v0.4    | 27 Dec 2026 | Sections 3.24 to 3.28: `slo.burn`, `api.error_spike`, `security.mfa_gap`, `db.default_partition` and `safety.checkin_escalate_stale`; `billing.role_drift` at priority 1 (section 3.16); section 9; section 4.2, the completed runs of a switched-off job (P-1089, TRX-865). |
+| v0.4    | 27 Dec 2026 | Section 3.22: Redis is probed as vendor `redis` (P-1096); no console card, the notice is its health signal.                                                                                                                                                                  |
+| v0.5    | 27 Dec 2026 | Sections 3.24 to 3.28: `slo.burn`, `api.error_spike`, `security.mfa_gap`, `db.default_partition` and `safety.checkin_escalate_stale`; `billing.role_drift` at priority 1 (section 3.16); section 9; section 4.2, the completed runs of a switched-off job (P-1089, TRX-865). |

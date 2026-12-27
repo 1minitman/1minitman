@@ -8201,6 +8201,8 @@ export interface components {
             /** Format: date-time */
             synced_at: string | null;
             sync_error: string | null;
+            /** @enum {string} */
+            sync_state: "in_sync" | "pending" | "error" | "api_only";
         };
         AdminIpRuleCreate: {
             /** @description A canonical network in CIDR form (`198.51.100.0/24`, `2001:db8::/48`). */
@@ -8311,6 +8313,60 @@ export interface components {
             any_vpn: boolean;
             any_hosting: boolean;
         } | null;
+        AdminNetworkWaf: {
+            /** @enum {string} */
+            status: "live" | "last_known" | "unknown";
+            /** Format: date-time */
+            checked_at: string | null;
+            zone: {
+                plan: string;
+                settings: {
+                    key: string;
+                    value: string;
+                }[];
+            } | null;
+            rules: {
+                /** @enum {string} */
+                kind: "managed" | "custom" | "rate";
+                id: string;
+                name: string;
+                enabled: boolean;
+                action: string;
+            }[];
+            usage: {
+                /** @enum {string} */
+                kind: "managed" | "custom" | "rate";
+                used: number;
+                limit: number;
+            }[];
+            events_24h: {
+                rule_id: string;
+                rule_name: string | null;
+                blocked: number;
+                challenged: number;
+                logged: number;
+            }[];
+            sync: {
+                /** @enum {string} */
+                state: "in_sync" | "drift";
+                drift_count: number;
+                /** Format: date-time */
+                last_synced_at: string | null;
+                api_only_count: number;
+                entries: {
+                    /** Format: uuid */
+                    rule_id: string;
+                    cidr: string;
+                    /** @enum {string} */
+                    list: "allow" | "deny";
+                    /** @enum {string} */
+                    kind: "pending" | "error" | "removal_pending";
+                    /** Format: date-time */
+                    since: string;
+                    sync_error: string | null;
+                }[];
+            };
+        };
         AdminNetworkStreamEvent: {
             /** @enum {string} */
             type: "network.sample";
