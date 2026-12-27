@@ -29,6 +29,8 @@ import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
 import { safetyEscalationsUnacked } from './safety-escalations-unacked';
+import { sloEvaluate } from './slo-evaluate';
+import { opsChecks } from './ops-checks';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -90,7 +92,8 @@ import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { ipRollupsPurge } from './ip-rollups-purge';
 import { createIpRulesSync } from './ip-rules-sync';
-import { ipAccessRulesFromProcess } from '../edge/placeholders';
+import { ipAccessRulesFromProcess, securityEventsFromProcess } from '../edge/placeholders';
+import { createEdgeImport } from './edge-import';
 import { siteDeployerFromProcess } from '../site/placeholders';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
@@ -233,6 +236,8 @@ export const jobs: JobDefinition[] = [
   // MOD-17-WRK-01 (P-1120, TRX-894): deny rules of scope all to Cloudflare's IP Access Rules,
   // through the PLACEHOLDER port until MOD-17-OPS-01 (read when each run starts).
   createIpRulesSync({ edge: ipAccessRulesFromProcess }),
+  // P-1121 (TRX-895): Cloudflare's security events into edge_security_events, every 15 minutes.
+  createEdgeImport({ events: securityEventsFromProcess }),
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
     settings: backupSettingsForRun,
@@ -281,6 +286,9 @@ export const jobs: JobDefinition[] = [
   checkinEscalate,
   // P-1086 (TRX-862): an escalation unacknowledged after safety.ack_alert_minutes alerts the desk.
   safetyEscalationsUnacked,
+  // P-1089 (TRX-865): the availability burn and the 5xx spike; MFA gaps and DEFAULT partitions.
+  sloEvaluate,
+  opsChecks,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
