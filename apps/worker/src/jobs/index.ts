@@ -89,10 +89,12 @@ import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { ipRollupsPurge } from './ip-rollups-purge';
+import { createIpRulesSync } from './ip-rules-sync';
+import { ipAccessRulesFromProcess } from '../edge/placeholders';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
-import { createVendorHealth } from './vendor-health';
+import { createVendorHealth, probeRedisFromEnv } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { waitlistPurge } from './waitlist-purge';
@@ -224,6 +226,9 @@ export const jobs: JobDefinition[] = [
   // MOD-17-WRK-02a (P-0846): detections from the configured rules (off until set).
   securityDetect,
   ipRollupsPurge,
+  // MOD-17-WRK-01 (P-1120, TRX-894): deny rules of scope all to Cloudflare's IP Access Rules,
+  // through the PLACEHOLDER port until MOD-17-OPS-01 (read when each run starts).
+  createIpRulesSync({ edge: ipAccessRulesFromProcess }),
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
     settings: backupSettingsForRun,
@@ -314,8 +319,9 @@ export const jobs: JobDefinition[] = [
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
-  // whose bucket or directory is read when each run starts.
-  createVendorHealth({ fetcher: fetch }),
+  // whose bucket or directory is read when each run starts. Redis (REDIS_URL, the API's) is
+  // pinged on each run when it is set (P-1096).
+  createVendorHealth({ fetcher: fetch, redis: probeRedisFromEnv }),
   createI18nPublishCheck({ source: snapshotSourceForRun }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,
