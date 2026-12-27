@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0330_edge_events_ray_id.sql';
+export const LATEST_MIGRATION = '0331_site_publish_deployments.sql';
