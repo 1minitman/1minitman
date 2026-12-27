@@ -17,7 +17,7 @@
   "pm1.upload.refused.unreadable": "We couldn't read that file. Pick another one.",
   "pm1.upload.refused.unsupported_type": "That type of file can't be used here. Pick another one.",
   "pm1.upload.refused.too_large": "That file is too big. The limit is {mb} MB.",
-  "pm1.upload.refused.too_long": "That clip is too long. Clips can be up to {seconds} seconds.",
+  "pm1.upload.refused.too_long_seconds": "That clip is too long. Clips can be up to {seconds, plural, one {# second} other {# seconds}}.",
   "pm1.badge.main": "MAIN",
   "pm1.badge.checking": "CHECKING",
   "pm1.badge.rejected": "Not approved",

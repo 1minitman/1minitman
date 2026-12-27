@@ -10,7 +10,7 @@ import { WaitBox } from '@/components/wait-box';
 import { recoveryCalls } from '@/lib/auth/recovery';
 import { clock, isCompleteCode, minutesUntil } from '@/lib/auth/sign-in';
 import { toAppError, waitEndsAt, type AppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
+import { fillMessage, EMAIL_MARK } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useRetryWait } from '@/lib/use-wait';
 import { useSignInStore } from '@/stores/sign-in';
@@ -48,19 +48,17 @@ export default function ResetCode() {
   if (!started) return null;
   const minutes = minutesUntil(started.expires_at, now);
   // The address is drawn bold, so the sentence is split on its place.
-  const [before, after] = t(minutes === 1 ? 'auth.resetCode.body.one' : 'auth.resetCode.body.other')
-    .replace('{minutes}', String(minutes))
-    .split('{email}');
+  const [before, after = ''] = fillMessage(t('auth.resetCode.body'), {
+    minutes,
+    email: EMAIL_MARK,
+  }).split(EMAIL_MARK);
 
   const message = (() => {
     if (!error) return null;
     if (error.reason === 'code_expired') return t('auth.resetCode.expired');
     // The tries left, as E2 says them (P-1012).
     if (error.reason === 'code_wrong' && error.triesLeft !== null) {
-      return fillMessage(
-        t(error.triesLeft === 1 ? 'auth.signUp.code.wrong.one' : 'auth.signUp.code.wrong.other'),
-        { count: error.triesLeft },
-      );
+      return fillMessage(t('auth.signUp.code.wrong'), { count: error.triesLeft });
     }
     return errorText(t, error);
   })();
