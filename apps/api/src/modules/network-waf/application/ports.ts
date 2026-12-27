@@ -5,7 +5,7 @@ import type { AdminNetworkWaf } from '@1minitman/contracts';
 // MOD-17-OPS-01's token) will send only GET requests under the zone; until then a placeholder stands
 // in (infrastructure/placeholder-waf.ts).
 //
-// Future configuration, names only: the token `CLOUDFLARE_API_TOKEN` is a Railway sealed variable,
+// Future configuration, names only: the token `CLOUDFLARE_WAF_TOKEN` is a Railway sealed variable,
 // referenced from `vendor_settings` (`cloudflare`, its `secret_ref`); the zone is
 // `vendor_settings.cloudflare.zone_id` (settings, not a secret).
 

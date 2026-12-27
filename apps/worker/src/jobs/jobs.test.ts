@@ -39,8 +39,8 @@ test('no job is both handled and pending, and none is listed twice', () => {
   // (TRX-424) + reports.urgent_notify from 0202 (TRX-432) + abuse.auto_restrict from 0214
   // (TRX-460) + privacy_evidence.process from 0222 (TRX-536) + webhooks.scrub from 0305
   // (TRX-813) + evidence.freeze from 0316 (TRX-839) + safety.escalations_unacked from 0320
-  // (TRX-862); the database test checks the rows.
-  expect(names).toHaveLength(91);
+  // (TRX-862) + slo.evaluate and ops.checks from 0328 (TRX-865); the database test checks the rows.
+  expect(names).toHaveLength(93);
 });
 
 test('retention.purge runs media, unsubscribe tokens, report and appeal evidence, then the time-based parts (P-0652, P-0655, P-0736, P-0765)', () => {
@@ -92,7 +92,8 @@ test('ip_rules.sync is registered, not pending, and reads its Cloudflare port fr
   const job = jobs.find((j) => j.name === 'ip_rules.sync');
   expect(job?.expireInSeconds).toBe(240);
   expect(pendingJobs.map((p) => p.name)).not.toContain('ip_rules.sync');
-  expect(pendingJobs.map((p) => p.name)).toContain('edge.import');
+  // P-1121: edge.import is registered too (its own test below).
+  expect(pendingJobs.map((p) => p.name)).not.toContain('edge.import');
   const statements: string[] = [];
   const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?');
@@ -117,4 +118,28 @@ test('ip_rules.sync is registered, not pending, and reads its Cloudflare port fr
   expect(statements[1]).toMatch(
     /job\.failed:ip_rules\.sync:cloudflare_not_configured:\d{4}-\d{2}-\d{2}/,
   );
+});
+
+// P-1121 (MOD-17-WRK-01): `edge.import` is registered, not pending, and builds its Cloudflare port
+// from the process at each run. With APP_ENV=production the port is the PLACEHOLDER: the job reads
+// where it would start and writes nothing (`ip_rules.sync` raises the "not configured" notice).
+test('edge.import is registered, not pending, and with the placeholder in production writes nothing', async () => {
+  const job = jobs.find((j) => j.name === 'edge.import');
+  expect(job?.expireInSeconds).toBeLessThan(15 * 60);
+  expect(pendingJobs.map((p) => p.name)).not.toContain('edge.import');
+  const statements: string[] = [];
+  const sql = (strings: TemplateStringsArray) => {
+    statements.push(strings.join('?').replace(/\s+/g, ' ').trim().slice(0, 40));
+    return Promise.resolve([{ at: null }]);
+  };
+  const before = process.env.APP_ENV;
+  process.env.APP_ENV = 'production';
+  try {
+    await job!.handle({}, { database: { sql } as never, logger: recordingLogger() });
+  } finally {
+    if (before === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = before;
+  }
+  expect(statements).toHaveLength(1);
+  expect(statements[0]).toStartWith('SELECT to_json(max(occurred_at))');
 });
