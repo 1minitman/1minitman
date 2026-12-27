@@ -390,6 +390,10 @@ export const cmsPublishRuns = pgTable('cms_publish_runs', {
   finishedAt: timestamp('finished_at', TIMESTAMPTZ),
   queuedAt: timestamp('queued_at', TIMESTAMPTZ).notNull().defaultNow(),
   trigger: text().$type<CmsPublishRunsTrigger>().notNull().default('publish'),
+  /** Migration 0331 (P-1128, TRX-902): the build, its Pages deployment, the rollback target. */
+  buildRef: text('build_ref'),
+  deploymentId: text('deployment_id'),
+  rolledBackTo: text('rolled_back_to'),
 });
 
 /** `faqs.topics` CHECK [SQL]. */

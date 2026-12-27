@@ -213,11 +213,12 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10-WRK-02 billing job
       expect(restores.map((r) => r.event_id)).toEqual([reconcileRestoreId(billed, runId)]);
       expect(restores[0]!.payload.event.app_user_id).toBe(billed);
 
-      // One notice, linking to the drift page (P-1105: it linked to `/billing`, no console route).
-      const bell = await owner<{ link: string | null }[]>`
-        SELECT link FROM admin_notifications
+      // One notice, linking to the drift page (P-1105: it linked to `/billing`, no console route),
+      // at priority 1 (P-1089, TRX-865: drift is an alert, sent out as well).
+      const bell = await owner<{ link: string | null; priority: number }[]>`
+        SELECT link, priority FROM admin_notifications
          WHERE admin_id = ${admin}::uuid AND type = 'billing.role_drift'`;
-      expect([...bell]).toEqual([{ link: '/revenue/drift' }]);
+      expect([...bell]).toEqual([{ link: '/revenue/drift', priority: 1 }]);
 
       // Run twice: nothing drifts, nothing more is written.
       expect(await run()).toEqual({ drifted: 0, repaired: 0, resyncs: 0, notified: 0 });

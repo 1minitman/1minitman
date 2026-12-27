@@ -101,6 +101,11 @@ export default function UpgradeMedia() {
               />
             </View>
             <FlowError failed={flow.failed} retry={flow.retry} />
+            {flow.payUnavailable ? (
+              <Text muted testID="media.payUnavailable">
+                {t('billing.purchase.unavailable')}
+              </Text>
+            ) : null}
             {flow.pay ? (
               <Button
                 label={t('upgrade.media.pay')}

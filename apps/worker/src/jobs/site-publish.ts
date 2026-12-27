@@ -3,17 +3,22 @@ import { sql } from 'drizzle-orm';
 import { readWholeSetting } from '../config/settings';
 import { postgresFailureNotifier, type FailureNotifier } from '../platform/failure-notifier';
 import { defineJob } from '../platform/job';
-import type { Logger } from '../platform/logger';
+import { errorLabel, type Logger } from '../platform/logger';
 import {
-  siteDeployerNotConfigured,
+  deployErrorCode,
+  SiteDeployPlaceholderError,
+  SiteDeployRefusedError,
+  SiteDeployUnavailableError,
+  type BuildStatus,
   type SiteDeployer,
   type SiteDeployerSource,
 } from '../site/deployer';
+import { siteDeployerFromProcess } from '../site/placeholders';
 
 // `site.publish` (MOD-15-WRK-01a, P-0853, TRX-627; [WEB §6.7]; coordinator rulings of 22 Dec
 // 2026). Every minute it takes every queued `cms_publish_runs` row (the outbox a publish, an
 // unpublish, a schedule, a rebuild or an applied settings change writes, migration 0250) and builds
-// the site once for all of them: trigger the deploy hook, wait for the build, purge the HTML and
+// the site once for all of them: trigger the build, wait for it, purge the HTML and
 // Open Graph caches of the changed paths, record the sitemap (the build writes it), smoke-test the
 // home page and the changed items still live (an unpublished page is purged, not
 // smoke-tested). Every step is recorded in `steps` with its timing. On a failure the Pages
@@ -21,14 +26,40 @@ import {
 // `rolled_back` (or `failed` when the rollback fails too or there was nothing to roll back to)
 // with a short error, and `job.failed` goes to the Jobs page's holders.
 //
-// With no deployer configured (until MOD-15-OPS-01), runs stay queued: logged once per process
-// start or change of state, no failure and no `job.failed` (Q2). One build at a time: while a run
-// is `running` and younger than STALE_RUN_MINUTES, nothing new starts; an older one was cut off
-// (a worker stopped mid-build) and is closed as failed, with nothing rolled back.
+// One build at a time: while a run is `running` and younger than STALE_RUN_MINUTES, nothing new
+// starts; an older one was cut off (a worker stopped mid-build) and is closed as failed, with
+// nothing rolled back; its build, when it recorded one, is cancelled before the next build starts.
+//
+// MOD-15-OPS-01 (P-1128, TRX-902; coordinator rulings of 27 Dec 2026):
+// - The deployer is read when each run starts (site/placeholders.ts): the real adapter once every
+//   setting is there, else the PLACEHOLDER, which refuses outside local, dev and test.
+// - Not configured (the placeholder refuses): the runs stay queued (an outbox: one build covers
+//   the backlog later, and an unpublish purge is never lost, P-1026), queued rows get
+//   `error = 'not_configured'` (the admin list's line), one `job.failed` a UTC day
+//   (`not_configured`, keyed by the date), logged on a change of state; then the job completes.
+// - The build is polled every POLL_MS up to the build timeout, each call bounded by CALL_TIMEOUT_MS
+//   (a 429 waits its Retry-After, at most RATE_LIMIT_WAIT_MAX_MS); `build_ref` and `deployment_id`
+//   are written as soon as they are known (migration 0331), `rolled_back_to` after a rollback. A
+//   timed-out build is cancelled before the rollback, and after the rollback the live deployment is
+//   read again: anything but the one before counts as a failed rollback.
+// - Step details and run errors hold fixed codes (deployErrorCode), never a vendor's text.
+// - A site-wide run (`entity_type = 'site'`) or one past the path cap purges the prefix `/`.
+// - `handle` throws only when the claim does: a failed pipeline completes the job, so pg-boss never
+//   triggers a second build.
 
 export const SITE_PUBLISH_JOB = 'site.publish';
 /** How long a build may take before it counts as failed ([WEB §6.7]: live within 5 minutes). */
 export const BUILD_TIMEOUT_MS = 10 * 60_000;
+/** How often a running build's status is read. */
+export const POLL_MS = 10_000;
+/** Each call to the host is cut off after this long. */
+export const CALL_TIMEOUT_MS = 15_000;
+/** A 429 while polling waits its Retry-After, at most this long. */
+export const RATE_LIMIT_WAIT_MAX_MS = 30_000;
+/** The not-configured notice's id: one a UTC day (`job.failed:site.publish:<id>`). */
+export const NOT_CONFIGURED_NOTICE = 'site_deployer_not_configured';
+export const notConfiguredNoticeId = (at: Date) =>
+  `${NOT_CONFIGURED_NOTICE}:${at.toISOString().slice(0, 10)}`;
 /** A run still `running` after this long was cut off. Above BUILD_TIMEOUT_MS and the attempt. */
 export const STALE_RUN_MINUTES = 30;
 /** At most this many paths are purged and smoke-tested; more changed: the home page stands in. */
@@ -57,10 +88,32 @@ export interface SitePublishOptions {
   /** Tests only: these runs and no others; the suites share one database. */
   onlyIds?: readonly string[];
   buildTimeoutMs?: number;
+  /** Tests only: the poll interval, the call bound, the clock and the wait. */
+  pollMs?: number;
+  callTimeoutMs?: number;
+  now?: () => Date;
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
+
+/** Waits `ms`, or less when the signal aborts. */
+const pause = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal?.aborted) return resolve();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
 
 interface Claimed {
   ids: string[];
+  /** A site-wide run, or more paths than the cap: the whole site is purged (prefix `/`). */
+  whole: boolean;
   /** Purged: every changed path, live or taken down, and the listing pages they appear on. */
   paths: string[];
   /** Smoke-tested: the home page, the listings and the changed items still live (an unpublished page is gone). */
@@ -132,9 +185,13 @@ export const changedPaths = (
 const short = (text: string) => text.slice(0, 200);
 
 export const createSitePublish = (options: SitePublishOptions = {}) => {
-  const deployerOf = options.deployer ?? siteDeployerNotConfigured;
+  const deployerOf = options.deployer ?? siteDeployerFromProcess;
   const notifierOf = options.notifier ?? postgresFailureNotifier;
   const scope = options.onlyIds ? `{${options.onlyIds.join(',')}}` : null;
+  const pollMs = options.pollMs ?? POLL_MS;
+  const callTimeoutMs = options.callTimeoutMs ?? CALL_TIMEOUT_MS;
+  const now = options.now ?? (() => new Date());
+  const sleep = options.sleep ?? pause;
   /** Whether the last run found a deployer: the not-configured line is logged on a change only. */
   let configured: boolean | undefined;
 
@@ -145,8 +202,19 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     else logger.warn('site deployer not configured: queued runs wait', { queued });
   };
 
-  /** `interrupted` receives the ids of runs found cut off mid-build, for their alerts. */
-  const claim = async (database: Database, interrupted: string[]) => {
+  /** One call to the host, cut off after callTimeoutMs or when the job's signal aborts. */
+  const bounded = <T>(signal: AbortSignal | undefined, body: (signal: AbortSignal) => Promise<T>) =>
+    body(
+      signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(callTimeoutMs)])
+        : AbortSignal.timeout(callTimeoutMs),
+    );
+
+  /**
+   * `interrupted` receives the ids of runs found cut off mid-build, for their alerts, and
+   * `staleBuilds` the builds they had started, to cancel before a new one.
+   */
+  const claim = async (database: Database, interrupted: string[], staleBuilds: string[]) => {
     const maxPaths = await readWholeSetting(database, MAX_PATHS_SETTING);
     return withWorkerTx(database, async (tx): Promise<Claimed | 'busy' | null> => {
       // P-1026 (TRX-802): one claim at a time. Without it, two runs that check for a running
@@ -160,15 +228,17 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
                error = 'The build was interrupted before it finished.'
          WHERE status = 'running' AND started_at < now() - make_interval(mins => ${STALE_RUN_MINUTES})
            AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))
-        RETURNING id::text AS id, entity_type, entity_id, version, trigger`)) as unknown as {
+        RETURNING id::text AS id, entity_type, entity_id, version, trigger, build_ref`)) as unknown as {
         id: string;
         entity_type: string;
         entity_id: string;
         version: number;
         trigger: string;
+        build_ref: string | null;
       }[];
       for (const run of stale) {
         interrupted.push(run.id);
+        if (run.build_ref) staleBuilds.push(run.build_ref);
         await tx.execute(sql`
           INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, trigger)
           VALUES (${run.entity_type}, ${run.entity_id}, ${run.version}, 'queued', ${run.trigger})
@@ -186,20 +256,26 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
              FOR UPDATE SKIP LOCKED)
         UPDATE cms_publish_runs r SET status = 'running', started_at = now()
           FROM due WHERE r.id = due.id
-        RETURNING r.id::text AS id, ${PATH} AS path, ${LISTING} AS listing,
+        RETURNING r.id::text AS id, r.entity_type, ${PATH} AS path, ${LISTING} AS listing,
                   coalesce(${LIVE}, false) AS live`)) as unknown as {
         id: string;
+        entity_type: string;
         path: string | null;
         listing: string | null;
         live: boolean;
       }[];
       if (rows.length === 0) return null;
+      // Oldest first: the first run's id is the build's reference.
+      rows.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      const paths = changedPaths(
+        rows.flatMap((r) => [r.path, r.listing]),
+        maxPaths,
+      );
+      const distinct = new Set(['/', ...rows.flatMap((r) => [r.path, r.listing]).filter(Boolean)]);
       return {
         ids: rows.map((r) => r.id),
-        paths: changedPaths(
-          rows.flatMap((r) => [r.path, r.listing]),
-          maxPaths,
-        ),
+        whole: rows.some((r) => r.entity_type === 'site') || distinct.size > maxPaths,
+        paths,
         // A listing page stays up when one of its items goes: it is smoke-tested either way.
         live: changedPaths(
           rows.flatMap((r) => [r.live ? r.path : null, r.listing]),
@@ -220,6 +296,42 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     return row?.n ?? 0;
   };
 
+  /**
+   * Not configured: the runs stay queued with `error = 'not_configured'` (only where it is not
+   * already), and one `job.failed` a UTC day; then the job completes.
+   */
+  const notConfigured = async (database: Database, logger: Logger) => {
+    await withWorkerTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE cms_publish_runs SET error = 'not_configured'
+         WHERE status = 'queued' AND error IS DISTINCT FROM 'not_configured'
+           AND (${scope}::uuid[] IS NULL OR id = ANY (${scope}::uuid[]))`),
+    );
+    reportState(logger, false, await queuedCount(database));
+    try {
+      await notifierOf(database).jobFailed({
+        job: SITE_PUBLISH_JOB,
+        jobId: notConfiguredNoticeId(now()),
+        reason: 'not_configured',
+      });
+    } catch (notice) {
+      logger.error('not-configured notice not written', { error: errorLabel(notice) });
+    }
+  };
+
+  /** Writes one of migration 0331's ids on the runs, at once and on its own. */
+  const record = (
+    database: Database,
+    ids: readonly string[],
+    column: 'build_ref' | 'deployment_id' | 'rolled_back_to',
+    value: string,
+  ) =>
+    withWorkerTx(database, (tx) =>
+      tx.execute(sql`
+        UPDATE cms_publish_runs SET ${sql.identifier(column)} = ${value}
+         WHERE id = ANY (${`{${ids.join(',')}}`}::uuid[])`),
+    );
+
   const finish = (
     database: Database,
     ids: readonly string[],
@@ -234,7 +346,7 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
          WHERE id = ANY (${`{${ids.join(',')}}`}::uuid[]) AND status = 'running'`),
     );
 
-  /** Runs one step, recording it; a step that throws is recorded as failed and rethrown. */
+  /** Runs one step, recording it; a step that throws is recorded as failed (its code) and rethrown. */
   const stepper = (steps: Step[]) => {
     return async <T>(
       name: StepName,
@@ -259,63 +371,129 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
           status: 'failed',
           started_at,
           finished_at: new Date().toISOString(),
-          detail: short(error instanceof Error ? error.message : String(error)),
+          detail: deployErrorCode(error),
         });
         throw error;
       }
     };
   };
 
+  type BuildOutcome = 'success' | 'failure' | 'canceled' | 'timeout';
+
+  /**
+   * Polls the build until it ends or the timeout passes; writes `deployment_id` when it appears.
+   * An unavailable host (a 429, a 5xx, no answer) is asked again on the next poll; a refusal ends it.
+   */
+  const waitForBuild = async (
+    database: Database,
+    deployer: SiteDeployer,
+    ids: readonly string[],
+    buildRef: string,
+    signal: AbortSignal | undefined,
+  ): Promise<{ outcome: BuildOutcome; deploymentId: string | null }> => {
+    const deadline = now().getTime() + (options.buildTimeoutMs ?? BUILD_TIMEOUT_MS);
+    let recorded: string | null = null;
+    for (;;) {
+      let wait = pollMs;
+      let status: BuildStatus | null = null;
+      try {
+        status = await bounded(signal, (bound) => deployer.buildStatus(buildRef, bound));
+      } catch (error) {
+        if (!(error instanceof SiteDeployUnavailableError)) throw error;
+        if (error.kind === 'rate_limited') {
+          wait = Math.min(
+            (error.retryAfterSeconds ?? pollMs / 1000) * 1000,
+            RATE_LIMIT_WAIT_MAX_MS,
+          );
+        }
+      }
+      if (status?.deploymentId && status.deploymentId !== recorded) {
+        recorded = status.deploymentId;
+        await record(database, ids, 'deployment_id', recorded);
+      }
+      if (status && status.state !== 'queued' && status.state !== 'building') {
+        return { outcome: status.state, deploymentId: recorded };
+      }
+      const left = deadline - now().getTime();
+      if (left <= 0) return { outcome: 'timeout', deploymentId: recorded };
+      await sleep(Math.min(wait, left), signal);
+      // A stop (SIGTERM) ends the wait as a timeout: the build is cancelled and rolled back.
+      if (signal?.aborted) return { outcome: 'timeout', deploymentId: recorded };
+    }
+  };
+
+  const BUILD_ERRORS: Record<Exclude<BuildOutcome, 'success'>, string> = {
+    failure: 'The build failed.',
+    canceled: 'The build was cancelled.',
+    timeout: 'The build timed out.',
+  };
+
   /**
    * The pipeline; resolves with the error that ended it (null on success), the deployment live
-   * before, and whether the deploy hook was called (before it, nothing changed on the host).
+   * before, and whether a build was asked for (before it, nothing changed on the host).
    */
   const pipeline = async (
+    database: Database,
     deployer: SiteDeployer,
     claimed: Claimed,
     steps: Step[],
     signal: AbortSignal | undefined,
+    probe: { live: string | null } | { error: unknown },
   ): Promise<{ error: string | null; previous: string | null; deployed: boolean }> => {
     const step = stepper(steps);
-    let previous: string | null = null;
+    if ('error' in probe) {
+      return {
+        error: `The publish stopped: ${deployErrorCode(probe.error)}.`,
+        previous: null,
+        deployed: false,
+      };
+    }
+    const previous = probe.live;
     let deployed = false;
     try {
-      previous = await deployer.liveDeployment();
+      // From here the host may change: a trigger that fails may still have started a build.
       deployed = true;
-      const id = await step(
+      const { buildRef } = await step(
         'deploy',
-        () => deployer.triggerBuild(),
-        (value) => `deployment ${value}`,
+        () => bounded(signal, (bound) => deployer.triggerBuild({ runRef: claimed.ids[0]! }, bound)),
+        (value) => `build ${value.buildRef}`,
       );
-      const outcome = await step('build', () =>
-        deployer.waitForBuild(id, {
-          timeoutMs: options.buildTimeoutMs ?? BUILD_TIMEOUT_MS,
-          ...(signal ? { signal } : {}),
-        }),
+      await record(database, claimed.ids, 'build_ref', buildRef);
+      const build = await step(
+        'build',
+        () => waitForBuild(database, deployer, claimed.ids, buildRef, signal),
+        (value) => (value.deploymentId ? `deployment ${value.deploymentId}` : undefined),
       );
-      if (outcome !== 'success') {
+      if (build.outcome !== 'success') {
         steps[steps.length - 1] = {
           ...steps[steps.length - 1]!,
           status: 'failed',
-          detail: outcome,
+          detail: build.outcome,
         };
-        return {
-          error: outcome === 'timeout' ? 'The build timed out.' : 'The build failed.',
-          previous,
-          deployed,
-        };
+        if (build.outcome === 'timeout') {
+          // P-0853 finding 5: a build left running could still go live after the rollback.
+          try {
+            await bounded(undefined, (bound) => deployer.cancelBuild(buildRef, bound));
+          } catch {
+            // Best effort: the rollback below runs either way.
+          }
+        }
+        return { error: BUILD_ERRORS[build.outcome], previous, deployed };
       }
       await step(
         'purge',
-        () => deployer.purge(claimed.paths),
-        () => `${claimed.paths.length} paths`,
+        () =>
+          bounded(signal, (bound) =>
+            deployer.purge(claimed.whole ? { prefixes: ['/'] } : { paths: claimed.paths }, bound),
+          ),
+        () => (claimed.whole ? 'whole site' : `${claimed.paths.length} paths`),
       );
       await step(
         'sitemap',
         () => Promise.resolve(),
         () => 'written by the build',
       );
-      const failing = await step('smoke_test', () => deployer.smokeTest(claimed.live));
+      const failing = await step('smoke_test', () => deployer.smokeTest(claimed.live, signal));
       if (failing.length > 0) {
         steps[steps.length - 1] = {
           ...steps[steps.length - 1]!,
@@ -330,11 +508,7 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
       }
       return { error: null, previous, deployed };
     } catch (error) {
-      return {
-        error: short(`The publish stopped: ${error instanceof Error ? error.message : 'error'}.`),
-        previous,
-        deployed,
-      };
+      return { error: `The publish stopped: ${deployErrorCode(error)}.`, previous, deployed };
     }
   };
 
@@ -343,14 +517,23 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
     // Below STALE_RUN_MINUTES, so a run is never closed as cut off while its attempt still runs.
     expireInSeconds: 20 * 60,
     async handle(_payload, { database, logger, signal }) {
-      const deployer = deployerOf();
-      if (!deployer) {
-        reportState(logger, false, await queuedCount(database));
-        return;
+      const deployer = await deployerOf(database);
+      // The probe: the deployment live now, read before anything is claimed. The placeholder
+      // refuses here, and the runs stay queued.
+      let probe: { live: string | null } | { error: unknown };
+      try {
+        probe = { live: await bounded(signal, (bound) => deployer.liveDeployment(bound)) };
+      } catch (error) {
+        if (error instanceof SiteDeployPlaceholderError) {
+          await notConfigured(database, logger);
+          return;
+        }
+        probe = { error };
       }
       reportState(logger, true, 0);
       const interrupted: string[] = [];
-      const claimed = await claim(database, interrupted);
+      const staleBuilds: string[] = [];
+      const claimed = await claim(database, interrupted, staleBuilds);
       for (const id of interrupted) {
         logger.warn('site publish run interrupted: queued again', { run_id: id });
         await notifierOf(database).jobFailed({
@@ -359,30 +542,51 @@ export const createSitePublish = (options: SitePublishOptions = {}) => {
           reason: 'run_failed',
         });
       }
+      // A cut-off run's build is stopped before a new one starts (best effort).
+      for (const buildRef of staleBuilds) {
+        try {
+          await bounded(signal, (bound) => deployer.cancelBuild(buildRef, bound));
+        } catch (error) {
+          logger.warn('interrupted build not cancelled', { code: deployErrorCode(error) });
+        }
+      }
       if (claimed === null) return;
       if (claimed === 'busy') {
         logger.info('site publish waits: a build is running');
         return;
       }
       const steps: Step[] = [];
-      const { error, previous, deployed } = await pipeline(deployer, claimed, steps, signal);
+      const { error, previous, deployed } = await pipeline(
+        database,
+        deployer,
+        claimed,
+        steps,
+        signal,
+        probe,
+      );
       if (error === null) {
         await finish(database, claimed.ids, 'succeeded', steps, null);
         logger.info('site published', { runs: claimed.ids.length, paths: claimed.paths.length });
         return;
       }
       // Q3: the Pages deployment goes back to the one live before; the content is never touched.
-      // Before the deploy hook was called the live deployment is untouched: nothing to roll back.
+      // Before a build was asked for the live deployment is untouched: nothing to roll back.
       let status: 'failed' | 'rolled_back' = 'failed';
       let message = error;
       if (deployed && previous) {
         try {
           await stepper(steps)(
             'rollback',
-            () => deployer.rollback(previous),
+            async () => {
+              await bounded(undefined, (bound) => deployer.rollback(previous, bound));
+              // The rollback is proven by the host: the live deployment is the one before again.
+              const live = await bounded(undefined, (bound) => deployer.liveDeployment(bound));
+              if (live !== previous) throw new SiteDeployRefusedError('conflict');
+            },
             () => `deployment ${previous}`,
           );
           status = 'rolled_back';
+          await record(database, claimed.ids, 'rolled_back_to', previous);
         } catch {
           message = short(`${error} The rollback failed too.`);
         }

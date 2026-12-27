@@ -121,6 +121,28 @@ const EnvSchema = z
      * e-mail (P-0612, GAP-MOD11-07). Unset, that mail goes without the header and the run warns.
      */
     PUBLIC_API_URL: optional.pipe(z.url().optional()),
+    // The website deployer (MOD-15-OPS-01, P-1128, TRX-902; apps/worker/src/site). All optional:
+    // until every one is set (with PUBLIC_SITE_URL above and vendor_settings.cloudflare.zone_id),
+    // `site.publish` uses the placeholder, which keeps runs queued outside local, dev and test.
+    /** Fine-grained GitHub token: Actions read and write on this repository only. */
+    SITE_BUILD_GITHUB_TOKEN: optional,
+    /** `owner/name` of the repository holding the site-only workflow. */
+    SITE_BUILD_GITHUB_REPOSITORY: optional.refine(
+      (v) => v === undefined || /^[\w.-]+\/[\w.-]+$/.test(v),
+      { message: 'must be owner/name' },
+    ),
+    /** The workflow file (`site-publish.yml`). */
+    SITE_BUILD_WORKFLOW: optional,
+    /** The branch the workflow is dispatched on. */
+    SITE_BUILD_REF: optional,
+    /** Cloudflare token: Pages read and edit, Zone cache purge; not CLOUDFLARE_API_TOKEN. */
+    CLOUDFLARE_SITE_TOKEN: optional,
+    CLOUDFLARE_ACCOUNT_ID: optional,
+    /** The site's Pages project (`1minitman-<environment>-site`). */
+    CLOUDFLARE_PAGES_PROJECT_SITE: optional,
+    /** Cloudflare Access service token: the smoke test outside production. */
+    CF_ACCESS_CLIENT_ID: optional,
+    CF_ACCESS_CLIENT_SECRET: optional,
     // SMS and the inbox signal (MOD-11-WRK-01b, TRX-151). Termii stays optional everywhere, as on
     // the API: without it SMS rows stay queued. TERMII_SECRET_KEY is the API's (webhooks).
     /** Termii (OD-06): the API key. */

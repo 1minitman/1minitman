@@ -1,4 +1,5 @@
 import { abuseRulePackRoute } from '@1minitman/contracts/routes';
+import { cacheFor } from '../../../platform/http/cache';
 import type { MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
@@ -26,7 +27,7 @@ export const mountRulePackRoutes = (router: Router, deps: RulePackRoutesDeps): R
     const pack = await deps.pack.pack();
     const etag = packEtag(pack);
     c.header('ETag', etag);
-    c.header('Cache-Control', CACHE_CONTROL);
+    cacheFor(c, CACHE_CONTROL);
     if (matchesIfNoneMatch(c.req.header('if-none-match'), etag)) return c.body(null, 304);
     return c.json(pack as never, 200);
   });

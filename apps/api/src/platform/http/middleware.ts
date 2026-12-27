@@ -4,8 +4,25 @@ import type { Context } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import type { Logger } from '../logger';
 import { routeKeyOf } from '../observability/observe';
+import { NO_STORE } from './cache';
 import type { AppEnv, RequestProblem } from './context';
 import { currentProblem, requestPathForOutput } from './problem';
+
+/**
+ * P-1116 (TRX-890): `Cache-Control: no-store` unless the route chose otherwise. Registered first
+ * in `createApp`, so its code after `next()` runs for every response: a route's own, an early
+ * refusal by a later middleware (origin lock, edge gate, guard, rate or body limit, validation),
+ * `notFound` and `onError`. A response of 400 or more is always `no-store`, even if the route set
+ * a cacheable value before it failed; a response under 400 keeps a value the route set (through
+ * `cacheFor`, or `no-cache` from Hono's `streamSSE`).
+ */
+export const defaultNoStore = () =>
+  createMiddleware<AppEnv>(async (c, next) => {
+    await next();
+    if (c.res.status >= 400 || !c.res.headers.has('Cache-Control')) {
+      c.header('Cache-Control', NO_STORE);
+    }
+  });
 
 /** Cloudflare's visitor city header, added by the zone's visitor location headers (TRX-182). */
 export const EDGE_CITY_HEADER = 'cf-ipcity';
