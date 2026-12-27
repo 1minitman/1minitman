@@ -1,9 +1,14 @@
+import { WORKER_HEARTBEAT_STALE_SECONDS } from '@1minitman/contracts';
 import { trimTrailingSlashes } from '@1minitman/storage';
 import type { ObjectStorage } from '../../platform/storage';
 
 // The staging smoke checks of MOD-00-OPS-02: MOD-00 API gate item 6 (`/ready` is 200 through
 // Cloudflare and refused at the origin, GAP-MOD00-37) and the three presign refusals on real R2
 // (type, size, expiry; GAP-MOD00-38). The entry point is ../staging-smoke.ts.
+// P-1153 (TRX-927, extends TRX-863): the deploy smoke also waits for a fresh worker heartbeat on
+// the deployed commit through the edge (`/health/worker`); the API's own `/ready` stays independent
+// of the worker. The heartbeat key is shared by every worker replica, so one fresh beat on the
+// commit proves one worker on it is alive, not that every replica is.
 
 export interface SmokeCheck {
   name: string;
@@ -26,6 +31,14 @@ export interface StagingSmokeOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Makes the object keys unique per run. */
   runId?: string;
+  /** The commit the worker must report (`GITHUB_SHA` in CD); unset, any fresh beat passes. */
+  expectedVersion?: string;
+  /** How long to wait for the worker's beat (default 3 min, inside the job's 15 min timeout). */
+  workerWaitMs?: number;
+  /** The pause between polls of `/health/worker` (default 10 s). */
+  workerPollMs?: number;
+  /** The clock the worker wait is measured on, in milliseconds. */
+  now?: () => number;
 }
 
 /** The type of every not-found problem document (1MM-STD-13); Railway's own 404 is plain text. */
@@ -42,13 +55,41 @@ const EXPIRY_WAIT_MS = 5000;
 const UPLOAD_BYTES = 1024;
 const UPLOAD_TYPE = 'image/jpeg';
 
+/** The worker wait (P-1153): 3 minutes, polled every 10 s, each request cut off after 10 s. */
+const WORKER_WAIT_MS = 180_000;
+const WORKER_POLL_MS = 10_000;
+const WORKER_REQUEST_TIMEOUT_MS = 10_000;
+/** How much of the reported version a failure shows. */
+const VERSION_SHOWN = 12;
+
 const joinUrl = (base: string, path: string) => new URL(path, `${trimTrailingSlashes(base)}/`);
+
+/** The fields of a `/health/worker` answer the smoke reads; anything else is dropped. */
+const readBeat = (text: string): { status?: unknown; version?: string; age?: number } => {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (typeof body !== 'object' || body === null) return {};
+  const { status, version, age_seconds: age } = body as Record<string, unknown>;
+  return {
+    status,
+    version: typeof version === 'string' ? version : undefined,
+    age: typeof age === 'number' && Number.isFinite(age) ? age : undefined,
+  };
+};
+
+/** A version as a detail shows it: the first 12 characters, anything unusual masked. */
+const shownVersion = (version: string) => version.slice(0, VERSION_SHOWN).replace(/[^\w.-]/g, '?');
 
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<SmokeCheck[]> => {
   const doFetch: FetchLike = options.fetch ?? fetch;
   const sleep = options.sleep ?? realSleep;
+  const now = options.now ?? Date.now;
   const runId = options.runId ?? `${Date.now()}`;
   const results: SmokeCheck[] = [];
 
@@ -95,12 +136,67 @@ export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<Smo
     return '200';
   });
 
+  // ---- The worker on this commit is alive (P-1153, TRX-927): poll its heartbeat through the edge.
+  // A 503, a network error or another version (the old worker still beating during the rollout)
+  // keeps polling; only the version and the age are ever reported, never the body's other text.
+  const expectedVersion = options.expectedVersion?.trim() || undefined;
+  await check(
+    `edge: the worker on ${expectedVersion?.slice(0, 7) ?? 'any version'} beat within ${WORKER_HEARTBEAT_STALE_SECONDS} s`,
+    async () => {
+      const waitMs = options.workerWaitMs ?? WORKER_WAIT_MS;
+      const pollMs = options.workerPollMs ?? WORKER_POLL_MS;
+      const deadline = now() + waitMs;
+      let last: { version: string; age: string } | undefined;
+      for (;;) {
+        try {
+          // `no-store`, not `no-cache`: the P-1116 guard (cache-guard.test.ts) allows no other
+          // literal value beside the header name anywhere in the API source.
+          const res = await doFetch(joinUrl(options.apiUrl, 'health/worker'), {
+            headers: { 'Cache-Control': 'no-store' },
+            redirect: 'manual',
+            signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
+          });
+          const beat = readBeat(await res.text());
+          if (beat.version !== undefined || beat.age !== undefined) {
+            last = {
+              version: beat.version === undefined ? 'none' : shownVersion(beat.version),
+              age: beat.age === undefined ? 'unknown' : `${beat.age} s`,
+            };
+          }
+          if (
+            res.status === 200 &&
+            beat.status === 'up' &&
+            beat.age !== undefined &&
+            beat.age <= WORKER_HEARTBEAT_STALE_SECONDS &&
+            beat.version !== undefined &&
+            (expectedVersion === undefined || beat.version === expectedVersion)
+          ) {
+            return `version ${shownVersion(beat.version)}, age ${beat.age} s`;
+          }
+        } catch {
+          // A network error or a timed-out request: the worker may still be starting.
+        }
+        const left = deadline - now();
+        if (left <= 0) break;
+        await sleep(Math.min(pollMs, left));
+      }
+      throw new Error(
+        last === undefined
+          ? `no heartbeat in ${waitMs / 1000} s`
+          : `no matching heartbeat in ${waitMs / 1000} s; last version ${last.version}, age ${last.age}`,
+      );
+    },
+  );
+
   // ---- At the origin directly (gate item 6, second half; GAP-MOD00-37 (b))
   await check('origin: /ready is refused', async () =>
     expectOriginRefusal(await get(options.originUrl, 'ready')),
   );
   await check('origin: /health is refused', async () =>
     expectOriginRefusal(await get(options.originUrl, 'health')),
+  );
+  await check('origin: /health/worker is refused', async () =>
+    expectOriginRefusal(await get(options.originUrl, 'health/worker')),
   );
   await check('origin: forged Cloudflare headers are refused', async () =>
     expectOriginRefusal(
