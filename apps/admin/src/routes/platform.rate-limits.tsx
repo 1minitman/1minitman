@@ -10,6 +10,7 @@ import {
   TextInput,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
@@ -308,6 +309,8 @@ function EditForm({
   const toast = useToast();
   const [draft, setDraft] = useState<RateLimitDraft>(() => rateLimitDraft(row));
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { focusInvalid } = useInvalidSubmit();
   const errors = rateLimitErrors(row, draft);
   const errorOf = (field: RateLimitField) => {
     const found = errors.find((error) => error.field === field);
@@ -318,7 +321,10 @@ function EditForm({
 
   const submit = () => {
     setTried(true);
-    if (errors.length > 0) return;
+    if (errors.length > 0) {
+      focusInvalid();
+      return;
+    }
     write.mutate(
       { key: row.key, etag, body: rateLimitBody(row, draft) },
       {
@@ -346,6 +352,7 @@ function EditForm({
       </p>
       <LastChange row={row} />
       <ErrorSummary
+        focused
         errors={
           tried
             ? errors.map((error) => ({ id: FIELD_ID[error.field], message: t(error.message) }))

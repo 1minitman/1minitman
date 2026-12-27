@@ -2,7 +2,7 @@ import type { Member360Tab } from '@1minitman/contracts';
 import { Button, EmptyState, Select, TierBadge } from '@1minitman/ui-web';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { t, type MessageKey } from '../lib/i18n';
@@ -79,6 +79,8 @@ function Member360Page({ memberId }: { memberId: string }) {
     opening: 0,
   });
   const [duplicateOpen, setDuplicateOpen] = useState(false);
+  // P-1080 (TRX-856): the desktop tabs, for arrow-key focus moves (see `moveTab`).
+  const tabRefs = useRef<Partial<Record<ScreenTab, HTMLButtonElement | null>>>({});
   const duplicateSent = useSent();
   const openDuplicate = (otherId?: string) => {
     setDuplicate((current) => ({ opening: current.opening + 1, ...(otherId ? { otherId } : {}) }));
@@ -113,6 +115,27 @@ function Member360Page({ memberId }: { memberId: string }) {
   );
   const choose = (next: ScreenTab) =>
     void navigate({ search: next === 'overview' ? {} : { tab: next }, replace: true });
+  // P-1080 (TRX-856): one Tab stop for the strip and arrow keys between the tabs (WAI-ARIA
+  // tabs, roving tabindex), the same pattern as the role page's tabs.
+  // A `?tab=` the admin may not open shows no tab as selected; the overview keeps the Tab stop.
+  const tabStop: ScreenTab = tabs.includes(tab) ? tab : 'overview';
+  const moveTab = (event: KeyboardEvent) => {
+    const at = tabs.indexOf(tabStop);
+    const target =
+      event.key === 'ArrowRight'
+        ? tabs[(at + 1) % tabs.length]
+        : event.key === 'ArrowLeft'
+          ? tabs[(at - 1 + tabs.length) % tabs.length]
+          : event.key === 'Home'
+            ? tabs[0]
+            : event.key === 'End'
+              ? tabs[tabs.length - 1]
+              : undefined;
+    if (target === undefined) return;
+    event.preventDefault();
+    choose(target);
+    tabRefs.current[target]?.focus();
+  };
 
   return (
     <>
@@ -209,13 +232,18 @@ function Member360Page({ memberId }: { memberId: string }) {
         {tabs.map((item) => (
           <Button
             key={item}
+            ref={(element) => {
+              tabRefs.current[item] = element;
+            }}
             role="tab"
             id={`tab-${item}`}
             aria-selected={item === tab}
             aria-controls="member360-panel"
+            tabIndex={item === tabStop ? 0 : -1}
             variant={item === tab ? 'primary' : 'ghost'}
             size="compact"
             onClick={() => choose(item)}
+            onKeyDown={moveTab}
             data-testid={`member360.tab-${item}`}
           >
             {TAB_LABEL(item)}

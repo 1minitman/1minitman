@@ -123,11 +123,12 @@ export function ExportOutcome({
   return (
     <div data-testid={`${testId}-outcome`} className="flex flex-col gap-3">
       {isBuilding(item) ? (
-        <Notice tone="info" title={t('admin.audit_export.building_title')}>
+        <Notice live tone="info" title={t('admin.audit_export.building_title')}>
           {t('admin.audit_export.building_body')}
         </Notice>
       ) : item.status === 'ready' ? (
         <Notice
+          live
           tone="success"
           title={t('admin.audit_export.ready_title')}
           action={
@@ -148,7 +149,7 @@ export function ExportOutcome({
           {t(failedBody)}
         </Notice>
       ) : (
-        <Notice tone="warning" title={t('admin.audit_export.link_expired')} />
+        <Notice live tone="warning" title={t('admin.audit_export.link_expired')} />
       )}
       {download.isError && !isStepUpCancelled(download.error) ? (
         <div data-testid={`${testId}-download-refusal`}>

@@ -151,6 +151,7 @@ function LinkList({ user, canReview }: { user: string; canReview: boolean }) {
       {saved ? (
         <div className="mb-4" data-testid="links.saved">
           <Notice
+            live
             tone="success"
             title={t('admin.risk.review_saved', { status: reviewLabel(saved.review_status) })}
           />
@@ -262,15 +263,16 @@ function ReviewPanel({
       aria-labelledby="links-review-title"
       data-testid="links.review_panel"
     >
-      <h3 id="links-review-title" className="mb-1 text-heading-sm font-bold">
+      {/* P-1080 (TRX-856): an h2, the first level under the page's h1. */}
+      <h2 id="links-review-title" className="mb-1 text-heading-sm font-bold">
         {t('admin.risk.review_title', { name: link.linked.nickname ?? link.id })}
-      </h3>
+      </h2>
       <p className="mb-4 text-body-sm text-fg-2">
         {t('admin.risk.review_now', { status: reviewLabel(link.review_status) })}
       </p>
       {stale ? (
         <div className="mb-4" data-testid="links.stale">
-          <Notice tone="warning" title={t('admin.risk.review_stale')}>
+          <Notice live tone="warning" title={t('admin.risk.review_stale')}>
             <Button variant="secondary" size="compact" onClick={onReload}>
               {t('admin.risk.load_latest')}
             </Button>

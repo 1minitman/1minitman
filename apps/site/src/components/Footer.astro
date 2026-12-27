@@ -1,5 +1,5 @@
 ---
-import type { Locale } from '@1minitman/i18n';
+import { createTranslator, type Locale } from '@1minitman/i18n';
 import { PUBLIC_API_URL } from 'astro:env/client';
 import { localizedPath } from '../lib/i18n';
 import type { SiteLocaleCode } from '../lib/language';
@@ -13,6 +13,7 @@ interface Props {
   locales: readonly SiteLocaleCode[];
 }
 const { locale, path, locales } = Astro.props;
+const t = createTranslator(locale);
 const links = FOOTER_LINKS.filter((link) => link.ready);
 const year = new Date().getFullYear();
 ---
@@ -21,7 +22,7 @@ const year = new Date().getFullYear();
   <div class="mx-auto max-w-(--container-page) px-4 py-10 text-body-sm text-fg-2">
     {
       links.length > 0 && (
-        <nav aria-label="Legal" class="mb-6 flex flex-wrap gap-6">
+        <nav aria-label={t('site.footer.navLabel')} class="mb-6 flex flex-wrap gap-6">
           {links.map((link) => (
             <a href={localizedPath(locale, link.path)}>{link.label}</a>
           ))}

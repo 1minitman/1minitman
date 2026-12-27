@@ -42,6 +42,8 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let failing: ReturnType<typeof createApp>;
+  /** P-1063: the links the evidence store signed. */
+  const evidenceLinks: { ref: { bucket: string; key: string }; options: object }[] = [];
   const run = crypto.randomUUID().slice(0, 8);
   const letters = run.replace(/[0-9]/g, (digit) => 'abcdefghij'[Number(digit)] ?? 'a');
   const admins: string[] = [];
@@ -204,7 +206,24 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       }),
     } as never;
     const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(3600) });
-    const reports = postgresSafetyReports({ database, config, signer, storage });
+    // P-1063: the evidence token's store (main.ts passes `evidenceStorage`), recorded apart.
+    const evidenceStorage = {
+      presignDownload: (
+        ref: { bucket: string; key: string },
+        options?: {
+          expiresInSeconds?: number;
+          responseContentType?: string;
+          responseContentDisposition?: string;
+        },
+      ) => {
+        evidenceLinks.push({ ref, options: options ?? {} });
+        return {
+          url: `https://evidence.example.test/${ref.bucket}/${ref.key}?ttl=${options?.expiresInSeconds}`,
+          expiresAt: new Date(Date.now() + (options?.expiresInSeconds ?? 0) * 1000),
+        };
+      },
+    } as never;
+    const reports = postgresSafetyReports({ database, config, signer, storage: evidenceStorage });
     const surfaces = (service: SafetyReports) => ({
       ...base.surfaces,
       auth: { ...base.surfaces.auth, admin: createAdminGuards(access.ports) },
@@ -790,7 +809,7 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
     expect(signed).toMatchObject({ media_id: media.id });
     expect(signed.url).toBe(
       // P-0995: a screenshot's link lives `storage.download_url_seconds` (150 here).
-      `https://signed.example.test/originals/u/${r.reporter}/${media.id}?ttl=150`,
+      `https://evidence.example.test/originals/u/${r.reporter}/${media.id}?ttl=150`,
     );
     expect(typeof signed.url_expires_at).toBe('string');
     await call(global, 'POST', `/reports/${r.id}/evidence`, { reason: 'second look at the shots' });
@@ -839,11 +858,86 @@ describe.skipIf(!url || !ownerUrl)('A14 reports on PostgreSQL', () => {
       media_id: processing,
       url: null,
       url_expires_at: null,
+      frozen: false,
     });
-    expect(byMedia.get(deleted)).toEqual({ media_id: deleted, url: null, url_expires_at: null });
+    expect(byMedia.get(deleted)).toEqual({
+      media_id: deleted,
+      url: null,
+      url_expires_at: null,
+      frozen: false,
+    });
     expect(byMedia.get(photo)!.url).toBe(
       `https://signed.example.test/variants/u/${r.reported}/${photo}/review.jpg?ttl=300`,
     );
+  });
+
+  test('P-1063: a frozen copy is signed first, in originals with the evidence store and its own type; unfrozen or missing falls back to the live asset', async () => {
+    const r = await report();
+    const photo = async () => {
+      const id = crypto.randomUUID();
+      await database.db.execute(sql`
+        INSERT INTO media_assets (id, user_id, kind, storage_key, mime_type, bytes, status,
+                                  face_match, moderation_status, variants)
+        VALUES (${id}::uuid, ${r.reported}::uuid, 'photo', ${`u/${r.reported}/${id}`},
+                'image/jpeg', 1000, 'active', 'match', 'approved',
+                ${JSON.stringify({
+                  review: { key: `u/${r.reported}/${id}/review.jpg`, mime: 'image/jpeg' },
+                })}::jsonb)`);
+      return id;
+    };
+    const frozenPhoto = await photo();
+    const missingPhoto = await photo();
+    const livePhoto = await photo();
+    const [copied] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id, created_at)
+      VALUES (${r.id}::uuid, 'media', ${frozenPhoto}::uuid, now() - interval '3 seconds')
+      RETURNING id::text AS id`;
+    const copyKey = `e/frozen/r/${r.id}/${copied!.id}`;
+    await owner`UPDATE report_evidence
+                   SET frozen_key = ${copyKey}, frozen_mime = 'image/webp', frozen_at = now(),
+                       frozen_state = 'copied'
+                 WHERE id = ${copied!.id}::uuid`;
+    const [missing] = await owner<{ id: string }[]>`
+      INSERT INTO report_evidence (report_id, kind, media_id, created_at)
+      VALUES (${r.id}::uuid, 'media', ${missingPhoto}::uuid, now() - interval '2 seconds')
+      RETURNING id::text AS id`;
+    await owner`UPDATE report_evidence SET frozen_at = now(), frozen_state = 'source_missing'
+                 WHERE id = ${missing!.id}::uuid`;
+    await owner`
+      INSERT INTO report_evidence (report_id, kind, media_id, created_at)
+      VALUES (${r.id}::uuid, 'media', ${livePhoto}::uuid, now() - interval '1 second')`;
+    evidenceLinks.length = 0;
+
+    const res = await call(global, 'POST', `/reports/${r.id}/evidence`, { reason });
+    expect(res.status).toBe(200);
+    const media = ((await json(res)).items as Json[]).map((item) => item.media as Json);
+    expect(media[0]).toEqual({
+      media_id: frozenPhoto,
+      url: `https://evidence.example.test/originals/${copyKey}?ttl=150`,
+      url_expires_at: expect.any(String),
+      frozen: true,
+    });
+    expect(evidenceLinks).toEqual([
+      {
+        ref: { bucket: 'originals', key: copyKey },
+        options: {
+          expiresInSeconds: 150,
+          responseContentType: 'image/webp',
+          responseContentDisposition: 'inline',
+        },
+      },
+    ]);
+    for (const [index, id] of [
+      [1, missingPhoto],
+      [2, livePhoto],
+    ] as const) {
+      expect(media[index]).toEqual({
+        media_id: id,
+        url: `https://signed.example.test/variants/u/${r.reported}/${id}/review.jpg?ttl=300`,
+        url_expires_at: expect.any(String),
+        frozen: false,
+      });
+    }
   });
 
   test('the evidence order is stable when items share their frozen time: time, then kind, then id (P-0558)', async () => {

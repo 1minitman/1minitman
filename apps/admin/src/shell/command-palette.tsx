@@ -104,7 +104,9 @@ export const CommandPalette = ({
       data-testid="shell.palette"
       className="top-16 max-h-[calc(100dvh-5rem)] max-w-2xl translate-y-0 gap-0 overflow-hidden p-0"
     >
-      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
+      {/* P-1080 (TRX-856): the input draws no outline of its own, so its row shows the focus
+          ring (the console's 2 px `fg` ring, drawn inside so the dialog does not clip it). */}
+      <div className="flex h-14 shrink-0 items-center gap-3 border-b px-4 focus-within:inset-ring-2 focus-within:inset-ring-fg">
         <Search aria-hidden focusable={false} className="size-4.5 shrink-0 text-fg-2" />
         <input
           type="text"
@@ -165,7 +167,9 @@ export const CommandPalette = ({
             onClick={() => go(target)}
             className={cn(
               'flex min-h-10 cursor-pointer items-center gap-3 rounded-sm px-3.5 text-body-sm font-semibold',
-              index === current && 'bg-sunken',
+              // P-1080 (TRX-856): the fill alone is too faint (under 3:1), so the active
+              // option also gets the focus-ring colour as an inset ring.
+              index === current && 'bg-sunken inset-ring-2 inset-ring-fg',
             )}
           >
             <span className="min-w-0 flex-1 truncate">{target.title}</span>

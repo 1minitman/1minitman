@@ -40,7 +40,7 @@ export const Sheet = ({
           aria-describedby={undefined}
           {...focus}
           className={cn(
-            'fixed inset-y-0 left-0 z-50 flex w-79 max-w-[calc(100vw-3rem)] flex-col border-r bg-raised shadow-sheet',
+            'fixed inset-y-0 left-0 z-50 flex w-79 max-w-[calc(100vw-3rem)] flex-col border-r border-border-strong bg-raised shadow-sheet',
             className,
           )}
           {...rest}

@@ -3,6 +3,9 @@ import {
   ADMIN_URL_MAX_SECONDS,
   BLURRED_RENDITIONS,
   createVariantSigner,
+  signEach,
+  signedPhoto,
+  signPhotoVariants,
   urlSeconds,
   variantKeyOf,
 } from './infrastructure/variant-signer';
@@ -127,5 +130,89 @@ describe('createVariantSigner', () => {
       ).toBeNull();
     }
     expect(calls).toHaveLength(1);
+  });
+});
+
+describe('named photo sizes (P-1106, TRX-880)', () => {
+  const sized = (name: string, mime = 'image/webp') => ({
+    key: `u/${USER}/${MEDIA}/${name}`,
+    mime,
+  });
+  const input = { userId: USER, mediaId: MEDIA, audience: 'member' as const };
+
+  test('signs the named variant only, null when the asset has no such size, unchanged without one', async () => {
+    const { calls, storage } = recordingStorage();
+    const signer = createVariantSigner({ storage, ttlSeconds: () => Promise.resolve(600) });
+    const variants = {
+      review,
+      avatar: sized('avatar.webp'),
+      card: sized('card.avif', 'image/avif'),
+    };
+    expect(await signer.sign({ ...input, variants, variant: 'avatar' })).toMatchObject({
+      url: `https://store.test/variants/u/${USER}/${MEDIA}/avatar.webp`,
+      mime_type: 'image/webp',
+    });
+    expect(await signer.sign({ ...input, variants, variant: 'card' })).toMatchObject({
+      url: `https://store.test/variants/u/${USER}/${MEDIA}/card.avif`,
+      mime_type: 'image/avif',
+    });
+    // No `full`: null, never the review rendition in its place; a prefer list is ignored.
+    expect(
+      await signer.sign({ ...input, variants, variant: 'full', prefer: ['review'] }),
+    ).toBeNull();
+    // A photo processed before the sizes existed.
+    expect(await signer.sign({ ...input, variants: { review }, variant: 'avatar' })).toBeNull();
+    // A size that is not this member's rendition is refused as any other entry.
+    expect(
+      await signer.sign({
+        ...input,
+        variants: { avatar: { key: 'quarantine/x', mime: 'image/webp' } },
+        variant: 'avatar',
+      }),
+    ).toBeNull();
+    // Without a variant: the review rendition, as before.
+    expect(await signer.sign({ ...input, variants })).toMatchObject({
+      url: `https://store.test/variants/u/${USER}/${MEDIA}/original.jpg`,
+    });
+    expect(calls.map((call) => call.key)).toEqual([
+      `u/${USER}/${MEDIA}/avatar.webp`,
+      `u/${USER}/${MEDIA}/card.avif`,
+      `u/${USER}/${MEDIA}/original.jpg`,
+    ]);
+  });
+
+  test('signedPhoto: the main URL with its media id and sizes; all null without a photo or a signable main', async () => {
+    const asked: (string | undefined)[] = [];
+    const each = (variant?: 'avatar' | 'card' | 'full') => {
+      asked.push(variant);
+      return Promise.resolve(variant === 'card' ? null : `https://x.test/${variant ?? 'main'}`);
+    };
+    const sign = (mediaId: string) => {
+      expect(mediaId).toBe(MEDIA);
+      return signEach(each);
+    };
+    expect(await signedPhoto(MEDIA, sign)).toEqual({
+      url: 'https://x.test/main',
+      mediaId: MEDIA,
+      variants: { avatar: 'https://x.test/avatar', card: null, full: 'https://x.test/full' },
+    });
+    expect(asked).toEqual([undefined, 'avatar', 'card', 'full']);
+    asked.length = 0;
+    expect(await signedPhoto(null, sign)).toEqual({ url: null, mediaId: null, variants: null });
+    expect(asked).toEqual([]);
+    expect(await signedPhoto(MEDIA, () => Promise.resolve(null))).toEqual({
+      url: null,
+      mediaId: null,
+      variants: null,
+    });
+    // signEach: nothing more is asked once the main does not sign.
+    asked.length = 0;
+    expect(await signEach((variant) => (asked.push(variant), Promise.resolve(null)))).toBeNull();
+    expect(asked).toEqual([undefined]);
+    expect(await signPhotoVariants(() => Promise.resolve(null))).toEqual({
+      avatar: null,
+      card: null,
+      full: null,
+    });
   });
 });

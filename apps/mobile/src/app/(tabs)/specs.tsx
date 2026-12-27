@@ -17,6 +17,7 @@ import {
   type OfferedTab,
   type ReactionKind,
   type SpecCard,
+  nextDeckPhotos,
 } from '@/lib/discovery';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -28,6 +29,7 @@ import { useMenuStore } from '@/stores/menu';
 import { StatusChip } from '@/components/status/status-chip';
 import { UndoToast } from '@/components/undo-toast';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { prefetchPhotos } from '@/lib/image-cache';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -127,6 +129,12 @@ export default function SpecsScreen() {
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const card = queue[0] ?? null;
+  // P-1104 (survey P-1097 item 3a; STD-03 section 9.2 Deck): the next cards' photos are fetched
+  // to the disk cache while this one shows, so a swipe does not wait on the network for them.
+  const upcoming = nextDeckPhotos(queue).join('\n');
+  useEffect(() => {
+    if (upcoming) prefetchPhotos(upcoming.split('\n'));
+  }, [upcoming]);
 
   const onReact = async (kind: ReactionKind) => {
     if (!card || busy) return;

@@ -8,6 +8,7 @@
     ".": "./src/index.ts",
     "./routes": "./src/routes/index.ts",
     "./client": "./src/client.ts",
+    "./zod-client": "./src/zod-client.ts",
     "./openapi-parts": "./scripts/openapi-parts.mjs"
   },
   "scripts": {

@@ -6,6 +6,7 @@ import { BOOTSTRAP_STEPS, sessionStep, type BootstrapStep } from './bootstrap-st
 import { configStep } from './config';
 import { clientError } from './errors';
 import { useNetworkStore } from './network';
+import { StartGated } from './version-gate';
 
 // The session client loads the outbox and Sentry; its own tests cover it (`auth/session.test.ts`).
 jest.mock('./auth/session', () => ({ session: { restore: jest.fn(() => Promise.resolve(null)) } }));
@@ -28,7 +29,7 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('runBootstrap', () => {
-  it('asks the phone afresh, records the answer and runs the steps in their listed order', async () => {
+  it('asks the phone afresh, records the answer and runs every step', async () => {
     const order: string[] = [];
     const steps = [
       stepOf(async () => void order.push('first')),
@@ -40,6 +41,36 @@ describe('runBootstrap', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(useNetworkStore.getState().online).toBe(true);
     expect(order).toEqual(['first', 'second']);
+  });
+
+  it('runs the steps side by side: the second starts before the first answers (P-1101)', async () => {
+    let releaseFirst: () => void = () => {};
+    const second = jest.fn(async () => {});
+    const run = runBootstrap({
+      steps: [
+        stepOf(() => new Promise<void>((resolve) => (releaseFirst = resolve))),
+        stepOf(second),
+      ],
+    });
+    await waitFor(() => expect(second).toHaveBeenCalled());
+    releaseFirst();
+    await expect(run).resolves.toBeUndefined();
+  });
+
+  it('a blocking OB1 state wins over another failure, whatever the order (P-1101)', async () => {
+    const steps = [
+      stepOf(() => Promise.reject(new Error('boom'))),
+      stepOf(() => Promise.reject(new StartGated())),
+    ];
+    await expect(runBootstrap({ steps })).rejects.toBeInstanceOf(StartGated);
+  });
+
+  it('with several failures, the first in the list is the one reported (P-1101)', async () => {
+    const steps = [
+      stepOf(() => Promise.reject(clientError('bad_response'))),
+      stepOf(() => Promise.reject(new Error('boom'))),
+    ];
+    await expect(runBootstrap({ steps })).rejects.toMatchObject({ reason: 'bad_response' });
   });
 
   it('stops with no_connection before any step when the phone is offline', async () => {
@@ -78,19 +109,24 @@ describe('runBootstrap', () => {
     });
   });
 
-  it('runs no further step once the attempt was replaced, and passes the stop on', async () => {
+  it('once the attempt was replaced, every step is told to stop and no failure is reported', async () => {
     const attempt = new AbortController();
-    let seen: AbortSignal | undefined;
-    const second = jest.fn(async () => {});
+    const seen: AbortSignal[] = [];
     const first = stepOf(async (signal) => {
-      seen = signal;
+      seen.push(signal);
       attempt.abort();
     });
+    const second = stepOf(async (signal) => {
+      seen.push(signal);
+      throw new Error('boom');
+    });
 
-    await runBootstrap({ steps: [first, stepOf(second)], signal: attempt.signal });
+    await expect(
+      runBootstrap({ steps: [first, second], signal: attempt.signal }),
+    ).resolves.toBeUndefined();
 
-    expect(seen?.aborted).toBe(true);
-    expect(second).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(2);
+    expect(seen.every((signal) => signal.aborted)).toBe(true);
   });
 
   it('run with nothing passed in, it checks the connection and runs the listed steps', async () => {
@@ -102,8 +138,9 @@ describe('runBootstrap', () => {
     await expect(runBootstrap()).rejects.toMatchObject({ reason: 'no_connection' });
   });
 
-  it('reads the configuration, then restores the session, before the first screen', async () => {
-    // MOD-02-MOB-01 (P-0714) first: its call is unsigned and its flags come before any screen.
+  it('reads the configuration and restores the session before the first screen', async () => {
+    // MOD-02-MOB-01 (P-0714): the config call is unsigned on its own client, so it may run beside
+    // the restore (P-1101); listed first, its failure is the one shown when both fail.
     expect(BOOTSTRAP_STEPS).toEqual([configStep, sessionStep]);
     const signal = new AbortController().signal;
     await sessionStep.run(signal);

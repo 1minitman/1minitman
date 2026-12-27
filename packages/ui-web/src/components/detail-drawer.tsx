@@ -50,7 +50,7 @@ export const DetailDrawer = ({
           aria-describedby={undefined}
           {...focus}
           className={cn(
-            'fixed inset-0 z-50 flex flex-col bg-raised md:left-auto md:w-[30rem] md:border-l md:shadow-sheet',
+            'fixed inset-0 z-50 flex flex-col bg-raised md:left-auto md:w-[30rem] md:border-l md:border-border-strong md:shadow-sheet',
             className,
           )}
           {...rest}

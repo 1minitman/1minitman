@@ -1,6 +1,10 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
-import type { VariantSigner } from '../../member-profile/infrastructure/variant-signer';
+import type {
+  PhotoVariant,
+  PhotoVariantUrls,
+  VariantSigner,
+} from '../../member-profile/infrastructure/variant-signer';
 import type { ChatSigner, SignedMedia } from '../application/chat-ports';
 
 // The chat media signer (P-0809, TRX-584; GAP-MOD08-25, GAP-MOD08-55). Since 0077 the member API
@@ -54,7 +58,16 @@ export const chatMediaSigning =
 
 /** A shown profile photo, signed (the cards' photo signer, P-0618: MOD-07's `variantCardPhotoSigner`). */
 export interface ShownPhotoSigner {
-  sign(input: { userId: string; mediaId: string }): Promise<{ url: string } | null>;
+  sign(input: {
+    userId: string;
+    mediaId: string;
+    variant?: PhotoVariant;
+  }): Promise<{ url: string } | null>;
+  /** P-1106: the main and the three sizes after one shown/approved check (the cards' signer). */
+  signWithVariants?(input: {
+    userId: string;
+    mediaId: string;
+  }): Promise<{ main: { url: string }; variants: PhotoVariantUrls } | null>;
 }
 
 /**
@@ -72,6 +85,15 @@ export const postgresChatSigner = (
   const sign = chatMediaSigning(signer);
   return {
     photo: async (input) => (photos ? ((await photos.sign(input))?.url ?? null) : null),
+    // P-1106: through the cards' one-check path when the photo signer has it.
+    ...(photos?.signWithVariants
+      ? {
+          photoWithVariants: async (input: { userId: string; mediaId: string }) => {
+            const signed = await photos.signWithVariants!(input);
+            return signed ? { url: signed.main.url, variants: signed.variants } : null;
+          },
+        }
+      : {}),
     attachments: (viewerId, mediaIds) =>
       !signer || mediaIds.length === 0
         ? Promise.resolve(NONE)

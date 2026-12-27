@@ -35,6 +35,10 @@ const ADA = '0190a8a4-0000-7000-8000-000000000619';
 const MATCH_ID = '0190a8a4-0000-7000-8000-00000000061a';
 const TOKEN = 'member-token';
 
+/** P-1106: a media id is a UUID in the contract. */
+const M_MAIN = '0190a8a4-0000-7000-9000-0000000000a1';
+const M_ADA = '0190a8a4-0000-7000-9000-0000000000ad';
+
 const signer: CardPhotoSigner = {
   sign: ({ mediaId }) =>
     Promise.resolve({ url: `https://media.test/${mediaId}`, expiresAt: '2026-12-17T10:00:00Z' }),
@@ -59,7 +63,7 @@ const specs = (role: string, row: SpecProfileRow | null = SPEC_ROW) => {
   const reader: SpecProfileReader = {
     role: () => Promise.resolve(role),
     profile: () => Promise.resolve(row),
-    photoIds: () => Promise.resolve(['m-main']),
+    photoIds: () => Promise.resolve([M_MAIN]),
     interests: () => Promise.resolve(['hiking']),
     sharedSpecKeys: () => Promise.resolve(['smoking:never']),
     config: () => Promise.resolve([5, 10, 25]),
@@ -100,7 +104,7 @@ const MATCH: MatchRow = {
     nickname: 'Ada',
     age: 29,
     isVerified: true,
-    mainPhotoMediaId: 'm-ada',
+    mainPhotoMediaId: M_ADA,
     distanceKm: 3,
     sharedSpecs: ['smoking:never'],
     invisible: false,
@@ -165,7 +169,7 @@ const deck = (
             nickname: 'Ada',
             age: 29,
             isVerified: true,
-            mainPhotoMediaId: 'm-ada',
+            mainPhotoMediaId: M_ADA,
             invisible: false,
           })),
         ),

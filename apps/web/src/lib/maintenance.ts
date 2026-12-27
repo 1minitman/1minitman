@@ -1,3 +1,6 @@
+import { formattingLocale, type Locale } from '@1minitman/i18n';
+import { activeLocale } from './locale';
+
 /**
  * Maintenance and read-only mode on the web app (MOD-02-WEB-03; MOD-02 plan §6, rules 11 and 12,
  * TRX-135, GAP-MOD02-23). The API names the window in `GET /v1/config?platform=web`:
@@ -62,9 +65,12 @@ export const RECHECK_MS = 60_000;
 /** The host of the status page, for "Status updates at {host}". */
 export const statusHost = (url: string) => new URL(url).host;
 
-/** "02:30 WAT": the end of a window in the reader's own time zone, as OB1 shows it. */
-export const windowTime = (iso: string, timeZone?: string) =>
-  new Intl.DateTimeFormat('en-GB', {
+/**
+ * "02:30 WAT": the end of a window in the reader's own time zone, as OB1 shows it, in the
+ * formatting locale of the active locale (1MM-STD-17 §6: en-NG names Lagos time "WAT").
+ */
+export const windowTime = (iso: string, timeZone?: string, locale: Locale = activeLocale()) =>
+  new Intl.DateTimeFormat(formattingLocale(locale), {
     hour: '2-digit',
     minute: '2-digit',
     hourCycle: 'h23',

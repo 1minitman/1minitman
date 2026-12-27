@@ -3,6 +3,7 @@ import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import { isAppError } from './errors';
 import { dateLocale } from './format';
+import { dateFormatter } from './intl-cache';
 
 /**
  * D8 Chats and ES3 (MOD-08-MOB-01, P-0811): the conversations (newest message first) and the
@@ -115,10 +116,9 @@ export const rowTime = (iso: string, now: number, locale: string): string => {
     at.getFullYear() === today.getFullYear() &&
     at.getMonth() === today.getMonth() &&
     at.getDate() === today.getDate();
-  if (sameDay)
-    return new Intl.DateTimeFormat(tag, { hour: '2-digit', minute: '2-digit' }).format(at);
+  if (sameDay) return dateFormatter(tag, { hour: '2-digit', minute: '2-digit' }).format(at);
   if (now - at.getTime() < 6 * 86_400_000) {
-    return new Intl.DateTimeFormat(tag, { weekday: 'short' }).format(at);
+    return dateFormatter(tag, { weekday: 'short' }).format(at);
   }
-  return new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' }).format(at);
+  return dateFormatter(tag, { day: 'numeric', month: 'short' }).format(at);
 };

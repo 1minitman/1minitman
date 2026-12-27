@@ -49,6 +49,17 @@ test('a page in English only links the others to the English page, marked untran
   ]);
 });
 
+test('P-1084: a locale this build does not make has no link, on any page', () => {
+  assert.deepEqual(switcherItems('pcm', '/', ['en', 'pcm'], ['en', 'pcm']), [
+    { code: 'en', href: '/', translated: true, current: false },
+    { code: 'pcm', href: '/pcm/', translated: true, current: true },
+  ]);
+  assert.deepEqual(switcherItems('en', '/404', ['en'], ['en', 'pcm']), [
+    { code: 'en', href: '/404', translated: true, current: true },
+    { code: 'pcm', href: '/404', translated: false, current: false },
+  ]);
+});
+
 test('the config hides disabled languages, never the page’s own, and keeps unlisted ones', () => {
   const locales = [
     { code: 'en', native_name: 'English', enabled: true },

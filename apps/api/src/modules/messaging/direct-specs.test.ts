@@ -25,6 +25,9 @@ import {
   type InboxRow,
 } from './index';
 
+/** P-1106: a media id is a UUID in the contract. */
+const M_ADA = '0190a8a4-0000-7000-9000-0000000000ad';
+
 // Direct Specs and DM requests (MOD-08-API-08, P-0452, TRX-264): the rules, the service against
 // fakes (the gates in order, each refusal's answer, the frames), the routes, and every log line
 // watched for the note. The SQL is packages/db's direct-specs.test.ts and
@@ -63,7 +66,7 @@ const inboxRow = (i: number): InboxRow => ({
     nickname: 'Ada',
     age: 29,
     isVerified: true,
-    mainPhotoMediaId: i === 0 ? 'm-ada' : null,
+    mainPhotoMediaId: i === 0 ? M_ADA : null,
   },
 });
 
@@ -82,6 +85,8 @@ const harness = (
     signals?: Partial<Omit<SpamSignals, 'noteFlagged'>>;
     matches?: AbuseVerdict['matches'];
     pageSize?: () => number;
+    /** P-1106: photos processed before the named sizes (the main rendition signs, no size does). */
+    legacy?: boolean;
   } = {},
 ) => {
   const calls: { kind: string; value: unknown }[] = [];
@@ -152,7 +157,12 @@ const harness = (
     abuse,
     signer: {
       ...nullChatSigner,
-      photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+      photo: ({ mediaId, variant }) =>
+        Promise.resolve(
+          variant && over.legacy
+            ? null
+            : `https://media.test/${mediaId}${variant ? `/${variant}` : ''}`,
+        ),
     },
     codec: requestsCodec(),
     publish: (userId, frame) => {
@@ -391,13 +401,20 @@ describe('the requests list', () => {
       sender: {
         user_id: ADA,
         nickname: 'Ada',
-        photo_url: 'https://media.test/m-ada',
+        photo_url: `https://media.test/${M_ADA}`,
+        photo_media_id: M_ADA,
+        photo_variants: {
+          avatar: `https://media.test/${M_ADA}/avatar`,
+          card: `https://media.test/${M_ADA}/card`,
+          full: `https://media.test/${M_ADA}/full`,
+        },
         distance_band: null,
         shared_specs: [],
         active_now: false,
       },
     });
     expect(page.items[1]!.sender.photo_url).toBeNull();
+    expect(page.items[1]!.sender.photo_variants).toBeNull();
     const next = await service.list(ME, { list: 'filtered', cursor: page.next_cursor! });
     const last = rows[REQUESTS_PAGE_SIZE - 1]!;
     expect(calls.at(-1)?.value).toEqual({
@@ -413,6 +430,21 @@ describe('the requests list', () => {
     });
     expect(service.list(ME, { list: 'pending', cursor: 'not-ours' })).rejects.toMatchObject({
       code: 'validation',
+    });
+  });
+
+  test('P-1106: a sender photo processed before the named sizes keeps its photo_url, with its media id and null sizes', async () => {
+    const { service } = harness({ inbox: [inboxRow(0), inboxRow(1)], legacy: true });
+    const page = await service.list(ME, { list: 'pending' });
+    expect(page.items[0]!.sender).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: { avatar: null, card: null, full: null },
+    });
+    expect(page.items[1]!.sender).toMatchObject({
+      photo_url: null,
+      photo_media_id: null,
+      photo_variants: null,
     });
   });
 });

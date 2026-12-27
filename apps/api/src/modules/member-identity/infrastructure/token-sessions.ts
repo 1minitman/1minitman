@@ -79,8 +79,14 @@ export interface SessionTokens {
    * lifetime is not configured.
    */
   startSession(tx: Tx, input: StartSessionInput): Promise<TokenPair>;
-  /** Rotates a refresh token; a refusal names the 401 code. */
-  refresh(refreshToken: string): Promise<TokenPair | { refused: RefreshRefusal }>;
+  /**
+   * Rotates a refresh token; a refusal names the 401 code. A `token_reuse` refusal names the
+   * session it ended (`sessionId`, from the token's own row), for the warn line of 1MM-STD-13
+   * section 7.3 (P-1088).
+   */
+  refresh(
+    refreshToken: string,
+  ): Promise<TokenPair | { refused: RefreshRefusal; sessionId?: string }>;
   /**
    * Ends sessions of a member inside the caller's transaction and returns their ids; call
    * `deny()` with them after the commit. `sessionIds` limits it to those; `except` keeps one.
@@ -312,7 +318,9 @@ export const createSessionTokens = (deps: {
           });
         }
       }
-      return { refused: outcome.refused };
+      return outcome.reused
+        ? { refused: outcome.refused, sessionId: outcome.reused }
+        : { refused: outcome.refused };
     },
 
     async revoke(tx, input) {

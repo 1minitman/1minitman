@@ -1,7 +1,9 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
+import type { ObjectTarget } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import type { JobContext } from '../platform/job';
 import { releaseEvidenceAssets } from './evidence-release';
+import { deleteFrozenCopies, frozenCopyTarget, type FrozenCopyDeps } from './frozen-copies';
 import type { RetentionPart } from './parts';
 
 // The report-evidence part of `retention.purge` (MOD-16-WRK-03, P-0652; TRX-433; coordinator,
@@ -24,11 +26,11 @@ import type { RetentionPart } from './parts';
 //     `moderation_action_id`, or its restriction's `action_id`, names a `moderation_actions` row
 //     whose `case_id` is the report's case, and its status is not `upheld`, `overturned` or
 //     `withdrawn` (appeal_status_t; the API's open set is submitted, in_review).
-// Each batch is one transaction: the rows are deleted (the DELETE takes their row locks; app_worker
-// may delete report evidence but not update it, so a FOR UPDATE claim is refused: roles.sql l.50;
-// retention.purge is not a pg-boss singleton (platform/runner.ts: a standard queue, one cron job a
-// day), but two overlapping runs are safe: the second finds the rows gone, and the asset release
-// re-checks every reference),
+// Each batch is one transaction: the rows are claimed (`FOR UPDATE SKIP LOCKED`: since P-1063
+// app_worker may update the frozen-copy columns, which is what the claim needs; two overlapping
+// runs take different rows, and the asset release re-checks every reference), each row's frozen
+// copy is deleted from `originals` with the evidence token (P-1063, migration 0316; frozen-copies.ts:
+// a failed delete rolls the batch back, so the rows and their copies stay), then the rows,
 // and, in the same transaction, each screenshot's asset (media kind `evidence`) that nothing else
 // refers to any more is soft-deleted (status `deleted`, as the media part's abandoned uploads;
 // `deleted_at` and `purge_after` now), so the media part deletes its objects and then the row on a
@@ -76,6 +78,8 @@ export interface ReportEvidenceCounts {
 
 export interface ReportEvidenceOptions {
   signal?: AbortSignal;
+  /** Where the rows' frozen copies are deleted (P-1063); null or absent: rows with one wait. */
+  copies?: ObjectTarget | null;
   /** Tests only: rows per transaction. */
   batchSize?: number;
   /** Tests only: consider the evidence of these reports and no others (the suites share a database). */
@@ -110,15 +114,37 @@ const kept = sql`(
 const uuidLiteral = (ids: readonly string[] | undefined): string | null =>
   ids ? `{${ids.join(',')}}` : null;
 
+/** Without a store for frozen copies, a row that has one is not due (it waits for storage). */
+const copyDue = (copies: ObjectTarget | null) => (copies ? sql`true` : sql`e.frozen_key IS NULL`);
+
 /** One batch in one transaction; answers the rows deleted and the assets released. */
-const purgeBatch = (database: Database, months: number, scope: string | null, size: number) =>
+const purgeBatch = (
+  database: Database,
+  months: number,
+  scope: string | null,
+  size: number,
+  copies: ObjectTarget | null,
+  signal?: AbortSignal,
+) =>
   withWorkerTx(database, async (tx) => {
+    const claimed = (await tx.execute(sql`
+      SELECT e.id::text AS id, e.frozen_key
+        FROM report_evidence e JOIN reports r ON r.id = e.report_id
+       WHERE ${due(months, scope)} AND ${copyDue(copies)} AND NOT ${kept}
+       ORDER BY e.id
+       LIMIT ${size}
+         FOR UPDATE OF e SKIP LOCKED`)) as unknown as { id: string; frozen_key: string | null }[];
+    if (claimed.length === 0) return { evidence: 0, assetsReleased: 0 };
+    if (copies) {
+      await deleteFrozenCopies(
+        copies,
+        claimed.map((row) => row.frozen_key),
+        signal,
+      );
+    }
     const gone = (await tx.execute(sql`
-      DELETE FROM report_evidence WHERE id IN (
-        SELECT e.id FROM report_evidence e JOIN reports r ON r.id = e.report_id
-         WHERE ${due(months, scope)} AND NOT ${kept}
-         ORDER BY e.id
-         LIMIT ${size})
+      DELETE FROM report_evidence
+       WHERE id = ANY (${`{${claimed.map((row) => row.id).join(',')}}`}::uuid[])
       RETURNING kind, media_id::text AS media_id`)) as unknown as {
       kind: string;
       media_id: string | null;
@@ -135,14 +161,19 @@ const purgeBatch = (database: Database, months: number, scope: string | null, si
 /** Deletes every due evidence row, batch by batch, until a short batch or the signal aborts. */
 export const purgeReportEvidence = async (
   database: Database,
-  { signal, batchSize = REPORT_EVIDENCE_BATCH, onlyReportIds }: ReportEvidenceOptions = {},
+  {
+    signal,
+    batchSize = REPORT_EVIDENCE_BATCH,
+    onlyReportIds,
+    copies = null,
+  }: ReportEvidenceOptions = {},
 ): Promise<ReportEvidenceCounts> => {
   const months = await readReportEvidenceMonths(database);
   const scope = uuidLiteral(onlyReportIds);
   const counts: ReportEvidenceCounts = { evidence: 0, assetsReleased: 0, held: 0 };
   for (;;) {
     if (signal?.aborted) break;
-    const batch = await purgeBatch(database, months, scope, batchSize);
+    const batch = await purgeBatch(database, months, scope, batchSize, copies, signal);
     counts.evidence += batch.evidence;
     counts.assetsReleased += batch.assetsReleased;
     if (batch.evidence < batchSize) break;
@@ -155,16 +186,26 @@ export const purgeReportEvidence = async (
 };
 
 /** The part `retention.purge` runs after the media part (MOD-09's data, MOD-16-WRK-03's rule). */
-export const reportEvidenceRetentionPart = (
-  options: Pick<ReportEvidenceOptions, 'batchSize' | 'onlyReportIds'> = {},
-): RetentionPart => ({
+export const reportEvidenceRetentionPart = ({
+  storage,
+  appEnv,
+  ...options
+}: Pick<ReportEvidenceOptions, 'batchSize' | 'onlyReportIds'> &
+  FrozenCopyDeps = {}): RetentionPart => ({
   name: 'report-evidence',
   // The retention registry rule it enforces (1MM-DB-06 §5; P-0736).
   rules: ['evidence'],
   owner: 'MOD-09',
   async run(context: JobContext) {
+    const deps: FrozenCopyDeps = {
+      ...(storage ? { storage } : {}),
+      ...(appEnv ? { appEnv } : {}),
+    };
+    // The key first: a bad value fails the part before storage is read.
+    await readReportEvidenceMonths(context.database);
     const counts = await purgeReportEvidence(context.database, {
       ...options,
+      copies: frozenCopyTarget(deps, 'report-evidence'),
       ...(context.signal ? { signal: context.signal } : {}),
     });
     return { ...counts };
