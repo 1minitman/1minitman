@@ -22,6 +22,13 @@ export interface CandidateSource {
 export interface DeckCache {
   get(memberId: string, tab: DeckTab): Promise<DeckCandidate[] | null>;
   set(memberId: string, tab: DeckTab, candidates: readonly DeckCandidate[]): Promise<void>;
+  /**
+   * P-1155: the tab's list was rebuilt in the last minute, by `feed.refill` or by the deck
+   * (`feed:refilled:{user_id}:{tab}`). Absent, or unreadable: false.
+   */
+  rebuiltRecently?(memberId: string, tab: DeckTab): Promise<boolean>;
+  /** P-1155: records an inline rebuild of the tab's list for the minute. Never throws. */
+  markRebuilt?(memberId: string, tab: DeckTab): Promise<void>;
 }
 
 export interface CardRow {
@@ -48,7 +55,8 @@ export interface DeckReader {
   cityOf(memberId: string): Promise<{ id: number; name: string } | null>;
   /** The filters ES1's copy names: the viewer's distance and ages (`partner_preferences`). */
   filters(memberId: string): Promise<{ max_distance_km: number; age_min: number; age_max: number }>;
-  cards(viewerId: string, ids: readonly string[]): Promise<CardRow[]>;
+  /** The cards of a cached page, rechecked live against the tab's exclusion rules (P-1155). */
+  cards(viewerId: string, ids: readonly string[], tab: DeckTab): Promise<CardRow[]>;
   /** New verified members who joined the city this week (rule 16, real counts). */
   joinedThisWeek(memberId: string, cityId: number): Promise<number>;
   /** Rule 17: a market other than the member's is open for the international tab. */

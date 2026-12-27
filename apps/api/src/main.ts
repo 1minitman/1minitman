@@ -67,6 +67,7 @@ import {
   postgresDeckReader,
   postgresSpecLedger,
   redisDeckCache,
+  redisDeckInvalidation,
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
@@ -1067,13 +1068,28 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// P-1155: a saved location, preferences or international countries drops the member's cached deck
+// lists, so the next page is built from what was saved. A Redis failure only logs.
+const deckChanged = redisDeckInvalidation(redis, {
+  timeoutMs: redisCommandTimeout,
+  onError: (error) =>
+    logger.warn('deck lists not dropped', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
-const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+const memberSetup = createMemberSetupModule({
+  database,
+  logger,
+  appEnv: env.APP_ENV,
+  deckChanged,
+});
 
 // MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
 const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
   entitlements: memberEntitlements,
+  deckChanged,
 });
 // P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
 // slots; without storage the slots carry no URL.
@@ -1317,7 +1333,7 @@ const discoveryDeck = createDeck({
   consent: specConsent,
   cache: redisDeckCache(redis, redisCommandTimeout),
   served: discovery.servedSet,
-  reader: postgresDeckReader(database),
+  reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
   presence: redisPresence(redis, redisCommandTimeout),
   restriction: postgresRestrictionCheck(database),
@@ -2079,6 +2095,7 @@ const app = createApp({
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
         environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
       }),
+      deckChanged,
     }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.

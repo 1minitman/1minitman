@@ -340,6 +340,29 @@ describe('the service', () => {
     });
   });
 
+  test('P-1155: a saved document drops the member’s cached deck lists after the write; a refused one does not', async () => {
+    const { store } = fakeStore();
+    const order: string[] = [];
+    const service = createPreferencesService({
+      store: {
+        inTransaction: (id, run) =>
+          store.inTransaction(id, run).then((value) => (order.push('commit'), value)),
+      },
+      entitlements: entitlements({}),
+      deckChanged: (memberId) => (order.push(`deck ${memberId}`), Promise.resolve()),
+    });
+    await service.savePreferences(MEMBER, prefs({ age_min: 25 }));
+    expect(order).toEqual(['commit', `deck ${MEMBER}`]);
+    order.length = 0;
+    await expect(
+      service.savePreferences(MEMBER, prefs({ intentions: ['long_term', 'long_term'] })),
+    ).rejects.toBeInstanceOf(ProblemError);
+    expect(order).toEqual([]);
+    // Answers are not a deck input of the member's own.
+    await service.saveAnswers(MEMBER, { smoking: ['never'] });
+    expect(order).toEqual(['commit']);
+  });
+
   test('discoveryCount: the defaults with no saved preferences; rounded down to 5s up to 995, then capped with more (GAP-MOD04-09)', async () => {
     const few = fakeStore(null, 12);
     const service = createPreferencesService({ store: few.store, entitlements: entitlements({}) });

@@ -109,10 +109,14 @@ export const createDeck = (deps: DeckDeps) => {
       let cached = await deps.cache.get(memberId, tab);
       let seen = await servedOf(cached ?? []);
       const unserved = cached ? cached.length - seen.size : 0;
-      if (!cached || unserved < allowance || (!deps.refill && needsRefill(unserved))) {
+      const short = unserved < allowance || (!deps.refill && needsRefill(unserved));
+      // P-1155: a list rebuilt in the last minute is not rebuilt again inline (the query cannot see
+      // the served set, so it would return the same members); the page serves what is left.
+      if (!cached || (short && !(await deps.cache.rebuiltRecently?.(memberId, tab)))) {
         // Ranked by the query itself (rule 13, on coarse facts only).
         cached = await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE);
         seen = await servedOf(cached);
+        await deps.cache.markRebuilt?.(memberId, tab);
       } else if (deps.refill && needsRefill(unserved)) {
         try {
           await deps.refill.request(memberId, tab);
@@ -121,7 +125,8 @@ export const createDeck = (deps: DeckDeps) => {
         }
       }
       const { page, rest } = servePage(cached, seen, allowance);
-      await deps.cache.set(memberId, tab, rest);
+      // All served: the list is kept as it is, so the next page still says `seen_all_today`.
+      await deps.cache.set(memberId, tab, rest.length > 0 ? rest : cached);
       if (page.length > 0) {
         await deps.served.add(
           memberId,
@@ -135,6 +140,7 @@ export const createDeck = (deps: DeckDeps) => {
           await deps.reader.cards(
             memberId,
             page.map((candidate) => candidate.userId),
+            tab,
           )
         ).map((row) => [row.userId, row]),
       );

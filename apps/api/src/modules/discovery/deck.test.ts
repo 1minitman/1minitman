@@ -18,8 +18,10 @@ import {
 } from './domain/deck';
 import {
   deckCacheKey,
+  deckRebuiltKey,
   presenceKey,
   redisDeckCache,
+  redisDeckInvalidation,
   redisPresence,
 } from './infrastructure/redis-deck';
 import {
@@ -165,6 +167,8 @@ interface Options {
   steps?: unknown;
   /** P-1106: photos processed before the named sizes (the main rendition signs, no size does). */
   legacy?: boolean;
+  /** P-1155: the cache keeps `feed:refilled:{user}:{tab}` (a rebuild in the last minute). */
+  marker?: boolean;
 }
 
 const harness = (options: Options = {}) => {
@@ -174,9 +178,16 @@ const harness = (options: Options = {}) => {
   const store = new Map<string, DeckCandidate[]>();
   if (options.cached) store.set('for_you', options.cached);
   const served = new Set(options.served ?? []);
+  const rebuilt = new Set<string>();
   const cache: DeckCache = {
     get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
     set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+    ...(options.marker
+      ? {
+          rebuiltRecently: (_m: string, tab: DeckTab) => Promise.resolve(rebuilt.has(tab)),
+          markRebuilt: (_m: string, tab: DeckTab) => (rebuilt.add(tab), Promise.resolve()),
+        }
+      : {}),
   };
   const deps: DeckDeps = {
     candidates: {
@@ -267,7 +278,7 @@ const harness = (options: Options = {}) => {
         }
       : {}),
   };
-  return { deck: createDeck(deps), calls, store, served, cityReads };
+  return { deck: createDeck(deps), calls, store, served, cityReads, rebuilt };
 };
 
 describe('deck', () => {
@@ -426,6 +437,53 @@ describe('deck', () => {
       'refill for_you',
       'refill error down',
     ]);
+  });
+
+  test('P-1155: once every listed member was served today, the list is not rebuilt again within the minute; the page says seen_all_today', async () => {
+    const queries = (calls: string[]) => calls.filter((c) => c.startsWith('query')).length;
+    const { deck, calls, store, rebuilt } = harness({
+      candidates: [candidate(1), candidate(2), candidate(3)],
+      marker: true,
+      refill: 'ok',
+    });
+    const first = (await deck.deck(VIEWER, tab)) as { cards: unknown[] };
+    expect(first.cards).toHaveLength(3);
+    expect(queries(calls)).toBe(1);
+    expect(rebuilt.has(tab)).toBe(true);
+    // The list is kept as it is once all served, so the empty page keeps its reason.
+    expect(store.get(tab)).toHaveLength(3);
+    for (let i = 0; i < 3; i += 1) {
+      const again = (await deck.deck(VIEWER, tab)) as {
+        cards: unknown[];
+        empty: { reason: string };
+      };
+      expect(again.cards).toEqual([]);
+      expect(again.empty.reason).toBe('seen_all_today');
+    }
+    expect(queries(calls)).toBe(1);
+    // After the minute (the marker gone) the list is rebuilt once more, and marked again.
+    rebuilt.clear();
+    await deck.deck(VIEWER, tab);
+    expect(queries(calls)).toBe(2);
+    expect(rebuilt.has(tab)).toBe(true);
+  });
+
+  test('P-1155: a short list rebuilt in the last minute serves what is left; no list at all is always built', async () => {
+    const queries = (calls: string[]) => calls.filter((c) => c.startsWith('query')).length;
+    const short = harness({
+      cached: [candidate(1), candidate(2)],
+      candidates: [candidate(9)],
+      marker: true,
+      refill: 'ok',
+    });
+    short.rebuilt.add(tab);
+    const page = (await short.deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
+    expect(page.cards.map((card) => card.user_id)).toEqual([id(1), id(2)]);
+    expect(queries(short.calls)).toBe(0);
+    const none = harness({ candidates: [candidate(9)], marker: true });
+    none.rebuilt.add(tab);
+    await none.deck.deck(VIEWER, tab);
+    expect(queries(none.calls)).toBe(1);
   });
 
   test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {
@@ -617,6 +675,64 @@ describe('redis adapters', () => {
       5,
     );
     await expect(slow.get(VIEWER, 'for_you')).rejects.toThrow('timed out');
+  });
+});
+
+describe('the deck’s rebuild marker and list invalidation (P-1155)', () => {
+  test('feed:refilled:{user}:{tab} is the worker’s marker, 60 seconds; unreadable reads as not rebuilt', async () => {
+    const map = new Map<string, { value: string; seconds: number }>();
+    const redis = {
+      get: () => Promise.resolve(null),
+      set: (key: string, value: string, _mode: 'EX', seconds: number) => (
+        map.set(key, { value, seconds }),
+        Promise.resolve('OK')
+      ),
+      exists: (key: string) => Promise.resolve(map.has(key)),
+    };
+    const cache = redisDeckCache(redis);
+    expect(await cache.rebuiltRecently!(VIEWER, 'for_you')).toBe(false);
+    await cache.markRebuilt!(VIEWER, 'for_you');
+    expect(map.get(`feed:refilled:${VIEWER}:for_you`)).toEqual({ value: '1', seconds: 60 });
+    expect(deckRebuiltKey(VIEWER, 'for_you')).toBe(`feed:refilled:${VIEWER}:for_you`);
+    expect(await cache.rebuiltRecently!(VIEWER, 'for_you')).toBe(true);
+    expect(await cache.rebuiltRecently!(VIEWER, 'international')).toBe(false);
+    const down = redisDeckCache({
+      get: () => Promise.reject(new Error('down')),
+      set: () => Promise.reject(new Error('down')),
+      exists: () => Promise.reject(new Error('down')),
+    });
+    expect(await down.rebuiltRecently!(VIEWER, 'for_you')).toBe(false);
+    expect(await down.markRebuilt!(VIEWER, 'for_you')).toBeUndefined();
+  });
+
+  test('a save drops the member’s lists and markers on every tab in one DEL; a Redis failure is reported, never thrown', async () => {
+    const sent: string[][] = [];
+    await redisDeckInvalidation({
+      send: (command, args) => (sent.push([command, ...args]), Promise.resolve(8)),
+    })(VIEWER);
+    expect(sent).toEqual([
+      [
+        'DEL',
+        ...(['for_you', 'nearby', 'new', 'international'] as const).flatMap((t) => [
+          deckCacheKey(VIEWER, t),
+          deckRebuiltKey(VIEWER, t),
+        ]),
+      ],
+    ]);
+    const errors: unknown[] = [];
+    await expect(
+      redisDeckInvalidation(
+        { send: () => Promise.reject(new Error('down')) },
+        { onError: (e) => errors.push(e) },
+      )(VIEWER),
+    ).resolves.toBeUndefined();
+    await expect(
+      redisDeckInvalidation(
+        { send: () => new Promise(() => undefined) },
+        { timeoutMs: 5, onError: (e) => errors.push(e) },
+      )(VIEWER),
+    ).resolves.toBeUndefined();
+    expect(errors.map((e) => (e as Error).message)).toEqual(['down', 'deck cache timed out']);
   });
 });
 
