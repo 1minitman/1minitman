@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../platform/errors';
-import { createDeck, type DeckDeps } from './application/deck';
+import { createDeck, DECK_SERVED_RETRY_AFTER_SECONDS, type DeckDeps } from './application/deck';
+import type { ServedSet } from './application/served-set';
 import type { CardRow, DeckCache, DeckTab } from './application/deck-ports';
 import { visibleSpecKeys, type SpecConsent } from './application/shared-ports';
 import {
@@ -27,6 +28,7 @@ import {
   resolverDeckEntitlements,
   specQuotaPort,
 } from './infrastructure/deck-adapters';
+import { redisServedSet } from './infrastructure/redis-served-set';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Database } from '@1minitman/db';
 
@@ -165,6 +167,8 @@ interface Options {
   steps?: unknown;
   /** P-1106: photos processed before the named sizes (the main rendition signs, no size does). */
   legacy?: boolean;
+  /** P-1150: the served set used in place of the in-memory one (a Redis-timeout fake). */
+  servedSet?: ServedSet;
 }
 
 const harness = (options: Options = {}) => {
@@ -190,7 +194,7 @@ const harness = (options: Options = {}) => {
       hasConsent: (m, k) => Promise.resolve((options.consentHeld?.[m] ?? []).includes(k)),
     },
     cache,
-    served: {
+    served: options.servedSet ?? {
       has: (_m, target) => Promise.resolve(served.has(target)),
       add: (_m, targets, day) => (
         calls.push(`served ${targets.length} ${day}`),
@@ -266,6 +270,8 @@ const harness = (options: Options = {}) => {
           onRefillError: (error: unknown) => calls.push(`refill error ${(error as Error).message}`),
         }
       : {}),
+    onServedSetError: (error, step) =>
+      calls.push(`served ${step} error ${(error as Error).message}`),
   };
   return { deck: createDeck(deps), calls, store, served, cityReads };
 };
@@ -365,7 +371,11 @@ describe('deck', () => {
     const candidates = [candidate(3), candidate(1, { spotlight: true }), candidate(2)];
     const { deck } = harness({ candidates });
     const page = (await deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
-    expect(page.cards.map((card) => card.user_id)).toEqual([id(3), id(1), id(2)]);
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual([
+      id(3),
+      id(1),
+      id(2),
+    ]);
   });
 
   test('nearby and new have no rule yet: 422 on the tab, before any read (GAP-MOD07-32/33)', async () => {
@@ -547,6 +557,95 @@ describe('deck', () => {
       photo_media_id: `${PHOTO_PREFIX}01`,
       photo_variants: { avatar: null, card: null, full: null },
     });
+  });
+});
+
+// P-1150 (TRX-924): the real Redis served set over a Redis whose chosen commands never answer, so
+// each one times out after 5 ms, as the load runs saw under 50 members (P-1147).
+const stalledRedis = (stalled: readonly string[]) => {
+  const sets = new Map<string, Set<string>>();
+  const sent: string[] = [];
+  return {
+    sent,
+    redis: {
+      send: (command: string, args: string[]): Promise<unknown> => {
+        sent.push(command);
+        if (stalled.includes(command)) return new Promise(() => undefined);
+        const [key = '', ...members] = args;
+        if (command === 'SADD') {
+          const set = sets.get(key) ?? new Set<string>();
+          members.forEach((member) => set.add(member));
+          sets.set(key, set);
+          return Promise.resolve(members.length);
+        }
+        if (command === 'SISMEMBER')
+          return Promise.resolve(sets.get(key)?.has(members[0] ?? '') ? 1 : 0);
+        return Promise.resolve(1);
+      },
+    },
+  };
+};
+
+describe('the served set timing out (P-1150)', () => {
+  // Twelve cached with feed.refill on: the page comes from the cached list, no inline query.
+  const twelve = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+
+  test('a read that times out serves the page without the day de-dup, with one read tried, never a 500', async () => {
+    const stalled = stalledRedis(['SISMEMBER']);
+    const { deck, calls, store } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(0, 10).map((c) => c.userId),
+    );
+    expect(calls).toContain('served read error served set timed out');
+    // The first timeout stops the reads: one SISMEMBER, not one for each of the cached cards.
+    expect(stalled.sent.filter((command) => command === 'SISMEMBER')).toHaveLength(1);
+    // The page is still recorded, so the member can react to it (P-0430).
+    expect(stalled.sent).toContain('SADD');
+    expect(store.get('for_you')?.map((c) => c.userId)).toEqual([id(11), id(12)]);
+  });
+
+  test('a write that times out is 503 dependency_unavailable with Retry-After, and the page stays in the list', async () => {
+    const stalled = stalledRedis(['SADD']);
+    const { deck, calls, store } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const error = await problemOf(deck.deck(VIEWER, 'for_you'));
+    expect(error.code).toBe('dependency_unavailable');
+    expect(error.status).toBe(503);
+    expect(error.details.retry_after_seconds).toBe(DECK_SERVED_RETRY_AFTER_SECONDS);
+    expect(calls).toContain('served write error served set timed out');
+    // Nothing moved on: the cached list still holds the cards the set could not record.
+    expect(store.get('for_you')).toHaveLength(12);
+  });
+
+  test('with both timing out the answer is the 503, never a 500', async () => {
+    const stalled = stalledRedis(['SISMEMBER', 'SADD']);
+    const { deck } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const error = await problemOf(deck.deck(VIEWER, 'for_you'));
+    expect(error.status).toBe(503);
+  });
+
+  test('positive control: an answering Redis de-dups the day and records the page', async () => {
+    const stalled = stalledRedis([]);
+    const servedSet = redisServedSet(stalled.redis, 5);
+    await servedSet.add(VIEWER, [id(1), id(2)], '2026-12-12');
+    const { deck, calls } = harness({ cached: twelve, refill: 'ok', servedSet });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(2, 12).map((c) => c.userId),
+    );
+    expect(calls.some((call) => call.includes('error'))).toBe(false);
   });
 });
 
