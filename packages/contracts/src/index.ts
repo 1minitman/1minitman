@@ -117,3 +117,4 @@ export * from './schemas/analytics-tab-access';
 export * from './schemas/safety';
 export * from './schemas/sanctions-ladder';
 export * from './abuse-rules/pattern';
+export * from './user-agent';

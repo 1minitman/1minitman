@@ -92,7 +92,8 @@ test('ip_rules.sync is registered, not pending, and reads its Cloudflare port fr
   const job = jobs.find((j) => j.name === 'ip_rules.sync');
   expect(job?.expireInSeconds).toBe(240);
   expect(pendingJobs.map((p) => p.name)).not.toContain('ip_rules.sync');
-  expect(pendingJobs.map((p) => p.name)).toContain('edge.import');
+  // P-1121: edge.import is registered too (its own test below).
+  expect(pendingJobs.map((p) => p.name)).not.toContain('edge.import');
   const statements: string[] = [];
   const sql = (strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join('?');
@@ -117,4 +118,28 @@ test('ip_rules.sync is registered, not pending, and reads its Cloudflare port fr
   expect(statements[1]).toMatch(
     /job\.failed:ip_rules\.sync:cloudflare_not_configured:\d{4}-\d{2}-\d{2}/,
   );
+});
+
+// P-1121 (MOD-17-WRK-01): `edge.import` is registered, not pending, and builds its Cloudflare port
+// from the process at each run. With APP_ENV=production the port is the PLACEHOLDER: the job reads
+// where it would start and writes nothing (`ip_rules.sync` raises the "not configured" notice).
+test('edge.import is registered, not pending, and with the placeholder in production writes nothing', async () => {
+  const job = jobs.find((j) => j.name === 'edge.import');
+  expect(job?.expireInSeconds).toBeLessThan(15 * 60);
+  expect(pendingJobs.map((p) => p.name)).not.toContain('edge.import');
+  const statements: string[] = [];
+  const sql = (strings: TemplateStringsArray) => {
+    statements.push(strings.join('?').replace(/\s+/g, ' ').trim().slice(0, 40));
+    return Promise.resolve([{ at: null }]);
+  };
+  const before = process.env.APP_ENV;
+  process.env.APP_ENV = 'production';
+  try {
+    await job!.handle({}, { database: { sql } as never, logger: recordingLogger() });
+  } finally {
+    if (before === undefined) delete process.env.APP_ENV;
+    else process.env.APP_ENV = before;
+  }
+  expect(statements).toHaveLength(1);
+  expect(statements[0]).toStartWith('SELECT to_json(max(occurred_at))');
 });
