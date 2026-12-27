@@ -54,7 +54,7 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
       PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
-      WRANGLER_VERSION: 4.160.1
+      WRANGLER_VERSION: 4.177.0
     steps:
       # Only these characters reach a shell, a file name or a commit message (the worker sends a
       # uuid); anything else stops the run before the checkout.
