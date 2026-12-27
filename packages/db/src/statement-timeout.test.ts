@@ -1,10 +1,14 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// P-1144 (TRX-918): roles.sql sets a statement limit on each login of the member API (5 s), admin
-// API (15 s) and worker (120 s) groups, for this database only; the migration login has none, so
-// migrations are never cut short. Each login reports it as its session default.
+// P-1144 (TRX-918): roles/login-limits.sql sets a statement limit on each login of the member API
+// (5 s), admin API (15 s) and worker (120 s) groups, for one database only; the migration login has
+// none, so migrations are never cut short. Each login then reports it as its session default.
+// A per-database role setting is not copied when a database is made from another (CI's tests run on
+// such a copy), so the test applies the file itself, as `db:roles` does, to the database it is on.
 const urls = {
   member: process.env.DATABASE_URL,
   admin: process.env.ADMIN_DATABASE_URL,
@@ -24,16 +28,34 @@ const sessionDefault = async (url: string | undefined) => {
 };
 
 describe.skipIf(!ready)('statement limits per login (P-1144)', () => {
+  beforeAll(async () => {
+    // The migration login, on the database the member login uses (the two URLs may name different
+    // databases when the tests run on a copy).
+    const target = new URL(urls.migrator ?? '');
+    target.pathname = new URL(urls.member ?? '').pathname;
+    const owner = postgres(target.toString(), { max: 1, onnotice: () => {} });
+    try {
+      const file = join(import.meta.dir, '..', 'roles', 'login-limits.sql');
+      await owner.unsafe(readFileSync(file, 'utf8')).simple();
+    } finally {
+      await owner.end({ timeout: 5 });
+    }
+  });
+
   test('member, admin and worker logins carry their limit; the migration login has none', async () => {
     expect(await sessionDefault(urls.member)).toBe('5s');
     expect(await sessionDefault(urls.admin)).toBe('15s');
     expect(await sessionDefault(urls.worker)).toBe('2min');
     // Control and the migration rule: the schema owner's login is unlimited ('0').
-    expect(await sessionDefault(urls.migrator)).toBe('0');
+    const migrator = new URL(urls.migrator ?? '');
+    migrator.pathname = new URL(urls.member ?? '').pathname;
+    expect(await sessionDefault(migrator.toString())).toBe('0');
   });
 
   test('the setting is scoped to this database, not set cluster-wide on the login', async () => {
-    const sql = postgres(urls.migrator ?? '', { max: 1, onnotice: () => {} });
+    const target = new URL(urls.migrator ?? '');
+    target.pathname = new URL(urls.member ?? '').pathname;
+    const sql = postgres(target.toString(), { max: 1, onnotice: () => {} });
     try {
       const rows = await sql<{ db: string | null; setting: string }[]>`
         SELECT d.datname AS db, unnest(s.setconfig) AS setting
