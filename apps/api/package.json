@@ -37,7 +37,7 @@
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "pg-boss": "^12.39.0",
+    "pg-boss": "^12.43.0",
     "bun": "catalog:",
     "typescript": "catalog:"
   }
