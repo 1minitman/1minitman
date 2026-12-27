@@ -58,8 +58,48 @@ describe('C5 · A few ground rules', () => {
       ['I’ll follow the Community Guidelines', 'Be real, be respectful, no money requests.'],
     ]);
     expect(load).toHaveBeenCalledWith('en');
-    // LG1–LG3 are not built: the names are words, not links (GAP-MOD03-91).
-    expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('P-1111 (Apple 5.1.1(i)): each document named is a link that opens it in the app', async () => {
+    await render(<Rules />);
+    const links = {
+      terms: 'Terms of Service',
+      privacy: 'Privacy Policy',
+      guidelines: 'Community Guidelines',
+    } as const;
+    for (const [kind, name] of Object.entries(links)) {
+      const link = screen.getByTestId(`rules.link.${kind}`);
+      expect(link.props.accessibilityRole).toBe('link');
+      expect(link).toHaveTextContent(name);
+      await fireEvent.press(link);
+      expect(mockRouter.push).toHaveBeenLastCalledWith(`/legal/${kind}`);
+    }
+    expect(screen.getAllByRole('link')).toHaveLength(3);
+    // Opening a document does not tick its row.
+    expect(continueState()).toEqual({ disabled: true });
+    expect(screen.getByTestId('rules.terms').props.accessibilityState).toEqual({ checked: false });
+  });
+
+  it('P-1111: a screen reader opens the documents from the row’s actions', async () => {
+    await render(<Rules />);
+    const terms = screen.getByTestId('rules.terms');
+    expect(terms.props.accessibilityActions).toEqual([
+      { name: 'terms', label: 'Terms of Service' },
+      { name: 'privacy', label: 'Privacy Policy' },
+    ]);
+    expect(screen.getByTestId('rules.guidelines').props.accessibilityActions).toEqual([
+      { name: 'guidelines', label: 'Community Guidelines' },
+    ]);
+    expect(screen.getByTestId('rules.adult').props.accessibilityActions).toBeUndefined();
+    await fireEvent(terms, 'accessibilityAction', { nativeEvent: { actionName: 'privacy' } });
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/legal/privacy');
+    await fireEvent(screen.getByTestId('rules.guidelines'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'guidelines' },
+    });
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/legal/guidelines');
+    // An action the row does not offer (activate) does nothing here.
+    await fireEvent(terms, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
+    expect(mockRouter.push).toHaveBeenCalledTimes(2);
   });
 
   it('stays off until all three are ticked, counting what is left', async () => {

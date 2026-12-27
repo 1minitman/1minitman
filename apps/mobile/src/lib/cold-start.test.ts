@@ -36,6 +36,11 @@ test('a signed-out device may show the entry, the language list, sign-in and set
   expect(isPublicRoute('/language', ['language'])).toBe(true);
   expect(isPublicRoute('/sign-in', ['(auth)', 'sign-in'])).toBe(true);
   expect(isPublicRoute('/name', ['(onboarding)', 'name'])).toBe(true);
+  // P-1111: LG1–LG3, which A5 opens before sign-up; nothing else under the folder.
+  for (const kind of ['terms', 'privacy', 'guidelines']) {
+    expect(isPublicRoute(`/legal/${kind}`, ['legal', '[kind]'])).toBe(true);
+  }
+  expect(isPublicRoute('/legal/other', ['legal', '[kind]'])).toBe(false);
   expect(isPublicRoute('/billing', ['billing'])).toBe(false);
   expect(isPublicRoute('/specs', ['(tabs)', 'specs'])).toBe(false);
 });
