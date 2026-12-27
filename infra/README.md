@@ -52,7 +52,7 @@ the detail.
 - [ ] `preview`: create it with no branch rule and no reviewers (pull request branches have any
       name). It holds only the Pages upload token and the staging API address.
 - [ ] `production`: not yet. It is created with required reviewers and the `production` branch
-      only, before `PRODUCTION_DEPLOY_ENABLED` is ever set ("Continuous deployment").
+      only, before `PRODUCTION_DEPLOY_ENABLED` is ever set ("Production", step 7).
 
 **5. Terraform state** ("Terraform state"): create the private EU state bucket and its token,
 then in `envs/staging` and `envs/edge` copy `backend.hcl.example` to `backend.hcl` and fill it.
@@ -123,7 +123,8 @@ resource: the KMS key and the Rekognition role are created only at production go
 | `terraform/modules/railway_app`     | Railway project, `api` and `worker` services (EU West), the API's custom and origin-check domains, plain variables (OPS-02)                                                                                                              |
 | `terraform/modules/pages_projects`  | Cloudflare Pages Direct Upload projects, optional custom host per project with its proxied record (OPS-04)                                                                                                                               |
 | `terraform/modules/access_app`      | One Cloudflare Access application and its allow-list policy (one-time PIN sign-in), for non-public hosts (OPS-04)                                                                                                                        |
-| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access. Production becomes `envs/production`                                                                                                                   |
+| `terraform/envs/staging`            | Root for staging: buckets, Neon, Upstash, Railway, the API record, Pages, Access                                                                                                                                                         |
+| `terraform/envs/production`         | Root for production, applied by the owner only: as staging without Access or test tools; KMS-wrapped backups, Pages live from `production` ("Production")                                                                                |
 
 IP Access Rules belong to MOD-17 (`ip_rules.sync`). Open choices and owner inputs are
 GAP-MOD00-41 (and, for Pages and Access, GAP-MOD00-44) in the MOD-00 plan.
@@ -180,7 +181,8 @@ every plan otherwise). Changing the rules (adding, removing, reordering, or givi
 transition) means revisiting that list; `tests/r2_lifecycle_order` in `envs/staging` fails until
 the two agree.
 
-Each root has its own key (`edge/terraform.tfstate`, `staging/terraform.tfstate`); `use_lockfile`
+Each root has its own key (`edge/terraform.tfstate`, `staging/terraform.tfstate`,
+`production/terraform.tfstate`, the last in its own bucket: "Production"); `use_lockfile`
 stops two applies at once. R2 keeps no object versions, so save `terraform state pull` (outside
 the repo) before each apply. State holds secrets (the origin secret, database and Redis
 passwords): never copy it into the repository.
@@ -700,10 +702,11 @@ switches" below).
    `APP_VERSION` to the commit on both services with `--skip-deploys`, then
    `railway up --service api --ci` and `railway up --service worker --ci`. Railway builds each
    service from the checkout with `infra/docker/service.Dockerfile` (the service's Dockerfile path).
-3. **smoke** (staging only): waits until `/health` through Cloudflare reports the commit (at most
-   10 minutes), then `pnpm smoke:staging`.
-4. **pages** (staging only for now): builds site, admin and web and uploads them to Cloudflare
-   Pages ("Cloudflare Pages and staging protection" below).
+3. **smoke**: waits until `/health` through Cloudflare reports the commit (at most 10 minutes),
+   then, on staging, `pnpm smoke:staging`. Production runs the wait only (input `health`, against
+   its `PUBLIC_API_URL`); its smoke check with staff accounts is still to come (MOD-19 §7.9).
+4. **pages**: builds site, admin and web and uploads them to Cloudflare Pages ("Cloudflare Pages
+   and staging protection" below).
 
 **Why the CLI and not Railway's GitHub trigger.** A connected repository makes Railway build on
 every push by itself, in parallel with any migration step, so a new build could start before its
@@ -740,9 +743,11 @@ CI can deploy to staging and nothing else.
 **Production is written but switched off** (GAP-MOD00-43 (g)). The `production` job runs only when
 the repository variable `PRODUCTION_DEPLOY_ENABLED` is `true`. Before setting it, the owner
 creates the GitHub `production` environment with required reviewers and deployment branch
-`production` only, and adds its own `DATABASE_MIGRATION_URL` and `RAILWAY_PROJECT_TOKEN`. Setting
-the variable first would let a run create the environment without protection. Production has no
-smoke check yet; it comes with production go-live.
+`production` only, and adds its secrets and variables ("Production", "Variables, production").
+Setting the variable first would let a run create the environment without protection. Every job
+of the production run enters that environment, so each one waits for a reviewer's approval. The
+production run migrates, deploys, waits until `/health` reports the commit and uploads the Pages
+apps; it has no smoke check yet: that needs staff accounts and comes with production go-live.
 
 ## Deploy switches
 
@@ -754,9 +759,151 @@ other than `true` means the job is skipped, not failed.
 | Variable                    | Turns on                                                                                      | Set it after                                                                                                |
 | --------------------------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `STAGING_DEPLOY_ENABLED`    | `deploy.yml` job `staging` (migrate, Railway, smoke, Pages) and `preview.yml` (pull requests) | `envs/edge` and `envs/staging` applied, the bootstrap done, the `staging` and `preview` environments filled |
-| `PRODUCTION_DEPLOY_ENABLED` | `deploy.yml` job `production`                                                                 | The protected `production` environment exists (below)                                                       |
+| `PRODUCTION_DEPLOY_ENABLED` | `deploy.yml` job `production` (migrate, Railway, the `/health` wait, Pages)                   | Steps 1 to 8 of "Production" (below), the protected `production` environment among them                     |
 
 To pause staging deploys, set `STAGING_DEPLOY_ENABLED` to `false`; nothing else changes.
+
+## Production (`MOD-19-OPS-01`)
+
+`terraform/envs/production` mirrors `envs/staging` with the same modules (P-1136): buckets with
+their own prefix, Neon, Upstash, Railway (`APP_ENV` `production`, backups wrapped by KMS), the API
+record, its verification and mail records, Pages projects that go live from the `production`
+branch, the admin edge Worker and the website maintenance Worker (off). It has no Cloudflare
+Access (the apps are public) and none of staging's test tools. There is no AWS provider: the
+owner creates the KMS key, and only its ARN and region reach the services. Agents never plan or
+apply this root, and `infra.yml` never runs it: the owner applies it by hand. CI's `terraform`
+job checks it without credentials (`validate`, and `terraform test` with mocked providers).
+
+Nothing here is decided: every owner decision is listed in the pull request that added this root
+(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) waits for the code to name it; until then
+the API uses the media token for evidence, with a warning.
+
+### Owner checklist, production
+
+In this order. Names only; every value lives in the password manager or the owner's own copy of
+a file that is never committed.
+
+1. **State bucket and token.** Recommendation: a second private R2 bucket (EU jurisdiction) for
+   production state, apart from staging's, and an R2 API token with Object Read & Write on that
+   bucket only. R2 tokens are scoped by bucket, so no staging or CI token can read production
+   state, which holds secrets.
+2. **Backend.** In `envs/production`, copy `backend.hcl.example` to `backend.hcl` and fill
+   `bucket` and the endpoint; the key is `production/terraform.tfstate`. Export the state token
+   as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in your shell only.
+3. **tfvars.** Copy `terraform.tfvars.example` to `terraform.tfvars` and fill every `<owner>`
+   value: `zone_name`, `api_hostname`, `bucket_prefix` (never `staging-`),
+   `neon_history_retention_seconds`, `origin_check_subdomain`, `aws_region`, `kms_key_arn`, the
+   three `pages_hosts`, and the messaging settings. Export `TF_VAR_cloudflare_account_id`,
+   `TF_VAR_admin_edge_secret` and `TF_VAR_origin_shared_secret` (production's own values) and the
+   provider credentials of "Credentials".
+4. **Edge.** In each zone's `envs/edge` copy, add `origin_hosts.production` (the production
+   `api_hostname`) and `origin_secrets.production` (production's `ORIGIN_SHARED_SECRET`, through
+   `TF_VAR_origin_secrets` only), then plan and apply that root. A zone that holds only production
+   hosts gets its own `envs/edge` apply.
+5. **Apply, by the owner.** From `envs/production`: `terraform init -backend-config=backend.hcl`,
+   `terraform plan` (read every line), `terraform apply`. Then `terraform output` gives the hosts,
+   bucket names and origins for the steps below.
+6. **Railway sealed variables.** Every row of "Variables, production" whose source is Railway
+   sealed, on each service it names; then the bootstrap of "One-time bootstrap (owner)" with
+   `APP_ENV=production` and the `app_environment` row `'production'`.
+7. **GitHub `production` environment.** Settings, Environments, `production`: Required reviewers
+   (every job of the production deploy waits for an approval), Deployment branches and tags,
+   **Selected branches**, `production` only. Then its secrets and variables (the GitHub rows of
+   "Variables, production").
+8. **The ruleset.** Import `.github/rulesets/production.json` (Settings, Rules, Rulesets;
+   1MM-STD-08 §4) so `production` takes changes only through reviewed pull requests.
+9. **`PRODUCTION_DEPLOY_ENABLED`, last.** Set the repository variable to `true` ("Deploy
+   switches"). The next merge into `production` then migrates, deploys, waits until `/health`
+   at `PUBLIC_API_URL` reports the commit, and uploads the Pages apps, each job after its
+   approval.
+
+### Variables, production
+
+Names only, from `.env.example` and the env schemas of `apps/api` and `apps/worker`. **Source**:
+Terraform = a plain Railway variable `envs/production` sets; Railway sealed = added by the owner
+and sealed; Railway plain = added by the owner, not secret; GitHub production env = a secret or
+variable of the GitHub `production` environment; repo var = a repository variable; CD = set by the
+deploy workflow. **Needed**: Y = production does not work without it; optional; feature = needed
+by one feature (named); **must not be set** = production refuses it or must never hold it.
+**Owner decision** names the decision of P-1136 the value waits for.
+
+| Name                                                                                         | Service                       | Source                | Needed in production                                 | Secret | Owner decision |
+| -------------------------------------------------------------------------------------------- | ----------------------------- | --------------------- | ---------------------------------------------------- | ------ | -------------- |
+| `APP_ENV`                                                                                    | api, worker                   | Terraform             | Y (`production`)                                     | N      | N              |
+| `LOG_LEVEL`                                                                                  | api, worker                   | Terraform             | optional (`info`)                                    | N      | N              |
+| `API_PORT`                                                                                   | api                           | Terraform             | optional (`4000`)                                    | N      | N              |
+| `APP_VERSION`                                                                                | api, worker                   | CD                    | Y (the deployed commit)                              | N      | N              |
+| `CORS_ALLOWED_ORIGINS`                                                                       | api                           | Terraform             | Y                                                    | N      | N              |
+| `R2_ACCOUNT_ID`, `R2_ENDPOINT`                                                               | api, worker                   | Terraform             | Y                                                    | N      | N              |
+| `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS`, `_BACKUPS`                    | api, worker                   | Terraform             | Y                                                    | N      | Y (D6)         |
+| `R2_BUCKET_INVOICES`                                                                         | api, worker                   | Terraform             | feature (receipts)                                   | N      | Y (D6)         |
+| `R2_BUCKET_I18N_SNAPSHOTS`                                                                   | api, worker                   | Terraform             | feature (catalogue publish)                          | N      | Y (D6)         |
+| `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                                                    | api, worker                   | Terraform             | Y                                                    | N      | Y (D2)         |
+| `PUBLIC_API_URL`                                                                             | api, worker                   | Terraform             | feature (unsubscribe link, SMS webhook)              | N      | Y (D2)         |
+| `AWS_REGION`, `AWS_KMS_KEY_ID`                                                               | api, worker                   | Terraform             | Y                                                    | N      | Y (D8)         |
+| `BACKUP_ENCRYPTION`                                                                          | worker                        | Terraform             | Y (`kms`)                                            | N      | N              |
+| `EMAIL_FROM`                                                                                 | api, worker                   | Terraform             | Y                                                    | N      | Y (D14)        |
+| `TERMII_SENDER_ID`, `TERMII_BASE_URL`                                                        | api, worker                   | Terraform             | feature (SMS)                                        | N      | Y (D14)        |
+| `DATABASE_URL`, `ADMIN_DATABASE_URL`                                                         | api                           | Railway sealed        | Y                                                    | Y      | Y (D5)         |
+| `WORKER_DATABASE_URL`, `QUEUE_DATABASE_URL`                                                  | worker                        | Railway sealed        | Y                                                    | Y      | Y (D5)         |
+| `BACKUP_DATABASE_URL`                                                                        | worker                        | Railway sealed        | Y (backups)                                          | Y      | Y (D15)        |
+| `REDIS_URL`                                                                                  | api, worker                   | Railway sealed        | Y                                                    | Y      | Y (D6)         |
+| `ORIGIN_SHARED_SECRET`                                                                       | api                           | Railway sealed        | Y                                                    | Y      | N              |
+| `ADMIN_EDGE_SECRET`                                                                          | api                           | Railway sealed        | Y (admin console)                                    | Y      | Y (D9)         |
+| `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                                                          | api                           | Railway sealed        | Y                                                    | Y      | N              |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                                                   | api, worker                   | Railway sealed        | Y (media)                                            | Y      | N              |
+| `R2_EVIDENCE_ACCESS_KEY_ID`, `R2_EVIDENCE_SECRET_ACCESS_KEY`                                 | api, worker                   | Railway sealed        | optional (else the media token, warned)              | Y      | Y (D7)         |
+| `R2_BACKUPS_ACCESS_KEY_ID`, `R2_BACKUPS_SECRET_ACCESS_KEY`                                   | worker                        | Railway sealed        | Y (backups)                                          | Y      | N              |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                                                 | api, worker                   | Railway sealed        | Y (KMS)                                              | Y      | Y (D8)         |
+| `ERASURE_LOG_HMAC_KEY`                                                                       | worker                        | Railway sealed        | Y                                                    | Y      | N              |
+| `ERASURE_LOG_HMAC_KEY_PREVIOUS`                                                              | worker                        | Railway sealed        | optional (rotation only)                             | Y      | N              |
+| `RESEND_API_KEY`                                                                             | api, worker                   | Railway sealed        | Y                                                    | Y      | Y (D14)        |
+| `RESEND_WEBHOOK_SECRET`                                                                      | api                           | Railway sealed        | feature (delivery events)                            | Y      | Y (D14)        |
+| `TERMII_API_KEY`                                                                             | api, worker                   | Railway sealed        | feature (SMS)                                        | Y      | Y (D14)        |
+| `TERMII_SECRET_KEY`                                                                          | api                           | Railway sealed        | feature (SMS webhooks)                               | Y      | Y (D14)        |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                                                    | api, worker                   | Railway sealed        | optional (SMS fallback)                              | Y      | Y (D14)        |
+| `TWILIO_MESSAGING_SERVICE_SID`                                                               | api, worker                   | Railway sealed        | feature (Twilio; the only sender production accepts) | N      | Y (D14)        |
+| `TWILIO_FROM_NUMBER`                                                                         | api, worker                   | Railway sealed        | optional (ignored in production)                     | N      | N              |
+| `SENTRY_DSN_API`, `SENTRY_DSN_WORKER`                                                        | api, worker                   | Railway sealed        | optional (empty turns Sentry off)                    | N      | Y (D13)        |
+| `SENTRY_TRACES_SAMPLE_RATE`                                                                  | api                           | Railway plain         | optional                                             | N      | N              |
+| `ALERTS_EMAIL_TO`, `ALERTS_EMAIL_FROM`                                                       | worker                        | Railway plain         | optional (warned)                                    | N      | Y (D19)        |
+| `ALERTS_CHAT_WEBHOOK_URL`                                                                    | worker                        | Railway sealed        | optional (warned)                                    | Y      | Y (D19)        |
+| `EXPO_PUSH_ACCESS_TOKEN`                                                                     | worker                        | Railway sealed        | optional                                             | Y      | N              |
+| `REDIRECT_EVENTS_SECRET`                                                                     | api                           | Railway sealed        | feature (redirect events)                            | Y      | N              |
+| `CMS_BUILD_TOKEN`, `CMS_PREVIEW_SECRET`                                                      | api                           | Railway sealed        | feature (CMS publish and preview)                    | Y      | N              |
+| `PUBLIC_FORM_TOKEN_KEY`                                                                      | api                           | Railway sealed        | feature (public forms)                               | Y      | N              |
+| `TRIAL_IDENTITY_KEY`                                                                         | api, worker                   | Railway sealed        | feature (web trial)                                  | Y      | N              |
+| `FLUTTERWAVE_SECRET_KEY`                                                                     | api, worker                   | Railway sealed        | feature (web checkout)                               | Y      | Y (D16)        |
+| `FLUTTERWAVE_WEBHOOK_HASH`                                                                   | api                           | Railway sealed        | feature (web checkout)                               | Y      | Y (D16)        |
+| `BILLING_WEB_URL`                                                                            | api                           | Railway plain         | feature (web checkout)                               | N      | Y (D2)         |
+| `REVENUECAT_WEBHOOK_AUTH`                                                                    | api                           | Railway sealed        | feature (store billing)                              | Y      | Y (D16)        |
+| `REVENUECAT_SECRET_API_KEY`                                                                  | worker                        | Railway sealed        | feature (store billing sync)                         | Y      | Y (D16)        |
+| `GOOGLE_OAUTH_WEB_CLIENT_ID`, `GOOGLE_OAUTH_IOS_CLIENT_ID`, `GOOGLE_OAUTH_ANDROID_CLIENT_ID` | api                           | Railway plain         | feature (Google sign-in)                             | N      | Y (D16)        |
+| `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID`                                                   | api                           | Railway plain         | feature (Apple sign-in)                              | N      | Y (D16)        |
+| `TRUST_EDGE_CITY_HEADER`                                                                     | api                           | Railway plain         | optional (unset until GAP-MOD03-90)                  | N      | N              |
+| `PG_DUMP_PATH`                                                                               | worker                        | none                  | optional (the image has `pg_dump`)                   | N      | N              |
+| `I18N_SNAPSHOT_DIR`                                                                          | api, worker                   | none                  | optional (local store; not set on hosts)             | N      | N              |
+| `FIELD_ENCRYPTION_KEY`                                                                       | api, worker                   | none                  | **must not be set** (refused; KMS wraps)             | Y      | N              |
+| `BACKUP_PUBLIC_KEY`                                                                          | worker                        | none                  | **must not be set** (key pair mode refused)          | N      | N              |
+| `BACKUP_PRIVATE_KEY`                                                                         | worker                        | none                  | **must not be set** (never on a host)                | Y      | N              |
+| `PWNED_RANGE_URL`                                                                            | api                           | none                  | **must not be set** (local only)                     | N      | N              |
+| `SIM_SWAP_SIGNAL`                                                                            | api                           | none                  | **must not be set** (stays `off`)                    | N      | N              |
+| `DATABASE_MIGRATION_URL`                                                                     | CD migrate                    | GitHub production env | Y (secret)                                           | Y      | Y (D5)         |
+| `RAILWAY_PROJECT_TOKEN`                                                                      | CD deploy                     | GitHub production env | Y (secret)                                           | Y      | N              |
+| `CLOUDFLARE_ACCOUNT_ID`                                                                      | CD pages                      | GitHub production env | Y (secret)                                           | N      | N              |
+| `CLOUDFLARE_PAGES_API_TOKEN`                                                                 | CD pages                      | GitHub production env | Y (secret)                                           | Y      | Y (D21)        |
+| `PUBLIC_API_URL`                                                                             | CD readiness wait, site build | GitHub production env | Y (variable)                                         | N      | Y (D2)         |
+| `VITE_API_URL`, `PUBLIC_SITE_URL`                                                            | CD pages                      | GitHub production env | Y (variable)                                         | N      | Y (D2)         |
+| `PRODUCTION_DEPLOY_ENABLED`                                                                  | CD                            | repo var              | Y, set last                                          | N      | Y (D20)        |
+
+The build settings of the Pages job that `VITE_APP_ENV`, `VITE_RELEASE` and the Sentry DSNs add
+come with their own pull request (#1094), as GitHub `production` environment variables. Never in
+production: the GitHub secrets `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` (no Access),
+`STAGING_API_URL`, `STAGING_ORIGIN_URL` and the smoke check's R2 settings (no staging smoke).
+Terraform's own inputs (`TF_VAR_admin_edge_secret`, `TF_VAR_origin_shared_secret`, the provider
+credentials) stay in the owner's shell. Not read by any service yet, so not set: `APPLE_TEAM_ID`,
+`APPLE_SIGN_IN_KEY_ID`, `APPLE_SIGN_IN_PRIVATE_KEY`, `TWILIO_VERIFY_SERVICE_SID`,
+`GOOGLE_PLACES_API_KEY`, `DAILY_API_KEY`.
 
 ## Cloudflare Pages and staging protection (`MOD-00-OPS-04`)
 
