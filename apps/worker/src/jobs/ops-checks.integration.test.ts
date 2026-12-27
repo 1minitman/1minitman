@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database, type QuerySql } from '@1minitman/db';
+import { readBoundedSettings } from '../config/settings';
 import { databaseTestsReady, workerUrl } from '../platform/test-database';
 import {
+  BADGE_SLA_TYPE,
+  checkBadgeSla,
   checkDefaultPartitions,
   checkMfaGaps,
+  checkNotificationFailures,
+  checkSignatureSpikes,
   DEFAULT_PARTITION_TYPE,
   MFA_GAP_TYPE,
+  NOTIFICATION_FAILURE_TYPE,
+  OPS_SETTINGS,
   opsChecks,
+  SIGNATURE_SPIKE_TYPE,
+  type OpsSettings,
 } from './ops-checks';
 import { recordingLogger } from '../platform/test-support';
 import { PARTITIONED_TABLES } from './partitions-ensure';
@@ -23,9 +32,11 @@ class Rollback {
 
 describe.skipIf(!databaseTestsReady)('ops.checks on PostgreSQL (P-1089)', () => {
   let database: Database;
+  let S: OpsSettings;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     database = createDatabase({ url: workerUrl ?? '', surface: 'worker', appEnv: 'local', max: 1 });
+    S = await readBoundedSettings(database.sql, OPS_SETTINGS);
   });
   afterAll(async () => {
     await database.close();
@@ -210,5 +221,367 @@ describe.skipIf(!databaseTestsReady)('ops.checks on PostgreSQL (P-1089)', () => 
     expect(typeof fields.mfaGaps).toBe('number');
     expect(Number(fields.mfaGaps) >= 1).toBe(true);
     expect(Array.isArray(fields.defaultPartitions)).toBe(true);
+    expect(typeof fields.badgesAtRisk).toBe('number');
+    expect(Array.isArray(fields.failingChannels)).toBe(true);
+    expect(Array.isArray(fields.signatureSpikes)).toBe(true);
+  });
+
+  // P-1099 (TRX-873): the badge SLA at risk, the notification failure rate and the webhook
+  // signature spike. Notifications and webhook events are written at a synthetic time of their
+  // own (5 April 2026), which no other suite writes; the badge check is limited to the test's own
+  // applications.
+
+  test('P-1099 keys: the job reads the seeded values', () => {
+    expect(S).toEqual({
+      atRiskPct: 80,
+      slaHours: 24,
+      failRatePct: 5,
+      failWindow: 15,
+      failMinSends: 20,
+      sigMinInvalid: 10,
+      sigWindow: 10,
+    });
+  });
+
+  const reviewer = async (tx: QuerySql) => {
+    const id = await admin(tx, 'reviewer');
+    await tx`
+      INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+      SELECT ${id}, r.id, 'global' FROM admin_roles r WHERE r.key = 'trust_safety_lead'`;
+    return id;
+  };
+  const SUBMITTED = new Date('2026-04-05T00:00:00Z');
+  const HOUR = 3_600_000;
+  /** A paid application of a new synthetic member, submitted at SUBMITTED. */
+  const application = async (
+    tx: QuerySql,
+    { status = 'submitted', slaHours = 24 }: { status?: string; slaHours?: number | null } = {},
+  ) => {
+    const userId = crypto.randomUUID();
+    await tx`
+      INSERT INTO users (id, email, first_name, status, onboarding_step)
+      VALUES (${userId}, ${`p1099-${userId}@example.invalid`}, 'Test', 'active', 10)`;
+    const due =
+      slaHours === null ? null : new Date(SUBMITTED.getTime() + slaHours * HOUR).toISOString();
+    const [row] = await tx<{ id: string }[]>`
+      WITH paid AS (
+        INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                  idempotency_key, kind, status, amount_usd_cents, payment_method,
+                                  environment)
+        SELECT ${userId}, p.product_id, p.id, p.provider, ${`tx-${userId}`}, ${`idem-${userId}`},
+               'purchase', 'succeeded', p.amount_usd_cents, 'store', 'sandbox'
+          FROM prices p JOIN products pr ON pr.id = p.product_id
+         WHERE pr.code = 'black_badge' AND p.provider = 'google_play'
+         ORDER BY p.version DESC LIMIT 1
+        RETURNING id)
+      INSERT INTO badge_applications (user_id, status, submitted_at, sla_due_at,
+                                      payment_transaction_id, decided_at)
+      SELECT ${userId}, ${status}::badge_status_t, ${SUBMITTED.toISOString()}::timestamptz,
+             ${due}::timestamptz, paid.id,
+             ${status === 'approved' ? SUBMITTED.toISOString() : null}::timestamptz
+        FROM paid
+      RETURNING id::text AS id`;
+    return row!.id;
+  };
+  /** 80% of 24 hours after the submit: 19 h 12 min. */
+  const AT_RISK = new Date(SUBMITTED.getTime() + 19.2 * HOUR);
+  const justBefore = new Date(AT_RISK.getTime() - 1000);
+
+  test('badge.sla_at_risk: at 80% of the SLA it is raised to badges.review holders, priority 1, titled by the id; a second earlier', async () => {
+    const out = await rolledBack(async (tx) => {
+      const holder = await reviewer(tx);
+      const other = await admin(tx, 'other');
+      const id = await application(tx);
+      const early = await checkBadgeSla(tx, S, { now: justBefore, onlyIds: [id] });
+      const due = await checkBadgeSla(tx, S, { now: AT_RISK, onlyIds: [id] });
+      const again = await checkBadgeSla(tx, S, { now: AT_RISK, onlyIds: [id] });
+      return {
+        id,
+        early,
+        due,
+        again,
+        bell: [...(await bell(tx, holder, BADGE_SLA_TYPE))],
+        otherBell: (await bell(tx, other, BADGE_SLA_TYPE)).length,
+      };
+    });
+    expect(out.early).toEqual({ applications: [], notified: 0 });
+    expect(out.due.applications).toEqual([out.id]);
+    expect(out.due.notified).toBeGreaterThanOrEqual(1);
+    expect(out.again).toEqual({ applications: [out.id], notified: 0 });
+    expect(out.bell).toEqual([
+      {
+        priority: 1,
+        title: out.id,
+        link: '/overview',
+        dedupe_key: `${BADGE_SLA_TYPE}:${out.id}:2026-04-05T00:00:00.000000Z`,
+      },
+    ]);
+    expect(out.otherBell).toBe(0);
+  });
+
+  test('badge.sla_at_risk: once per submission; a resubmission is raised again', async () => {
+    const out = await rolledBack(async (tx) => {
+      const holder = await reviewer(tx);
+      const id = await application(tx);
+      const first = await checkBadgeSla(tx, S, { now: AT_RISK, onlyIds: [id] });
+      const same = await checkBadgeSla(tx, S, { now: AT_RISK, onlyIds: [id] });
+      // Resubmitted a day later, with a new 24-hour deadline.
+      await tx`
+        UPDATE badge_applications
+           SET submitted_at = submitted_at + interval '1 day',
+               sla_due_at = sla_due_at + interval '1 day'
+         WHERE id = ${id}`;
+      const later = new Date(AT_RISK.getTime() + 24 * HOUR);
+      const resubmitted = await checkBadgeSla(tx, S, { now: later, onlyIds: [id] });
+      const again = await checkBadgeSla(tx, S, { now: later, onlyIds: [id] });
+      return {
+        id,
+        first,
+        same,
+        resubmitted,
+        again,
+        keys: (await bell(tx, holder, BADGE_SLA_TYPE)).map((r) => r.dedupe_key).sort(),
+      };
+    });
+    expect(out.first.notified).toBeGreaterThanOrEqual(1);
+    expect(out.same.notified).toBe(0);
+    expect(out.resubmitted.notified).toBeGreaterThanOrEqual(1);
+    expect(out.again.notified).toBe(0);
+    expect(out.keys).toEqual([
+      `${BADGE_SLA_TYPE}:${out.id}:2026-04-05T00:00:00.000000Z`,
+      `${BADGE_SLA_TYPE}:${out.id}:2026-04-06T00:00:00.000000Z`,
+    ]);
+  });
+
+  test('badge.sla_at_risk: per application, pending only (submitted, in_review); no deadline takes badge.sla_hours', async () => {
+    const out = await rolledBack(async (tx) => {
+      const holder = await reviewer(tx);
+      const submitted = await application(tx);
+      const inReview = await application(tx, { status: 'in_review' });
+      const approved = await application(tx, { status: 'approved' });
+      const noDeadline = await application(tx, { slaHours: null });
+      const longer = await application(tx, { slaHours: 48 });
+      const ids = [submitted, inReview, approved, noDeadline, longer];
+      const result = await checkBadgeSla(tx, S, { now: AT_RISK, onlyIds: ids });
+      return {
+        expected: [submitted, inReview, noDeadline].sort(),
+        result,
+        titles: (await bell(tx, holder, BADGE_SLA_TYPE)).map((r) => r.title).sort(),
+      };
+    });
+    expect(out.result.applications).toEqual(out.expected);
+    expect(out.titles).toEqual(out.expected);
+  });
+
+  const LATER = Date.UTC(2026, 3, 5, 3, 0) / 60_000;
+  const minuteIso = (minute: number) => new Date(minute * 60_000).toISOString();
+  let templateCode = '';
+  const send = async (
+    tx: QuerySql,
+    {
+      channel = 'email',
+      status,
+      minute = LATER - 1,
+      count = 1,
+    }: {
+      channel?: string;
+      status: string;
+      minute?: number;
+      count?: number;
+    },
+  ) => {
+    if (!templateCode) {
+      const [row] = await tx<{ code: string }[]>`
+        SELECT code FROM notification_templates ORDER BY code LIMIT 1`;
+      templateCode = row!.code;
+    }
+    await tx`
+      INSERT INTO notifications (template_code, channel, locale, status, recipient_kind,
+                                 recipient_enc, recipient_hash, created_at)
+      SELECT ${templateCode}, ${channel}::notif_channel_t, 'en', ${status}::delivery_status_t,
+             'waitlist', '\\x00'::bytea, sha256(convert_to(gen_random_uuid()::text, 'UTF8')),
+             ${minuteIso(minute)}::timestamptz
+        FROM generate_series(1, ${count})`;
+  };
+  const failures = (fill: (tx: QuerySql) => Promise<unknown>) =>
+    rolledBack(async (tx) => {
+      const watcher = await superAdmin(tx);
+      await fill(tx);
+      const out = await checkNotificationFailures(tx, S, { now: new Date(LATER * 60_000) });
+      return {
+        channels: [...out.channels.keys()],
+        out,
+        bell: [...(await bell(tx, watcher, NOTIFICATION_FAILURE_TYPE))],
+      };
+    });
+
+  test('notifications.failure_rate: 6 failed of 100 sends raises it for the channel, priority 1; 5 of 100 (exactly 5%) does not', async () => {
+    const over = await failures(async (tx) => {
+      await send(tx, { status: 'sent', count: 50 });
+      await send(tx, { status: 'delivered', count: 40 });
+      await send(tx, { status: 'opened', count: 4 });
+      await send(tx, { status: 'failed', count: 6 });
+    });
+    expect(over.channels).toEqual(['email']);
+    const episode = over.out.channels.get('email');
+    expect(over.bell).toEqual([
+      {
+        priority: 1,
+        title: 'email',
+        link: '/platform/vendors',
+        dedupe_key: `${NOTIFICATION_FAILURE_TYPE}:email:${episode}`,
+      },
+    ]);
+    const at5 = await failures(async (tx) => {
+      await send(tx, { status: 'sent', count: 95 });
+      await send(tx, { status: 'failed', count: 5 });
+    });
+    expect(at5.channels).toEqual([]);
+    expect(at5.bell).toEqual([]);
+  });
+
+  test('notifications.failure_rate: the min_sends floor; unsent rows are not sends', async () => {
+    // 19 sends, 2 failed (over 10%): under the floor, with queued, batched, throttled and
+    // suppressed rows that are not sends.
+    const below = await failures(async (tx) => {
+      await send(tx, { status: 'sent', count: 17 });
+      await send(tx, { status: 'failed', count: 2 });
+      for (const status of ['queued', 'batched', 'throttled', 'suppressed'])
+        await send(tx, { status });
+    });
+    expect(below.channels).toEqual([]);
+    const at20 = await failures(async (tx) => {
+      await send(tx, { status: 'sent', count: 18 });
+      await send(tx, { status: 'failed', count: 2 });
+    });
+    expect(at20.channels).toEqual(['email']);
+  });
+
+  test('notifications.failure_rate: per channel, in the window only', async () => {
+    const out = await failures(async (tx) => {
+      // Non-member rows (the fixture) take e-mail, SMS or WhatsApp only.
+      await send(tx, { channel: 'sms', status: 'sent', count: 18 });
+      await send(tx, { channel: 'sms', status: 'failed', count: 2 });
+      await send(tx, { channel: 'email', status: 'sent', count: 20 });
+      // Sixteen minutes before: out of the 15-minute window.
+      await send(tx, { channel: 'email', status: 'failed', count: 20, minute: LATER - 16 });
+    });
+    expect(out.channels).toEqual(['sms']);
+    expect(out.bell.map((r) => r.title)).toEqual(['sms']);
+  });
+
+  test('notifications.failure_rate: once per episode, across runs', async () => {
+    const out = await rolledBack(async (tx) => {
+      const watcher = await superAdmin(tx);
+      await send(tx, { status: 'sent', count: 18, minute: LATER - 3 });
+      await send(tx, { status: 'failed', count: 2, minute: LATER - 3 });
+      const first = await checkNotificationFailures(tx, S, { now: new Date(LATER * 60_000) });
+      const again = await checkNotificationFailures(tx, S, { now: new Date(LATER * 60_000) });
+      const later = await checkNotificationFailures(tx, S, {
+        now: new Date((LATER + 5) * 60_000),
+      });
+      return {
+        first,
+        again,
+        later,
+        keys: (await bell(tx, watcher, NOTIFICATION_FAILURE_TYPE)).length,
+      };
+    });
+    expect(out.first.channels.get('email')).toBe(minuteIso(LATER - 2));
+    expect(out.again.notified).toBe(0);
+    expect(out.later.channels.get('email')).toBe(minuteIso(LATER - 2));
+    expect(out.later.notified).toBe(0);
+    expect(out.keys).toBe(1);
+  });
+
+  const webhook = (
+    tx: QuerySql,
+    {
+      provider = 'termii',
+      valid = false,
+      minute = LATER - 1,
+      count = 1,
+    }: {
+      provider?: string;
+      valid?: boolean;
+      minute?: number;
+      count?: number;
+    },
+  ) => tx`
+    INSERT INTO webhook_events (provider, event_id, event_type, signature_valid, payload, status,
+                                received_at)
+    SELECT ${provider}, gen_random_uuid()::text, 'p1099.test', ${valid}, '{}'::jsonb, 'ignored',
+           ${minuteIso(minute)}::timestamptz
+      FROM generate_series(1, ${count})`;
+  const spikes = (fill: (tx: QuerySql) => Promise<unknown>) =>
+    rolledBack(async (tx) => {
+      const watcher = await superAdmin(tx);
+      await fill(tx);
+      const out = await checkSignatureSpikes(tx, S, { now: new Date(LATER * 60_000) });
+      return {
+        providers: [...out.providers.keys()],
+        out,
+        bell: [...(await bell(tx, watcher, SIGNATURE_SPIKE_TYPE))],
+      };
+    });
+
+  test('webhooks.signature_spike: 10 invalid signatures in 10 minutes raise it for the provider, priority 1; 9 do not', async () => {
+    const over = await spikes((tx) => webhook(tx, { count: 10, minute: LATER - 10 }));
+    expect(over.providers).toEqual(['termii']);
+    expect(over.bell).toEqual([
+      {
+        priority: 1,
+        title: 'termii',
+        link: '/platform/webhooks',
+        dedupe_key: `${SIGNATURE_SPIKE_TYPE}:termii:${over.out.providers.get('termii')}`,
+      },
+    ]);
+    const nine = await spikes((tx) => webhook(tx, { count: 9 }));
+    expect(nine.providers).toEqual([]);
+    expect(nine.bell).toEqual([]);
+    // Eleven minutes back is out of the window.
+    const old = await spikes(async (tx) => {
+      await webhook(tx, { count: 9 });
+      await webhook(tx, { minute: LATER - 11 });
+    });
+    expect(old.providers).toEqual([]);
+  });
+
+  test('webhooks.signature_spike: per provider; valid signatures are not counted', async () => {
+    const out = await spikes(async (tx) => {
+      await webhook(tx, { provider: 'termii', count: 10 });
+      await webhook(tx, { provider: 'resend', count: 9 });
+      await webhook(tx, { provider: 'resend', valid: true, count: 20 });
+    });
+    expect(out.providers).toEqual(['termii']);
+    expect(out.bell.map((r) => r.title)).toEqual(['termii']);
+  });
+
+  test('webhooks.signature_spike: once per episode; a quiet window ends it and the next spike is new', async () => {
+    const out = await rolledBack(async (tx) => {
+      const watcher = await superAdmin(tx);
+      await webhook(tx, { count: 10 });
+      const first = await checkSignatureSpikes(tx, S, { now: new Date(LATER * 60_000) });
+      const again = await checkSignatureSpikes(tx, S, { now: new Date((LATER + 5) * 60_000) });
+      const quiet = await checkSignatureSpikes(tx, S, { now: new Date((LATER + 10) * 60_000) });
+      await webhook(tx, { count: 10, minute: LATER + 14 });
+      const second = await checkSignatureSpikes(tx, S, { now: new Date((LATER + 15) * 60_000) });
+      return {
+        first,
+        again,
+        quiet,
+        second,
+        keys: (await bell(tx, watcher, SIGNATURE_SPIKE_TYPE)).map((r) => r.dedupe_key),
+      };
+    });
+    expect(out.first.providers.get('termii')).toBe(minuteIso(LATER));
+    expect(out.again.notified).toBe(0);
+    expect(out.again.providers.get('termii')).toBe(minuteIso(LATER));
+    expect(out.quiet.providers.size).toBe(0);
+    expect(out.second.providers.get('termii')).toBe(minuteIso(LATER + 15));
+    expect(out.keys).toEqual([
+      `${SIGNATURE_SPIKE_TYPE}:termii:${minuteIso(LATER)}`,
+      `${SIGNATURE_SPIKE_TYPE}:termii:${minuteIso(LATER + 15)}`,
+    ]);
   });
 });
