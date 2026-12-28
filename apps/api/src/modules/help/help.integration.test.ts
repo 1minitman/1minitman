@@ -100,8 +100,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
 
   test('rule 1 in three locales: the live revision, else English with fallback', async () => {
     const store = postgresHelpStore(database);
-    await publish('pay', 'en', 'Paying for Premium', { summary: 'Cards and transfers' });
-    await publish('pay', 'fr', 'Payer Premium', { summary: 'Cartes et virements' });
+    const payEn = await publish('pay', 'en', 'Paying for Premium', {
+      summary: 'Cards and transfers',
+    });
+    const payFr = await publish('pay', 'fr', 'Payer Premium', { summary: 'Cartes et virements' });
     await publish('safe', 'en', 'Staying safe', { popular: true });
     await publish('safe', 'pcm', 'How to stay safe', { popular: true });
     const pick = async (locale: 'en' | 'pcm' | 'fr') =>
@@ -127,7 +129,9 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
       mine(await store.list({ locale: 'en', words: [], popular: true, categoryKey }, 20)),
     ).toHaveLength(1);
     const read = await store.get(slug('pay'), 'pcm');
+    // P-1215 (TRX-989): the id is the row served, here the English one for pcm.
     expect(read).toMatchObject({
+      id: payEn,
       locale: 'en',
       fallback: true,
       category_key: categoryKey,
@@ -138,6 +142,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
       platforms: ['all'],
     });
     expect(read!.rating).toBeUndefined();
+    expect((await store.get(slug('pay'), 'fr'))?.id).toBe(payFr);
     expect(await store.get(slug('none'), 'en')).toBeNull();
   });
 
