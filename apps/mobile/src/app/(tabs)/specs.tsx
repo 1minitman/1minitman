@@ -30,6 +30,7 @@ import { StatusChip } from '@/components/status/status-chip';
 import { UndoToast } from '@/components/undo-toast';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { prefetchPhotos } from '@/lib/image-cache';
+import { useLoadState } from '@/lib/load-state';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -186,11 +187,13 @@ export default function SpecsScreen() {
     }
   };
 
-  const error = deck.error ? toAppError(deck.error) : null;
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const deckLoad = useLoadState(deck);
+  const error = deckLoad.error;
   const quota = deck.data?.quota;
 
   const body = () => {
-    if (deck.isPending) {
+    if (deckLoad.waiting) {
       return (
         <View className="gap-3" testID="deck.loading">
           <Skeleton className="aspect-[3/4] w-full rounded" />
@@ -228,7 +231,7 @@ export default function SpecsScreen() {
             label={t('common.retry')}
             variant="secondary"
             testID="deck.retry"
-            onPress={() => void deck.refetch()}
+            onPress={deckLoad.retry}
           />
         </View>
       );

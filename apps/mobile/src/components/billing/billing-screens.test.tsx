@@ -514,6 +514,23 @@ describe('BL7 the Premium trial', () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
+  it('P-1167: offline, Cancel trial is off and says why; nothing is sent', async () => {
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.billing.mockResolvedValue(billing({ plan: 'free', subscription: null }));
+    await show(<Trial />);
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('bl7.cancel')).toBeDisabled();
+    expect(screen.getByTestId('bl7.offline')).toHaveTextContent(
+      "You're offline. Check your connection and try again.",
+    );
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    await flush();
+    expect(calls.cancelTrial).not.toHaveBeenCalled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('bl7.cancel')).toBeEnabled();
+    expect(screen.queryByTestId('bl7.offline')).toBeNull();
+  });
+
   it('a store trial is cancelled in the store; the last day offers Keep Premium on the web', async () => {
     withWebApp(WEB);
     calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(DAY / 2) }));
