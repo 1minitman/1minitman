@@ -302,3 +302,72 @@ test.describe('support inbox (A27)', () => {
     await expect(page.getByTestId('support.not_found')).toBeVisible();
   });
 });
+
+// P-1217 (TRX-991; GAP-MOD14-61): the admin stream's support events (P-1202) read the open ticket
+// and the inbox again at once, well inside their 10 s and 30 s timers. Whether the timers stop
+// (live for a global holder only) is covered by `src/support/support-live.test.ts`.
+test.describe('live updates (P-1217)', () => {
+  const event = (type: string, data: object) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, data, at: new Date().toISOString() })}\n\n`;
+
+  /**
+   * The page with a stream that answers `events` once `release` is called (after the page's first
+   * read is on screen). Routed after the fake console, so it answers the stream instead.
+   */
+  const openWithStream = async (page: Page, path: string, events: string) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: ['support.tickets', 'users.read'] });
+    answerRbac(console);
+    answerApprovals(console);
+    answerSupportInbox(console);
+    let release = () => {};
+    const shown = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/admin/v1/stream', async (route) => {
+      await shown;
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `retry: 3600000\n\n${events}`,
+      });
+    });
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    return { console, release };
+  };
+  const reads = (console: { state: FakeState }, path: string) =>
+    console.state.calls.filter((call) => call.method === 'GET' && call.path === path).length;
+
+  test('a new message on the open ticket reads it again at once', async ({ page }) => {
+    const { console, release } = await openWithStream(
+      page,
+      `/support/inbox/${TICKET}`,
+      event('support.message.new', {
+        ticket_id: TICKET,
+        message_id: '0191a2b3-c4d5-7e6f-8a9b-5e00000000ff',
+        kind: 'member',
+      }),
+    );
+    await expect(page.getByTestId('support.thread')).toBeVisible();
+    const path = `/admin/v1/support/tickets/${TICKET}`;
+    const before = reads(console, path);
+    release();
+    await expect.poll(() => reads(console, path), { timeout: 5_000 }).toBeGreaterThan(before);
+  });
+
+  test('the support queue’s counts read the inbox again; another queue’s do not', async ({
+    page,
+  }) => {
+    const { console, release } = await openWithStream(
+      page,
+      '/support/inbox',
+      event('queue.counts', { queue: 'media' }) + event('queue.counts', { queue: 'support' }),
+    );
+    await expect(rows(page).first()).toBeVisible();
+    const path = '/admin/v1/support/tickets';
+    const before = reads(console, path);
+    release();
+    await expect.poll(() => reads(console, path), { timeout: 5_000 }).toBe(before + 1);
+  });
+});
