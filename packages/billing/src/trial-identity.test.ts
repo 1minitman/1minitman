@@ -34,19 +34,27 @@ describe('trialIdentityKey (P-0513, TRX-300 keyed)', () => {
     ]).toEqual([false, false]);
   });
 
-  test('production without the secret: no key; elsewhere the unkeyed fallback (GAP-MOD10-96); no fingerprint: no key', () => {
+  test('no secret outside local: no key; on local the unkeyed fallback (GAP-MOD10-96, P-1162); no fingerprint: no key', () => {
     const unkeyed = createHash('sha256')
       .update(Buffer.concat([Buffer.from(TRIAL_IDENTITY_CONTEXT), fingerprint(7)]))
       .digest('hex');
     expect({
       production: trialIdentityKey(fingerprint(7), { secret: ' ', appEnv: 'production' }),
-      staging: hex(trialIdentityKey(fingerprint(7), { secret: '', appEnv: 'staging' })),
+      staging: trialIdentityKey(fingerprint(7), { secret: '', appEnv: 'staging' }),
+      dev: trialIdentityKey(fingerprint(7), { secret: ' ', appEnv: 'dev' }),
       local: hex(trialIdentityKey(fingerprint(7), { secret: '', appEnv: 'local' })),
       none: trialIdentityKey(null, { secret: 'test-trial-key-one', appEnv: 'staging' }),
       empty: trialIdentityKey(new Uint8Array(0), {
         secret: 'test-trial-key-one',
         appEnv: 'staging',
       }),
-    }).toEqual({ production: null, staging: unkeyed, local: unkeyed, none: null, empty: null });
+    }).toEqual({
+      production: null,
+      staging: null,
+      dev: null,
+      local: unkeyed,
+      none: null,
+      empty: null,
+    });
   });
 });

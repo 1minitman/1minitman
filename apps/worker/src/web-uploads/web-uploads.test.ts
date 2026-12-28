@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { hostedWorkerSettings } from '../config/hosted-env.test-support';
 import { createContactRetention } from '../jobs/contact-retention';
 import { parseStaleDays } from '../jobs/help-stale-review';
 import { createWebUploadsPurge, parseOrphanHours } from '../jobs/web-uploads-purge';
@@ -159,8 +160,14 @@ describe('webUploadStorageFromEnv', () => {
       WORKER_DATABASE_URL: 'postgres://worker@localhost:5432/db',
       QUEUE_DATABASE_URL: 'postgres://queue@localhost:5432/db',
     };
-    expect(webUploadStorageFromProcess(base).ok).toBe(false);
-    expect(webUploadStorageFromProcess({ ...base, ...full }).ok).toBe(true);
+    // P-1162: a hosted worker without the media token or buckets refuses to start; this reader
+    // validates as main.ts does, so it refuses too.
+    expect(() => webUploadStorageFromProcess(base)).toThrow(
+      /R2_ACCESS_KEY_ID: required outside local/,
+    );
+    expect(
+      webUploadStorageFromProcess({ ...base, ...hostedWorkerSettings('staging'), ...full }).ok,
+    ).toBe(true);
   });
 });
 

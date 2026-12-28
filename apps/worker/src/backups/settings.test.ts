@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { loadEnv } from '../config/env';
+import { hostedWorkerSettings } from '../config/hosted-env.test-support';
 import { generateKeyPairText } from './data-keys';
 import {
   backupKeyMode,
@@ -194,12 +195,19 @@ test('the worker refuses to start in production with the key pair or a private k
   expect(() => loadEnv({ ...base, APP_ENV: 'production', BACKUP_ENCRYPTION: 'keypair' })).toThrow(
     'BACKUP_ENCRYPTION: production backups use a KMS data key',
   );
-  expect(() => loadEnv({ ...base, APP_ENV: 'staging', BACKUP_PRIVATE_KEY: 'anything' })).toThrow(
-    'BACKUP_PRIVATE_KEY: never set on a worker host',
-  );
+  expect(() =>
+    loadEnv({
+      ...base,
+      ...hostedWorkerSettings('staging'),
+      APP_ENV: 'staging',
+      BACKUP_PRIVATE_KEY: 'anything',
+    }),
+  ).toThrow('BACKUP_PRIVATE_KEY: never set on a worker host');
   expect(() => loadEnv({ ...base, BACKUP_ENCRYPTION: 'aws' })).toThrow('BACKUP_ENCRYPTION');
-  // A production worker also needs its mail settings (MOD-11-followup-field-cipher).
+  // A production worker also needs its mail settings (MOD-11-followup-field-cipher) and, since
+  // P-1162, every other hosted setting.
   const mail = {
+    ...hostedWorkerSettings('production'),
     RESEND_API_KEY: 're_synthetic',
     EMAIL_FROM: '1minitman <no-reply@example.test>',
     ADMIN_CONSOLE_ORIGIN: 'https://admin.example.test',

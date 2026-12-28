@@ -27,6 +27,37 @@ export const LOCAL_BUCKETS = {
   R2_BUCKET_BACKUPS: 'backups',
 } as const;
 
+/**
+ * P-1162 (TRX-936; the P-1161 survey's rows (a)): settings a hosted API cannot do without. Each was
+ * optional, so a missing one switched its feature off with one log line or none and the deploy
+ * still went green. Required in every environment but `local`: staging behaves as production.
+ * The reason is the feature that is lost, printed with the name (never the value).
+ */
+const REQUIRED_OUTSIDE_LOCAL = {
+  ADMIN_EDGE_SECRET: 'the whole admin surface answers 404 without it',
+  ADMIN_CONSOLE_ORIGIN: 'admin passkeys are off without it',
+  PUBLIC_SITE_URL: 'the base of {link} in template previews and test sends',
+  PUBLIC_API_URL: 'trusted-contact SMS replies are checked against it',
+  R2_ACCESS_KEY_ID: 'the media token: member media, export links and evidence',
+  R2_SECRET_ACCESS_KEY: 'the media token: member media, export links and evidence',
+  R2_BUCKET_INVOICES: 'receipt links',
+  R2_BUCKET_I18N_SNAPSHOTS: 'translation publishing (the snapshot directory is local only)',
+  RESEND_API_KEY: "the API's own e-mail sends",
+  EMAIL_FROM: "the API's own e-mail sends",
+  RESEND_WEBHOOK_SECRET: 'bounces and complaints become suppressions through the webhook',
+  CMS_BUILD_TOKEN: "the website build's content export",
+  CMS_PREVIEW_SECRET: 'CMS preview links',
+  REDIRECT_EVENTS_SECRET: '/get and QR redirect counts',
+  PUBLIC_FORM_TOKEN_KEY: 'every website form',
+  TRIAL_IDENTITY_KEY: 'the keyed trial identity (the unkeyed fallback is local only, GAP-MOD10-96)',
+} as const;
+
+/**
+ * The KMS settings that stand in for FIELD_ENCRYPTION_KEY before production (1MM-ADR-0083);
+ * AWS_REGION has a default. Production's KMS requirement stays with #559 (P-0569).
+ */
+const KMS_SETTINGS = ['AWS_KMS_KEY_ID', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY'] as const;
+
 /** Everything the API reads from the environment, validated once at start-up. */
 const EnvSchema = z
   .object({
@@ -62,8 +93,8 @@ const EnvSchema = z
       .transform((value) => value === 'true'),
     /**
      * The value the admin edge Worker sends in `X-Admin-Edge` (TRX-009, MOD-01-API-01): only
-     * requests forwarded from the console's own origin reach `/admin/v1`. Empty outside `local`
-     * closes the admin surface (404) instead of opening it. `openssl rand -hex 32`.
+     * requests forwarded from the console's own origin reach `/admin/v1`. Empty on `local` closes the
+     * admin surface (404); required elsewhere (P-1162). `openssl rand -hex 32`.
      */
     ADMIN_EDGE_SECRET: z
       .string()
@@ -147,9 +178,9 @@ const EnvSchema = z
      */
     R2_BUCKET_INVOICES: z.string().default(''),
     /**
-     * Messaging vendors (MOD-11-API-01, slice A). All optional: without the Resend or Termii
-     * settings the sender prints on `local` and refuses every send elsewhere, and a webhook whose
-     * signing secret is empty answers 503 (P-1038). `infra/README.md` ("Messaging vendors") has
+     * Messaging vendors (MOD-11-API-01, slice A). Resend's key, sender and webhook secret are
+     * required outside local (P-1162); Termii stays optional: without its settings the sender
+     * prints on `local` and refuses every send elsewhere, and its webhook answers 503 (P-1038). `infra/README.md` ("Messaging vendors") has
      * the steps.
      */
     RESEND_API_KEY: z.string().default(''),
@@ -176,9 +207,15 @@ const EnvSchema = z
     FLUTTERWAVE_SECRET_KEY: z.string().default(''),
     FLUTTERWAVE_WEBHOOK_HASH: z.string().default(''),
     BILLING_WEB_URL: z.string().default(''),
-    // MOD-10-API-06 (P-0513, TRX-300 keyed): the trial identity HMAC key. Unset in production the
-    // web trial answers 503; elsewhere the unkeyed fallback (GAP-MOD10-96).
-    TRIAL_IDENTITY_KEY: z.string().default(''),
+    // MOD-10-API-06 (P-0513, TRX-300 keyed): the trial identity HMAC key, at least 32 characters
+    // (P-1130 L1). Required outside local (P-1162); only `local` uses the unkeyed fallback
+    // (GAP-MOD10-96). `openssl rand -hex 32`.
+    TRIAL_IDENTITY_KEY: z
+      .string()
+      .default('')
+      .refine((v) => v === '' || v.length >= ORIGIN_SECRET_MIN_LENGTH, {
+        message: 'TRIAL_IDENTITY_KEY needs at least 32 characters when set',
+      }),
     /**
      * Twilio Programmable Messaging (GAP-MOD11-18, TRX-156): the SMS sender when Termii's settings
      * are not set. The Messaging Service is preferred and is the only sender production accepts
@@ -208,8 +245,8 @@ const EnvSchema = z
       }),
     /**
      * The public site's URL, the base of `{link}` in a template preview or test send for a member
-     * (MOD-11-API-04b, GAP-MOD11-20), as the worker uses it for delivery. Optional everywhere:
-     * empty, such a part shows `link_base_missing`.
+     * (MOD-11-API-04b, GAP-MOD11-20), as the worker uses it for delivery. Required outside local
+     * (P-1162); empty on `local`, such a part shows `link_base_missing`.
      */
     PUBLIC_SITE_URL: z
       .string()
@@ -366,6 +403,40 @@ const EnvSchema = z
         path: ['ORIGIN_SHARED_SECRET'],
         message: `required outside local, at least ${ORIGIN_SECRET_MIN_LENGTH} characters (openssl rand -hex 32)`,
       });
+    }
+    // P-1162 (TRX-936): the hosted settings, named one by one (never their values).
+    if (env.APP_ENV !== 'local') {
+      for (const [key, reason] of Object.entries(REQUIRED_OUTSIDE_LOCAL) as [
+        keyof typeof REQUIRED_OUTSIDE_LOCAL,
+        string,
+      ][]) {
+        if (!env[key].trim()) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `required outside local: ${reason}`,
+          });
+        }
+      }
+      if (!env.R2_ACCOUNT_ID.trim() && !env.R2_ENDPOINT) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['R2_ACCOUNT_ID'],
+          message: 'required outside local (or R2_ENDPOINT): the account of the media token',
+        });
+      }
+      // A field key source before production (1MM-ADR-0083): without one every `_enc` read and
+      // write answers 503, and with it e-mail sign-up, sign-in codes and password reset. The local
+      // master key, or KMS when it is being proven there. Production (KMS only) is #559's.
+      const kmsMissing = KMS_SETTINGS.filter((key) => !env[key].trim());
+      if (env.APP_ENV !== 'production' && !env.FIELD_ENCRYPTION_KEY && kmsMissing.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FIELD_ENCRYPTION_KEY'],
+          message:
+            'required outside local (or the AWS KMS settings): every _enc read and write refuses without a field key',
+        });
+      }
     }
   })
   .transform((env) => {

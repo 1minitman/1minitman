@@ -118,8 +118,14 @@ describe('the worker trial key with nothing set (review)', () => {
         trialIdentityKey(fingerprint, trialIdentityFromProcess()),
       ),
     ).toThrow(/APP_ENV/);
+    // P-1162 (TRX-936): staging behaves as production, with no unkeyed fallback; local keeps it.
     expect(
       withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: 'staging' }, () =>
+        trialIdentityKey(fingerprint, trialIdentityFromProcess()),
+      ),
+    ).toBeNull();
+    expect(
+      withEnv({ TRIAL_IDENTITY_KEY: undefined, APP_ENV: 'local' }, () =>
         trialIdentityKey(fingerprint, trialIdentityFromProcess()),
       )?.length,
     ).toBe(32);

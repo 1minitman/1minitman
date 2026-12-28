@@ -8,6 +8,44 @@ const optional = z
   .optional()
   .transform((value) => (value?.trim() ? value.trim() : undefined));
 
+/**
+ * P-1162 (TRX-936; the P-1161 survey's rows (a)): settings a hosted worker cannot do without. Each
+ * was optional, so a missing one left rows queued or failed a job each run while the worker still
+ * started. Required in every environment but `local`: staging behaves as production. The reason
+ * is the feature that is lost, printed with the name (never the value).
+ */
+const REQUIRED_OUTSIDE_LOCAL = {
+  RESEND_API_KEY: 'the worker sends the outbox e-mail',
+  EMAIL_FROM: 'the worker sends the outbox e-mail',
+  ADMIN_CONSOLE_ORIGIN: 'the base of staff links in the outbox e-mail',
+  PUBLIC_SITE_URL: 'the base of member links in the outbox e-mail',
+  PUBLIC_API_URL: 'the List-Unsubscribe link of marketing and optional e-mail',
+  REDIS_URL: 'the heartbeat, external alerts, inbox badges and live signals',
+  R2_ACCESS_KEY_ID: 'the media token: media processing, exports, web uploads and purges',
+  R2_SECRET_ACCESS_KEY: 'the media token: media processing, exports, web uploads and purges',
+  R2_BUCKET_QUARANTINE: 'media processing, web uploads and purges',
+  R2_BUCKET_ORIGINALS: 'media processing and purges',
+  R2_BUCKET_VARIANTS: 'media processing',
+  R2_BUCKET_EXPORTS: 'the console exports',
+  R2_BUCKET_INVOICES: 'receipt PDFs (invoices.render)',
+  BACKUP_DATABASE_URL: 'the nightly dump',
+  R2_BUCKET_BACKUPS: 'the nightly dump and the erasure log',
+  R2_BACKUPS_ACCESS_KEY_ID: 'the backups token: the nightly dump and the erasure log',
+  R2_BACKUPS_SECRET_ACCESS_KEY: 'the backups token: the nightly dump and the erasure log',
+  TRIAL_IDENTITY_KEY: 'the keyed trial identity (the unkeyed fallback is local only, GAP-MOD10-96)',
+} as const;
+
+/**
+ * The KMS settings that stand in for FIELD_ENCRYPTION_KEY before production (1MM-ADR-0083). The
+ * production KMS requirement stays with #559 (P-0569).
+ */
+const KMS_SETTINGS = [
+  'AWS_REGION',
+  'AWS_KMS_KEY_ID',
+  'AWS_ACCESS_KEY_ID',
+  'AWS_SECRET_ACCESS_KEY',
+] as const;
+
 const EnvSchema = z
   .object({
     /**
@@ -27,8 +65,8 @@ const EnvSchema = z
       .optional()
       .transform((value) => (value?.trim() ? value.trim() : undefined))
       .pipe(z.url().optional()),
-    // ---- backups.dump (MOD-00-WRK-02). All optional here: the job names what is missing when it
-    // runs, and outside `local` a missing setting fails the job (src/backups/settings.ts).
+    // ---- backups.dump (MOD-00-WRK-02). Optional on `local`, where the job names what is missing
+    // when it runs; required elsewhere (P-1162, `REQUIRED_OUTSIDE_LOCAL` below).
     /** The read-only dump login (`app_backup`, BYPASSRLS), never the migration login. */
     BACKUP_DATABASE_URL: optional,
     /** `pg_dump` of the server's major version; found on PATH unless set. */
@@ -51,8 +89,8 @@ const EnvSchema = z
       message: 'ERASURE_LOG_HMAC_KEY_PREVIOUS needs at least 32 characters when set',
     }),
     // ---- exports.admin.build and exports.admin.purge (MOD-01-WRK-02, TRX-118): the console
-    // exports bucket, with the media token the API signs download links with. Optional: without
-    // them a queued export ends `failed` (`storage_not_configured`).
+    // exports bucket, with the media token the API signs download links with. Required outside
+    // local (P-1162); on `local`, without them a queued export ends `failed` (`storage_not_configured`).
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
     /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
@@ -98,10 +136,10 @@ const EnvSchema = z
      */
     BACKUP_PRIVATE_KEY: optional,
     // ---- notifications.deliver (MOD-11-followup-field-cipher, GAP-MOD11-13): the worker sends the
-    // e-mail the outbox holds and opens what the API sealed in it. Optional outside production.
-    /** Resend (OD-06): the API key with sending access. Required in production. */
+    // e-mail the outbox holds and opens what the API sealed in it. Required outside local (P-1162).
+    /** Resend (OD-06): the API key with sending access. */
     RESEND_API_KEY: optional,
-    /** `Name <address@domain>` on a domain verified at Resend. Required in production. */
+    /** `Name <address@domain>` on a domain verified at Resend. */
     EMAIL_FROM: optional,
     /**
      * The local master key that wraps field data keys before production (1MM-ADR-0083), the same
@@ -135,7 +173,8 @@ const EnvSchema = z
     TERMII_BASE_URL: optional.pipe(z.url().optional()),
     /**
      * The API's Redis, where the worker clears `badge:{user_id}` and publishes `inbox.changed`
-     * (GAP-MOD11-16). Required in production; elsewhere, without it, the badge rebuilds on read.
+     * (GAP-MOD11-16), and of the heartbeat and external alerts. Required outside local (P-1162);
+     * on `local`, without it, the badge rebuilds on read.
      */
     REDIS_URL: optional.pipe(z.url().optional()),
     // External alerts (P-1087, TRX-863, TRX-097): the console notifications of priority 1, and
@@ -161,8 +200,13 @@ const EnvSchema = z
     REVENUECAT_SECRET_API_KEY: optional,
     /** Flutterwave's secret key (billing.sync, web subscriptions). */
     FLUTTERWAVE_SECRET_KEY: optional,
-    /** The key that pseudonymises trial identities (billing.sync). */
-    TRIAL_IDENTITY_KEY: optional,
+    /**
+     * The key that pseudonymises trial identities (billing.sync), at least 32 characters (P-1130
+     * L1): the API's value. Required outside local (P-1162).
+     */
+    TRIAL_IDENTITY_KEY: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'TRIAL_IDENTITY_KEY needs at least 32 characters when set',
+    }),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -172,28 +216,50 @@ const EnvSchema = z
         message: 'production backups use a KMS data key (TRX-011): set kms or leave it empty',
       });
     }
-    if (env.APP_ENV === 'production') {
-      for (const name of [
-        'RESEND_API_KEY',
-        'EMAIL_FROM',
-        'ADMIN_CONSOLE_ORIGIN',
-        'PUBLIC_SITE_URL',
-      ] as const) {
+    // P-1162 (TRX-936): the hosted settings, named one by one (never their values). The e-mail
+    // settings and REDIS_URL were required in production only; staging now behaves the same.
+    if (env.APP_ENV !== 'local') {
+      for (const [name, reason] of Object.entries(REQUIRED_OUTSIDE_LOCAL) as [
+        keyof typeof REQUIRED_OUTSIDE_LOCAL,
+        string,
+      ][]) {
         if (!env[name]) {
           ctx.addIssue({
             code: 'custom',
             path: [name],
-            message: 'required in production: the worker sends the outbox e-mail',
+            message: `required outside local: ${reason}`,
           });
         }
       }
-      if (!env.REDIS_URL) {
+      if (!env.R2_ACCOUNT_ID && !env.R2_ENDPOINT) {
         ctx.addIssue({
           code: 'custom',
-          path: ['REDIS_URL'],
-          message: 'required in production: the worker refreshes inbox badges',
+          path: ['R2_ACCOUNT_ID'],
+          message: 'required outside local (or R2_ENDPOINT): the account of the R2 tokens',
         });
       }
+      // Before production the local master key opens the outbox (or KMS, when it is being proven
+      // there), and dumps are sealed to the key pair unless BACKUP_ENCRYPTION is kms. Production
+      // (KMS only, for field keys and dumps) is #559's (P-0569).
+      const kmsMissing = KMS_SETTINGS.filter((name) => !env[name]);
+      const kmsDumps = env.APP_ENV === 'production' || env.BACKUP_ENCRYPTION === 'kms';
+      if (env.APP_ENV !== 'production' && !env.FIELD_ENCRYPTION_KEY && kmsMissing.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FIELD_ENCRYPTION_KEY'],
+          message:
+            'required outside local (or the AWS KMS settings): the worker opens sealed outbox rows with it',
+        });
+      }
+      if (!kmsDumps && !env.BACKUP_PUBLIC_KEY) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['BACKUP_PUBLIC_KEY'],
+          message: 'required outside local in keypair mode: each dump is sealed to it',
+        });
+      }
+    }
+    if (env.APP_ENV === 'production') {
       // P-1132 (P-1130 M5): unsigned erasure entries would be written, and accepted by the replay.
       if (!env.ERASURE_LOG_HMAC_KEY) {
         ctx.addIssue({
