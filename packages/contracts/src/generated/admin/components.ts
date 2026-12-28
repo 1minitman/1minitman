@@ -6876,6 +6876,8 @@ export interface components {
                         id: string;
                         /** Format: uuid */
                         device_id: string | null;
+                        /** @enum {string} */
+                        client_kind: "web" | "app";
                         auth_method: string;
                         /** Format: date-time */
                         created_at: string;
