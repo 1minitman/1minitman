@@ -36,6 +36,8 @@ export interface HelpArticleSummary {
 }
 
 export interface HelpArticle extends HelpArticleSummary {
+  /** The served row's id (P-1215, TRX-989): a support ticket opened from it carries it. */
+  id: string;
   steps: unknown[];
   body_md: string | null;
   cta_label_key: string | null;
@@ -167,7 +169,7 @@ export const postgresHelpStore = (database: Database): HelpStore => ({
     await database.db.execute(
       sql`UPDATE help_articles SET view_count = view_count + 1 WHERE id = ${row.id}::uuid`,
     );
-    const { id: _id, helpful_yes, helpful_no, min_votes, ...article } = row;
+    const { helpful_yes, helpful_no, min_votes, ...article } = row;
     // GAP-MOD14-21: with the key unset no rating is shown; below it neither.
     return min_votes !== null && helpful_yes + helpful_no >= min_votes
       ? { ...article, rating: { helpful_yes, helpful_no } }
