@@ -179,6 +179,31 @@ describe('the hash limiter (P-1151)', () => {
   });
 });
 
+describe('full(): would a call be refused at once (P-1171)', () => {
+  test('false while a permit is free or the queue has room; true only with neither', async () => {
+    const limiter = createHashLimiter({ permits: 2, queueFactor: 1, maxWaitMs: 10_000 });
+    // Member cap 1 (one kept for admins), queue limit 2.
+    expect(limiter.full('member')).toBe(false);
+    const running = hold(limiter, 'member');
+    expect(limiter.full('member')).toBe(false);
+    const waiting = [hold(limiter, 'member'), hold(limiter, 'member')];
+    await flush();
+    expect(limiter.full('member')).toBe(true);
+    // The admin lane still starts at once.
+    expect(limiter.full('admin')).toBe(false);
+    // full() and run() agree.
+    await expect(limiter.run('member', () => Promise.resolve('x'))).rejects.toBeInstanceOf(
+      ProblemError,
+    );
+    running.open();
+    await running.result;
+    await flush();
+    expect(limiter.full('member')).toBe(false);
+    waiting.forEach((w) => w.open());
+    await Promise.all(waiting.map((w) => w.result));
+  });
+});
+
 describe('hash and verify take a permit (P-1151)', () => {
   afterEach(() => configurePasswordHashing({ permits: defaultHashPermits() }));
 
