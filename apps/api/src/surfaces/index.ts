@@ -68,6 +68,7 @@ import {
   mountCmsAdminRoutes,
   mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
+  mountCmsStoryPhotoAdminRoutes,
   mountCmsPublicContentRoutes,
   mountCmsPublishingAdminRoutes,
   mountCmsSettingsAdminRoutes,
@@ -75,6 +76,7 @@ import {
   type CmsPublicContentDeps,
   type PublishingStore,
   type CmsMediaService,
+  type CmsStoryPhotoService,
   type CmsSettingsStore,
   type CmsStore,
   type LinkChecker,
@@ -670,6 +672,8 @@ export interface SurfaceDeps {
     store?: CmsStore;
     settings?: CmsSettingsStore;
     media?: CmsMediaService;
+    /** P-1187 (TRX-961): a story share's photos promoted into its story. */
+    storyPhotos?: CmsStoryPhotoService;
     /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
     collections?: CmsCollectionsStore;
     linkChecker?: LinkChecker;
@@ -1383,6 +1387,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.media ? { media: deps.cms.media } : {}),
+    });
+    // P-1187 (TRX-961): A29's story photos, promoted from the story's share and removed again.
+    mountCmsStoryPhotoAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.storyPhotos ? { photos: deps.cms.storyPhotos } : {}),
     });
     // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
     mountCmsSettingsAdminRoutes(router, {

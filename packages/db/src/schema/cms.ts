@@ -296,6 +296,9 @@ export const mediaLibrary = pgTable('media_library', {
   processingAttempts: smallint('processing_attempts').notNull().default(0),
   lastError: text('last_error'),
   nextAttemptAt: timestamp('next_attempt_at', TIMESTAMPTZ),
+  // 0344 (P-1187): a story share photo promoted into the library: its upload and its story.
+  sourceUploadId: uuid('source_upload_id'),
+  sourceStoryId: uuid('source_story_id'),
 });
 
 /** `redirects.source` CHECK [SQL]. */

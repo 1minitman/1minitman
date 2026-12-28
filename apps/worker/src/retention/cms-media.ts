@@ -18,7 +18,8 @@ import type { RetentionCounts, RetentionPart } from './parts';
 // `storage_key` and its renditions in variants (`renditions`); nothing was ever deleted. Two
 // cohorts, two clocks:
 //
-// - A withdrawn story's photos (`image_id`, `photo_ids` of a story whose consent is withdrawn:
+// - A withdrawn story's photos (`image_id`, `photo_ids` of a story whose consent is withdrawn, and
+//   since P-1187 every item promoted for it, `source_story_id`, in photo_ids or not:
 //   `consent_status`, `withdrawn_at`, or a partner's `story_consents.withdrawn_at`). Chosen by the
 //   story, not by `archived_at`, so a photo stage 1 left unarchived (erasure's stories step, or a
 //   story archived before the withdrawal) is found too: the part archives it first. Due
@@ -132,8 +133,11 @@ export interface CmsMediaOptions {
 const uuidLiteral = (ids: readonly string[] | undefined): string | null =>
   ids ? `{${ids.join(',')}}` : null;
 
-/** Story `s` names library item `m`. */
-const NAMES = sql`(s.image_id = m.id OR m.id = ANY (s.photo_ids))`;
+/**
+ * Story `s` names library item `m`, or `m` was promoted for `s` from its share (P-1187, 0344): a
+ * photo dropped from photo_ids is still the couple's, so a withdrawal deletes it too.
+ */
+const NAMES = sql`(s.image_id = m.id OR m.id = ANY (s.photo_ids) OR m.source_story_id = s.id)`;
 /** Story `s`'s consent is withdrawn. */
 const WITHDRAWN = sql`(s.consent_status = 'withdrawn' OR s.withdrawn_at IS NOT NULL
   OR EXISTS (SELECT 1 FROM story_consents c

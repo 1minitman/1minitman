@@ -14,6 +14,7 @@ import {
 import { recordingLogger } from '../platform/test-support';
 import { SiteDeployUnavailableError, type SiteDeployer } from '../site/deployer';
 import { fakeSiteDeployer } from '../site/deployer-fake.test-support';
+import { withdrawStories } from '../jobs/stories-withdraw';
 import {
   ABANDONED_UPLOAD_HOURS,
   CMS_ARCHIVED_MEDIA_DAYS_KEY,
@@ -239,6 +240,36 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     // A second run finds nothing more.
     expect(await purge(scope)).toEqual(ZERO);
     expect(await state(recent)).toEqual(KEPT);
+  });
+
+  test('P-1187: a promoted photo an editor dropped from photo_ids is still the story’s: stories.withdraw archives it and the purge deletes it within 24 h; one of an active story stays', async () => {
+    const dropped = await item(null);
+    const control = await item(null);
+    // A partner withdrew 30 h ago; the story itself is not marked yet (stories.withdraw does it).
+    const withdrawn = await story({ photos: [], consentWithdrawnAgoMs: 30 * HOUR });
+    const active = await story({ photos: [] });
+    for (const [file, storyId] of [
+      [dropped, withdrawn],
+      [control, active],
+    ] as const) {
+      await owner`
+        UPDATE media_library SET source_upload_id = ${crypto.randomUUID()}::uuid,
+               source_story_id = ${storyId}::uuid
+         WHERE id = ${file.id}::uuid`;
+    }
+    expect(await withdrawStories(worker, { onlyIds: [withdrawn, active] })).toEqual({
+      stories: 1,
+      unpublished: 0,
+    });
+    expect({ dropped: await state(dropped), control: await state(control) }).toEqual({
+      dropped: KEPT,
+      control: { row: 'active', original: true, renditions: 2 },
+    });
+    expect(await purge([dropped.id, control.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect({ dropped: await state(dropped), control: await state(control) }).toEqual({
+      dropped: GONE,
+      control: { row: 'active', original: true, renditions: 2 },
+    });
   });
 
   test('P-1070: a photo stage 1 left unarchived (only a partner withdrew) is found and archived, then purged once due', async () => {

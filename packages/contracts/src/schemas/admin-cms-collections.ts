@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { AdminReasonSchema } from './admin';
 import { CMS_CONTENT_STATUSES, cmsWorkflowColumns } from './admin-cms';
+import { AdminCmsMediaSchema } from './admin-cms-media';
 import { CMS_FAQ_TOPICS, isHttpsUrl } from './cms-blocks';
 import { CMS_LOCALES } from './cms-settings';
 import { CursorQuerySchema, cursorPage } from './pagination';
@@ -428,7 +429,11 @@ const storyFields = {
   photo_ids: z
     .array(Uuid)
     .max(3)
-    .refine((ids) => new Set(ids).size === ids.length, { message: 'A photo once' }),
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'A photo once' })
+    .meta({
+      description:
+        'Only photos promoted for this story from its share (`POST /cms/stories/{id}/photos`); any other id is 422 on its path (`photo_not_promoted`, P-1187). Reorder or drop them here; a story being created has none.',
+    }),
   tags: articleFields.tags,
   seo: AdminCmsSeoSchema,
   translation_group_id: Uuid.nullable(),
@@ -480,6 +485,42 @@ export const AdminCmsStoryConsentSchema = z
 export const AdminCmsStoryConsentListSchema = z
   .object({ items: z.array(AdminCmsStoryConsentSchema) })
   .openapi('AdminCmsStoryConsentList');
+
+/**
+ * `POST /cms/stories/{id}/photos` (P-1187, TRX-961; GAP-MOD15-39): a story share's photos promoted
+ * into the story. `third_parties_checked` is the editor's attestation that the photos show no one
+ * but the couple and no minor: anything but `true` is 422 (`third_parties_unchecked`).
+ */
+export const AdminCmsStoryPhotosPromoteSchema = z
+  .object({
+    upload_ids: z
+      .array(Uuid)
+      .min(1)
+      .max(3)
+      .refine((ids) => new Set(ids).size === ids.length, { message: 'An upload once' })
+      .meta({ description: "The share's `story_photo` uploads (P-1179), 1 to 3." }),
+    third_parties_checked: z.boolean().meta({
+      description:
+        'True once the editor checked that no third party and no minor is shown (GAP-MOD15-39); false is 422 `third_parties_unchecked`.',
+    }),
+    alt_text_key: boundedText({ min: 1, max: 120 }).meta({
+      description: "The photos' alt text key (rule 6).",
+    }),
+    reason: AdminReasonSchema,
+  })
+  .strict()
+  .openapi('AdminCmsStoryPhotosPromote');
+
+/** The story after a promotion, and the promoted items in the order of `upload_ids`. */
+export const AdminCmsStoryPhotosSchema = z
+  .object({ story: AdminCmsStorySchema, items: z.array(AdminCmsMediaSchema) })
+  .openapi('AdminCmsStoryPhotos');
+
+/** `DELETE /cms/stories/{id}/photos/{mediaId}` (P-1187, rule f): the reason only. */
+export const AdminCmsStoryPhotoRemoveSchema = z
+  .object({ reason: AdminReasonSchema })
+  .strict()
+  .openapi('AdminCmsStoryPhotoRemove');
 
 // Careers --------------------------------------------------------------------------------------
 
