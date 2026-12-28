@@ -31,7 +31,13 @@ const recorder = jest.mocked(useVoiceRecorder);
 const upload = jest.mocked(uploadMedia);
 const save = jest.mocked(saveVoiceAnswer);
 const MEDIA = '0190f0f0-0000-7000-8000-0000000000v1';
-const controls = { start: jest.fn(), stop: jest.fn(), discard: jest.fn() };
+const controls = {
+  start: jest.fn(),
+  allow: jest.fn(),
+  notNow: jest.fn(),
+  stop: jest.fn(),
+  discard: jest.fn(),
+};
 const as = (state: Partial<ReturnType<typeof useVoiceRecorder>>) =>
   recorder.mockReturnValue({
     phase: 'idle',
@@ -117,6 +123,20 @@ test('a refused upload says why and saves nothing; Record again discards the tak
   expect(save).not.toHaveBeenCalled();
   await press('pm8.voice.again');
   expect(controls.discard).toHaveBeenCalled();
+});
+
+// P-1192 (TRX-966, store S17): before the system prompt, the primer.
+test('never asked: the primer instead of Record; Allow asks, Not now goes back', async () => {
+  as({ phase: 'primer' });
+  await show();
+  expect(screen.getByTestId('pm8.voice.primer.body')).toHaveTextContent(
+    /uses the microphone only while you record/,
+  );
+  expect(screen.queryByTestId('pm8.voice.record')).toBeNull();
+  await press('pm8.voice.primer.allow');
+  expect(controls.allow).toHaveBeenCalledTimes(1);
+  await press('pm8.voice.primer.notNow');
+  expect(controls.notNow).toHaveBeenCalledTimes(1);
 });
 
 test('microphone access denied: it says so and opens Settings', async () => {

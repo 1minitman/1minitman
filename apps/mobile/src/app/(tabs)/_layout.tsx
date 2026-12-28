@@ -11,6 +11,7 @@ import { MenuRow, MenuSection } from '@/components/menu/menu-parts';
 import { badgeText, chatsCount, useUnread } from '@/lib/badges';
 import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
+import { useLocationOffCheck } from '@/lib/permissions/location-off-check';
 import { RealtimeProvider } from '@/lib/realtime/realtime';
 import { useTranslate } from '@/lib/i18n';
 import { FONT } from '@/providers/fonts';
@@ -78,6 +79,8 @@ export default function TabsLayout() {
   const shown = (tab: TabSpec) => tab.flag !== 'groups.enabled' || groupsEnabled;
   // The tab badges (P-0945): Likes and Chats only (Groups has no count yet, GAP-MOD00-98).
   const unread = useUnread();
+  // P-1192: OB3 when location goes off while the member is away from the app.
+  useLocationOffCheck();
   const countOf = (tab: TabSpec) =>
     tab.name === 'likes' ? (unread?.likes ?? 0) : tab.name === 'chats' ? chatsCount(unread) : 0;
   const badgeOf = (tab: TabSpec) => {

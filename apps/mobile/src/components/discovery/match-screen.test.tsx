@@ -8,6 +8,8 @@ import { AppError } from '@/lib/errors';
 import { SETTINGS_KEY } from '@/lib/settings';
 import { useHaptic } from '@/lib/haptics';
 import { introCalls } from '@/lib/intros';
+import { NotificationsScreen } from '@/components/set-up/notifications-screen';
+import { askForPush, pushAccess } from '@/lib/permissions/notifications';
 import { profileCalls } from '@/lib/profile';
 
 // MOD-07-MOB-07 (P-0677): D5 against a stand-in API and router.
@@ -41,6 +43,14 @@ jest.mock('@/lib/intros', () => ({
   introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
 }));
 
+// P-1192: what the system answered about push; null while it has never asked.
+jest.mock('@/lib/permissions/notifications', () => ({
+  PUSH_ACCESS_KEY: ['permissions', 'push'],
+  pushAccess: jest.fn(),
+  askForPush: jest.fn(),
+  pushToken: jest.fn(async () => null),
+}));
+const push = jest.mocked(pushAccess);
 const match = jest.mocked(discoveryCalls.match);
 const entitlements = jest.mocked(profileCalls.entitlements);
 const skip = jest.mocked(introCalls.skip);
@@ -105,6 +115,7 @@ beforeEach(() => {
   match.mockReset();
   skip.mockReset();
   entitlements.mockResolvedValue(plan(false));
+  push.mockResolvedValue('granted');
   mockSettings.mockResolvedValue({ sounds_enabled: true });
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 });
@@ -340,5 +351,57 @@ describe('D5 It’s a match', () => {
     expect(screen.queryByTestId('match.startIntro')).toBeNull();
     expect(match).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('match.keepBrowsing')).toBeOnTheScreen();
+  });
+
+  // P-1192 (TRX-966, store S12): the plan's D5 row, "Get notified when Zara replies", routes to C7.
+  it('push never asked: "Get notified when Amaka replies" opens C7', async () => {
+    push.mockResolvedValue(null);
+    match.mockResolvedValue(VIEW());
+    await open();
+    const link = await screen.findByTestId('match.getNotified');
+    expect(link).toHaveTextContent('Get notified when Amaka replies');
+    await fireEvent.press(link);
+    expect(mockRouter.push).toHaveBeenCalledWith('/notifications');
+  });
+
+  it.each(['granted', 'denied', 'provisional'] as const)(
+    'push already %s: no link to C7',
+    async (answer) => {
+      push.mockResolvedValue(answer);
+      match.mockResolvedValue(VIEW());
+      await open();
+      await screen.findByTestId('match.keepBrowsing');
+      await waitFor(() => expect(push).toHaveBeenCalled());
+      expect(screen.queryByTestId('match.getNotified')).toBeNull();
+    },
+  );
+
+  it('no link while the answer loads or when it fails', async () => {
+    push.mockRejectedValue(new Error('no module'));
+    match.mockResolvedValue(VIEW());
+    await open();
+    await screen.findByTestId('match.keepBrowsing');
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(screen.queryByTestId('match.getNotified')).toBeNull();
+  });
+
+  // Review of #1148: back from C7 is router.back(), so D5 stays mounted; the answer is read again
+  // because C7 marks it stale, not because the app changed state (Android's dialog does not).
+  it('answered on C7 while D5 stays mounted: back on D5 the link is gone', async () => {
+    push.mockResolvedValue(null);
+    jest.mocked(askForPush).mockResolvedValue('granted');
+    match.mockResolvedValue(VIEW());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <MatchScreen />
+        <NotificationsScreen platform="android" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('match.getNotified')).toBeOnTheScreen();
+    push.mockResolvedValue('granted');
+    await fireEvent.press(screen.getByTestId('notifications.allow'));
+    await waitFor(() => expect(screen.queryByTestId('match.getNotified')).toBeNull());
+    expect(askForPush).toHaveBeenCalledTimes(1);
   });
 });

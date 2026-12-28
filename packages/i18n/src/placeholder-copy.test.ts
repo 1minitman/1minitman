@@ -9,17 +9,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // app's own wording; P-1111 adds GAP-MOD16-68, the legal viewer's version lines; P-1184 adds
 // GAP-MOD03-118, the sign-out's unsent-changes notice; P-1186 adds GAP-MOD03-119, D17's data saver
 // switch; P-1179 adds GAP-MOD15-38, W08's story photos line; P-1189 adds GAP-MOD07-52, D17's
-// DISCOVERY rows).
+// DISCOVERY rows; P-1192 adds GAP-MOD08-70, the microphone primer).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('159 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(159);
+  test('163 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(163);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line and 6 D17 discovery lines', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines and 4 microphone primer lines', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -38,6 +38,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD03-119': 2,
       'GAP-MOD15-38': 1,
       'GAP-MOD07-52': 6,
+      'GAP-MOD08-70': 4,
     });
   });
 });

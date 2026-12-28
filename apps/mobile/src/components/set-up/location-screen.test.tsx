@@ -101,6 +101,26 @@ describe('C6 · Location', () => {
     expect(save).toHaveBeenCalledWith({ source: 'city', city_id: 2 });
   });
 
+  // P-1192 (TRX-966, store S16): no prompt can show, so OB3 says how to turn it on in Settings.
+  it('denied for good (cannot ask again): OB3 opens over the city search', async () => {
+    ask.mockResolvedValue({ state: 'denied', canAskAgain: false });
+    await render(<Screen />);
+    await fireEvent.press(screen.getByTestId('location.allow'));
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith('/permissions/location?cause=denied'),
+    );
+    expect(await screen.findByText('Where are you based?')).toBeOnTheScreen();
+    expect(point).not.toHaveBeenCalled();
+  });
+
+  it('denied, but the system can ask again: the city search, no OB3', async () => {
+    ask.mockResolvedValue({ state: 'denied', canAskAgain: true });
+    await render(<Screen />);
+    await fireEvent.press(screen.getByTestId('location.allow'));
+    expect(await screen.findByText('Where are you based?')).toBeOnTheScreen();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
   it('"Enter my city instead" and back; no city matches', async () => {
     search.mockResolvedValueOnce([]).mockResolvedValue([lagos]);
     await render(<Screen />);
