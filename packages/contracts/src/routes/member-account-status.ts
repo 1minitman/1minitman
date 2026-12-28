@@ -1,9 +1,10 @@
-import { createRoute } from '@hono/zod-openapi';
+import { createRoute, z } from '@hono/zod-openapi';
 import {
   AccountStandingSchema,
   AppealCreateSchema,
   AppealSchema,
 } from '../schemas/member-account-status';
+import { IdempotencyKeySchema } from '../schemas/headers';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
 import { memberGuardProblems, LIVE_MEMBER_STATUSES } from './member-guard';
 
@@ -43,8 +44,12 @@ export const appealCreateRoute = createRoute({
     "One appeal per sanction, for the member's own sanction, within `appeals.window_days` " +
     '(rule 19). Opens an `appeal` case due within `appeals.sla_hours`. A second appeal of the same ' +
     "sanction is 409 `already_requested` with the first one's reference; an expired window is 410 " +
-    "`window_closed`; another member's sanction is 404.",
-  request: { body: { content: json(AppealCreateSchema), required: true } },
+    "`window_closed`; another member's sanction is 404." +
+    ' An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.',
+  request: {
+    headers: z.object({ 'idempotency-key': IdempotencyKeySchema.optional() }),
+    body: { content: json(AppealCreateSchema), required: true },
+  },
   responses: {
     ...problemResponses(
       ...memberGuardProblems(LIVE_MEMBER_STATUSES),
@@ -52,6 +57,8 @@ export const appealCreateRoute = createRoute({
       'not_found',
       'already_requested',
       'window_closed',
+      'idempotency_key_reused',
+      'idempotency_in_progress',
     ),
     201: { description: 'The appeal.', content: json(AppealSchema) },
   },
