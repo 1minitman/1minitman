@@ -348,26 +348,38 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     expect(await failing.afterCommit(reply)).toBeUndefined();
   });
 
-  test('GAP-MOD14-63: a ticket opened from an article marks the member’s own No on it as followed by a chat, nothing else', async () => {
+  test('GAP-MOD14-63: a chat opened from an article, on a new or a reused ticket, marks the member’s own No on that article, nothing else', async () => {
     const store = postgresSupportStore(database);
     const [x, y] = [await helpArticle(), await helpArticle()];
-    const [a, b, c, d] = [await member(), await member(), await member(), await member()];
+    const [a, b, c, d, f] = [
+      await member(),
+      await member(),
+      await member(),
+      await member(),
+      await member(),
+    ];
     await vote(x, a, false); // a: No on x, opens chat from x: marked
-    await vote(y, a, false); // a: No on y: another article, untouched
-    await vote(x, b, false); // b: No on x, never opens a chat: untouched
+    await vote(y, a, false); // a: No on y, later reuses x's ticket from y: marked
+    await vote(x, b, false); // b: No on x, opens a chat only at the end
     await vote(x, c, true); // c: Yes on x, opens chat from x: a Yes is never marked
-    await vote(x, d, false); // d: No on x, opens a chat with no article: untouched
+    await vote(x, d, false); // d: No on x, first a chat with no article, then reused from x
+    await vote(y, d, false); // d: No on y, never a chat from y: untouched
     const before = { x: await votes(x), y: await votes(y) };
-    expect(before.x.every(([, , chat]) => chat === false)).toBe(true);
+    expect([...before.x, ...before.y].every(([, , chat]) => chat === false)).toBe(true);
+    const mark = (rows: Vote[], ...who: string[]) =>
+      rows.map(([user, helpful, chat]): Vote => [
+        user,
+        helpful,
+        who.includes(user ?? '') ? true : chat,
+      ]);
 
+    // A new ticket from x: a's No on x only.
     const cid = id();
     const opened = await store.open(a, { clientId: cid, body: 'Still stuck', helpArticleId: x });
     expect(opened).toMatchObject({ reused: false, ticket: { help_article_id: x } });
     await store.open(c, { clientId: id(), body: 'Question', helpArticleId: x });
     const none = await store.open(d, { clientId: id(), body: 'Question' });
-    expect(none.ticket.help_article_id).toBeNull();
-    const mark = (rows: Vote[], who: string) =>
-      rows.map(([user, helpful, chat]): Vote => [user, helpful, user === who ? true : chat]);
+    expect(none).toMatchObject({ reused: false, ticket: { help_article_id: null } });
     expect(await votes(x)).toEqual(mark(before.x, a));
     expect(await votes(y)).toEqual(before.y);
 
@@ -375,17 +387,52 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     const again = await store.open(a, { clientId: cid, body: 'Still stuck', helpArticleId: x });
     expect(again.ticket.id).toBe(opened.ticket.id);
     expect(await votes(x)).toEqual(mark(before.x, a));
+    expect(await votes(y)).toEqual(before.y);
 
-    // A reused open ticket was not created from the article: d's No on x stays unmarked.
+    // A reused open ticket (opened with no article) from x: d's No on x is marked; the ticket
+    // keeps no article; d's No on y stays as it was.
     const reused = await store.open(d, { clientId: id(), body: 'More', helpArticleId: x });
-    expect(reused).toMatchObject({ reused: true, ticket: { id: none.ticket.id } });
-    expect(await votes(x)).toEqual(mark(before.x, a));
+    expect(reused).toMatchObject({
+      reused: true,
+      ticket: { id: none.ticket.id, help_article_id: null },
+    });
+    expect(await votes(x)).toEqual(mark(before.x, a, d));
+    expect(await votes(y)).toEqual(before.y);
+
+    // A reused ticket opened from x, the request from y: the request's article counts, not the
+    // ticket's. a's No on y is marked; the ticket still names x.
+    const fromY = await store.open(a, { clientId: id(), body: 'Another one', helpArticleId: y });
+    expect(fromY).toMatchObject({
+      reused: true,
+      ticket: { id: opened.ticket.id, help_article_id: x },
+    });
+    expect(await votes(y)).toEqual(mark(before.y, a));
+    expect(await votes(x)).toEqual(mark(before.x, a, d));
+
+    // A reused request with no article marks nothing, even when the ticket names one: f opens from
+    // x before voting, answers No on x, then writes again with no article.
+    const fromX = await store.open(f, { clientId: id(), body: 'Help', helpArticleId: x });
+    await vote(x, f, false);
+    const plain = await store.open(f, { clientId: id(), body: 'Still here' });
+    expect(plain).toMatchObject({
+      reused: true,
+      ticket: { id: fromX.ticket.id, help_article_id: x },
+    });
+    const withF = await votes(x);
+    expect(withF.find(([user]) => user === f)).toEqual([f, false, false]);
+
+    // A reused request naming an article that does not exist: the article is not stored on a
+    // reused ticket, so it is not refused, and there is no vote to mark.
+    const unknown = await store.open(f, { clientId: id(), body: 'Again', helpArticleId: id() });
+    expect(unknown).toMatchObject({ reused: true, ticket: { id: fromX.ticket.id } });
+    expect(await votes(x)).toEqual(withF);
+    expect(await votes(y)).toEqual(mark(before.y, a));
 
     // A contact's ticket (web form, no member) naming the article marks nothing.
     await owner`
       INSERT INTO support_tickets (contact_email, channel, subject, help_article_id)
       VALUES (${`contact.${run}@example.test`}, 'web_form', 'Help', ${x}::uuid)`;
-    expect(await votes(x)).toEqual(mark(before.x, a));
+    expect(await votes(x)).toEqual(withF);
 
     // b's No only once b opens a chat from x; a member with no vote on the article opens fine.
     await store.open(b, { clientId: id(), body: 'Help', helpArticleId: x });
@@ -393,7 +440,7 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     expect((await store.open(e, { clientId: id(), body: 'Help', helpArticleId: y })).reused).toBe(
       false,
     );
-    expect(await votes(x)).toEqual(mark(mark(before.x, a), b));
-    expect(await votes(y)).toEqual(before.y);
+    expect(await votes(x)).toEqual(mark(withF, b));
+    expect(await votes(y)).toEqual(mark(before.y, a));
   });
 });
