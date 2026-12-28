@@ -110,9 +110,36 @@ describe('the voice recorder', () => {
       expect.objectContaining({ maxBytes: expect.objectContaining({ chat_voice: 2_097_152 }) }),
       expect.anything(),
       expect.any(Function),
+      undefined,
+      expect.any(AbortSignal),
     );
     expect(onUploaded).toHaveBeenCalledWith('v1', 7_000);
     expect(mockRecorder.discard).toHaveBeenCalled();
+  });
+
+  it('P-1185: Cancel stops an upload under way, clears its row, and hands nothing on', async () => {
+    Object.assign(mockRecorder, {
+      phase: 'recorded',
+      recording: { uri: 'file:///n.m4a', durationMs: 7_000 },
+    });
+    let signal: AbortSignal | undefined;
+    upload.mockImplementation(
+      (_file, _limits, _ports, onState, _plan, given) =>
+        new Promise((resolve) => {
+          signal = given;
+          onState?.({ phase: 'uploading', progress: 0.5 });
+          given?.addEventListener('abort', () => resolve({ phase: 'failed', error: {} } as never));
+        }),
+    );
+    await show(recorder());
+    await fireEvent.press(screen.getByTestId('v.use'));
+    await flush();
+    await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+    await flush();
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByTestId('pm1.upload.uploading')).toBeNull();
+    expect(screen.queryByTestId('pm1.upload.error')).toBeNull();
+    expect(onUploaded).not.toHaveBeenCalled();
   });
 
   it('a refused upload says why and hands nothing on', async () => {
