@@ -129,7 +129,9 @@ export const PLACEHOLDER_COPY = {
   'invoice.subtotal': 'GAP-MOD10-120',
   'invoice.title': 'GAP-MOD10-120',
   'invoice.total': 'GAP-MOD10-120',
-  // GAP-MOD15-35: 6 (P-1084, the website's own wording: meta description, image alts, landmark labels)
+  // GAP-MOD15-35: 7 (P-1084, the website's own wording: meta description, image alts, landmark labels;
+  // P-1175, the maintenance time's zone pattern "{time} WAT (UTC+1), {day}")
+  'site.banner.until_time': 'GAP-MOD15-35',
   'site.footer.navLabel': 'GAP-MOD15-35',
   'site.header.homeLabel': 'GAP-MOD15-35',
   'site.header.navLabel': 'GAP-MOD15-35',
