@@ -10,19 +10,13 @@ import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
+import { mainPhoto, missingInPlanOrder, tierOf } from '@/lib/profile';
 import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
-import { RemoteImage } from '@/components/remote-image';
+import { RING_COLOUR, TierAvatar } from '@/components/profile/tier-avatar';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { useLoadState } from '@/lib/load-state';
 
 const AVATAR = 112;
-const RING_COLOUR = {
-  basic: 'tier-basic',
-  blackBadge: 'tier-black-badge',
-  premium: 'tier-premium',
-  gold: 'tier-gold',
-} as const satisfies Record<Tier, string>;
 
 /**
  * D14 My profile (MOD-04-MOB-01, P-0663): the main photo in its tier ring, the nickname, the tier
@@ -111,11 +105,13 @@ export default function MyProfile() {
         ) : null}
 
         <View className="mt-6 items-center">
-          <Avatar
+          <TierAvatar
             uri={photo?.url ?? null}
             ring={settings.data?.show_plan_ring ? RING_COLOUR[tier] : null}
             dashed={tier === 'basic'}
             label={t(photo ? 'me.photo' : 'me.photo.none')}
+            size={AVATAR}
+            testID="me"
           />
           <Text variant="title" className="mt-3" testID="me.nickname">
             {profile?.nickname ?? me.data.first_name ?? ''}
@@ -173,53 +169,3 @@ export default function MyProfile() {
     </SafeAreaView>
   );
 }
-
-/** The main photo, or the blank avatar, inside the tier ring when the member shows it. */
-const Avatar = ({
-  uri,
-  ring,
-  dashed,
-  label,
-}: {
-  uri: string | null;
-  ring: (typeof RING_COLOUR)[Tier] | null;
-  dashed: boolean;
-  label: string;
-}) => {
-  const ringColour = useThemeColor(ring ?? 'border');
-  const blank = useThemeColor('border');
-  return (
-    <View
-      testID="me.avatar"
-      accessibilityLabel={label}
-      style={{
-        width: AVATAR + 8,
-        height: AVATAR + 8,
-        borderRadius: (AVATAR + 8) / 2,
-        borderWidth: ring ? 3 : 0,
-        borderStyle: dashed ? 'dashed' : 'solid',
-        borderColor: ringColour,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {uri ? (
-        <RemoteImage
-          uri={uri}
-          testID="me.photo"
-          style={{ width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2 }}
-        />
-      ) : (
-        <View
-          testID="me.photo.none"
-          style={{
-            width: AVATAR,
-            height: AVATAR,
-            borderRadius: AVATAR / 2,
-            backgroundColor: blank,
-          }}
-        />
-      )}
-    </View>
-  );
-};

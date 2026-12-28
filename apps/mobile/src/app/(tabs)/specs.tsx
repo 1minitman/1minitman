@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MeButton } from '@/components/discovery/me-button';
 import { SpecCardView } from '@/components/discovery/spec-card';
 import { ErrorText } from '@/components/feedback';
 import { FirstRunCoach } from '@/components/set-up/first-run-coach';
@@ -367,11 +368,8 @@ export default function SpecsScreen() {
               router.push('/filters');
             }}
           />
-          {/* Until the header photo is built, this opens the menu (D3). */}
-          <Button
-            label={t('menu.open')}
-            variant="ghost"
-            testID="specs.menu"
+          {/* P-1191: the header photo, nickname, plan and verified mark; it opens the menu (D3). */}
+          <MeButton
             onPress={() => {
               tap();
               showMenu();
