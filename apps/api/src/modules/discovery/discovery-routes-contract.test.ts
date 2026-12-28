@@ -156,7 +156,11 @@ const deck = (
         ]),
     },
     consent,
-    cache: { get: () => Promise.resolve(null), set: () => Promise.resolve() },
+    cache: {
+      get: () => Promise.resolve(null),
+      set: () => Promise.resolve(),
+      keep: () => Promise.resolve(false),
+    },
     served: {
       has: () => Promise.resolve(false),
       which: () => Promise.resolve(new Set()),
