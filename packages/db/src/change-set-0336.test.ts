@@ -24,6 +24,15 @@ const ready = databaseReady(urls);
 const owner = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
 const MIGRATIONS = join(import.meta.dir, '..', 'migrations');
 const MIGRATION = readFileSync(join(MIGRATIONS, '0336_purge_messages_bounded.sql'), 'utf8');
+/**
+ * Applies 0336 again. 0340 (P-1154) added a result column to purge_messages(), and CREATE OR
+ * REPLACE cannot change a result type, so the later function is dropped first (the transaction is
+ * rolled back).
+ */
+const reapply = async (tx: postgres.TransactionSql) => {
+  await tx.unsafe('DROP FUNCTION IF EXISTS purge_messages(int)');
+  await tx.unsafe(MIGRATION);
+};
 const run = randomUUID().slice(0, 8);
 
 /** The 0318 body of purge_messages(), verbatim, renamed purge_messages_old(). */
@@ -379,7 +388,7 @@ const countHeldCalls = async (tx: Tx) => {
       RETURN message_purge_held_real(p_conversation, p_message);
     END $f$;`);
   // Re-created so their plans name the wrapper.
-  await tx.unsafe(MIGRATION);
+  await reapply(tx);
   await tx.unsafe(oldBody());
   return async (sql: Tx = tx) => {
     const rows = await sql<{ conversation: string; message: string | null }[]>`
@@ -408,7 +417,7 @@ describe.skipIf(!ready)(
     test('the old and the new body, each run until no work is left, delete, erase, release and keep the same rows', async () => {
       const result = await rolledBack(async (tx) => {
         // Applied again here, so this run checks the file on disk.
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         await tx.unsafe(oldBody());
         const f = await fixtures(tx);
         // Fixture control: the threads' messages sit in more than one partition.
@@ -528,7 +537,7 @@ describe.skipIf(!ready)(
 
     test('one call is bounded by its batch: held rows past it, and emptied conversations, are not visited one by one', async () => {
       const seen = await rolledBack(async (tx) => {
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         await tx.unsafe(oldBody());
         await setKeys(tx, 90, 30);
         // A backlog: 40 due conversations of 5 messages, a held conversation of 5 messages, 40
@@ -597,7 +606,7 @@ describe.skipIf(!ready)(
 
     test('a held message is never purged, a due one is (positive controls, many small batches)', async () => {
       const seen = await rolledBack(async (tx) => {
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         await setKeys(tx, 90, 30);
         const due = await thread(tx, '100 days', ['200 days', '150 days', '10 days']);
         const held = await thread(tx, '100 days', ['200 days', '150 days', '10 days']);
@@ -622,6 +631,7 @@ describe.skipIf(!ready)(
 
     test('the same function kind: signature, result, definer, volatility, search_path and grants', async () => {
       const found = await rolledBack(async (tx) => {
+        await reapply(tx);
         await tx.unsafe(oldBody());
         const shape = (name: string) => tx<Record<string, unknown>[]>`
         SELECT pg_get_function_arguments(p.oid) AS args, pg_get_function_result(p.oid) AS result,
@@ -677,9 +687,9 @@ describe.skipIf(!ready)(
            ORDER BY c.relname`;
           return { fn: fn.map((r) => ({ ...r })), indexes: indexes.map((r) => ({ ...r })) };
         };
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         const before = await state();
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         const [parts] = await tx<{ n: number }[]>`
         SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = 'messages'::regclass`;
         return { before, after: await state(), partitions: parts!.n };
@@ -695,7 +705,7 @@ describe.skipIf(!ready)(
 
     test('erasure’s DELETE FROM reactions WHERE target_id = $1 can use idx_reactions_target', async () => {
       const plan = await rolledBack(async (tx) => {
-        await tx.unsafe(MIGRATION);
+        await reapply(tx);
         // The table is tiny here, so the planner is told off sequential scans: the point is that
         // the index matches the delete (its use at volume is in the P-1148 survey).
         await tx`SET LOCAL enable_seqscan = off`;

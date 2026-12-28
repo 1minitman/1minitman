@@ -293,6 +293,8 @@ export const messages = pgTable(
     safetyVerdict: safetyVerdict('safety_verdict').notNull().default('clean'),
     editedAt: timestamp('edited_at', TIMESTAMPTZ),
     deletedAt: timestamp('deleted_at', TIMESTAMPTZ),
+    /** Set once purge_messages() pass b has checked this deleted message's chat media (0340). */
+    mediaReleasedAt: timestamp('media_released_at', TIMESTAMPTZ),
   },
   (table) => [primaryKey({ columns: [table.conversationId, table.id, table.createdAt] })],
 );
