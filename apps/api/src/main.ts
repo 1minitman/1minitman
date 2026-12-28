@@ -96,8 +96,11 @@ import {
   ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   postgresSupportStore,
+  supportStreamEvents,
   supportTicketReassigner,
+  withSupportStreamEvents,
 } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
@@ -935,6 +938,8 @@ onAuditCommitted((rows) => {
       .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
   }
 });
+// P-1202 (TRX-976): the support inbox's events on the admin stream.
+const supportEvents = supportStreamEvents(adminStream, logger);
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
     missing: ['ADMIN_CONSOLE_ORIGIN'],
@@ -2065,9 +2070,16 @@ const app = createApp({
     memberPrompts,
     memberHelp: postgresHelpStore(database),
     memberHelpPageSize: listSetting['help.page_size'],
-    memberSupport: postgresSupportStore(database),
+    // P-1202 (GAP-MOD14-61): the staff inbox's events on the admin stream, after each commit.
+    memberSupport: withSupportStreamEvents(
+      postgresSupportStore(database),
+      supportEvents,
+      postgresSupportEventTicket(adminDatabase),
+      logger,
+    ),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
+        events: supportEvents,
         announcer: createSupportReplyAnnouncer({
           outbox: notifications.outbox,
           publish: (memberId, frame) =>

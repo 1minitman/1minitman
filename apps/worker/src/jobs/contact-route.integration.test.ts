@@ -350,6 +350,51 @@ describe.skipIf(!databaseTestsReady)('contact.route_submissions', () => {
     expect(await run([id])).toEqual({ tickets: 0, cases: 0, privacyRequests: 0, failed: 0 });
   });
 
+  test('P-1202: the job sends the support inbox one queue.counts per channel a ticket opened on, after the run; a failed publish is logged, never failing the run', async () => {
+    const sent: string[] = [];
+    let closed = 0;
+    let fail = false;
+    const events = () => ({
+      supportQueueChanged: (channel: 'web_form' | 'safety') => {
+        if (fail) return Promise.reject(new TypeError('relay down'));
+        sent.push(channel);
+        return Promise.resolve();
+      },
+      close: () => void (closed += 1),
+    });
+    const ids = [
+      await submission(),
+      await submission(),
+      await submission({
+        kind: 'safety',
+        email: `p1202-${crypto.randomUUID()}@example.invalid`,
+        category: 'threats_violence',
+      }),
+    ];
+    const logger = recordingLogger();
+    await createContactRoute({ onlyIds: ids, events }).handle({}, { database: worker, logger });
+    expect(sent).toEqual(['safety', 'web_form']);
+    expect(closed).toBe(1);
+    // Nothing opened: nothing sent, no connection made.
+    await createContactRoute({ onlyIds: ids, events }).handle({}, { database: worker, logger });
+    expect(sent).toHaveLength(2);
+    expect(closed).toBe(1);
+    // A relay that fails: logged by class, the run still succeeds.
+    fail = true;
+    const more = await submission();
+    const quiet = recordingLogger();
+    await createContactRoute({ onlyIds: [more], events }).handle(
+      {},
+      { database: worker, logger: quiet },
+    );
+    expect(quiet.lines.find((line) => line.level === 'warn')).toEqual({
+      level: 'warn',
+      message: 'support queue.counts not published',
+      fields: { error: 'TypeError' },
+    });
+    expect(closed).toBe(2);
+  });
+
   test('a poisoned row (always refused) does not stop the others; the run fails, naming only its id and error class', async () => {
     const email = `p0640-poison-${crypto.randomUUID()}@example.invalid`;
     const poisoned = await submission({ kind: 'safety', email, category: 'threats_violence' });
