@@ -3,4 +3,4 @@
 // the command again.
 
 /** The newest migration file this code knows, as `schema_migrations.name` records it. */
-export const LATEST_MIGRATION = '0340_purge_media_release_marker.sql';
+export const LATEST_MIGRATION = '0341_deck_query_plan.sql';

@@ -2,7 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import type { DeckTab } from '../application/deck-ports';
 
 /**
- * Every exclusion of `discovery_candidates()` (migration 0333's pool), by id. Each is applied again,
+ * Every exclusion of `discovery_candidates()` (migration 0333's pool, kept by 0341), by id. Each is applied again,
  * live, to every cached page before its ids become cards (`page`), by `deck_recheck()` (migration
  * 0338, P-1160), the one copy of the rules the deck's card read uses (`deckRecheck` below). It is a
  * SECURITY DEFINER with the 0007 actor guard, so it also reads the candidate's own rows (their age
