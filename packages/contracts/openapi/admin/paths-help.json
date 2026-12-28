@@ -2714,6 +2714,9 @@
           "helpful_no": {
             "type": "integer"
           },
+          "helpful_no_then_chat": {
+            "type": "integer"
+          },
           "live_revision_id": {
             "type": [
               "string",
@@ -2747,6 +2750,7 @@
           "view_count",
           "helpful_yes",
           "helpful_no",
+          "helpful_no_then_chat",
           "live_revision_id",
           "updated_by",
           "updated_at"
@@ -2810,6 +2814,9 @@
             "type": "integer"
           },
           "helpful_no": {
+            "type": "integer"
+          },
+          "helpful_no_then_chat": {
             "type": "integer"
           },
           "live_revision_id": {
@@ -2976,6 +2983,7 @@
           "view_count",
           "helpful_yes",
           "helpful_no",
+          "helpful_no_then_chat",
           "live_revision_id",
           "updated_by",
           "updated_at",

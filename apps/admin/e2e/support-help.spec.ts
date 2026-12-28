@@ -49,6 +49,9 @@ test.describe('help centre (A27, P-0743)', () => {
     const refunds = row('Refunds');
     await expect(refunds.getByTestId('help.helpful')).toHaveText('75% (9 yes, 3 no)');
     await expect(row('Refund dey').getByTestId('help.helpful')).toHaveText('No answers yet');
+    // P-1208 (GAP-MOD14-63): of the No answers, those followed by a chat from the article.
+    await expect(refunds.getByTestId('help.no_then_chat')).toHaveText('2 of 3');
+    await expect(row('Refund dey').getByTestId('help.no_then_chat')).toHaveText('0 of 0');
     await page.getByTestId('help.status').selectOption('in_review');
     await expect(page).toHaveURL(/status=in_review/);
     await expect(titles(page)).toHaveText(['Refund dey', 'Cancel Premium', 'Report someone'], {
@@ -243,6 +246,18 @@ test.describe('help centre (A27, P-0743)', () => {
     // The fake API answers 412 unless If-Match is the version it holds ("1"): the save proves it.
     await expect(page.getByTestId('help.facts')).toContainText('Draft');
     await expect(page.getByTestId('help.back_to_draft')).toHaveCount(0);
+  });
+
+  test('P-1208: the facts show how many No answers were followed by a chat (GAP-MOD14-63)', async ({
+    page,
+  }) => {
+    await open(page, `/support/help/articles/${DRAFT_EN}`);
+    const facts = page.getByTestId('help.facts');
+    await expect(facts.getByTestId('help.helpful')).toHaveText('75% (9 yes, 3 no)');
+    await expect(facts.getByTestId('help.no_then_chat')).toHaveText('2 of 3');
+    await expect(facts).toContainText('No, then chat');
+    await expect(facts).toContainText('those followed by a support chat opened from this article');
+    await expect(facts).not.toContainText('not counted');
   });
 
   test('a published article being edited says members keep the live version', async ({ page }) => {
