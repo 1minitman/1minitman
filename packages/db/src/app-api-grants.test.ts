@@ -706,6 +706,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'waitlist_count_outside(p_country iso_country)': 'definer',
   'waitlist_join(p_id uuid, p_channel text, p_identifier_hash sha256_hash, p_identifier_enc bytea, p_city_id integer, p_city_text text, p_country text, p_locale app_locale, p_marketing_opt_in boolean, p_confirm_token_hash sha256_hash, p_campaign_code text, p_ref_code text, p_src text, p_source_page text, p_consent_text_hash sha256_hash, p_consent_text_version text)':
     'definer',
+  'waitlist_unsubscribe(p_token_hash sha256_hash)': 'definer',
   'withdraw_verification(p_user uuid)': 'definer',
 };
 
