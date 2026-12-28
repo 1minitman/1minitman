@@ -47,6 +47,13 @@ export const OUTBOX_MAX_FAULTS = 3;
  */
 export const OUTBOX_RATE_LIMIT_WAIT_MS = 30_000;
 
+/**
+ * P-1166 (TRX-940): how long an item waits after a 4xx that says "try again soon" (`backoff`:
+ * `idempotency_in_progress`, `media_not_ready`, …). Each such answer also counts towards
+ * OUTBOX_MAX_FAULTS, so it is never retried forever.
+ */
+export const OUTBOX_RETRY_LATER_MS = 30_000;
+
 const PayloadSchema = z.record(
   z.string(),
   z.union([z.string(), z.number(), z.boolean(), z.null()]),
@@ -79,7 +86,11 @@ export const OUTBOX_KEY = defineKey('outbox.v1', z.array(z.unknown()), []);
 
 /** Why an item left the queue without being sent. */
 export type DropReason =
-  /** The API answered that it will never take it. `error` is that answer. */
+  /**
+   * The API answered that it will never take it, or (P-1166) that what it acted on has changed
+   * since (a `refresh` answer: 412, 409 `deletion_state`, …), so sending it again cannot work.
+   * `error` is that answer; the owner puts back what the member sees.
+   */
   | 'refused'
   /** Older than OUTBOX_MAX_AGE_MS. */
   | 'expired'
@@ -123,12 +134,27 @@ export interface FlushResult {
  * sent (1MM-STD-13 section 3). An answer that is not the server's (a gateway's error page, a
  * fault in the sender) is never read as a refusal: the item stays.
  */
-const isFinal = (error: AppError) =>
+const fromServer4xx = (error: AppError) =>
   error.status !== null &&
   error.status >= 400 &&
   error.status < 500 &&
-  error.reason !== 'bad_response' &&
-  (error.retry === 'never' || error.retry === 'fix' || error.retry === 'upgrade');
+  error.reason !== 'bad_response';
+const isFinal = (error: AppError) =>
+  fromServer4xx(error) &&
+  (error.retry === 'never' ||
+    error.retry === 'fix' ||
+    error.retry === 'upgrade' ||
+    // P-1166: the state changed under the item; the owner's screen reads it afresh.
+    error.retry === 'refresh');
+/**
+ * P-1166: the session, not the item. The API client has already renewed the token and tried once
+ * (`signedFetch`); a 401 or an `auth` answer after that, or the client's own "no session left"
+ * (401 `session_expired`, never sent), means nothing can be sent as this member now. The item is
+ * kept and not counted; a new access token starts the next run (`reconnect.ts`), and sign-out
+ * clears the queue.
+ */
+const isSessionGone = (error: AppError) =>
+  error.status === 401 || (fromServer4xx(error) && error.retry === 'auth');
 
 interface OutboxDeps {
   storage: Kv;
@@ -276,16 +302,32 @@ export const createOutbox = ({
           await sender.send(item);
         } catch (thrown) {
           const error = toAppError(thrown);
+          // P-1166 (TRX-940): every 4xx is about this item or the session, so one refused item
+          // never holds up the rest of the run.
+          if (isSessionGone(error)) break;
           if (isFinal(error)) {
             drop('refused', error);
             continue;
           }
-          if (error.status === 429) {
-            // The answer's Retry-After (P-1012), or the outbox's own wait when it gives none.
+          if (error.status === 429 || (fromServer4xx(error) && error.retry === 'after')) {
+            // The answer's Retry-After (P-1012) or `until` (423 `locked`, 409 `cooldown`), or the
+            // outbox's own wait when it gives none. Only this item and its kind wait.
             const at = now();
             const until = waitEndsAt(error, at);
             const notBefore = until !== null && until > at ? until : at + OUTBOX_RATE_LIMIT_WAIT_MS;
             update({ ...item, notBefore });
+            passOver(item, notBefore);
+            continue;
+          }
+          if (fromServer4xx(error) && error.retry === 'backoff') {
+            // "Try again soon" (409 `idempotency_in_progress`: the same client id is still being
+            // handled). This item waits; it counts as a fault so it cannot come back forever.
+            if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
+              drop('faulty', error);
+              continue;
+            }
+            const notBefore = now() + OUTBOX_RETRY_LATER_MS;
+            update({ ...item, faults: item.faults + 1, notBefore });
             passOver(item, notBefore);
             continue;
           }

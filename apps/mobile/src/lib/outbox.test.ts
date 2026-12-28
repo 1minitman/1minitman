@@ -1,5 +1,5 @@
 import { createMMKV } from 'react-native-mmkv';
-import { clientError, errorFromResponse } from './errors';
+import { AppError, clientError, errorFromResponse } from './errors';
 import { useNetworkStore } from './network';
 import {
   createOutbox,
@@ -8,6 +8,7 @@ import {
   OUTBOX_MAX_AGE_MS,
   OUTBOX_MAX_FAULTS,
   OUTBOX_MAX_ITEMS,
+  OUTBOX_RETRY_LATER_MS,
   outbox as appOutbox,
   useOutboxStore,
   type OutboxItem,
@@ -307,6 +308,164 @@ describe('outbox', () => {
       clock += OUTBOX_RATE_LIMIT_WAIT_MS;
       await expect(after.flush()).resolves.toMatchObject({ sent: 1, left: 0 });
     });
+  });
+
+  describe('one refused item never holds up the run (P-1166, TRX-940)', () => {
+    /** Two kinds queued: the first item of `test.support` gets `failure`, the rest go. */
+    const queued = (failure: unknown) => {
+      const support = fakeServer();
+      const reactions = fakeServer();
+      const outbox = make();
+      const onDropped = jest.fn();
+      outbox.registerSender('test.support', { send: support.send, onDropped });
+      outbox.registerSender('test.reaction', { send: reactions.send });
+      const first = outbox.enqueue('test.support', { target: 'first' });
+      const behind = outbox.enqueue('test.support', { target: 'behind' });
+      outbox.enqueue('test.reaction', { target: 'a' });
+      support.failNextWith(failure);
+      return { support, reactions, outbox, onDropped, first, behind };
+    };
+
+    it.each([
+      ['412 precondition_failed', 412, 'precondition_failed'],
+      ['409 deletion_state', 409, 'deletion_state'],
+      ['409 illegal_state', 409, 'illegal_state'],
+      ['422 version_not_current', 422, 'version_not_current'],
+    ])(
+      'a %s (the state changed) drops that item as refused, tells its owner, and the rest go',
+      async (_n, status, reason) => {
+        const { support, reactions, outbox, onDropped, first } = queued(problem(status, reason));
+        await expect(outbox.flush()).resolves.toEqual({
+          sent: 2,
+          visibleSent: 0,
+          dropped: 1,
+          left: 0,
+          retryAt: null,
+        });
+        expect(onDropped).toHaveBeenCalledWith(
+          first,
+          'refused',
+          expect.objectContaining({ reason }),
+        );
+        expect(support.received()).toEqual(['behind']);
+        expect(reactions.received()).toEqual(['a']);
+      },
+    );
+
+    it('a 423 locked waits until its time; only its kind waits, the other kinds go', async () => {
+      const until = new Date(clock + 90_000).toISOString();
+      const locked = errorFromResponse(
+        423,
+        {
+          type: 'tag:1minitman.com,2026:problem:locked',
+          title: 'Title',
+          status: 423,
+          instance: '/v1/thing',
+          request_id: 'req_12345678',
+          reason: 'locked',
+          until,
+        },
+        null,
+      );
+      const { support, reactions, outbox, first, behind } = queued(locked);
+      await expect(outbox.flush()).resolves.toEqual({
+        sent: 1,
+        visibleSent: 0,
+        dropped: 0,
+        left: 2,
+        retryAt: clock + 90_000,
+      });
+      expect(reactions.received()).toEqual(['a']);
+      expect(outbox.pending().map((item) => item.id)).toEqual([first?.id, behind?.id]);
+      clock += 90_000;
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, left: 0 });
+      expect(support.received()).toEqual(['first', 'behind']);
+    });
+
+    it('a 409 cooldown with no time waits OUTBOX_RATE_LIMIT_WAIT_MS, for its kind only', async () => {
+      const { reactions, outbox } = queued(problem(409, 'cooldown'));
+      await expect(outbox.flush()).resolves.toMatchObject({
+        sent: 1,
+        left: 2,
+        retryAt: clock + OUTBOX_RATE_LIMIT_WAIT_MS,
+      });
+      expect(reactions.received()).toEqual(['a']);
+    });
+
+    it('a 409 idempotency_in_progress retries that item later, counted, and the rest go', async () => {
+      const { support, reactions, outbox, onDropped, first } = queued(
+        problem(409, 'idempotency_in_progress'),
+      );
+      await expect(outbox.flush()).resolves.toEqual({
+        sent: 1,
+        visibleSent: 0,
+        dropped: 0,
+        left: 2,
+        retryAt: clock + OUTBOX_RETRY_LATER_MS,
+      });
+      expect(reactions.received()).toEqual(['a']);
+      expect(outbox.pending()[0]).toMatchObject({ id: first?.id, faults: 1 });
+      // Before its time nothing of that kind is tried; then the same id goes again, and lands once.
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 2 });
+      clock += OUTBOX_RETRY_LATER_MS;
+      await expect(outbox.flush()).resolves.toMatchObject({ sent: 2, left: 0 });
+      expect(support.calls()).toEqual([first?.id, first?.id, expect.any(String)]);
+      expect(support.received()).toEqual(['first', 'behind']);
+      expect(onDropped).not.toHaveBeenCalled();
+    });
+
+    it('"try again soon" is never forever: the item is dropped as faulty at OUTBOX_MAX_FAULTS', async () => {
+      const { support, outbox, onDropped, first } = queued(problem(409, 'idempotency_in_progress'));
+      for (let i = 1; i < OUTBOX_MAX_FAULTS; i += 1) {
+        await outbox.flush();
+        clock += OUTBOX_RETRY_LATER_MS;
+        support.failNextWith(problem(409, 'idempotency_in_progress'));
+      }
+      await expect(outbox.flush()).resolves.toMatchObject({ dropped: 1, left: 0 });
+      expect(onDropped).toHaveBeenCalledWith(
+        expect.objectContaining({ id: first?.id, faults: OUTBOX_MAX_FAULTS - 1 }),
+        'faulty',
+        expect.objectContaining({ reason: 'idempotency_in_progress' }),
+      );
+      expect(support.received()).toEqual(['behind']);
+    });
+
+    it.each([
+      ['a 401 after the client renewed the token', () => problem(401, 'unauthenticated')],
+      ['a 403 reauth_required', () => problem(403, 'reauth_required')],
+      [
+        'the client\'s own "no session left" (never sent)',
+        () =>
+          new AppError({
+            reason: 'session_expired',
+            status: 401,
+            requestId: null,
+            retry: 'never',
+            fields: [],
+            upsell: null,
+            until: null,
+            retryAfterSeconds: null,
+          }),
+      ],
+    ])(
+      '%s keeps every item, uncounted and unreported as refused, for the next session',
+      async (_n, failure) => {
+        const { support, reactions, outbox, onDropped, first } = queued(failure());
+        await expect(outbox.flush()).resolves.toEqual({
+          sent: 0,
+          visibleSent: 0,
+          dropped: 0,
+          left: 3,
+          retryAt: null,
+        });
+        expect(onDropped).not.toHaveBeenCalled();
+        expect(outbox.pending()[0]).toMatchObject({ id: first?.id, faults: 0 });
+        // A new token: the next run sends them all, in order.
+        await expect(outbox.flush()).resolves.toMatchObject({ sent: 3, left: 0 });
+        expect(support.received()).toEqual(['first', 'behind']);
+        expect(reactions.received()).toEqual(['a']);
+      },
+    );
   });
 
   it('drops an item the server refuses for good, tells its owner, and carries on with the rest', async () => {
