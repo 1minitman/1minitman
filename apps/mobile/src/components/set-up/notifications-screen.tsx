@@ -64,7 +64,7 @@ const Sample = ({
 /**
  * C7 · Notifications (M-C7 board, MOD-03-MOB-05): the push primer. Not part of sign-up: push is
  * asked in context at the first match (MOD-11 rule 11), so it has no progress bar and D5 opens it
- * (through the link map, once D5 exists). "Turn on notifications" asks the system, then registers
+ * ("Get notified when … replies", P-1192) while push has never been asked. "Turn on notifications" asks the system, then registers
  * this device's token with what was allowed (`POST /v1/me/push-tokens`; a refusal is registered
  * too, so NT1 can say "Off in phone settings"). Without a token (GAP-MOD03-106) nothing is
  * registered. "Not now" and Back return where it was opened from. The plan's discreet-mode

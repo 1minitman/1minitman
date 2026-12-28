@@ -182,6 +182,12 @@ export const PLACEHOLDER_COPY = {
   'settings.dataSaverHint': 'GAP-MOD03-119',
   // GAP-MOD15-38: 1 (P-1179, W08's line on how many photos a shared story includes)
   'w08.photos': 'GAP-MOD15-38',
+  // GAP-MOD08-70: 4 (P-1192, the microphone primer before the system prompt and Open Settings after a
+  // refusal, in PM8, D9 and MF2)
+  'voice.primer.body': 'GAP-MOD08-70',
+  'voice.primer.allow': 'GAP-MOD08-70',
+  'voice.primer.notNow': 'GAP-MOD08-70',
+  'voice.openSettings': 'GAP-MOD08-70',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -204,6 +210,8 @@ export type PlaceholderGap =
   | 'GAP-MOD03-119'
   // P-1179: W08's story photos line, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD15-38'
+  // P-1192: the microphone primer and Open Settings, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD08-70'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.

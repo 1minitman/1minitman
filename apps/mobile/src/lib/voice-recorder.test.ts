@@ -13,9 +13,13 @@ const mockRecorder = {
 };
 let mockDuration = 0;
 const mockPermission = jest.fn(async () => ({ granted: true }));
+// What the system answered so far (P-1192): asked already unless a test says otherwise.
+const mockCurrent = jest.fn(async () => ({ granted: false, status: 'denied' }));
 const mockMode = jest.fn(async (_mode: unknown) => undefined);
 jest.mock('expo-audio', () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
+  PermissionStatus: { UNDETERMINED: 'undetermined', GRANTED: 'granted', DENIED: 'denied' },
+  getRecordingPermissionsAsync: () => mockCurrent(),
   requestRecordingPermissionsAsync: () => mockPermission(),
   setAudioModeAsync: (mode: unknown) => mockMode(mode),
   useAudioRecorder: () => mockRecorder,
@@ -28,6 +32,7 @@ beforeEach(() => {
   mockDuration = 0;
   mockRecorder.uri = 'file:///answer.m4a';
   mockPermission.mockResolvedValue({ granted: true });
+  mockCurrent.mockResolvedValue({ granted: false, status: 'denied' });
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
     appStateListener = listener as (state: AppStateStatus) => void;
     return { remove: jest.fn() } as never;
@@ -75,4 +80,50 @@ test('at the cap it stops on its own', async () => {
   mockDuration = 10_000;
   await act(async () => rerender(undefined));
   expect(mockRecorder.stop).toHaveBeenCalled();
+});
+
+// P-1192 (TRX-966, store S17): the system prompt never comes first.
+test('never asked: Record shows the primer and does not ask the system', async () => {
+  mockCurrent.mockResolvedValue({ granted: false, status: 'undetermined' });
+  const { result } = await renderHook(() => useVoiceRecorder(20_000));
+  await act(() => result.current.start());
+  expect(result.current.phase).toBe('primer');
+  expect(mockPermission).not.toHaveBeenCalled();
+  expect(mockRecorder.record).not.toHaveBeenCalled();
+});
+
+test("the primer's Allow asks the system, then records", async () => {
+  mockCurrent.mockResolvedValue({ granted: false, status: 'undetermined' });
+  const { result } = await renderHook(() => useVoiceRecorder(20_000));
+  await act(() => result.current.start());
+  await act(() => result.current.allow());
+  expect(mockPermission).toHaveBeenCalledTimes(1);
+  expect(mockRecorder.record).toHaveBeenCalledWith({ forDuration: 20 });
+  expect(result.current.phase).toBe('recording');
+});
+
+test("the primer's Allow, refused by the system: denied, nothing records", async () => {
+  mockCurrent.mockResolvedValue({ granted: false, status: 'undetermined' });
+  mockPermission.mockResolvedValue({ granted: false });
+  const { result } = await renderHook(() => useVoiceRecorder(20_000));
+  await act(() => result.current.start());
+  await act(() => result.current.allow());
+  expect(result.current.phase).toBe('denied');
+  expect(mockRecorder.record).not.toHaveBeenCalled();
+});
+
+test("the primer's Not now goes back to Record without asking", async () => {
+  mockCurrent.mockResolvedValue({ granted: false, status: 'undetermined' });
+  const { result } = await renderHook(() => useVoiceRecorder(20_000));
+  await act(() => result.current.start());
+  await act(async () => result.current.notNow());
+  expect(result.current.phase).toBe('idle');
+  expect(mockPermission).not.toHaveBeenCalled();
+});
+
+test('already allowed: Record records with no primer', async () => {
+  mockCurrent.mockResolvedValue({ granted: true, status: 'granted' });
+  const { result } = await renderHook(() => useVoiceRecorder(20_000));
+  await act(() => result.current.start());
+  expect(result.current.phase).toBe('recording');
 });

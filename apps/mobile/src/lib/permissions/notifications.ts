@@ -21,6 +21,10 @@ export const permissionOf = (response: Response): PushPermission | null => {
   return 'denied';
 };
 
+/** What the member allowed so far, without asking: null while the system has never asked (D5). */
+export const pushAccess = async (): Promise<PushPermission | null> =>
+  permissionOf(await Notifications.getPermissionsAsync());
+
 /** The system prompt (only after C7's primer). */
 export const askForPush = async (): Promise<PushPermission> =>
   permissionOf(await Notifications.requestPermissionsAsync()) ?? 'denied';
