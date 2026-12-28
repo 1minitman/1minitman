@@ -40,6 +40,15 @@ import type { RetentionCounts, RetentionPart } from './parts';
 // by the prefix siteMediaPrefix(id), after the storage deletes and before the row goes. The
 // placeholder deployer (no CDN copy exists without OPS-01) skips it; an unavailable or refusing
 // host throws, which rolls the item's transaction back, so it waits for the next run.
+//
+// GAP-MOD15-33 (P-1180, TRX-954): a third cohort, abandoned uploads. An item still `uploading`
+// (its upload URL was issued, the complete check never passed) or `rejected` (the complete check
+// failed) is due ABANDONED_UPLOAD_HOURS after `created_at`, when the upload URL was issued. The
+// URL lives at most an hour (media.upload.url_ttl_seconds, 60..3600), so nothing due can still be
+// uploading. Kept, and counted in `keptAttached`, while any content names it, draft or live
+// (ATTACHED). Its original goes the same way as the other cohorts (a rejected upload's was
+// usually deleted by the API already: a missing object counts as deleted); it has no renditions
+// (cms.media.process takes only ready items) and never reached the website, so no CDN purge.
 
 /**
  * The site path prefix of a library item's files on the website CDN: the key its renditions are
@@ -61,6 +70,14 @@ export const STORY_WITHDRAWN_MEDIA_HOURS_MAX = 720;
 export const CMS_ARCHIVED_MEDIA_DAYS_KEY = 'retention.cms_archived_media_days';
 export const CMS_ARCHIVED_MEDIA_DAYS_MIN = 30;
 export const CMS_ARCHIVED_MEDIA_DAYS_MAX = 3650;
+
+/**
+ * GAP-MOD15-33 (P-1180, TRX-954): hours after `created_at` that an upload left `uploading` or
+ * `rejected` is purged. Ruled 24 h by the coordinator on 28 Dec 2026: no source names a period,
+ * and keeping unattached personal media for less time only reduces exposure. A constant, not a
+ * setting; the owner is told.
+ */
+export const ABANDONED_UPLOAD_HOURS = 24;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, Math.trunc(value)));
@@ -94,6 +111,10 @@ export interface CmsMediaCounts {
   held: number;
   /** Archived items past their days but still named by live content. */
   keptLive: number;
+  /** GAP-MOD15-33: uploads left uploading or rejected past their hours, deleted (objects and row). */
+  purgedAbandoned: number;
+  /** GAP-MOD15-33: uploads left uploading or rejected past their hours but named by content. */
+  keptAttached: number;
 }
 
 export interface CmsMediaOptions {
@@ -157,18 +178,49 @@ const archivedDue = (days: number | null) => sql`(
 
 const LIVE = sql`media_library_live_uses(m.id)`;
 
+/** Cohort c (GAP-MOD15-33): an upload left uploading or rejected, past its hours. */
+const ABANDONED_DUE = sql`(m.status IN ('uploading', 'rejected')
+  AND m.created_at < now() - make_interval(hours => ${ABANDONED_UPLOAD_HOURS}::int))`;
+
+/**
+ * Any content names item `m`, draft or live: the API's mediaUsage() fields (media foreign keys,
+ * investor and press id arrays, a dark variant, block and section content; media-store.ts), with
+ * story photos, article bodies and Open Graph images, plus every live use and snapshot
+ * (media_library_live_uses(), which also covers items approved or scheduled to go live).
+ */
+const ATTACHED = sql`(
+  EXISTS (SELECT 1 FROM site_pages x WHERE x.og_image_id = m.id)
+  OR EXISTS (SELECT 1 FROM stories x WHERE x.image_id = m.id OR m.id = ANY (x.photo_ids))
+  OR EXISTS (SELECT 1 FROM investor_documents x
+              WHERE x.file_id = m.id OR m.id = ANY (x.attachment_ids))
+  OR EXISTS (SELECT 1 FROM press_items x
+              WHERE x.file_id = m.id OR x.logo_id = m.id OR m.id = ANY (x.attachment_ids))
+  OR EXISTS (SELECT 1 FROM journal_authors x WHERE x.photo_id = m.id)
+  OR EXISTS (SELECT 1 FROM journal_articles x
+              WHERE x.hero_image_id = m.id OR x.seo ->> 'og_image' = m.id::text
+                 OR x.body::text LIKE '%' || m.id::text || '%')
+  OR EXISTS (SELECT 1 FROM media_library x WHERE x.dark_variant_id = m.id)
+  OR EXISTS (SELECT 1 FROM site_blocks x WHERE x.content::text LIKE '%' || m.id::text || '%')
+  OR EXISTS (SELECT 1 FROM site_page_sections x
+              WHERE x.inline_content::text LIKE '%' || m.id::text || '%')
+  OR ${LIVE})`;
+
 interface Selectors {
   scope: ReturnType<typeof sql>;
   /** Cohort a, due and not held. */
   withdrawn: ReturnType<typeof sql>;
   /** Cohort b, due and not named live. */
   archived: ReturnType<typeof sql>;
+  /** Cohort c, due and named by no content. */
+  abandoned: ReturnType<typeof sql>;
 }
+
+type Cohort = 'withdrawn' | 'abandoned' | 'archived';
 
 interface Claimed {
   storage_key: string;
   renditions: unknown;
-  withdrawn: boolean;
+  cohort: Cohort;
 }
 
 /** One item in its own transaction; answers which cohort it was purged in, or null. */
@@ -180,13 +232,16 @@ const purgeOne = (
   timeoutMs: number,
   signal?: AbortSignal,
   site?: SiteDeployer,
-): Promise<'withdrawn' | 'archived' | null> =>
+): Promise<Cohort | null> =>
   withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
-      SELECT m.storage_key, m.renditions, ${selectors.withdrawn} AS withdrawn
+      SELECT m.storage_key, m.renditions,
+             CASE WHEN ${selectors.withdrawn} THEN 'withdrawn'
+                  WHEN ${selectors.abandoned} THEN 'abandoned'
+                  ELSE 'archived' END AS cohort
         FROM media_library m
        WHERE m.id = ${id}::uuid AND ${selectors.scope}
-         AND (${selectors.withdrawn} OR ${selectors.archived})
+         AND (${selectors.withdrawn} OR ${selectors.archived} OR ${selectors.abandoned})
        FOR UPDATE OF m SKIP LOCKED`)) as unknown as Claimed[];
     if (!row) return null;
     const remove = (target: MediaTargets[keyof MediaTargets], objectKey: string) =>
@@ -196,7 +251,8 @@ const purgeOne = (
     const renditions: unknown =
       typeof row.renditions === 'string' ? JSON.parse(row.renditions) : row.renditions;
     for (const key of variantKeys(renditions)) await remove(targets.variants, key);
-    if (site) {
+    // An abandoned upload was never ready, so never published: no CDN copy to purge.
+    if (site && row.cohort !== 'abandoned') {
       try {
         await bounded(
           (bound) => site.purge({ prefixes: [siteMediaPrefix(id)] }, bound),
@@ -209,7 +265,7 @@ const purgeOne = (
       }
     }
     await tx.execute(sql`DELETE FROM media_library WHERE id = ${id}::uuid`);
-    return row.withdrawn ? 'withdrawn' : 'archived';
+    return row.cohort;
   });
 
 /** Purges every due item, batch by batch, until a batch purges nothing or the signal aborts. */
@@ -234,6 +290,7 @@ export const purgeCmsMedia = async (
     scope,
     withdrawn: sql`(${withdrawnDue(hours)} AND NOT ${HELD})`,
     archived: sql`(${archivedDue(days)} AND NOT ${LIVE})`,
+    abandoned: sql`(${ABANDONED_DUE} AND NOT ${ATTACHED})`,
   };
   const counts: CmsMediaCounts = {
     purgedWithdrawn: 0,
@@ -241,6 +298,8 @@ export const purgeCmsMedia = async (
     archived: 0,
     held: 0,
     keptLive: 0,
+    purgedAbandoned: 0,
+    keptAttached: 0,
   };
 
   // A withdrawn story's photo stage 1 left unarchived is archived first, due or not, so it is no
@@ -258,7 +317,8 @@ export const purgeCmsMedia = async (
     if (signal?.aborted) break;
     const due = (await database.db.execute(sql`
       SELECT m.id::text AS id FROM media_library m
-       WHERE ${scope} AND (${selectors.withdrawn} OR ${selectors.archived})
+       WHERE ${scope}
+         AND (${selectors.withdrawn} OR ${selectors.archived} OR ${selectors.abandoned})
        ORDER BY m.archived_at, m.id LIMIT ${batchSize}`)) as unknown as { id: string }[];
     if (due.length === 0) break;
     let batch = 0;
@@ -275,6 +335,7 @@ export const purgeCmsMedia = async (
       );
       if (cohort === 'withdrawn') counts.purgedWithdrawn += 1;
       if (cohort === 'archived') counts.purgedArchived += 1;
+      if (cohort === 'abandoned') counts.purgedAbandoned += 1;
       if (cohort) batch += 1;
     }
     // Every row was taken by another run or stopped being due: leave the rest to it.
@@ -283,10 +344,16 @@ export const purgeCmsMedia = async (
 
   const [row] = (await database.db.execute(sql`
     SELECT count(*) FILTER (WHERE ${withdrawnDue(hours)} AND ${HELD})::int AS held,
-           count(*) FILTER (WHERE ${archivedDue(days)} AND ${LIVE})::int AS kept_live
-      FROM media_library m WHERE ${scope}`)) as unknown as { held: number; kept_live: number }[];
+           count(*) FILTER (WHERE ${archivedDue(days)} AND ${LIVE})::int AS kept_live,
+           count(*) FILTER (WHERE ${ABANDONED_DUE} AND ${ATTACHED})::int AS kept_attached
+      FROM media_library m WHERE ${scope}`)) as unknown as {
+    held: number;
+    kept_live: number;
+    kept_attached: number;
+  }[];
   counts.held = Number(row?.held ?? 0);
   counts.keptLive = Number(row?.kept_live ?? 0);
+  counts.keptAttached = Number(row?.kept_attached ?? 0);
   return counts;
 };
 
