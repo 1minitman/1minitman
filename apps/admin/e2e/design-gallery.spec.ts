@@ -120,8 +120,14 @@ test.describe('keyboard only', () => {
 
     await page.getByRole('button', { name: 'Columns' }).focus();
     await page.keyboard.press('Enter');
+    // Opening from the keyboard focuses the first item that can change (Member cannot be hidden).
+    const city = page.getByRole('menuitemcheckbox', { name: 'City' });
+    await expect(city).toBeFocused();
+    // P-1216 (TRX-990): the menu moves focus for an arrow key in a timer, so each step waits for
+    // focus to land. Without the waits a later key could reach the item the timer then left.
     // P-1080 (TRX-856): the item the arrow keys reach draws the 2 px focus ring.
     await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Plan' })).toBeFocused();
     const focusedRing = await page.evaluate(() => {
       const item = document.activeElement!;
       return { role: item.getAttribute('role'), shadow: getComputedStyle(item).boxShadow };
@@ -129,8 +135,10 @@ test.describe('keyboard only', () => {
     expect(focusedRing.role).toBe('menuitemcheckbox');
     expect(focusedRing.shadow).toContain('inset');
     expect(focusedRing.shadow).toContain('0px 0px 0px 2px');
-    await page.getByRole('menuitemcheckbox', { name: 'City' }).focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(city).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(city).toHaveAttribute('aria-checked', 'false');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('columnheader', { name: 'City' })).toHaveCount(0);
   });
