@@ -67,7 +67,10 @@ import {
 } from '../schemas/admin-safety';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import { ETagSchema } from '../schemas/primitives';
-import { SanctionsLadderSchema, SanctionsLadderWriteSchema } from '../schemas/sanctions-ladder';
+import {
+  AdminSanctionsLadderSchema,
+  SanctionsLadderWriteSchema,
+} from '../schemas/sanctions-ladder';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -637,7 +640,7 @@ export const adminSanctionsLadderGetRoute = createRoute({
     200: {
       description: 'The ladder.',
       headers: z.object({ ETag: ETagSchema }),
-      content: body(SanctionsLadderSchema),
+      content: body(AdminSanctionsLadderSchema),
     },
   },
 });

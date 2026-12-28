@@ -625,6 +625,11 @@ export const AdminSanctionReasonSchema = z
     sort: z.number().int(),
     /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
     etag: z.string(),
+    /**
+     * P-1204 (GAP-MOD09-93): the change to this code waiting for a second admin, if any (the
+     * newest pending `sanction_reason.update` not past its expiry); A16 sends no second one.
+     */
+    pending_approval_id: z.uuid().nullable(),
   })
   .openapi('AdminSanctionReason');
 export const AdminSanctionReasonListSchema = z

@@ -16,6 +16,7 @@ export {
   LADDER_ACTION,
   LADDER_PERMISSION,
   ladderExecutor,
+  pendingLadderChange,
   priorSanctions,
   readLadder,
   registerLadderExecutor,

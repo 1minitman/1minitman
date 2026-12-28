@@ -50,6 +50,7 @@ const reason = (over: Partial<SanctionReason> = {}): SanctionReason => ({
   is_active: true,
   sort: 10,
   etag: 'abc123',
+  pending_approval_id: null,
   ...over,
 });
 
