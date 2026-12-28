@@ -641,6 +641,24 @@ describe.skipIf(!ready)('0340 · the media release bounded by a marker (P-1154)'
     }
   }, 300_000);
 
+  test('the claim-join guard: every hold check before a join runs in a MATERIALIZED CTE', async () => {
+    const [row] = await owner<{ def: string }[]>`
+      SELECT pg_get_functiondef(p.oid) AS def FROM pg_proc p
+       WHERE p.proname = 'purge_messages' AND p.pronamespace = 'public'::regnamespace`;
+    const count = (needle: string) => row!.def.split(needle).length - 1;
+    // Not a plan check (no setting forces the bad plan): the definition must keep the fence. Without
+    // it the planner may re-run message_purge_held() per message row (the claim-join hazard, P-1154:
+    // 842 and 862 hold checks for a batch of 10).
+    expect({
+      claimJoinHazardGuard: {
+        picked: count('picked AS MATERIALIZED ('),
+        carriers: count('carriers AS MATERIALIZED ('),
+        kept: count('kept AS MATERIALIZED ('),
+        notMaterialized: count('NOT MATERIALIZED'),
+      },
+    }).toEqual({ claimJoinHazardGuard: { picked: 3, carriers: 2, kept: 1, notMaterialized: 0 } });
+  });
+
   test('a carrier that goes unstamps the other carriers of an asset not yet released, and no other', async () => {
     const seen = await rolledBack(async (tx) => {
       const t = await thread(tx, null, []);
