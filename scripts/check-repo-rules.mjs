@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkRecords, renderBoard } from './records.mjs';
+import { fg3Problems, scanFg3 } from '../packages/tokens/fg3-text.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const problems = [];
@@ -116,6 +117,11 @@ if (branch.startsWith('records-sweep-')) {
       'docs/1MM-LOG-01-PROGRESS.md: a records sweep leaves the board current (pnpm records:board).',
     );
 }
+
+// ---- 4. Text in fg-3 (P-1199, TRX-973): light fg-3 is under 4.5:1 on surface and sunken, so
+// every text use of it is checked and listed in packages/tokens/fg3-text.mjs. Here, not only in
+// the tokens package's test, because that test's cached result does not see other workspaces.
+problems.push(...fg3Problems(scanFg3(root)));
 
 if (problems.length > 0) {
   console.error(`Repository rules broken:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
