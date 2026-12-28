@@ -25,6 +25,10 @@ import {
  * or reused; the API refuses to unarchive one while a withdrawn story uses it. Deleting their
  * objects is stage 2 (a retention period counsel sets).
  *
+ * P-1187 (TRX-961): a photo promoted from the story's share (`media_library.source_story_id`, 0344)
+ * is the story's photo even once an editor dropped it from photo_ids, so it is archived here too
+ * and the cms-media retention part deletes it within 24 h.
+ *
  * P-1179 (TRX-953, GAP-MOD15-30; coordinator, 28 Dec 2026): the photos a story share attached
  * (`web_uploads` on the share's `contact_submissions` row) are deleted, object then row, once
  * either partner has withdrawn or declined (`story_consents.withdrawn_at`), well within DN-18's
@@ -52,7 +56,8 @@ const DUE = sql`(s.consent_status = 'withdrawn'
     OR EXISTS (SELECT 1 FROM story_consents c WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))
   AND (s.status <> 'archived' OR s.consent_status <> 'withdrawn'
     OR EXISTS (SELECT 1 FROM media_library m
-                WHERE (m.id = s.image_id OR m.id = ANY (s.photo_ids)) AND m.archived_at IS NULL))`;
+                WHERE (m.id = s.image_id OR m.id = ANY (s.photo_ids) OR m.source_story_id = s.id)
+                  AND m.archived_at IS NULL))`;
 
 /** Archives a withdrawn story's photos in the media library (P-1054, M10); answers how many. */
 export const archiveStoryPhotos = async (
@@ -64,7 +69,7 @@ export const archiveStoryPhotos = async (
        SET archived_at = now(), version = m.version + 1, updated_at = now()
       FROM stories s
      WHERE s.id = ${storyId}::uuid
-       AND (m.id = s.image_id OR m.id = ANY (s.photo_ids))
+       AND (m.id = s.image_id OR m.id = ANY (s.photo_ids) OR m.source_story_id = s.id)
        AND m.archived_at IS NULL
     RETURNING m.id`)) as unknown as unknown[];
   return archived.length;

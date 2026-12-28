@@ -58,6 +58,9 @@ import {
   AdminCmsStoryListQuerySchema,
   AdminCmsStoryPageSchema,
   AdminCmsStoryPatchSchema,
+  AdminCmsStoryPhotoRemoveSchema,
+  AdminCmsStoryPhotosPromoteSchema,
+  AdminCmsStoryPhotosSchema,
   AdminCmsStorySchema,
 } from '../schemas/admin-cms-collections';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
@@ -631,6 +634,46 @@ export const adminCmsStoryWithdrawRoute = createRoute({
   },
 });
 
+export const adminCmsStoryPhotosPromoteRoute = createRoute({
+  ...common,
+  method: 'post',
+  path: '/cms/stories/{id}/photos',
+  summary: "Use a story share's photos in the story",
+  description:
+    "The only way into a story's `photo_ids` (P-1187, TRX-961). Each upload must be a clean, metadata-stripped JPEG `story_photo` of the share this story was written from (a share whose partners' confirmations belong to no other story; the first promotion links them to this one), with no partner withdrawn and no legal hold; the story must hold the `photos` scope, its consent and its consent reference. Without `third_parties_checked: true` (no one but the couple and no minor shown, GAP-MOD15-39) it is 422 `third_parties_unchecked` before anything is read. Any refusal is 422 on its path, nothing written. Each photo is copied to a new library item (an image, `model_release` under the story's consent reference, not yet processed: publishing waits for `cms.media.process`, 422 `media_unprocessed`). An upload promoted already answers its existing item; one that changes nothing writes nothing. More than 3 photos in all is 422. Audited once as `cms.story.photos_promote`.",
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id, headers: editHeaders, body: json(AdminCmsStoryPhotosPromoteSchema) },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The story, with its new `ETag`, and the promoted items.',
+      content: { 'application/json': { schema: AdminCmsStoryPhotosSchema } },
+    },
+  },
+});
+
+export const adminCmsStoryPhotoRemoveRoute = createRoute({
+  ...common,
+  method: 'delete',
+  path: '/cms/stories/{id}/photos/{mediaId}',
+  summary: 'Remove a promoted photo from a story',
+  description:
+    "Before the story was ever published (P-1187, rule f): the photo leaves `photo_ids` and its library item is deleted with its files, so the share's upload can be promoted again. A story published, scheduled or once live is 409 `illegal_state`, as is a photo other content names; a photo not promoted for this story is 404. Audited as `cms.story.photos_unpromote`.",
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: {
+    params: z.object({ id: z.uuid(), mediaId: z.uuid() }),
+    headers: editHeaders,
+    body: json(AdminCmsStoryPhotoRemoveSchema),
+  },
+  responses: {
+    ...problemResponses(...EDIT_PROBLEMS),
+    200: {
+      description: 'The story, with its new `ETag`.',
+      content: { 'application/json': { schema: AdminCmsStorySchema } },
+    },
+  },
+});
+
 export const adminCmsInvestorFinanceSignoffRoute = createRoute({
   ...common,
   method: 'post',
@@ -654,6 +697,8 @@ export const ADMIN_CMS_STORY_CAREER_INVESTOR_ROUTES = [
   ...resourceList(adminCmsStoryRoutes),
   adminCmsStoryConsentsRoute,
   adminCmsStoryWithdrawRoute,
+  adminCmsStoryPhotosPromoteRoute,
+  adminCmsStoryPhotoRemoveRoute,
   ...resourceList(adminCmsJobRoutes),
   ...resourceList(adminCmsInvestorDocumentRoutes),
   adminCmsInvestorFinanceSignoffRoute,

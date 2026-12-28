@@ -116,7 +116,8 @@ export interface CmsMediaDeps {
   logger: Logger;
 }
 
-const ITEM = sql`m.id::text AS id, m.kind, m.mime_type, m.bytes, m.width, m.height,
+/** The columns of an item as `itemOf` reads them (`m` is media_library). */
+export const ITEM = sql`m.id::text AS id, m.kind, m.mime_type, m.bytes, m.width, m.height,
   m.alt_text_key, m.decorative, m.caption_key, m.credit, m.source_url, m.licence, m.licence_url,
   m.licence_ref, m.consent_ref, m.model_release_ref, m.is_real_member_or_model,
   m.focal_point[0] AS focal_x, m.focal_point[1] AS focal_y, m.dark_variant_id::text AS dark_variant_id,
@@ -128,7 +129,7 @@ const instantOrNull = (value: unknown) =>
   value === null || value === undefined ? null : isoInstant(value);
 
 /** One item as the contract shows it: never its key or its hash. */
-const itemOf = (row: Row, usageCount: number): Row => ({
+export const itemOf = (row: Row, usageCount: number): Row => ({
   id: row.id,
   kind: row.kind,
   mime_type: row.mime_type,
@@ -553,11 +554,13 @@ export const createCmsMediaService = (deps: CmsMediaDeps): CmsMediaService => {
           issues.push(contentIssue('dark_variant_id', 'invalid', 'Not the item itself'));
         }
         // P-1054 (TRX-830, M10 stage 1): a photo of a story whose consent was withdrawn stays
-        // archived; the couple's withdrawal is not undone from the library.
+        // archived; the couple's withdrawal is not undone from the library. P-1187: a photo
+        // promoted for the story counts too, even once dropped from its photo_ids.
         if (fields.archived === false && before.archived_at !== null) {
           const [withdrawn] = (await tx.execute(sql`
             SELECT 1 FROM stories s
-             WHERE (s.image_id = ${id}::uuid OR ${id}::uuid = ANY (s.photo_ids))
+             WHERE (s.image_id = ${id}::uuid OR ${id}::uuid = ANY (s.photo_ids)
+                    OR s.id = (SELECT source_story_id FROM media_library WHERE id = ${id}::uuid))
                AND (s.consent_status = 'withdrawn' OR s.withdrawn_at IS NOT NULL
                     OR EXISTS (SELECT 1 FROM story_consents c
                                 WHERE c.story_id = s.id AND c.withdrawn_at IS NOT NULL))
