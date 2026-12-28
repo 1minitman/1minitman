@@ -269,7 +269,8 @@ redeploying the previous deployment.
 
 Names only, from `.env.example`. **TF** = set by Terraform as a plain variable. **Sealed** = added
 by the owner in the Railway dashboard (service, Variables, New variable, then the variable's menu,
-Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform.
+Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform. **Var** = a plain
+variable (not a secret) added by the owner in the Railway dashboard.
 
 | Name                                                          | api | worker | How    | Value comes from                                                                                                                                                                            |
 | ------------------------------------------------------------- | --- | ------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -310,6 +311,28 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes | yes    | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                                                                                     |
 | `ALERTS_EMAIL_TO`, `ALERTS_EMAIL_FROM`                        |     | yes    | Unset  | Owner item (P-1087): the on-call alias, and a sender on the Resend domain (else `EMAIL_FROM`); unset, alerts by e-mail are off and the worker warns at startup                              |
 | `ALERTS_CHAT_WEBHOOK_URL`                                     |     | yes    | Unset  | Owner item (P-1087): the team chat's incoming webhook (a secret: Sealed once set); unset, alerts by chat are off and the worker warns at startup                                            |
+| `PUBLIC_API_URL`                                              | yes | yes    | Var    | The API's public origin at the edge: the Twilio SMS webhook check (P-0586) and the `List-Unsubscribe` link of marketing mail (P-0612)                                                       |
+| `CMS_BUILD_TOKEN`                                             | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in the website build's env: the content export (MOD-15-API-07)                                                                                  |
+| `CMS_PREVIEW_SECRET`                                          | yes |        | Sealed | `openssl rand -hex 32`; signs CMS preview links, and the API alone holds it (MOD-15-API-07)                                                                                                 |
+| `REDIRECT_EVENTS_SECRET`                                      | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in the website's Pages project env: `/get` and QR counts (MOD-15-API-10)                                                                        |
+| `PUBLIC_FORM_TOKEN_KEY`                                       | yes |        | Sealed | `openssl rand -base64 32`; signs website form tokens (MOD-14-API-05)                                                                                                                        |
+| `TRIAL_IDENTITY_KEY`                                          | yes | yes    | Sealed | `openssl rand -hex 32`; the keyed trial identity (P-0513); the same value on both services                                                                                                  |
+| `GOOGLE_OAUTH_WEB_CLIENT_ID`                                  | yes |        | Var    | Google Cloud console, Credentials: the web OAuth client ID (Google sign-in)                                                                                                                 |
+| `GOOGLE_OAUTH_IOS_CLIENT_ID`                                  | yes |        | Var    | Google Cloud console, Credentials: the iOS OAuth client ID                                                                                                                                  |
+| `GOOGLE_OAUTH_ANDROID_CLIENT_ID`                              | yes |        | Var    | Google Cloud console, Credentials: the Android OAuth client ID                                                                                                                              |
+| `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID`                    | yes |        | Var    | Apple Developer, Identifiers: the Services ID (website) and the app's bundle id (iOS); Apple sign-in                                                                                        |
+| `REVENUECAT_WEBHOOK_AUTH`                                     | yes |        | Sealed | Owner item (GAP-MOD10-25): the Authorization value set on the RevenueCat webhook                                                                                                            |
+| `REVENUECAT_SECRET_API_KEY`                                   |     | yes    | Sealed | Owner item (GAP-MOD10-25): RevenueCat, API keys, a secret key; store billing sync                                                                                                           |
+| `FLUTTERWAVE_SECRET_KEY`                                      | yes | yes    | Sealed | Owner item (GAP-MOD10-25): Flutterwave dashboard, API keys; the same value on both services                                                                                                 |
+| `FLUTTERWAVE_WEBHOOK_HASH`                                    | yes |        | Sealed | Owner item (GAP-MOD10-25): Flutterwave, Webhooks, the secret hash                                                                                                                           |
+| `BILLING_WEB_URL`                                             | yes |        | Var    | Owner item (GAP-MOD10-25): where web checkout sends the member back                                                                                                                         |
+| `R2_EVIDENCE_ACCESS_KEY_ID`, `R2_EVIDENCE_SECRET_ACCESS_KEY`  | yes | yes    | Unset  | Owner item (P-1055): a separate R2 token for evidence, both or neither; unset, the media token signs evidence                                                                               |
+| `SITE_BUILD_GITHUB_TOKEN`                                     |     | yes    | Sealed | Fine-grained GitHub token, Actions read and write on this repository only: website publishing (P-1128)                                                                                      |
+| `SITE_BUILD_GITHUB_REPOSITORY`                                |     | yes    | Var    | `owner/name` of this repository                                                                                                                                                             |
+| `SITE_BUILD_WORKFLOW`, `SITE_BUILD_REF`                       |     | yes    | Var    | `site-publish.yml`, and the branch it is dispatched on                                                                                                                                      |
+| `CLOUDFLARE_SITE_TOKEN`                                       |     | yes    | Sealed | Cloudflare token: Pages read and edit, Zone cache purge; never Terraform's `CLOUDFLARE_API_TOKEN`                                                                                           |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT_SITE`      |     | yes    | Var    | The Cloudflare account id, and the site's Pages project (`1minitman-<environment>-site`)                                                                                                    |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`              |     | yes    | Sealed | `terraform output -raw access_header_check_client_id` and `_client_secret`: the site publish smoke behind Access                                                                            |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
@@ -543,6 +566,13 @@ data and never goes in the repository.
    `app_queue`. Without it the worker creates them as the login, and the next `pnpm db:roles` stops
    with a hint: connect as the queue login and run `REASSIGN OWNED BY <queue login> TO app_queue;`
    and the `ALTER ROLE` above.
+   Statement limits (P-1144): every `pnpm db:roles`, the deploy's own included, sets
+   `statement_timeout` on each login for this database only (member API 5 s, admin API 15 s,
+   worker 120 s; none for the migration, queue and backup logins). It needs the right to alter
+   those logins, which the role that created them has (the Neon owner). If the migration login
+   cannot (a dedicated migrator, GAP-MOD00-43 (c)), `db:roles` prints a warning per login and
+   carries on: then run, as the Neon owner, once per login,
+   `ALTER ROLE <login> IN DATABASE <database> SET statement_timeout = '<5000ms|15000ms|120000ms>';`.
 5. Add the sealed variables of the table to each service.
 6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
    merge into `develop` then migrates, deploys and runs the smoke check. No repository is

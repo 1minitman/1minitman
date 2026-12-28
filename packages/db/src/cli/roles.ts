@@ -31,6 +31,9 @@ try {
       'local login users ready (minitman_api, minitman_admin, minitman_worker, minitman_queue, minitman_backup)',
     );
   }
+  // P-1144 (TRX-918): the statement limit per login, after the logins exist.
+  await sql.unsafe(readFileSync(join(dir, 'login-limits.sql'), 'utf8')).simple();
+  console.log('statement limits per login applied');
 } finally {
   await sql.end();
 }

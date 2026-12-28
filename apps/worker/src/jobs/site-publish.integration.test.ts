@@ -5,16 +5,30 @@ import postgres from 'postgres';
 import type { FailureNotifier, JobFailure } from '../platform/failure-notifier';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
-import type { BuildOutcome, SiteDeployer } from '../site/deployer';
+import {
+  SiteDeployRefusedError,
+  SiteDeployUnavailableError,
+  type SiteDeployer,
+} from '../site/deployer';
+import { fakeSiteDeployer } from '../site/deployer-fake.test-support';
+import { createSiteDeployerSource, readCloudflareZoneId } from '../site/placeholders';
 import { contentSchedule } from './content-schedule';
-import { changedPaths, createSitePublish, MAX_PATHS, type Step } from './site-publish';
+import {
+  changedPaths,
+  createSitePublish,
+  MAX_PATHS,
+  notConfiguredNoticeId,
+  type SitePublishOptions,
+  type Step,
+} from './site-publish';
 import { createSiteRebuild, REBUILD_EVERY_HOURS, siteRebuild } from './site-rebuild';
 
 // MOD-15-WRK-01a on PostgreSQL (P-0853, TRX-627; exit test "Publish, failure and rollback
 // proven"; coordinator rulings of 22 Dec 2026). `site.publish` builds once for every queued run
 // through a fake deployer and records each step; a failed build or smoke test rolls the Pages
 // deployment back (rolled_back, job.failed); a rollback that fails, or nothing to roll back to,
-// leaves the runs failed; with no deployer the runs wait, logged once (Q2). `content.schedule`
+// leaves the runs failed; not configured (the placeholder refuses), the runs wait as
+// `not_configured` with one job.failed a UTC day (P-1128). `content.schedule`
 // publishes a due item and queues one site-wide run; `site.rebuild` queues one when a section
 // window passes, and never a second while one is queued. Fixtures are written by the owner with
 // triggers off (replica mode) and removed after; the suites share one database, so the publish
@@ -26,46 +40,6 @@ const at = (minutes: number) => new Date(Date.now() + minutes * MINUTE).toISOStr
 const letters = randomUUID()
   .slice(0, 8)
   .replace(/[0-9]/g, (d) => 'ghijklmnop'[Number(d)]!);
-
-/** A deployer that records its calls; each behaviour can be switched to a failure. */
-const fakeDeployer = (
-  options: {
-    live?: string | null;
-    build?: BuildOutcome;
-    smokeFails?: string[];
-    rollbackFails?: boolean;
-    triggerThrows?: boolean;
-    liveThrows?: boolean;
-  } = {},
-) => {
-  const calls: string[] = [];
-  let builds = 0;
-  const deployer: SiteDeployer = {
-    liveDeployment: () =>
-      options.liveThrows
-        ? Promise.reject(new Error('host API answered 503'))
-        : Promise.resolve(options.live === undefined ? 'dep-live' : options.live),
-    triggerBuild: () => {
-      calls.push('trigger');
-      builds += 1;
-      if (options.triggerThrows) return Promise.reject(new Error('deploy hook answered 500'));
-      return Promise.resolve(`dep-${builds}`);
-    },
-    waitForBuild: (id) => (calls.push(`wait ${id}`), Promise.resolve(options.build ?? 'success')),
-    purge: (paths) => (calls.push(`purge ${paths.join(' ')}`), Promise.resolve()),
-    smokeTest: (paths) => (
-      calls.push(`smoke ${paths.join(' ')}`),
-      Promise.resolve(options.smokeFails ?? [])
-    ),
-    rollback: (id) => {
-      calls.push(`rollback ${id}`);
-      return options.rollbackFails
-        ? Promise.reject(new Error('rollback refused'))
-        : Promise.resolve();
-    },
-  };
-  return { deployer, calls, builds: () => builds };
-};
 
 const recordingNotifier = () => {
   const failures: JobFailure[] = [];
@@ -155,7 +129,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     const slug = `/wrk01a-${letters}`;
     const pageId = await page(slug, 'published');
     const ids = [await queued('site_pages', pageId), await queued(), await queued()];
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     const { notifier, failures } = recordingNotifier();
     const job = createSitePublish({
       deployer: () => fake.deployer,
@@ -164,7 +138,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     });
     await job.handle({}, { database: worker, logger: recordingLogger() });
     expect(fake.builds()).toBe(1);
-    expect(fake.calls).toEqual(['trigger', 'wait dep-1', `purge / ${slug}`, `smoke / ${slug}`]);
+    expect(fake.calls).toEqual(['trigger', 'status', `purge / ${slug}`, `smoke / ${slug}`]);
     for (const id of ids) {
       const row = await run(id);
       expect(row.status).toBe('succeeded');
@@ -187,19 +161,19 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
 
   test('Publish, failure and rollback proven: a failed build rolls the deployment back; the runs are rolled_back with the error and job.failed is raised', async () => {
     const id = await queued();
-    const fake = fakeDeployer({ build: 'failure' });
+    const fake = fakeSiteDeployer({ buildOutcome: 'failure' });
     const { notifier, failures } = recordingNotifier();
     await createSitePublish({
       deployer: () => fake.deployer,
       notifier: () => notifier,
       onlyIds: [id],
     }).handle({}, { database: worker, logger: recordingLogger() });
-    expect(fake.calls).toEqual(['trigger', 'wait dep-1', 'rollback dep-live']);
+    expect(fake.calls).toEqual(['trigger', 'status', 'rollback dep-live']);
     const row = await run(id);
     expect(row.status).toBe('rolled_back');
     expect(row.error).toBe('The build failed.');
     expect(row.steps.map((s) => [s.name, s.status, s.detail ?? null])).toEqual([
-      ['deploy', 'succeeded', 'deployment dep-1'],
+      ['deploy', 'succeeded', `build ${id}`],
       ['build', 'failed', 'failure'],
       ['rollback', 'succeeded', 'deployment dep-live'],
     ]);
@@ -208,7 +182,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
 
   test('Publish, failure and rollback proven: a failed smoke test and a timed-out build roll back too', async () => {
     const smoke = await queued();
-    const fake = fakeDeployer({ smokeFails: ['/'] });
+    const fake = fakeSiteDeployer({ smokeFails: ['/'] });
     const { notifier, failures } = recordingNotifier();
     await createSitePublish({
       deployer: () => fake.deployer,
@@ -221,9 +195,10 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     });
     const slow = await queued();
     await createSitePublish({
-      deployer: () => fakeDeployer({ build: 'timeout' }).deployer,
+      deployer: () => fakeSiteDeployer({ buildOutcome: 'building' }).deployer,
       notifier: () => notifier,
       onlyIds: [slow],
+      buildTimeoutMs: 0,
     }).handle({}, { database: worker, logger: recordingLogger() });
     expect(await run(slow)).toMatchObject({ status: 'rolled_back', error: 'The build timed out.' });
     expect(failures).toHaveLength(2);
@@ -233,7 +208,11 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     const { notifier, failures } = recordingNotifier();
     const refused = await queued();
     await createSitePublish({
-      deployer: () => fakeDeployer({ build: 'failure', rollbackFails: true }).deployer,
+      deployer: () => {
+        const fake = fakeSiteDeployer({ buildOutcome: 'failure' });
+        fake.failNext('rollback', new SiteDeployRefusedError('conflict'));
+        return fake.deployer;
+      },
       notifier: () => notifier,
       onlyIds: [refused],
     }).handle({}, { database: worker, logger: recordingLogger() });
@@ -243,14 +222,17 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect(row.steps.at(-1)).toMatchObject({ name: 'rollback', status: 'failed' });
     const first = await queued();
     await createSitePublish({
-      deployer: () => fakeDeployer({ live: null, triggerThrows: true }).deployer,
+      deployer: () => {
+        const fake = fakeSiteDeployer({ live: null });
+        fake.failNext('triggerBuild', new SiteDeployUnavailableError('server'));
+        return fake.deployer;
+      },
       notifier: () => notifier,
       onlyIds: [first],
     }).handle({}, { database: worker, logger: recordingLogger() });
     expect(await run(first)).toMatchObject({
       status: 'failed',
-      error:
-        'The publish stopped: deploy hook answered 500. There was no earlier deployment to roll back to.',
+      error: 'The publish stopped: server_error. There was no earlier deployment to roll back to.',
     });
     expect(failures.map((f) => f.jobId)).toEqual([refused, first]);
   });
@@ -270,7 +252,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await queued('site_pages', await page(editing, 'draft', { live: true })),
       await queued('press_items', item!.id),
     ];
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
       {},
       { database: worker, logger: recordingLogger() },
@@ -297,7 +279,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     });
     journal.push(article!.id);
     const ids = [await queued('journal_articles', article!.id)];
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
       {},
       { database: worker, logger: recordingLogger() },
@@ -320,7 +302,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await queued('site_pages', await page(gone, 'archived')),
       await queued('site_pages', await page(kept, 'published')),
     ];
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     await createSitePublish({ deployer: () => fake.deployer, onlyIds: ids }).handle(
       {},
       { database: worker, logger: recordingLogger() },
@@ -332,7 +314,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
         ?.split(' ')
         .slice(1)
         .sort();
-    expect(fake.calls.map((c) => c.split(' ')[0])).toEqual(['trigger', 'wait', 'purge', 'smoke']);
+    expect(fake.calls.map((c) => c.split(' ')[0])).toEqual(['trigger', 'status', 'purge', 'smoke']);
     expect(paths('purge')).toEqual(['/', gone, kept].sort());
     expect(paths('smoke')).toEqual(['/', kept].sort());
     for (const id of ids) expect((await run(id)).status).toBe('succeeded');
@@ -345,7 +327,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       await queued('site_pages', await page(`/cap-a-${letters}`, 'published')),
       await queued('site_pages', await page(`/cap-b-${letters}`, 'published')),
     ];
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     try {
       // Three paths (the home page and two pages) against a cap of two.
       await set('2');
@@ -356,12 +338,14 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     } finally {
       await set('50');
     }
-    expect(fake.calls.find((c) => c.startsWith('purge'))).toBe('purge /');
+    // P-1128: the whole site, by the prefix `/`.
+    expect(fake.calls.find((c) => c.startsWith('purge'))).toBe('purge-prefix /');
   });
 
   test('a failure before the deploy hook (the live deployment unreadable) fails the runs with job.failed and nothing to roll back', async () => {
     const id = await queued();
-    const fake = fakeDeployer({ liveThrows: true });
+    const fake = fakeSiteDeployer();
+    fake.failNext('liveDeployment', new SiteDeployUnavailableError('server'));
     const { notifier, failures } = recordingNotifier();
     await createSitePublish({
       deployer: () => fake.deployer,
@@ -371,41 +355,11 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     expect(fake.calls).toEqual([]);
     expect(await run(id)).toMatchObject({
       status: 'failed',
-      error: 'The publish stopped: host API answered 503.',
+      error: 'The publish stopped: server_error.',
       steps: [],
     });
     expect((await run(id)).finished_at).not.toBeNull();
     expect(failures).toEqual([{ job: 'site.publish', jobId: id, reason: 'run_failed' }]);
-  });
-
-  test('Q2: with no deployer configured the runs stay queued, logged once, with no job.failed', async () => {
-    const id = await queued();
-    const { notifier, failures } = recordingNotifier();
-    const job = createSitePublish({ notifier: () => notifier, onlyIds: [id] });
-    const logger = recordingLogger();
-    await job.handle({}, { database: worker, logger });
-    await job.handle({}, { database: worker, logger });
-    expect((await run(id)).status).toBe('queued');
-    expect(logger.lines.filter((l) => l.message.includes('not configured'))).toEqual([
-      {
-        level: 'warn',
-        message: 'site deployer not configured: queued runs wait',
-        fields: { queued: 1 },
-      },
-    ]);
-    expect(failures).toEqual([]);
-    // A deployer arriving is a change of state: logged once, and the queued run builds.
-    let deployer: SiteDeployer | null = null;
-    const later = createSitePublish({
-      deployer: () => deployer,
-      notifier: () => notifier,
-      onlyIds: [id],
-    });
-    await later.handle({}, { database: worker, logger });
-    deployer = fakeDeployer().deployer;
-    await later.handle({}, { database: worker, logger });
-    expect(logger.lines.filter((l) => l.message.startsWith('site deployer')).length).toBe(3);
-    expect((await run(id)).status).toBe('succeeded');
   });
 
   test('one build at a time: a running run holds the queue; one cut off for 30 minutes is closed as failed, queued again and alerted (P-1026)', async () => {
@@ -414,7 +368,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
       VALUES ('site_settings', ${`busy_${letters}`}, 1, 'running', now()) RETURNING id::text AS id`;
     runs.push(busy!.id);
     const waiting = await queued();
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     const { notifier, failures } = recordingNotifier();
     const job = createSitePublish({
       deployer: () => fake.deployer,
@@ -445,7 +399,7 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
   test('a claim waits for one in flight: a run claimed but not yet committed is found busy, not built beside (P-1026)', async () => {
     const first = await queued('site_settings', `inflight_a_${letters}`);
     const second = await queued('site_settings', `inflight_b_${letters}`);
-    const fake = fakeDeployer();
+    const fake = fakeSiteDeployer();
     const job = createSitePublish({ deployer: () => fake.deployer, onlyIds: [first, second] });
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
@@ -466,6 +420,349 @@ describe.skipIf(!ready)('MOD-15-WRK-01a: site.publish, content.schedule, site.re
     await Promise.all([other, handled]);
     expect(fake.builds()).toBe(0);
     expect((await run(second)).status).toBe('queued');
+  });
+
+  /** The three ids of migration 0331 on a run. */
+  const ids0331 = async (id: string) => {
+    const [row] = await owner<
+      { build_ref: string | null; deployment_id: string | null; rolled_back_to: string | null }[]
+    >`SELECT build_ref, deployment_id, rolled_back_to FROM cms_publish_runs WHERE id = ${id}::uuid`;
+    return { ...row! };
+  };
+
+  /** A clock the waits move on: each sleep advances it, and is recorded. */
+  const fakeClock = () => {
+    let at = Date.parse('2026-12-27T23:59:00Z');
+    const waits: number[] = [];
+    return {
+      now: () => new Date(at),
+      sleep: (ms: number) => {
+        waits.push(ms);
+        at += ms;
+        return Promise.resolve();
+      },
+      waits,
+    };
+  };
+
+  test('not configured: runs stay queued with error not_configured; one job.failed a UTC day', async () => {
+    const id = await queued();
+    const { notifier, failures } = recordingNotifier();
+    const clock = fakeClock();
+    const logger = recordingLogger();
+    // Every setting present but no zone id in vendor_settings: still the placeholder, and in
+    // staging it refuses (coordinator, 27 Dec 2026).
+    expect(await readCloudflareZoneId(worker)).toBeNull();
+    const staging = createSiteDeployerSource({
+      env: {
+        APP_ENV: 'staging',
+        SITE_BUILD_GITHUB_TOKEN: 't',
+        SITE_BUILD_GITHUB_REPOSITORY: 'o/r',
+        SITE_BUILD_WORKFLOW: 'site-publish.yml',
+        SITE_BUILD_REF: 'develop',
+        CLOUDFLARE_SITE_TOKEN: 't',
+        CLOUDFLARE_ACCOUNT_ID: 'a',
+        CLOUDFLARE_PAGES_PROJECT_SITE: 'p',
+        PUBLIC_SITE_URL: 'https://example.com',
+      },
+      fetch: () => Promise.reject(new Error('no network in tests')),
+    });
+    const job = createSitePublish({
+      deployer: staging,
+      notifier: () => notifier,
+      onlyIds: [id],
+      now: clock.now,
+    });
+    await job.handle({}, { database: worker, logger });
+    await job.handle({}, { database: worker, logger });
+    expect(await run(id)).toMatchObject({ status: 'queued', error: 'not_configured' });
+    const today = notConfiguredNoticeId(clock.now());
+    expect(today).toBe('site_deployer_not_configured:2026-12-27');
+    // The same id all day: the dedupe key keeps it to one notice; the next UTC day is another.
+    await clock.sleep(2 * MINUTE);
+    await job.handle({}, { database: worker, logger });
+    expect(failures).toEqual([
+      { job: 'site.publish', jobId: today, reason: 'not_configured' },
+      { job: 'site.publish', jobId: today, reason: 'not_configured' },
+      {
+        job: 'site.publish',
+        jobId: 'site_deployer_not_configured:2026-12-28',
+        reason: 'not_configured',
+      },
+    ]);
+    expect(logger.lines.filter((l) => l.message.includes('not configured'))).toEqual([
+      {
+        level: 'warn',
+        message: 'site deployer not configured: queued runs wait',
+        fields: { queued: 1 },
+      },
+    ]);
+    // A notice that cannot be written is logged; the runs still wait.
+    const broken = createSitePublish({
+      deployer: () => fakeSiteDeployer({ placeholder: true }).deployer,
+      notifier: () => ({ jobFailed: () => Promise.reject(new Error('down')) }),
+      onlyIds: [id],
+    });
+    const quiet = recordingLogger();
+    await broken.handle({}, { database: worker, logger: quiet });
+    expect(quiet.lines.map((l) => l.message)).toContain('not-configured notice not written');
+    // The deployer configured (here the local placeholder): logged, and the backlog builds once,
+    // the error cleared.
+    const local = createSitePublish({
+      deployer: createSiteDeployerSource({ env: { APP_ENV: 'local' } }),
+      notifier: () => notifier,
+      onlyIds: [id],
+    });
+    await local.handle({}, { database: worker, logger });
+    expect(logger.lines.at(-2)?.message).toBe('site deployer configured');
+    expect(await run(id)).toMatchObject({ status: 'succeeded', error: null });
+    expect((await ids0331(id)).deployment_id).toStartWith('placeholder-');
+    expect(failures).toHaveLength(3);
+  });
+
+  test('the build ref and deployment id are recorded before the build ends', async () => {
+    const id = await queued();
+    const fake = fakeSiteDeployer({
+      statuses: [
+        { state: 'queued', deploymentId: null },
+        { state: 'building', deploymentId: 'dep-1' },
+      ],
+    });
+    const seen: Awaited<ReturnType<typeof ids0331>>[] = [];
+    const deployer: SiteDeployer = {
+      ...fake.deployer,
+      buildStatus: async (buildRef, signal) => {
+        seen.push(await ids0331(id));
+        return fake.deployer.buildStatus(buildRef, signal);
+      },
+    };
+    const clock = fakeClock();
+    await createSitePublish({
+      deployer: () => deployer,
+      onlyIds: [id],
+      now: clock.now,
+      sleep: clock.sleep,
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(seen).toEqual([
+      { build_ref: id, deployment_id: null, rolled_back_to: null },
+      { build_ref: id, deployment_id: null, rolled_back_to: null },
+      { build_ref: id, deployment_id: 'dep-1', rolled_back_to: null },
+    ]);
+    expect(clock.waits).toEqual([10_000, 10_000]);
+    expect(await run(id)).toMatchObject({ status: 'succeeded' });
+    expect((await run(id)).steps[1]).toMatchObject({ name: 'build', detail: 'deployment dep-1' });
+    expect(await ids0331(id)).toEqual({
+      build_ref: id,
+      deployment_id: 'dep-1',
+      rolled_back_to: null,
+    });
+    expect(fake.liveId()).toBe('dep-1');
+  });
+
+  test('a timed-out build is cancelled before the rollback; live is verified after', async () => {
+    const { notifier, failures } = recordingNotifier();
+    const slow = await queued();
+    const fake = fakeSiteDeployer({ buildOutcome: 'building' });
+    const clock = fakeClock();
+    await createSitePublish({
+      deployer: () => fake.deployer,
+      notifier: () => notifier,
+      onlyIds: [slow],
+      buildTimeoutMs: 25_000,
+      now: clock.now,
+      sleep: clock.sleep,
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(fake.calls).toEqual([
+      'trigger',
+      'status',
+      'status',
+      'status',
+      'status',
+      `cancel ${slow}`,
+      'rollback dep-live',
+    ]);
+    expect(clock.waits).toEqual([10_000, 10_000, 5_000]);
+    // The probe, and the read after the rollback.
+    expect(fake.liveReads()).toBe(2);
+    expect(await run(slow)).toMatchObject({ status: 'rolled_back', error: 'The build timed out.' });
+    expect((await ids0331(slow)).rolled_back_to).toBe('dep-live');
+    // A rollback the host answers but the live deployment does not follow is a failed one.
+    const stuck = await queued();
+    await createSitePublish({
+      deployer: () => fakeSiteDeployer({ smokeFails: ['/'], rollbackSticks: true }).deployer,
+      notifier: () => notifier,
+      onlyIds: [stuck],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(await run(stuck)).toMatchObject({
+      status: 'failed',
+      error: 'The smoke test failed for /. The rollback failed too.',
+    });
+    expect((await run(stuck)).steps.at(-1)).toMatchObject({
+      name: 'rollback',
+      status: 'failed',
+      detail: 'conflict',
+    });
+    expect((await ids0331(stuck)).rolled_back_to).toBeNull();
+    // A build cancelled at the host rolls back too; a cancel that fails still rolls back.
+    const cancelled = await queued();
+    await createSitePublish({
+      deployer: () => fakeSiteDeployer({ buildOutcome: 'canceled' }).deployer,
+      notifier: () => notifier,
+      onlyIds: [cancelled],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(await run(cancelled)).toMatchObject({
+      status: 'rolled_back',
+      error: 'The build was cancelled.',
+    });
+    const refused = await queued();
+    const noCancel = fakeSiteDeployer({ buildOutcome: 'building' });
+    noCancel.failNext('cancelBuild', new SiteDeployUnavailableError('timeout'));
+    await createSitePublish({
+      deployer: () => noCancel.deployer,
+      notifier: () => notifier,
+      onlyIds: [refused],
+      buildTimeoutMs: 0,
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(noCancel.calls.slice(-2)).toEqual([`cancel ${refused}`, 'rollback dep-live']);
+    expect(await run(refused)).toMatchObject({ status: 'rolled_back' });
+    expect(failures.map((f) => f.jobId)).toEqual([slow, stuck, cancelled, refused]);
+  });
+
+  test('a stop while the build runs ends the wait: the build is cancelled and rolled back', async () => {
+    const id = await queued();
+    const fake = fakeSiteDeployer({ buildOutcome: 'building' });
+    const stop = new AbortController();
+    setTimeout(() => stop.abort(), 50);
+    const options: SitePublishOptions = {
+      deployer: () => fake.deployer,
+      onlyIds: [id],
+      pollMs: 60_000,
+    };
+    await createSitePublish(options).handle(
+      {},
+      { database: worker, logger: recordingLogger(), signal: stop.signal },
+    );
+    expect(fake.calls).toEqual(['trigger', 'status', `cancel ${id}`, 'rollback dep-live']);
+    expect(await run(id)).toMatchObject({ status: 'rolled_back', error: 'The build timed out.' });
+  });
+
+  test('step details hold fixed codes, never vendor text', async () => {
+    const { notifier } = recordingNotifier();
+    const id = await queued();
+    const fake = fakeSiteDeployer({
+      statuses: [
+        new SiteDeployUnavailableError('rate_limited', 120),
+        new SiteDeployUnavailableError('rate_limited'),
+        new SiteDeployUnavailableError('server'),
+      ],
+    });
+    fake.failNext(
+      'purge',
+      new Error('Cloudflare said: token cf-secret-123 at https://api.example'),
+    );
+    const clock = fakeClock();
+    await createSitePublish({
+      deployer: () => fake.deployer,
+      notifier: () => notifier,
+      onlyIds: [id],
+      now: clock.now,
+      sleep: clock.sleep,
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    // A 429 waits its Retry-After, at most 30 s (the poll interval without one); a 5xx polls again.
+    expect(clock.waits).toEqual([30_000, 10_000, 10_000]);
+    const row = await run(id);
+    expect(row).toMatchObject({
+      status: 'rolled_back',
+      error: 'The publish stopped: server_error.',
+    });
+    expect(row.steps.find((s) => s.name === 'purge')).toMatchObject({
+      status: 'failed',
+      detail: 'server_error',
+    });
+    expect(JSON.stringify(row)).not.toContain('cf-secret');
+    // A refusal while polling ends the build at once, with its code.
+    const refused = await queued();
+    const strict = fakeSiteDeployer({ statuses: [new SiteDeployRefusedError('unauthorized')] });
+    await createSitePublish({
+      deployer: () => strict.deployer,
+      notifier: () => notifier,
+      onlyIds: [refused],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(await run(refused)).toMatchObject({ error: 'The publish stopped: unauthorized.' });
+    expect((await run(refused)).steps[1]).toMatchObject({ name: 'build', detail: 'unauthorized' });
+    // The probe unreachable: nothing is built, the runs fail with the code.
+    const down = await queued();
+    const unreachable = fakeSiteDeployer({ unreachable: true });
+    await createSitePublish({
+      deployer: () => unreachable.deployer,
+      notifier: () => notifier,
+      onlyIds: [down],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    expect(unreachable.builds()).toBe(0);
+    expect(await run(down)).toMatchObject({
+      status: 'failed',
+      error: 'The publish stopped: unreachable.',
+    });
+  });
+
+  test('a site-wide run purges the whole site by the prefix /', async () => {
+    const id = await queued('site', `site_${letters}`);
+    const fake = fakeSiteDeployer();
+    await createSitePublish({ deployer: () => fake.deployer, onlyIds: [id] }).handle(
+      {},
+      { database: worker, logger: recordingLogger() },
+    );
+    expect(fake.calls).toEqual(['trigger', 'status', 'purge-prefix /', 'smoke /']);
+    expect((await run(id)).steps.find((s) => s.name === 'purge')?.detail).toBe('whole site');
+  });
+
+  test('a stale run with a build ref is cancelled and queued again', async () => {
+    const stale = async (name: string) => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO cms_publish_runs (entity_type, entity_id, version, status, started_at, build_ref)
+        VALUES ('site_settings', ${`${name}_${letters}`}, 1, 'running',
+                now() - interval '31 minutes', ${`ref-${name}`})
+        RETURNING id::text AS id`;
+      runs.push(row!.id);
+      return row!.id;
+    };
+    const first = await stale('stale_a');
+    const waiting = await queued('site_settings', `stale_wait_${letters}`);
+    const { notifier, failures } = recordingNotifier();
+    const fake = fakeSiteDeployer();
+    await createSitePublish({
+      deployer: () => fake.deployer,
+      notifier: () => notifier,
+      onlyIds: [first, waiting],
+    }).handle({}, { database: worker, logger: recordingLogger() });
+    // Cancelled before the next build starts.
+    expect(fake.calls.slice(0, 2)).toEqual(['cancel ref-stale_a', 'trigger']);
+    expect(await run(first)).toMatchObject({ status: 'failed' });
+    expect((await run(waiting)).status).toBe('succeeded');
+    const again = await owner<{ id: string; build_ref: string | null }[]>`
+      SELECT id::text AS id, build_ref FROM cms_publish_runs
+       WHERE entity_id = ${`stale_a_${letters}`} AND status = 'queued'`;
+    runs.push(...again.map((r) => r.id));
+    expect([...again].map((r) => r.build_ref)).toEqual([null]);
+    expect(failures.map((f) => f.jobId)).toEqual([first]);
+    // A cancel that fails is logged by its code; the queue goes on.
+    const second = await stale('stale_b');
+    const refusing = fakeSiteDeployer();
+    refusing.failNext('cancelBuild', new SiteDeployRefusedError('unauthorized'));
+    const logger = recordingLogger();
+    await createSitePublish({
+      deployer: () => refusing.deployer,
+      notifier: () => notifier,
+      onlyIds: [second],
+    }).handle({}, { database: worker, logger });
+    expect(
+      logger.lines.find((l) => l.message === 'interrupted build not cancelled')?.fields,
+    ).toEqual({ code: 'unauthorized' });
+    const requeued = await owner<{ id: string }[]>`
+      SELECT id::text AS id FROM cms_publish_runs
+       WHERE entity_id = ${`stale_b_${letters}`} AND status = 'queued'`;
+    runs.push(...requeued.map((r) => r.id));
+    expect(requeued).toHaveLength(1);
   });
 
   test('changed paths: the home page first, each item once; past the cap the home page stands in', () => {

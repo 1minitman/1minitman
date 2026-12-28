@@ -5,6 +5,12 @@ import {
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
 import {
+  createWafReads,
+  createWafStore,
+  redisWafStatusCache,
+  wafReaderFromProcess,
+} from './modules/network-waf';
+import {
   createLiveSamplePublisher,
   createNetworkStream,
   LIVE_WATCH_SETTINGS,
@@ -61,6 +67,7 @@ import {
   postgresDeckReader,
   postgresSpecLedger,
   redisDeckCache,
+  redisDeckInvalidation,
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
@@ -136,7 +143,12 @@ import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
-import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
+import {
+  configurePasswordHashing,
+  createRangeBreachCheck,
+  defaultHashPermits,
+  dummyPasswordHash,
+} from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -461,10 +473,15 @@ import {
   pendingRowWebhookQueue,
   postgresWebhookStore,
 } from './platform/webhooks';
+import { SERVER_IDLE_TIMEOUT_SECONDS } from './platform/http/server-timeouts';
 
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'api', env: env.APP_ENV });
+// P-1151 (TRX-925): the Argon2id permits, before anything hashes (the dummy hash below).
+configurePasswordHashing({
+  permits: env.PASSWORD_HASH_CONCURRENCY ?? defaultHashPermits(),
+});
 // Sentry before anything else (MOD-00-API-09, DEC-003): tracing wraps the pools below, so one
 // trace joins a request to its queries (TRX-097). No DSN, no telemetry.
 const telemetry = createSentryTelemetry({
@@ -1060,13 +1077,28 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// P-1155: a saved location, preferences or international countries drops the member's cached deck
+// lists, so the next page is built from what was saved. A Redis failure only logs.
+const deckChanged = redisDeckInvalidation(redis, {
+  timeoutMs: redisCommandTimeout,
+  onError: (error) =>
+    logger.warn('deck lists not dropped', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
-const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+const memberSetup = createMemberSetupModule({
+  database,
+  logger,
+  appEnv: env.APP_ENV,
+  deckChanged,
+});
 
 // MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
 const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
   entitlements: memberEntitlements,
+  deckChanged,
 });
 // P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
 // slots; without storage the slots carry no URL.
@@ -1310,7 +1342,7 @@ const discoveryDeck = createDeck({
   consent: specConsent,
   cache: redisDeckCache(redis, redisCommandTimeout),
   served: discovery.servedSet,
-  reader: postgresDeckReader(database),
+  reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
   presence: redisPresence(redis, redisCommandTimeout),
   restriction: postgresRestrictionCheck(database),
@@ -1327,6 +1359,14 @@ const discoveryDeck = createDeck({
     logger.warn('feed refill request failed', {
       error: error instanceof Error ? error.message : String(error),
     }),
+  // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
+  onServedSetError: (error, step) =>
+    logger.warn(
+      step === 'read'
+        ? 'served set unavailable, deck served without the day de-dup'
+        : 'served set unavailable, deck page refused',
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -1688,6 +1728,13 @@ const app = createApp({
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
     networkTraffic: createTrafficStore(adminDatabase),
+    // MOD-17-API-06 (P-1120): the WAF page; the PLACEHOLDER reader until MOD-17-OPS-01's token.
+    networkWaf: createWafReads({
+      store: createWafStore(adminDatabase),
+      cache: redisWafStatusCache(redis, redisCommandTimeout),
+      reader: wafReaderFromProcess(env.APP_ENV),
+      logger,
+    }),
     networkLive,
     safetyReports: {
       reports: safetyReports,
@@ -2065,6 +2112,7 @@ const app = createApp({
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
         environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
       }),
+      deckChanged,
     }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
@@ -2256,6 +2304,8 @@ const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
   maxRequestBodySize: MAX_BODY_BYTES,
+  // P-1144: above the admin streams' heartbeat, which Bun's 10 s default cut (server-timeouts.ts).
+  idleTimeout: SERVER_IDLE_TIMEOUT_SECONDS,
   fetch: (request, bunServer) => app.fetch(request, bunServer),
   websocket: gateway.websocket,
 });

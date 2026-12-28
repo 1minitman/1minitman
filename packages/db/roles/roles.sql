@@ -462,6 +462,10 @@ GRANT EXECUTE ON FUNCTION mark_likes_seen(uuid[]) TO app_api;
 GRANT EXECUTE ON FUNCTION issue_email_unsubscribe_token(uuid, text, sha256_hash) TO app_worker;
 GRANT EXECUTE ON FUNCTION email_unsubscribe_target(sha256_hash) TO app_api;
 GRANT EXECUTE ON FUNCTION suppress_marketing_email(uuid) TO app_api;
+-- P-1159 (TRX-933; migration 0337) · The member's own users.last_active_at, at most once in 15
+-- minutes, from startSession and refresh. Granted here too: a fresh cluster runs the migrations
+-- before this file creates app_api, so the migration's own grant is skipped there.
+GRANT EXECUTE ON FUNCTION touch_member_activity() TO app_api;
 -- The unattached-evidence purge (migration 0114, P-0505): the worker claims evidence nothing uses,
 -- deletes the objects, then the rows. The shared reference check is called by those two alone.
 GRANT EXECUTE ON FUNCTION claim_unattached_evidence(timestamptz, int, uuid[]) TO app_worker;
@@ -719,6 +723,10 @@ GRANT EXECUTE ON FUNCTION raise_escalation(uuid, escalation_kind_t, uuid, uuid, 
 -- only that definer calls it.
 -- Migration 0195 (TRX-405): feed.refill rebuilds the deck's cached lists from it on the worker.
 GRANT EXECUTE ON FUNCTION discovery_candidates(uuid, text, integer, boolean) TO app_api, app_worker;
+-- Migration 0338 (P-1160, TRX-934): deck_recheck() applies the same exclusions to a cached deck
+-- page's ids (definer, 0007 actor guard, at most 50), for the member API's card read only: for
+-- server-held deck lists only; never pass ids from a request.
+GRANT EXECUTE ON FUNCTION deck_recheck(uuid, text, uuid[], boolean) TO app_api;
 -- Migration 0303 (P-1034, TRX-810): D17's Incognito and distance switches. The member writes the two
 -- profiles columns only through set_profile_privacy() (SECURITY DEFINER; the column UPDATE stays
 -- withheld above); incognito_entitled() is read by the member API's spec-profile and deck reads.
@@ -801,6 +809,20 @@ GRANT INSERT (at, request_id, route_key, method, status, latency_ms, ip_prefix, 
 -- Analytics: aggregates only.
 GRANT SELECT ON mv_admin_daily_kpis, mv_revenue_daily, mv_moderation_sla, v_research_summary TO app_readonly;
 GRANT SELECT ON mv_admin_daily_kpis_by_country, mv_active_users_daily, store_installs_daily, api_request_ip_rollups TO app_readonly;
+-- P-1092 (TRX-868, migration 0326): no function of ours is executable by PUBLIC. The invoker
+-- helpers are granted to the app logins that reach them (defaults, row policies, a view, checks,
+-- app code); trigger functions need no grant (firing never checks EXECUTE).
+GRANT EXECUTE ON FUNCTION
+  admin_audit_row_hash(bytea, jsonb), admin_consume_recovery_code(uuid, bytea, inet),
+  admin_issue_recovery_codes(uuid, bytea[]), age_years(date, date), app_current_user_id(),
+  app_env(), compute_member_role(uuid, timestamptz), config_int(text, integer),
+  content_run_schedule(), content_workflow_tables(), daily_spec_cap(member_role_t),
+  has_legal_hold(text, uuid), jsonb_has_secret_keys(jsonb), monthly_partition_retention(text),
+  offer_end_expired(), offer_issue_code(uuid), security_incident_ref(bigint),
+  site_path(text, text, text), uuid_v7(timestamptz)
+  TO app_api, app_admin_api, app_worker;
+GRANT EXECUTE ON FUNCTION app_current_user_id(), app_env(), compute_member_role(uuid, timestamptz)
+  TO app_readonly;
 
 -- ---------------------------------------------------------------- backups (read-only, all schemas)
 -- pg_dump reads every table, the migration ledger included, in every schema but the queue's

@@ -12,6 +12,13 @@ export const DECK_CACHE_TTL_SECONDS = 15 * 60;
 export const DECK_REDIS_TIMEOUT_MS = 300;
 
 export const deckCacheKey = (memberId: string, tab: DeckTab) => `feed:${memberId}:${tab}`;
+/** `feed.refill`'s own marker (apps/worker/src/jobs/feed-refill.ts): a rebuild in the last minute. */
+export const deckRebuiltKey = (memberId: string, tab: DeckTab) =>
+  `feed:refilled:${memberId}:${tab}`;
+/** The worker's `FEED_REFILL_RECENT_SECONDS`: one rebuild a minute per member's tab. */
+export const DECK_REBUILT_SECONDS = 60;
+/** Every tab a list may be cached for. */
+const DECK_TABS: readonly DeckTab[] = ['for_you', 'nearby', 'new', 'international'];
 export const presenceKey = (memberId: string) => `presence:${memberId}`;
 
 /** The part of Bun's `RedisClient` this needs. */
@@ -81,7 +88,50 @@ export const redisDeckCache = (
       timeoutMs,
     );
   },
+  async rebuiltRecently(memberId, tab) {
+    try {
+      return Boolean(await timed(redis.exists(deckRebuiltKey(memberId, tab)), timeoutMs));
+    } catch {
+      // Unreadable: rebuilt as before.
+      return false;
+    }
+  },
+  async markRebuilt(memberId, tab) {
+    try {
+      await timed(
+        redis.set(deckRebuiltKey(memberId, tab), '1', 'EX', DECK_REBUILT_SECONDS),
+        timeoutMs,
+      );
+    } catch {
+      // A marker not written only allows one more rebuild.
+    }
+  },
 });
+
+/**
+ * P-1155: drops the member's cached lists and rebuild markers on every tab, after a save that
+ * changes what their deck holds (preferences, location, international countries), so the next page
+ * is built from the saved values. Never throws: a Redis failure is reported to `onError` and the
+ * save stands.
+ */
+export const redisDeckInvalidation =
+  (
+    redis: { send(command: string, args: string[]): Promise<unknown> },
+    options: { timeoutMs?: LiveNumber; onError?: (error: unknown) => void } = {},
+  ) =>
+  async (memberId: string): Promise<void> => {
+    try {
+      await timed(
+        redis.send(
+          'DEL',
+          DECK_TABS.flatMap((tab) => [deckCacheKey(memberId, tab), deckRebuiltKey(memberId, tab)]),
+        ),
+        options.timeoutMs ?? DECK_REDIS_TIMEOUT_MS,
+      );
+    } catch (error) {
+      options.onError?.(error);
+    }
+  };
 
 /**
  * Present when `presence:{user_id}` holds `online` (TRX-238's `isActiveNow`: never `away` or `dnd`).

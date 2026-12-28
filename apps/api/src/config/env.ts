@@ -37,6 +37,16 @@ const EnvSchema = z
     APP_ENV: EnvironmentSchema,
     APP_VERSION: z.string().default('0.1.0'),
     API_PORT: z.coerce.number().int().default(4000),
+    /**
+     * P-1151 (TRX-925): Argon2id hashes and checks run at once in this process, 1 to 32. Unset or
+     * empty: the CPUs, at most 4 (`defaultHashPermits`). Each holds 64 MiB, so it follows the
+     * container's memory and CPU limit, which `os.availableParallelism()` may not see.
+     */
+    PASSWORD_HASH_CONCURRENCY: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : undefined))
+      .pipe(z.number().int().min(1).max(32).optional()),
     /** Member surface (/v1): the app_api login, subject to row-level security. */
     DATABASE_URL: z.url(),
     /** Admin surface (/admin/v1): the app_admin_api login, bypasses row-level security. */

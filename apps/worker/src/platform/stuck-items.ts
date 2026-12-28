@@ -10,7 +10,8 @@ import { errorLabel, type Logger } from './logger';
 
 /**
  * `jobs.stuck_item_hours` (migration 0320; coordinator ruling, 26 Dec 2026): how long an item may
- * stay due before its job alerts (`face_template.delete`, `liveness.purge`, `badge.refund`).
+ * stay due before its job alerts (`face_template.delete`, `liveness.purge`, `badge.refund`,
+ * `ip_rules.sync`).
  */
 export const STUCK_ITEM_HOURS: WholeSetting = {
   key: 'jobs.stuck_item_hours',

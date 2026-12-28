@@ -113,7 +113,10 @@ export const createSignIn = (deps: SignInDeps) => {
   const now = deps.now ?? (() => new Date());
   const sleep = deps.sleep ?? ((ms: number) => Bun.sleep(ms));
   const floor = deps.passwordFloorMs ?? PASSWORD_STEP_FLOOR_MS;
-  const checkPassword = deps.verifyPassword ?? verifyPassword;
+  // P-1151: the admin lane, with its own permit.
+  const checkPassword =
+    deps.verifyPassword ??
+    ((password: string, hash: string) => verifyPassword(password, hash, 'admin'));
   const { repository: repo } = deps;
 
   const attempt = (
@@ -233,7 +236,7 @@ export const createSignIn = (deps: SignInDeps) => {
       return { ok: false, code: 'mfa_enrolment_required', details: { cause: 'no_factor' } };
     }
     if (needsRehash(admin.passwordHash!)) {
-      await repo.setPasswordHash(admin.id, await hashPassword(password));
+      await repo.setPasswordHash(admin.id, await hashPassword(password, 'admin'));
     }
     // The time is the one of the row whose hash was just checked, not a later read: a password
     // change that lands from here on makes the factor step refuse this sign-in.

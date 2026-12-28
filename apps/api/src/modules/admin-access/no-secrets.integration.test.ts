@@ -91,6 +91,7 @@ import { postgresAdminAnalytics, readOnlyReader } from '../analytics-admin';
 import { postgresIncidents } from '../network-incidents';
 import { createDetectionStore, createIpRuleReads } from '../network-rules';
 import { createTrafficStore } from '../network-traffic';
+import { createWafReads, createWafStore, placeholderWafReader } from '../network-waf';
 import { postgresSafetyReports, reportQueueCounts } from '../safety-reports';
 import {
   createCmsMediaService,
@@ -1338,6 +1339,11 @@ describe.skipIf(!url)('no secret in any /admin/v1 response (MOD-01 exit gate ite
       networkIpRules: createIpRuleReads(database),
       networkDetections: createDetectionStore(database),
       networkTraffic: createTrafficStore(database),
+      // MOD-17-API-06 (P-1120): the WAF page on the real store, the placeholder reader and no Redis.
+      networkWaf: createWafReads({
+        store: createWafStore(database),
+        reader: placeholderWafReader('local'),
+      }),
       // P-0695 (GAP-MOD05-19): the A11 dialogs' options on the real store.
       memberSanctionOptions: postgresSanctionOptions({
         database,

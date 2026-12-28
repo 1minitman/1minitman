@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ProblemError } from '../../platform/errors';
-import { createDeck, type DeckDeps } from './application/deck';
+import { createDeck, DECK_SERVED_RETRY_AFTER_SECONDS, type DeckDeps } from './application/deck';
+import type { ServedSet } from './application/served-set';
 import type { CardRow, DeckCache, DeckTab } from './application/deck-ports';
 import { visibleSpecKeys, type SpecConsent } from './application/shared-ports';
 import {
@@ -18,8 +19,10 @@ import {
 } from './domain/deck';
 import {
   deckCacheKey,
+  deckRebuiltKey,
   presenceKey,
   redisDeckCache,
+  redisDeckInvalidation,
   redisPresence,
 } from './infrastructure/redis-deck';
 import {
@@ -27,6 +30,7 @@ import {
   resolverDeckEntitlements,
   specQuotaPort,
 } from './infrastructure/deck-adapters';
+import { redisServedSet } from './infrastructure/redis-served-set';
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import type { Database } from '@1minitman/db';
 
@@ -165,18 +169,31 @@ interface Options {
   steps?: unknown;
   /** P-1106: photos processed before the named sizes (the main rendition signs, no size does). */
   legacy?: boolean;
+  /** P-1155: the cache keeps `feed:refilled:{user}:{tab}` (a rebuild in the last minute). */
+  marker?: boolean;
+  /** P-1150: the served set used in place of the in-memory one (a Redis-timeout fake). */
+  servedSet?: ServedSet;
 }
 
 const harness = (options: Options = {}) => {
   const calls: string[] = [];
+  /** P-1160: every id list the reader's `cards()` (deck_recheck) was given, in call order. */
+  const cardIds: string[][] = [];
   /** How often the viewer's city (with its name) is read: once a page, never per card. */
   const cityReads = { count: 0 };
   const store = new Map<string, DeckCandidate[]>();
   if (options.cached) store.set('for_you', options.cached);
   const served = new Set(options.served ?? []);
+  const rebuilt = new Set<string>();
   const cache: DeckCache = {
     get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
     set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+    ...(options.marker
+      ? {
+          rebuiltRecently: (_m: string, tab: DeckTab) => Promise.resolve(rebuilt.has(tab)),
+          markRebuilt: (_m: string, tab: DeckTab) => (rebuilt.add(tab), Promise.resolve()),
+        }
+      : {}),
   };
   const deps: DeckDeps = {
     candidates: {
@@ -190,7 +207,7 @@ const harness = (options: Options = {}) => {
       hasConsent: (m, k) => Promise.resolve((options.consentHeld?.[m] ?? []).includes(k)),
     },
     cache,
-    served: {
+    served: options.servedSet ?? {
       has: (_m, target) => Promise.resolve(served.has(target)),
       add: (_m, targets, day) => (
         calls.push(`served ${targets.length} ${day}`),
@@ -206,7 +223,8 @@ const harness = (options: Options = {}) => {
         return Promise.resolve(id === null ? null : { id, name: 'Lagos' });
       },
       filters: () => Promise.resolve({ max_distance_km: 30, age_min: 25, age_max: 40 }),
-      cards: (_v, ids) =>
+      cards: (_v, ids) => (
+        cardIds.push([...ids]),
         Promise.resolve(
           ids
             .filter((i) => !(options.gone ?? []).includes(i))
@@ -218,7 +236,8 @@ const harness = (options: Options = {}) => {
               mainPhotoMediaId: `${PHOTO_PREFIX}${i.slice(-2)}`,
               invisible: (options.invisible ?? []).includes(i),
             })),
-        ),
+        )
+      ),
       joinedThisWeek: () => Promise.resolve(options.joined ?? 20),
       otherMarketOpen: () => Promise.resolve(options.otherMarket ?? false),
       waitlistCount: () => Promise.resolve(12),
@@ -266,8 +285,10 @@ const harness = (options: Options = {}) => {
           onRefillError: (error: unknown) => calls.push(`refill error ${(error as Error).message}`),
         }
       : {}),
+    onServedSetError: (error, step) =>
+      calls.push(`served ${step} error ${(error as Error).message}`),
   };
-  return { deck: createDeck(deps), calls, store, served, cityReads };
+  return { deck: createDeck(deps), calls, store, served, cityReads, rebuilt, cardIds };
 };
 
 describe('deck', () => {
@@ -365,7 +386,11 @@ describe('deck', () => {
     const candidates = [candidate(3), candidate(1, { spotlight: true }), candidate(2)];
     const { deck } = harness({ candidates });
     const page = (await deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
-    expect(page.cards.map((card) => card.user_id)).toEqual([id(3), id(1), id(2)]);
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual([
+      id(3),
+      id(1),
+      id(2),
+    ]);
   });
 
   test('nearby and new have no rule yet: 422 on the tab, before any read (GAP-MOD07-32/33)', async () => {
@@ -426,6 +451,98 @@ describe('deck', () => {
       'refill for_you',
       'refill error down',
     ]);
+  });
+
+  test('P-1155: once every listed member was served today, the list is not rebuilt again within the minute; the page says seen_all_today', async () => {
+    const queries = (calls: string[]) => calls.filter((c) => c.startsWith('query')).length;
+    const { deck, calls, store, rebuilt } = harness({
+      candidates: [candidate(1), candidate(2), candidate(3)],
+      marker: true,
+      refill: 'ok',
+    });
+    const first = (await deck.deck(VIEWER, tab)) as { cards: unknown[] };
+    expect(first.cards).toHaveLength(3);
+    expect(queries(calls)).toBe(1);
+    expect(rebuilt.has(tab)).toBe(true);
+    // The list is kept as it is once all served, so the empty page keeps its reason.
+    expect(store.get(tab)).toHaveLength(3);
+    for (let i = 0; i < 3; i += 1) {
+      const again = (await deck.deck(VIEWER, tab)) as {
+        cards: unknown[];
+        empty: { reason: string };
+      };
+      expect(again.cards).toEqual([]);
+      expect(again.empty.reason).toBe('seen_all_today');
+    }
+    expect(queries(calls)).toBe(1);
+    // After the minute (the marker gone) the list is rebuilt once more, and marked again.
+    rebuilt.clear();
+    await deck.deck(VIEWER, tab);
+    expect(queries(calls)).toBe(2);
+    expect(rebuilt.has(tab)).toBe(true);
+  });
+
+  test('P-1155: a short list rebuilt in the last minute serves what is left; no list at all is always built', async () => {
+    const queries = (calls: string[]) => calls.filter((c) => c.startsWith('query')).length;
+    const short = harness({
+      cached: [candidate(1), candidate(2)],
+      candidates: [candidate(9)],
+      marker: true,
+      refill: 'ok',
+    });
+    short.rebuilt.add(tab);
+    const page = (await short.deck.deck(VIEWER, tab)) as { cards: { user_id: string }[] };
+    expect(page.cards.map((card) => card.user_id)).toEqual([id(1), id(2)]);
+    expect(queries(short.calls)).toBe(0);
+    const none = harness({ candidates: [candidate(9)], marker: true });
+    none.rebuilt.add(tab);
+    await none.deck.deck(VIEWER, tab);
+    expect(queries(none.calls)).toBe(1);
+  });
+
+  test('P-1160: cards() (deck_recheck) is only given ids from the viewer’s own cached list or the rebuilt one: cache hit, rebuild, short list, exhausted list', async () => {
+    // deck() takes the member and the tab only, so no request input can reach the id list; this
+    // proves the ids it passes on come from the server-held lists on every path.
+    const listed = (...lists: (readonly DeckCandidate[] | undefined | null)[]) =>
+      new Set(lists.flatMap((list) => (list ?? []).map((c) => c.userId)));
+    const outside = (cardIds: string[][], allowed: Set<string>) =>
+      cardIds.flat().filter((cardId) => !allowed.has(cardId));
+    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+    const rebuilt = Array.from({ length: 12 }, (_, i) => candidate(i + 101));
+    const paths = {
+      hit: { cached, candidates: rebuilt },
+      rebuild: { cached: null, candidates: rebuilt },
+      short: { cached: cached.slice(0, 3), candidates: rebuilt },
+      shortMarked: { cached: cached.slice(0, 3), candidates: rebuilt, marker: true },
+      exhausted: {
+        cached: cached.slice(0, 3),
+        served: cached.slice(0, 3).map((c) => c.userId),
+        candidates: [],
+        marker: true,
+      },
+    } satisfies Record<string, Options>;
+    const seen: Record<string, { calls: number; ids: number; outside: string[] }> = {};
+    for (const [name, options] of Object.entries(paths)) {
+      const h = harness(options);
+      if (name === 'shortMarked' || name === 'exhausted') h.rebuilt.add(tab);
+      for (let page = 0; page < 4; page += 1) await h.deck.deck(VIEWER, tab);
+      seen[name] = {
+        calls: h.cardIds.length,
+        ids: h.cardIds.flat().length,
+        outside: outside(h.cardIds, listed(options.cached, options.candidates)),
+      };
+    }
+    for (const result of Object.values(seen)) expect(result.outside).toEqual([]);
+    // Each path reached the reader with ids, except the exhausted list (nothing left to serve).
+    expect(Object.fromEntries(Object.entries(seen).map(([k, v]) => [k, v.ids > 0]))).toEqual({
+      hit: true,
+      rebuild: true,
+      short: true,
+      shortMarked: true,
+      exhausted: false,
+    });
+    // Positive control: an id from neither list is reported.
+    expect(outside([[id(1), id(999)]], listed(cached))).toEqual([id(999)]);
   });
 
   test('the coordinator’s guard on the card: a sensitive shared key is dropped without both consents', async () => {
@@ -550,6 +667,95 @@ describe('deck', () => {
   });
 });
 
+// P-1150 (TRX-924): the real Redis served set over a Redis whose chosen commands never answer, so
+// each one times out after 5 ms, as the load runs saw under 50 members (P-1147).
+const stalledRedis = (stalled: readonly string[]) => {
+  const sets = new Map<string, Set<string>>();
+  const sent: string[] = [];
+  return {
+    sent,
+    redis: {
+      send: (command: string, args: string[]): Promise<unknown> => {
+        sent.push(command);
+        if (stalled.includes(command)) return new Promise(() => undefined);
+        const [key = '', ...members] = args;
+        if (command === 'SADD') {
+          const set = sets.get(key) ?? new Set<string>();
+          members.forEach((member) => set.add(member));
+          sets.set(key, set);
+          return Promise.resolve(members.length);
+        }
+        if (command === 'SISMEMBER')
+          return Promise.resolve(sets.get(key)?.has(members[0] ?? '') ? 1 : 0);
+        return Promise.resolve(1);
+      },
+    },
+  };
+};
+
+describe('the served set timing out (P-1150)', () => {
+  // Twelve cached with feed.refill on: the page comes from the cached list, no inline query.
+  const twelve = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
+
+  test('a read that times out serves the page without the day de-dup, with one read tried, never a 500', async () => {
+    const stalled = stalledRedis(['SISMEMBER']);
+    const { deck, calls, store } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(0, 10).map((c) => c.userId),
+    );
+    expect(calls).toContain('served read error served set timed out');
+    // The first timeout stops the reads: one SISMEMBER, not one for each of the cached cards.
+    expect(stalled.sent.filter((command) => command === 'SISMEMBER')).toHaveLength(1);
+    // The page is still recorded, so the member can react to it (P-0430).
+    expect(stalled.sent).toContain('SADD');
+    expect(store.get('for_you')?.map((c) => c.userId)).toEqual([id(11), id(12)]);
+  });
+
+  test('a write that times out is 503 dependency_unavailable with Retry-After, and the page stays in the list', async () => {
+    const stalled = stalledRedis(['SADD']);
+    const { deck, calls, store } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const error = await problemOf(deck.deck(VIEWER, 'for_you'));
+    expect(error.code).toBe('dependency_unavailable');
+    expect(error.status).toBe(503);
+    expect(error.details.retry_after_seconds).toBe(DECK_SERVED_RETRY_AFTER_SECONDS);
+    expect(calls).toContain('served write error served set timed out');
+    // Nothing moved on: the cached list still holds the cards the set could not record.
+    expect(store.get('for_you')).toHaveLength(12);
+  });
+
+  test('with both timing out the answer is the 503, never a 500', async () => {
+    const stalled = stalledRedis(['SISMEMBER', 'SADD']);
+    const { deck } = harness({
+      cached: twelve,
+      refill: 'ok',
+      servedSet: redisServedSet(stalled.redis, 5),
+    });
+    const error = await problemOf(deck.deck(VIEWER, 'for_you'));
+    expect(error.status).toBe(503);
+  });
+
+  test('positive control: an answering Redis de-dups the day and records the page', async () => {
+    const stalled = stalledRedis([]);
+    const servedSet = redisServedSet(stalled.redis, 5);
+    await servedSet.add(VIEWER, [id(1), id(2)], '2026-12-12');
+    const { deck, calls } = harness({ cached: twelve, refill: 'ok', servedSet });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(2, 12).map((c) => c.userId),
+    );
+    expect(calls.some((call) => call.includes('error'))).toBe(false);
+  });
+});
+
 describe('redis adapters', () => {
   const memory = (opts: { failExists?: boolean; failGet?: boolean } = {}) => {
     const map = new Map<string, { value: string; seconds: number }>();
@@ -617,6 +823,64 @@ describe('redis adapters', () => {
       5,
     );
     await expect(slow.get(VIEWER, 'for_you')).rejects.toThrow('timed out');
+  });
+});
+
+describe('the deck’s rebuild marker and list invalidation (P-1155)', () => {
+  test('feed:refilled:{user}:{tab} is the worker’s marker, 60 seconds; unreadable reads as not rebuilt', async () => {
+    const map = new Map<string, { value: string; seconds: number }>();
+    const redis = {
+      get: () => Promise.resolve(null),
+      set: (key: string, value: string, _mode: 'EX', seconds: number) => (
+        map.set(key, { value, seconds }),
+        Promise.resolve('OK')
+      ),
+      exists: (key: string) => Promise.resolve(map.has(key)),
+    };
+    const cache = redisDeckCache(redis);
+    expect(await cache.rebuiltRecently!(VIEWER, 'for_you')).toBe(false);
+    await cache.markRebuilt!(VIEWER, 'for_you');
+    expect(map.get(`feed:refilled:${VIEWER}:for_you`)).toEqual({ value: '1', seconds: 60 });
+    expect(deckRebuiltKey(VIEWER, 'for_you')).toBe(`feed:refilled:${VIEWER}:for_you`);
+    expect(await cache.rebuiltRecently!(VIEWER, 'for_you')).toBe(true);
+    expect(await cache.rebuiltRecently!(VIEWER, 'international')).toBe(false);
+    const down = redisDeckCache({
+      get: () => Promise.reject(new Error('down')),
+      set: () => Promise.reject(new Error('down')),
+      exists: () => Promise.reject(new Error('down')),
+    });
+    expect(await down.rebuiltRecently!(VIEWER, 'for_you')).toBe(false);
+    expect(await down.markRebuilt!(VIEWER, 'for_you')).toBeUndefined();
+  });
+
+  test('a save drops the member’s lists and markers on every tab in one DEL; a Redis failure is reported, never thrown', async () => {
+    const sent: string[][] = [];
+    await redisDeckInvalidation({
+      send: (command, args) => (sent.push([command, ...args]), Promise.resolve(8)),
+    })(VIEWER);
+    expect(sent).toEqual([
+      [
+        'DEL',
+        ...(['for_you', 'nearby', 'new', 'international'] as const).flatMap((t) => [
+          deckCacheKey(VIEWER, t),
+          deckRebuiltKey(VIEWER, t),
+        ]),
+      ],
+    ]);
+    const errors: unknown[] = [];
+    await expect(
+      redisDeckInvalidation(
+        { send: () => Promise.reject(new Error('down')) },
+        { onError: (e) => errors.push(e) },
+      )(VIEWER),
+    ).resolves.toBeUndefined();
+    await expect(
+      redisDeckInvalidation(
+        { send: () => new Promise(() => undefined) },
+        { timeoutMs: 5, onError: (e) => errors.push(e) },
+      )(VIEWER),
+    ).resolves.toBeUndefined();
+    expect(errors.map((e) => (e as Error).message)).toEqual(['down', 'deck cache timed out']);
   });
 });
 

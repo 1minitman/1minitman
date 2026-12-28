@@ -7,20 +7,15 @@
 // W05) is allowed by its sha256 hash, as is the one <style> of a self-contained error page (W39). This integration fails the build when a page carries any
 // other inline script, a <style> element, a style attribute, an event handler or a javascript:
 // link, so the policy and the pages cannot drift apart.
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parse } from 'parse5';
+// The scan is shared with the console's and the billing web app's builds (P-1115).
+import { inlineCode, sha256 } from '../../../scripts/inline-code.mjs';
 
-/**
- * Script types that are data, not code. Every other inline <script> counts as code: a browser
- * runs the many legacy JavaScript types too, and script-src also governs import maps.
- */
-const DATA_TYPES = new Set(['application/ld+json', 'application/json']);
+export { inlineCode };
+
 const SECURITY_TXT_LIFETIME_DAYS = 360; // RFC 9116: less than a year ahead.
-
-const sha256 = (text) => `'sha256-${createHash('sha256').update(text, 'utf8').digest('base64')}'`;
 
 async function files(dir, extension) {
   const found = [];
@@ -30,41 +25,6 @@ async function files(dir, extension) {
     else if (entry.name.endsWith(extension)) found.push(path);
   }
   return found;
-}
-
-/**
- * Inline code of one built page or SVG file: `scripts` (the text of every inline script that is
- * not a data block), `styleSheets` (the text of every <style> element), `styles` (style
- * attributes) and `handlers` (event
- * handler attributes and javascript: links). The markup is read with parse5, the HTML parsing
- * algorithm browsers use, so what this finds is what a browser would run.
- */
-export function inlineCode(html) {
-  const scripts = [];
-  const styleSheets = [];
-  const styles = [];
-  const handlers = [];
-  const visit = (node) => {
-    if (node.tagName === 'script') {
-      const attr = (name) => node.attrs.find((a) => a.name === name)?.value;
-      const type = (attr('type') ?? '').trim().toLowerCase();
-      if (attr('src') === undefined && !DATA_TYPES.has(type)) {
-        scripts.push(node.childNodes.map((child) => child.value ?? '').join(''));
-      }
-    } else if (node.tagName === 'style') {
-      styleSheets.push(node.childNodes.map((child) => child.value ?? '').join(''));
-    }
-    for (const { name, value } of node.attrs ?? []) {
-      const shown = `<${node.tagName} ${name}="${value}">`;
-      if (name === 'style') styles.push(shown);
-      else if (name.startsWith('on') || /^\s*javascript:/i.test(value)) handlers.push(shown);
-    }
-    for (const child of node.childNodes ?? []) visit(child);
-    // The contents of a <template> are a separate fragment.
-    if (node.content) visit(node.content);
-  };
-  visit(parse(html));
-  return { scripts, styleSheets, styles, handlers };
 }
 
 export function contentSecurityPolicy({ scriptHashes, styleHashes = [], apiOrigin, https }) {
