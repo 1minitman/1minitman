@@ -692,6 +692,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'support_ticket_messages(p_ticket uuid, p_before timestamp with time zone, p_before_id uuid, p_limit integer)':
     'definer',
   'suppress_marketing_email(p_user uuid)': 'definer',
+  'touch_member_activity()': 'definer',
   'transfer_group(p_owner uuid, p_group uuid, p_user uuid)': 'definer',
   'trial_eligibility(p_member uuid, p_key bytea)': 'definer',
   'trial_identity_fingerprint(p_member uuid, p_event uuid)': 'definer',
