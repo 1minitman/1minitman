@@ -341,6 +341,22 @@ describe('D17 settings', () => {
     expect(screen.queryByTestId('settings.offline')).toBeNull();
   });
 
+  it('P-1186: data saver is a switch that saves on the server, labelled, and off while offline', async () => {
+    calls.update.mockResolvedValue({ ...SETTINGS, data_saver: true });
+    await open();
+    const toggle = screen.getByTestId('settings.dataSaver');
+    expect(toggle.props.value).toBe(false);
+    expect(toggle.props.accessibilityLabel).toBe('Data saver');
+    expect(screen.getByText('Extra photos and clips load when you tap them')).toBeOnTheScreen();
+    await fireEvent(toggle, 'valueChange', true);
+    expect(calls.update).toHaveBeenCalledWith({ data_saver: true });
+    await waitFor(() => expect(screen.getByTestId('settings.dataSaver').props.value).toBe(true));
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('settings.dataSaver')).toBeDisabled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('settings.dataSaver')).toBeEnabled();
+  });
+
   it('settings that cannot load say so, and show no switches', async () => {
     calls.settings.mockRejectedValue(refusal('dependency_unavailable'));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

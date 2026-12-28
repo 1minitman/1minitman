@@ -29,6 +29,7 @@ import { useMenuStore } from '@/stores/menu';
 import { StatusChip } from '@/components/status/status-chip';
 import { UndoToast } from '@/components/undo-toast';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useDataSaver } from '@/lib/data-saver';
 import { prefetchPhotos } from '@/lib/image-cache';
 import { useLoadState } from '@/lib/load-state';
 
@@ -132,7 +133,9 @@ export default function SpecsScreen() {
   const card = queue[0] ?? null;
   // P-1104 (survey P-1097 item 3a; STD-03 section 9.2 Deck): the next cards' photos are fetched
   // to the disk cache while this one shows, so a swipe does not wait on the network for them.
-  const upcoming = nextDeckPhotos(queue).join('\n');
+  // P-1186 (TRX-960): with data saver on, nothing is fetched ahead; each card loads its own photo.
+  const dataSaver = useDataSaver();
+  const upcoming = dataSaver ? '' : nextDeckPhotos(queue).join('\n');
   useEffect(() => {
     if (upcoming) prefetchPhotos(upcoming.split('\n'));
   }, [upcoming]);

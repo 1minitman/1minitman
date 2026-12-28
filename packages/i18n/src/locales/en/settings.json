@@ -11,6 +11,8 @@
   "settings.planRing": "Show my plan ring",
   "settings.providers": "Google & Apple",
   "settings.activeNowHint": "Others see your presence dot",
+  "settings.dataSaver": "Data saver",
+  "settings.dataSaverHint": "Extra photos and clips load when you tap them",
   "settings.theme.light": "Light",
   "settings.presence": "PRIVACY & PRESENCE",
   "settings.plan": "Plan & billing",
