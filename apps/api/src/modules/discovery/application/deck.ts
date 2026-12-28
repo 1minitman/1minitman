@@ -108,21 +108,22 @@ export const createDeck = (deps: DeckDeps) => {
         counter.remaining === null
           ? pageAllowance(null, 0)
           : pageAllowance(counter.remaining, await deps.quota.outstanding(memberId, localDay));
-      // P-1150: the first failed read stops the reads (each would wait out its own timeout); what
-      // was read is kept and the rest counts as unserved.
+      // P-1156: one read for the whole list (SMISMEMBER), not one per card. P-1150: a failed read
+      // counts the list as unserved and stops the reads (a rebuild would wait out the timeout again).
       let readFailed = false;
       const servedOf = async (candidates: readonly DeckCandidate[]) => {
-        const seen = new Set<string>();
-        if (readFailed) return seen;
+        if (readFailed || candidates.length === 0) return new Set<string>();
         try {
-          for (const { userId } of candidates) {
-            if (await deps.served.has(memberId, userId, localDay)) seen.add(userId);
-          }
+          return await deps.served.which(
+            memberId,
+            candidates.map((candidate) => candidate.userId),
+            localDay,
+          );
         } catch (error) {
           readFailed = true;
           deps.onServedSetError?.(error, 'read');
+          return new Set<string>();
         }
-        return seen;
       };
 
       let cached = await deps.cache.get(memberId, tab);

@@ -98,7 +98,15 @@ export interface DiscoveryModuleDeps {
 export const createDiscoveryModule = (
   deps: DiscoveryModuleDeps,
 ): { reactions: Reactions; servedSet: ServedSet; specQuota: SpecQuota } => {
-  const servedSet = deps.servedSet ?? redisServedSet(deps.redis, deps.redisTimeoutMs);
+  // P-1156: a Redis without SMISMEMBER is logged once; the set then reads one id at a time.
+  const servedSet =
+    deps.servedSet ??
+    redisServedSet(deps.redis, deps.redisTimeoutMs, '', (command, error) =>
+      deps.logger.warn('redis refused a batched command; reading one key at a time', {
+        command,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
   const specLedger = postgresSpecLedger(deps.database);
   const quotaCache = redisQuotaCache(deps.redis, deps.redisTimeoutMs);
   return {

@@ -18,6 +18,7 @@ import {
   type DeckCandidate,
 } from './domain/deck';
 import {
+  DECK_REDIS_TIMEOUT_MS,
   deckCacheKey,
   deckRebuiltKey,
   presenceKey,
@@ -209,6 +210,7 @@ const harness = (options: Options = {}) => {
     cache,
     served: options.servedSet ?? {
       has: (_m, target) => Promise.resolve(served.has(target)),
+      which: (_m, targets) => Promise.resolve(new Set(targets.filter((t) => served.has(t)))),
       add: (_m, targets, day) => (
         calls.push(`served ${targets.length} ${day}`),
         targets.forEach((t) => served.add(t)),
@@ -687,6 +689,8 @@ const stalledRedis = (stalled: readonly string[]) => {
         }
         if (command === 'SISMEMBER')
           return Promise.resolve(sets.get(key)?.has(members[0] ?? '') ? 1 : 0);
+        if (command === 'SMISMEMBER')
+          return Promise.resolve(members.map((member) => (sets.get(key)?.has(member) ? 1 : 0)));
         return Promise.resolve(1);
       },
     },
@@ -698,7 +702,7 @@ describe('the served set timing out (P-1150)', () => {
   const twelve = Array.from({ length: 12 }, (_, i) => candidate(i + 1));
 
   test('a read that times out serves the page without the day de-dup, with one read tried, never a 500', async () => {
-    const stalled = stalledRedis(['SISMEMBER']);
+    const stalled = stalledRedis(['SMISMEMBER']);
     const { deck, calls, store } = harness({
       cached: twelve,
       refill: 'ok',
@@ -709,8 +713,9 @@ describe('the served set timing out (P-1150)', () => {
       twelve.slice(0, 10).map((c) => c.userId),
     );
     expect(calls).toContain('served read error served set timed out');
-    // The first timeout stops the reads: one SISMEMBER, not one for each of the cached cards.
-    expect(stalled.sent.filter((command) => command === 'SISMEMBER')).toHaveLength(1);
+    // One read for the list, and the timeout stops the reads (P-1150, P-1156).
+    expect(stalled.sent.filter((command) => command === 'SMISMEMBER')).toHaveLength(1);
+    expect(stalled.sent).not.toContain('SISMEMBER');
     // The page is still recorded, so the member can react to it (P-0430).
     expect(stalled.sent).toContain('SADD');
     expect(store.get('for_you')?.map((c) => c.userId)).toEqual([id(11), id(12)]);
@@ -733,7 +738,7 @@ describe('the served set timing out (P-1150)', () => {
   });
 
   test('with both timing out the answer is the 503, never a 500', async () => {
-    const stalled = stalledRedis(['SISMEMBER', 'SADD']);
+    const stalled = stalledRedis(['SMISMEMBER', 'SADD']);
     const { deck } = harness({
       cached: twelve,
       refill: 'ok',
@@ -752,6 +757,42 @@ describe('the served set timing out (P-1150)', () => {
     expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
       twelve.slice(2, 12).map((c) => c.userId),
     );
+    expect(calls.some((call) => call.includes('error'))).toBe(false);
+  });
+
+  test('P-1156: a full cached list is read with one SMISMEMBER, never one SISMEMBER per card', async () => {
+    const stalled = stalledRedis([]);
+    const servedSet = redisServedSet(stalled.redis, 5);
+    const fifty = Array.from({ length: 50 }, (_, i) => candidate(i + 1));
+    await servedSet.add(VIEWER, [id(1), id(2), id(3)], '2026-12-12');
+    stalled.sent.length = 0;
+    const { deck } = harness({ cached: fifty, refill: 'ok', servedSet });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      fifty.slice(3, 13).map((c) => c.userId),
+    );
+    expect(stalled.sent.filter((command) => command === 'SMISMEMBER')).toHaveLength(1);
+    expect(stalled.sent).not.toContain('SISMEMBER');
+  });
+
+  test('P-1156: a Redis without SMISMEMBER still de-dups the day, one SISMEMBER per card, and is never a read failure', async () => {
+    const stalled = stalledRedis([]);
+    const redis = {
+      send: (command: string, args: string[]) =>
+        command === 'SMISMEMBER'
+          ? Promise.reject(new Error("ERR unknown command 'SMISMEMBER'"))
+          : stalled.redis.send(command, args),
+    };
+    const reported: string[] = [];
+    const servedSet = redisServedSet(redis, 5, '', (command) => reported.push(command));
+    await servedSet.add(VIEWER, [id(1), id(2)], '2026-12-12');
+    const { deck, calls } = harness({ cached: twelve, refill: 'ok', servedSet });
+    const page = await deck.deck(VIEWER, 'for_you');
+    expect((page as { cards: { user_id: string }[] }).cards.map((card) => card.user_id)).toEqual(
+      twelve.slice(2, 12).map((c) => c.userId),
+    );
+    expect(reported).toEqual(['SMISMEMBER']);
+    expect(stalled.sent.filter((command) => command === 'SISMEMBER')).toHaveLength(12);
     expect(calls.some((call) => call.includes('error'))).toBe(false);
   });
 });
@@ -823,6 +864,71 @@ describe('redis adapters', () => {
       5,
     );
     await expect(slow.get(VIEWER, 'for_you')).rejects.toThrow('timed out');
+  });
+
+  // P-1156: presence over `send`, as main.ts wires it (Bun's client).
+  const withSend = (mget: (args: string[]) => Promise<unknown>) => {
+    const redis = memory();
+    const sent: string[] = [];
+    const gets: string[] = [];
+    const get = redis.get;
+    return {
+      redis: Object.assign(redis, {
+        get: (key: string) => (gets.push(key), get(key)),
+        send: (command: string, args: string[]) => (sent.push(command), mget(args)),
+      }),
+      sent,
+      gets,
+    };
+  };
+
+  test('P-1156: presence reads every card in one MGET, online only, nothing sent for no ids', async () => {
+    const { redis, sent, gets } = withSend((keys) =>
+      Promise.resolve(
+        keys.map((key) =>
+          key === presenceKey(id(1)) ? 'online' : key === presenceKey(id(3)) ? 'away' : null,
+        ),
+      ),
+    );
+    const presence = redisPresence(redis);
+    expect([...(await presence.present([id(1), id(2), id(3)]))]).toEqual([id(1)]);
+    expect([...(await presence.present([]))]).toEqual([]);
+    expect(sent).toEqual(['MGET']);
+    expect(gets).toEqual([]);
+  });
+
+  test('P-1156: a Redis without MGET falls back to one GET per card, reported once, and MGET is never sent again', async () => {
+    const { redis, sent, gets } = withSend(() =>
+      Promise.reject(new Error("ERR unknown command 'MGET'")),
+    );
+    redis.map.set(presenceKey(id(2)), { value: 'online', seconds: 120 });
+    const reported: string[] = [];
+    const presence = redisPresence(redis, DECK_REDIS_TIMEOUT_MS, (command) =>
+      reported.push(command),
+    );
+    expect([...(await presence.present([id(1), id(2)]))]).toEqual([id(2)]);
+    expect([...(await presence.present([id(2), id(3)]))]).toEqual([id(2)]);
+    expect(sent).toEqual(['MGET']);
+    expect(gets).toHaveLength(4);
+    expect(reported).toEqual(['MGET']);
+  });
+
+  test('P-1156: an MGET that times out or fails otherwise shows nobody present, with no fallback and nothing reported; the next read tries MGET again', async () => {
+    for (const mget of [
+      () => new Promise<never>(() => undefined),
+      () => Promise.reject(new Error('Connection closed')),
+      () => Promise.resolve(['online']),
+    ]) {
+      const { redis, sent, gets } = withSend(mget);
+      redis.map.set(presenceKey(id(1)), { value: 'online', seconds: 120 });
+      const reported: string[] = [];
+      const presence = redisPresence(redis, 5, (command) => reported.push(command));
+      expect([...(await presence.present([id(1), id(2)]))]).toEqual([]);
+      expect([...(await presence.present([id(1), id(2)]))]).toEqual([]);
+      expect(sent).toEqual(['MGET', 'MGET']);
+      expect(gets).toEqual([]);
+      expect(reported).toEqual([]);
+    }
   });
 });
 
