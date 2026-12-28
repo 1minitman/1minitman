@@ -124,7 +124,7 @@ describe('H6 (P-0715)', () => {
     expect(screen.getByTestId('h6.appeal.form.send').props.accessibilityState?.disabled).toBe(true);
     await fireEvent.changeText(screen.getByTestId('h6.appeal.form.text'), '  It was not me.  ');
     await fireEvent.press(screen.getByTestId('h6.appeal.form.send'));
-    expect(appeal).toHaveBeenCalledWith(RESTRICTION_ID, 'It was not me.');
+    expect(appeal).toHaveBeenCalledWith(RESTRICTION_ID, 'It was not me.', expect.any(String));
     expect(await screen.findByTestId('h6.appeal.status')).toHaveTextContent(
       "Appeal sent. Your reference is A-12. We'll reply within 48 hours.",
     );

@@ -29,7 +29,10 @@ export interface AccountEmail {
 
 type Call = (
   path: string,
-  init?: { params?: { path?: Record<string, string> }; body?: unknown },
+  init?: {
+    params?: { path?: Record<string, string>; header?: Record<string, string> };
+    body?: unknown;
+  },
 ) => Promise<{ data?: unknown }>;
 
 /** The member surface's verbs, as `api` has them (tests pass their own). */

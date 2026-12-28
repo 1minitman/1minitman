@@ -50,7 +50,9 @@ export const OUTBOX_RATE_LIMIT_WAIT_MS = 30_000;
 /**
  * P-1166 (TRX-940): how long an item waits after a 4xx that says "try again soon" (`backoff`:
  * `idempotency_in_progress`, `media_not_ready`, …). Each such answer also counts towards
- * OUTBOX_MAX_FAULTS, so it is never retried forever.
+ * OUTBOX_MAX_FAULTS, so it is never retried forever, except `idempotency_in_progress` (P-1168): the
+ * server is still handling this very item, so it is sent again later with the same id and never
+ * counted; OUTBOX_MAX_AGE_MS still bounds it.
  */
 export const OUTBOX_RETRY_LATER_MS = 30_000;
 
@@ -319,9 +321,18 @@ export const createOutbox = ({
             passOver(item, notBefore);
             continue;
           }
+          if (error.reason === 'idempotency_in_progress') {
+            // P-1168 (TRX-942): the server is still handling this item's first send (the same
+            // client id or key). Dropping it would lose a write that may yet land, so it is sent
+            // again later with the same id, never counted; the seven-day expiry still bounds it.
+            const notBefore = now() + OUTBOX_RETRY_LATER_MS;
+            update({ ...item, notBefore });
+            passOver(item, notBefore);
+            continue;
+          }
           if (fromServer4xx(error) && error.retry === 'backoff') {
-            // "Try again soon" (409 `idempotency_in_progress`: the same client id is still being
-            // handled). This item waits; it counts as a fault so it cannot come back forever.
+            // "Try again soon" (409 `media_not_ready`, …). This item waits; it counts as a fault
+            // so it cannot come back forever.
             if (item.faults + 1 >= OUTBOX_MAX_FAULTS) {
               drop('faulty', error);
               continue;

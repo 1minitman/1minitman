@@ -13,6 +13,7 @@ import { View, AccessibilityInfo } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
@@ -58,6 +59,8 @@ export default function MatchScreen() {
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState<string | null>(null);
+  // P-1168: one key per skip, so a retry after a lost answer opens the chat, not `already_decided`.
+  const keyed = useKeyedAction();
   const [fairUse, setFairUse] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const enter = useSharedValue(still ? 1 : 0);
@@ -148,7 +151,7 @@ export default function MatchScreen() {
     setSkipping(true);
     setSkipFailed(null);
     try {
-      const result = await introCalls.skip(sessionId);
+      const result = await keyed(`skip:${sessionId}`, (key) => introCalls.skip(sessionId, key));
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
       // The Gold fair-use notice is shown before leaving; otherwise straight to the chat.

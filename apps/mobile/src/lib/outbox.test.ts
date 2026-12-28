@@ -392,7 +392,7 @@ describe('outbox', () => {
       expect(reactions.received()).toEqual(['a']);
     });
 
-    it('a 409 idempotency_in_progress retries that item later, counted, and the rest go', async () => {
+    it('a 409 idempotency_in_progress retries that item later, not counted (P-1168), and the rest go', async () => {
       const { support, reactions, outbox, onDropped, first } = queued(
         problem(409, 'idempotency_in_progress'),
       );
@@ -404,7 +404,7 @@ describe('outbox', () => {
         retryAt: clock + OUTBOX_RETRY_LATER_MS,
       });
       expect(reactions.received()).toEqual(['a']);
-      expect(outbox.pending()[0]).toMatchObject({ id: first?.id, faults: 1 });
+      expect(outbox.pending()[0]).toMatchObject({ id: first?.id, faults: 0 });
       // Before its time nothing of that kind is tried; then the same id goes again, and lands once.
       await expect(outbox.flush()).resolves.toMatchObject({ sent: 0, left: 2 });
       clock += OUTBOX_RETRY_LATER_MS;
@@ -415,19 +415,35 @@ describe('outbox', () => {
     });
 
     it('"try again soon" is never forever: the item is dropped as faulty at OUTBOX_MAX_FAULTS', async () => {
-      const { support, outbox, onDropped, first } = queued(problem(409, 'idempotency_in_progress'));
+      const { support, outbox, onDropped, first } = queued(problem(409, 'media_not_ready'));
       for (let i = 1; i < OUTBOX_MAX_FAULTS; i += 1) {
         await outbox.flush();
         clock += OUTBOX_RETRY_LATER_MS;
-        support.failNextWith(problem(409, 'idempotency_in_progress'));
+        support.failNextWith(problem(409, 'media_not_ready'));
       }
       await expect(outbox.flush()).resolves.toMatchObject({ dropped: 1, left: 0 });
       expect(onDropped).toHaveBeenCalledWith(
         expect.objectContaining({ id: first?.id, faults: OUTBOX_MAX_FAULTS - 1 }),
         'faulty',
-        expect.objectContaining({ reason: 'idempotency_in_progress' }),
+        expect.objectContaining({ reason: 'media_not_ready' }),
       );
       expect(support.received()).toEqual(['behind']);
+    });
+
+    it('P-1168: idempotency_in_progress is never dropped as faulty; the same id lands once it is done', async () => {
+      const { support, outbox, onDropped, first } = queued(problem(409, 'idempotency_in_progress'));
+      for (let i = 1; i <= OUTBOX_MAX_FAULTS + 1; i += 1) {
+        await expect(outbox.flush()).resolves.toMatchObject({ dropped: 0 });
+        clock += OUTBOX_RETRY_LATER_MS;
+        support.failNextWith(problem(409, 'idempotency_in_progress'));
+      }
+      expect(outbox.pending()[0]).toMatchObject({ id: first?.id, faults: 0 });
+      support.failNextWith();
+      await expect(outbox.flush()).resolves.toMatchObject({ dropped: 0, left: 0 });
+      expect(onDropped).not.toHaveBeenCalled();
+      // Its kind waited behind it, so the order is kept.
+      expect(support.received()).toEqual(['first', 'behind']);
+      expect(support.calls().filter((id) => id === first?.id)).toHaveLength(OUTBOX_MAX_FAULTS + 2);
     });
 
     it.each([

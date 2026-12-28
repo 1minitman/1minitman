@@ -44,6 +44,35 @@ describe('intro calls', () => {
     });
   });
 
+  it('P-1168: message, decision and skip send the action’s Idempotency-Key when given one', async () => {
+    const header = (key: string) => ({ path: { id: SID }, header: { 'idempotency-key': key } });
+    POST.mockResolvedValueOnce({ data: message(ME, 'Hi there') });
+    await calls.sendText(SID, 'Hi there', 'k1');
+    expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/message', {
+      params: header('k1'),
+      body: { kind: 'text', body: 'Hi there' },
+    });
+    POST.mockResolvedValueOnce({
+      data: { ...message(ME, ''), kind: 'voice', body: null, media_id: SID, duration_ms: 4000 },
+    });
+    await calls.sendVoice(SID, SID, 'k2');
+    expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/message', {
+      params: header('k2'),
+      body: { kind: 'voice', media_id: SID },
+    });
+    POST.mockResolvedValueOnce({ data: { outcome: 'waiting' } });
+    await calls.decide(SID, 'keep', 'k3');
+    expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/decision', {
+      params: header('k3'),
+      body: { decision: 'keep' },
+    });
+    POST.mockResolvedValueOnce({
+      data: { outcome: 'skipped_to_chat', conversation_id: '0190f0f0-0000-7000-8000-0000000000c1' },
+    });
+    await calls.skip(SID, 'k4');
+    expect(POST).toHaveBeenLastCalledWith('/v1/intros/{id}/skip', { params: header('k4') });
+  });
+
   it('refuses a session that is not the contract’s shape', async () => {
     POST.mockResolvedValue({ data: { ...sessionFixture(), status: 'paused' } });
     await expect(calls.open(SID)).rejects.toMatchObject({ reason: 'bad_response' });
