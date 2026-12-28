@@ -111,13 +111,14 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
   const draft = async (
     editor: string,
     name: string,
-    extra: { locale?: 'en' | 'pcm' | 'fr'; category?: string } = {},
+    extra: { locale?: 'en' | 'pcm' | 'fr'; category?: string; audience?: 'member' | 'staff' } = {},
   ) => {
     const row = await help().createArticle(actor(editor), {
       category_key: extra.category ?? category,
       slug: `t-${run}-${name}`,
       locale: extra.locale ?? 'en',
       title: `Article ${name}`,
+      ...(extra.audience ? { audience: extra.audience } : {}),
       summary: 'A short summary',
       steps: ['Open settings', 'Tap help'],
     });
@@ -439,6 +440,100 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
       'help.article.update',
       'help.article.archive',
     ]);
+  });
+
+  test('staff help (P-1201): A27 writes and filters the audience; the staff reads serve live staff articles only, the member reads never', async () => {
+    const editor = await newAdmin('Ngozi');
+    const reviewer = await newAdmin('Obi');
+    const live = async (row: { id: string }) => {
+      await help().step(actor(editor), row.id, 'submit');
+      await help().step(actor(reviewer, 'content.review'), row.id, 'approve');
+      return help().step(actor(reviewer), row.id, 'publish');
+    };
+    const staff = await draft(editor, 'staff', { audience: 'staff' });
+    expect(staff).toMatchObject({ audience: 'staff', status: 'draft' });
+    const memberArticle = await draft(editor, 'member-default');
+    expect(memberArticle.audience).toBe('member');
+    const staffDraft = await draft(editor, 'staff-draft', { audience: 'staff' });
+    const staffGone = await draft(editor, 'staff-gone', { audience: 'staff' });
+
+    // A draft staff article is in A27 but not in the staff reads.
+    const staffIds = async () => (await help().staffArticles()).map((a) => a.id);
+    expect(await staffIds()).not.toContain(staff.id);
+    expect(await help().staffArticle(staff.id)).toBeNull();
+
+    const published = await live(staff);
+    await live(memberArticle);
+    await live(staffGone);
+    await help().step(actor(editor), staffGone.id, 'archive');
+    expect(published.audience).toBe('staff');
+
+    // A27's list filters by audience.
+    const listed = async (audience: 'member' | 'staff') =>
+      (await help().articles({ category, audience }, 50)).map((a) => [a.id, a.audience]);
+    expect(await listed('staff')).toEqual(
+      expect.arrayContaining([
+        [staff.id, 'staff'],
+        [staffDraft.id, 'staff'],
+        [staffGone.id, 'staff'],
+      ]),
+    );
+    // Other tests' articles share the category: every row is checked by its audience.
+    expect((await listed('staff')).every(([, audience]) => audience === 'staff')).toBe(true);
+    expect((await listed('staff')).map(([id]) => id)).not.toContain(memberArticle.id);
+    const members = await listed('member');
+    expect(members.every(([, audience]) => audience === 'member')).toBe(true);
+    expect(members.map(([id]) => id)).toContain(memberArticle.id);
+    for (const id of [staff.id, staffDraft.id, staffGone.id]) {
+      expect(members.map(([row]) => row)).not.toContain(id);
+    }
+
+    // The staff reads: the live staff article, from its live revision; never a draft, an archived
+    // article or a member article.
+    const ids = await staffIds();
+    expect(ids).toContain(staff.id);
+    for (const id of [staffDraft.id, staffGone.id, memberArticle.id]) expect(ids).not.toContain(id);
+    const read = await help().staffArticle(staff.id);
+    expect(read).toEqual({
+      id: staff.id,
+      slug: `t-${run}-staff`,
+      locale: 'en',
+      category_key: category,
+      title: 'Article staff',
+      summary: 'A short summary',
+      last_reviewed_at: expect.any(String),
+      steps: ['Open settings', 'Tap help'],
+      body_md: null,
+    });
+    for (const id of [staffDraft.id, staffGone.id, memberArticle.id]) {
+      expect(await help().staffArticle(id)).toBeNull();
+    }
+    expect(await help().staffArticle('00000000-0000-4000-8000-000000000000')).toBeNull();
+
+    // The member reads never see it.
+    const memberHelp = postgresHelpStore(member);
+    expect(await memberHelp.get(`t-${run}-staff`, 'en')).toBeNull();
+    const memberSlugs = (
+      await memberHelp.list({ locale: 'en', words: [], categoryKey: category }, 50)
+    ).map((a) => a.slug);
+    expect(memberSlugs).toContain(`t-${run}-member-default`);
+    expect(memberSlugs).not.toContain(`t-${run}-staff`);
+
+    // An edit that moves it to member is audited with the audience and serves nobody until it is
+    // published again as a member article.
+    const moved = await help().patchArticle(actor(editor), staff.id, '1', { audience: 'member' });
+    expect(moved).toMatchObject({ audience: 'member', status: 'draft', version: 2 });
+    expect(await help().staffArticle(staff.id)).toBeNull();
+    expect(await memberHelp.get(`t-${run}-staff`, 'en')).toBeNull();
+    await live(moved);
+    expect((await memberHelp.get(`t-${run}-staff`, 'en'))?.title).toBe('Article staff');
+    const [update] = await owner<{ before: unknown; after: unknown }[]>`
+      SELECT before, after FROM admin_audit_log
+       WHERE target_type = 'help_articles' AND target_id = ${staff.id}
+         AND action = 'help.article.update'`;
+    // Only changed fields are kept (DEC-054); the audience is a plain value.
+    expect(update!.before).toMatchObject({ audience: 'staff' });
+    expect(update!.after).toMatchObject({ audience: 'member' });
   });
 
   test('support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen', async () => {

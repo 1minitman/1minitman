@@ -13,6 +13,7 @@ import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import {
   CONTENT_STATUSES,
+  HELP_AUDIENCES,
   HELP_LOCALES,
   helpSearch,
   helpfulPercent,
@@ -22,14 +23,19 @@ import {
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { PageHeader } from '../shell/page-header';
-import { contentStatusLabel, contentStatusTone, localeLabel } from '../support/help-ui';
+import {
+  audienceLabel,
+  contentStatusLabel,
+  contentStatusTone,
+  localeLabel,
+} from '../support/help-ui';
 import { helpArticlesQuery, helpCategoriesQuery } from '../support/help-queries';
 import { supportCrumbs } from '../support/support-ui';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/help` (MOD-14-ADM, P-0743; MOD-14-API-04): every article row, one per
-// locale, most recently changed first, filtered by status, category and locale (URL parameters),
-// each with its views and "Was this helpful?" answers. Needs help.manage. "No, then opened a chat"
+// locale, most recently changed first, filtered by status, category, locale and (P-1201, TRX-975)
+// audience (URL parameters), each with its views and "Was this helpful?" answers. Needs help.manage. "No, then opened a chat"
 // is not counted by the API yet (GAP-MOD14-63).
 
 export const Route = createFileRoute('/support/help/')({
@@ -82,6 +88,17 @@ function HelpArticles() {
       id: 'locale',
       header: t('admin.help.column_locale'),
       cell: (article) => localeLabel(article.locale),
+    },
+    {
+      id: 'audience',
+      header: t('admin.help.audience'),
+      cell: (article) => (
+        <span data-testid="help.row_audience">
+          <StatusBadge tone={article.audience === 'staff' ? 'info' : 'neutral'}>
+            {audienceLabel(article.audience)}
+          </StatusBadge>
+        </span>
+      ),
     },
     {
       id: 'status',
@@ -195,6 +212,22 @@ function HelpArticles() {
             {HELP_LOCALES.map((value) => (
               <option key={value} value={value}>
                 {localeLabel(value)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+          {t('admin.help.audience')}
+          <Select
+            value={search.audience ?? ''}
+            frameClassName="w-36"
+            data-testid="help.audience"
+            onChange={(event) => setFilter('audience', event.target.value)}
+          >
+            <option value="">{t('admin.help.any')}</option>
+            {HELP_AUDIENCES.map((value) => (
+              <option key={value} value={value}>
+                {audienceLabel(value)}
               </option>
             ))}
           </Select>
