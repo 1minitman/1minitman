@@ -3,12 +3,13 @@
 
 /**
  * Rule 13: 50 candidates cached, 10 served. P-1183 (TRX-957, coordinator 28 Dec 2026): refilled in
- * the background when a page leaves fewer than two pages unserved (was 15), so the next list is
- * ready before it is needed.
+ * the background when a page leaves fewer than three pages unserved (was 15; three pages after the
+ * load measure showed lists emptying before a two-page refill landed), so the next list is ready
+ * before it is needed.
  */
 export const DECK_CACHE_SIZE = 50;
 export const DECK_PAGE_SIZE = 10;
-export const DECK_REFILL_BELOW = 2 * DECK_PAGE_SIZE;
+export const DECK_REFILL_BELOW = 3 * DECK_PAGE_SIZE;
 /**
  * Rule 13's 15-minute freshness, kept by a background refill (P-1183, stale-while-revalidate): a
  * list older than this is still served, and a refill is queued. Exclusions stay live through

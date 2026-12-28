@@ -38,9 +38,9 @@ import {
 // MOD-07-API-02 (P-0428, TRX-233): `GET /v1/discovery/deck` (MOD-07 plan §4.1, rules 12–17). The
 // ranked candidate ids are cached per tab; each page serves up to 10 not served today and adds
 // them to the served set. P-0622 (TRX-405): a low list is queued for `feed.refill` (the worker
-// rebuilds it within a minute). P-1183 (TRX-957): queued when a page leaves fewer than two pages or
-// the list is older than 15 minutes (stale-while-revalidate; lists are kept for the local day); the
-// request rebuilds inline only when the list is missing, from another day, or empty.
+// rebuilds it within a minute). P-1183 (TRX-957): queued when a page leaves fewer than three pages
+// or the list is older than 15 minutes (stale-while-revalidate; lists are kept for the local day);
+// the request rebuilds inline only when the list is missing, from another day, or empty.
 
 export interface DeckDeps {
   candidates: CandidateSource;
@@ -156,7 +156,7 @@ export const createDeck = (deps: DeckDeps) => {
         await deps.cache.markRebuilt?.(memberId, tab);
       }
       const { page, rest } = servePage(cached, seen, allowance);
-      // P-1183: queued when this page leaves fewer than two pages, or the list is past rule 13's
+      // P-1183: queued when this page leaves fewer than three pages, or the list is past rule 13's
       // 15 minutes (stale-while-revalidate): the next list is built before it is needed.
       if (
         entry &&

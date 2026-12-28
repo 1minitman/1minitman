@@ -68,13 +68,13 @@ const problemOf = async (work: Promise<unknown>) => {
 };
 
 describe('domain', () => {
-  test('a page skips what was served today; refill under two pages (P-1183)', () => {
+  test('a page skips what was served today; refill under three pages (P-1183)', () => {
     const cached = [1, 2, 3, 4].map((n) => candidate(n));
     const { page, rest } = servePage(cached, new Set([id(2)]), 2);
     expect(page.map((c) => c.userId)).toEqual([id(1), id(3)]);
     expect(rest.map((c) => c.userId)).toEqual([id(4)]);
-    expect(needsRefill(19)).toBe(true);
-    expect(needsRefill(20)).toBe(false);
+    expect(needsRefill(29)).toBe(true);
+    expect(needsRefill(30)).toBe(false);
     expect(isStale(NOW - 15 * 60 * 1000 + 1, NOW)).toBe(false);
     expect(isStale(NOW - 15 * 60 * 1000, NOW)).toBe(true);
   });
@@ -464,26 +464,26 @@ describe('deck', () => {
     }
   });
 
-  test('without feed.refill: a cached deck with 20 or more unserved is served without the query; under 20 is rebuilt', async () => {
-    const cached = Array.from({ length: 25 }, (_, i) => candidate(i + 1));
+  test('without feed.refill: a cached deck with 30 or more unserved is served without the query; under 30 is rebuilt', async () => {
+    const cached = Array.from({ length: 35 }, (_, i) => candidate(i + 1));
     const full = harness({ cached });
     await full.deck.deck(VIEWER, tab);
     expect(full.calls.filter((c) => c.startsWith('query'))).toEqual([]);
-    const low = harness({ cached: cached.slice(0, 19), candidates: [candidate(99)] });
+    const low = harness({ cached: cached.slice(0, 29), candidates: [candidate(99)] });
     await low.deck.deck(VIEWER, tab);
     expect(low.calls.filter((c) => c.startsWith('query'))).toHaveLength(1);
   });
 
-  test('with feed.refill (P-0622, P-1183): queued when a page leaves under two pages; a short list serves what it holds; inline only when there is no list', async () => {
+  test('with feed.refill (P-0622, P-1183): queued when a page leaves under three pages; a short list serves what it holds; inline only when there is no list', async () => {
     const lookups = (calls: string[]) =>
       calls.filter((c) => c.startsWith('query') || c.startsWith('refill'));
-    const cached = Array.from({ length: 30 }, (_, i) => candidate(i + 1));
-    // 25 unserved: this page leaves 15, under two pages: queued, no query, served from the list.
-    const low = harness({ cached: cached.slice(0, 25), candidates: [candidate(99)], refill: 'ok' });
+    const cached = Array.from({ length: 40 }, (_, i) => candidate(i + 1));
+    // 35 unserved: this page leaves 25, under three pages: queued, no query, served from the list.
+    const low = harness({ cached: cached.slice(0, 35), candidates: [candidate(99)], refill: 'ok' });
     const page = (await low.deck.deck(VIEWER, tab)) as { cards: unknown[] };
     expect(page.cards).toHaveLength(10);
     expect(lookups(low.calls)).toEqual(['refill for_you']);
-    // 30 unserved: the page leaves 20: neither.
+    // 40 unserved: the page leaves 30: neither.
     const full = harness({ cached, refill: 'ok' });
     await full.deck.deck(VIEWER, tab);
     expect(lookups(full.calls)).toEqual([]);
