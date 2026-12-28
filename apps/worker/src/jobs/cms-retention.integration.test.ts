@@ -129,7 +129,13 @@ describe.skipIf(!ready)('MOD-15-WRK-02b jobs (P-0858)', () => {
     });
     expect(await runsOf(en)).toHaveLength(1);
     const logger = recordingLogger();
-    await createStoriesWithdraw({ onlyIds: scope }).handle({}, { database: worker, logger });
+    // P-1179: the job also deletes withdrawn shares' photos; scoped to none here.
+    await createStoriesWithdraw({
+      onlyIds: scope,
+      onlySubmissions: [],
+      storage: memoryWebUploadStore().storage,
+      appEnv: 'local',
+    }).handle({}, { database: worker, logger });
   });
 
   const job = async (closesIn: string, status = 'published') => {

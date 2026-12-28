@@ -1559,6 +1559,10 @@ const app = createApp({
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
           cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
+          storyPhotoTypes: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.storyPhotoTypes,
+            [],
+          ),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
