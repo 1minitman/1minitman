@@ -131,6 +131,56 @@ export interface components {
             /** @description The `ETag` an edit sends back. */
             version: string;
         };
+        AdminCmsMedia: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
+            mime_type: string;
+            bytes: number;
+            width: number | null;
+            height: number | null;
+            alt_text_key: string | null;
+            decorative: boolean;
+            caption_key: string | null;
+            credit: string | null;
+            source_url: string | null;
+            /** @enum {string} */
+            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
+            licence_url: string | null;
+            licence_ref: string | null;
+            consent_ref: string | null;
+            model_release_ref: string | null;
+            is_real_member_or_model: boolean;
+            focal_point: {
+                x: number;
+                y: number;
+            } | null;
+            /** Format: uuid */
+            dark_variant_id: string | null;
+            renditions: unknown[];
+            internal_only: boolean;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @enum {string} */
+            status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
+            version: number;
+            etag: string;
+            /** Format: uuid */
+            uploaded_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description How many content fields name the item. */
+            usage_count: number;
+        };
         AdminCatalogueLanguage: {
             code: string;
             name_key: string;
@@ -3057,56 +3107,6 @@ export interface components {
             expires_at?: string | null;
             reason: string;
         };
-        AdminCmsMedia: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
-            mime_type: string;
-            bytes: number;
-            width: number | null;
-            height: number | null;
-            alt_text_key: string | null;
-            decorative: boolean;
-            caption_key: string | null;
-            credit: string | null;
-            source_url: string | null;
-            /** @enum {string} */
-            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
-            licence_url: string | null;
-            licence_ref: string | null;
-            consent_ref: string | null;
-            model_release_ref: string | null;
-            is_real_member_or_model: boolean;
-            focal_point: {
-                x: number;
-                y: number;
-            } | null;
-            /** Format: uuid */
-            dark_variant_id: string | null;
-            renditions: unknown[];
-            internal_only: boolean;
-            /** Format: date-time */
-            expires_at: string | null;
-            /** Format: date-time */
-            archived_at: string | null;
-            /** @enum {string} */
-            status: "uploading" | "ready" | "rejected";
-            /** Format: date-time */
-            processed_at: string | null;
-            processing_attempts: number;
-            last_error: string | null;
-            version: number;
-            etag: string;
-            /** Format: uuid */
-            uploaded_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** @description How many content fields name the item. */
-            usage_count: number;
-        };
         AdminCmsMediaComplete: {
             reason: string;
         };
@@ -3824,6 +3824,7 @@ export interface components {
             city?: string | null;
             met_year?: number | null;
             pull_quote?: string | null;
+            /** @description Only photos promoted for this story from its share (`POST /cms/stories/{id}/photos`); any other id is 422 on its path (`photo_not_promoted`, P-1187). Reorder or drop them here; a story being created has none. */
             photo_ids?: string[];
             tags?: string[];
             seo?: components["schemas"]["AdminCmsSeo"];
@@ -3842,6 +3843,7 @@ export interface components {
             city?: string | null;
             met_year?: number | null;
             pull_quote?: string | null;
+            /** @description Only photos promoted for this story from its share (`POST /cms/stories/{id}/photos`); any other id is 422 on its path (`photo_not_promoted`, P-1187). Reorder or drop them here; a story being created has none. */
             photo_ids?: string[];
             tags?: string[];
             seo?: components["schemas"]["AdminCmsSeo"];
@@ -4175,6 +4177,22 @@ export interface components {
             reason: string;
         };
         AdminInvestorGrantRevoke: {
+            reason: string;
+        };
+        AdminCmsStoryPhotos: {
+            story: components["schemas"]["AdminCmsStory"];
+            items: components["schemas"]["AdminCmsMedia"][];
+        };
+        AdminCmsStoryPhotosPromote: {
+            /** @description The share's `story_photo` uploads (P-1179), 1 to 3. */
+            upload_ids: string[];
+            /** @description True once the editor checked that no third party and no minor is shown (GAP-MOD15-39); false is 422 `third_parties_unchecked`. */
+            third_parties_checked: boolean;
+            /** @description The photos' alt text key (rule 6). */
+            alt_text_key: string;
+            reason: string;
+        };
+        AdminCmsStoryPhotoRemove: {
             reason: string;
         };
         AdminMarketLanguageList: {

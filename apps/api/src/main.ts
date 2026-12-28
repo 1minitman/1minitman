@@ -162,6 +162,7 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createCmsStoryPhotoService,
   createLinkChecker,
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
@@ -2296,6 +2297,12 @@ const app = createApp({
       media: createCmsMediaService({
         database: adminDatabase,
         config: platformConfig.remoteConfig,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
+      // P-1187 (TRX-961): a story share's photos copied within quarantine into the library.
+      storyPhotos: createCmsStoryPhotoService({
+        database: adminDatabase,
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),

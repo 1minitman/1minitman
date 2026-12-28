@@ -514,6 +514,248 @@
           "version"
         ]
       },
+      "AdminCmsMedia": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "illustration",
+              "svg",
+              "video",
+              "document",
+              "font",
+              "zip"
+            ]
+          },
+          "mime_type": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "alt_text_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decorative": {
+            "type": "boolean"
+          },
+          "caption_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licence": {
+            "type": "string",
+            "enum": [
+              "CC0",
+              "CC-BY",
+              "commercial",
+              "owned",
+              "model_release"
+            ]
+          },
+          "licence_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "licence_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "consent_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model_release_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_real_member_or_model": {
+            "type": "boolean"
+          },
+          "focal_point": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "x": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "y": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "x",
+              "y"
+            ]
+          },
+          "dark_variant_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "renditions": {
+            "type": "array",
+            "items": {}
+          },
+          "internal_only": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "archived_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "uploading",
+              "ready",
+              "rejected"
+            ]
+          },
+          "processed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "processing_attempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "etag": {
+            "type": "string"
+          },
+          "uploaded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usage_count": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many content fields name the item."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "mime_type",
+          "bytes",
+          "width",
+          "height",
+          "alt_text_key",
+          "decorative",
+          "caption_key",
+          "credit",
+          "source_url",
+          "licence",
+          "licence_url",
+          "licence_ref",
+          "consent_ref",
+          "model_release_ref",
+          "is_real_member_or_model",
+          "focal_point",
+          "dark_variant_id",
+          "renditions",
+          "internal_only",
+          "expires_at",
+          "archived_at",
+          "status",
+          "processed_at",
+          "processing_attempts",
+          "last_error",
+          "version",
+          "etag",
+          "uploaded_by",
+          "created_at",
+          "updated_at",
+          "usage_count"
+        ]
+      },
       "AdminCatalogueLanguage": {
         "type": "object",
         "properties": {
