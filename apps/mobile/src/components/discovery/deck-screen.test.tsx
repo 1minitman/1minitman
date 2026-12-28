@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import {
@@ -332,6 +332,27 @@ describe('D1 My Specs', () => {
     expect(await screen.findByTestId('deck.error')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('deck.retry'));
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+  });
+
+  it('P-1167: opened offline with nothing loaded, the deck says so instead of an endless skeleton', async () => {
+    onlineManager.setOnline(false);
+    useNetworkStore.setState({ online: false });
+    try {
+      await open();
+      expect(await screen.findByTestId('deck.error')).toHaveTextContent(
+        "You're offline. Check your connection and try again.",
+      );
+      expect(screen.queryByTestId('deck.loading')).toBeNull();
+      expect(calls.deck).not.toHaveBeenCalled();
+      // Back online, the waiting read goes and the deck shows with no tap.
+      await act(async () => {
+        onlineManager.setOnline(true);
+        useNetworkStore.setState({ online: true });
+      });
+      expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('the empty deck names its reason and the filters', async () => {

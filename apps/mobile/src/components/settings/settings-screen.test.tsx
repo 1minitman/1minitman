@@ -16,6 +16,7 @@ import { profileCalls, type MeEntitlements } from '@/lib/profile';
 import { lapseCalls } from '@/lib/lapse';
 import { settingsCalls, type Me, type MemberSettings, type SignInMethod } from '@/lib/settings';
 import { upgradeCalls, type UpgradeView } from '@/lib/upgrade';
+import { useNetworkStore } from '@/lib/network';
 
 // MOD-03-MOB-08b: D17 against a stand-in API and router, in the catalogue's words (board M-D17).
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -325,6 +326,19 @@ describe('D17 settings', () => {
     await fireEvent.press(screen.getByTestId('settings.signOut'));
     expect(signOut).toHaveBeenCalled();
     expect(mockRouter.replace).toHaveBeenCalledWith('/');
+  });
+
+  it('P-1167: offline, the switches are off and say why; back online they work', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('settings.planRing')).toBeDisabled();
+    expect(screen.getByTestId('settings.activeNow')).toBeDisabled();
+    expect(screen.getByTestId('settings.offline')).toHaveTextContent(
+      "You're offline. Check your connection and try again.",
+    );
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('settings.planRing')).toBeEnabled();
+    expect(screen.queryByTestId('settings.offline')).toBeNull();
   });
 
   it('settings that cannot load say so, and show no switches', async () => {

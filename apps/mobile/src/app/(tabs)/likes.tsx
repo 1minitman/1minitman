@@ -22,6 +22,7 @@ import { useFlag } from '@/stores/flags';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { photoCacheKey, photoUri } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -87,8 +88,10 @@ export default function LikesScreen() {
     }
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const pageLoad = useLoadState(page);
   const body = () => {
-    if (page.isPending) {
+    if (pageLoad.waiting) {
       return (
         <View className="flex-row flex-wrap gap-3" testID="likes.loading">
           <Skeleton className="aspect-[3/4] w-[47%] rounded" />
@@ -96,15 +99,15 @@ export default function LikesScreen() {
         </View>
       );
     }
-    if (page.error) {
+    if (pageLoad.error) {
       return (
         <View className="gap-3">
-          <ErrorText testID="likes.error">{errorText(t, toAppError(page.error))}</ErrorText>
+          <ErrorText testID="likes.error">{errorText(t, pageLoad.error)}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="likes.retry"
-            onPress={() => void page.refetch()}
+            onPress={pageLoad.retry}
           />
         </View>
       );

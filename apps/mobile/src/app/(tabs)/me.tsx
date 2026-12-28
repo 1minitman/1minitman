@@ -14,6 +14,7 @@ import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile'
 import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useLoadState } from '@/lib/load-state';
 
 const AVATAR = 112;
 const RING_COLOUR = {
@@ -39,6 +40,7 @@ export default function MyProfile() {
   const router = useRouter();
   const online = useIsOnline();
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
+  const meLoad = useLoadState(me);
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
 
   const header = (
@@ -59,7 +61,8 @@ export default function MyProfile() {
     </View>
   );
 
-  if (me.isPending) {
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  if (meLoad.waiting) {
     return (
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D14">
         {header}
@@ -77,12 +80,14 @@ export default function MyProfile() {
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D14">
         {header}
         <View className="mt-6 gap-3">
-          <ErrorText testID="me.error">{errorText(t, toAppError(me.error))}</ErrorText>
+          <ErrorText testID="me.error">
+            {errorText(t, meLoad.error ?? toAppError(me.error))}
+          </ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="me.retry"
-            onPress={() => void me.refetch()}
+            onPress={meLoad.retry}
           />
         </View>
       </SafeAreaView>

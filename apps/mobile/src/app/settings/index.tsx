@@ -34,6 +34,8 @@ import {
 } from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useLoadState } from '@/lib/load-state';
+import { useIsOnline } from '@/lib/network';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 
@@ -61,6 +63,13 @@ export default function Settings() {
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
+  // P-1167: offline or a load that runs long shows the error line, never only skeletons.
+  const meLoad = useLoadState(me);
+  const settingsLoad = useLoadState(settings);
+  const methodsLoad = useLoadState(methods);
+  const sessionsLoad = useLoadState(sessions);
+  // P-1167 (N7): a switch saves on the server at once, so offline it is off with the reason.
+  const offline = useIsOnline() === false;
   // GD3's and GD2's rows (P-0915, P-0917): a Gold member, or one whose Gold flow lists the step. The flow is read
   // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
   // The entitlements decide it as well, since they turn Gold (and open GD6) before /v1/me does;
@@ -120,8 +129,8 @@ export default function Settings() {
   };
   const providers = methods.data ? linkedProviders(methods.data) : null;
   const phone = methods.data ? phoneHint(methods.data) : null;
-  const loadError = me.error ?? settings.error ?? methods.error ?? sessions.error;
-  const message = failure ?? (loadError ? errorText(t, toAppError(loadError)) : null);
+  const loadError = meLoad.error ?? settingsLoad.error ?? methodsLoad.error ?? sessionsLoad.error;
+  const message = failure ?? (loadError ? errorText(t, loadError) : null);
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="settings">
@@ -197,11 +206,17 @@ export default function Settings() {
         {settings.data ? (
           <>
             <Section label={t('settings.presence')}>
+              {offline ? (
+                <Text variant="body-sm" muted className="px-3.5 pt-1" testID="settings.offline">
+                  {t('error.no_connection')}
+                </Text>
+              ) : null}
               <SwitchRow
                 label={t('settings.planRing')}
                 hint={t('settings.planRingHint')}
                 value={settings.data.show_plan_ring}
                 onChange={(on) => void save({ show_plan_ring: on })}
+                disabled={offline}
                 testID="settings.planRing"
               />
               <SwitchRow
@@ -209,6 +224,7 @@ export default function Settings() {
                 hint={t('settings.activeNowHint')}
                 value={settings.data.show_active_status}
                 onChange={(on) => void save({ show_active_status: on })}
+                disabled={offline}
                 testID="settings.activeNow"
               />
               {/* H5 (P-0751). */}
@@ -350,12 +366,14 @@ const SwitchRow = ({
   hint,
   value,
   onChange,
+  disabled = false,
   testID,
 }: {
   label: string;
   hint: string;
   value: boolean;
   onChange: (on: boolean) => void;
+  disabled?: boolean;
   testID: string;
 }) => (
   <View className="min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5">
@@ -365,6 +383,12 @@ const SwitchRow = ({
         {hint}
       </Text>
     </View>
-    <Switch value={value} onValueChange={onChange} accessibilityLabel={label} testID={testID} />
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      disabled={disabled}
+      accessibilityLabel={label}
+      testID={testID}
+    />
   </View>
 );

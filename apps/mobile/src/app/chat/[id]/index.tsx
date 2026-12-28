@@ -64,6 +64,7 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
 import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
+import { useLoadState } from '@/lib/load-state';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -101,6 +102,8 @@ export default function ChatScreen() {
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
   const { thread, messages, participant, watermark, closed, typing, other } = useThread(id, me);
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const threadLoad = useLoadState(thread);
   const otherId = other?.user_id ?? row?.other_user_id ?? null;
   useLeaveIfBlocked(otherId);
   const textMax = useConfig('chat.message_max_chars', MessageMaxSchema, MESSAGE_MAX_DEFAULT);
@@ -495,7 +498,7 @@ export default function ChatScreen() {
     </SafeAreaView>
   );
 
-  if (thread.isPending) {
+  if (threadLoad.waiting) {
     return frame(
       <View className="gap-3 p-4" testID="chat.loading">
         <Skeleton className="h-10 w-2/3 rounded" />
@@ -504,19 +507,19 @@ export default function ChatScreen() {
       </View>,
     );
   }
-  if (thread.error && messages.length === 0) {
-    const reason = toAppError(thread.error).reason;
+  if (threadLoad.error && messages.length === 0) {
+    const reason = threadLoad.error.reason;
     return frame(
       <View className="gap-3 p-4">
         <ErrorText testID="chat.error">
-          {reason === 'not_found' ? t('chat.unavailable') : errorText(t, toAppError(thread.error))}
+          {reason === 'not_found' ? t('chat.unavailable') : errorText(t, threadLoad.error)}
         </ErrorText>
         {reason === 'not_found' ? null : (
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="chat.retry"
-            onPress={() => void thread.refetch()}
+            onPress={threadLoad.retry}
           />
         )}
       </View>,

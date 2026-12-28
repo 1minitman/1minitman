@@ -34,6 +34,7 @@ import { handOffSheet } from '@/lib/safety';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
 import { photoCacheKey, photoUri } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -71,6 +72,8 @@ export default function SpecProfileScreen() {
     queryKey: ['discovery', 'spec', params.id],
     queryFn: () => discoveryCalls.spec(params.id),
   });
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const specLoad = useLoadState(spec);
   // Blocked from H4 (P-0981): once the sheet closes, back to the deck without the card, never the
   // "not available" state the profile's read now answers.
   useFocusEffect(
@@ -122,7 +125,7 @@ export default function SpecProfileScreen() {
   };
 
   if (!spec.data) {
-    const error = spec.error ? toAppError(spec.error) : null;
+    const error = specLoad.error;
     return (
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D4">
         <AuthHeader onBack={() => router.back()} title="" />
