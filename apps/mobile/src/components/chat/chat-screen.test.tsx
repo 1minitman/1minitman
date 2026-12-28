@@ -104,9 +104,9 @@ jest.mock('@/lib/profile', () => ({
   profileCalls: { entitlements: jest.fn() },
 }));
 const mockBus = createEventBus();
-const mockSend = jest.fn();
+const mockNotify = jest.fn();
 jest.mock('@/lib/realtime/realtime', () => ({
-  realtime: () => ({ bus: mockBus, send: mockSend }),
+  realtime: () => ({ bus: mockBus, notify: mockNotify }),
   useRealtimePoll: () => false,
 }));
 
@@ -180,7 +180,7 @@ beforeEach(() => {
   useNetworkStore.setState({ online: true });
   useFlagsStore.getState().reset();
   useConfigStore.setState({ config: null });
-  mockSend.mockResolvedValue({});
+  mockNotify.mockResolvedValue({});
   calls.page.mockResolvedValue(pageOf([msg(2, OTHER), msg(1, ME)]));
   calls.read.mockResolvedValue();
   jest.mocked(chatsCalls.conversations).mockResolvedValue({
@@ -421,10 +421,10 @@ describe('D9 sending', () => {
     await open();
     await type('H');
     await type('He');
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
     await sendNow();
-    expect(mockSend).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
+    expect(mockNotify).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
   });
 });
 
