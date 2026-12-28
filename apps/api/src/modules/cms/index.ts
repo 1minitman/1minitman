@@ -58,3 +58,5 @@ export {
 } from './infrastructure/public-content-store';
 export { postgresPublishingStore, type PublishingStore } from './infrastructure/publishing-store';
 export { isBuildToken, signPreviewToken, verifyPreviewToken } from './domain/preview-token';
+// P-1176 (GAP-MOD15-36): other modules whose changes reach the website queue into the same outbox.
+export { queuePublishRun, type QueuedChange } from './infrastructure/publish-queue';
