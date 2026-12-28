@@ -83,6 +83,8 @@ const SETTINGS = {
   send_read_receipts: false,
   locale: 'en',
   coach_tips_done_at: null,
+  show_distance: true,
+  incognito: false,
 } as MemberSettings;
 const method = (kind: SignInMethod['method'], extra: Partial<SignInMethod> = {}): SignInMethod => ({
   method: kind,
@@ -186,10 +188,8 @@ describe('D17 settings', () => {
     expect(screen.queryByTestId('settings.phone')).toBeNull();
     expect(screen.queryByTestId('settings.providers')).toBeNull();
     for (const hidden of [
-      'DISCOVERY',
       'NOTIFICATIONS',
       'Read receipts',
-      'Incognito',
       'Trusted contacts',
       'Privacy & data',
       'Delete account',
@@ -339,6 +339,52 @@ describe('D17 settings', () => {
     await act(async () => useNetworkStore.setState({ online: true }));
     expect(screen.getByTestId('settings.planRing')).toBeEnabled();
     expect(screen.queryByTestId('settings.offline')).toBeNull();
+  });
+
+  it('P-1189: DISCOVERY has Filters, Show my distance (saved) and Incognito, off and saying so without Gold', async () => {
+    calls.update.mockResolvedValue({ ...SETTINGS, show_distance: false });
+    await open();
+    expect(screen.getByText('DISCOVERY')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('settings.filters'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/filters');
+    const distance = screen.getByTestId('settings.showDistance');
+    expect(distance.props.value).toBe(true);
+    expect(distance.props.accessibilityLabel).toBe('Show my distance');
+    await fireEvent(distance, 'valueChange', false);
+    expect(calls.update).toHaveBeenCalledWith({ show_distance: false });
+    await waitFor(() =>
+      expect(screen.getByTestId('settings.showDistance').props.value).toBe(false),
+    );
+    // Free plan: Incognito is off and says it comes with Gold.
+    expect(screen.getByTestId('settings.incognito')).toBeDisabled();
+    expect(screen.getByText("Comes with Gold: only people you've liked see you")).toBeOnTheScreen();
+  });
+
+  it('P-1189: with Gold, Incognito saves; a choice kept from Gold can still be turned off', async () => {
+    entitlements.mockResolvedValue({
+      ...held('gold'),
+      entitlements: { 'discovery.incognito': true },
+    });
+    calls.update.mockResolvedValue({ ...SETTINGS, incognito: true });
+    await open();
+    expect(screen.getByTestId('settings.incognito')).toBeEnabled();
+    expect(screen.getByText("Only people you've liked see you in their specs")).toBeOnTheScreen();
+    await fireEvent(screen.getByTestId('settings.incognito'), 'valueChange', true);
+    expect(calls.update).toHaveBeenCalledWith({ incognito: true });
+    await screen.unmount();
+
+    entitlements.mockResolvedValue(held('free'));
+    calls.settings.mockResolvedValue({ ...SETTINGS, incognito: true });
+    await open();
+    expect(screen.getByTestId('settings.incognito')).toBeEnabled();
+  });
+
+  it('P-1189: the discovery switches are off while offline', async () => {
+    await open();
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('settings.showDistance')).toBeDisabled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('settings.showDistance')).toBeEnabled();
   });
 
   it('P-1186: data saver is a switch that saves on the server, labelled, and off while offline', async () => {
