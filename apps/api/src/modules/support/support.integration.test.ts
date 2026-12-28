@@ -122,6 +122,35 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
     ).toBe('validation');
   });
 
+  test('P-1201: a ticket cannot name a staff help article (refused as a missing one); a member article is kept', async () => {
+    const store = postgresSupportStore(database);
+    const [category] = await owner<{ id: number }[]>`
+      SELECT id::int AS id FROM help_categories ORDER BY sort, id LIMIT 1`;
+    const article = async (audience: 'member' | 'staff') =>
+      (
+        await owner<{ id: string }[]>`
+          INSERT INTO help_articles (category_id, slug, locale, title, audience)
+          VALUES (${category!.id}::smallint, ${`t-${run}-${audience}`}, 'en', 'Synthetic', ${audience})
+          RETURNING id::text AS id`
+      )[0]!.id;
+    const staff = await article('staff');
+    const forMembers = await article('member');
+    try {
+      const a = await member();
+      expect(await codeOf(store.open(a, { clientId: id(), body: 'x', helpArticleId: staff }))).toBe(
+        'validation',
+      );
+      const [none] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM support_tickets WHERE user_id = ${a}::uuid`;
+      expect(none!.n).toBe(0);
+      const opened = await store.open(a, { clientId: id(), body: 'x', helpArticleId: forMembers });
+      expect(opened.ticket.help_article_id).toBe(forMembers);
+    } finally {
+      await owner`DELETE FROM support_tickets WHERE help_article_id IN (${staff}::uuid, ${forMembers}::uuid)`;
+      await owner`DELETE FROM help_articles WHERE id IN (${staff}::uuid, ${forMembers}::uuid)`;
+    }
+  });
+
   test('rule 6: every ticket route answers 404 for another member’s ticket', async () => {
     const store = postgresSupportStore(database);
     const [a, b] = [await member(), await member()];

@@ -551,7 +551,7 @@
         "x-admin-permission": "help.manage",
         "x-rate-limit-policy": null,
         "summary": "Help articles",
-        "description": "Every locale row, by status, category key or locale; most recently changed first.",
+        "description": "Every locale row, by status, category key, locale or audience; most recently changed first.",
         "parameters": [
           {
             "schema": {
@@ -589,6 +589,18 @@
             },
             "required": false,
             "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "member",
+                "staff"
+              ]
+            },
+            "required": false,
+            "name": "audience",
             "in": "query"
           },
           {
@@ -2237,6 +2249,239 @@
           }
         }
       }
+    },
+    "/admin/v1/help/staff-articles": {
+      "get": {
+        "tags": [
+          "Admin help: staff help"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "summary": "Staff help articles",
+        "description": "Every live staff-audience article (TRX-108), in every locale, from its live revision; by category order, then title. Any signed-in admin: no permission.",
+        "responses": {
+          "200": {
+            "description": "The articles.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStaffHelpArticleList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/help/staff-articles/{id}": {
+      "get": {
+        "tags": [
+          "Admin help: staff help"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": null,
+        "x-rate-limit-policy": null,
+        "summary": "A staff help article",
+        "description": "One live staff-audience article from its live revision; 404 for a member article, a draft never published, an archived article or an unknown id. Any signed-in admin: no permission.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The article.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStaffHelpArticle"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2436,6 +2681,13 @@
           "title": {
             "type": "string"
           },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "member",
+              "staff"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -2488,6 +2740,7 @@
           "slug",
           "locale",
           "title",
+          "audience",
           "status",
           "version",
           "is_popular",
@@ -2525,6 +2778,13 @@
           },
           "title": {
             "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "member",
+              "staff"
+            ]
           },
           "status": {
             "type": "string",
@@ -2709,6 +2969,7 @@
           "slug",
           "locale",
           "title",
+          "audience",
           "status",
           "version",
           "is_popular",
@@ -2762,6 +3023,13 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 80
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "member",
+              "staff"
+            ]
           },
           "summary": {
             "type": [
@@ -2871,6 +3139,13 @@
             "minLength": 3,
             "maxLength": 80
           },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "member",
+              "staff"
+            ]
+          },
           "summary": {
             "type": [
               "string",
@@ -2958,6 +3233,128 @@
           "reason"
         ],
         "additionalProperties": false
+      },
+      "AdminStaffHelpArticleList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminStaffHelpArticleSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "AdminStaffHelpArticleSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "category_key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "locale",
+          "category_key",
+          "title",
+          "summary",
+          "last_reviewed_at"
+        ]
+      },
+      "AdminStaffHelpArticle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "category_key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_reviewed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "steps": {
+            "type": "array",
+            "items": {}
+          },
+          "body_md": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "locale",
+          "category_key",
+          "title",
+          "summary",
+          "last_reviewed_at",
+          "steps",
+          "body_md"
+        ]
       }
     }
   }

@@ -25,6 +25,9 @@ const sources = (dir: string): string[] =>
  */
 const SUPPORT_TABLES = [
   'admin_users',
+  // P-1201 (TRX-975, TRX-108): a ticket's help article is checked to be a member article (a staff
+  // article is refused as a missing one). Not evidence, a chat or a conversation.
+  'help_articles',
   'open_support_ticket',
   // P-0761 (GAP-MOD14-62, coordinator 21 Dec 2026): the ticket member's nickname, for a reply
   // macro, read only for a ticket already in the admin's scope. Not evidence, a chat or a

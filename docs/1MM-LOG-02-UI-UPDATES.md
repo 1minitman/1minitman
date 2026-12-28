@@ -427,7 +427,7 @@ By module A01–A36 and view.
 - **Why:** The owner chose option (b) of DEC-006 on 26 Nov 2026; the admin spec the item used to open is private and not hosted.
 - **Blocks:** Showing the item (`MOD-14-ADM-03`); `MOD-00-ADM-02` ships it hidden and is not held up
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Done (P-1201, TRX-975, 28 Dec 2026): the top bar's Help link (every signed-in admin) opens the read-only `/staff-help`, the live staff-audience articles; per the coordinator's ruling of 28 Dec 2026 it does not open A27, which needs `help.manage`, and it is shown, not hidden
 
 ### UIU-041 · Admin console tables at phone width · Sort control
 

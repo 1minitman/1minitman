@@ -41,7 +41,12 @@ const guards: AdminGuards = {
       c.set('admin', { adminId: ADMIN, sessionId: 's' });
       await next();
     }),
-  requireAdminSession: () => createMiddleware<AppEnv>((_c, next) => next()),
+  // `x-test-signed-out` answers as a request with no admin session (P-1201's staff help).
+  requireAdminSession: () =>
+    createMiddleware<AppEnv>(async (c, next) => {
+      if (c.req.header('x-test-signed-out')) return problemResponse(c, 'unauthenticated');
+      await next();
+    }),
 };
 
 const article = (n: number): HelpArticleRow => ({
@@ -51,6 +56,7 @@ const article = (n: number): HelpArticleRow => ({
   slug: `article-${n}`,
   locale: 'en',
   title: `Article ${n}`,
+  audience: 'member',
   status: 'draft',
   version: 3,
   is_popular: false,
@@ -80,6 +86,15 @@ const article = (n: number): HelpArticleRow => ({
   archived_at: null,
   created_at: '2026-12-15T10:00:00.000000Z',
 });
+const staffArticle = {
+  id: ID,
+  slug: 'refund-runbook',
+  locale: 'en' as const,
+  category_key: 'account',
+  title: 'Refund runbook',
+  summary: 'For agents',
+  last_reviewed_at: '2026-12-20T10:00:00.000000Z',
+};
 const category = {
   id: 4,
   key: 'chats_groups',
@@ -140,6 +155,13 @@ const recording = () => {
     createArticle: record('createArticle', article(1)),
     patchArticle: record('patchArticle', { ...article(1), version: 4 }),
     step: record('step', article(1)),
+    staffArticles: record('staffArticles', [staffArticle]),
+    staffArticle: (id: string) => {
+      calls.push(['staffArticle', id]);
+      return Promise.resolve(
+        id === ID ? { ...staffArticle, steps: ['Open A04'], body_md: 'Hi' } : null,
+      );
+    },
   };
   const macros: SupportMacroStore = {
     list: record('macros', [macro]),
@@ -270,6 +292,8 @@ describe('help admin routes', () => {
     for (const [method, path, body] of [
       ['GET', '/help/categories'],
       ['GET', `/help/articles/${ID}`],
+      ['GET', '/help/staff-articles'],
+      ['GET', `/help/staff-articles/${ID}`],
       ['POST', `/help/articles/${ID}/approve`, { reason: REASON }],
       ['GET', '/support/macros'],
       ['GET', '/support/reply-macros'],
@@ -434,6 +458,67 @@ describe('help admin routes', () => {
       '3',
       { title: 'A new title' },
     ]);
+  });
+
+  test('audience (P-1201): A27 filters the list by audience and writes it on create and PATCH', async () => {
+    const { app, calls } = wired();
+    expect((await send(app, 'GET', '/help/articles?audience=staff')).status).toBe(200);
+    expect(calls[0]).toEqual(['articles', { audience: 'staff' }, ADMIN_HELP_PAGE]);
+    expect((await send(app, 'GET', '/help/articles?audience=visitor')).status).toBe(422);
+    const created = await send(app, 'POST', '/help/articles', {
+      category_key: 'account',
+      slug: 'refund-runbook',
+      locale: 'en',
+      title: 'Refund runbook',
+      audience: 'staff',
+      reason: REASON,
+    });
+    expect(created.status).toBe(201);
+    expect(calls.find((c) => c[0] === 'createArticle')![2]).toMatchObject({ audience: 'staff' });
+    expect(
+      (
+        await send(app, 'POST', '/help/articles', {
+          category_key: 'account',
+          slug: 'refund-runbook',
+          locale: 'en',
+          title: 'Refund runbook',
+          audience: 'everyone',
+          reason: REASON,
+        })
+      ).status,
+    ).toBe(422);
+    const patched = await send(
+      app,
+      'PATCH',
+      `/help/articles/${ID}`,
+      { audience: 'member', reason: REASON },
+      { 'If-Match': '"3"' },
+    );
+    expect(patched.status).toBe(200);
+    expect(calls.find((c) => c[0] === 'patchArticle')!.slice(2)).toEqual([
+      ID,
+      '3',
+      { audience: 'member' },
+    ]);
+  });
+
+  test('staff help (P-1201): any signed-in admin, no permission; 401 signed out; 404 for no live staff article', async () => {
+    const { app, calls } = wired();
+    guarded.length = 0;
+    const list = await send(app, 'GET', '/help/staff-articles');
+    expect(list.status).toBe(200);
+    expect(await json(list)).toEqual({ items: [staffArticle] });
+    const read = await send(app, 'GET', `/help/staff-articles/${ID}`);
+    expect(read.status).toBe(200);
+    expect(await json(read)).toEqual({ ...staffArticle, steps: ['Open A04'], body_md: 'Hi' });
+    expect((await send(app, 'GET', `/help/staff-articles/${SAFE_ID}`)).status).toBe(404);
+    expect((await send(app, 'GET', '/help/staff-articles/not-a-uuid')).status).toBe(422);
+    // No permission was asked for: the session guard alone.
+    expect(guarded).toEqual([]);
+    const out = { 'x-test-signed-out': '1' };
+    expect((await send(app, 'GET', '/help/staff-articles', undefined, out)).status).toBe(401);
+    expect((await send(app, 'GET', `/help/staff-articles/${ID}`, undefined, out)).status).toBe(401);
+    expect(calls.map((c) => c[0])).toEqual(['staffArticles', 'staffArticle', 'staffArticle']);
   });
 
   test('workflow: each step with its permission; approve needs content.review_safety for a safety article', async () => {

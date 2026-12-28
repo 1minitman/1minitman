@@ -5159,6 +5159,8 @@ export interface components {
             locale: "en" | "pcm" | "fr";
             title: string;
             /** @enum {string} */
+            audience: "member" | "staff";
+            /** @enum {string} */
             status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
             version: number;
             is_popular: boolean;
@@ -5181,6 +5183,8 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             title: string;
+            /** @enum {string} */
+            audience: "member" | "staff";
             /** @enum {string} */
             status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
             version: number;
@@ -5231,6 +5235,8 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             title: string;
+            /** @enum {string} */
+            audience?: "member" | "staff";
             summary?: string | null;
             steps?: string[];
             body_md?: string | null;
@@ -5246,6 +5252,8 @@ export interface components {
             category_key?: string;
             slug?: string;
             title?: string;
+            /** @enum {string} */
+            audience?: "member" | "staff";
             summary?: string | null;
             steps?: string[];
             body_md?: string | null;
@@ -5256,6 +5264,35 @@ export interface components {
             applies_to_plans?: ("free" | "premium" | "gold")[];
             platforms?: ("ios" | "android" | "all")[];
             reason: string;
+        };
+        AdminStaffHelpArticleList: {
+            items: components["schemas"]["AdminStaffHelpArticleSummary"][];
+        };
+        AdminStaffHelpArticleSummary: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            category_key: string;
+            title: string;
+            summary: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+        };
+        AdminStaffHelpArticle: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            category_key: string;
+            title: string;
+            summary: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            steps: unknown[];
+            body_md: string | null;
         };
         AdminI18nPage: {
             items: components["schemas"]["AdminI18nString"][];

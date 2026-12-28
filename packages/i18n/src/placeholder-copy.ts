@@ -5,8 +5,8 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 30 (P-1016, the console's own wording for API refusals; P-1056, A35's
-  // fail-closed switch; English only)
+  // GAP-MOD02-10: 51 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // fail-closed switch; P-1201, A27's audience and staff help; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -37,6 +37,28 @@ export const PLACEHOLDER_COPY = {
   'admin.rate_limits.error_unchanged': 'GAP-MOD02-10',
   'admin.rate_limits.if_down_allow': 'GAP-MOD02-10',
   'admin.rate_limits.if_down_refuse': 'GAP-MOD02-10',
+  // P-1201 (TRX-975): A27's audience and the console's staff help page (UIU-035)
+  'admin.shell.shortcuts': 'GAP-MOD02-10',
+  'admin.help.audience': 'GAP-MOD02-10',
+  'admin.help.audience_member': 'GAP-MOD02-10',
+  'admin.help.audience_staff': 'GAP-MOD02-10',
+  'admin.help.audience_hint': 'GAP-MOD02-10',
+  'admin.help.audience_republish': 'GAP-MOD02-10',
+  'admin.staff_help.title': 'GAP-MOD02-10',
+  'admin.staff_help.description': 'GAP-MOD02-10',
+  'admin.staff_help.caption': 'GAP-MOD02-10',
+  'admin.staff_help.column_article': 'GAP-MOD02-10',
+  'admin.staff_help.column_language': 'GAP-MOD02-10',
+  'admin.staff_help.column_reviewed': 'GAP-MOD02-10',
+  'admin.staff_help.open': 'GAP-MOD02-10',
+  'admin.staff_help.open_label': 'GAP-MOD02-10',
+  'admin.staff_help.empty': 'GAP-MOD02-10',
+  'admin.staff_help.load_failed': 'GAP-MOD02-10',
+  'admin.staff_help.article': 'GAP-MOD02-10',
+  'admin.staff_help.article_failed': 'GAP-MOD02-10',
+  'admin.staff_help.not_found': 'GAP-MOD02-10',
+  'admin.staff_help.steps': 'GAP-MOD02-10',
+  'admin.staff_help.reviewed': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',

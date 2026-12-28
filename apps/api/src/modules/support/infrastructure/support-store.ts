@@ -144,6 +144,16 @@ export const postgresSupportStore = (database: Database): SupportStore => {
   return {
     open: (memberId, input) =>
       asMember(memberId, async (tx) => {
+        // P-1201 (TRX-108): a ticket names a member article only; a staff article is refused as a
+        // missing one is (the foreign key's 23503 below), so its id tells the member nothing.
+        if (input.helpArticleId) {
+          const [staff] = (await tx.execute(sql`
+            SELECT 1 AS found FROM help_articles
+             WHERE id = ${input.helpArticleId}::uuid AND audience <> 'member'`)) as unknown as {
+            found: number;
+          }[];
+          if (staff) refusal({ code: '23503' });
+        }
         const [row] = (await tx.execute(sql`
           SELECT ticket_id::text AS ticket_id, message_id::text AS message_id
             FROM open_support_ticket(${input.clientId}::uuid, ${input.body}, ${input.topicKey ?? null},

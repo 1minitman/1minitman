@@ -13,6 +13,7 @@ import {
   PUBLISHED_EN,
   REVIEW_PCM,
   SAFETY_REVIEW,
+  STAFF_DRAFT,
   answerSupportHelp,
 } from './support/support-help';
 
@@ -42,7 +43,7 @@ const article = (id: string) => `/admin/v1/help/articles/${id}`;
 test.describe('help centre (A27, P-0743)', () => {
   test('the list: every locale row, views and helpful %, filters in the URL', async ({ page }) => {
     await open(page);
-    await expect(titles(page)).toHaveCount(6);
+    await expect(titles(page)).toHaveCount(8);
     const row = (title: string) =>
       page.getByRole('row').filter({ has: page.getByText(title, { exact: true }) });
     const refunds = row('Refunds');
@@ -55,6 +56,32 @@ test.describe('help centre (A27, P-0743)', () => {
     });
     await page.getByTestId('help.locale').selectOption('pcm');
     await expect(titles(page)).toHaveText(['Refund dey']);
+  });
+
+  test('P-1201: the audience column, filter (in the URL) and the API query', async ({ page }) => {
+    const { console } = await open(page);
+    const row = (title: string) =>
+      page.getByRole('row').filter({ has: page.getByText(title, { exact: true }) });
+    await expect(row('Refund runbook').getByTestId('help.row_audience')).toHaveText('Staff');
+    await expect(row('Refunds').getByTestId('help.row_audience')).toHaveText('Members');
+    await page.getByTestId('help.audience').selectOption('staff');
+    await expect(page).toHaveURL(/audience=staff/);
+    await expect(titles(page)).toHaveText(['Refund runbook', 'Chargeback runbook']);
+    const last = console.state.calls
+      .filter((call) => call.path === '/admin/v1/help/articles')
+      .at(-1);
+    expect(new URLSearchParams(last?.query).get('audience')).toBe('staff');
+    await page.getByTestId('help.audience').selectOption('member');
+    await expect(titles(page)).toHaveCount(6);
+    // A staff draft opens in A27 like any other, its audience in the editor.
+    await page.goto(`/support/help/articles/${STAFF_DRAFT}`);
+    await expect(page.getByTestId('help.audience_pick')).toHaveValue('staff');
+    // Ruling (1), 28 Dec 2026: a changed audience applies at the next publish, and the editor says so.
+    await expect(page.getByTestId('help.audience_republish')).toHaveCount(0);
+    await page.getByTestId('help.audience_pick').selectOption('member');
+    await expect(page.getByTestId('help.audience_republish')).toContainText('Republish to apply');
+    await page.getByTestId('help.audience_pick').selectOption('staff');
+    await expect(page.getByTestId('help.audience_republish')).toHaveCount(0);
   });
 
   test('without help.manage the shell refuses the page and nothing is read', async ({ page }) => {
@@ -160,6 +187,8 @@ test.describe('help centre (A27, P-0743)', () => {
     await page.getByTestId('help.locale_pick').selectOption('fr');
     await page.getByTestId('help.slug').fill('delete-account');
     await page.getByTestId('help.title').fill('Supprimer le compte');
+    await expect(page.getByTestId('help.audience_pick')).toHaveValue('member');
+    await page.getByTestId('help.audience_pick').selectOption('staff');
     await page.getByTestId('help.steps').fill('Ouvrez Réglages\n\nTouchez Compte');
     await page.getByTestId('help.platform_all').uncheck();
     await page.getByTestId('help.platform_ios').check();
@@ -172,6 +201,7 @@ test.describe('help centre (A27, P-0743)', () => {
         locale: 'fr',
         category_key: 'account',
         title: 'Supprimer le compte',
+        audience: 'staff',
         steps: ['Ouvrez Réglages', 'Touchez Compte'],
         is_popular: false,
         related_ids: [],
