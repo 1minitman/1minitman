@@ -5147,6 +5147,7 @@ export interface components {
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */
@@ -5170,6 +5171,7 @@ export interface components {
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */

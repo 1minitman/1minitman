@@ -57,6 +57,7 @@ const article = (n: number): HelpArticleRow => ({
   view_count: 0,
   helpful_yes: 0,
   helpful_no: 0,
+  helpful_no_then_chat: 0,
   live_revision_id: null,
   updated_by: ADMIN,
   updated_at: '2026-12-15T10:00:00.000000Z',

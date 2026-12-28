@@ -29,8 +29,8 @@ import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/help` (MOD-14-ADM, P-0743; MOD-14-API-04): every article row, one per
 // locale, most recently changed first, filtered by status, category and locale (URL parameters),
-// each with its views and "Was this helpful?" answers. Needs help.manage. "No, then opened a chat"
-// is not counted by the API yet (GAP-MOD14-63).
+// each with its views and "Was this helpful?" answers, and how many of the No answers were followed
+// by a support chat from the article (P-1208, GAP-MOD14-63). Needs help.manage.
 
 export const Route = createFileRoute('/support/help/')({
   validateSearch: helpSearch,
@@ -116,6 +116,18 @@ function HelpArticles() {
           </span>
         );
       },
+    },
+    {
+      id: 'no_then_chat',
+      header: t('admin.help.column_no_then_chat'),
+      cell: (article) => (
+        <span data-testid="help.no_then_chat">
+          {t('admin.help.no_then_chat_value', {
+            count: article.helpful_no_then_chat,
+            no: article.helpful_no,
+          })}
+        </span>
+      ),
     },
     {
       id: 'views',

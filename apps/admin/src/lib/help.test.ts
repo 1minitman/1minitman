@@ -49,6 +49,7 @@ const ARTICLE: HelpArticle = {
   view_count: 120,
   helpful_yes: 9,
   helpful_no: 3,
+  helpful_no_then_chat: 2,
   live_revision_id: null,
   updated_by: OTHER,
   updated_at: '2026-12-20T09:00:00.000Z',

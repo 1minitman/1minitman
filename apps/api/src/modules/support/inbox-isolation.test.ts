@@ -25,6 +25,10 @@ const sources = (dir: string): string[] =>
  */
 const SUPPORT_TABLES = [
   'admin_users',
+  // P-1208 (GAP-MOD14-63, coordinator 28 Dec 2026): a ticket opened from a help article marks the
+  // member's own No vote on it as followed by a chat. A help vote, not evidence, a chat or a
+  // conversation.
+  'help_article_votes',
   'open_support_ticket',
   // P-0761 (GAP-MOD14-62, coordinator 21 Dec 2026): the ticket member's nickname, for a reply
   // macro, read only for a ticket already in the admin's scope. Not evidence, a chat or a

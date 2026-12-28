@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
 import type { AuditContext, Scope } from '../admin-access';
 import { postgresHelpStore } from '../help';
+import { postgresSupportStore } from '../support';
 import {
   postgresAdminHelpStore,
   postgresFeedbackStore,
@@ -15,8 +16,8 @@ import {
 // workflow triggers, the member help centre (#530's store) reading the live revision; the
 // two-person rule for approval and publication; the safety category's reviewer; the native review
 // of pcm and fr; an edit returning a published article to draft with a new version; support macros
-// apart from the safety ones; feedback in the admin's scope with its weeks. Each write's audit row is
-// checked. Fixtures are written by the owner and removed afterwards (the audit log stays).
+// apart from the safety ones; feedback in the admin's scope with its weeks; "No, then a chat" per
+// article (P-1208, GAP-MOD14-63). Each write's audit row is checked. Fixtures are written by the owner and removed afterwards (the audit log stays).
 
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const memberUrl = process.env.DATABASE_URL;
@@ -48,6 +49,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
 
   afterAll(async () => {
     if (articles.length > 0) {
+      await owner`DELETE FROM support_tickets WHERE help_article_id = ANY(${literal(articles)}::uuid[])`;
+      await owner`DELETE FROM help_article_votes WHERE article_id = ANY(${literal(articles)}::uuid[])`;
       // Clean-up only: content_revisions is append-only (as in the member help suite).
       await owner.begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
@@ -59,7 +62,10 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     await owner`DELETE FROM help_categories WHERE key LIKE ${`t%_${run}`}`;
     await owner`DELETE FROM admin_macros WHERE name LIKE ${`t ${run} %`}`;
     await owner`DELETE FROM feedback WHERE screen_code = ${`t_${run}`}`;
-    if (users.length > 0) await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
+    if (users.length > 0) {
+      await owner`DELETE FROM support_client_ids WHERE user_id = ANY(${literal(users)}::uuid[])`;
+      await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
+    }
     await owner.end();
     await admin.close();
     await member.close();
@@ -589,5 +595,54 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     expect(await store.weekly(NG, { screen })).toEqual([
       { week: '2026-W50', week_start: '2026-12-07', count: 2, average_rating: 3.5 },
     ]);
+  });
+
+  test('GAP-MOD14-63: an article’s helpful_no_then_chat counts its No votes followed by a chat, in the read and the list', async () => {
+    const editor = await newAdmin('Dayo');
+    const created = await draft(editor, 'nochat');
+    const other = await draft(editor, 'nochat-other');
+    expect(created.helpful_no_then_chat).toBe(0);
+    const [a, b, c, d] = [
+      await newMember('NG'),
+      await newMember('NG'),
+      await newMember('NG'),
+      await newMember('NG'),
+    ];
+    const votes: [string, string | null, boolean, boolean][] = [
+      [created.id, a, false, true], // counted
+      [created.id, b, false, false], // a No with no chat
+      [created.id, c, true, true], // a Yes is never counted, chat or not
+      [created.id, null, false, true], // a visitor's No then chat: counted
+      [other.id, a, false, true], // another article's
+    ];
+    for (const [article, user, helpful, chat] of votes) {
+      const hash = user ? null : new Uint8Array(32).fill(7);
+      await owner`
+        INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful, opened_chat)
+        VALUES (${article}::uuid, ${user}::uuid, ${hash}, ${helpful}, ${chat})`;
+    }
+    const count = async (id: string) => ({
+      read: (await help().article(id))!.helpful_no_then_chat,
+      list: (await help().articles({ category, status: 'draft' }, 50)).find((x) => x.id === id)!
+        .helpful_no_then_chat,
+    });
+    expect(await count(created.id)).toEqual({ read: 2, list: 2 });
+    expect(await count(other.id)).toEqual({ read: 1, list: 1 });
+
+    // The server's own mark: b opens a member chat from the article, b's No now counts.
+    await postgresSupportStore(member).open(b, {
+      clientId: crypto.randomUUID(),
+      body: 'The article did not help',
+      helpArticleId: created.id,
+    });
+    expect(await count(created.id)).toEqual({ read: 3, list: 3 });
+    // d, with no vote, opening a chat from it counts nothing.
+    await postgresSupportStore(member).open(d, {
+      clientId: crypto.randomUUID(),
+      body: 'Help',
+      helpArticleId: created.id,
+    });
+    expect(await count(created.id)).toEqual({ read: 3, list: 3 });
+    expect(await count(other.id)).toEqual({ read: 1, list: 1 });
   });
 });
