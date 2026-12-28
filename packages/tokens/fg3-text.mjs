@@ -73,10 +73,9 @@ export const ALLOWED = {
     why: 'version line, drawer is `bg`',
   },
   'apps/mobile/src/components/menu/menu-parts.tsx': {
-    uses: 2,
+    uses: 1,
     on: 'bg',
-    why: 'section label and row count on the `bg` drawer',
-    open: 'the row count is on `sunken` while the row is pressed (`active:bg-sunken`), 4.05:1; reported by P-1199',
+    why: 'section label on the bg drawer',
   },
   'apps/mobile/src/components/sign-up/password-screen.tsx': {
     uses: 1,

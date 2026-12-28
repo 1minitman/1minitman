@@ -296,7 +296,10 @@ describe('PM1 Edit profile', () => {
       await fireEvent.press(screen.getByTestId(row));
       expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/about');
     }
-    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(3);
+    // P3 (P-1190): Partner preferences opens P3, as from D17.
+    await fireEvent.press(screen.getByTestId('pm1.partnerPreferences'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/upgrade/preferences');
+    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(4);
   });
 
   it('a verified member has Lifestyle and Career, noted while Premium is not held (P-0924)', async () => {

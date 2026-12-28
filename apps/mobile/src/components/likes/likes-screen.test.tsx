@@ -152,8 +152,14 @@ describe('D7 Likes', () => {
     await open();
     expect(await screen.findByText('No likes yet.')).toBeOnTheScreen();
     expect(screen.queryByTestId('likes.new')).toBeNull();
+    // P-1190: ES2 links to the member's own profile, PM1 and PM3.
+    await fireEvent.press(screen.getByTestId('likes.empty.editProfile'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/edit');
+    await fireEvent.press(screen.getByTestId('likes.empty.about'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/about');
     await fireEvent.press(screen.getByTestId('likes.tab.sent'));
     expect(await screen.findByText("You haven't liked anyone yet.")).toBeOnTheScreen();
+    expect(screen.queryByTestId('likes.empty.editProfile')).toBeNull();
   });
 
   it('a failed read says so and can be tried again', async () => {
