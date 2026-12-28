@@ -265,6 +265,15 @@ export default function Settings() {
                 onPress={() => router.push('/language')}
                 testID="settings.language"
               />
+              {/* P-1186 (TRX-960): data saver, kept on the server; off while offline (P-1167). */}
+              <SwitchRow
+                label={t('settings.dataSaver')}
+                hint={t('settings.dataSaverHint')}
+                value={settings.data.data_saver}
+                onChange={(on) => void save({ data_saver: on })}
+                disabled={offline}
+                testID="settings.dataSaver"
+              />
               <View className="min-h-13 flex-row items-center gap-3 px-3.5 py-1.5">
                 <Text className="flex-1 font-title">{t('settings.appearance')}</Text>
                 <View

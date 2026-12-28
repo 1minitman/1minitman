@@ -34,7 +34,8 @@ import { useIsOnline } from '@/lib/network';
 import { outbox, useOutboxStore } from '@/lib/outbox';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { realtime } from '@/lib/realtime/realtime';
-import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
+import { useDataSaver } from '@/lib/data-saver';
 import {
   CHAT_VOICE_MAX_DEFAULT,
   ChatVoiceMaxSchema,
@@ -153,8 +154,8 @@ export default function ChatScreen() {
   );
   const voiceMaxS = useConfig('chat.voice_max_seconds', ChatVoiceMaxSchema, CHAT_VOICE_MAX_DEFAULT);
   const imagesMax = useConfig('chat.images_per_message_max', ImagesMaxSchema, IMAGES_MAX_DEFAULT);
-  const dataSaver =
-    useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings }).data?.data_saver ?? false;
+  // P-1186 (TRX-960): the shared hook, with the device's copy for first paint.
+  const dataSaver = useDataSaver();
   const mounted = useRef(true);
   useEffect(
     () => () => {
