@@ -37,6 +37,7 @@ const SUMMARY = {
   last_reviewed_at: null,
 };
 const ARTICLE = {
+  id: '0190f0f0-0000-7000-8000-0000000000e1',
   ...SUMMARY,
   steps: ['Open Settings', { text: 'Tap Verify' }, 42],
   body_md:

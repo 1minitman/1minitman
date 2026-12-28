@@ -5,6 +5,8 @@ import { ADMIN_ID, problem, type FakeConsole } from './console-api';
 // for pcm and fr, approve (never by the last editor; the safety category under
 // content.review_safety), publish (never by the last editor), archive; an edit past draft sends the
 // row back to draft. Concrete paths per article, so the shared fake's path table stays as it is.
+// P-1201 (TRX-975): each article has an audience; the staff help reads (any signed-in admin) answer
+// the live staff articles only, as the API does.
 
 export const OTHER_ADMIN = '00000000-0000-4000-8000-0000000000b2';
 export const DRAFT_EN = '0191a2b3-c4d5-7e6f-8a9b-7a0000000001';
@@ -15,6 +17,8 @@ export const SAFETY_REVIEW = '0191a2b3-c4d5-7e6f-8a9b-7a0000000005';
 export const PUBLISHED_EN = '0191a2b3-c4d5-7e6f-8a9b-7a0000000006';
 export const NEW_ARTICLE = '0191a2b3-c4d5-7e6f-8a9b-7a0000000007';
 export const GONE_ARTICLE = '0191a2b3-c4d5-7e6f-8a9b-7a0000000099';
+export const STAFF_LIVE = '0191a2b3-c4d5-7e6f-8a9b-7a0000000008';
+export const STAFF_DRAFT = '0191a2b3-c4d5-7e6f-8a9b-7a0000000009';
 
 interface Category {
   id: number;
@@ -33,6 +37,7 @@ type Article = Record<string, unknown> & {
   slug: string;
   locale: string;
   title: string;
+  audience: string;
   status: string;
   version: number;
   updated_by: string | null;
@@ -51,6 +56,7 @@ const article = (over: Partial<Article> & Pick<Article, 'id' | 'slug' | 'title'>
   category_id: 2,
   category_key: 'billing',
   locale: 'en',
+  audience: 'member',
   status: 'draft',
   version: 1,
   is_popular: false,
@@ -90,6 +96,7 @@ const SUMMARY_KEYS = [
   'slug',
   'locale',
   'title',
+  'audience',
   'status',
   'version',
   'is_popular',
@@ -183,6 +190,24 @@ export const answerSupportHelp = (console: FakeConsole) => {
       category_key: 'account',
       live_revision_id: '0191a2b3-c4d5-7e6f-8a9b-7b0000000006',
     }),
+    article({
+      id: STAFF_LIVE,
+      slug: 'refund-runbook',
+      title: 'Refund runbook',
+      audience: 'staff',
+      status: 'published',
+      summary: 'How agents refund a payment',
+      steps: ['Open the member', 'Choose Refund'],
+      body_md: 'Refunds over 50,000 need a second agent.\nWrite the reason in full.',
+      last_reviewed_at: '2026-12-20T09:00:00.000Z',
+      live_revision_id: '0191a2b3-c4d5-7e6f-8a9b-7b0000000008',
+    }),
+    article({
+      id: STAFF_DRAFT,
+      slug: 'chargeback-runbook',
+      title: 'Chargeback runbook',
+      audience: 'staff',
+    }),
   ];
   const find = (path: string) => articles.find((item) => path.includes(item.id));
   const etag = (item: Article) => `"${item.version}"`;
@@ -238,6 +263,8 @@ export const answerSupportHelp = (console: FakeConsole) => {
     if (category) items = items.filter((item) => item.category_key === category);
     const locale = query.get('locale');
     if (locale) items = items.filter((item) => item.locale === locale);
+    const audience = query.get('audience');
+    if (audience) items = items.filter((item) => item.audience === audience);
     items.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)));
     return { status: 200, json: { items: items.map(summary), next_cursor: null } };
   });
@@ -337,6 +364,38 @@ export const answerSupportHelp = (console: FakeConsole) => {
       console.answer(`POST /admin/v1/help/articles/${id}/${action}`, step(action));
     }
   }
+  // Staff help: the live staff articles only (published or still serving), never a draft or a
+  // member article.
+  const staffLive = () =>
+    articles.filter(
+      (item) =>
+        item.audience === 'staff' && item.live_revision_id !== null && item.status !== 'archived',
+    );
+  const staffSummary = (item: Article) => ({
+    id: item.id,
+    slug: item.slug,
+    locale: item.locale,
+    category_key: item.category_key,
+    title: item.title,
+    summary: item.summary ?? null,
+    last_reviewed_at: item.last_reviewed_at ?? null,
+  });
+  console.answer('GET /admin/v1/help/staff-articles', () => ({
+    status: 200,
+    json: { items: staffLive().map(staffSummary) },
+  }));
+  for (const id of [...articles.map((item) => item.id), GONE_ARTICLE]) {
+    console.answer(`GET /admin/v1/help/staff-articles/${id}`, (_body, _state, path) => {
+      const item = staffLive().find((a) => path.endsWith(a.id));
+      return item
+        ? {
+            status: 200,
+            json: { ...staffSummary(item), steps: item.steps, body_md: item.body_md ?? null },
+          }
+        : problem(404, 'not_found');
+    });
+  }
+
   /** Changes an article behind the page's back (another admin), for the 412 case. */
   const changeElsewhere = (id: string) => {
     const item = articles.find((a) => a.id === id);

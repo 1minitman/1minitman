@@ -20,6 +20,11 @@ export const CONTENT_STATUSES = [
 export const HELP_PLATFORMS = ['ios', 'android', 'all'] as const;
 export const HELP_PLANS = ['free', 'premium', 'gold'] as const;
 export const FEEDBACK_PLATFORMS = ['ios', 'android', 'web'] as const;
+/**
+ * Who reads a help article (TRX-108; P-1201, TRX-975; `help_articles.audience`, 0345): members and
+ * visitors (`/v1/help`, the website) or staff (the console's staff help, any signed-in admin).
+ */
+export const HELP_AUDIENCES = ['member', 'staff'] as const;
 
 /** `^[a-z0-9-]{3,80}$`, the `help_articles.slug` CHECK. */
 export const HELP_SLUG_PATTERN = /^[a-z0-9-]{3,80}$/;
@@ -99,6 +104,7 @@ export const AdminHelpArticleSummarySchema = z
     slug: z.string(),
     locale: AppLocaleSchema,
     title: z.string(),
+    audience: z.enum(HELP_AUDIENCES),
     status: z.enum(CONTENT_STATUSES),
     version: z.number().int(),
     is_popular: z.boolean(),
@@ -145,6 +151,7 @@ export const AdminHelpArticleListQuerySchema = z
     /** A category `key`. */
     category: z.string().regex(HELP_CATEGORY_KEY_PATTERN).optional(),
     locale: AppLocaleSchema.optional(),
+    audience: z.enum(HELP_AUDIENCES).optional(),
     cursor: CursorSchema.optional(),
   })
   .openapi('AdminHelpArticleListQuery');
@@ -167,6 +174,8 @@ const articleFields = {
   cta_label_key: z.string().max(120).regex(HELP_I18N_KEY_PATTERN).nullable(),
   cta_deep_link: boundedText({ min: 1, max: 120 }).nullable(),
   is_popular: z.boolean(),
+  /** Moving a published article to the other audience serves neither until it is published again. */
+  audience: z.enum(HELP_AUDIENCES),
   related_ids: z.array(z.uuid()).max(3),
   applies_to_plans: z.array(z.enum(HELP_PLANS)).max(3),
   platforms: z.array(z.enum(HELP_PLATFORMS)).min(1).max(3),
@@ -178,6 +187,8 @@ export const AdminHelpArticleCreateSchema = z
     slug: z.string().regex(HELP_SLUG_PATTERN),
     locale: AppLocaleSchema,
     title: articleFields.title,
+    /** `member` when absent. */
+    audience: articleFields.audience.optional(),
     summary: articleFields.summary.optional(),
     steps: articleFields.steps.optional(),
     body_md: articleFields.body_md.optional(),
@@ -196,6 +207,7 @@ export const AdminHelpArticlePatchSchema = z
     category_key: articleFields.category_key.optional(),
     slug: z.string().regex(HELP_SLUG_PATTERN).optional(),
     title: articleFields.title.optional(),
+    audience: articleFields.audience.optional(),
     summary: articleFields.summary.optional(),
     steps: articleFields.steps.optional(),
     body_md: articleFields.body_md.optional(),
@@ -211,6 +223,39 @@ export const AdminHelpArticlePatchSchema = z
     message: 'Change at least one field',
   })
   .openapi('AdminHelpArticlePatch');
+
+// ---- Staff help (P-1201, TRX-975; coordinator, 28 Dec 2026, ruling 1) ------------------------
+
+/**
+ * A live staff article as every signed-in admin reads it: from its live revision (the text that was
+ * reviewed and published, not an edit in progress), as members read theirs.
+ */
+export const AdminStaffHelpArticleSummarySchema = z
+  .object({
+    id: z.uuid(),
+    slug: z.string(),
+    locale: AppLocaleSchema,
+    category_key: z.string(),
+    title: z.string(),
+    summary: z.string().nullable(),
+    last_reviewed_at: timestamp.nullable(),
+  })
+  .openapi('AdminStaffHelpArticleSummary');
+
+export const AdminStaffHelpArticleListSchema = z
+  .object({
+    /** Every live staff article, by category order, then title. */
+    items: z.array(AdminStaffHelpArticleSummarySchema),
+  })
+  .openapi('AdminStaffHelpArticleList');
+
+export const AdminStaffHelpArticleSchema = z
+  .object({
+    ...AdminStaffHelpArticleSummarySchema.shape,
+    steps: z.array(z.unknown()),
+    body_md: z.string().nullable(),
+  })
+  .openapi('AdminStaffHelpArticle');
 
 export const AdminHelpReasonSchema = z.strictObject(reason).openapi('AdminHelpReason');
 

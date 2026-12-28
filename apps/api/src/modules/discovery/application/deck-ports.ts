@@ -1,5 +1,5 @@
 import type { ProblemDetails } from '../../../platform/errors';
-import type { DeckCandidate } from '../domain/deck';
+import type { CachedDeck, DeckCandidate } from '../domain/deck';
 
 export type { ServedSet } from './served-set';
 export type { CardPhotoSigner, RestrictionCheck, SpecConsent } from './shared-ports';
@@ -18,10 +18,22 @@ export interface CandidateSource {
   candidates(viewerId: string, tab: DeckTab, limit: number): Promise<DeckCandidate[]>;
 }
 
-/** The cached ranked candidates of a member's tab (`feed:{user_id}:{tab}`), with their facts. */
+/**
+ * The cached ranked candidates of a member's tab (`feed:{user_id}:{tab}`), with their facts.
+ * P-1183 (TRX-957): each list carries its build stamp, local day and build time; it is kept up to
+ * a day and refilled in the background once older than rule 13's 15 minutes.
+ */
 export interface DeckCache {
-  get(memberId: string, tab: DeckTab): Promise<DeckCandidate[] | null>;
-  set(memberId: string, tab: DeckTab, candidates: readonly DeckCandidate[]): Promise<void>;
+  /** Absent, unreadable or in an older format: null (the deck builds it). */
+  get(memberId: string, tab: DeckTab): Promise<CachedDeck | null>;
+  /** A list the deck has just built, under its new stamp. */
+  set(memberId: string, tab: DeckTab, deck: CachedDeck): Promise<void>;
+  /**
+   * The remainder after a page (the list read, with fewer candidates), written only while the stored
+   * list still carries `deck.stamp`, atomically, so a refill that landed after the read is never
+   * overwritten. False when it was not written.
+   */
+  keep(memberId: string, tab: DeckTab, deck: CachedDeck): Promise<boolean>;
   /**
    * P-1155: the tab's list was rebuilt in the last minute, by `feed.refill` or by the deck
    * (`feed:refilled:{user_id}:{tab}`). Absent, or unreadable: false.
@@ -88,7 +100,8 @@ export interface QuotaPort {
 /**
  * `feed.refill`'s queue (MOD-07 plan §4.2; P-0622, TRX-405): asks the worker to rebuild the member's
  * cached list for the tab. Idempotent: a member's tab is queued once however often it is asked.
+ * P-1183: `localDay` is the member's day the list is for (the worker stamps it on the list).
  */
 export interface RefillQueue {
-  request(memberId: string, tab: DeckTab): Promise<void>;
+  request(memberId: string, tab: DeckTab, localDay: string): Promise<void>;
 }

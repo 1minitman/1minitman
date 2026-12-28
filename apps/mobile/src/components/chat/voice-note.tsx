@@ -2,7 +2,8 @@ import { Button, Text } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import { useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
+import { MicrophonePrimer } from '@/components/microphone-primer';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { useConfigStore } from '@/lib/config';
 import { fillMessage } from '@/lib/format';
@@ -24,7 +25,8 @@ export const clockMs = (ms: number) => {
  * while recording, which is visible (the time and the cap, and Stop); it stops at the cap and when
  * the app leaves the foreground. Then the member plays it back, records again or uses it; using it
  * uploads it as recorded (AAC in MPEG-4) and hands the media id on. Without the microphone it says
- * so, and "Type instead" goes back to text.
+ * so, and "Type instead" goes back to text. P-1192 (TRX-966): the microphone primer comes before
+ * the system prompt, and a refusal links to this app's page in Settings.
  */
 export const VoiceRecorder = ({
   kind,
@@ -88,10 +90,24 @@ export const VoiceRecorder = ({
     }
   };
 
+  if (recorder.phase === 'primer') {
+    return (
+      <MicrophonePrimer
+        testID={`${testID}.primer`}
+        onAllow={() => void recorder.allow()}
+        onNotNow={recorder.notNow}
+      />
+    );
+  }
   if (recorder.phase === 'denied') {
     return (
       <View className="gap-2" testID={testID}>
         <Text testID={`${testID}.denied`}>{t('voice.denied')}</Text>
+        <Button
+          label={t('voice.openSettings')}
+          testID={`${testID}.settings`}
+          onPress={() => void Linking.openSettings().catch(() => undefined)}
+        />
         <Button
           label={t('voice.typeInstead')}
           variant="secondary"

@@ -1354,7 +1354,13 @@ const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
 const discoveryDeck = createDeck({
   candidates: postgresCandidateSource(database, deckEntitlements),
   consent: specConsent,
-  cache: redisDeckCache(redis, redisCommandTimeout),
+  // P-1183: a Redis without EVAL is logged once; the remainder is then compared and written apart.
+  cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
+    logger.warn('redis refused a scripted command; writing the deck list in two steps', {
+      command,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  ),
   served: discovery.servedSet,
   reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,

@@ -141,6 +141,10 @@ const SESSION_ONLY_OPERATIONS = [
   'GET /admin/v1/config/maintenance/live',
   'GET /admin/v1/exports',
   'GET /admin/v1/exports/{id}',
+  // P-1201 (TRX-975), ruled by api-coordinator on 28 Dec 2026 (ruling 1): staff help is for every
+  // staff member, so the live staff-audience help articles need a session and no permission.
+  'GET /admin/v1/help/staff-articles',
+  'GET /admin/v1/help/staff-articles/{id}',
   'GET /admin/v1/me',
   'GET /admin/v1/me/sessions',
   'GET /admin/v1/notifications',
