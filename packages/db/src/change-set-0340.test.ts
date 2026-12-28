@@ -596,44 +596,49 @@ describe.skipIf(!ready)('0340 · the media release bounded by a marker (P-1154)'
         await attach(tx, images, id, '70 days');
       }
       await tx`ANALYZE messages`;
-      await log();
       const before = await tx<{ id: string; at: string }[]>`
         SELECT id::text AS id, xmin::text AS at FROM media_assets WHERE id = ANY (${media}::uuid[])`;
-      // In a savepoint, so a row the call writes gets the savepoint's xmin, not the fixture's.
-      const { result, calls, after } = await tx.savepoint(async (sp) => {
-        const r = await call(sp as unknown as Tx, 'purge_messages', 10);
-        return {
-          result: r,
-          calls: await log(sp as unknown as Tx),
-          after: (
-            await sp<{ id: string; at: string; reason: string | null }[]>`
-              SELECT id::text AS id, xmin::text AS at, purge_reason AS reason
-                FROM media_assets WHERE id = ANY (${media}::uuid[])`
-          ).map((row) => ({ ...row })),
-        };
-      });
       const was = new Map(before.map((r) => [r.id, r.at]));
-      return {
-        result,
-        calls,
-        touched: after.filter((r) => was.get(r.id) !== r.at).length,
-        released: after.filter((r) => r.reason === 'chat_released').length,
-      };
+      // One call, in a savepoint that is rolled back (so a row the call writes gets the
+      // savepoint's xmin, not the fixture's, and each measurement starts from the same rows):
+      // with the default planner, then with nested loops forced, the plan under which the 0336
+      // body re-ran its hold checks per message row.
+      const measure = (forced: boolean) =>
+        undone(tx, async (sp) => {
+          if (forced) await sp`SET LOCAL enable_hashjoin = off`;
+          if (forced) await sp`SET LOCAL enable_mergejoin = off`;
+          await log(sp);
+          const result = await call(sp, 'purge_messages', 10);
+          const calls = await log(sp);
+          const after = await sp<{ id: string; at: string; reason: string | null }[]>`
+            SELECT id::text AS id, xmin::text AS at, purge_reason AS reason
+              FROM media_assets WHERE id = ANY (${media}::uuid[])`;
+          return {
+            result,
+            calls,
+            touched: after.filter((r) => was.get(r.id) !== r.at).length,
+            released: after.filter((r) => r.reason === 'chat_released').length,
+          };
+        });
+      return { plain: await measure(false), nested: await measure(true) };
     });
-    // Both member-content passes and the media check each took one batch.
-    expect([seen.result.o_deleted, seen.result.o_erased, seen.result.o_media_checked]).toEqual([
-      10, 10, 10,
-    ]);
     // 0336's bound for passes a and b's erase (2 x 10 walked and re-checked, 10 + 1 conversations
     // opened, 2 x 10 more, 5 held bodies), plus the media check: its walk (10 taken, and the 5 held
     // deleted messages it may pass), the re-check at the claim (10), one carrier check per asset
     // carried (10) and at most one more per carrier for the unstamp check (10).
-    expect(seen.calls).toBeLessThanOrEqual(
-      2 * 10 + (10 + 1) + 2 * 10 + 5 + (10 + 5) + 10 + 10 + 10,
-    );
-    // Media rows written: one batch, all released (none is carried by anything else).
-    expect(seen.touched).toBe(10);
-    expect(seen.released).toBe(10);
+    const bound = 2 * 10 + (10 + 1) + 2 * 10 + 5 + (10 + 5) + 10 + 10 + 10;
+    for (const [plan, m] of Object.entries(seen)) {
+      expect({
+        plan,
+        // Both member-content passes and the media check each took one batch.
+        batches: [m.result.o_deleted, m.result.o_erased, m.result.o_media_checked],
+        // The hold checks (the count is shown when over the bound).
+        calls: m.calls <= bound ? 'within' : m.calls,
+        // Media rows written: one batch, all released (none is carried by anything else).
+        touched: m.touched,
+        released: m.released,
+      }).toEqual({ plan, batches: [10, 10, 10], calls: 'within', touched: 10, released: 10 });
+    }
   }, 300_000);
 
   test('a carrier that goes unstamps the other carriers of an asset not yet released, and no other', async () => {

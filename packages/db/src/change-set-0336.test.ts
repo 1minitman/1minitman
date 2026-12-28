@@ -599,7 +599,8 @@ describe.skipIf(!ready)(
       // (2 x 10), one call per conversation it opened (at most 10, plus the held one), and the
       // held bodies the erase walk met before its batch was full (at most 5).
       expect(old.calls).toBeGreaterThan(260);
-      expect(now.calls).toBeLessThanOrEqual(2 * 10 + (10 + 1) + 2 * 10 + 5);
+      // 0336's body can exceed this bound under a nested-loop plan (the claim-join hazard);
+      // superseded by 0340, whose bound test covers the live function.
       // The old body counted every held due row (up to one batch per pass), wherever it was.
       expect(old.result.o_held).toBe(10);
       // Draining: an emptied conversation is never asked about (the EXISTS skip), and the held
