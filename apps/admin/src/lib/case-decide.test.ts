@@ -9,6 +9,8 @@ import {
   emptyDraft,
   fillNote,
   isOpenEnded,
+  ladderSuggestion,
+  leavesLadder,
   macroUsable,
   offeredDecisions,
   reasonsFor,
@@ -16,6 +18,7 @@ import {
   suggestionDraft,
   usdFromCents,
   type AdminCaseDetail,
+  type CaseLadder,
   type CaseReason,
   type SafetyMacro,
 } from './case-decide';
@@ -318,5 +321,73 @@ describe('A14 chargeback suggestion (P-0872)', () => {
 
   it('dollars from cents, two decimals', () => {
     expect([975, 0, 123456].map(usdFromCents)).toEqual(['$9.75', '$0.00', '$1,234.56']);
+  });
+});
+
+describe('A14 ladder suggestion (P-1200, GAP-MOD09-89)', () => {
+  const ladder: CaseLadder = {
+    ladder_version: 4,
+    items: [
+      {
+        reason_code: 'harassment',
+        category: 'harass',
+        suggestion: { step: { action: 'restrict', duration_hours: 24 }, prior: 1 },
+      },
+      {
+        reason_code: 'minor',
+        category: 'minor',
+        suggestion: { step: { action: 'ban' }, prior: 0 },
+      },
+      { reason_code: 'spam_quiet', category: 'other', suggestion: null },
+    ],
+  };
+  const draft = (decision: string, reasonCode: string, durationHours = '') => ({
+    ...emptyDraft(),
+    decision: decision as never,
+    reasonCode,
+    durationHours,
+  });
+
+  it('is the read’s suggestion for the reason, for a decision that acts on the member only', () => {
+    expect(ladderSuggestion(ladder, draft('restrict', 'harassment'))).toEqual({
+      step: { action: 'restrict', duration_hours: 24 },
+      prior: 1,
+    });
+    expect(ladderSuggestion(ladder, draft('dismiss', 'harassment'))).toBeNull();
+    expect(ladderSuggestion(ladder, draft('escalate', 'minor'))).toBeNull();
+    expect(ladderSuggestion(ladder, draft('warn', 'spam_quiet'))).toBeNull();
+    expect(ladderSuggestion(ladder, draft('warn', 'unknown'))).toBeNull();
+    expect(ladderSuggestion(undefined, draft('restrict', 'harassment'))).toBeNull();
+  });
+
+  it('leaves the ladder on another action or length, as decide judges it; not on its own step', () => {
+    const step = ladderSuggestion(ladder, draft('restrict', 'harassment'));
+    expect(leavesLadder(draft('restrict', 'harassment', '24'), step)).toBe(false);
+    expect(leavesLadder(draft('restrict', 'harassment', ' 24 '), step)).toBe(false);
+    expect(leavesLadder(draft('restrict', 'harassment', '48'), step)).toBe(true);
+    // No length is open-ended, another length than 24 h.
+    expect(leavesLadder(draft('restrict', 'harassment'), step)).toBe(true);
+    expect(leavesLadder(draft('warn', 'harassment'), step)).toBe(true);
+    expect(leavesLadder(draft('suspend', 'harassment', '24'), step)).toBe(true);
+    const ban = ladderSuggestion(ladder, draft('ban', 'minor'));
+    expect(leavesLadder(draft('ban', 'minor'), ban)).toBe(false);
+    // Nothing to leave: no suggestion, or no decision.
+    expect(leavesLadder(draft('warn', 'spam_quiet'), null)).toBe(false);
+    expect(leavesLadder(draft('', 'harassment'), step)).toBe(false);
+  });
+
+  it('the body sends the ladder version read, and the reason once asked', () => {
+    const asked = {
+      ...draft('restrict', 'harassment', '48'),
+      needsOffLadder: true,
+      offLadderReason: ' repeated ',
+    };
+    expect(decideBody(asked, REASONS, 'Checked the chats', ladder.ladder_version)).toMatchObject({
+      decision: 'restrict',
+      duration_hours: 48,
+      off_ladder_reason: 'repeated',
+      ladder_version: 4,
+    });
+    expect(draftProblems({ ...asked, offLadderReason: '' }, REASONS)).toContain('off_ladder');
   });
 });
