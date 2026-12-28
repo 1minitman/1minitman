@@ -61,11 +61,11 @@ export const publicStorySubmissionRoute = createRoute({
   tags: ['Website'],
   summary: 'Share a couple’s story',
   description:
-    'A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.',
+    'A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Up to 3 clean `story_photo` uploads may come with it, only when the photos consent is ticked (P-1179, GAP-MOD15-30); they are attached to the submission and each partner’s W08 states how many there are. Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.',
   security: NO_AUTH,
   [RATE_LIMIT_POLICY_EXTENSION]: 'public.forms',
   request: { body: json(StorySubmissionRequestSchema) },
-  responses: { ...problemResponses(...FORM_PIPELINE), 202: received },
+  responses: { ...problemResponses(...FORM_PIPELINE, 'media_not_ready'), 202: received },
 });
 
 /** `POST /public/v1/stories/confirm`. */

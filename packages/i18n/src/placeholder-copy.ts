@@ -180,6 +180,8 @@ export const PLACEHOLDER_COPY = {
   // GAP-MOD03-119: 2 (P-1186, D17's data saver switch: its label and hint)
   'settings.dataSaver': 'GAP-MOD03-119',
   'settings.dataSaverHint': 'GAP-MOD03-119',
+  // GAP-MOD15-38: 1 (P-1179, W08's line on how many photos a shared story includes)
+  'w08.photos': 'GAP-MOD15-38',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -200,6 +202,8 @@ export type PlaceholderGap =
   | 'GAP-MOD07-52'
   // P-1186: D17's data saver switch, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD03-119'
+  // P-1179: W08's story photos line, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD15-38'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.

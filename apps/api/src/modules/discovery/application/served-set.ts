@@ -8,6 +8,11 @@
 export interface ServedSet {
   /** Rejects when the store cannot answer: the caller fails closed (503). */
   has(memberId: string, targetId: string, localDay: string): Promise<boolean>;
+  /**
+   * P-1156: which of `targetIds` are in the set, in one round trip (the deck reads up to 50 at a
+   * time). Rejects when the store cannot answer, as `has` does.
+   */
+  which(memberId: string, targetIds: readonly string[], localDay: string): Promise<Set<string>>;
   add(memberId: string, targetIds: string[], localDay: string): Promise<void>;
 }
 

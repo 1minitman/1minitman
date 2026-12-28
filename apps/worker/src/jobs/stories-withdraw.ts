@@ -1,6 +1,12 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
 import { sql } from 'drizzle-orm';
 import { defineJob } from '../platform/job';
+import {
+  openWebUploadStore,
+  uuidList,
+  type WebUploadObjectStore,
+  type WebUploadStorage,
+} from '../web-uploads/storage';
 
 /*
  * `stories.withdraw` (MOD-15-WRK-02b, P-0858; TRX-632; DN-18; coordinator rulings of 23 Dec 2026).
@@ -18,6 +24,15 @@ import { defineJob } from '../platform/job';
  * consented) are archived in the media library with it, so they are no longer exported, granted
  * or reused; the API refuses to unarchive one while a withdrawn story uses it. Deleting their
  * objects is stage 2 (a retention period counsel sets).
+ *
+ * P-1179 (TRX-953, GAP-MOD15-30; coordinator, 28 Dec 2026): the photos a story share attached
+ * (`web_uploads` on the share's `contact_submissions` row) are deleted, object then row, once
+ * either partner has withdrawn or declined (`story_consents.withdrawn_at`), well within DN-18's
+ * 24 h. Kept while a legal hold covers the submission, as `web_uploads.purge` and
+ * `contact.retention` keep them. One upload per transaction (FOR UPDATE SKIP LOCKED, the
+ * condition checked again); a failed object delete rolls it back for the next run. One audit row
+ * per deleted upload, its id and why only. Runs after the stories, so a missing bucket setting
+ * never holds a story online.
  */
 
 export const STORIES_WITHDRAW_JOB = 'stories.withdraw';
@@ -119,13 +134,100 @@ export const withdrawStories = async (
   return outcome;
 };
 
-export const createStoriesWithdraw = (options: StoriesWithdrawOptions = {}) =>
+/** The audit action of a withdrawn share's deleted photo (P-1179). */
+export const STORY_UPLOAD_PURGE_ACTION = 'stories.withdraw.upload';
+/** Uploads listed per query; each is deleted in its own transaction. */
+export const STORY_UPLOAD_PURGE_BATCH = 100;
+
+export interface StoryUploadPurgeOptions {
+  batchSize?: number;
+  signal?: AbortSignal;
+  /** Tests only: consider these submissions and no others (the suites share a database). */
+  onlySubmissions?: readonly string[];
+}
+
+/** Deletes the photos of withdrawn or declined story shares (P-1179); answers how many. */
+export const purgeWithdrawnStoryUploads = async (
+  database: Database,
+  store: WebUploadObjectStore,
+  { batchSize = STORY_UPLOAD_PURGE_BATCH, signal, onlySubmissions }: StoryUploadPurgeOptions = {},
+): Promise<number> => {
+  const scope = uuidList(onlySubmissions);
+  let purged = 0;
+  for (;;) {
+    if (signal?.aborted) break;
+    // Due: attached to a story share a partner withdrew from or declined, and not under a legal
+    // hold on that submission.
+    const due = await database.sql<{ id: string }[]>`
+      SELECT w.id::text AS id FROM web_uploads w
+       WHERE w.attached_to_type = 'contact_submissions'
+         AND EXISTS (SELECT 1 FROM story_consents c
+                      WHERE c.submission_id = w.attached_to_id AND c.withdrawn_at IS NOT NULL)
+         AND NOT has_legal_hold('contact_submission', w.attached_to_id)
+         AND (${scope}::uuid[] IS NULL OR w.attached_to_id = ANY (${scope}::uuid[]))
+       ORDER BY w.id
+       LIMIT ${batchSize}`;
+    if (due.length === 0) break;
+    let deleted = 0;
+    for (const { id } of due) {
+      if (signal?.aborted) break;
+      const done = await database.sql.begin(async (tx) => {
+        // Still due and not held: another run or a new hold may have come between.
+        const [row] = await tx<{ storage_key: string; attached_to_id: string }[]>`
+          SELECT w.storage_key, w.attached_to_id::text AS attached_to_id FROM web_uploads w
+           WHERE w.id = ${id}::uuid AND w.attached_to_type = 'contact_submissions'
+             AND EXISTS (SELECT 1 FROM story_consents c
+                          WHERE c.submission_id = w.attached_to_id AND c.withdrawn_at IS NOT NULL)
+             AND NOT has_legal_hold('contact_submission', w.attached_to_id)
+           FOR UPDATE SKIP LOCKED`;
+        if (!row) return false;
+        await store.delete(row.storage_key, signal ? { signal } : {});
+        await tx`DELETE FROM web_uploads WHERE id = ${id}::uuid`;
+        await tx`UPDATE contact_submissions SET attachment_ids = array_remove(attachment_ids, ${id}::uuid)
+                  WHERE id = ${row.attached_to_id}::uuid`;
+        await tx`
+          INSERT INTO admin_audit_log (actor_kind, action, target_type, target_id, after)
+          VALUES ('system', ${STORY_UPLOAD_PURGE_ACTION}, 'web_uploads', ${id},
+                  jsonb_build_object('reason', 'story_withdrawn'))`;
+        return true;
+      });
+      if (!done) continue;
+      deleted += 1;
+      purged += 1;
+    }
+    // Every row was taken by another run or stopped being due: leave the rest to it.
+    if (deleted === 0) break;
+  }
+  return purged;
+};
+
+export interface StoriesWithdrawDeps {
+  /** The quarantine bucket of website uploads, read at run time (P-1179). */
+  storage: () => WebUploadStorage;
+  appEnv: string;
+  /** Tests only: as `StoriesWithdrawOptions.onlyIds`. */
+  onlyIds?: readonly string[];
+  /** Tests only: as `StoryUploadPurgeOptions.onlySubmissions`. */
+  onlySubmissions?: readonly string[];
+}
+
+export const createStoriesWithdraw = (deps: StoriesWithdrawDeps) =>
   defineJob({
     name: STORIES_WITHDRAW_JOB,
-    async handle(_payload, { database, logger }) {
-      const outcome = await withdrawStories(database, options);
+    async handle(_payload, { database, logger, signal }) {
+      const outcome = await withdrawStories(
+        database,
+        deps.onlyIds ? { onlyIds: deps.onlyIds } : {},
+      );
       if (outcome.stories > 0) logger.info('withdrawn stories taken offline', outcome);
+      // After the stories: without bucket settings this is skipped (local) or fails (elsewhere),
+      // and the stories above are already offline.
+      const store = openWebUploadStore(STORIES_WITHDRAW_JOB, deps.storage(), deps.appEnv, logger);
+      if (!store) return;
+      const uploads = await purgeWithdrawnStoryUploads(database, store, {
+        ...(signal ? { signal } : {}),
+        ...(deps.onlySubmissions ? { onlySubmissions: deps.onlySubmissions } : {}),
+      });
+      if (uploads > 0) logger.info('withdrawn story share photos deleted', { uploads });
     },
   });
-
-export const storiesWithdraw = createStoriesWithdraw();

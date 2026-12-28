@@ -331,6 +331,31 @@ export const adminCmsBlockDeleteRoute = createRoute({
   },
 });
 
+// The campaign QR export [WEB W40] (P-1177, TRX-951; GAP-MOD15-07, settled by TRX-026).
+export const adminCmsPageQrRoute = createRoute({
+  ...common,
+  method: 'get',
+  path: '/cms/pages/{id}/qr',
+  summary: "A campaign page's printable QR code",
+  description:
+    "An SVG of the QR code for the page's campaign, to print. It encodes `{PUBLIC_SITE_URL}/get?src=qr&campaign={campaign_code}`, so a scan goes through `/get` and is counted as `qr_scan{campaign}` [WEB W40]; the URL is printed under the code. Error correction M, a quiet zone of 4 modules, Ink on Paper [WEB W07]. Any status: a poster is printed before its page publishes. A page with no `campaign_code` is 409 `illegal_state`; a URL longer than 100 characters (the site URL is too long) is 422; no site URL configured is 503. Served as an attachment, `qr-{campaign_code}.svg`, never cached. Not audited: a read of public content.",
+  [ADMIN_PERMISSION_EXTENSION]: 'content.manage',
+  request: { params: id },
+  responses: {
+    ...problemResponses(...READ_PROBLEMS, 'not_found', 'illegal_state', 'dependency_unavailable'),
+    200: {
+      description: 'The QR code.',
+      headers: z.object({
+        'Cache-Control': z.literal('no-store'),
+        'Content-Disposition': z.string().openapi({
+          description: 'attachment; filename="qr-{campaign_code}.svg"',
+        }),
+      }),
+      content: { 'image/svg+xml': { schema: z.string() } },
+    },
+  },
+});
+
 /** Every A28 pages, sections and blocks route, for the document and the surface list. */
 export const ADMIN_CMS_ROUTES = [
   adminCmsPageRoutes.list,
@@ -339,6 +364,7 @@ export const ADMIN_CMS_ROUTES = [
   adminCmsPageRoutes.patch,
   adminCmsSectionsGetRoute,
   adminCmsSectionsPutRoute,
+  adminCmsPageQrRoute,
   ...Object.values(adminCmsPageRoutes.steps),
   adminCmsPageRoutes.revisions,
   adminCmsPageRoutes.restore,

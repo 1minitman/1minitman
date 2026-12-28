@@ -1328,11 +1328,19 @@ const discoveryLikes = createLikes({
   onBadgeError,
   served: discoveryServedRecorder,
 });
+// P-1156: one presence reader for the match views and the deck, so a Redis without MGET is logged
+// once and both then read one key at a time.
+const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
+  logger.warn('redis refused a batched command; reading one key at a time', {
+    command,
+    error: error instanceof Error ? error.message : String(error),
+  }),
+);
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
@@ -1349,7 +1357,7 @@ const discoveryDeck = createDeck({
   served: discovery.servedSet,
   reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   restriction: postgresRestrictionCheck(database),
   entitlements: deckEntitlements,
   quota: specQuotaPort({
@@ -1559,6 +1567,10 @@ const app = createApp({
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
           cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
+          storyPhotoTypes: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.storyPhotoTypes,
+            [],
+          ),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
