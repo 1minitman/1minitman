@@ -976,6 +976,51 @@
           "token"
         ]
       },
+      "WaitlistUnsubscribed": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "received"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "WaitlistUnsubscribeToken": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "description": "The token from the unsubscribe link of a waitlist e-mail."
+      },
+      "WaitlistUnsubscribeRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/WaitlistUnsubscribeToken"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "EmailOneClickBody": {
+        "type": "object",
+        "properties": {
+          "List-Unsubscribe": {
+            "type": "string",
+            "enum": [
+              "One-Click"
+            ]
+          }
+        },
+        "required": [
+          "List-Unsubscribe"
+        ]
+      },
       "ConsentReceiptCreate": {
         "type": "object",
         "properties": {
@@ -1989,20 +2034,6 @@
           "token"
         ],
         "additionalProperties": false
-      },
-      "EmailOneClickBody": {
-        "type": "object",
-        "properties": {
-          "List-Unsubscribe": {
-            "type": "string",
-            "enum": [
-              "One-Click"
-            ]
-          }
-        },
-        "required": [
-          "List-Unsubscribe"
-        ]
       },
       "PublicPlanList": {
         "type": "object",
@@ -3559,6 +3590,249 @@
             "description": "`maintenance`: Maintenance; `dependency_unavailable`: Dependency unavailable",
             "x-problem-codes": [
               "maintenance",
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/public/v1/waitlist/unsubscribe": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Leave the waitlist from the link in a waitlist e-mail",
+        "security": [],
+        "x-rate-limit-policy": "public.unsubscribe.token",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/WaitlistUnsubscribeToken"
+            },
+            "required": false,
+            "description": "The token from the unsubscribe link of a waitlist e-mail.",
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaitlistUnsubscribeRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailOneClickBody"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailOneClickBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received, the same for every token. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitlistUnsubscribed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "The unsubscribe link of a waitlist e-mail: to the website's page",
+        "security": [],
+        "x-rate-limit-policy": "public.unsubscribe.ip",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To `{PUBLIC_SITE_URL}/waitlist/unsubscribe`, with the token when it is well formed. Nothing changes.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "description": "The website's waitlist unsubscribe page."
+                },
+                "required": true,
+                "description": "The website's waitlist unsubscribe page."
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
               "dependency_unavailable"
             ],
             "content": {

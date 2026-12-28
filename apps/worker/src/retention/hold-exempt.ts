@@ -8,6 +8,8 @@ export const HOLD_EXEMPT: Readonly<Record<string, string>> = {
     "staff exports, not a member's data subject: a hold names a member, report, conversation, submission or application, never a console export",
   'notifications.unsubscribe_tokens':
     'a link token with no evidential value; the notification it came with is kept under its own rule',
+  'waitlist.unsubscribe_tokens':
+    'a waitlist link token with no evidential value; its entry is kept or removed under its own rule',
   'partitions.retain':
     'a hold cannot cover a whole monthly partition; the tables it drops (request samples and rollups, edge events, feed impressions) are telemetry kept for days, not evidence (coordinator, 26 Dec 2026: feed_impressions needs no per-row check)',
 };

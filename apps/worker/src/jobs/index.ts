@@ -85,7 +85,10 @@ import { cmsArchivedMediaPart } from '../retention/cms-media';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
-import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
+import {
+  unsubscribeTokensRetentionPart,
+  waitlistUnsubscribeTokensRetentionPart,
+} from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
@@ -136,6 +139,8 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
+  // P-1178 (TRX-952): waitlist unsubscribe links past their life.
+  waitlistUnsubscribeTokensRetentionPart(),
   // P-1063: each row's frozen copy goes with it (the evidence token's originals).
   reportEvidenceRetentionPart({
     storage: mediaStorageFromProcess,

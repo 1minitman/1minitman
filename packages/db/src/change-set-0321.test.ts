@@ -311,7 +311,10 @@ describe.skipIf(!ready)('migration 0321: the low-row abuse limits', () => {
           FROM pg_proc p WHERE p.proname IN ('waitlist_join', 'raise_sms_cap_alert')
          ORDER BY p.proname`,
     });
+    // Run once first: a later migration (0342, P-1178) redefines waitlist_join, so the state to
+    // compare against is this migration's own, not the newest one's.
     const { before, after } = await rolledBack(async (tx) => {
+      await tx.unsafe(migration);
       const before = await snapshot(tx);
       await tx.unsafe(migration);
       return { before, after: await snapshot(tx) };

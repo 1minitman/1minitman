@@ -714,6 +714,134 @@ describe.skipIf(!ready)('notifications.deliver', () => {
     });
   });
 
+  describe('the waitlist unsubscribe (P-1178, TRX-952, GAP-MOD15-24)', () => {
+    const API = 'https://api.example.test';
+    const entries: string[] = [];
+    /** A confirmed waitlist entry of a synthetic address; removed after with its links. */
+    const waitlistEntry = async (n: number) => {
+      const [row] = await owner<{ id: string }[]>`
+        INSERT INTO waitlist_entries (channel, identifier_hash, identifier_enc, city_text, country,
+                                      status, consented_at, confirmed_at)
+        VALUES ('email', ${createHash('sha256').update(`wl.${run}.${n}`).digest()},
+                ${Buffer.from('sealed')}, ${`Fx Town ${run}`}, 'NG', 'confirmed', now(), now())
+        RETURNING id::text AS id`;
+      entries.push(row!.id);
+      return row!.id;
+    };
+    const tokensOf = async (entryId: string) => {
+      const [row] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM waitlist_unsubscribe_tokens WHERE entry_id = ${entryId}::uuid`;
+      return row!.n;
+    };
+    const toEntry = (
+      code: string,
+      entryId: string,
+      params: Record<string, unknown>,
+      token?: string,
+    ) =>
+      other(code, {
+        kind: 'waitlist',
+        refId: entryId,
+        address: `wl.${run}.${entryId.slice(0, 8)}@example.test`,
+        params,
+        ...(token === undefined ? {} : { token }),
+      });
+    afterEach(async () => {
+      if (entries.length > 0) {
+        await owner`DELETE FROM notifications WHERE recipient_ref_id IN ${owner(entries)}`;
+        await owner`DELETE FROM waitlist_entries WHERE id IN ${owner(entries)}`;
+      }
+      entries.length = 0;
+    });
+
+    test('W02 carries a fresh link for its entry, its hash stored, the token only in the header', async () => {
+      const entryId = await waitlistEntry(1);
+      const id = await toEntry('W02', entryId, { city: 'Accra' });
+      const { emails, deps: d } = deps({ apiUrl: API });
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      const headers = (emails[0] as { headers?: Record<string, string> }).headers!;
+      expect(headers['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
+      const match =
+        /^<https:\/\/api\.example\.test\/public\/v1\/waitlist\/unsubscribe\?token=([A-Za-z0-9_-]{43})>$/.exec(
+          headers['List-Unsubscribe']!,
+        );
+      expect(match).not.toBeNull();
+      const token = match![1]!;
+      const [stored] = await owner<{ entry: string; days: number }[]>`
+        SELECT entry_id::text AS entry,
+               round(extract(epoch FROM expires_at - created_at) / 86400)::int AS days
+          FROM waitlist_unsubscribe_tokens
+         WHERE token_hash = ${createHash('sha256').update(token).digest()}`;
+      expect(stored).toEqual({ entry: entryId, days: 60 });
+      const [row] = await owner<{ text: string }[]>`
+        SELECT row_to_json(n)::text AS text FROM notifications n WHERE id = ${id}`;
+      expect(row!.text).not.toContain(token);
+      // No member link is minted for a waitlist e-mail.
+      const [member] = await owner<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM email_unsubscribe_tokens WHERE user_id = ${memberId}`;
+      expect(member!.n).toBe(0);
+    });
+
+    test('W01, the double opt-in, carries no header and mints no link', async () => {
+      const entryId = await waitlistEntry(2);
+      // W01's link carries its confirmation token (`/waitlist/confirm?token=:token`, 0200).
+      await toEntry('W01', entryId, { code: '123456' }, 'confirm-token');
+      const { emails, deps: d } = deps({ apiUrl: API });
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+      expect(await tokensOf(entryId)).toBe(0);
+    });
+
+    test('an entry that left the list gets no further waitlist mail: suppressed, nothing sent', async () => {
+      const entryId = await waitlistEntry(3);
+      await owner`UPDATE waitlist_entries SET unsubscribed_at = now() WHERE id = ${entryId}::uuid`;
+      const w02 = await toEntry('W02', entryId, { city: 'Accra' });
+      const { emails, deps: d } = deps({ apiUrl: API });
+      expect((await deliver(d))?.outcome).toEqual({
+        kind: 'suppressed',
+        reason: 'waitlist_unsubscribed',
+      });
+      expect(emails).toEqual([]);
+      expect(await state(w02)).toMatchObject({
+        status: 'suppressed',
+        error: 'waitlist_unsubscribed',
+      });
+      expect(await tokensOf(entryId)).toBe(0);
+      // A confirmed rejoin clears it (0342's waitlist_confirm): the next mail goes again.
+      await owner`UPDATE waitlist_entries SET unsubscribed_at = NULL WHERE id = ${entryId}::uuid`;
+      await toEntry('W02', entryId, { city: 'Accra' });
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect(emails).toHaveLength(1);
+    });
+
+    test("a rejoin's W01 reaches an entry still marked as left; its W02 is still suppressed", async () => {
+      // A rejoin is a fresh double opt-in: the mark stays until W01's link is confirmed.
+      const entryId = await waitlistEntry(5);
+      await owner`UPDATE waitlist_entries SET unsubscribed_at = now() WHERE id = ${entryId}::uuid`;
+      await toEntry('W01', entryId, { code: '123456' }, 'rejoin-token');
+      const { emails, deps: d } = deps({ apiUrl: API });
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+      await toEntry('W02', entryId, { city: 'Accra' });
+      expect((await deliver(d))?.outcome).toEqual({
+        kind: 'suppressed',
+        reason: 'waitlist_unsubscribed',
+      });
+      expect(emails).toHaveLength(1);
+    });
+
+    test('no PUBLIC_API_URL: W02 goes without the header, no link, the run told', async () => {
+      const entryId = await waitlistEntry(4);
+      await toEntry('W02', entryId, { city: 'Accra' });
+      let missing = 0;
+      const { emails, deps: d } = deps({ unsubscribeBaseMissing: () => (missing += 1) });
+      expect((await deliver(d))?.outcome).toEqual({ kind: 'sent' });
+      expect((emails[0] as { headers?: unknown }).headers).toBeUndefined();
+      expect(missing).toBe(1);
+      expect(await tokensOf(entryId)).toBe(0);
+    });
+  });
+
   test('the claim takes the oldest due row first', async () => {
     const later = await other('N93');
     const earlier = await other('N93');

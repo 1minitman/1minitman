@@ -1241,6 +1241,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountWaitlistRoutes(router, {
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
+      // P-1178: the unsubscribe link's GET sends a person to the website's page.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
     mountConsentReceiptRoutes(router, {
