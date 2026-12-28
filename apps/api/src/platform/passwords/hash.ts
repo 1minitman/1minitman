@@ -7,6 +7,8 @@
  * parameters are encoded in each hash, so raising them later only affects new hashes; `needsRehash`
  * tells the sign-in path to re-hash with the current cost after a correct password.
  */
+import { createHashLimiter, defaultHashPermits, type HashLane, type HashLimiter } from './limiter';
+
 export const ARGON2_MEMORY_KIB = 65_536;
 export const ARGON2_TIME_COST = 3;
 
@@ -18,21 +20,45 @@ const PARAMS = `m=${ARGON2_MEMORY_KIB},t=${ARGON2_TIME_COST}`;
  */
 export const normalisePassword = (password: string): string => password.normalize('NFC');
 
-export const hashPassword = (password: string): Promise<string> =>
-  Bun.password.hash(normalisePassword(password), {
-    algorithm: 'argon2id',
-    memoryCost: ARGON2_MEMORY_KIB,
-    timeCost: ARGON2_TIME_COST,
-  });
+/**
+ * P-1151 (TRX-925): every hash and check in the process shares one limiter (`limiter.ts`). The
+ * API sets its permits from `PASSWORD_HASH_CONCURRENCY` before it listens; until then, and in
+ * tools and tests, the default.
+ */
+let limiter: HashLimiter = createHashLimiter({ permits: defaultHashPermits() });
 
-/** False for a wrong password and for a stored value that is not an Argon2id hash. */
-export const verifyPassword = async (password: string, hash: string): Promise<boolean> => {
+/** Called once at start-up (`main.ts`); tests pass their own limiter. */
+export const configurePasswordHashing = (next: HashLimiter | { permits: number }): void => {
+  limiter = 'run' in next ? next : createHashLimiter(next);
+};
+
+/** The `admin` lane keeps a permit of its own; members, codes and tools use `member`. */
+export const hashPassword = (password: string, lane: HashLane = 'member'): Promise<string> =>
+  limiter.run(lane, () =>
+    Bun.password.hash(normalisePassword(password), {
+      algorithm: 'argon2id',
+      memoryCost: ARGON2_MEMORY_KIB,
+      timeCost: ARGON2_TIME_COST,
+    }),
+  );
+
+/**
+ * False for a wrong password and for a stored value that is not an Argon2id hash. A busy
+ * limiter's 503 is thrown, never turned into false: a refusal is not a wrong password.
+ */
+export const verifyPassword = async (
+  password: string,
+  hash: string,
+  lane: HashLane = 'member',
+): Promise<boolean> => {
   if (!hash.startsWith('$argon2id$')) return false;
-  try {
-    return await Bun.password.verify(normalisePassword(password), hash, 'argon2id');
-  } catch {
-    return false;
-  }
+  return limiter.run(lane, async () => {
+    try {
+      return await Bun.password.verify(normalisePassword(password), hash, 'argon2id');
+    } catch {
+      return false;
+    }
+  });
 };
 
 /** True when `hash` was made with other parameters than the current ones. */
