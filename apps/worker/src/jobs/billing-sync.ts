@@ -175,7 +175,7 @@ export const chargebacksFromProcess = (
 
 /**
  * TRIAL_IDENTITY_KEY and APP_ENV (P-0513). An unset APP_ENV is refused (P-1132), so a missing
- * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local and staging only).
+ * setting never falls back to the unkeyed identity (GAP-MOD10-96 is for local only since P-1162).
  */
 export const trialIdentityFromProcess = (): TrialIdentitySettings => ({
   secret: process.env.TRIAL_IDENTITY_KEY?.trim() ?? '',

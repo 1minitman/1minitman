@@ -15,9 +15,10 @@ export interface TrialIdentitySettings {
 }
 
 /**
- * The 32-byte key, or null: no fingerprint, or production without the secret (the web trial then
- * answers 503 and a store trial is flagged `identity_unavailable`). Outside production without the
- * secret it is the unkeyed sha256 of the same message (GAP-MOD10-96), off in production.
+ * The 32-byte key, or null: no fingerprint, or no secret outside local (the web trial then answers
+ * 503 and a store trial is flagged `identity_unavailable`). On `local` without the secret it is the
+ * unkeyed sha256 of the same message (GAP-MOD10-96). Staging used to take that fallback too; since
+ * P-1162 (TRX-936) it behaves as production, and both services refuse to start without the key there.
  */
 export const trialIdentityKey = (
   fingerprint: Uint8Array | null | undefined,
@@ -30,6 +31,6 @@ export const trialIdentityKey = (
   ]);
   const key = secret.trim();
   if (key) return createHmac('sha256', key).update(message).digest();
-  if (appEnv === 'production') return null;
+  if (appEnv !== 'local') return null;
   return createHash('sha256').update(message).digest();
 };
