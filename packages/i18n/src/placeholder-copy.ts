@@ -163,6 +163,9 @@ export const PLACEHOLDER_COPY = {
   // GAP-MOD10-122: 2 (P-1110, the words when the app offers no web purchase or payment link)
   'billing.purchase.unavailable': 'GAP-MOD10-122',
   'billing.payment.manageOnWeb': 'GAP-MOD10-122',
+  // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
+  'legal.version': 'GAP-MOD16-68',
+  'legal.versionEffective': 'GAP-MOD16-68',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -175,6 +178,8 @@ export type PlaceholderGap =
   | 'GAP-STD17-05'
   // P-1110: in-app purchase unavailable wording, raised by api-coordinator on 26 Dec 2026.
   | 'GAP-MOD10-122'
+  // P-1111: the legal viewer's version lines, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD16-68'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
