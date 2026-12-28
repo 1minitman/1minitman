@@ -6,17 +6,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // gaps the coordinator ruled (P-1016 adds GAP-MOD02-10, the console's own wording;
 // P-1056 adds A35's fail-closed words to it; P-1083 adds GAP-MOD10-120, the invoice PDF's wording;
 // P-1084 adds GAP-MOD15-35, the website's own wording; P-1090 adds GAP-MOD10-121, the billing web
-// app's own wording).
+// app's own wording; P-1111 adds GAP-MOD16-68, the legal viewer's version lines).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('146 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(146);
+  test('148 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(148);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 6 website labels, 4 billing web labels and 17 singular count forms', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 6 website labels, 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines and 2 legal viewer version lines', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -27,6 +27,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD02-10': 30,
       'GAP-MOD10-120': 18,
       'GAP-MOD10-122': 2,
+      'GAP-MOD16-68': 2,
       'GAP-MOD15-35': 6,
       'GAP-MOD10-121': 4,
       'GAP-STD17-05': 17,
