@@ -95,7 +95,11 @@ export const ErrorFrameDataSchema = z.strictObject({
   retry_after_seconds: z.number().int().nonnegative().optional(),
 });
 
-/** Client to server every `WS_HEARTBEAT_SECONDS` [TR §8.3]. No payload. */
+/**
+ * Client to server every `WS_HEARTBEAT_SECONDS` [TR §8.3]. No payload. A heartbeat that carries an
+ * `id` is answered with a frame of the same type, that `id` and `data: {}` (P-1170, TRX-944), once
+ * the session check and presence refresh have passed; one without an `id` is not answered.
+ */
 export const PRESENCE_HEARTBEAT = 'presence.heartbeat';
 export const PresenceHeartbeatDataSchema = z.strictObject({}).optional();
 
