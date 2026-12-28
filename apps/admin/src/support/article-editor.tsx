@@ -285,6 +285,11 @@ export function ArticleEditor({
             </Select>
           )}
         </Field>
+        {article && form.audience !== article.audience ? (
+          <div data-testid="help.audience_republish">
+            <Notice tone="info" title={t('admin.help.audience_republish')} />
+          </div>
+        ) : null}
         {line('slug', 'admin.help.slug', 80, { hint: t('admin.help.slug_hint'), mono: true })}
         {line('title', 'admin.help.article_title', 80)}
         {line('summary', 'admin.help.summary', 160, { optional: true })}

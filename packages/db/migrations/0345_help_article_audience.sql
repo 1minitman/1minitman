@@ -24,15 +24,19 @@
 --
 -- Grants: none needed. app_api (SELECT, UPDATE) and app_admin_api read and write help_articles
 -- through roles.sql's table grants, which cover a new column (no column-level grants on this table;
--- proven in change-set-0345.test.ts); the three functions keep their EXECUTE grants (roles.sql).
--- help_articles has no row policy.
+-- proven in change-set-0345.test.ts); help_articles has no row policy. The three functions keep
+-- their signatures, SECURITY DEFINER, `SET search_path = public, pg_temp`, REVOKE FROM PUBLIC and
+-- their app_api EXECUTE grants exactly as their last definitions had them (0140 with roles.sql;
+-- 0318 and 0253 also re-grant in a guarded block, repeated at the end of this file), so
+-- app-api-grants.test.ts's API_FUNCTIONS is unchanged.
 --
 -- Run notes
 --   * Safe on a live database: a NOT NULL column with a constant default (no table rewrite) and a
 --     CHECK every row meets (all rows take the default).
 --   * Safe to run a second time (IF NOT EXISTS; the CHECK is added only when missing; CREATE OR
 --     REPLACE).
---   * No statement names a role.
+--   * The only statements naming a role are 0318's and 0253's guarded EXECUTE grants to app_api,
+--     repeated (roles.sql grants the same).
 --   * After this file, regenerate packages/db/src/generated/migrations.ts
 --     (`pnpm db:migrations-manifest`).
 --   * Down: restore 0140's cast_help_vote, 0318's content_live_export and 0253's content_preview;
@@ -242,3 +246,11 @@ COMMENT ON FUNCTION content_preview(text, uuid, text) IS
   'P-0856 (TRX-630, TRX-021; GAP-MOD15-02): one item''s working copy for a signed preview link: the export''s allowlist and public keys, investors excluded; null for an archived item, a withdrawn story, (0345, P-1201) a staff help article, another locale, an unknown type or id. A page carries its current sections and the blocks they use. Member API only (the route checks the token''s signature and expiry first).';
 
 REVOKE ALL ON FUNCTION content_preview(text, uuid, text) FROM PUBLIC;
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_api') THEN
+    GRANT EXECUTE ON FUNCTION content_live_export(text) TO app_api;
+    GRANT EXECUTE ON FUNCTION content_preview(text, uuid, text) TO app_api;
+  END IF;
+END $$;

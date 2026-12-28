@@ -76,6 +76,12 @@ test.describe('help centre (A27, P-0743)', () => {
     // A staff draft opens in A27 like any other, its audience in the editor.
     await page.goto(`/support/help/articles/${STAFF_DRAFT}`);
     await expect(page.getByTestId('help.audience_pick')).toHaveValue('staff');
+    // Ruling (1), 28 Dec 2026: a changed audience applies at the next publish, and the editor says so.
+    await expect(page.getByTestId('help.audience_republish')).toHaveCount(0);
+    await page.getByTestId('help.audience_pick').selectOption('member');
+    await expect(page.getByTestId('help.audience_republish')).toContainText('Republish to apply');
+    await page.getByTestId('help.audience_pick').selectOption('staff');
+    await expect(page.getByTestId('help.audience_republish')).toHaveCount(0);
   });
 
   test('without help.manage the shell refuses the page and nothing is read', async ({ page }) => {

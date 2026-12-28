@@ -5,7 +5,7 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 50 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 51 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -43,6 +43,7 @@ export const PLACEHOLDER_COPY = {
   'admin.help.audience_member': 'GAP-MOD02-10',
   'admin.help.audience_staff': 'GAP-MOD02-10',
   'admin.help.audience_hint': 'GAP-MOD02-10',
+  'admin.help.audience_republish': 'GAP-MOD02-10',
   'admin.staff_help.title': 'GAP-MOD02-10',
   'admin.staff_help.description': 'GAP-MOD02-10',
   'admin.staff_help.caption': 'GAP-MOD02-10',

@@ -133,6 +133,26 @@ describe.skipIf(!ready)('0345 · help article audience (P-1201)', () => {
     });
   });
 
+  test('the three functions stay definers with their pinned search_path, and PUBLIC cannot run them', async () => {
+    const rows = await owner<
+      { name: string; definer: boolean; config: string[]; public: boolean }[]
+    >`
+      SELECT p.proname AS name, p.prosecdef AS definer, p.proconfig AS config,
+             has_function_privilege('public', p.oid, 'EXECUTE') AS public
+        FROM pg_proc p
+       WHERE p.proname IN ('cast_help_vote', 'content_live_export', 'content_preview')
+         AND p.pronamespace = 'public'::regnamespace
+       ORDER BY p.proname`;
+    expect(rows.map((r) => ({ ...r }))).toEqual(
+      ['cast_help_vote', 'content_live_export', 'content_preview'].map((name) => ({
+        name,
+        definer: true,
+        config: ['search_path=public, pg_temp'],
+        public: false,
+      })),
+    );
+  });
+
   test('no grant change: the table grants cover audience for app_api and app_admin_api', async () => {
     const [row] = await owner<Record<string, boolean>[]>`
       SELECT has_column_privilege('app_api', 'help_articles', 'audience', 'SELECT') AS api_read,
