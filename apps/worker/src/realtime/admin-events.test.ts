@@ -8,6 +8,7 @@ import {
   createAdminEvents,
   type AdminEventRedis,
   detectionAlertMessage,
+  supportQueueCountsMessage,
 } from './admin-events';
 
 // GAP-MOD01-30: the worker's admin stream event must be the message the API's hub publishes, or
@@ -61,6 +62,34 @@ describe('createAdminEvents', () => {
     await expect(events.approvalDecided(ADMIN, ID, 'expired')).rejects.toThrow(
       /timed out after 20 ms/,
     );
+  });
+});
+
+describe('supportQueueCountsMessage (P-1202)', () => {
+  test("the API's support queue.counts for a website ticket, pinned: no country, the ticket's permission", () => {
+    expect(JSON.parse(supportQueueCountsMessage('web_form', AT))).toEqual({
+      type: 'queue.counts',
+      data: { queue: 'support' },
+      permission: 'support.tickets',
+      scope: {},
+      at: '2026-12-11T10:15:00.000Z',
+    });
+    expect(
+      (JSON.parse(supportQueueCountsMessage('safety', AT)) as { permission: string }).permission,
+    ).toBe('cases.read');
+  });
+
+  test('sent on the all-admin channel', async () => {
+    const sent: [string, string][] = [];
+    const events = createAdminEvents(
+      {
+        publish: (channel, message) => (sent.push([channel, message]), Promise.resolve(1)),
+        close: () => {},
+      },
+      { now: () => AT },
+    );
+    await events.supportQueueChanged('safety');
+    expect(sent).toEqual([[ADMIN_ALL_CHANNEL, supportQueueCountsMessage('safety', AT)]]);
   });
 });
 
