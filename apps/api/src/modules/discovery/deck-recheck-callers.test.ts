@@ -9,9 +9,11 @@ import { DECK_CACHE_SIZE } from './domain/deck';
 // .tsx, .mts and .cts file under apps/ is scanned, code only (comments are left out). Not scanned:
 // node_modules, build output (dist, build, coverage), native projects (ios, android), dot
 // directories (.expo, .turbo, .maestro and the like), and test files (*.test.*, *.spec.*), which
-// call the function to prove it. A second caller fails here until it is reviewed.
+// call the function to prove it. packages/ is scanned the same way, except db/migrations and
+// db/roles (the function's definition and grants). A second caller fails here until it is reviewed.
 
 const APPS = new URL('../../../../', import.meta.url).pathname;
+const PACKAGES = join(APPS, '..', 'packages');
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', 'ios', 'android']);
 const SOURCE = /\.(ts|tsx|mts|cts)$/;
 const TEST = /\.(test|spec)\./;
@@ -71,6 +73,18 @@ describe('deck_recheck() has one caller in apps/ (P-1160)', () => {
       readerCalls: 1,
       note: NOTE,
     });
+  });
+
+  test('no shared package calls it either', () => {
+    // packages/ is scanned the same way, except the function's own definition and grants
+    // (db/migrations, db/roles), so a caller added to a shared package is found too.
+    const files = sources(PACKAGES).filter(
+      ([file]) => !file.startsWith('db/migrations/') && !file.startsWith('db/roles/'),
+    );
+    const roots = new Set(files.map(([file]) => file.split('/')[0]));
+    expect([...roots]).toEqual(expect.arrayContaining(['contracts', 'db', 'entitlements']));
+    const { sql, helper } = callers(files);
+    expect({ sql, helper, note: NOTE }).toEqual({ sql: [], helper: [], note: NOTE });
   });
 
   test('positive control: a second caller, in code or in SQL text, is found; a comment is not', () => {
