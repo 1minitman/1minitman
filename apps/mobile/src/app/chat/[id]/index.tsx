@@ -226,9 +226,8 @@ export default function ChatScreen() {
     clearTimeout(typingStop.current);
     if (typingSent.current === 0) return;
     typingSent.current = 0;
-    realtime()
-      .send('typing.stop', { conversation_id: id })
-      .catch(() => undefined);
+    // The server never answers typing frames, so they go by `notify` (P-1165).
+    realtime().notify('typing.stop', { conversation_id: id });
   }, [id]);
   useEffect(() => stopTyping, [stopTyping]);
   const onChangeText = (next: string) => {
@@ -237,9 +236,7 @@ export default function ChatScreen() {
     const now = Date.now();
     if (next.trim() && now - typingSent.current > TYPING_RESEND_MS) {
       typingSent.current = now;
-      realtime()
-        .send('typing.start', { conversation_id: id })
-        .catch(() => undefined);
+      realtime().notify('typing.start', { conversation_id: id });
     }
     clearTimeout(typingStop.current);
     typingStop.current = setTimeout(stopTyping, TYPING_IDLE_MS);
