@@ -43,6 +43,7 @@ const mockUpload = {
   state: null as UploadState | null,
   busy: false,
   start: jest.fn(),
+  cancel: jest.fn(),
   dismiss: jest.fn(),
 };
 jest.mock('@/lib/use-media-upload', () => ({ useMediaUpload: () => mockUpload }));
@@ -157,6 +158,9 @@ describe('PM1 Edit profile', () => {
     mockUpload.busy = true;
     await withQueries();
     expect(await screen.findByTestId('pm1.upload.uploading')).toHaveTextContent('Uploading… 42%');
+    // P-1185 (TRX-959): it can be stopped from its row.
+    await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+    expect(mockUpload.cancel).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByTestId('pm1.empty.photo.0'));
     expect(mockUpload.start).not.toHaveBeenCalled();
     expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityState).toEqual({
