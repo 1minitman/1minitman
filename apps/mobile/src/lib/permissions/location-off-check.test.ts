@@ -81,3 +81,23 @@ test('a failed read changes nothing, and the listener goes with the screen', asy
   await unmount();
   expect(remove).toHaveBeenCalled();
 });
+
+// Review of #1148: two resumes close together must not open OB3 twice.
+test('a resume while a check is still reading: one check, OB3 once', async () => {
+  await renderHook(() => useLocationOffCheck());
+  await act(async () => undefined);
+  let answer: (value: LocationAccess) => void = () => undefined;
+  access.mockImplementation(
+    () =>
+      new Promise<LocationAccess>((resolve) => {
+        answer = resolve;
+      }),
+  );
+  await act(async () => {
+    listener?.('active');
+    listener?.('active');
+  });
+  await act(async () => answer(DENIED));
+  expect(access).toHaveBeenCalledTimes(2);
+  expect(mockRouter.push).toHaveBeenCalledTimes(1);
+});

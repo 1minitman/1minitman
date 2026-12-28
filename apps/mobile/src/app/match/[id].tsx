@@ -22,7 +22,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
-import { pushAccess } from '@/lib/permissions/notifications';
+import { PUSH_ACCESS_KEY, pushAccess } from '@/lib/permissions/notifications';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { armIntro } from '@/lib/use-intro-session';
@@ -49,7 +49,6 @@ import { avatarOf } from '@/lib/photo';
  */
 /** C7, the push primer (MOD-03-MOB-05); its Back and Not now come back here. */
 const NOTIFICATIONS_ROUTE = '/notifications';
-const PUSH_ACCESS_KEY = ['permissions', 'push'] as const;
 
 export default function MatchScreen() {
   const t = useTranslate();
@@ -64,7 +63,7 @@ export default function MatchScreen() {
   });
   useLeaveIfBlocked(match.data?.other.user_id);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
-  // Read again on each visit, so a member back from C7 no longer sees the link.
+  // C7 marks this stale once the system has answered, so back on D5 (still mounted) the link goes.
   const push = useQuery({ queryKey: PUSH_ACCESS_KEY, queryFn: pushAccess, staleTime: 0 });
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);

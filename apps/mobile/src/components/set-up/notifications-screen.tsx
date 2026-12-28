@@ -1,6 +1,7 @@
 import { size } from '@1minitman/tokens';
 import { Button, PairMark, Text, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -10,7 +11,7 @@ import { appInfo } from '@/lib/app-info';
 import { toAppError } from '@/lib/errors';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
-import { askForPush, pushToken } from '@/lib/permissions/notifications';
+import { PUSH_ACCESS_KEY, askForPush, pushToken } from '@/lib/permissions/notifications';
 import { registerPushToken } from '@/lib/sign-up/setup-calls';
 
 /** Where C7 returns when it was not opened from another screen: My Specs. */
@@ -77,6 +78,7 @@ export const NotificationsScreen = ({
 }) => {
   const t = useTranslate();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const tap = useHaptic('selection');
   const fg = useThemeColor('fg');
   const [saving, setSaving] = useState(false);
@@ -93,6 +95,8 @@ export const NotificationsScreen = ({
     setFormError(null);
     try {
       const permission = await askForPush();
+      // P-1192: the system has answered, so D5 (under this screen) reads it again and drops its link.
+      void queryClient.invalidateQueries({ queryKey: PUSH_ACCESS_KEY });
       const token = await pushToken();
       if (token && platform) {
         await registerPushToken({ token, platform, os_permission: permission });

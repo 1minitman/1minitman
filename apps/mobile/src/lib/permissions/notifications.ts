@@ -21,6 +21,9 @@ export const permissionOf = (response: Response): PushPermission | null => {
   return 'denied';
 };
 
+/** The query key of `pushAccess`: C7 makes it stale once the system has answered (P-1192). */
+export const PUSH_ACCESS_KEY = ['permissions', 'push'] as const;
+
 /** What the member allowed so far, without asking: null while the system has never asked (D5). */
 export const pushAccess = async (): Promise<PushPermission | null> =>
   permissionOf(await Notifications.getPermissionsAsync());

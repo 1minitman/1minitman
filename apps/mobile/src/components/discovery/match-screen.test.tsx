@@ -8,7 +8,8 @@ import { AppError } from '@/lib/errors';
 import { SETTINGS_KEY } from '@/lib/settings';
 import { useHaptic } from '@/lib/haptics';
 import { introCalls } from '@/lib/intros';
-import { pushAccess } from '@/lib/permissions/notifications';
+import { NotificationsScreen } from '@/components/set-up/notifications-screen';
+import { askForPush, pushAccess } from '@/lib/permissions/notifications';
 import { profileCalls } from '@/lib/profile';
 
 // MOD-07-MOB-07 (P-0677): D5 against a stand-in API and router.
@@ -43,7 +44,12 @@ jest.mock('@/lib/intros', () => ({
 }));
 
 // P-1192: what the system answered about push; null while it has never asked.
-jest.mock('@/lib/permissions/notifications', () => ({ pushAccess: jest.fn() }));
+jest.mock('@/lib/permissions/notifications', () => ({
+  PUSH_ACCESS_KEY: ['permissions', 'push'],
+  pushAccess: jest.fn(),
+  askForPush: jest.fn(),
+  pushToken: jest.fn(async () => null),
+}));
 const push = jest.mocked(pushAccess);
 const match = jest.mocked(discoveryCalls.match);
 const entitlements = jest.mocked(profileCalls.entitlements);
@@ -377,5 +383,25 @@ describe('D5 It’s a match', () => {
     await screen.findByTestId('match.keepBrowsing');
     await waitFor(() => expect(push).toHaveBeenCalled());
     expect(screen.queryByTestId('match.getNotified')).toBeNull();
+  });
+
+  // Review of #1148: back from C7 is router.back(), so D5 stays mounted; the answer is read again
+  // because C7 marks it stale, not because the app changed state (Android's dialog does not).
+  it('answered on C7 while D5 stays mounted: back on D5 the link is gone', async () => {
+    push.mockResolvedValue(null);
+    jest.mocked(askForPush).mockResolvedValue('granted');
+    match.mockResolvedValue(VIEW());
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <MatchScreen />
+        <NotificationsScreen platform="android" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByTestId('match.getNotified')).toBeOnTheScreen();
+    push.mockResolvedValue('granted');
+    await fireEvent.press(screen.getByTestId('notifications.allow'));
+    await waitFor(() => expect(screen.queryByTestId('match.getNotified')).toBeNull());
+    expect(askForPush).toHaveBeenCalledTimes(1);
   });
 });

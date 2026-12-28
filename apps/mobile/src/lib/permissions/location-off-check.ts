@@ -23,12 +23,18 @@ export const useLocationOffCheck = () => {
   useEffect(() => {
     let last: boolean | null = null;
     let live = true;
+    // One check at a time: a resume while the first read is out would otherwise open OB3 twice.
+    let busy = false;
     const check = async () => {
+      if (busy) return;
+      busy = true;
       let now: boolean;
       try {
         now = await locationOn();
       } catch {
         return;
+      } finally {
+        busy = false;
       }
       if (!live) return;
       if (last === true && !now) router.push(LOCATION_OFF_ROUTE);
