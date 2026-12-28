@@ -561,6 +561,81 @@ describe.skipIf(!ready)('0340 · the media release bounded by a marker (P-1154)'
     expect(seen.purge_messages.left).toBe(310);
   }, 300_000);
 
+  test('on 0336’s bound fixture with chat media, one call stays within its batch: hold checks and media rows', async () => {
+    const seen = await rolledBack(async (tx) => {
+      const log = await countHeldCalls(tx);
+      await setKeys(tx, 90, 30);
+      // 0336's backlog (change-set-0336.test.ts): 40 due conversations of 5 messages, 40 already
+      // emptied, a held conversation of 5, 60 bodies to erase and 5 held bodies after them. Added:
+      // 20 deleted image messages, each with its own asset, for the media check.
+      for (let i = 0; i < 40; i += 1) {
+        await thread(tx, '120 days', ['200 days', '199 days', '198 days', '10 days', '9 days']);
+      }
+      for (let i = 0; i < 40; i += 1) await thread(tx, '400 days', []);
+      const big = await thread(tx, '120 days', []);
+      await tx`INSERT INTO messages (conversation_id, sender_id, body, created_at)
+               SELECT ${big.id}::uuid, ${big.a}::uuid, 'held', now() - make_interval(days => 100 + i % 100)
+                 FROM generate_series(1, 5) AS i`;
+      await hold(tx, 'conversation', big.id);
+      const open = await thread(tx, null, []);
+      await tx`INSERT INTO messages (conversation_id, sender_id, body, created_at, deleted_at)
+               SELECT ${open.id}::uuid, ${open.a}::uuid, 'gone', now() - interval '100 days',
+                      now() - interval '60 days' FROM generate_series(1, 60)`;
+      // Their media is checked already (they carry none): what an earlier call would have left.
+      await tx`UPDATE messages SET media_released_at = now() WHERE conversation_id = ${open.id}::uuid`;
+      const heldOpen = await thread(tx, null, []);
+      await tx`INSERT INTO messages (conversation_id, sender_id, body, created_at, deleted_at)
+               SELECT ${heldOpen.id}::uuid, ${heldOpen.a}::uuid, 'kept', now() - interval '100 days',
+                      now() - interval '40 days' FROM generate_series(1, 5)`;
+      await hold(tx, 'user', heldOpen.a);
+      const images = await thread(tx, null, []);
+      const media: string[] = [];
+      for (let i = 0; i < 20; i += 1) {
+        const id = await asset(tx, images.a);
+        media.push(id);
+        await attach(tx, images, id, '70 days');
+      }
+      await tx`ANALYZE messages`;
+      await log();
+      const before = await tx<{ id: string; at: string }[]>`
+        SELECT id::text AS id, xmin::text AS at FROM media_assets WHERE id = ANY (${media}::uuid[])`;
+      // In a savepoint, so a row the call writes gets the savepoint's xmin, not the fixture's.
+      const { result, calls, after } = await tx.savepoint(async (sp) => {
+        const r = await call(sp as unknown as Tx, 'purge_messages', 10);
+        return {
+          result: r,
+          calls: await log(sp as unknown as Tx),
+          after: (
+            await sp<{ id: string; at: string; reason: string | null }[]>`
+              SELECT id::text AS id, xmin::text AS at, purge_reason AS reason
+                FROM media_assets WHERE id = ANY (${media}::uuid[])`
+          ).map((row) => ({ ...row })),
+        };
+      });
+      const was = new Map(before.map((r) => [r.id, r.at]));
+      return {
+        result,
+        calls,
+        touched: after.filter((r) => was.get(r.id) !== r.at).length,
+        released: after.filter((r) => r.reason === 'chat_released').length,
+      };
+    });
+    // Both member-content passes and the media check each took one batch.
+    expect([seen.result.o_deleted, seen.result.o_erased, seen.result.o_media_checked]).toEqual([
+      10, 10, 10,
+    ]);
+    // 0336's bound for passes a and b's erase (2 x 10 walked and re-checked, 10 + 1 conversations
+    // opened, 2 x 10 more, 5 held bodies), plus the media check: its walk (10 taken, and the 5 held
+    // deleted messages it may pass), the re-check at the claim (10), one carrier check per asset
+    // carried (10) and at most one more per carrier for the unstamp check (10).
+    expect(seen.calls).toBeLessThanOrEqual(
+      2 * 10 + (10 + 1) + 2 * 10 + 5 + (10 + 5) + 10 + 10 + 10,
+    );
+    // Media rows written: one batch, all released (none is carried by anything else).
+    expect(seen.touched).toBe(10);
+    expect(seen.released).toBe(10);
+  }, 300_000);
+
   test('a carrier that goes unstamps the other carriers of an asset not yet released, and no other', async () => {
     const seen = await rolledBack(async (tx) => {
       const t = await thread(tx, null, []);

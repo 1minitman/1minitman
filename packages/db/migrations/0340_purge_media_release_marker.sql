@@ -16,7 +16,7 @@
 -- An index on media_id alone removes the quadratic plan but not the walk over every deleted
 -- message (coordinator, 28 Dec 2026: Option 2, the marker; changing what is released is ruled out).
 --
--- What changed (the rule for what is released is the 0318 rule, word for word):
+-- What changed (what is released is decided by the 0318 rule, unchanged):
 --   * messages.media_released_at: set when pass b has checked the message's media; NULL on every
 --     message not yet checked. idx_messages_media_pending (deleted_at) WHERE deleted_at IS NOT
 --     NULL AND media_released_at IS NULL holds only the deleted messages still to check.
@@ -40,6 +40,15 @@
 --   * o_media_checked (new, last): messages stamped by this call. The worker loops while any pass
 --     fills its batch, this one included. A column added to RETURNS TABLE needs DROP and CREATE;
 --     the grants are restated, as 0336's are.
+--   * Every claim (passes a and b, and the media check) checks the picked keys' holds in a
+--     MATERIALIZED CTE before joining messages, still in the claiming statement. Written as 0336
+--     wrote it, inside the join, a nested loop could re-run the check per message row: 862 hold
+--     checks for a batch of 10 in change-set-0340's bound test, on a database with dead rows
+--     left by earlier tests (CI's verify-db hit the same with the 0336 body).
+--   * The release reads the carriers of the batch's assets first, in a MATERIALIZED CTE, and
+--     only then checks their holds, so message_purge_held() runs once per carrier: written in
+--     0318's NOT EXISTS form, the hold check could be pushed into a scan of messages and run per
+--     message (862 calls for a batch of 10 in change-set-0340's bound test).
 --   * idx_msg_att_media (media_id): the release's "still carried" check and the trigger, and the
 --     cascade from media_assets. idx_reports_message_subject (subject_id) WHERE subject_type =
 --     'message': message_purge_held()'s report about the message had no index (its pair half
@@ -189,14 +198,19 @@ BEGIN
       END LOOP;
     END LOOP;
 
-    WITH due AS (
-      SELECT m.conversation_id, m.id, m.created_at
+    WITH picked AS MATERIALIZED (
+      -- 0340: the picked keys' holds are checked here, once each, before the join; inside the
+      -- join a nested loop could re-run them per message row (P-1154).
+      SELECT k.conversation_id, k.id, k.created_at
         FROM unnest(v_c, v_i, v_t) AS k(conversation_id, id, created_at)
+       WHERE NOT message_purge_held(k.conversation_id, k.id)
+    ), due AS (
+      SELECT m.conversation_id, m.id, m.created_at
+        FROM picked k
         JOIN messages m ON m.conversation_id = k.conversation_id AND m.id = k.id
                        AND m.created_at = k.created_at
        WHERE EXISTS (SELECT 1 FROM conversations c
                       WHERE c.id = k.conversation_id AND c.state = 'closed' AND c.closed_at <= v_cut)
-         AND NOT message_purge_held(k.conversation_id, k.id)
          FOR UPDATE OF m SKIP LOCKED
     ), released AS (
       -- 0318 (M3): the chat media attached to these messages is released for the media purge,
@@ -262,32 +276,46 @@ BEGIN
       END IF;
     END LOOP;
 
-    WITH due AS (
-      SELECT m.conversation_id, m.id, m.created_at
+    WITH picked AS MATERIALIZED (
+      -- 0340: the picked keys' holds are checked here, once each, before the join; inside the
+      -- join a nested loop could re-run them per message row (P-1154).
+      SELECT k.conversation_id, k.id, k.created_at
         FROM unnest(v_c, v_i, v_t) AS k(conversation_id, id, created_at)
+       WHERE NOT message_purge_held(k.conversation_id, k.id)
+    ), due AS (
+      SELECT m.conversation_id, m.id, m.created_at
+        FROM picked k
         JOIN messages m ON m.conversation_id = k.conversation_id AND m.id = k.id
                        AND m.created_at = k.created_at
        WHERE m.deleted_at IS NOT NULL AND m.media_released_at IS NULL AND m.deleted_at <= v_cut
-         AND NOT message_purge_held(k.conversation_id, k.id)
          FOR UPDATE OF m SKIP LOCKED
     ), carried AS (
       SELECT DISTINCT ma.media_id FROM message_attachments ma
         JOIN due d ON d.conversation_id = ma.conversation_id AND d.id = ma.message_id
                   AND d.created_at = ma.message_created_at
+    ), carriers AS MATERIALIZED (
+      -- Every message carrying one of those assets, read first (idx_msg_att_media) and
+      -- materialised, so the hold check below runs on these rows only and is never pushed into a
+      -- scan of messages (P-1154: the 0318 statement's plan could call it per deleted message).
+      SELECT o.media_id, om.conversation_id, om.id, om.deleted_at
+        FROM carried c
+        JOIN message_attachments o ON o.media_id = c.media_id
+        JOIN messages om ON om.conversation_id = o.conversation_id AND om.id = o.message_id
+                        AND om.created_at = o.message_created_at
+    ), kept AS MATERIALIZED (
+      -- The 0318 rule: an asset stays while a message that is not (deleted long enough ago and
+      -- not held) still carries it.
+      SELECT DISTINCT k.media_id FROM carriers k
+       WHERE NOT (k.deleted_at IS NOT NULL
+                  AND k.deleted_at <= v_cut
+                  AND NOT message_purge_held(k.conversation_id, k.id))
     ), released AS (
       UPDATE media_assets a
          SET purge_reason = 'chat_released', purge_after = LEAST(a.purge_after, now())
        WHERE a.id IN (SELECT media_id FROM carried)
          AND a.kind IN ('chat_image', 'chat_voice')
          AND a.purge_reason IS DISTINCT FROM 'chat_released'
-         AND NOT EXISTS (SELECT 1 FROM message_attachments o
-                           JOIN messages om ON om.conversation_id = o.conversation_id
-                                           AND om.id = o.message_id
-                                           AND om.created_at = o.message_created_at
-                          WHERE o.media_id = a.id
-                            AND NOT (om.deleted_at IS NOT NULL
-                                     AND om.deleted_at <= v_cut
-                                     AND NOT message_purge_held(om.conversation_id, om.id)))
+         AND a.id NOT IN (SELECT media_id FROM kept)
       RETURNING a.id
     ), stamped AS (
       UPDATE messages x SET media_released_at = now() FROM due
@@ -300,17 +328,24 @@ BEGIN
       INTO v_checked, v_media;
     -- An asset kept because another message still carries it: a carrier stamped earlier that now
     -- keeps it (held since, or the window lengthened) is unstamped, so it is checked again.
-    UPDATE messages om SET media_released_at = NULL
-      FROM message_attachments o JOIN media_assets a ON a.id = o.media_id
-     WHERE o.media_id = ANY (v_media)
-       AND a.kind IN ('chat_image', 'chat_voice')
-       AND a.purge_reason IS DISTINCT FROM 'chat_released'
-       AND om.conversation_id = o.conversation_id AND om.id = o.message_id
-       AND om.created_at = o.message_created_at
-       AND om.media_released_at IS NOT NULL
-       AND NOT (om.deleted_at IS NOT NULL
-                AND om.deleted_at <= v_cut
-                AND NOT message_purge_held(om.conversation_id, om.id));
+    -- The carriers are read first and materialised, as above.
+    WITH carriers AS MATERIALIZED (
+      SELECT om.conversation_id, om.id, om.created_at, om.deleted_at
+        FROM message_attachments o
+        JOIN media_assets a ON a.id = o.media_id
+        JOIN messages om ON om.conversation_id = o.conversation_id AND om.id = o.message_id
+                        AND om.created_at = o.message_created_at
+       WHERE o.media_id = ANY (v_media)
+         AND a.kind IN ('chat_image', 'chat_voice')
+         AND a.purge_reason IS DISTINCT FROM 'chat_released'
+         AND om.media_released_at IS NOT NULL
+    )
+    UPDATE messages x SET media_released_at = NULL
+      FROM carriers k
+     WHERE x.conversation_id = k.conversation_id AND x.id = k.id AND x.created_at = k.created_at
+       AND NOT (k.deleted_at IS NOT NULL
+                AND k.deleted_at <= v_cut
+                AND NOT message_purge_held(k.conversation_id, k.id));
 
     v_held_part := 0;
     v_taken := 0;
@@ -334,13 +369,18 @@ BEGIN
       END IF;
     END LOOP;
 
-    WITH due AS (
-      SELECT m.conversation_id, m.id, m.created_at
+    WITH picked AS MATERIALIZED (
+      -- 0340: the picked keys' holds are checked here, once each, before the join; inside the
+      -- join a nested loop could re-run them per message row (P-1154).
+      SELECT k.conversation_id, k.id, k.created_at
         FROM unnest(v_c, v_i, v_t) AS k(conversation_id, id, created_at)
+       WHERE NOT message_purge_held(k.conversation_id, k.id)
+    ), due AS (
+      SELECT m.conversation_id, m.id, m.created_at
+        FROM picked k
         JOIN messages m ON m.conversation_id = k.conversation_id AND m.id = k.id
                        AND m.created_at = k.created_at
        WHERE m.deleted_at IS NOT NULL AND m.body IS NOT NULL AND m.deleted_at <= v_cut
-         AND NOT message_purge_held(k.conversation_id, k.id)
          FOR UPDATE OF m SKIP LOCKED
     ), erased AS (
       UPDATE messages x SET body = NULL FROM due
