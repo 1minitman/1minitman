@@ -45,8 +45,10 @@ const signInWith = (found: PasswordAccount | null, options: { real?: boolean } =
     dummyHash: () => Promise.resolve(DUMMY),
   };
   const attempts: (string | null)[] = [];
+  /** P-1171: every read L1 makes before its password check, in order. */
+  const reads: string[] = [];
   const repository = {
-    accountByEmail: () => Promise.resolve(found),
+    accountByEmail: () => (reads.push('account'), Promise.resolve(found)),
     recordAttempt: (_tx: unknown, attempt: { failure: string | null }) => {
       attempts.push(attempt.failure);
       return Promise.resolve();
@@ -54,34 +56,34 @@ const signInWith = (found: PasswordAccount | null, options: { real?: boolean } =
   } as unknown as SignInRepository;
   const wrongPasswords: string[] = [];
   const lockout = {
-    assertNotLocked: () => Promise.resolve(),
+    assertNotLocked: () => (reads.push('lockout'), Promise.resolve()),
     recordWrongPassword: (email: string) => (wrongPasswords.push(email), Promise.resolve(null)),
   } as unknown as LockoutService;
   const signIn = createMemberSignIn({
     database: {} as Database,
-    deviceBans: { isBanned: () => Promise.resolve(false) },
+    deviceBans: { isBanned: () => (reads.push('device_ban'), Promise.resolve(false)) },
     repository,
     pending: {} as never,
     sessions: {} as never,
     otp: {} as OtpService,
     lockout,
-    integrity: () => Promise.resolve('unavailable'),
+    integrity: () => (reads.push('integrity'), Promise.resolve('unavailable')),
     senders: {},
     logger: createLogger('error'),
     ...(options.real ? {} : { passwords: fake }),
   });
-  const login = (password: string) =>
+  const login = (password: string, deviceId = 'install-id-0001') =>
     signIn.login({
       clientKind: 'app',
       email: 'member@example.test',
       password,
-      deviceId: 'install-id-0001',
+      deviceId,
       integrityToken: null,
       platform: 'ios',
       appVersion: null,
       ip: null,
     });
-  return { login, checked, attempts, wrongPasswords };
+  return { login, checked, attempts, wrongPasswords, reads };
 };
 
 describe('L1 does one Argon2id check on every path (rule 4)', () => {
@@ -155,5 +157,39 @@ describe('P-1151: a busy hash limiter refuses L1 the same for every address', ()
     await expect(login('wrong')).rejects.toMatchObject({ code: 'invalid_credentials' });
     expect(attempts).toEqual(['invalid_credentials']);
     expect(wrongPasswords).toEqual(['member@example.test']);
+  });
+
+  test('P-1171: a full limiter refuses L1 before any read, the same for every input', async () => {
+    await dummyPasswordHash();
+    const stored = await hashPassword('right');
+    const answers = [];
+    // A member, an unknown address, and a device id that would otherwise be a 422.
+    const cases = [
+      { found: account({ passwordHash: stored }), deviceId: 'install-id-0001' },
+      { found: null, deviceId: 'install-id-0001' },
+      { found: null, deviceId: 'not an install id' },
+    ];
+    for (const { found, deviceId } of cases) {
+      const { login, attempts, wrongPasswords, reads } = signInWith(found, { real: true });
+      const release = saturate();
+      const refusal = await login('wrong', deviceId).catch((error: unknown) => error);
+      await release();
+      expect(refusal).toMatchObject({
+        code: 'dependency_unavailable',
+        status: 503,
+        details: { retry_after_seconds: 2 },
+      });
+      expect(reads).toEqual([]);
+      expect(attempts).toEqual([]);
+      expect(wrongPasswords).toEqual([]);
+      answers.push(JSON.stringify(refusal));
+    }
+    expect(new Set(answers).size).toBe(1);
+
+    // Positive control: with a free permit L1 reads the ban list, the account, the integrity
+    // verdict and the lockout before its check.
+    const { login, reads } = signInWith(account({ passwordHash: stored }), { real: true });
+    await expect(login('wrong')).rejects.toMatchObject({ code: 'invalid_credentials' });
+    expect(reads).toEqual(['device_ban', 'account', 'integrity', 'lockout']);
   });
 });

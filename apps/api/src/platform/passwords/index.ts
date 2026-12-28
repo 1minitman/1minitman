@@ -2,6 +2,7 @@ export {
   ARGON2_MEMORY_KIB,
   ARGON2_TIME_COST,
   configurePasswordHashing,
+  passwordHashingFull,
   dummyPasswordHash,
   dummyPasswordHashReady,
   hashPassword,
@@ -11,6 +12,7 @@ export {
 } from './hash';
 export {
   createHashLimiter,
+  hashBusyProblem,
   defaultHashPermits,
   DEFAULT_HASH_PERMITS_CAP,
   HASH_MAX_WAIT_MS,

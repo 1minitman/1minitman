@@ -39,6 +39,11 @@ export interface HashLimiterOptions {
 
 export interface HashLimiter {
   run<T>(lane: HashLane, work: () => Promise<T>): Promise<T>;
+  /**
+   * P-1171 (TRX-945): true when `run(lane, …)` would be refused at once (no permit free and the
+   * lane's queue full). A route asks it before any other work, so a refusal costs nothing.
+   */
+  full(lane: HashLane): boolean;
   /** For tests and logs: permits in use and waiters per lane. */
   state(): { active: number; waiting: Record<HashLane, number> };
 }
@@ -48,7 +53,8 @@ interface Waiter {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const busy = () =>
+/** The refusal of a busy limiter, also answered by a route that asks `full()` first (P-1171). */
+export const hashBusyProblem = () =>
   new ProblemError(
     'dependency_unavailable',
     {
@@ -87,12 +93,15 @@ export const createHashLimiter = ({
     }
   };
 
+  const startsNow = (lane: HashLane) => queues[lane].length === 0 && canStart(lane);
+  const full = (lane: HashLane) => !startsNow(lane) && queues[lane].length >= queueLimit;
+
   const acquire = (lane: HashLane): Promise<void> => {
-    if (queues[lane].length === 0 && canStart(lane)) {
+    if (startsNow(lane)) {
       active += 1;
       return Promise.resolve();
     }
-    if (queues[lane].length >= queueLimit) return Promise.reject(busy());
+    if (full(lane)) return Promise.reject(hashBusyProblem());
     return new Promise<void>((resolve, reject) => {
       const waiter: Waiter = {
         start: resolve,
@@ -100,7 +109,7 @@ export const createHashLimiter = ({
           const queue = queues[lane];
           const at = queue.indexOf(waiter);
           if (at >= 0) queue.splice(at, 1);
-          reject(busy());
+          reject(hashBusyProblem());
         }, maxWaitMs),
       };
       queues[lane].push(waiter);
@@ -117,6 +126,7 @@ export const createHashLimiter = ({
         pump();
       }
     },
+    full,
     state: () => ({
       active,
       waiting: { member: queues.member.length, admin: queues.admin.length },
