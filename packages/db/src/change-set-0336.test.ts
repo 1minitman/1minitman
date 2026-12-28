@@ -25,12 +25,20 @@ const owner = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
 const MIGRATIONS = join(import.meta.dir, '..', 'migrations');
 const MIGRATION = readFileSync(join(MIGRATIONS, '0336_purge_messages_bounded.sql'), 'utf8');
 /**
- * Applies 0336 again. 0340 (P-1154) added a result column to purge_messages(), and CREATE OR
- * REPLACE cannot change a result type, so the later function is dropped first (the transaction is
- * rolled back).
+ * Applies 0336 again, on the schema 0336 left (the transaction is rolled back). 0340 (P-1154) added
+ * a result column to purge_messages(), which CREATE OR REPLACE cannot change, so the later function
+ * is dropped first; its marker column, indexes and trigger go too, because the plan of the 0318
+ * release statement in this body depends on the indexes present (P-1154: with 0340's indexes it can
+ * call message_purge_held() per deleted message), and the bound below is about this body as 0336
+ * shipped it.
  */
 const reapply = async (tx: postgres.TransactionSql) => {
-  await tx.unsafe('DROP FUNCTION IF EXISTS purge_messages(int)');
+  await tx.unsafe(`
+    DROP FUNCTION IF EXISTS purge_messages(int);
+    DROP TRIGGER IF EXISTS trg_msg_att_media_gone ON message_attachments;
+    DROP FUNCTION IF EXISTS message_attachment_carriers_unstamp();
+    DROP INDEX IF EXISTS idx_msg_att_media, idx_reports_message_subject;
+    ALTER TABLE messages DROP COLUMN IF EXISTS media_released_at;`);
   await tx.unsafe(MIGRATION);
 };
 const run = randomUUID().slice(0, 8);
