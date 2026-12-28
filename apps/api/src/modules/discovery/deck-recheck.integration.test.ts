@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { createDeck } from './application/deck';
 import type { DeckCache, DeckTab } from './application/deck-ports';
-import type { DeckCandidate } from './domain/deck';
+import type { CachedDeck, DeckCandidate } from './domain/deck';
 import { postgresCandidateSource } from './infrastructure/deck-adapters';
 import { postgresDeckReader } from './infrastructure/deck-reader';
 import { DECK_EXCLUSIONS, deckRecheck, type DeckExclusion } from './infrastructure/deck-recheck';
@@ -131,14 +131,31 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
 
   /** The deck over a cached list it never rebuilds (rebuilt in the last minute). */
   const deckOver = (cached: DeckCandidate[], dealbreakers: boolean) => {
-    const store = new Map<string, DeckCandidate[]>();
+    const store = new Map<string, CachedDeck>();
     const cache: DeckCache = {
       get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
-      set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+      set: (_m, tab, deck) => (
+        store.set(tab, { ...deck, candidates: [...deck.candidates] }),
+        Promise.resolve()
+      ),
+      // P-1183: the remainder only over the list it was read from.
+      keep: (_m, tab, deck) => {
+        const current = store.get(tab)?.stamp === deck.stamp;
+        if (current) store.set(tab, { ...deck, candidates: [...deck.candidates] });
+        return Promise.resolve(current);
+      },
       rebuiltRecently: () => Promise.resolve(true),
       markRebuilt: () => Promise.resolve(),
     };
-    for (const tab of ['for_you', 'international'] as const) store.set(tab, cached);
+    // P-1183: a list built for the reader's day, fresh (stale ones queue a refill; none here).
+    for (const tab of ['for_you', 'international'] as const) {
+      store.set(tab, {
+        candidates: cached,
+        stamp: 'cached',
+        day: '2026-12-27',
+        builtAt: Date.now(),
+      });
+    }
     const served = new Set<string>();
     return createDeck({
       candidates: {

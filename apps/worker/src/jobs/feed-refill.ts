@@ -12,6 +12,13 @@ import { defineJob } from '../platform/job';
 // only) and writes the list the deck reads, for 15 minutes. The deal-breaker flag is the deck's,
 // resolved from the member's entitlements when it queued the refill. Idempotent: a rerun rebuilds
 // the same list from the same data. A request the job cannot read is dropped and counted.
+//
+// P-1183 (TRX-957): the deck queues earlier (a page leaving under two pages, or a list older than
+// rule 13's 15 minutes) and adds the member's local day to the request. The list is written as the
+// deck reads it, `v2:<stamp>:<day>:<built ms>:<JSON>` under a new stamp, and kept for a day: the
+// deck serves it only on that local day, and its own remainder never replaces this list
+// (apps/api/src/modules/discovery/infrastructure/redis-deck.ts). A request from before P-1183 (no
+// day) is dropped: the deck builds that list itself on the next page.
 
 export const FEED_REFILL_JOB = 'feed.refill';
 export const FEED_REFILL_SET = 'feed:refill';
@@ -20,9 +27,10 @@ export const FEED_REFILL_BATCH = 200;
 export const FEED_REFILL_RECENT_SECONDS = 60;
 /** The deck's own figures (MOD-07 rule 13; `DECK_CACHE_SIZE`, `DECK_CACHE_TTL_SECONDS`). */
 export const FEED_CACHE_SIZE = 50;
-export const FEED_CACHE_TTL_SECONDS = 15 * 60;
+export const FEED_CACHE_TTL_SECONDS = 24 * 60 * 60;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const TABS = new Set(['for_you', 'international']);
 
 export const feedCacheKey = (memberId: string, tab: string) => `feed:${memberId}:${tab}`;
@@ -39,16 +47,27 @@ export interface RefillRequest {
   memberId: string;
   tab: string;
   dealbreakers: boolean;
+  /** The member's local day the list is for (P-1183). */
+  day: string;
 }
 
-/** `<member>:<tab>:<0|1>` as the deck writes it; null for anything else. */
+/** `<member>:<tab>:<0|1>:<YYYY-MM-DD>` as the deck writes it; null for anything else. */
 export const parseRefillRequest = (value: unknown): RefillRequest | null => {
   if (typeof value !== 'string') return null;
-  const [memberId, tab, flag, ...rest] = value.split(':');
+  const [memberId, tab, flag, day, ...rest] = value.split(':');
   if (rest.length > 0 || !memberId || !UUID.test(memberId) || !tab || !TABS.has(tab)) return null;
   if (flag !== '0' && flag !== '1') return null;
-  return { memberId, tab, dealbreakers: flag === '1' };
+  if (!day || !DAY.test(day)) return null;
+  return { memberId, tab, dealbreakers: flag === '1', day };
 };
+
+/** The deck's stored form (P-1183): a new stamp, the day and build time, then the list. */
+export const encodeFeedList = (
+  candidates: readonly unknown[],
+  day: string,
+  builtAt: number,
+  stamp: string = crypto.randomUUID(),
+): string => `v2:${stamp}:${day}:${builtAt}:${JSON.stringify(candidates)}`;
 
 interface CandidateRow {
   [key: string]: unknown;
@@ -121,7 +140,7 @@ export const refillFeeds = async (
       const candidates = await candidatesOf(database, request);
       await redis.send('SET', [
         feedCacheKey(request.memberId, request.tab),
-        JSON.stringify(candidates),
+        encodeFeedList(candidates, request.day, Date.now()),
         'EX',
         String(FEED_CACHE_TTL_SECONDS),
       ]);

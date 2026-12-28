@@ -87,24 +87,38 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     return id;
   };
 
-  test('a request is `<member>:<tab>:<0|1>` for a sourced tab; anything else is not one', () => {
+  /** P-1183: the day a request names, and the stored list as the deck reads it. */
+  const DAY = '2026-12-28';
+  const STORED = new RegExp(`^v2:([0-9a-f-]{36}):${DAY}:(\\d+):`);
+  const listOf = (value: string) => {
+    const header = STORED.exec(value);
+    expect(header).not.toBeNull();
+    return JSON.parse(value.slice(header![0].length)) as { userId: string }[];
+  };
+
+  test('a request is `<member>:<tab>:<0|1>:<day>` for a sourced tab (P-1183); anything else is not one', () => {
     const id = '0190a000-0000-7000-8000-000000000622';
-    expect(parseRefillRequest(`${id}:for_you:0`)).toEqual({
+    expect(parseRefillRequest(`${id}:for_you:0:${DAY}`)).toEqual({
       memberId: id,
       tab: 'for_you',
       dealbreakers: false,
+      day: DAY,
     });
-    expect(parseRefillRequest(`${id}:international:1`)).toEqual({
+    expect(parseRefillRequest(`${id}:international:1:2026-12-29`)).toEqual({
       memberId: id,
       tab: 'international',
       dealbreakers: true,
+      day: '2026-12-29',
     });
     for (const junk of [
-      `${id}:nearby:0`,
-      `${id}:for_you:2`,
+      `${id}:nearby:0:${DAY}`,
+      `${id}:for_you:2:${DAY}`,
       `${id}:for_you`,
+      // Queued before P-1183 (no day): dropped, the deck builds that list itself.
+      `${id}:for_you:0`,
       `${id}:for_you:0:x`,
-      'x:for_you:0',
+      `${id}:for_you:0:${DAY}:x`,
+      `x:for_you:0:${DAY}`,
       7,
       null,
     ]) {
@@ -117,16 +131,21 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     const near = await member('man', 'women', 0.5);
     const recent = await member('woman', 'men', 0);
     const { redis, sets, values } = memoryRedis();
-    sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:0`, `${recent}:for_you:0`, 'junk']));
+    sets.set(
+      FEED_REFILL_SET,
+      new Set([`${viewer}:for_you:0:${DAY}`, `${recent}:for_you:0:${DAY}`, 'junk']),
+    );
     values.set(feedRefilledKey(recent, 'for_you'), { value: '1', seconds: 30 });
     const outcome = await refillFeeds(worker, redis);
     expect(outcome).toEqual({ rebuilt: 1, recent: 1, dropped: 1 });
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(0);
     const list = values.get(feedCacheKey(viewer, 'for_you'))!;
-    // The deck's own 15 minutes (DECK_CACHE_TTL_SECONDS), as a literal so a changed constant shows.
-    expect(list.seconds).toBe(900);
-    expect(FEED_CACHE_TTL_SECONDS).toBe(900);
-    const cached = JSON.parse(list.value) as Record<string, unknown>[];
+    // P-1183: the deck's own day (DECK_CACHE_TTL_SECONDS), as a literal so a changed constant shows.
+    expect(list.seconds).toBe(86_400);
+    expect(FEED_CACHE_TTL_SECONDS).toBe(86_400);
+    const cached = listOf(list.value) as unknown as Record<string, unknown>[];
+    // Built now, under a stamp of its own (the deck's remainder never replaces it).
+    expect(Math.abs(Number(STORED.exec(list.value)![2]) - Date.now())).toBeLessThan(60_000);
     expect(cached.filter((c) => c.userId === near)).toEqual([
       { userId: near, spotlight: false, sharedSpecs: [], lastActive: 'today', distanceBand: '2' },
     ]);
@@ -134,7 +153,7 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
       FEED_REFILL_RECENT_SECONDS,
     );
     // Asked again within the minute: skipped, the list untouched.
-    sets.get(FEED_REFILL_SET)!.add(`${viewer}:for_you:0`);
+    sets.get(FEED_REFILL_SET)!.add(`${viewer}:for_you:0:${DAY}`);
     expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 0, recent: 1, dropped: 0 });
     expect(values.has(feedCacheKey(recent, 'for_you'))).toBe(false);
   });
@@ -146,7 +165,7 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
       await member('woman', 'men', 0),
     ];
     const { redis, sets } = memoryRedis();
-    sets.set(FEED_REFILL_SET, new Set(viewers.map((id) => `${id}:for_you:0`)));
+    sets.set(FEED_REFILL_SET, new Set(viewers.map((id) => `${id}:for_you:0:${DAY}`)));
     expect((await refillFeeds(worker, redis, { batchSize: 2 })).rebuilt).toBe(2);
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(1);
     const stopped = new AbortController();
@@ -164,7 +183,7 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     const good = await member('woman', 'men', 0);
     const { redis, sets, values } = memoryRedis(new Set([feedCacheKey(failing, 'for_you')]));
     // A set keeps no order: both are popped in one batch, whichever comes first.
-    sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0`, `${good}:for_you:0`]));
+    sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0:${DAY}`, `${good}:for_you:0:${DAY}`]));
     expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 1, recent: 0, dropped: 1 });
     expect(values.has(feedCacheKey(good, 'for_you'))).toBe(true);
     expect(values.has(feedCacheKey(failing, 'for_you'))).toBe(false);
@@ -187,11 +206,9 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
                        SELECT ${viewer}, id, set_key FROM options WHERE set_key = ${set}`;
       const listFor = async (flag: '0' | '1') => {
         const { redis, sets, values } = memoryRedis();
-        sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:${flag}`]));
+        sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:${flag}:${DAY}`]));
         await refillFeeds(worker, redis);
-        return (
-          JSON.parse(values.get(feedCacheKey(viewer, 'for_you'))!.value) as { userId: string }[]
-        ).map((c) => c.userId);
+        return listOf(values.get(feedCacheKey(viewer, 'for_you'))!.value).map((c) => c.userId);
       };
       expect((await listFor('0')).includes(misses)).toBe(true);
       expect((await listFor('1')).includes(misses)).toBe(false);
