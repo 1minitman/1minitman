@@ -37,7 +37,9 @@ export interface MediaUploadDeps {
 /**
  * PM1's "add" (P-0668): the library picker, then the upload client, one file at a time. The
  * state is what the screen shows; `onDone` reads the member again so the new slot appears.
- * Cancelling the picker changes nothing.
+ * Cancelling the picker changes nothing. P-1185 (TRX-959): `cancel` stops the upload under way
+ * (its wait for the connection or its transfer) and clears the row at once, so another file can
+ * be added; nothing the stopped run does later reaches the screen.
  */
 export const useMediaUpload = (
   onDone: (asset: MediaAssetState) => void,
@@ -45,7 +47,7 @@ export const useMediaUpload = (
 ) => {
   const queryClient = useQueryClient();
   const [state, setState] = useState<UploadState | null>(null);
-  const running = useRef(false);
+  const running = useRef<AbortController | null>(null);
 
   const pick = deps?.pick ?? pickMedia;
   const upload = deps?.upload ?? uploadMedia;
@@ -65,28 +67,38 @@ export const useMediaUpload = (
 
   const start = async (kind: UploadKind, upgradePlan?: UpgradePlan) => {
     if (running.current) return;
-    running.current = true;
+    const run = new AbortController();
+    running.current = run;
+    const show = (next: UploadState) => {
+      if (!run.signal.aborted) setState(next);
+    };
     try {
       const picked = await pick(kind).catch(() => {
-        setState({ phase: 'refused', refusal: { reason: 'unreadable' } });
+        show({ phase: 'refused', refusal: { reason: 'unreadable' } });
         return null;
       });
       if (!picked) return;
-      setState({ phase: 'preparing' });
+      show({ phase: 'preparing' });
       const known = await limits().catch(() => null);
       if (!known) {
-        setState({ phase: 'failed', error: clientError('bad_response') });
+        show({ phase: 'failed', error: clientError('bad_response') });
         return;
       }
-      const last = await upload(picked, known, uploadPorts, setState, upgradePlan);
-      if (last.phase === 'done') onDone(last.asset);
+      const last = await upload(picked, known, uploadPorts, show, upgradePlan, run.signal);
+      if (last.phase === 'done' && !run.signal.aborted) onDone(last.asset);
     } finally {
-      running.current = false;
+      if (running.current === run) running.current = null;
     }
+  };
+
+  const cancel = () => {
+    running.current?.abort();
+    running.current = null;
+    setState(null);
   };
 
   const busy =
     state?.phase === 'preparing' || state?.phase === 'uploading' || state?.phase === 'finishing';
 
-  return { state, busy, start, dismiss: () => setState(null) };
+  return { state, busy, start, cancel, dismiss: () => setState(null) };
 };

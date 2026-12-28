@@ -19,6 +19,9 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// P-1186: the member's data saver, from its own hook (tested in lib/data-saver.test.tsx).
+let mockDataSaver = false;
+jest.mock('@/lib/data-saver', () => ({ useDataSaver: () => mockDataSaver }));
 const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
 const mockStatus = { playing: false };
 const mockSources: unknown[] = [];
@@ -108,6 +111,7 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDataSaver = false;
   mockStatus.playing = false;
   mockSources.length = 0;
   mockVideoSources.length = 0;
@@ -367,6 +371,47 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(await screen.findByTestId('spec.directSpec'));
     expect(mockRouter.push).toHaveBeenCalledWith(`/direct-spec/${ID}`);
     expect(screen.queryByTestId('spec.actions')).toBeNull();
+  });
+
+  it('P-1186: data saver on, only the first photo loads by itself; the others load when tapped', async () => {
+    mockDataSaver = true;
+    const urls = [1, 2, 3].map((n) => `https://media.example.test/${n}.webp`);
+    calls.spec.mockResolvedValue({ ...PROFILE, photo_urls: urls });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0')).toBeOnTheScreen();
+    // The neighbour is not loaded ahead, as it is without data saver.
+    expect(screen.queryByTestId('spec.photo.1')).toBeNull();
+    expect(screen.getByTestId('spec.photo.1.load')).toHaveProp(
+      'accessibilityLabel',
+      'Photo 2 of 3 of Amaka, Tap to load',
+    );
+    expect(screen.getByTestId('spec.photo.2.load')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('spec.photo.2.load'));
+    expect(screen.getByTestId('spec.photo.2')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.1.load')).toBeOnTheScreen();
+  });
+
+  it('P-1186: data saver on, the clip has no player until it is tapped', async () => {
+    mockDataSaver = true;
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      clip: {
+        url: 'https://media.example.test/clip.mp4',
+        url_expires_at: '2026-12-22T13:00:00.000Z',
+        duration_ms: 12_400,
+      },
+    });
+    mockVideoSources.length = 0;
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.clip.video')).toBeNull();
+    expect(mockVideoSources).toEqual([]);
+    expect(screen.getByTestId('spec.clip.label')).toHaveTextContent("Amaka's clip, 13 s");
+    await fireEvent.press(screen.getByTestId('spec.clip.load'));
+    expect(screen.getByTestId('spec.clip.video')).toBeOnTheScreen();
+    expect(mockVideoSources).toContain('https://media.example.test/clip.mp4');
+    expect(mockVideo.play).not.toHaveBeenCalled();
   });
 
   it('the clip (P-0861): muted, never playing by itself, labelled with its length; none, nothing', async () => {

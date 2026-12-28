@@ -135,7 +135,13 @@ export default function EditProfile() {
           )
         ) : (
           <>
-            {adding.state ? <UploadStatus state={adding.state} onDismiss={adding.dismiss} /> : null}
+            {adding.state ? (
+              <UploadStatus
+                state={adding.state}
+                onDismiss={adding.dismiss}
+                onCancel={adding.cancel}
+              />
+            ) : null}
             <Section label={t('pm1.photos')}>
               <SlotGrid
                 kind="photo"

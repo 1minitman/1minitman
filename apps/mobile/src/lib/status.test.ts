@@ -76,3 +76,16 @@ test('offline: queued, then sent in order on reconnect so the last choice wins',
   ]);
   expect(outbox.pending()).toEqual([]);
 });
+
+test('P-1184: offline, a save the outbox does not keep is not "queued": the caller is told', async () => {
+  useNetworkStore.setState({ online: false });
+  const api = calls();
+  const outbox = box();
+  outbox.setMember(null); // nobody known to be signed in: nothing can be kept
+  outbox.clear();
+  await expect(saveStatus('away', null, api, outbox)).rejects.toMatchObject({
+    reason: 'no_connection',
+  });
+  expect(api.save).not.toHaveBeenCalled();
+  expect(outbox.pending()).toEqual([]);
+});

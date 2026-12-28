@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import {
@@ -16,6 +16,9 @@ import { useMenuStore } from '@/stores/menu';
 
 // MOD-07-MOB-01 (P-0676): D1 against a stand-in API.
 const mockPrefetch = jest.fn();
+// P-1186: the member's data saver, from its own hook (tested in lib/data-saver.test.tsx).
+let mockDataSaver = false;
+jest.mock('@/lib/data-saver', () => ({ useDataSaver: () => mockDataSaver }));
 jest.mock('@/lib/image-cache', () => ({
   ...jest.requireActual('@/lib/image-cache'),
   prefetchPhotos: (urls: string[]) => mockPrefetch(urls),
@@ -81,6 +84,7 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDataSaver = false;
   // Reset these, not only clear: a test's unused one-off answers must not reach the next test.
   for (const mock of [reactTo, calls.deck, calls.react, calls.undo, mockRouter.push])
     mock.mockReset();
@@ -334,6 +338,27 @@ describe('D1 My Specs', () => {
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
   });
 
+  it('P-1167: opened offline with nothing loaded, the deck says so instead of an endless skeleton', async () => {
+    onlineManager.setOnline(false);
+    useNetworkStore.setState({ online: false });
+    try {
+      await open();
+      expect(await screen.findByTestId('deck.error')).toHaveTextContent(
+        "You're offline. Check your connection and try again.",
+      );
+      expect(screen.queryByTestId('deck.loading')).toBeNull();
+      expect(calls.deck).not.toHaveBeenCalled();
+      // Back online, the waiting read goes and the deck shows with no tap.
+      await act(async () => {
+        onlineManager.setOnline(true);
+        useNetworkStore.setState({ online: true });
+      });
+      expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it('the empty deck names its reason and the filters', async () => {
     calls.deck.mockResolvedValue(
       deckOf([], {
@@ -431,6 +456,24 @@ describe('D1 My Specs', () => {
     calls.deck.mockReturnValue(new Promise<Deck>(() => {}));
     await open();
     expect(screen.getByTestId('deck.loading')).toBeOnTheScreen();
+  });
+
+  it('P-1186: data saver on, nothing is fetched ahead; the card still shows its own photo', async () => {
+    mockDataSaver = true;
+    const sized = (n: number) =>
+      card(n, {
+        photo_url: `https://m.test/${n}.webp`,
+        photo_variants: { avatar: null, card: `https://m.test/${n}-card.webp`, full: null },
+      });
+    calls.deck.mockResolvedValue(deckOf([sized(1), sized(2), sized(3)]));
+    await open();
+    await screen.findByText('Amaka, 26');
+    expect(screen.getByTestId('deck.card.photo').props.source).toEqual([
+      { uri: 'https://m.test/1-card.webp' },
+    ]);
+    await fireEvent.press(screen.getByTestId('deck.react.like'));
+    await screen.findByText(/, 2[0-9]$/);
+    expect(mockPrefetch).not.toHaveBeenCalled();
   });
 
   it("fetches the next two cards' card-size photos ahead, and moves on after a swipe (P-1104)", async () => {

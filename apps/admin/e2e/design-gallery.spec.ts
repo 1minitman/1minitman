@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { WIDTHS, violations } from './support/axe';
+import { WIDTHS, ruleFindings, violations } from './support/axe';
 import { fontsReady } from './support/fonts';
 
 const openGallery = async (
@@ -74,6 +74,17 @@ test.describe('accessibility', () => {
       });
     }
   }
+});
+
+// P-1181 (P-1174 sweep, axe best practice `empty-table-header`): at phone widths the table's
+// header row is hidden and the select-all box with it; its column header keeps a name.
+test('P-1181: the selection column header keeps a name at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openGallery(page);
+  const header = page.getByRole('columnheader').first();
+  await expect(header.getByRole('checkbox')).toBeHidden();
+  await expect(header).toHaveText(/^Select all \d+ on this page$/);
+  expect(await ruleFindings(page, ['empty-table-header'])).toEqual([]);
 });
 
 test.describe('keyboard only', () => {

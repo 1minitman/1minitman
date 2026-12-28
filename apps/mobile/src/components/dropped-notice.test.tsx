@@ -3,7 +3,12 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import { useSegments } from 'expo-router';
 import { createMMKV } from 'react-native-mmkv';
 import { REACTION_OUTBOX_KIND, registerReactionSender, type DiscoveryCalls } from '@/lib/discovery';
-import { clearDropped, recordDropped, useDroppedWritesStore } from '@/lib/dropped-writes';
+import {
+  clearDropped,
+  noteUnsentAtSignOut,
+  recordDropped,
+  useDroppedWritesStore,
+} from '@/lib/dropped-writes';
 import { errorFromResponse } from '@/lib/errors';
 import { FEEDBACK_KIND, registerHelpSenders, type HelpCalls } from '@/lib/help';
 import { createOutbox } from '@/lib/outbox';
@@ -115,6 +120,22 @@ describe('DroppedNotice', () => {
       exact: true,
     });
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('P-1184: says how many changes a sign-out could not send, in the singular too, and closes', async () => {
+    noteUnsentAtSignOut(1);
+    await shown();
+    expect(screen.getByTestId('dropped.message')).toHaveTextContent(
+      "1 change you made offline wasn't sent before you signed out.",
+      { exact: true },
+    );
+    noteUnsentAtSignOut(2);
+    expect(await screen.findByTestId('dropped.message')).toHaveTextContent(
+      /^3 changes you made offline weren't sent before you signed out\.$/,
+    );
+    await fireEvent.press(screen.getByTestId('dropped.close'));
+    expect(useDroppedWritesStore.getState().unsentAtSignOut).toBe(0);
+    expect(screen.queryByTestId('dropped')).toBeNull();
   });
 
   it('is not shown on the entry route', async () => {

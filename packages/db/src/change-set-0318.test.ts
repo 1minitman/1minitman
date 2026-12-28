@@ -269,6 +269,8 @@ describe.skipIf(!ready)('0318 · the media lifecycle (P-1054)', () => {
       'o_erased',
       'o_failures',
       'o_held',
+      // Added by 0340 (P-1154): the deleted messages whose media pass b checked.
+      'o_media_checked',
       'o_off',
     ]);
     expect(seen.again).toBe(0);
@@ -393,6 +395,9 @@ describe.skipIf(!ready)('0318 · the media lifecycle (P-1054)', () => {
       checks: await shape(owner),
     };
     const again = await rolledBack(async (tx) => {
+      // 0340 (P-1154) added a result column to purge_messages(); CREATE OR REPLACE cannot change a
+      // result type, so the later function is dropped first (the transaction is rolled back).
+      await tx.unsafe('DROP FUNCTION IF EXISTS purge_messages(int)');
       await tx.unsafe(MIGRATION);
       return {
         keys: [...(await tx`SELECT * FROM remote_config WHERE key IN ${tx(KEYS)} ORDER BY key`)],

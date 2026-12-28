@@ -138,15 +138,19 @@ export function safeLink(target: string | null): string | null {
   }
 }
 
-/** A time as the W06 board shows it: "03:00 WAT (UTC+1), Sun 22 Nov 2026" (WAT has no DST). */
-export function formatUntil(iso: string, locale: string): string {
+/**
+ * A time as the W06 board shows it, Lagos time (WAT has no DST): the catalogue's
+ * `site.banner.until_time` ("{time} WAT (UTC+1), {day}") filled with the time and the day as `Intl`
+ * writes them for `formatLocale`, the page locale's entry in the `packages/i18n` formatting map
+ * (1MM-STD-17 §6: pcm → en-NG). P-1175, P-1081 S-7: no hand-built text, no locale picked here.
+ */
+export function formatUntil(iso: string, formatLocale: string, pattern: string): string {
   const at = new Date(iso);
-  const tag = locale === 'fr' ? 'fr-FR' : 'en-GB';
   const part = (options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat(tag, { timeZone: 'Africa/Lagos', ...options }).format(at);
+    new Intl.DateTimeFormat(formatLocale, { timeZone: 'Africa/Lagos', ...options }).format(at);
   const time = part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const day = part({ weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
-  return `${time} WAT (UTC+1), ${day.replace(/,/g, '')}`;
+  return pattern.replace('{time}', time).replace('{day}', day);
 }
 
 /** The copy the banner and the pause use, from the website's catalogue. */
@@ -154,6 +158,10 @@ export interface Copy {
   offline: string;
   /** Contains `{time}`. */
   pausedUntil: string;
+  /** `site.banner.until_time`: contains `{time}` and `{day}`. */
+  untilTime: string;
+  /** The `Intl` locale for the page locale, from `formattingLocale` in `packages/i18n`. */
+  formatLocale: string;
   paused: string;
   status: string;
 }
@@ -170,9 +178,11 @@ export interface BannerView {
 }
 
 /** The reason a form is paused: the stored message, else the catalogue's line [WEB W06]. */
-export function pausedLine(config: SiteConfig, locale: string, copy: Copy): string {
+export function pausedLine(config: SiteConfig, copy: Copy): string {
   const { until } = config.maintenance;
-  return until ? copy.pausedUntil.replace('{time}', formatUntil(until, locale)) : copy.paused;
+  return until
+    ? copy.pausedUntil.replace('{time}', formatUntil(until, copy.formatLocale, copy.untilTime))
+    : copy.paused;
 }
 
 const live = (banner: StoredBanner | null, now: Date): StoredBanner | null => {
@@ -230,7 +240,7 @@ export function bannerToShow(input: {
         id: `maintenance:${until ?? ''}:${message?.en ?? ''}`,
         kind: 'maintenance',
         role: 'status',
-        message: localText(message, locale) ?? pausedLine(config, locale, copy),
+        message: localText(message, locale) ?? pausedLine(config, copy),
         linkLabel: link ? copy.status : null,
         linkTarget: link,
         dismissible: true,
@@ -243,14 +253,9 @@ export function bannerToShow(input: {
 }
 
 /** Null when `form` may be sent; else the reason it is paused (the safety report never is). */
-export function formPause(
-  config: SiteConfig | null,
-  form: string,
-  locale: string,
-  copy: Copy,
-): string | null {
+export function formPause(config: SiteConfig | null, form: string, copy: Copy): string | null {
   if (!config?.maintenance.enabled || config.maintenance.exempt_forms.includes(form)) return null;
-  return pausedLine(config, locale, copy);
+  return pausedLine(config, copy);
 }
 
 /** The ids dismissed in this visit. */

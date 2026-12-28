@@ -20,13 +20,13 @@ import { DECK_EXCLUSIONS, deckRecheck, type DeckExclusion } from './infrastructu
 // case; every row is synthetic and goes with its fixture members.
 
 /**
- * md5(pg_get_functiondef()) of the deck's two functions: discovery_candidates() (migration 0333)
+ * md5(pg_get_functiondef()) of the deck's two functions: discovery_candidates() (migration 0341)
  * and deck_recheck() (0338). A new definition of either: review `DECK_EXCLUSIONS` and the two
  * functions' predicates against each other (change-set-0338.test.ts compares them), add a case
  * below for each new rule, then re-pin.
  */
 const PINS = {
-  'discovery_candidates(uuid, text, integer, boolean)': 'd9061676b2fabe1f916e3bd699b83a29',
+  'discovery_candidates(uuid, text, integer, boolean)': '815905c8c0c876a2b1fbd77f4ac0e38e',
   'deck_recheck(uuid, text, uuid[], boolean)': 'e5fbe8b9c1504b5bff6c75ea057a2031',
 };
 

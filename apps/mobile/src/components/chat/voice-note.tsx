@@ -1,7 +1,7 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { useConfigStore } from '@/lib/config';
@@ -46,6 +46,8 @@ export const VoiceRecorder = ({
   const recorder = useVoiceRecorder(capMs);
   const player = useAudioPlayer(recorder.recording?.uri ?? null);
   const [upload, setUpload] = useState<UploadState | null>(null);
+  // P-1185 (TRX-959): the upload under way, so Cancel can stop it.
+  const running = useRef<AbortController | null>(null);
   const uploading =
     upload?.phase === 'preparing' || upload?.phase === 'uploading' || upload?.phase === 'finishing';
 
@@ -67,12 +69,18 @@ export const VoiceRecorder = ({
       setUpload({ phase: 'refused', refusal: { reason: 'unavailable' } });
       return;
     }
+    const run = new AbortController();
+    running.current = run;
     const last = await uploadMedia(
       { uri: recording.uri, kind, mimeType: 'audio/mp4', durationMs: recording.durationMs },
       limits,
       uploadPorts,
       setUpload,
+      undefined,
+      run.signal,
     );
+    if (running.current === run) running.current = null;
+    if (run.signal.aborted) return;
     if (last.phase === 'done') {
       setUpload(null);
       onUploaded(last.asset.media_id, recording.durationMs);
@@ -144,7 +152,17 @@ export const VoiceRecorder = ({
             onPress={() => void use()}
           />
         </View>
-        {upload ? <UploadStatus state={upload} onDismiss={() => setUpload(null)} /> : null}
+        {upload ? (
+          <UploadStatus
+            state={upload}
+            onDismiss={() => setUpload(null)}
+            onCancel={() => {
+              running.current?.abort();
+              running.current = null;
+              setUpload(null);
+            }}
+          />
+        ) : null}
       </View>
     );
   }

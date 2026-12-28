@@ -13,6 +13,7 @@ type Row = {
   o_client_ids: number;
   o_failures: number;
   o_off: number;
+  o_media_checked: number;
 };
 const row = (over: Partial<Row> = {}): Row => ({
   o_deleted: 0,
@@ -21,6 +22,7 @@ const row = (over: Partial<Row> = {}): Row => ({
   o_client_ids: 0,
   o_failures: 0,
   o_off: 0,
+  o_media_checked: 0,
   ...over,
 });
 
@@ -39,7 +41,8 @@ describe('the message purge loop', () => {
     const { database, batches } = fake([
       row({ o_deleted: 2, o_held: 1 }),
       row({ o_erased: 2, o_client_ids: 1, o_held: 3 }),
-      row({ o_deleted: 1, o_failures: 1, o_off: 2 }),
+      row({ o_media_checked: 2, o_held: 1 }),
+      row({ o_deleted: 1, o_failures: 1, o_off: 2, o_media_checked: 1 }),
     ]);
     const outcome = await purgeMessages(database, { batchSize: 2 });
     expect(outcome).toEqual({
@@ -49,9 +52,20 @@ describe('the message purge loop', () => {
       clientIds: 1,
       failures: 1,
       off: 2,
-      batches: 3,
+      mediaChecked: 3,
+      batches: 4,
     });
-    expect(batches).toEqual([2, 2, 2]);
+    expect(batches).toEqual([2, 2, 2, 2]);
+  });
+
+  test('a full media check alone calls again (0340); every pass short stops', async () => {
+    const { database, batches } = fake([
+      row({ o_media_checked: 3 }),
+      row({ o_media_checked: 2 }),
+      row({ o_media_checked: 3 }),
+    ]);
+    const outcome = await purgeMessages(database, { batchSize: 3 });
+    expect([outcome.batches, outcome.mediaChecked, batches.length]).toEqual([2, 5, 2]);
   });
 
   test('stops at the run cap, and when the run is aborted', async () => {
@@ -80,7 +94,15 @@ describe('the message purge loop', () => {
       ['messages purge: retention not configured for some passes', { off: 2 }],
       [
         'messages purged',
-        { deleted: 1, erased: 0, held: 0, client_ids: 0, failures: 0, batches: 1 },
+        {
+          deleted: 1,
+          erased: 0,
+          held: 0,
+          client_ids: 0,
+          failures: 0,
+          media_checked: 0,
+          batches: 1,
+        },
       ],
     ]);
     const quiet: [string, unknown][] = [];

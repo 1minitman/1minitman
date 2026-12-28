@@ -1110,6 +1110,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountIntroRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
       ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // MOD-08-API-07: read marking, settings, reactions and delete.
@@ -1185,7 +1186,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
-    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
+    mountStandingRoutes(router, {
+      ...deps.memberStanding,
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+    });
     mountAgeCheckSubmitRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAgeCheck ? { submitter: deps.memberAgeCheck } : {}),
@@ -1236,6 +1241,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountWaitlistRoutes(router, {
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
+      // P-1178: the unsubscribe link's GET sends a person to the website's page.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
     mountConsentReceiptRoutes(router, {

@@ -31,7 +31,7 @@ const offers = (['pcm', 'fr'] as const).filter((code) => available.includes(code
           class="flex-1 py-3 underline underline-offset-3">
           {translate(code, 'site.language.suggest').replace('{language}', BUILT_NATIVE_NAMES[code])}
         </a>
-        <button type="button" data-suggestion-dismiss class="h-11 shrink-0 px-2 font-bold">
+        <button type="button" data-suggestion-dismiss class="min-h-11 shrink-0 px-2 py-2 font-bold">
           {translate(code, 'site.language.suggest_dismiss')}
         </button>
       </div>
