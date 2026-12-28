@@ -117,6 +117,23 @@ export default function LikesScreen() {
         <View className="gap-2" testID="likes.empty">
           <Text variant="h3">{t(`likes.empty.${direction}`)}</Text>
           <Text muted>{t(`likes.empty.${direction}.body`)}</Text>
+          {/* ES2 (P-1190): nobody yet, so the member's own profile is the next step. */}
+          {direction === 'received' ? (
+            <>
+              <Button
+                label={t('me.edit')}
+                variant="secondary"
+                testID="likes.empty.editProfile"
+                onPress={() => router.push('/profile/edit')}
+              />
+              <Button
+                label={t('pm3.title')}
+                variant="ghost"
+                testID="likes.empty.about"
+                onPress={() => router.push('/profile/about')}
+              />
+            </>
+          ) : null}
           {spotlightOn && direction === 'received' ? (
             <Button
               label={t('spotlight.fromLikes')}

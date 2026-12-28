@@ -198,6 +198,13 @@ export default function EditProfile() {
                   onPress={() => router.push('/profile/prompts')}
                   testID="pm1.prompts"
                 />
+                {/* P3 (P-1190): PM1's rows deep-link to P1-P3, as D17 opens P3. */}
+                <Row
+                  label={t('settings.partnerPreferences')}
+                  value=""
+                  onPress={() => router.push('/upgrade/preferences')}
+                  testID="pm1.partnerPreferences"
+                />
                 {/* P1 and P2 (P-0924): a verified member's premium sections, shown only while Premium
                     is held (TRX-068), so the note says so below it. */}
                 {me.data!.is_verified ? (
