@@ -8,17 +8,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // P-1084 adds GAP-MOD15-35, the website's own wording; P-1090 adds GAP-MOD10-121, the billing web
 // app's own wording; P-1111 adds GAP-MOD16-68, the legal viewer's version lines; P-1184 adds
 // GAP-MOD03-118, the sign-out's unsent-changes notice; P-1186 adds GAP-MOD03-119, D17's data saver
-// switch).
+// switch; P-1189 adds GAP-MOD07-52, D17's DISCOVERY rows).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('152 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(152);
+  test('158 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(158);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines 1 sign-out unsent notice and 2 data saver switch lines', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals and 5 A35 fail-closed words, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines 1 sign-out unsent notice, 2 data saver switch lines and 6 D17 discovery lines', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -35,6 +35,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-STD17-05': 17,
       'GAP-MOD03-118': 1,
       'GAP-MOD03-119': 2,
+      'GAP-MOD07-52': 6,
     });
   });
 });

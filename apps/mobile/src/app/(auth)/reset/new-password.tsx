@@ -10,12 +10,13 @@ import { session } from '@/lib/auth/session';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
+import { usePasswordMin } from '@/lib/password-min';
 import { useSignInStore } from '@/stores/sign-in';
 
 /**
  * R3 Create a new password (MOD-03-MOB-07; board M-R3). The rules shown are the ones the API
- * applies: the breached-password check, and the minimum length once the app reads it from
- * `GET /v1/config` (MOD-02-MOB-01; until then the API refuses a short one). Left out, as on the
+ * applies: the breached-password check, and the minimum length from `GET /v1/config` (P-1189,
+ * GAP-MOD03-98; while unknown, the API refuses a short one). Left out, as on the
  * web (GAP-MOD03-85, -98): "Sign me out on other devices" (a reset always ends every other
  * session), the "Letters and numbers" rule (DEC-015) and the strength meter. A spent or expired
  * token starts again at R1.
@@ -32,9 +33,10 @@ export default function NewPassword() {
   const [tried, setTried] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const label = t('auth.newPassword.label');
+  const minimum = usePasswordMin(label);
 
   if (!token) return null;
-  const label = t('auth.newPassword.label');
   const mismatch = (confirm !== '' || tried) && confirm !== password;
 
   const save = async () => {
@@ -42,6 +44,10 @@ export default function NewPassword() {
     setFailure(null);
     if (password === '') {
       setPasswordError(fillMessage(t('error.field.required'), { label }));
+      return;
+    }
+    if (minimum.tooShort(password)) {
+      setPasswordError(minimum.shortMessage);
       return;
     }
     if (confirm !== password) {
@@ -68,8 +74,8 @@ export default function NewPassword() {
       } else if (refusal === 'breached') {
         setPasswordError(t('error.field.breached'));
       } else if (refusal === 'too_short') {
-        // The minimum is not known here, so the generic validation wording is shown (as E5).
-        setPasswordError(t('error.validation'));
+        // With the number when the config gave it; else the generic wording (as E5).
+        setPasswordError(minimum.shortMessage);
       } else {
         setFailure(errorText(t, error));
       }
@@ -115,7 +121,12 @@ export default function NewPassword() {
             error={passwordError}
             testID="newPassword.input"
           />
-          <View className="flex-row items-center gap-2" testID="newPassword.rules">
+          <View className="gap-1" testID="newPassword.rules">
+            {minimum.rule ? (
+              <Text variant="body-sm" muted testID="newPassword.ruleLength">
+                {minimum.rule}
+              </Text>
+            ) : null}
             <Text variant="body-sm" muted>
               {t('auth.newPassword.ruleBreached')}
             </Text>

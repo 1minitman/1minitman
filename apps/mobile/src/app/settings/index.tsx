@@ -77,6 +77,8 @@ export default function Settings() {
   // on the web.
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const plan = entitlements.data?.plan === 'gold' ? 'gold' : me.data?.plan;
+  // P-1189: Incognito is Gold's (`discovery.incognito`, ADR-0064).
+  const incognitoHeld = entitlements.data?.entitlements['discovery.incognito'] === true;
   const goldFlow = useQuery({
     queryKey: upgradeKey('gold'),
     queryFn: () => upgradeCalls.view('gold'),
@@ -249,6 +251,33 @@ export default function Settings() {
                   testID="settings.safetyBriefing"
                 />
               ) : null}
+            </Section>
+            {/* P-1189 (TRX-963): D17's DISCOVERY rows. The two switches are P-1034's profile
+                settings; Incognito needs Gold (`discovery.incognito`): without it the row is off
+                and says so, though a choice kept from Gold can still be turned off. */}
+            <Section label={t('settings.discovery')}>
+              <Row
+                label={t('filters.title')}
+                value=""
+                onPress={open('filters')}
+                testID="settings.filters"
+              />
+              <SwitchRow
+                label={t('settings.showDistance')}
+                hint={t('settings.showDistanceHint')}
+                value={settings.data.show_distance}
+                onChange={(on) => void save({ show_distance: on })}
+                disabled={offline}
+                testID="settings.showDistance"
+              />
+              <SwitchRow
+                label={t('settings.incognito')}
+                hint={t(incognitoHeld ? 'settings.incognitoHint' : 'settings.incognitoGold')}
+                value={settings.data.incognito}
+                onChange={(on) => void save({ incognito: on })}
+                disabled={offline || (!incognitoHeld && !settings.data.incognito)}
+                testID="settings.incognito"
+              />
               {me.data && plan && showsInternationalRow(plan, goldFlow.data) ? (
                 <Row
                   label={t('settings.international')}

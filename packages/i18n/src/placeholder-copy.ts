@@ -170,6 +170,13 @@ export const PLACEHOLDER_COPY = {
   'legal.versionEffective': 'GAP-MOD16-68',
   // GAP-MOD03-118: 1 (P-1184, the notice for changes a sign-out deleted unsent)
   'offline.dropped.signOut': 'GAP-MOD03-118',
+  // GAP-MOD07-52: 6 (P-1189, D17's DISCOVERY rows: the section, Show distance and Incognito)
+  'settings.discovery': 'GAP-MOD07-52',
+  'settings.showDistance': 'GAP-MOD07-52',
+  'settings.showDistanceHint': 'GAP-MOD07-52',
+  'settings.incognito': 'GAP-MOD07-52',
+  'settings.incognitoHint': 'GAP-MOD07-52',
+  'settings.incognitoGold': 'GAP-MOD07-52',
   // GAP-MOD03-119: 2 (P-1186, D17's data saver switch: its label and hint)
   'settings.dataSaver': 'GAP-MOD03-119',
   'settings.dataSaverHint': 'GAP-MOD03-119',
@@ -189,6 +196,8 @@ export type PlaceholderGap =
   | 'GAP-MOD16-68'
   // P-1184: the sign-out's unsent-changes notice, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD03-118'
+  // P-1189: D17's DISCOVERY rows, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD07-52'
   // P-1186: D17's data saver switch, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD03-119'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
