@@ -29,7 +29,7 @@ import {
   ReportStatusSchema,
   ReportSubjectSchema,
 } from './safety';
-import { SANCTION_CATEGORIES } from './sanctions-ladder';
+import { LadderStepSchema, SANCTION_CATEGORIES } from './sanctions-ladder';
 import { boundedText } from './text';
 
 /*
@@ -249,6 +249,32 @@ export const AdminCaseReasonSchema = z
 export const AdminCaseReasonListSchema = z
   .object({ items: z.array(AdminCaseReasonSchema) })
   .openapi('AdminCaseReasonList');
+
+/**
+ * The sanctions ladder's suggestion for a case's member, per reason (P-1200, TRX-974,
+ * GAP-MOD09-89; rule 26): what A14's decide panel shows before a decision. The same suggestion
+ * the decision is checked against (`suggestLadderStep`), for the reasons of `/cases/reasons`.
+ * `suggestion` is null when the reason's category has no steps; `items` is empty when the case
+ * has no member. `ladder_version` is sent back with the decision (a changed ladder is a 409).
+ */
+export const AdminCaseLadderSchema = z
+  .object({
+    ladder_version: z.number().int().min(1),
+    items: z.array(
+      z
+        .object({
+          reason_code: z.string(),
+          category: z.enum(SANCTION_CATEGORIES),
+          suggestion: z
+            .object({ step: LadderStepSchema, prior: z.number().int().nonnegative() })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .openapi('AdminCaseLadder');
 
 export const AdminCaseWatchSchema = z
   .object({ case_id: z.uuid(), watching: z.boolean() })

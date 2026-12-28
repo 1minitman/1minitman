@@ -24,6 +24,7 @@ import {
   AdminCaseClaimSchema,
   AdminCaseDecideSchema,
   AdminCaseDetailSchema,
+  AdminCaseLadderSchema,
   AdminCaseListQuerySchema,
   AdminCaseReasonListSchema,
   AdminCasePageSchema,
@@ -138,10 +139,24 @@ export const adminCaseReasonsRoute = createRoute({
   path: '/cases/reasons',
   summary: 'The reasons a case decision may give',
   description:
-    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
+    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion per reason is `GET /cases/{id}/ladder` (P-1200). A plain read, not audited.',
   responses: {
     ...problemResponses(...READ),
     200: { description: 'The reasons.', content: body(AdminCaseReasonListSchema) },
+  },
+});
+
+export const adminCaseLadderRoute = createRoute({
+  ...common(CASES, 'cases.claim'),
+  method: 'get',
+  path: '/cases/{id}/ladder',
+  summary: 'The ladder’s suggestion for a case, per reason',
+  description:
+    'P-1200 (TRX-974, GAP-MOD09-89): for each active `sanction` reason, what the sanctions ladder suggests for the case’s member (rule 26): the step and how many earlier sanctions of the category count. The same suggestion `POST /cases/{id}/decide` checks the decision against, so a decision on it needs no `off_ladder_reason`. Rule 15 scope (404 outside it); no claim needed. `items` is empty when the case has no member. A plain read, not audited.',
+  request: { params: AdminSafetyIdParamsSchema },
+  responses: {
+    ...problemResponses(...READ, 'not_found'),
+    200: { description: 'The suggestions.', content: body(AdminCaseLadderSchema) },
   },
 });
 
@@ -869,6 +884,7 @@ export const adminRiskIpsRoute = createRoute({
 export const ADMIN_SAFETY_ROUTES = [
   adminCaseListRoute,
   adminCaseReasonsRoute,
+  adminCaseLadderRoute,
   adminCaseGetRoute,
   adminCaseClaimNextRoute,
   adminCaseClaimRoute,

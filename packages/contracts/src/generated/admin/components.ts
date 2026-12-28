@@ -2319,6 +2319,18 @@ export interface components {
             is_permanent: boolean;
             allowed_actions: ("dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund")[];
         };
+        AdminCaseLadder: {
+            ladder_version: number;
+            items: {
+                reason_code: string;
+                /** @enum {string} */
+                category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+                suggestion: {
+                    step: components["schemas"]["SanctionsLadderStep"];
+                    prior: number;
+                } | null;
+            }[];
+        };
         AdminCaseDetail: {
             /** Format: uuid */
             id: string;
