@@ -6,7 +6,7 @@ import Help from '@/app/help/index';
 import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
-import { helpCalls, queueFeedback, voteOnce } from '@/lib/help';
+import { helpCalls, queueFeedback, queueOpenedChat, voteOnce } from '@/lib/help';
 import { useNetworkStore } from '@/lib/network';
 import { useSessionStore } from '@/stores/session';
 
@@ -25,6 +25,7 @@ jest.mock('@/lib/help', () => ({
   helpCalls: { categories: jest.fn(), articles: jest.fn(), article: jest.fn() },
   queueFeedback: jest.fn(() => ({ id: 'x' })),
   voteOnce: jest.fn(() => true),
+  queueOpenedChat: jest.fn(() => true),
   hasVoted: () => mockVoted,
 }));
 
@@ -114,6 +115,33 @@ describe('H1 (P-0718)', () => {
   });
 });
 
+// P-1193 (TRX-967): LG1–LG3 from H1 (MOD-14 plan, H1 links), read-only screens from P-1111.
+describe('H1 legal links (P-1193)', () => {
+  afterEach(() => useSessionStore.getState().clear());
+  test('Terms, Privacy Policy and Community Guidelines open LG1–LG3', async () => {
+    await withQueries(<Help />);
+    await screen.findByTestId('help.topic.verification');
+    for (const [name, route] of [
+      ['Terms of Service', '/legal/terms'],
+      ['Privacy Policy', '/legal/privacy'],
+      ['Community Guidelines', '/legal/guidelines'],
+    ] as const) {
+      await fireEvent.press(screen.getByRole('button', { name }));
+      expect(mockRouter.push).toHaveBeenLastCalledWith(route);
+    }
+    expect(mockRouter.push).toHaveBeenCalledTimes(3);
+  });
+
+  test('a suspended member reads them too', async () => {
+    useSessionStore.setState({
+      member: { id: 'm', status: 'suspended', onboarding_step: 10 } as never,
+    });
+    await withQueries(<Help />);
+    await screen.findByTestId('help.topic.verification');
+    expect(screen.getByTestId('help.legal.terms')).toBeOnTheScreen();
+  });
+});
+
 describe('H1 for a suspended or banned member (P-0785)', () => {
   afterEach(() => useSessionStore.getState().clear());
   test('help reads as usual, but no email and no feedback', async () => {
@@ -186,5 +214,51 @@ describe('H1A (P-0718)', () => {
     expect(await screen.findByTestId('h1a.error')).toHaveTextContent(
       "This article isn't available any more.",
     );
+  });
+});
+
+// P-1193 (TRX-967; MOD-14 plan, H1A "No → Chat with us").
+describe('H1A No → Chat with us (P-1193)', () => {
+  afterEach(() => useSessionStore.getState().clear());
+  test('after No: Chat with us marks the vote and opens H1B for this article', async () => {
+    await withQueries(<HelpArticle />);
+    await fireEvent.press(await screen.findByTestId('h1a.vote.no'));
+    expect(voteOnce).toHaveBeenCalledWith('verify-me', 'en', false);
+    expect(queueOpenedChat).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Chat with us' }));
+    expect(queueOpenedChat).toHaveBeenCalledWith('verify-me', 'en');
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/help/chat',
+      params: { article: ARTICLE.id },
+    });
+  });
+
+  test('after Yes, or a vote from before, no chat is offered', async () => {
+    await withQueries(<HelpArticle />);
+    await fireEvent.press(await screen.findByTestId('h1a.vote.yes'));
+    expect(screen.queryByTestId('h1a.chat')).toBeNull();
+    await screen.unmount();
+    mockVoted = true;
+    await withQueries(<HelpArticle />);
+    expect(await screen.findByTestId('h1a.voted')).toBeOnTheScreen();
+    expect(screen.queryByTestId('h1a.chat')).toBeNull();
+  });
+
+  test('a suspended or banned member is not offered the chat', async () => {
+    useSessionStore.setState({
+      member: { id: 'm', status: 'banned', onboarding_step: 10 } as never,
+    });
+    await withQueries(<HelpArticle />);
+    await fireEvent.press(await screen.findByTestId('h1a.vote.no'));
+    expect(screen.getByTestId('h1a.voted')).toBeOnTheScreen();
+    expect(screen.queryByTestId('h1a.chat')).toBeNull();
+  });
+
+  test('a vote not queued (already voted elsewhere) offers nothing', async () => {
+    jest.mocked(voteOnce).mockReturnValueOnce(false);
+    await withQueries(<HelpArticle />);
+    await fireEvent.press(await screen.findByTestId('h1a.vote.no'));
+    expect(screen.queryByTestId('h1a.chat')).toBeNull();
+    expect(screen.queryByTestId('h1a.voted')).toBeNull();
   });
 });
