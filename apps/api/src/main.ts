@@ -83,6 +83,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { API_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
 import {
   ADMIN_HELP_PAGE_SETTINGS,
@@ -933,6 +934,10 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
     missing: ['ADMIN_EDGE_SECRET'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, API_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 
 // Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
 // R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
