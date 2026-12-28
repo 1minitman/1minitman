@@ -7,5 +7,6 @@
   "offline.dropped.reaction": "A reaction you made offline wasn't sent.",
   "offline.dropped.feedback": "Your feedback wasn't sent.",
   "offline.dropped.status": "Your status wasn't saved.",
+  "offline.dropped.signOut": "{count, plural, one {# change you made offline wasn't sent} other {# changes you made offline weren't sent}} before you signed out.",
   "offline.dropped.close": "Close"
 }

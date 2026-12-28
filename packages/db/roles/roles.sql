@@ -209,7 +209,8 @@ REVOKE SELECT (body, transcript) ON intro_messages FROM app_admin_api;
 REVOKE SELECT (note) ON dm_requests FROM app_admin_api;
 REVOKE SELECT (last_message_preview) ON conversations FROM app_admin_api;
 GRANT SELECT (conversation_id, id, created_at, sender_id, kind, reply_to_id, effect_key, meetup_id,
-              safety_flags, safety_verdict, edited_at, deleted_at) ON messages TO app_admin_api;
+              safety_flags, safety_verdict, edited_at, deleted_at, media_released_at)
+  ON messages TO app_admin_api;
 GRANT SELECT (id, intro_session_id, sender_id, kind, media_id, duration_ms, safety_verdict, kept,
               delete_after, created_at) ON intro_messages TO app_admin_api;
 GRANT SELECT (id, conversation_id, sender_id, recipient_id, kind, group_id, status, is_cross_border,

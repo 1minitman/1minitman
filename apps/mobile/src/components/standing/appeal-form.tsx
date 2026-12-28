@@ -3,6 +3,7 @@ import { Button, Text, useThemeColor } from '@1minitman/ui-native';
 import { useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, fieldErrorText, useTranslate } from '@/lib/i18n';
@@ -24,7 +25,9 @@ const isAppealEnd = (reason: string): reason is AppealEnd => Object.hasOwn(APPEA
  * The member's side of a decision (H6 "Tell us your side", AS1 "Tell us your side · optional";
  * P-0715): one text, 1–1500 code points (the contract's `AppealTextSchema`, coordinator ruling on
  * GAP-MOD05-05), sent once. Offline, it cannot be sent. When the API says the appeal is over
- * (`AppealEnd`), `onEnded` lets the screen re-read the status and close the form.
+ * (`AppealEnd`), `onEnded` lets the screen re-read the status and close the form. The same text
+ * sent again keeps its `Idempotency-Key` (P-1168), so a retry after a lost answer gets the appeal
+ * that was filed, not `already_requested`.
  */
 export const AppealForm = ({
   title,
@@ -39,7 +42,7 @@ export const AppealForm = ({
   title: string;
   sendLabel: string;
   disabled: boolean;
-  send: (text: string) => Promise<Appeal>;
+  send: (text: string, key: string) => Promise<Appeal>;
   onSent: (appeal: Appeal) => void;
   onEnded?: (end: AppealEnd) => void;
   onCancel?: () => void;
@@ -49,13 +52,15 @@ export const AppealForm = ({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
+  const keyed = useKeyedAction();
 
   const submit = async () => {
     if (!appealSendable(text) || sending) return;
     setSending(true);
     setFailure(null);
     try {
-      onSent(await send(text.trim()));
+      const body = text.trim();
+      onSent(await keyed(`appeal:${body}`, (key) => send(body, key)));
     } catch (thrown) {
       // A 422 on the text says what is wrong with it (P-1012, X2); anything else, the refusal's.
       const error = toAppError(thrown);

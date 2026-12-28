@@ -211,6 +211,18 @@ describe('D13 a member in the room', () => {
     expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
   });
 
+  it('P-1184: a failed message can be deleted, and is never sent', async () => {
+    calls.send.mockRejectedValueOnce(problem('internal', 500));
+    await open();
+    await sendText('Hi');
+    const key = '0190f0f0-0000-7000-8000-00000000d001';
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(`chat.discard.${key}`));
+    await flush();
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
   it('a safety_filter refusal gives the text back, never sent again by itself', async () => {
     calls.send.mockRejectedValue(problem('safety_filter', 422));
     await open();

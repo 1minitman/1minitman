@@ -288,11 +288,39 @@ describe('H7 Message requests', () => {
     const invalidate = jest.spyOn(client, 'invalidateQueries');
     await fireEvent.press(accept);
     await flush();
-    expect(calls.accept).toHaveBeenCalledWith(inbox(1).id);
+    expect(calls.accept).toHaveBeenCalledWith(inbox(1).id, expect.any(String));
     expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${inbox(1).conversation_id}`);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       expect.arrayContaining([['requests'], ['chats', 'conversations']]),
     );
+  });
+
+  it('P-1168: Accept again after a lost answer keeps its key, so the first answer comes back', async () => {
+    calls.accept
+      .mockRejectedValueOnce(
+        new AppError({
+          reason: 'timeout',
+          status: null,
+          requestId: null,
+          retry: 'backoff',
+          fields: [],
+          upsell: null,
+          until: null,
+          retryAfterSeconds: null,
+        }),
+      )
+      .mockResolvedValueOnce({ conversation_id: inbox(1).conversation_id });
+    await open(<RequestsScreen />);
+    await fireEvent.press(screen.getByTestId(`requests.accept.${inbox(1).id}`));
+    await flush();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId(`requests.accept.${inbox(1).id}`));
+    await flush();
+    expect(calls.accept.mock.calls).toEqual([
+      [inbox(1).id, 'key-1'],
+      [inbox(1).id, 'key-1'],
+    ]);
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${inbox(1).conversation_id}`);
   });
 
   it('Accept past the fair-use mark shows the notice before the chat', async () => {
@@ -350,7 +378,7 @@ describe('H7 Message requests', () => {
       alert.mock.calls[0]![2]!.find((button) => button.style === 'destructive')!.onPress!(),
     );
     await flush();
-    expect(calls.decline).toHaveBeenCalledWith(inbox(1).id);
+    expect(calls.decline).toHaveBeenCalledWith(inbox(1).id, expect.any(String));
   });
 
   it('offline Accept and Decline are off', async () => {

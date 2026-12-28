@@ -276,7 +276,7 @@ describe('D5 It’s a match', () => {
     const invalidate = jest.spyOn(client, 'invalidateQueries');
     await fireEvent.press(await screen.findByTestId('match.skipIntro'));
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith(`/chat/${CONV}`));
-    expect(skip).toHaveBeenCalledWith(SID);
+    expect(skip).toHaveBeenCalledWith(SID, expect.any(String));
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
       FRESH_MATCHES_KEY,
       CONVERSATIONS_KEY,

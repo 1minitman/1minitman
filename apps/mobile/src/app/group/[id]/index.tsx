@@ -531,7 +531,14 @@ export default function GroupRoomScreen() {
         }
         renderItem={({ item: row }) =>
           'pending' in row ? (
-            <PendingRow pending={row.pending} onRetry={(again) => void deliver(again)} />
+            <PendingRow
+              pending={row.pending}
+              onRetry={(again) => void deliver(again)}
+              // P-1184 (TRX-958): a message that failed can be deleted, as in D9 (ES6).
+              onDelete={(gone) =>
+                setPending((all) => all.filter((other) => other.clientMsgId !== gone.clientMsgId))
+              }
+            />
           ) : (
             <GroupMessageRow
               item={row.item}
