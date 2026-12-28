@@ -1,4 +1,4 @@
--- 0327 · P-1094 (TRX-861): the admin console's single-form plural keys retired, as ruled by
+-- 0339 · P-1094 (TRX-861): the admin console's single-form plural keys retired, as ruled by
 -- api-coordinator on 26 Dec 2026.
 -- Phase: contract; catalogue rows deleted, no table change.
 --

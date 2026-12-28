@@ -4,7 +4,7 @@ import { translate, type MessageKey } from '@1minitman/i18n';
 import postgres from 'postgres';
 import { databaseReady } from './test-env';
 
-// Proves migration 0327_admin_plural_keys_retired.sql (P-1094, TRX-861): the 5 admin `_one` keys P-1094
+// Proves migration 0339_admin_plural_keys_retired.sql (P-1094, TRX-861): the 5 admin `_one` keys P-1094
 // folds into ICU plurals lose their `i18n_strings` rows in every locale, and nothing else does.
 // The file is read from disk and run again, so the proof holds on a database it already ran on.
 
@@ -13,11 +13,11 @@ const ready = databaseReady(urls);
 const owner = postgres(urls.migration ?? '', { max: 1, onnotice: () => {} });
 afterAll(() => owner.end());
 
-const FILE = new URL('../migrations/0327_admin_plural_keys_retired.sql', import.meta.url);
+const FILE = new URL('../migrations/0339_admin_plural_keys_retired.sql', import.meta.url);
 const sqlText = readFileSync(FILE, 'utf8');
 const retired = [...sqlText.matchAll(/^ {2}'([^']+)'/gm)].map((match) => match[1] as string);
 
-describe('migration 0327: the retired keys', () => {
+describe('migration 0339: the retired keys', () => {
   test('5 keys, none left in the English bundle, and each new key is there instead', () => {
     expect(retired).toHaveLength(5);
     const inBundle = (key: string) =>
@@ -33,9 +33,9 @@ describe('migration 0327: the retired keys', () => {
   });
 });
 
-describe.skipIf(!ready)('migration 0327 on PostgreSQL', () => {
+describe.skipIf(!ready)('migration 0339 on PostgreSQL', () => {
   test('deletes the retired keys in every locale, keeps live siblings and every other row, and runs twice', async () => {
-    const keep = `t0327.${crypto.randomUUID().slice(0, 8)}.keep`;
+    const keep = `t0339.${crypto.randomUUID().slice(0, 8)}.keep`;
     // Live keys next to the retired ones (same namespaces): a delete that reached past the list
     // (by prefix or LIKE) would take them, so they must survive, and so must every other row.
     const live = [
