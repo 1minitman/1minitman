@@ -9996,6 +9996,8 @@ export interface components {
             is_active: boolean;
             sort: number;
             etag: string;
+            /** Format: uuid */
+            pending_approval_id: string | null;
         };
         AdminSanctionReasonCreate: {
             code: string;
@@ -10018,6 +10020,14 @@ export interface components {
             sort?: number;
             reason: string;
         };
+        AdminSanctionsLadder: components["schemas"]["SanctionsLadder"] & {
+            /** Format: uuid */
+            pending_approval_id: string | null;
+        };
+        SanctionsLadderCategory: {
+            lookback_days: number | null;
+            steps: components["schemas"]["SanctionsLadderStep"][];
+        };
         SanctionsLadder: {
             version: number;
             categories: {
@@ -10033,10 +10043,6 @@ export interface components {
                 chargeback: components["schemas"]["SanctionsLadderCategory"];
                 ban_evasion: components["schemas"]["SanctionsLadderCategory"];
             };
-        };
-        SanctionsLadderCategory: {
-            lookback_days: number | null;
-            steps: components["schemas"]["SanctionsLadderStep"][];
         };
         SanctionsLadderWrite: {
             version: number;

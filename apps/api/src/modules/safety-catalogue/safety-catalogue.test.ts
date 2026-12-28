@@ -74,7 +74,7 @@ describe('the service', () => {
     throw new Error('not used');
   };
   const reasons = (etag: string): ReasonStore => ({
-    list: () => Promise.resolve([{ ...row, etag }]),
+    list: () => Promise.resolve([{ ...row, etag, pending_approval_id: null }]),
     etag: () => Promise.resolve(etag),
   });
   const macros = { list: unused, create: unused, update: unused, remove: unused } as MacroStore;
