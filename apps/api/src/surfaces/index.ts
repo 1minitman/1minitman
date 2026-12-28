@@ -1346,6 +1346,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+      // P-1177: the campaign QR's short URL base.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-15-API-06a (P-0854): A29's press link check, journal categories and authors.
     mountCmsCollectionAdminRoutes(router, {
