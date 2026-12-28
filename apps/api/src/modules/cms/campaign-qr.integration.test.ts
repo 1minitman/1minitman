@@ -200,7 +200,7 @@ describe.skipIf(!url)('P-1177: the campaign QR export', () => {
     const svg = await res.text();
     const expected = `${SITE}/get?src=qr&campaign=${code}`;
     expect(matrixOfSvg(svg)).toEqual(campaignQrMatrix(expected));
-    expect(svg).toContain(`>${expected.replace('&', '&amp;')}</text>`);
+    expect(svg).toContain(`>${expected.replaceAll('&', '&amp;')}</text>`);
     expect(await auditCount(id)).toBe(before);
 
     // Any status: an archived page still exports.
