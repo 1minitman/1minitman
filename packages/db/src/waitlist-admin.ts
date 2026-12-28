@@ -9,6 +9,8 @@ export interface WaitlistEntryFilters {
   status?: string | undefined;
   from?: string | undefined;
   to?: string | undefined;
+  /** P-1178: `true` only entries that left the list, `false` only those still on it. */
+  unsubscribed?: 'true' | 'false' | undefined;
 }
 
 export const waitlistEntriesWhere = (filters: WaitlistEntryFilters): SQL => {
@@ -18,6 +20,8 @@ export const waitlistEntriesWhere = (filters: WaitlistEntryFilters): SQL => {
   if (filters.status !== undefined) parts.push(sql`e.status = ${filters.status}`);
   if (filters.from !== undefined) parts.push(sql`e.created_at >= ${filters.from}::timestamptz`);
   if (filters.to !== undefined) parts.push(sql`e.created_at < ${filters.to}::timestamptz`);
+  if (filters.unsubscribed === 'true') parts.push(sql`e.unsubscribed_at IS NOT NULL`);
+  if (filters.unsubscribed === 'false') parts.push(sql`e.unsubscribed_at IS NULL`);
   return sql.join(parts, sql` AND `);
 };
 

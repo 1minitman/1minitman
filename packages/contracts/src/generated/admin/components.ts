@@ -3245,6 +3245,11 @@ export interface components {
             invited_at: string | null;
             /** Format: date-time */
             notified_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the person left the list by the link in a waitlist e-mail (P-1178); no waitlist mail or invite reaches them while set. A fresh join clears it.
+             */
+            unsubscribed_at: string | null;
         };
         /** @enum {string} */
         WaitlistStatus: "pending" | "confirmed" | "invited" | "notified" | "deleted";
@@ -3276,9 +3281,19 @@ export interface components {
                 from?: string;
                 /** Format: date-time */
                 to?: string;
+                /**
+                 * @description `true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178).
+                 * @enum {string}
+                 */
+                unsubscribed?: "true" | "false";
             };
             /** @enum {string} */
             format: "csv";
+            /**
+             * @description Entries that left the list are left out unless this is true (P-1178); the reason says why they are needed. `filters.unsubscribed` = `true` needs it.
+             * @default false
+             */
+            include_unsubscribed: boolean;
             reason: string;
             /** Format: uuid */
             approver_id?: string;

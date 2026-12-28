@@ -6157,6 +6157,8 @@ export interface paths {
                     status?: components["schemas"]["WaitlistStatus"];
                     from?: string;
                     to?: string;
+                    /** @description `true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178). */
+                    unsubscribed?: "true" | "false";
                     cursor?: string;
                     limit?: number;
                 };
