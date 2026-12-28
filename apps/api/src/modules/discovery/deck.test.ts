@@ -879,6 +879,96 @@ describe('the served set timing out (P-1150)', () => {
     expect(error.status).toBe(503);
   });
 
+  // P-1183 (coordinator, 28 Dec 2026): a refill lands while a page is in flight, and the served set
+  // fails once: never, on the page's read, or on its write (unapplied, or applied but unanswered).
+  // The refill strips the day's served set with one read, as feed.refill does. Only a failed read
+  // (P-1150's accepted degraded path) may show a member twice.
+  const interleaved = async (fault: 'none' | 'read' | 'write' | 'write-applied') => {
+    const sets = new Map<string, Set<string>>();
+    const stallOnce = new Set<string>();
+    const redis = {
+      send: (command: string, args: string[]): Promise<unknown> => {
+        const [key = '', ...members] = args;
+        const set = sets.get(key) ?? new Set<string>();
+        if (command === 'SADD') {
+          if (stallOnce.delete('SADD')) {
+            if (fault === 'write-applied') members.forEach((member) => set.add(member));
+            sets.set(key, set);
+            return new Promise(() => undefined);
+          }
+          members.forEach((member) => set.add(member));
+          sets.set(key, set);
+          return Promise.resolve(members.length);
+        }
+        if (stallOnce.delete(command)) return new Promise(() => undefined);
+        if (command === 'SMISMEMBER')
+          return Promise.resolve(members.map((m) => (set.has(m) ? 1 : 0)));
+        return Promise.resolve(1);
+      },
+    };
+    const servedSet = redisServedSet(redis, 5);
+    const first = Array.from({ length: 30 }, (_, i) => candidate(i + 1));
+    const h = harness({ cached: first, refill: 'ok', servedSet });
+    const shown: string[] = [];
+    const page = async () => {
+      try {
+        const body = (await h.deck.deck(VIEWER, 'for_you')) as { cards: { user_id: string }[] };
+        shown.push(...body.cards.map((card) => card.user_id));
+      } catch (error) {
+        if (!(error instanceof ProblemError)) throw error;
+      }
+    };
+    await page();
+    h.setGetHook(async () => {
+      h.setGetHook(null);
+      const read = await h.cacheGet();
+      // The refill: the top ranks again plus ten new, less what the day's set holds right now.
+      const built = [
+        ...first.slice(0, 25),
+        ...Array.from({ length: 10 }, (_, i) => candidate(i + 101)),
+      ];
+      const now = await servedSet.which(
+        VIEWER,
+        built.map((c) => c.userId),
+        DAY,
+      );
+      const kept = built.filter((c) => !now.has(c.userId));
+      h.store.set('for_you', kept.length > 0 ? kept : built);
+      h.meta.set('for_you', { stamp: 'refill-1', day: DAY, builtAt: NOW });
+      if (fault === 'write' || fault === 'write-applied') stallOnce.add('SADD');
+      return read;
+    });
+    await page();
+    if (fault === 'read') stallOnce.add('SMISMEMBER');
+    for (let i = 0; i < 4; i += 1) await page();
+    const twice = [...new Set(shown.filter((u, i) => shown.indexOf(u) !== i))];
+    return { shown, twice, calls: h.calls };
+  };
+
+  test('P-1183: a refill landing mid-page repeats nobody with the served set answering, or when the page’s write times out', async () => {
+    const clean = await interleaved('none');
+    expect(clean.twice).toEqual([]);
+    // Every new member the refill brought is reached.
+    for (let n = 101; n <= 110; n += 1) expect(clean.shown).toContain(id(n));
+    // Unrecorded write: the page is a 503, its cards were never shown, and are shown once later.
+    const write = await interleaved('write');
+    expect(write.calls).toContain('served write error served set timed out');
+    expect(write.twice).toEqual([]);
+    for (let n = 11; n <= 20; n += 1)
+      expect(write.shown.filter((u) => u === id(n))).toHaveLength(1);
+    // Recorded but unanswered: still a 503; those cards count as served and are not shown at all.
+    const applied = await interleaved('write-applied');
+    expect(applied.twice).toEqual([]);
+    for (let n = 11; n <= 20; n += 1) expect(applied.shown).not.toContain(id(n));
+  });
+
+  test('P-1183: only a served-set read that fails (P-1150, degraded) shows a member twice: the page in flight when the refill read the set', async () => {
+    const read = await interleaved('read');
+    expect(read.calls).toContain('served read error served set timed out');
+    // The refill read the set before page 2 recorded 11–20; the next page could not read it.
+    expect(read.twice).toEqual(Array.from({ length: 10 }, (_, i) => id(i + 11)));
+  });
+
   test('positive control: an answering Redis de-dups the day and records the page', async () => {
     const stalled = stalledRedis([]);
     const servedSet = redisServedSet(stalled.redis, 5);
