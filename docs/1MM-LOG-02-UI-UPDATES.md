@@ -328,7 +328,7 @@ By module A01–A36 and view.
 - **Why:** Table `abuse_rules` has `name`, `locales app_locale[]` (empty = all) and an `applies_to` list that includes `report` and `email` since schema v3.4 [SQL]. The form in the spec has one Locale, no Name and lacks the two surfaces.
 - **Blocks:** `MOD-09-ADM-04`
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Done: P-0792 built the Name field, the Locales multi-select and the `report` and `email` surfaces (GAP-MOD09-11 closed by P-0887; recorded by P-1214)
 
 ### UIU-021 · A21 · Plans: new "Plan presentation" view (perk lines and compare rows)
 
