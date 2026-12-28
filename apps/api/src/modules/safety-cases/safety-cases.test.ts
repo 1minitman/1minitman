@@ -171,6 +171,7 @@ describe('the service: events after commit', () => {
     list: () => Promise.resolve({ items: [] } as never),
     detail: () => Promise.resolve(view),
     reasons: () => Promise.resolve({ items: [] }),
+    ladder: () => Promise.resolve({ ladder_version: 1, items: [] }),
     claimNext: () => Promise.resolve({ case: view, effects }),
     claim: () => Promise.resolve({ case: view, effects }),
     release: () => Promise.resolve({ case: view, effects: { ...effects, claimedBy: null } }),
