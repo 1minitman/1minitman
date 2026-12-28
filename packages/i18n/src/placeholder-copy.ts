@@ -168,6 +168,8 @@ export const PLACEHOLDER_COPY = {
   // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
   'legal.version': 'GAP-MOD16-68',
   'legal.versionEffective': 'GAP-MOD16-68',
+  // GAP-MOD03-118: 1 (P-1184, the notice for changes a sign-out deleted unsent)
+  'offline.dropped.signOut': 'GAP-MOD03-118',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -182,6 +184,8 @@ export type PlaceholderGap =
   | 'GAP-MOD10-122'
   // P-1111: the legal viewer's version lines, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD16-68'
+  // P-1184: the sign-out's unsent-changes notice, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD03-118'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
