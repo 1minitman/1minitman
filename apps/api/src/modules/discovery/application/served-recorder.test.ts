@@ -8,6 +8,7 @@ const fakeSet = (fails = false) => {
   const added: [string, string[], string][] = [];
   const set: ServedSet = {
     has: () => Promise.resolve(false),
+    which: () => Promise.resolve(new Set()),
     add: (memberId, ids, day) => {
       if (fails) return Promise.reject(new Error('redis down'));
       added.push([memberId, ids, day]);

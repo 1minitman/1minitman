@@ -4,6 +4,7 @@ import { isActiveNow } from '../application/presence';
 import type { Presence } from '../domain/status';
 import { flooredTimeout } from '../../../platform/redis-timeouts';
 import type { LiveNumber } from '../../../platform/settings';
+import { isUnknownCommand, type OnUnsupportedCommand } from './redis-unknown-command';
 
 // Redis side of the deck (MOD-07-API-02; [DD §14]): `feed:{user_id}:{tab}` holds the ranked
 // candidates for 15 minutes; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
@@ -137,12 +138,18 @@ export const redisDeckInvalidation =
  * Present when `presence:{user_id}` holds `online` (TRX-238's `isActiveNow`: never `away` or `dnd`).
  * P-0618: it read only whether the key existed, so away and do-not-disturb members showed as active
  * on the deck's cards and the match views. A Redis failure shows nobody as present.
+ *
+ * P-1156: with `send`, every id is read in one MGET. A server that refuses MGET as unknown is
+ * reported once through `onUnsupported`, and the reader then sends one GET per id for the life of
+ * the process; any other MGET failure shows nobody as present.
  */
 export const redisPresence = (
-  redis: DeckRedis,
+  redis: DeckRedis & { send?(command: string, args: string[]): Promise<unknown> },
   timeoutMs: LiveNumber = DECK_REDIS_TIMEOUT_MS,
-): PresenceReader => ({
-  async present(ids) {
+  onUnsupported?: OnUnsupportedCommand,
+): PresenceReader => {
+  let batchUnsupported = false;
+  const eachOf = async (ids: readonly string[]) => {
     const present = new Set<string>();
     for (const id of ids) {
       try {
@@ -153,5 +160,26 @@ export const redisPresence = (
       }
     }
     return present;
-  },
-});
+  };
+  return {
+    async present(ids) {
+      if (ids.length === 0) return new Set<string>();
+      if (!redis.send || batchUnsupported) return eachOf(ids);
+      let values: unknown;
+      try {
+        values = await timed(redis.send('MGET', ids.map(presenceKey)), timeoutMs);
+      } catch (error) {
+        if (!isUnknownCommand(error)) return new Set<string>();
+        batchUnsupported = true;
+        onUnsupported?.('MGET', error);
+        return eachOf(ids);
+      }
+      const present = new Set<string>();
+      if (!Array.isArray(values) || values.length !== ids.length) return present;
+      ids.forEach((id, i) => {
+        if (isActiveNow(values[i] as Presence | null)) present.add(id);
+      });
+      return present;
+    },
+  };
+};

@@ -147,6 +147,7 @@ describe.skipIf(!ready)('cached deck pages recheck the exclusion rules (P-1155)'
       cache,
       served: {
         has: (_m, target) => Promise.resolve(served.has(target)),
+        which: (_m, targets) => Promise.resolve(new Set(targets.filter((t) => served.has(t)))),
         add: (_m, targets) => (targets.forEach((t) => served.add(t)), Promise.resolve()),
       },
       reader: postgresDeckReader(
