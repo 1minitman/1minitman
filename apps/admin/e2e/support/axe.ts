@@ -34,11 +34,16 @@ export const violations = async (page: Page, { include }: { include?: string } =
 /**
  * P-1181 (P-1174 sweep): runs only the named axe rules, best-practice ones included, and returns
  * what they flag: violations and the nodes axe could not decide ("incomplete"), so a rule that
- * needs review fails as well.
+ * needs review fails as well. `include` limits the scan to one region, as in `violations`.
  */
-export const ruleFindings = async (page: Page, rules: string[]) => {
+export const ruleFindings = async (
+  page: Page,
+  rules: string[],
+  { include }: { include?: string } = {},
+) => {
   await settle(page);
-  const results = await new AxeBuilder({ page }).withRules(rules).analyze();
+  const builder = new AxeBuilder({ page }).withRules(rules);
+  const results = await (include ? builder.include(include) : builder).analyze();
   return [...results.violations, ...results.incomplete].map((finding) => ({
     rule: finding.id,
     nodes: finding.nodes.map((node) => node.target.join(' ')),
