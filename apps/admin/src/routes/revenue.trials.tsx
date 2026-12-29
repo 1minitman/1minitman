@@ -58,6 +58,16 @@ function Trials() {
   const page = query.data;
   const [member, setMember] = useState(search.user_id ?? '');
   const [memberError, setMemberError] = useState<string>();
+  // P-1231 (TRX-1005): the field follows the URL. Back, Forward or a link that changes `user_id`
+  // puts its value in the field and starts again at the first page (React's "adjust state when a
+  // prop changes", during render).
+  const [shownFor, setShownFor] = useState(search.user_id);
+  if (shownFor !== search.user_id) {
+    setShownFor(search.user_id);
+    setMember(search.user_id ?? '');
+    setMemberError(undefined);
+    setCursors([]);
+  }
 
   const filter = (userId: string | undefined) => {
     setCursors([]);

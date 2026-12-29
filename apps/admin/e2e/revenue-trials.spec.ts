@@ -102,6 +102,29 @@ test.describe('A21 trials (P-1226)', () => {
     expect(queries(console).every((query) => !query.includes('not-an-id'))).toBe(true);
   });
 
+  test('P-1231: Back and Forward put the URL member back in the field and the list', async ({
+    page,
+  }) => {
+    const console = await open(page, `/revenue/trials?user_id=${OTHER_MEMBER}`);
+    const field = page.getByTestId('trials.member');
+    await expect(field).toHaveValue(OTHER_MEMBER);
+
+    // In-app navigation (the Trials tab), so the page stays mounted as Back and Forward run.
+    await page.getByTestId('plans.tabs').getByRole('link', { name: 'Trials' }).click();
+    await expect(page).not.toHaveURL(/user_id/);
+    await expect(field).toHaveValue('');
+
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`user_id=${OTHER_MEMBER}`));
+    await expect(field).toHaveValue(OTHER_MEMBER);
+    await expect(page.getByTestId('trials.status').nth(1)).toHaveText('Ended');
+    expect(queries(console).at(-1)).toBe(`sort=started_at%3Adesc&limit=50&user_id=${OTHER_MEMBER}`);
+
+    await page.goForward();
+    await expect(page).not.toHaveURL(/user_id/);
+    await expect(field).toHaveValue('');
+  });
+
   test('empty and filtered-empty', async ({ page }) => {
     const console = await open(page, `/revenue/trials?user_id=${TRIAL_SUB}`);
     await expect(page.getByTestId('trials.empty')).toHaveText('This member has no trial.');
