@@ -560,6 +560,11 @@ export const AdminPricesSchema = z
       z.object({
         id: uuid,
         product: z.string(),
+        /**
+         * The product's `plan_code`: null for the Black Badge, a one-off. Rule 12: only Premium
+         * has a trial, so a new version's `trial_days` is offered for `premium` only.
+         */
+        plan: PLAN.nullable(),
         version: z.number().int(),
         provider: PROVIDER,
         provider_product_id: z.string(),
@@ -696,6 +701,17 @@ export const AdminReconciliationItemSchema = z
   .openapi('AdminReconciliationItem');
 
 // ---------------------------------------------------------------------- A21 changes (P-0528)
+
+/**
+ * The entitlement-matrix cells A21 keeps read-only (GAP-MOD10-92; plan §3.4: "Daily caps and
+ * Spotlight cells are read-only there and owned by remote config"). The single list: the API's
+ * matrix executor refuses them and the console shows them read-only.
+ */
+export const READ_ONLY_MATRIX_KEYS = [
+  'discovery.specs_per_day',
+  'spotlight.turns_per_week',
+  'spotlight.priority',
+] as const;
 
 const approvalFields = { reason: AdminReasonSchema, approver_id: uuid.optional() };
 

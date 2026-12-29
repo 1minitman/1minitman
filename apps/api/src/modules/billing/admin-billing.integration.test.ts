@@ -738,6 +738,12 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(currentItems.length).toBeGreaterThan(0);
     expect(currentItems.every((p) => p.valid_to === null)).toBe(true);
     expect((all.body.items as Json[]).length).toBeGreaterThanOrEqual(currentItems.length);
+    // P-1209: each row carries its product's plan (rule 12: only Premium has a trial).
+    const planOf = new Map(currentItems.map((p) => [p.product, p.plan]));
+    expect(planOf.get('premium_monthly')).toBe('premium');
+    expect(planOf.get('gold_monthly')).toBe('gold');
+    expect(planOf.get('black_badge')).toBeNull();
+    expect(currentItems.every((p) => p.plan === planOf.get(p.product as string))).toBe(true);
     const matrix = await get(finance, '/entitlements/matrix');
     expect(matrix.body.version).toEqual(expect.any(Number));
     expect((matrix.body.entitlements as Json[]).length).toBeGreaterThan(0);

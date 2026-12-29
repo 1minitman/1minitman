@@ -48,6 +48,7 @@ import ns_admin_notifications from './admin/notifications.json';
 import ns_admin_overview from './admin/overview.json';
 import ns_admin_palette from './admin/palette.json';
 import ns_admin_permissions from './admin/permissions.json';
+import ns_admin_plans from './admin/plans.json';
 import ns_admin_preferences from './admin/preferences.json';
 import ns_admin_priority from './admin/priority.json';
 import ns_admin_queue from './admin/queue.json';
@@ -254,6 +255,7 @@ const en = {
   ...ns_admin_overview,
   ...ns_admin_palette,
   ...ns_admin_permissions,
+  ...ns_admin_plans,
   ...ns_admin_preferences,
   ...ns_admin_priority,
   ...ns_admin_queue,
