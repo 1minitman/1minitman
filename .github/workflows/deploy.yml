@@ -52,9 +52,14 @@ jobs:
     name: production
     if: github.ref == 'refs/heads/production' && vars.PRODUCTION_DEPLOY_ENABLED == 'true'
     uses: ./.github/workflows/deploy-environment.yml
+    # Every job of the called workflow enters the `production` environment, so each one waits for
+    # that environment's required reviewers (infra/README.md, "Production").
     with:
       environment: production
+      # TODO(owner): production smoke with staff accounts (MOD-19 §7.9 step 5)
       smoke: false
-      # No production Pages projects yet: they come with envs/production.
-      pages: false
+      # Readiness only: wait until /health at the environment's PUBLIC_API_URL reports the commit.
+      health: true
+      # The Pages projects of envs/production take uploads from the `production` branch.
+      pages: true
     secrets: inherit

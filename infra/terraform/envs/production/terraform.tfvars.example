@@ -1,0 +1,52 @@
+# Copy to terraform.tfvars (never committed) and fill in. Credentials never go in this file;
+# they come from the environment (see providers.tf) and TF_VAR_cloudflare_account_id. Every
+# "<owner>" value is an owner decision (infra/README.md, "Production"); none has a default.
+zone_name    = "<owner>"
+api_hostname = "<owner>"   # a full name inside zone_name; inside the console's zone for the admin edge
+
+# R2 (D6): never "staging-".
+bucket_prefix = "<owner>"   # for example "production-"
+
+# Neon (D5): the point-in-time restore window the chosen plan allows, in seconds.
+neon_history_retention_seconds = 0   # <owner>
+# neon_org_id = "<owner>"
+
+# Railway (D3, D4). Credentials: RAILWAY_TOKEN in the environment.
+origin_check_subdomain = "<owner>"   # global on Railway: a name no one else holds
+# railway_workspace_id = "<owner>"
+# railway_region       = "europe-west4-drams3a"
+# railway_replicas     = 1
+# cors_allowed_origins = []   # extras only: the three Pages origins are added by Terraform
+
+# AWS KMS (D8): created by the owner; this root has no AWS provider. The ARN is not a secret but
+# names the AWS account, so it lives only in your copy of this file. The AWS credentials are
+# sealed variables on Railway.
+aws_region  = "<owner>"
+kms_key_arn = "<owner>"   # arn:aws:kms:<aws_region>:<account>:key/<id>
+
+# Cloudflare Pages (D2, D10): all three hosts are required in production.
+pages_hosts = {
+  site  = { hostname = "<owner>" }
+  admin = { hostname = "<owner>", zone_name = "<owner>" }   # zone_name when the host is in another zone
+  web   = { hostname = "<owner>" }
+}
+# Admin edge (MOD-01-API-01): never here; export TF_VAR_admin_edge_secret="<ADMIN_EDGE_SECRET>"
+# and TF_VAR_origin_shared_secret="<ORIGIN_SHARED_SECRET>". It needs pages_hosts.admin in
+# zone_name.
+
+# Website maintenance edge (MOD-02-WEB-02b): off until a site form page exists (infra/README.md).
+# Never list the safety report.
+# site_maintenance_edge  = true
+# site_maintenance_paths = { "/contact*" = "contact" }
+
+# Messaging vendors (D14). Nothing here is a secret: the API keys and signing secrets are sealed
+# variables on Railway. Copy each record exactly as the Resend dashboard shows it.
+# mail_dns_records = {
+#   spf   = { name = "send.<domain>", type = "TXT", content = "<value from Resend>" }
+#   mx    = { name = "send.<domain>", type = "MX", content = "<value from Resend>", priority = 10 }
+#   dkim  = { name = "resend._domainkey.<domain>", type = "TXT", content = "<value from Resend>" }
+#   dmarc = { name = "_dmarc.<domain>", type = "TXT", content = "v=DMARC1; p=quarantine;" }
+# }
+# email_from       = "1minitman <no-reply@<domain>>"
+# termii_sender_id = "<owner>"
+# termii_base_url  = "<owner>"   # https://<host>, from the Termii dashboard, no trailing slash
