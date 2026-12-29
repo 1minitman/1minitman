@@ -4,8 +4,8 @@
 # P-1125 (TRX-899): each base image is pinned by digest as well as tag, so a re-pushed tag cannot
 # change what is built. The tag is for readers; the digest decides. Change both together: the
 # digest is the multi-platform index of the tag (`docker buildx imagetools inspect <image:tag>`).
-ARG BUN_VERSION=1.5.0
-ARG BUN_DIGEST=sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+ARG BUN_VERSION=1.4.5
+ARG BUN_DIGEST=sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
 
 FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 ARG SERVICE
