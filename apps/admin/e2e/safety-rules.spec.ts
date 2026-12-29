@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { GOOD_CODE } from './support/console-api';
 import { answerApprovals } from './support/approvals';
 import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
+import { violations } from './support/axe';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
 import {
@@ -43,6 +44,7 @@ const keys = (page: Page) => page.getByTestId('rules.table').getByTestId('rules.
 const PATCH = `PATCH /admin/v1/abuse-rules/${CASH_RULE}`;
 const CREATE = 'POST /admin/v1/abuse-rules';
 const TEST = `POST /admin/v1/abuse-rules/${CASH_RULE}/test`;
+const TEST_NEW = 'POST /admin/v1/abuse-rules/test';
 // A nested quantifier rule 29 refuses. Built from parts: test data that is never compiled.
 const NESTED = ['(a', '+)+'].join('');
 
@@ -289,7 +291,8 @@ test.describe('abuse rules (A17, P-0792)', () => {
       problem(422, 'validation', {
         errors: [
           {
-            path: 'pattern',
+            // As the API names it (P-1205 found the fake said `pattern`, so the form never saw it).
+            path: 'draft.pattern',
             code: 'invalid_format',
             message: 'Refused (nested_quantifier) at position 4',
           },
@@ -309,15 +312,10 @@ test.describe('abuse rules (A17, P-0792)', () => {
     await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
   });
 
-  test('a new rule: untested until approved; its body; a key in use; sent for approval', async ({
-    page,
-  }) => {
+  test('a new rule: its body; a key in use; sent for approval', async ({ page }) => {
     const { console } = await open(page, '/safety/rules');
     await page.getByTestId('rules.new').click();
-    await expect(page.getByTestId('rule.new_untested')).toContainText(
-      'A new rule can be tested once it’s approved.',
-    );
-    await expect(page.getByTestId('rule.test')).toHaveCount(0);
+    await expect(page.getByTestId('rule.form')).toBeVisible();
     await page.getByTestId('rule.send').click();
     await expect(page.getByTestId('rule.form')).toContainText('Fill this in.');
     expect(console.sent(CREATE)).toEqual([]);
@@ -349,6 +347,76 @@ test.describe('abuse rules (A17, P-0792)', () => {
     });
     expect(console.keys(CREATE)).toHaveLength(2);
     expect(new Set(console.keys(CREATE)).size).toBe(2);
+  });
+
+  // GAP-MOD09-90 (P-1205, TRX-979): a new rule is tried before it is sent for approval.
+  test('P-1205: a new rule is tried on a sample as the form holds it; a refused pattern is said under it', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/safety/rules/new');
+    await expect(page.getByTestId('rule.test')).toBeVisible();
+    // The form is checked first: nothing is sent while it has problems.
+    await page.getByTestId('rule.sample').fill('send it to my cash app');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('rule.test_draft_invalid')).toBeVisible();
+    expect(console.sent(TEST_NEW)).toEqual([]);
+    await page.getByTestId('rule.name').fill('Cash app asks');
+    await page.getByTestId('rule.kind').selectOption('keyword');
+    await page.getByTestId('rule.pattern').fill('my cash');
+    await page.getByTestId('rule.surface.message').check();
+    await page.getByTestId('rule.action').selectOption('block_inline');
+    await page.getByTestId('rule.sample_surface').selectOption('message');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('rule.test_rule')).toHaveText('Blocked where typed');
+    await expect(page.getByTestId('rule.test_rule_set')).toHaveText('Blocked where typed');
+    // Only live rules are named: the new rule has no key until it is approved.
+    await expect(page.getByTestId('rule.test_matched')).toHaveText('payments.cash_app');
+    expect(console.sent(TEST_NEW)).toEqual([
+      {
+        sample: 'send it to my cash app',
+        surface: 'message',
+        draft: {
+          kind: 'keyword',
+          pattern: 'my cash',
+          action: 'block_inline',
+          applies_to: ['message'],
+          locales: [],
+        },
+      },
+    ]);
+    // Nothing is sent for approval by trying it.
+    expect(console.sent(CREATE)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+    await page.evaluate(() => localStorage.setItem('mm-theme', 'dark'));
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await fontsReady(page);
+    expect(await violations(page)).toEqual([]);
+    // A pattern the server refuses is said under the pattern, in the console's words.
+    await page.getByTestId('rule.name').fill('Cash app asks');
+    await page.getByTestId('rule.kind').selectOption('regex');
+    await page.getByTestId('rule.pattern').fill('cash.?app');
+    await page.getByTestId('rule.surface.message').check();
+    await page.getByTestId('rule.sample').fill('my cash app is open');
+    console.answer(TEST_NEW, () =>
+      problem(422, 'validation', {
+        errors: [
+          {
+            path: 'draft.pattern',
+            code: 'invalid_format',
+            message: 'Refused (nested_quantifier) at position 4',
+          },
+        ],
+      }),
+    );
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('rule.pattern')).toHaveAccessibleDescription(
+      /Check Pattern: it isn.t in the right format\./,
+    );
+    await expect(page.getByTestId('rule.test_error')).toHaveText(
+      'The pattern was refused. The reason is under the pattern.',
+    );
+    await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
   });
 
   test('without abuse_rules.manage: no new rule, no change form; an unknown rule', async ({

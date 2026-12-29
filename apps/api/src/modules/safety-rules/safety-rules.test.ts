@@ -246,4 +246,131 @@ describe('the service', () => {
       matched_rule_keys: [],
     });
   });
+
+  // GAP-MOD09-90 (P-1205, TRX-979): a rule not yet saved, tried on a sample.
+  const draftOf = (extra: Record<string, unknown> = {}) => ({
+    kind: 'keyword' as const,
+    pattern: 'scam',
+    action: 'block_inline' as const,
+    applies_to: ['bio' as const],
+    locales: [],
+    ...extra,
+  });
+
+  test('P-1205: a new rule alone and beside the live set; only live rules are named', async () => {
+    const live = [
+      {
+        id: 'other',
+        key: 'a.other',
+        kind: 'keyword' as const,
+        pattern: 'money',
+        action: 'flag' as const,
+      },
+    ];
+    const rules = createSafetyRules({
+      store: store(),
+      source: { activeRules: () => Promise.resolve(live) },
+      logger,
+    });
+    expect(
+      await rules.testDraft({
+        sample: 'send money, scam',
+        surface: 'bio',
+        draft: draftOf(),
+      } as never),
+    ).toEqual({
+      rule: 'block_inline',
+      rule_set: 'block_inline',
+      // The draft has no key yet: the live rules that matched, never the draft's stand-in.
+      matched_rule_keys: ['a.other'],
+      counts: { sample_length: 16, matched_rules: 2 },
+    });
+    // Elsewhere (another surface or locale) the draft does not join the live set.
+    expect(
+      await rules.testDraft({
+        sample: 'scam',
+        surface: 'bio',
+        draft: draftOf({ applies_to: ['nickname'] }),
+      } as never),
+    ).toMatchObject({ rule: 'block_inline', rule_set: 'no_match', matched_rule_keys: [] });
+    expect(
+      await rules.testDraft({
+        sample: 'scam',
+        surface: 'bio',
+        locale: 'en',
+        draft: draftOf({ locales: ['fr'] }),
+      } as never),
+    ).toMatchObject({ rule: 'block_inline', rule_set: 'no_match' });
+  });
+
+  test('P-1205: past the regex cap the new rule waits; it never pushes a live rule out', async () => {
+    const live = [
+      {
+        id: 'r1',
+        key: 'a.live',
+        kind: 'regex' as const,
+        pattern: 'money',
+        action: 'flag' as const,
+        regexCap: 1,
+      },
+    ];
+    const rules = createSafetyRules({
+      store: store(),
+      source: { activeRules: () => Promise.resolve(live) },
+      logger,
+    });
+    expect(
+      await rules.testDraft({
+        sample: 'money scam',
+        surface: 'bio',
+        draft: draftOf({ kind: 'regex', pattern: 'sc.m' }),
+      } as never),
+    ).toEqual({
+      // Alone it runs; in the live set the cap is spent by the live rule.
+      rule: 'block_inline',
+      rule_set: 'flag',
+      matched_rule_keys: ['a.live'],
+      counts: { sample_length: 10, matched_rules: 1 },
+    });
+  });
+
+  test('P-1205: a catastrophic draft pattern is refused before anything runs', async () => {
+    // The coordinator's condition (28 Dec 2026): the same refusal as a saved rule, before any
+    // evaluation. The live set is never read, so the evaluator never starts.
+    let reads = 0;
+    const rules = createSafetyRules({
+      store: store(),
+      source: {
+        activeRules: () => {
+          reads += 1;
+          return Promise.resolve([]);
+        },
+      },
+      logger,
+    });
+    const refused = await rules
+      .testDraft({
+        sample: 'a'.repeat(2000),
+        surface: 'bio',
+        draft: draftOf({ kind: 'regex', pattern: NESTED_QUANTIFIER }),
+      } as never)
+      .catch((error: unknown) => error);
+    expect((refused as ProblemError).code).toBe('validation');
+    expect((refused as ProblemError).details).toMatchObject({
+      errors: [{ path: 'draft.pattern', message: 'Refused (nested_quantifier) at position 0' }],
+    });
+    expect(reads).toBe(0);
+    // Over the length cap is refused the same way.
+    const long = await rules
+      .testDraft({
+        sample: 'x',
+        surface: 'bio',
+        draft: draftOf({ kind: 'regex', pattern: 'x'.repeat(600) }),
+      } as never)
+      .catch((error: unknown) => error);
+    expect((long as ProblemError).details).toMatchObject({
+      errors: [{ path: 'draft.pattern', message: 'Refused (too_long) at position 512' }],
+    });
+    expect(reads).toBe(0);
+  });
 });

@@ -574,6 +574,143 @@ describe.skipIf(!url)('A12 badge review on PostgreSQL', () => {
     expect((await call(nowhere, 'POST', '/badges/claim-next')).status).toBe(404);
   });
 
+  describe('P-1211: the queue and claim-next follow CASE_QUEUE_ORDER (GAP-MOD04-26)', () => {
+    // QO, a reserved test code no other api suite uses, so only this block's applications list.
+    const QO = 'QO';
+    /**
+     * 55 submitted applications (one member each: a member has one open application), their cases
+     * in QO and claimed by `other` (so claim-next passes them over): every priority 1–5, SLAs on an
+     * 11-slot grid from 2.5 hours overdue, so ties in priority and SLA (broken by the application
+     * id) are common and SLA order differs from queue order. Seeded once for the block.
+     */
+    const seedQueue = async () => {
+      const users = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO users (email)
+        SELECT ${`badge.${run}.p1211.`} || i || '@example.test' FROM generate_series(0, 54) AS i
+        RETURNING id::text AS id`);
+      members.push(...users.map((row) => row.id));
+      const ids = sql`${`{${users.map((row) => row.id).join(',')}}`}::uuid[]`;
+      await database.db.execute(sql`
+        INSERT INTO transactions (user_id, product_id, price_id, provider, provider_transaction_id,
+                                  idempotency_key, kind, status, amount_usd_cents, payment_method,
+                                  environment)
+        SELECT u.id, p.id, pr.id, 'google_play', 'gp-p1211-' || u.id, 'k-p1211-' || u.id,
+               'purchase', 'succeeded', 100, 'store', 'sandbox'
+          FROM unnest(${ids}) AS u(id)
+          JOIN products p ON p.code = 'black_badge'
+          JOIN LATERAL (SELECT id FROM prices WHERE product_id = p.id AND provider = 'google_play'
+                         LIMIT 1) pr ON true`);
+      await database.db.execute(sql`
+        WITH a AS (
+          INSERT INTO badge_applications (user_id, status, steps_done, current_step,
+                                          payment_transaction_id, submitted_at, sla_due_at)
+          SELECT t.user_id, 'submitted', ${ALL_STEPS}::badge_step_t[], 'pay', t.id,
+                 now() - interval '1 hour', now() + interval '1 day'
+            FROM transactions t WHERE t.user_id = ANY(${ids})
+          RETURNING id, user_id)
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      priority, sla_due_at, status, claimed_by, claimed_at)
+        SELECT 'badge_review', k.user_id, 'badge_applications', k.id, ${QO}, 1 + (k.i * 7) % 5,
+               date_trunc('minute', now()) + ((k.i * 13) % 11 - 5) * interval '30 minutes',
+               'claimed', ${other.adminId}::uuid, now()
+          FROM (SELECT a.*, row_number() OVER (ORDER BY a.id) - 1 AS i FROM a) k`);
+      const ordered = await database.db.execute<{ id: string; priority: number }>(sql`
+        SELECT b.id::text AS id, c.priority FROM badge_applications b
+          JOIN moderation_cases c ON c.source_id = b.id AND c.kind = 'badge_review'
+         WHERE b.user_id = ANY(${ids})
+         ORDER BY c.priority DESC, c.sla_due_at ASC, b.id ASC`);
+      return {
+        expected: ordered.map((row) => row.id),
+        priorities: ordered.map((row) => row.priority),
+      };
+    };
+    let seeded: ReturnType<typeof seedQueue> | undefined;
+    const seedOnce = () => (seeded ??= seedQueue());
+    const pageOf = async (query: string) => {
+      const res = await call(global, 'GET', `/badges/queue?country=${QO}&${query}`);
+      expect(res.status).toBe(200);
+      return json(res);
+    };
+    const idsOf = (page: Json) => (page.items as Json[]).map((item) => item.id as string);
+
+    /** Walks every page forwards, then back from the last page; returns both, page by page. */
+    const walk = async (idsOf: (page: Json) => string[]) => {
+      const forward: string[][] = [];
+      let page = await pageOf('limit=25');
+      forward.push(idsOf(page));
+      while (page.next_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.next_cursor as string}`);
+        forward.push(idsOf(page));
+      }
+      const backward: string[][] = [];
+      while (page.prev_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.prev_cursor as string}`);
+        backward.unshift(idsOf(page));
+      }
+      return { forward, backward };
+    };
+
+    test('sla_due_at (the default) lists by priority, then SLA, then the application id', async () => {
+      const { expected, priorities } = await seedOnce();
+      const page = await pageOf('limit=100');
+      expect(idsOf(page)).toEqual(expected);
+      expect(idsOf(await pageOf('limit=100&sort=sla_due_at'))).toEqual(expected);
+      expect(priorities[0]).toBe(5);
+      expect(priorities.at(-1)).toBe(1);
+      expect(page.has_more).toBe(false);
+    });
+
+    test('pages of 25 cross priority boundaries forwards and backwards, each application once', async () => {
+      const { expected, priorities } = await seedOnce();
+      const { forward, backward } = await walk(idsOf);
+      expect(forward.map((ids) => ids.length)).toEqual([25, 25, 5]);
+      expect(forward.flat()).toEqual(expected);
+      expect(new Set(forward.flat()).size).toBe(55);
+      expect(backward).toEqual(forward.slice(0, -1));
+      // The pages break inside runs of one priority and cross from one priority to the next.
+      expect(new Set(priorities.slice(20, 30)).size).toBeGreaterThan(1);
+    });
+
+    test('a cursor of the old SLA-only key is a 422, never a page', async () => {
+      await seedOnce();
+      const first = await pageOf('limit=25');
+      const issued = JSON.parse(
+        Buffer.from(first.next_cursor as string, 'base64url').toString('utf8'),
+      ) as Json;
+      expect(issued).toMatchObject({ l: 'admin.badge_queue', s: 'sla_due_at' });
+      expect(issued.k).toMatch(/^[1-5],-?\d+$/);
+      const old = Buffer.from(
+        JSON.stringify({ ...issued, k: String(issued.k).split(',')[1] }),
+      ).toString('base64url');
+      const res = await call(global, 'GET', `/badges/queue?country=${QO}&limit=25&cursor=${old}`);
+      expect(res.status).toBe(422);
+      expect((await json(res)).errors).toEqual([expect.objectContaining({ path: 'cursor' })]);
+    });
+
+    test('claim-next takes the highest priority first, before an older, overdue case', async () => {
+      const reviewer = await makeAdmin('qoreviewer', { kind: 'country', value: QO });
+      // The block's other QO cases are live claims of `other`, so claim-next passes them over.
+      // Three queued: one overdue at the default priority, two at 5 due later.
+      const overdue = await application({ country: QO, slaHours: -48 });
+      const later = await application({ country: QO, slaHours: 30 });
+      const sooner = await application({ country: QO, slaHours: 20 });
+      await database.db.execute(sql`
+        UPDATE moderation_cases SET priority = 5
+         WHERE id = ANY(${`{${later.caseId},${sooner.caseId}}`}::uuid[])`);
+      const next = async () => {
+        const res = await call(reviewer, 'POST', '/badges/claim-next');
+        expect(res.status).toBe(200);
+        return ((await json(res)).application as Json).id;
+      };
+      expect([await next(), await next(), await next()]).toEqual([
+        sooner.appId,
+        later.appId,
+        overdue.appId,
+      ]);
+      expect((await call(reviewer, 'POST', '/badges/claim-next')).status).toBe(404);
+    });
+  });
+
   test('release: back to the queue and audited badge.release; only the holder releases', async () => {
     const { appId, caseId } = await application();
     await call(global, 'POST', `/badges/${appId}/claim`);
