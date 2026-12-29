@@ -118,6 +118,30 @@ test.describe('media review (A13, P-0891)', () => {
     );
   });
 
+  test('Back and Forward bring the label and country fields with the URL (P-1235)', async ({
+    page,
+  }) => {
+    await open(page, '/safety/media?label=nudity&country=NG');
+    await expect(page.getByTestId('media.label_filter')).toHaveValue('nudity');
+    await expect(page.getByTestId('media.country_filter')).toHaveValue('NG');
+    await expect(page.getByTestId('media.card')).toHaveCount(1);
+    // The tab link pushes a history entry without the filters (the filters themselves replace).
+    await page.getByTestId('media.tab_media').click();
+    await expect(page).toHaveURL((url) => url.pathname === '/safety/media' && url.search === '');
+    await expect(page.getByTestId('media.card')).toHaveCount(6);
+    await page.goBack();
+    await expect(page).toHaveURL((url) => url.searchParams.get('label') === 'nudity');
+    await expect(page.getByTestId('media.label_filter')).toHaveValue('nudity');
+    await expect(page.getByTestId('media.country_filter')).toHaveValue('NG');
+    await expect(page.getByTestId('media.card')).toHaveCount(1);
+    await expect(card(page, NUDITY)).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL((url) => url.search === '');
+    await expect(page.getByTestId('media.label_filter')).toHaveValue('');
+    await expect(page.getByTestId('media.country_filter')).toHaveValue('');
+    await expect(page.getByTestId('media.card')).toHaveCount(6);
+  });
+
   test('the face-match state and the upload range filter the grid and stay in the URL (P-0985)', async ({
     page,
   }) => {

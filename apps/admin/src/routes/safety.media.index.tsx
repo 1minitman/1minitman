@@ -69,6 +69,16 @@ function MediaQueue() {
   const [bulkRefusal, setBulkRefusal] = useState<MessageKey | null>(null);
   const [label, setLabel] = useState(search.label ?? '');
   const [country, setCountry] = useState(search.country ?? '');
+  // P-1235: Back/Forward changes the URL without remounting; the fields follow it, from page 1.
+  const [shownFor, setShownFor] = useState({ label: search.label, country: search.country });
+  if (shownFor.label !== search.label || shownFor.country !== search.country) {
+    setShownFor({ label: search.label, country: search.country });
+    setLabel(search.label ?? '');
+    setCountry(search.country ?? '');
+    setCursors([]);
+    setSelected(new Set());
+    setBulkRefusal(null);
+  }
 
   const go = (next: MediaSearch) => {
     setCursors([]);

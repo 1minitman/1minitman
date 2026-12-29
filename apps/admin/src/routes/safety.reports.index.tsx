@@ -55,6 +55,14 @@ function Reports() {
   const page = query.data;
   const [ref, setRef] = useState(search.public_ref ?? '');
   const [refInvalid, setRefInvalid] = useState(false);
+  // P-1235: Back/Forward changes the URL without remounting; the field follows it, from page 1.
+  const [shownFor, setShownFor] = useState(search.public_ref);
+  if (shownFor !== search.public_ref) {
+    setShownFor(search.public_ref);
+    setRef(search.public_ref ?? '');
+    setRefInvalid(false);
+    setCursors([]);
+  }
 
   const update = (next: Record<string, unknown>) => {
     setCursors([]);

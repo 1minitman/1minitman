@@ -75,6 +75,14 @@ function Feedback() {
   });
   const [screen, setScreen] = useState(search.screen ?? '');
   const [version, setVersion] = useState(search.version ?? '');
+  // P-1235: Back/Forward changes the URL without remounting; the fields follow it, from page 1.
+  const [shownFor, setShownFor] = useState({ screen: search.screen, version: search.version });
+  if (shownFor.screen !== search.screen || shownFor.version !== search.version) {
+    setShownFor({ screen: search.screen, version: search.version });
+    setScreen(search.screen ?? '');
+    setVersion(search.version ?? '');
+    setCursors([]);
+  }
   const countries = me ? scopedCountries(me.permissions) : null;
   const page = query.data;
   const rows = page?.items ?? [];
