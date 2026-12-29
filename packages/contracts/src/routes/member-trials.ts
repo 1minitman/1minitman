@@ -2,7 +2,7 @@ import { createRoute } from '@hono/zod-openapi';
 import { MemberTrialSchema } from '../schemas/member-billing';
 import { TrialEligibilitySchema, TrialStartedSchema } from '../schemas/member-trials';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
-import { memberGuardProblems } from './member-guard';
+import { BILLING_READ_STATUSES, memberGuardProblems } from './member-guard';
 
 // MOD-10-API-06 (P-0513; TRX-300; BL7, B11; rule 12). The trial is once per verified person: the
 // identity is the member's face dedupe fingerprint, hashed (never the account). Store trials are
@@ -23,7 +23,7 @@ export const trialEligibilityRoute = createRoute({
     'offers the store trial (Play: the developer-determined offer; App Store: the trial product) ' +
     'only when this says eligible.',
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'dependency_unavailable'),
+    ...problemResponses(...memberGuardProblems(BILLING_READ_STATUSES), 'dependency_unavailable'),
     200: { description: 'Eligibility and the live trial.', content: json(TrialEligibilitySchema) },
   },
 });

@@ -1,4 +1,5 @@
 import {
+  BILLING_READ_STATUSES,
   memberBillingHistoryRoute,
   memberBillingRestoreRoute,
   memberBillingRoute,
@@ -36,9 +37,11 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
     return dep;
   };
   const member = deps.guards.requireMember();
+  // P-1245 (TRX-1019): billing stays readable while restricted or suspended (plan §6).
+  const reader = deps.guards.requireMember({ allow: BILLING_READ_STATUSES });
   const limited = rateLimit(deps.rateLimits, BILLING_READS_POLICY);
   for (const path of ['/me/billing', '/me/billing/history', '/me/invoices/:id/pdf']) {
-    router.on('GET', path, member);
+    router.on('GET', path, reader);
     router.on('GET', path, limited);
   }
   router.on('POST', '/billing/restore', member);
@@ -46,7 +49,6 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
 
   router.openapi(memberBillingRestoreRoute, async (c) => {
     const outcome = await need(deps.billing).requestRestore(currentMember(c).memberId);
-    if (outcome === 'restricted') throw new ProblemError('restricted');
     c.header('Cache-Control', 'no-store');
     const restore = outcome.recorded ? ('requested' as const) : ('already_requested' as const);
     return c.json({ restore, billing: outcome.billing }, 202);
@@ -54,7 +56,6 @@ export const mountMemberBillingRoutes = (router: Router, deps: MemberBillingRout
 
   router.openapi(memberBillingRoute, async (c) => {
     const billing = await need(deps.billing).billing(currentMember(c).memberId);
-    if (billing === 'restricted') throw new ProblemError('restricted');
     c.header('Cache-Control', 'no-store');
     return c.json(billing, 200);
   });

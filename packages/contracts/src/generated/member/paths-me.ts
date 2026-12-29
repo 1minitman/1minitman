@@ -5004,7 +5004,7 @@ export interface paths {
         };
         /**
          * The member's billing
-         * @description BL1: the plan, the live subscription and where it is billed, the banner the app shows, the saved web card (brand, last four and expiry only), the trial and the store link. 403 `restricted` while a restriction is live.
+         * @description BL1: the plan, the live subscription and where it is billed, the banner the app shows, the saved web card (brand, last four and expiry only), the trial and the store link. A restricted or suspended member reads it too (P-1245).
          */
         get: {
             parameters: {
@@ -5033,7 +5033,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked */
+                /** @description `suspended`: Account suspended; `ip_blocked`: IP blocked */
                 403: {
                     headers: {
                         [name: string]: unknown;

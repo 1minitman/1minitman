@@ -111,6 +111,18 @@ export const KEEP_MEMBER_STATUSES: readonly AccountStatus[] = [
 ];
 
 /**
+ * The billing reads (BL1, BL2, the invoice PDF, the trial state) and a Flutterwave plan's cancel
+ * (P-1245, TRX-1019): billing stays readable, and what a member pays for stays cancellable, while
+ * restricted or suspended (MOD-10 plan §6, "Restricted and suspended"). Everything else refuses a
+ * suspended member as before.
+ */
+export const BILLING_READ_STATUSES: readonly AccountStatus[] = [
+  'active',
+  'restricted',
+  'suspended',
+];
+
+/**
  * The answer for a status a route does not accept (GAP-MOD03-62, rule 26): `onboarding` resumes
  * sign-up, `suspended` and `banned` go to H6, `deletion_pending` to AS5, and a deleted or missing
  * account ends the session. An `active` or `restricted` member outside a narrower list gets 409

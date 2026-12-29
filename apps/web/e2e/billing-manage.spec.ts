@@ -494,3 +494,24 @@ test('cancel, then Keep in the same view: the cancel line goes and a new cancel 
   expect(keys).toHaveLength(2);
   expect(keys[1]).not.toBe(keys[0]);
 });
+
+// P-1245 (TRX-1019; MOD-10 plan §6 "Restricted and suspended"): a restricted member still sees
+// BL1 and can cancel what they pay for. The API answers both for them now.
+test('P-1245: a restricted member sees their plan and can cancel it', async ({ page }) => {
+  const seen = await signedIn(page, {
+    'POST /v1/auth/refresh': () => ({ json: { ...SIGNED_IN, account_status: 'restricted' } }),
+    'GET /v1/me': () => ({ json: { ...ME, status: 'restricted', is_verified: true } }),
+    'POST /v1/billing/flutterwave/subscription/cancel': () => ({
+      status: 202,
+      json: { cancel_at_period_end: true, ends_at: '2027-01-10T12:00:00.000Z' },
+    }),
+  });
+  await page.goto('/');
+  await page.getByTestId('manage.open').click();
+  await page.getByTestId('manage.cancel').click();
+  await expect(page.getByTestId('manage.cancelled')).toContainText(
+    'Cancelled. Your plan ends on 10 Jan 2027.',
+  );
+  expect(sent(seen, 'GET /v1/me/billing').length).toBeGreaterThan(0);
+  expect(sent(seen, 'POST /v1/billing/flutterwave/subscription/cancel')).toHaveLength(1);
+});

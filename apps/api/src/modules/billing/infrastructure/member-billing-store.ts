@@ -16,8 +16,8 @@ import { bannerOf, billedViaOf, type LiveSubscription } from '../domain/banner';
 // here selects a column the member API may not read.
 
 export interface MemberBillingStore {
-  /** BL1; `restricted` while a restriction is live (plan §4.1). */
-  billing(memberId: string): Promise<MemberBilling | 'restricted'>;
+  /** BL1, also while restricted or suspended (P-1245, TRX-1019; plan §6). */
+  billing(memberId: string): Promise<MemberBilling>;
   /** BL2, newest first; only the given environments (GAP-MOD10-35). */
   history(memberId: string, query: CursorQuery): Promise<BillingHistoryPage>;
   /** The storage key of the member's own rendered invoice; `null` while unrendered. */
@@ -25,12 +25,9 @@ export interface MemberBillingStore {
   /**
    * BL1 "Restore purchases" (MOD-10-API-05b, P-0511; TRX-299): records the member's restore for
    * `billing.sync`, at most once per member per clock hour (`recorded` false when this hour's was
-   * already recorded: it is not run again), and answers BL1 as it stands; `restricted` records
-   * nothing.
+   * already recorded: it is not run again), and answers BL1 as it stands.
    */
-  requestRestore(
-    memberId: string,
-  ): Promise<{ billing: MemberBilling; recorded: boolean } | 'restricted'>;
+  requestRestore(memberId: string): Promise<{ billing: MemberBilling; recorded: boolean }>;
 }
 
 /**
@@ -74,13 +71,12 @@ export const createMemberBillingStore = (
   const store: MemberBillingStore = {
     billing: (memberId) =>
       withMemberTx(database, memberId, async (tx) => {
-        const [me] = await rows<{ plan: 'free' | 'premium' | 'gold'; is_restricted: boolean }>(
+        const [me] = await rows<{ plan: 'free' | 'premium' | 'gold' }>(
           tx,
-          sql`SELECT plan::text AS plan, is_restricted FROM v_member_entitlements
+          sql`SELECT plan::text AS plan FROM v_member_entitlements
              WHERE user_id = ${memberId}::uuid`,
         );
         if (!me) throw new Error('member without an entitlement row');
-        if (me.is_restricted) return 'restricted';
         const [sub] = await rows<{
           plan: 'premium' | 'gold';
           status: LiveSubscription['status'];
@@ -260,7 +256,6 @@ export const createMemberBillingStore = (
 
     requestRestore: async (memberId) => {
       const billing = await store.billing(memberId);
-      if (billing === 'restricted') return 'restricted';
       // The server names the member; the row's only power is a re-read of that member's record
       // (P-0511). The webhook intake stores an outside RESTORE as ignored, so only these rows act.
       // P-1000: dedupe only while this hour's restore is still waiting, since its re-read covers

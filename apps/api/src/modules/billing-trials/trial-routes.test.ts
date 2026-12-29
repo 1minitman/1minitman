@@ -17,7 +17,7 @@ import { mountTrialRoutes, refusalOf, type Trials } from './index';
 
 const MEMBER = '0190a000-0000-7000-8000-000000000513';
 
-const ports = (): MemberAuthPorts => ({
+const ports = (status = 'active'): MemberAuthPorts => ({
   tokens: {
     verify: (token) =>
       Promise.resolve(
@@ -26,7 +26,7 @@ const ports = (): MemberAuthPorts => ({
   },
   denyList: { isDenied: () => Promise.resolve(false) },
   recentAuth: { isRecent: () => Promise.resolve(false) },
-  accountStatus: { statusOf: () => Promise.resolve('active' as never) },
+  accountStatus: { statusOf: () => Promise.resolve(status as never) },
 });
 
 const policy = (key: string) => ({
@@ -39,7 +39,7 @@ const policy = (key: string) => ({
   isActive: true,
 });
 
-const app = async (trials?: Trials) => {
+const app = async (trials?: Trials, status = 'active') => {
   const policies = createPolicyStore(
     staticPolicySource([policy('billing.trial'), policy('billing.reads')]),
   );
@@ -50,7 +50,7 @@ const app = async (trials?: Trials) => {
   root.notFound(notFoundHandler);
   const v1 = createRouter().basePath('/v1') as Router;
   mountTrialRoutes(v1, {
-    guards: createMemberGuards(ports()),
+    guards: createMemberGuards(ports(status)),
     rateLimits: { policies, limiter: createMemoryRateLimiter() },
     ...(trials ? { trials } : {}),
   });
@@ -139,5 +139,52 @@ describe('refusalOf (0129 SQLSTATEs)', () => {
       null,
       null,
     ]);
+  });
+});
+
+describe('P-1245 (TRX-1019): the trial state stays readable while restricted or suspended', () => {
+  const service = (calls: string[]): Trials => ({
+    eligibility: (id) => {
+      calls.push(`eligibility:${id}`);
+      return Promise.resolve({ eligible: false, trial_days: 3, reason: null, trial: null });
+    },
+    start: (id) => {
+      calls.push(`start:${id}`);
+      return Promise.resolve({
+        trial: 'starting',
+        started_at: trial.started_at,
+        ends_at: trial.ends_at,
+      });
+    },
+    cancel: (id) => {
+      calls.push(`cancel:${id}`);
+      return Promise.resolve({ trial: 'cancelled', ...trial });
+    },
+  });
+
+  test('restricted: the trial state, start and cancel all answer (no new block)', async () => {
+    const calls: string[] = [];
+    const root = await app(service(calls), 'restricted');
+    expect((await call(root, 'GET', '/billing/trial')).status).toBe(200);
+    expect((await call(root, 'POST', '/billing/trial/start')).status).toBe(202);
+    expect((await call(root, 'POST', '/billing/trial/cancel')).status).toBe(200);
+    expect(calls).toEqual([`eligibility:${MEMBER}`, `start:${MEMBER}`, `cancel:${MEMBER}`]);
+  });
+
+  test('suspended: the trial state answers; start and cancel are refused 403 suspended', async () => {
+    const calls: string[] = [];
+    const root = await app(service(calls), 'suspended');
+    expect((await call(root, 'GET', '/billing/trial')).status).toBe(200);
+    for (const path of ['/billing/trial/start', '/billing/trial/cancel']) {
+      const res = await call(root, 'POST', path);
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { type: string }).type).toEndWith('suspended');
+    }
+    expect(calls).toEqual([`eligibility:${MEMBER}`]);
+  });
+
+  test('banned: the trial state stays refused (positive control)', async () => {
+    const root = await app(service([]), 'banned');
+    expect((await call(root, 'GET', '/billing/trial')).status).toBe(403);
   });
 });

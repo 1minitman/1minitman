@@ -22,7 +22,7 @@ import {
   MemberBillingSchema,
 } from '../schemas/member-billing';
 import { MEMBER_TOKEN_SECURITY, problemResponses, RATE_LIMIT_POLICY_EXTENSION } from './operation';
-import { memberGuardProblems } from './member-guard';
+import { BILLING_READ_STATUSES, memberGuardProblems } from './member-guard';
 
 // BL1 and BL2, read-only (MOD-10-API-05a, P-0510; plan §4.1; TRX-298). Every route takes the
 // member access token and reads only the member's own rows (row-level security, migration 0118).
@@ -41,10 +41,10 @@ export const memberBillingRoute = createRoute({
   summary: "The member's billing",
   description:
     'BL1: the plan, the live subscription and where it is billed, the banner the app shows, the ' +
-    'saved web card (brand, last four and expiry only), the trial and the store link. 403 ' +
-    '`restricted` while a restriction is live.',
+    'saved web card (brand, last four and expiry only), the trial and the store link. A restricted ' +
+    'or suspended member reads it too (P-1245).',
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'restricted'),
+    ...problemResponses(...memberGuardProblems(BILLING_READ_STATUSES)),
     200: { description: 'The billing state.', content: json(MemberBillingSchema) },
   },
 });
@@ -59,7 +59,7 @@ export const memberBillingHistoryRoute = createRoute({
     "pages. Only the deployment's own environment: sandbox rows never show in production.",
   request: { query: BillingHistoryQuerySchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation'),
+    ...problemResponses(...memberGuardProblems(BILLING_READ_STATUSES), 'validation'),
     200: { description: 'A page of payments.', content: json(BillingHistoryPageSchema) },
   },
 });
@@ -74,7 +74,12 @@ export const memberInvoicePdfRoute = createRoute({
     'invoice; 409 `not_rendered` while the PDF is being made.',
   request: { params: InvoiceParamSchema },
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'validation', 'not_found', 'not_rendered'),
+    ...problemResponses(
+      ...memberGuardProblems(BILLING_READ_STATUSES),
+      'validation',
+      'not_found',
+      'not_rendered',
+    ),
     200: { description: 'The link.', content: json(InvoicePdfLinkSchema) },
   },
 });
@@ -271,7 +276,7 @@ export const flutterwaveSubscriptionCancelRoute = createRoute({
   responses: {
     ...problemResponses(
       'validation',
-      ...memberGuardProblems(),
+      ...memberGuardProblems(BILLING_READ_STATUSES),
       'web_only',
       ...LIVE_PLAN,
       'rate_limited',
@@ -364,7 +369,7 @@ export const memberBillingRestoreRoute = createRoute({
     'restore runs per member per clock hour: a repeat within the hour is answered ' +
     '`already_requested` and not run again. 202 with BL1 as it stands now.',
   responses: {
-    ...problemResponses(...memberGuardProblems(), 'restricted'),
+    ...problemResponses(...memberGuardProblems()),
     202: { description: 'The restore is requested.', content: json(BillingRestoreSchema) },
   },
 });
