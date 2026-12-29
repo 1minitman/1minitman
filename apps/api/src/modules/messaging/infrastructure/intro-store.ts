@@ -10,7 +10,7 @@ import {
 import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import type { SignedMedia } from '../application/chat-ports';
 import { messageSurface } from '../domain/send';
@@ -28,6 +28,7 @@ import {
   textLength,
   type IntroState,
 } from '../domain/intro';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // `POST /v1/intros/{id}/open` and `/message` (MOD-08-API-03, P-0446, TRX-247; plan §4.3 rules 1–3,
 // 13). Each runs in the member's transaction under the participant policies of TRX-243. Message
@@ -53,7 +54,7 @@ export interface IntroPresence {
 /** P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. */
 export const redisIntroPresence = (
   redis: PresenceRedis,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): IntroPresence => ({
   mark: async (sessionId, userId) => {
     await withTimeout(

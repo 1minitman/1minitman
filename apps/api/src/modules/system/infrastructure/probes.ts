@@ -1,9 +1,10 @@
 import { WORKER_HEARTBEAT_KEY } from '@1minitman/contracts';
 import { LATEST_MIGRATION, type Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { DependencyProbe } from '../domain/dependency-probe';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 /** P-1022 (TRX-798): the Redis probe gives up at this many times the command timeout. */
 export const PROBE_TIMEOUT_FACTOR = 10;
@@ -23,7 +24,7 @@ export const postgresProbe = (database: Database): DependencyProbe => ({
  */
 export const redisProbe = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): DependencyProbe => ({
   name: 'redis',
   ping: async () => {
@@ -62,7 +63,7 @@ export const migrationsProbe = (
 export const workerHeartbeatReader =
   (
     redis: Pick<RedisClient, 'send'>,
-    timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+    timeoutMs: LiveNumber = defaultRedisCommandTimeout,
     key: string = WORKER_HEARTBEAT_KEY,
   ) =>
   async (): Promise<string | null> => {

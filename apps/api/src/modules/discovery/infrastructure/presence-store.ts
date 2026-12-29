@@ -1,7 +1,7 @@
 import { withMemberTx, type Database } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
-import { presenceKey, REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { presenceKey, withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import {
   HIDDEN,
@@ -12,6 +12,7 @@ import {
   type SavedPreference,
 } from '../application/presence';
 import { PRESENCE_VALUES } from '../domain/status';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // Redis and PostgreSQL behind the presence writer (P-0437; TRX-238).
 
@@ -29,7 +30,7 @@ const asSaved = (value: string | null): SavedPreference | null =>
 /** P-1022 (TRX-798): each command has the live `vendors.redis.command_timeout_ms`. */
 export const redisLivePresence = (
   redis: Pick<RedisClient, 'send' | 'del' | 'get'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): LivePresenceStore => ({
   async put(userId, presence, onlyIfLive) {
     await withTimeout(

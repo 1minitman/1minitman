@@ -1,7 +1,8 @@
 import type { RedisClient } from 'bun';
 import type { Logger } from '../logger';
 import type { LiveNumber } from '../settings/live-settings';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from './timeout';
+import { withTimeout } from './timeout';
+import { defaultRedisCommandTimeout } from '../redis-timeouts';
 
 /** A message handed to the local listeners of a channel, exactly as it was published. */
 export type RelayListener = (message: string) => void;
@@ -112,7 +113,7 @@ export const createRedisRelay = ({
   subscriber,
   publisher,
   logger,
-  timeoutMs = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs = defaultRedisCommandTimeout,
 }: RedisRelayDeps): Relay => {
   const listeners = createListenerTable(logger);
   // One Redis-side listener per channel; Bun keeps its own list, which a reconnect leaves stale.

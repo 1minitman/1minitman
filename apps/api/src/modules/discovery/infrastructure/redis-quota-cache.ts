@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { QuotaCache, QuotaSnapshot } from '../application/spec-quota';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // `quota:specs:{member_id}:{local_day}` [DD §14] (MOD-07 plan §3.1): the fast path of the
 // spec-view quota (MOD-07-API-03, P-0429). A hash `{used, limit}` (`limit` is `none` for no daily
@@ -55,7 +56,7 @@ const count = (value: unknown): number | null => {
 /** `prefix` is for tests on the shared development Redis; production uses none. */
 export const redisQuotaCache = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: LiveNumber = QUOTA_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
   prefix = '',
 ): QuotaCache => ({
   async get(memberId, localDay) {

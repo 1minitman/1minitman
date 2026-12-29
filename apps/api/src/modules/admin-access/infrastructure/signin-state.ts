@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { RedisClient } from 'bun';
 import type { PendingSignIn, SignInState } from '../application/sign-in-ports';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 export type { PendingSignIn, SignInState };
 
@@ -97,7 +98,7 @@ export const createRedisSignInState = (
   // `vendors.redis.command_timeout_ms`. A timeout rejects as a Redis failure does, so a pending
   // sign-in is never read as present, a TOTP step never counts as claimed and no turn is granted:
   // the sign-in is refused, never let through.
-  const timeoutMs = options.timeoutMs ?? REALTIME_REDIS_TIMEOUT_MS;
+  const timeoutMs = options.timeoutMs ?? defaultRedisCommandTimeout;
   const redis = {
     send: (command: string, args: string[]): Promise<unknown> =>
       withTimeout(client.send(command, args), timeoutMs, `admin sign-in ${command}`),

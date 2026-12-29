@@ -2,7 +2,7 @@ import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { sessionDenyKey } from '../../../platform/auth';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import type { NotificationOutbox } from '../../notifications';
 import type {
@@ -14,6 +14,7 @@ import type {
 } from '../application/onboarding';
 import type { SignupPath } from '../domain/onboarding';
 import { DENY_SECONDS } from './token-sessions';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // PostgreSQL side of onboarding (MOD-03-API-03b). Every call runs in one member transaction with
 // the `users` row locked, so two saves of one account never interleave. `profiles` is reached
@@ -187,7 +188,7 @@ export const postgresOnboardingStore = (
  */
 export const redisSessionCleanup = (
   redis: Pick<RedisClient, 'set' | 'del'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): SessionCleanup => ({
   async denySession(sessionId) {
     await withTimeout(
