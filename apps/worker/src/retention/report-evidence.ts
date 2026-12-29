@@ -1,9 +1,13 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
-import type { ObjectTarget } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import type { JobContext } from '../platform/job';
 import { releaseEvidenceAssets } from './evidence-release';
-import { deleteFrozenCopies, frozenCopyTarget, type FrozenCopyDeps } from './frozen-copies';
+import {
+  deleteFrozenCopies,
+  frozenCopyTarget,
+  type FrozenCopyDeps,
+  type FrozenCopyTarget,
+} from './frozen-copies';
 import type { RetentionPart } from './parts';
 
 // The report-evidence part of `retention.purge` (MOD-16-WRK-03, P-0652; TRX-433; coordinator,
@@ -79,7 +83,7 @@ export interface ReportEvidenceCounts {
 export interface ReportEvidenceOptions {
   signal?: AbortSignal;
   /** Where the rows' frozen copies are deleted (P-1063); null or absent: rows with one wait. */
-  copies?: ObjectTarget | null;
+  copies?: FrozenCopyTarget | null;
   /** Tests only: rows per transaction. */
   batchSize?: number;
   /** Tests only: consider the evidence of these reports and no others (the suites share a database). */
@@ -115,7 +119,8 @@ const uuidLiteral = (ids: readonly string[] | undefined): string | null =>
   ids ? `{${ids.join(',')}}` : null;
 
 /** Without a store for frozen copies, a row that has one is not due (it waits for storage). */
-const copyDue = (copies: ObjectTarget | null) => (copies ? sql`true` : sql`e.frozen_key IS NULL`);
+const copyDue = (copies: FrozenCopyTarget | null) =>
+  copies ? sql`true` : sql`e.frozen_key IS NULL`;
 
 /** One batch in one transaction; answers the rows deleted and the assets released. */
 const purgeBatch = (
@@ -123,7 +128,7 @@ const purgeBatch = (
   months: number,
   scope: string | null,
   size: number,
-  copies: ObjectTarget | null,
+  copies: FrozenCopyTarget | null,
   signal?: AbortSignal,
 ) =>
   withWorkerTx(database, async (tx) => {

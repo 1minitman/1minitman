@@ -65,8 +65,58 @@ describe('the evidence token (P-1055)', () => {
     expect(own.storage).not.toBe(media);
     expect(own.storage!.presignDownload(ref).url).toContain('X-Amz-Credential=evidence-id');
     const shared = evidenceStorageFor(env, media);
-    expect(shared).toEqual({ storage: media, ownToken: false });
+    expect(shared).toEqual({ storage: media, ownToken: false, ownBucket: false });
     expect(shared.storage!.presignDownload(ref).url).toContain('X-Amz-Credential=media-id');
-    expect(evidenceStorageFor(env, null)).toEqual({ storage: null, ownToken: false });
+    expect(evidenceStorageFor(env, null)).toEqual({
+      storage: null,
+      ownToken: false,
+      ownBucket: false,
+    });
+  });
+});
+
+describe('the evidence bucket (P-1258, GAP-MOD04-57)', () => {
+  const ref = { bucket: 'originals' as const, key: 'e/u/m' };
+  const media = createR2Storage({ ...evidenceR2Config({ ...env, R2_BUCKET_EVIDENCE: 'o' })! });
+
+  test('unset: evidence stays in originals', () => {
+    expect(evidenceR2Config({ ...env, R2_BUCKET_EVIDENCE: '' })).toBeNull();
+    expect(evidenceStorageFor({ ...env, R2_BUCKET_EVIDENCE: '' }, media).storage).toBe(media);
+  });
+
+  test('set alone: evidence’s originals are the evidence bucket, signed with the media token', () => {
+    const config = evidenceR2Config({ ...env, R2_BUCKET_EVIDENCE: 'evidence' })!;
+    expect(config.buckets).toEqual({
+      quarantine: 'q',
+      originals: 'evidence',
+      variants: 'v',
+      exports: 'x',
+      backups: 'b',
+    });
+    expect(config.accessKeyId).toBe('media-id');
+    const own = evidenceStorageFor({ ...env, R2_BUCKET_EVIDENCE: 'evidence' }, media);
+    expect([own.ownToken, own.ownBucket]).toEqual([false, true]);
+    const url = own.storage!.presignDownload(ref).url;
+    expect(url).toContain('/evidence/e/u/m');
+    expect(url).not.toContain('/o/e/u/m');
+  });
+
+  test('with the evidence token: its bucket and its token; uploads stay in quarantine', () => {
+    const own = evidenceStorageFor(
+      {
+        ...env,
+        R2_BUCKET_EVIDENCE: 'evidence',
+        R2_EVIDENCE_ACCESS_KEY_ID: 'evidence-id',
+        R2_EVIDENCE_SECRET_ACCESS_KEY: 'evidence-secret',
+      },
+      media,
+    );
+    expect([own.ownToken, own.ownBucket]).toEqual([true, true]);
+    const url = own.storage!.presignDownload(ref).url;
+    expect(url).toContain('/evidence/e/u/m');
+    expect(url).toContain('X-Amz-Credential=evidence-id');
+    expect(own.storage!.presignDownload({ bucket: 'quarantine', key: 'e/u/m' }).url).toContain(
+      '/q/e/u/m',
+    );
   });
 });

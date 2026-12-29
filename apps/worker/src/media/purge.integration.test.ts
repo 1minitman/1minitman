@@ -187,6 +187,40 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge media par
     for (const key of notYet.variantKeys) expect(has('media-variants', key)).toBe(true);
   });
 
+  // P-1258 (TRX-1032; GAP-MOD04-57): an evidence asset's clean copy is in the evidence bucket
+  // once one is set, and may still be in `originals` (copied, never moved): both go; a profile
+  // photo is deleted from `originals` only.
+  test('with an evidence bucket: an evidence asset leaves it and the media originals; a photo only originals', async () => {
+    const withBucket = (): MediaStorage => {
+      const ready = storage();
+      if (!ready.ok) throw new Error('expected storage');
+      return {
+        ...ready,
+        evidence: {
+          quarantine: target('media-quarantine'),
+          originals: target('evidence'),
+          previousOriginals: target('media-originals'),
+        },
+      };
+    };
+    const evidence = await asset({ kind: 'evidence', deletedDaysAgo: 31, purgeInDays: -1 });
+    s3.seed('evidence', evidence.key, bytes, 'image/jpeg');
+    const photo = await asset({ deletedDaysAgo: 31, purgeInDays: -1 });
+    s3.seed('evidence', photo.key, bytes, 'image/jpeg');
+    await runMediaPurge(
+      { storage: withBucket, appEnv: 'test', now: () => NOW },
+      { database: worker, logger: recordingLogger() },
+    );
+    expect(await exists(evidence.id)).toBe(false);
+    expect(has('evidence', evidence.key)).toBe(false);
+    expect(has('media-originals', evidence.key)).toBe(false);
+    expect(has('media-quarantine', evidence.key)).toBe(false);
+    expect(await exists(photo.id)).toBe(false);
+    expect(has('media-originals', photo.key)).toBe(false);
+    // A photo is never looked for in the evidence bucket.
+    expect(has('evidence', photo.key)).toBe(true);
+  });
+
   test('a second run changes nothing (idempotent)', async () => {
     const due = await asset({ deletedDaysAgo: 40, purgeInDays: -10 });
     await purge();
