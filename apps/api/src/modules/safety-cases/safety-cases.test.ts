@@ -263,7 +263,7 @@ describe('the service: events after commit', () => {
 });
 
 describe('the hub adapter', () => {
-  test('case.claimed, case.updated and queue.counts go to cases.read, scoped by queue and country', async () => {
+  test('case.claimed, case.updated and queue.counts go to cases.read, scoped by queue, country and claimant (P-1236)', async () => {
     const sent: unknown[] = [];
     const events = safetyCaseEvents({
       publishToAll: (event) => {
@@ -272,26 +272,32 @@ describe('the hub adapter', () => {
       },
     });
     await events.caseClaimed({ queue: 'report', caseIds: [ME], claimedBy: ME, country: 'NG' });
-    await events.caseUpdated({ queue: 'report', caseIds: [ME], status: 'decided', country: null });
+    await events.caseUpdated({
+      queue: 'report',
+      caseIds: [ME],
+      status: 'decided',
+      country: null,
+      claimedBy: null,
+    });
     await events.queueCounts({ queue: 'report', country: 'GH' });
     expect(sent).toEqual([
       {
         type: 'case.claimed',
         data: { queue: 'report', case_ids: [ME], media_id: null, claimed_by: ME },
         permission: 'cases.read',
-        scope: { queue: 'report', country: 'NG' },
+        scope: { rule: 'cases', queue: 'report', country: 'NG', owner: ME },
       },
       {
         type: 'case.updated',
         data: { queue: 'report', case_ids: [ME], status: 'decided' },
         permission: 'cases.read',
-        scope: { queue: 'report' },
+        scope: { rule: 'cases', queue: 'report' },
       },
       {
         type: 'queue.counts',
         data: { queue: 'report' },
         permission: 'cases.read',
-        scope: { queue: 'report', country: 'GH' },
+        scope: { rule: 'cases', queue: 'report', country: 'GH' },
       },
     ]);
   });

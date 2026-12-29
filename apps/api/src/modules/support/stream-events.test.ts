@@ -34,23 +34,31 @@ const fakeStore = (): SupportStore =>
   }) as unknown as SupportStore;
 
 describe('support admin stream events (P-1202)', () => {
-  test('a safety ticket goes to cases.read, any other to support.tickets; the country scopes it', async () => {
+  test('a safety ticket goes to cases.read, any other to support.tickets; country and assignee scope it (P-1236)', async () => {
     const r = recording();
     const events = supportStreamEvents(r.hub, r.logger);
-    await events.ticketAssigned({ id: TICKET, channel: 'safety', country: null }, null);
-    await events.queueChanged({ id: TICKET, channel: 'web_form', country: 'GH' });
+    await events.ticketAssigned(
+      { id: TICKET, channel: 'safety', country: null, assignedAdminId: null },
+      null,
+    );
+    await events.queueChanged({
+      id: TICKET,
+      channel: 'web_form',
+      country: 'GH',
+      assignedAdminId: 'adm-9',
+    });
     expect(r.published).toEqual([
       {
         type: 'support.ticket.assigned',
         data: { ticket_id: TICKET, assignee_admin_id: null },
         permission: 'cases.read',
-        scope: {},
+        scope: { rule: 'tickets' },
       },
       {
         type: 'queue.counts',
         data: { queue: 'support' },
         permission: 'support.tickets',
-        scope: { country: 'GH' },
+        scope: { rule: 'tickets', country: 'GH', owner: 'adm-9' },
       },
     ]);
   });
@@ -61,7 +69,11 @@ describe('support admin stream events (P-1202)', () => {
       { publishToAll: () => Promise.reject(new TypeError('down')) },
       { warn: (message: string, fields: unknown) => void warned.push({ message, fields }) },
     );
-    await events.messageNew({ id: TICKET, channel: 'in_app', country: 'NG' }, MESSAGE, 'note');
+    await events.messageNew(
+      { id: TICKET, channel: 'in_app', country: 'NG', assignedAdminId: null },
+      MESSAGE,
+      'note',
+    );
     expect(warned).toEqual([
       {
         message: 'support admin event not published',
@@ -73,7 +85,7 @@ describe('support admin stream events (P-1202)', () => {
   test('the member’s open and reply announce their message and the queue; a lookup that fails or finds nothing sends nothing', async () => {
     const r = recording();
     const events = supportStreamEvents(r.hub, r.logger);
-    const ticket = { id: TICKET, channel: 'in_app', country: 'NG' };
+    const ticket = { id: TICKET, channel: 'in_app', country: 'NG', assignedAdminId: null };
     const store = withSupportStreamEvents(
       fakeStore(),
       events,
@@ -111,7 +123,7 @@ describe('support admin stream events (P-1202)', () => {
   });
 
   test('without a stream nothing is sent', async () => {
-    const ticket = { id: TICKET, channel: 'in_app', country: null };
+    const ticket = { id: TICKET, channel: 'in_app', country: null, assignedAdminId: null };
     await noSupportStreamEvents.messageNew(ticket, MESSAGE, 'member');
     await noSupportStreamEvents.ticketAssigned(ticket, null);
     await noSupportStreamEvents.queueChanged(ticket);

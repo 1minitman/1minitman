@@ -8,7 +8,7 @@ import { decodeQueueCursor, encodeQueueCursor, statusAfterStep } from './domain/
 // and the service's events (after the write; a failed event is logged by id, never undoes it).
 
 const ROW = { id: '0190a5a0-0000-7000-8000-000000000001' } as EscalationWritten['row'];
-const written: EscalationWritten = { row: ROW, country: 'NG' };
+const written: EscalationWritten = { row: ROW, country: 'NG', city: null, assignedAdminId: null };
 
 const recording = () => {
   const lines: { message: string; fields?: Record<string, unknown> }[] = [];

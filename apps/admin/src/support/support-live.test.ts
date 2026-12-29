@@ -36,20 +36,20 @@ const GLOBAL = { kind: 'global', value: null };
 const NG = { kind: 'country', value: 'NG' };
 
 describe('supportLiveFor', () => {
-  it('live only when every inbox permission held is held globally', () => {
+  it('live for any holder of an inbox permission, in any scope (P-1236)', () => {
     type Permissions = Parameters<typeof supportLiveFor>[0];
     const of = (...list: ReturnType<typeof permission>[]) => list as unknown as Permissions;
     expect(supportLiveFor(of(permission('support.tickets', [GLOBAL])))).toBe(true);
     expect(supportLiveFor(of(permission('support.tickets', [NG, GLOBAL])))).toBe(true);
     expect(supportLiveFor(of(permission('cases.read', [GLOBAL])))).toBe(true);
-    // A country holder receives nothing until scope matching (GAP-MOD01-20): it polls.
-    expect(supportLiveFor(of(permission('support.tickets', [NG])))).toBe(false);
-    // Global support but country cases: safety tickets in that country would not arrive.
+    // The stream now matches scope by the inbox's rule: a country holder is live too.
+    expect(supportLiveFor(of(permission('support.tickets', [NG])))).toBe(true);
     expect(
       supportLiveFor(of(permission('support.tickets', [GLOBAL]), permission('cases.read', [NG]))),
-    ).toBe(false);
+    ).toBe(true);
     // Other permissions do not count; none of the inbox's is not live.
     expect(supportLiveFor(of(permission('audit.read', [GLOBAL])))).toBe(false);
+    expect(supportLiveFor(of(permission('support.tickets', [])))).toBe(false);
     expect(supportLiveFor(of())).toBe(false);
     expect(supportLiveFor(undefined)).toBe(false);
   });

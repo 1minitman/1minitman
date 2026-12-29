@@ -25,8 +25,8 @@ import {
   decodeQueueCursor,
   encodeQueueCursor,
   ESCALATION_PERMISSION,
+  escalationInScope,
   isClosed,
-  SAFETY_DESK_QUEUE,
   statusAfterStep,
   URGENT_KINDS,
 } from '../domain/escalations';
@@ -79,13 +79,12 @@ const loadRow = async (tx: Tx, actor: EscalationActor, id: string, lock: boolean
   const row = rows[0];
   if (
     !row ||
-    !scopeAllows(
+    !escalationInScope(
       actor.scopes,
       {
         country: row.country,
         city: row.city_id === null ? null : String(row.city_id),
-        queue: SAFETY_DESK_QUEUE,
-        ownerAdminId: row.assigned_admin_id,
+        assignedAdminId: row.assigned_admin_id,
       },
       actor.adminId,
     )
@@ -97,7 +96,12 @@ const loadRow = async (tx: Tx, actor: EscalationActor, id: string, lock: boolean
 
 const written = async (tx: Tx, actor: EscalationActor, id: string): Promise<EscalationWritten> => {
   const row = await loadRow(tx, actor, id, false);
-  return { row: toEscalation(row), country: row.country };
+  return {
+    row: toEscalation(row),
+    country: row.country,
+    city: row.city_id === null ? null : String(row.city_id),
+    assignedAdminId: row.assigned_admin_id,
+  };
 };
 
 const refuseClosed = (row: Row) => {
@@ -430,7 +434,12 @@ export const postgresEscalationsStore = (
                                         AND rp.permission_key = ${ESCALATION_PERMISSION}
          WHERE u.status = 'active'
         ON CONFLICT (admin_id, dedupe_key) WHERE dedupe_key IS NOT NULL DO NOTHING`);
-      return { row: row as AdminEscalation, country: found.country };
+      return {
+        row: row as AdminEscalation,
+        country: found.country,
+        city: found.cityId,
+        assignedAdminId: row.assigned_admin_id,
+      };
     }),
 
   reveal: (actor, id, input) =>

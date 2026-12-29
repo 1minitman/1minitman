@@ -37,6 +37,7 @@ export {
   safetyTicketVisible,
   SUPPORT_TICKETS_PERMISSION,
   ticketPermission,
+  ticketStreamVisible,
   ticketVisible,
   type InboxTicketTarget,
   type SafetyTicketTarget,

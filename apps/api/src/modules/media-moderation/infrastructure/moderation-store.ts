@@ -25,6 +25,7 @@ import {
   type CaseRow,
   uuidArray,
 } from '../../review-queue/infrastructure/case-claims';
+import { reviewCaseInScope } from '../../review-queue/domain/scope';
 import type {
   CaseView,
   ModerationActor,
@@ -166,9 +167,13 @@ const mediaInScope = (
 ): boolean => {
   const queues = caseRows.length > 0 ? caseRows : [null];
   return queues.some((c) =>
-    scopeAllows(
+    reviewCaseInScope(
       actor.scopes,
-      { country: c?.country ?? row.country, queue: c?.kind ?? null, ownerAdminId: c?.claimed_by },
+      {
+        country: c?.country ?? row.country,
+        queue: c?.kind ?? null,
+        claimedBy: c?.claimed_by ?? null,
+      },
       actor.adminId,
     ),
   );

@@ -36,6 +36,9 @@ export interface EscalationActor {
 export interface EscalationWritten {
   row: AdminEscalation;
   country: string | null;
+  /** The member's city id, and who the escalation is assigned to: its stream scope (P-1236). */
+  city: string | null;
+  assignedAdminId: string | null;
 }
 
 export interface EscalationsStore {
@@ -71,8 +74,8 @@ export interface EscalationsStore {
 
 /**
  * `escalation.created` and `escalation.updated` on MOD-00's admin hub, after the write commits
- * (plan §4.2). The row carries no name, number or place. The hub's stream filter does not match
- * scope yet (GAP-MOD01-20), so only global holders of `safety.escalations` receive them.
+ * (plan §4.2). The row carries no name, number or place. Scoped by the escalation, so a holder of
+ * `safety.escalations` receives it when A15's reads would show it to them (P-1236).
  */
 export interface EscalationEvents {
   created(written: EscalationWritten): Promise<void>;

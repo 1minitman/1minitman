@@ -121,6 +121,8 @@ export interface SafetyCaseEvents {
     caseIds: string[];
     status: string;
     country: string | null;
+    /** Who has the case claimed after the change; the stream's scope (P-1236). */
+    claimedBy: string | null;
   }): Promise<void>;
   /** `queue.counts`: a queue's open count changed (on change; GAP-MOD09-43). */
   queueCounts(event: { queue: string; country: string | null }): Promise<void>;

@@ -28,11 +28,17 @@ export const registerSafetyQueues = (registry: QueueRegistry): void => {
   }
 };
 
-/** The admin hub's `case.claimed`, `case.updated` and `queue.counts`, to `cases.read`, scoped. */
+/**
+ * The admin hub's `case.claimed`, `case.updated` and `queue.counts`, to `cases.read`. Each is
+ * scoped by its case as rule 15 reads it (P-1236, TRX-1010): the queue, the country and who has it
+ * claimed, so a reviewer receives what their reads show. `queue.counts` names no case or claimant.
+ */
 export const safetyCaseEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): SafetyCaseEvents => {
-  const scope = (queue: string, country: string | null) => ({
+  const scope = (queue: string, country: string | null, owner: string | null = null) => ({
+    rule: 'cases' as const,
     queue,
     ...(country ? { country } : {}),
+    ...(owner ? { owner } : {}),
   });
   return {
     caseClaimed: async ({ queue, caseIds, claimedBy, country }) => {
@@ -40,15 +46,15 @@ export const safetyCaseEvents = (hub: Pick<AdminStreamHub, 'publishToAll'>): Saf
         type: ADMIN_CASE_CLAIMED,
         data: { queue, case_ids: caseIds, media_id: null, claimed_by: claimedBy },
         permission: CASES_READ,
-        scope: scope(queue, country),
+        scope: scope(queue, country, claimedBy),
       });
     },
-    caseUpdated: async ({ queue, caseIds, status, country }) => {
+    caseUpdated: async ({ queue, caseIds, status, country, claimedBy }) => {
       await hub.publishToAll({
         type: ADMIN_CASE_UPDATED,
         data: { queue, case_ids: caseIds, status },
         permission: CASES_READ,
-        scope: scope(queue, country),
+        scope: scope(queue, country, claimedBy),
       });
     },
     queueCounts: async ({ queue, country }) => {
@@ -116,6 +122,7 @@ export type {
   SanctionResult,
 } from './application/ports';
 export {
+  caseStreamVisible,
   caseVisible,
   isSafetyCaseKind,
   QUEUE_PERMISSION,

@@ -147,6 +147,7 @@ import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
+import { ADMIN_STREAM_SCOPE_RULES } from './admin-stream-scope-rules';
 import {
   configurePasswordHashing,
   createRangeBreachCheck,
@@ -805,6 +806,9 @@ const adminAccess = createAdminAccess({
   appEnv: env.APP_ENV,
   database: adminDatabase,
   exportsStorage,
+  // P-1236 (TRX-1010; GAP-MOD01-20): each module's own read rule decides who receives its
+  // broadcasts, so a scoped holder's stream matches what their REST reads show.
+  streamScopeRules: ADMIN_STREAM_SCOPE_RULES,
   // Called after a commit, never during start-up, so `adminStream` below is defined by then.
   sessionsEnded: (adminId) =>
     adminStream.publishToAdmin(adminId, {

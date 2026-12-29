@@ -245,6 +245,7 @@ const eventTicket = (ticket: Locked): SupportEventTicket => ({
   id: ticket.id,
   channel: ticket.channel,
   country: ticket.member_country,
+  assignedAdminId: ticket.assigned_admin_id,
 });
 
 const messageOf = async (tx: Exec, id: string) => {
@@ -641,7 +642,8 @@ export const postgresSupportEventTicket =
   (database: Database) =>
   async (ticketId: string): Promise<SupportEventTicket | null> => {
     const [row] = (await database.db.execute(sql`
-      SELECT t.id::text AS id, t.channel::text AS channel, u.country::text AS country
+      SELECT t.id::text AS id, t.channel::text AS channel, u.country::text AS country,
+             t.assigned_admin_id::text AS "assignedAdminId"
         FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
        WHERE t.id = ${ticketId}::uuid`)) as unknown as SupportEventTicket[];
     return row ?? null;
