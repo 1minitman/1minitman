@@ -10,6 +10,8 @@ export {
 } from './domain/registry';
 export {
   CASE_QUEUE_ORDER,
+  caseQueueOrderOf,
+  caseQueueSort,
   casesFor,
   claimCases,
   decideCases,

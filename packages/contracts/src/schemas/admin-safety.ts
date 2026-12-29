@@ -759,23 +759,36 @@ export const AdminAbuseRulePatchSchema = z
   .superRefine(ruleShapeIssues)
   .openapi('AdminAbuseRulePatch');
 
+/** A rule as the form holds it, for a dry run: what it matches, where, and what it does. */
+const AbuseRuleDraftSchema = z.strictObject({
+  kind: AbuseRuleKindSchema,
+  pattern: z.string().min(1).max(ABUSE_PATTERN_MAX).optional(),
+  action: AbuseRuleActionSchema,
+  applies_to: z.array(AbuseSurfaceSchema).min(1).max(13),
+  locales: z.array(AppLocaleSchema).max(3).default([]),
+});
+
+const AbuseRuleSampleFields = {
+  sample: z.string().min(1).max(2000),
+  surface: AbuseSurfaceSchema,
+  locale: AppLocaleSchema.optional(),
+};
+
 export const AdminAbuseRuleTestSchema = z
   .strictObject({
-    sample: z.string().min(1).max(2000),
-    surface: AbuseSurfaceSchema,
-    locale: AppLocaleSchema.optional(),
+    ...AbuseRuleSampleFields,
     /** Test this draft in place of the stored rule; left out, the stored rule. */
-    draft: z
-      .strictObject({
-        kind: AbuseRuleKindSchema,
-        pattern: z.string().min(1).max(ABUSE_PATTERN_MAX).optional(),
-        action: AbuseRuleActionSchema,
-        applies_to: z.array(AbuseSurfaceSchema).min(1).max(13),
-        locales: z.array(AppLocaleSchema).max(3).default([]),
-      })
-      .optional(),
+    draft: AbuseRuleDraftSchema.optional(),
   })
   .openapi('AdminAbuseRuleTest');
+
+/**
+ * GAP-MOD09-90 (P-1205, TRX-979): a rule not yet saved, tried before it is sent for approval. The
+ * draft is the whole rule; the live set is the surface's active rules with the draft added.
+ */
+export const AdminAbuseRuleDraftTestSchema = z
+  .strictObject({ ...AbuseRuleSampleFields, draft: AbuseRuleDraftSchema })
+  .openapi('AdminAbuseRuleDraftTest');
 
 export const ABUSE_TEST_OUTCOMES = ['block_inline', 'warn_receiver', 'flag', 'no_match'] as const;
 export const AdminAbuseRuleTestResultSchema = z
@@ -784,7 +797,10 @@ export const AdminAbuseRuleTestResultSchema = z
     rule: z.enum(ABUSE_TEST_OUTCOMES),
     /** The live rule set, with the draft in place of the rule when one is sent. */
     rule_set: z.enum(ABUSE_TEST_OUTCOMES),
-    /** Keys of the live rules that matched; never the matched text (rule 31). */
+    /**
+     * Keys of the live rules that matched; never the matched text (rule 31). A draft not yet saved
+     * has no key, so it is not listed.
+     */
     matched_rule_keys: z.array(z.string()),
   })
   .openapi('AdminAbuseRuleTestResult');
