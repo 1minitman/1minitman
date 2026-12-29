@@ -308,9 +308,18 @@ export default function Report() {
                   </View>
                 ))}
                 {shot.state && shot.busy ? (
-                  <Text muted testID="h3.shots.uploading">
-                    {t('h3.shots.uploading')}
-                  </Text>
+                  <View className="flex-row items-center justify-between gap-2">
+                    <Text muted testID="h3.shots.uploading">
+                      {t('h3.shots.uploading')}
+                    </Text>
+                    {/* P-1185 (TRX-959): a screenshot stuck offline can be stopped. */}
+                    <Button
+                      label={t('h3.cancel')}
+                      variant="ghost"
+                      onPress={shot.cancel}
+                      testID="h3.shots.cancel"
+                    />
+                  </View>
                 ) : null}
                 {shot.state?.phase === 'refused' || shot.state?.phase === 'failed' ? (
                   <ErrorText testID="h3.shots.error">

@@ -7,6 +7,8 @@ import Security from '@/app/settings/security';
 import ChangePassword from '@/app/settings/security/password';
 import { securityCalls, type MemberSession } from '@/lib/auth/security';
 import { session } from '@/lib/auth/session';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 
 // MOD-03-MOB-08: PM5, PM7 and PM6 against a stand-in API and router. The words are the
@@ -191,6 +193,43 @@ describe('PM7 change password', () => {
     await fireEvent.changeText(screen.getByTestId('changePassword.new'), next);
     await fireEvent.press(screen.getByTestId('changePassword.save'));
   };
+
+  it('P-1189: with the minimum from config, PM7 shows it, checks it first, and words a refusal with it', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': 10 } }) });
+    try {
+      await withQueries(<ChangePassword />);
+      expect(screen.getByTestId('changePassword.ruleLength')).toHaveTextContent(/10/);
+      await fill('old-one', 'short1');
+      expect(calls.changePassword).not.toHaveBeenCalled();
+      expect(screen.getByTestId('changePassword.new.error')).toHaveTextContent(/10/);
+      calls.changePassword.mockRejectedValue(
+        refusal('validation', {
+          fields: [{ path: 'new_password', code: 'too_short', message: 'x' }],
+        }),
+      );
+      await fill('old-one', 'LongEnough2026!');
+      expect(screen.getByTestId('changePassword.new.error')).toHaveTextContent(/10/);
+    } finally {
+      useConfigStore.setState({ config: null });
+    }
+  });
+
+  it('P-1189: a password exactly at the minimum goes to the API', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': 10 } }) });
+    try {
+      calls.changePassword.mockResolvedValue();
+      await withQueries(<ChangePassword />);
+      await fill('old-one', 'Exactly10!');
+      expect(calls.changePassword).toHaveBeenCalledWith('old-one', 'Exactly10!', true);
+    } finally {
+      useConfigStore.setState({ config: null });
+    }
+  });
+
+  it('without the minimum from config, no length rule is shown', async () => {
+    await withQueries(<ChangePassword />);
+    expect(screen.queryByTestId('changePassword.ruleLength')).toBeNull();
+  });
 
   it('changes it, signing out the other devices by default, and says so', async () => {
     Platform.OS = 'ios';

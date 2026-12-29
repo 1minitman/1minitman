@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { boundedWhole, readWholeSetting } from './settings';
+import { boundedNumber, boundedWhole, readBoundedSettings, readWholeSetting } from './settings';
 
 // P-1008 (TRX-784): a job's whole-number key, held to its bounds, else the coded fallback.
 
@@ -29,5 +29,33 @@ describe('a whole-number setting', () => {
     expect(await readWholeSetting(database(null) as never, setting)).toBe(24);
     expect(await readWholeSetting(database(undefined) as never, setting)).toBe(24);
     expect(asked).toHaveLength(4);
+  });
+});
+
+// P-1089 (TRX-865): int and number keys read together, each held to its bounds.
+describe('bounded settings', () => {
+  const rate = { key: 'test.rate', fallback: 14.4, min: 1, max: 1000, whole: false };
+  const minutes = { key: 'test.minutes', fallback: 60, min: 5, max: 1440, whole: true };
+
+  test('a number key takes decimals within its bounds; a whole key does not', () => {
+    expect([1, 6.5, '14.4', 1000].map((v) => boundedNumber(v, rate))).toEqual([1, 6.5, 14.4, 1000]);
+    for (const bad of [0.99, 1000.5, '', 'x', null, Number.NaN, Infinity, true, [2]]) {
+      expect({ bad, read: boundedNumber(bad, rate) }).toEqual({ bad, read: 14.4 });
+    }
+    expect(boundedNumber(30, minutes)).toBe(30);
+    expect(boundedNumber(30.5, minutes)).toBe(60);
+  });
+
+  test('one read for every key; a missing or bad row reads as its fallback', async () => {
+    const asked: unknown[][] = [];
+    const sql = ((_strings: TemplateStringsArray, ...values: unknown[]) => {
+      asked.push(values);
+      return Promise.resolve([
+        { key: 'test.rate', value: '20.5' },
+        { key: 'test.minutes', value: '4' },
+      ]);
+    }) as never;
+    expect(await readBoundedSettings(sql, { rate, minutes })).toEqual({ rate: 20.5, minutes: 60 });
+    expect(asked).toEqual([[['test.rate', 'test.minutes']]]);
   });
 });

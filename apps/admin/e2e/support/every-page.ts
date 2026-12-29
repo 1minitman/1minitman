@@ -15,6 +15,7 @@ import { answerDuplicates, answerMember360, answerMemberActions } from './member
 import { answerMembers } from './members';
 import { answerMarkets, answerRateLimits } from './network';
 import { answerJobs, answerVendors, answerWebhooks } from './ops';
+import { answerPlans } from './plans';
 import { answerRbac, answerRbacWrites } from './rbac';
 import { answerRefunds } from './refunds';
 import { answerRevenueReports } from './revenue-reports';
@@ -78,6 +79,7 @@ export const EVERY_PERMISSION = [
     'jobs.run',
     'macros.manage',
     'media.moderate',
+    'plans.manage',
     'reports.action',
     'roles.manage',
     'safety.escalations',
@@ -130,6 +132,7 @@ export const answerEveryPage = (
   answerSafetyMacros(console);
   answerRefunds(console);
   answerSubscriptionActions(console);
+  answerPlans(console);
   answerBillingOps(console);
   answerRevenueReports(console);
   answerGroups(console);

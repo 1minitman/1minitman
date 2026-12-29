@@ -31,6 +31,8 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
 
 const length = (text: string) => Array.from(text.trim()).length;
+/** A help article's id from H1A's route (P-1193); anything else is ignored. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row =
   { queued: OutboxItem } | { refused: RefusedMessage } | { message: SupportMessage; last: boolean };
@@ -57,7 +59,10 @@ export default function SupportChat() {
   const online = useIsOnline();
   const poll = useRealtimePoll();
   const failed = useHaptic('error');
-  const params = useLocalSearchParams<{ ticket?: string }>();
+  const params = useLocalSearchParams<{ ticket?: string; article?: string }>();
+  // P-1193: opened from H1A's "No → Chat with us": a new ticket names the article.
+  const article =
+    typeof params.article === 'string' && UUID.test(params.article) ? params.article : null;
 
   const tickets = useQuery({
     queryKey: SUPPORT_TICKETS_KEY,
@@ -133,7 +138,7 @@ export default function SupportChat() {
   const send = (body: string) => {
     // Past the limit Send is off, and a refused message was within it when first sent.
     if (!body.trim()) return false;
-    if (queueSupportMessage(ticketId, body) === null) return false;
+    if (queueSupportMessage(ticketId, body, undefined, article) === null) return false;
     setRuns((n) => n + 1);
     return true;
   };

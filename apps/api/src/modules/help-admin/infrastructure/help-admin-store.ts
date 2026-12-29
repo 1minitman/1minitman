@@ -15,6 +15,9 @@ import { asProblem } from './db-errors';
 //   so the two-person rule (approver and publisher are never the last editor) holds.
 // * An edit raises `version` (the guard does not), sends a non-draft back to draft (the guard voids
 //   the approval) and voids the native review, since the reviewed text changed.
+// * `audience` (TRX-108; P-1201, TRX-975, 0345): member or staff. A27 writes and filters both;
+//   `staffArticles` / `staffArticle` serve every signed-in admin the live staff articles, from their
+//   live revision, only while the row and that revision are both `staff` (as 0345 serves members).
 
 export const SAFETY_CATEGORY = 'safety';
 export const REVIEW_PERMISSION = 'content.review';
@@ -47,6 +50,8 @@ export interface CategoryInput {
   is_active?: boolean;
 }
 
+export type HelpAudience = 'member' | 'staff';
+
 export type ContentStatus =
   'draft' | 'in_review' | 'approved' | 'scheduled' | 'published' | 'archived';
 
@@ -57,12 +62,15 @@ export interface HelpArticleSummaryRow {
   slug: string;
   locale: 'en' | 'pcm' | 'fr';
   title: string;
+  audience: HelpAudience;
   status: ContentStatus;
   version: number;
   is_popular: boolean;
   view_count: number;
   helpful_yes: number;
   helpful_no: number;
+  /** "No", then a support chat (GAP-MOD14-63): votes with helpful false and opened_chat true. */
+  helpful_no_then_chat: number;
   live_revision_id: string | null;
   updated_by: string | null;
   updated_at: string;
@@ -100,6 +108,7 @@ export interface ArticleFields {
   cta_label_key?: string | null;
   cta_deep_link?: string | null;
   is_popular?: boolean;
+  audience?: HelpAudience;
   related_ids?: string[];
   applies_to_plans?: ('free' | 'premium' | 'gold')[];
   platforms?: ('ios' | 'android' | 'all')[];
@@ -116,8 +125,25 @@ export interface ArticleFilter {
   status?: ContentStatus;
   category?: string;
   locale?: 'en' | 'pcm' | 'fr';
+  audience?: HelpAudience;
   /** After this position: `updated_at` in microseconds, then the id. */
   after?: { at: string; id: string };
+}
+
+/** A live staff article as every signed-in admin reads it (its live revision's text). */
+export interface StaffHelpArticleSummary {
+  id: string;
+  slug: string;
+  locale: 'en' | 'pcm' | 'fr';
+  category_key: string;
+  title: string;
+  summary: string | null;
+  last_reviewed_at: string | null;
+}
+
+export interface StaffHelpArticle extends StaffHelpArticleSummary {
+  steps: unknown[];
+  body_md: string | null;
 }
 
 export type WorkflowStep = 'submit' | 'native_review' | 'approve' | 'publish' | 'archive';
@@ -148,6 +174,10 @@ export interface AdminHelpStore {
     change: ArticleFields,
   ): Promise<HelpArticleRow>;
   step(actor: HelpAdminActor, id: string, step: WorkflowStep): Promise<HelpArticleRow>;
+  /** Every live staff article, by category order, then title. */
+  staffArticles(): Promise<StaffHelpArticleSummary[]>;
+  /** A live staff article; null for any other article or id. */
+  staffArticle(id: string): Promise<StaffHelpArticle | null>;
 }
 
 const iso = (column: SQL) =>
@@ -162,8 +192,10 @@ const CATEGORY_COLUMNS = sql`
 
 const SUMMARY_COLUMNS = sql`
   a.id::text AS id, a.category_id::int AS category_id, c.key AS category_key, a.slug,
-  a.locale::text AS locale, a.title, a.status::text AS status, a.version, a.is_popular,
+  a.locale::text AS locale, a.title, a.audience, a.status::text AS status, a.version, a.is_popular,
   a.view_count::float8 AS view_count, a.helpful_yes, a.helpful_no,
+  (SELECT count(*) FROM help_article_votes v
+    WHERE v.article_id = a.id AND NOT v.helpful AND v.opened_chat)::int AS helpful_no_then_chat,
   a.live_revision_id::text AS live_revision_id, a.updated_by::text AS updated_by,
   ${iso(sql`a.updated_at`)} AS updated_at`;
 
@@ -229,6 +261,7 @@ const ARTICLE_FIELDS = [
   'cta_label_key',
   'cta_deep_link',
   'is_popular',
+  'audience',
   'related_ids',
   'applies_to_plans',
   'platforms',
@@ -258,6 +291,7 @@ const articleSets = (change: ArticleFields, categoryId: number | null): SQL[] =>
   if (change.cta_label_key !== undefined) sets.push(sql`cta_label_key = ${change.cta_label_key}`);
   if (change.cta_deep_link !== undefined) sets.push(sql`cta_deep_link = ${change.cta_deep_link}`);
   if (change.is_popular !== undefined) sets.push(sql`is_popular = ${change.is_popular}`);
+  if (change.audience !== undefined) sets.push(sql`audience = ${change.audience}`);
   if (change.related_ids !== undefined) {
     sets.push(sql`related_ids = ${arrayLiteral(change.related_ids)}::uuid[]`);
   }
@@ -277,8 +311,22 @@ const articleState = (row: HelpArticleRow) => ({
   slug: row.slug,
   locale: row.locale,
   category_key: row.category_key,
+  audience: row.audience,
 });
-const ARTICLE_PLAIN = ['slug', 'locale', 'fields', 'step'];
+const ARTICLE_PLAIN = ['slug', 'locale', 'audience', 'fields', 'step'];
+
+/** The live staff articles' snapshot columns: the row and its live revision both `staff`. */
+const STAFF_SUMMARY = sql`
+  a.id::text AS id, a.slug, a.locale::text AS locale, c.key AS category_key,
+  r.data ->> 'title' AS title, r.data ->> 'summary' AS summary,
+  ${iso(sql`(r.data ->> 'last_reviewed_at')::timestamptz`)} AS last_reviewed_at`;
+const STAFF_LIVE = sql`
+  FROM help_articles a
+  JOIN content_revisions r ON r.id = a.live_revision_id
+  JOIN help_categories c ON c.id = a.category_id
+ WHERE a.status <> 'archived'
+   AND (a.unpublish_at IS NULL OR a.unpublish_at > now())
+   AND a.audience = 'staff' AND r.data ->> 'audience' = 'staff'`;
 
 const illegal = (detail: string) => new ProblemError('illegal_state', { detail });
 const lastEditor = (permission: string, what: string) =>
@@ -367,6 +415,7 @@ export const postgresAdminHelpStore = (database: Database): AdminHelpStore => {
            ${filter.status ? sql`AND a.status = ${filter.status}::content_status_t` : sql``}
            ${filter.category ? sql`AND c.key = ${filter.category}` : sql``}
            ${filter.locale ? sql`AND a.locale = ${filter.locale}` : sql``}
+           ${filter.audience ? sql`AND a.audience = ${filter.audience}` : sql``}
            ${after}
          ORDER BY a.updated_at DESC, a.id DESC
          LIMIT ${limit + 1}`)) as unknown as (HelpArticleSummaryRow & { position: string })[];
@@ -500,5 +549,18 @@ export const postgresAdminHelpStore = (database: Database): AdminHelpStore => {
         });
         return now;
       }),
+
+    staffArticles: async () =>
+      (await database.db.execute(sql`
+        SELECT ${STAFF_SUMMARY} ${STAFF_LIVE}
+         ORDER BY c.sort, c.id, r.data ->> 'title', a.locale, a.id`)) as unknown as StaffHelpArticleSummary[],
+
+    async staffArticle(id) {
+      const [row] = (await database.db.execute(sql`
+        SELECT ${STAFF_SUMMARY}, COALESCE(r.data -> 'steps', '[]'::jsonb) AS steps,
+               r.data ->> 'body_md' AS body_md
+          ${STAFF_LIVE} AND a.id = ${id}::uuid`)) as unknown as StaffHelpArticle[];
+      return row ?? null;
+    },
   };
 };

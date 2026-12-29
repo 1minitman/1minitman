@@ -6,6 +6,7 @@ import {
 import { ProblemError } from '../../../platform/errors';
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import type { AppealService } from '../application/appeals';
 import type { StandingService } from '../application/standing';
 
@@ -17,6 +18,8 @@ export const STANDING_STATUSES = LIVE_MEMBER_STATUSES;
 
 export interface StandingRoutesDeps {
   guards: MemberGuards;
+  /** P-1172 (TRX-946): an optional `Idempotency-Key` on `POST /v1/appeals`. */
+  idempotency: IdempotencyStore;
   standing?: StandingService;
   appeals?: AppealService;
 }
@@ -26,6 +29,9 @@ export const mountStandingRoutes = (router: Router, deps: StandingRoutesDeps): R
   const guard = deps.guards.requireMember({ allow: STANDING_STATUSES });
   router.use('/me/account-status', guard);
   router.use('/appeals', guard);
+  // P-1172 (TRX-946): after the guard; a retry after a lost answer gets the appeal, not 409
+  // `already_requested`.
+  router.on('POST', '/appeals', idempotent(deps.idempotency, { required: false }));
 
   router.openapi(accountStatusRoute, async (c) => {
     if (!deps.standing) throw new ProblemError('dependency_unavailable');

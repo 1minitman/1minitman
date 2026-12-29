@@ -71,7 +71,13 @@ export default function UpgradeMedia() {
         ) : (
           <>
             <Text muted>{t('upgrade.media.lead')}</Text>
-            {adding.state ? <UploadStatus state={adding.state} onDismiss={adding.dismiss} /> : null}
+            {adding.state ? (
+              <UploadStatus
+                state={adding.state}
+                onDismiss={adding.dismiss}
+                onCancel={adding.cancel}
+              />
+            ) : null}
             <View className="gap-2">
               <Text variant="label" muted testID="media.photos.count">
                 {counted('photo', photos.length)}
@@ -101,6 +107,11 @@ export default function UpgradeMedia() {
               />
             </View>
             <FlowError failed={flow.failed} retry={flow.retry} />
+            {flow.payUnavailable ? (
+              <Text muted testID="media.payUnavailable">
+                {t('billing.purchase.unavailable')}
+              </Text>
+            ) : null}
             {flow.pay ? (
               <Button
                 label={t('upgrade.media.pay')}

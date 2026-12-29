@@ -26,8 +26,41 @@ describe('createDiscoveryModule', () => {
     expect(typeof reactions.react).toBe('function');
   });
 
+  test('P-1156: a Redis without SMISMEMBER is logged once as a warning, and the set reads one id at a time', async () => {
+    const warned: [string, Record<string, unknown> | undefined][] = [];
+    const logger = {
+      ...createLogger('error'),
+      warn: (message: string, fields?: Record<string, unknown>) => {
+        warned.push([message, fields]);
+      },
+    };
+    const sent: string[] = [];
+    const redis = {
+      send: (cmd: string, args: string[]) => {
+        sent.push(cmd);
+        if (cmd === 'SMISMEMBER')
+          return Promise.reject(new Error("ERR unknown command 'SMISMEMBER'"));
+        return Promise.resolve(args[1] === 'b' ? 1 : 0);
+      },
+    };
+    const { servedSet } = createDiscoveryModule({ ...base, logger, redis: redis as never });
+    expect(await servedSet.which('m', ['a', 'b'], '2026-12-12')).toEqual(new Set(['b']));
+    expect(await servedSet.which('m', ['a', 'b'], '2026-12-12')).toEqual(new Set(['b']));
+    expect(warned).toEqual([
+      [
+        'redis refused a batched command; reading one key at a time',
+        { command: 'SMISMEMBER', error: "ERR unknown command 'SMISMEMBER'" },
+      ],
+    ]);
+    expect(sent.filter((cmd) => cmd === 'SMISMEMBER')).toHaveLength(1);
+  });
+
   test('takes a given served set', () => {
-    const given: ServedSet = { has: () => Promise.resolve(false), add: () => Promise.resolve() };
+    const given: ServedSet = {
+      has: () => Promise.resolve(false),
+      which: () => Promise.resolve(new Set()),
+      add: () => Promise.resolve(),
+    };
     const redis = { send: () => Promise.reject(new Error('unused')) };
     expect(
       createDiscoveryModule({ ...base, redis: redis as never, servedSet: given }).servedSet,

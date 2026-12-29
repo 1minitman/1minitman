@@ -235,7 +235,6 @@ export const mountAdminAccessRoutes = (router: Router, deps: AdminAccessRoutesDe
   mountExportRoutes(router, {
     guards: deps.guards,
     exports: deps.exports ?? unwiredExports,
-    idempotency: deps.idempotency,
   });
   return router;
 };

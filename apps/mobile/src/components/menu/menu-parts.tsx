@@ -50,8 +50,9 @@ export const MenuRow = ({ label, icon, meta, onPress, testID }: MenuRowProps) =>
     >
       <Feather name={icon} size={20} color={fg} />
       <Text className="flex-1 font-title">{label}</Text>
+      {/* fg-2, not fg-3: it stays readable on the pressed row's sunken fill (P-1190). */}
       {meta ? (
-        <Text variant="caption" className="font-title text-fg-3">
+        <Text variant="caption" className="font-title text-fg-2">
           {meta}
         </Text>
       ) : null}

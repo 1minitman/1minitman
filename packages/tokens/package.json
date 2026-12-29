@@ -19,6 +19,7 @@
   ],
   "scripts": {
     "build": "node build.mjs",
-    "typecheck": "node build.mjs --check"
+    "typecheck": "node build.mjs --check",
+    "test": "node --test"
   }
 }

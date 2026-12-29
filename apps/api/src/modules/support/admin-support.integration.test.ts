@@ -7,8 +7,11 @@ import type { AuditContext, Scope } from '../admin-access';
 import { createCaseExtras, supportTicketCases } from '../safety-cases';
 import {
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   postgresSupportStore,
+  supportStreamEvents,
   supportTicketReassigner,
+  withSupportStreamEvents,
   type AgentReply,
   type SupportEscalation,
 } from './index';
@@ -1137,5 +1140,127 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('support inbox on PostgreS
     );
     expect((await ticketRow(id)).assigned).toBe(lead);
     expect((await ticketRow(web)).assigned).toBeNull();
+  });
+  // P-1202 (TRX-976; GAP-MOD14-61): the staff inbox's events on the admin stream, through the real
+  // event builder over a hub that records what it is given.
+  test('P-1202: the admin stream gets support.message.new, support.ticket.assigned and queue.counts after each write, under the ticket’s permission and country, ids only', async () => {
+    const published: { type: string; data: unknown; permission: string; scope?: unknown }[] = [];
+    let failing = false;
+    const warned: string[] = [];
+    const logger = { warn: (message: string) => void warned.push(message) };
+    const hub = {
+      publishToAll: (event: (typeof published)[number]) => {
+        if (failing) return Promise.reject(new Error('relay down'));
+        published.push(event);
+        return Promise.resolve();
+      },
+    };
+    const events = supportStreamEvents(hub, logger);
+    const inbox = postgresAdminSupportStore(admin, { announcer, events });
+    const memberSide = withSupportStreamEvents(
+      postgresSupportStore(member),
+      events,
+      postgresSupportEventTicket(admin),
+      logger,
+    );
+    const take = () => published.splice(0).map((e) => ({ ...e }));
+    const NG = { country: 'NG' };
+    const agent = await newAdmin('Tobi');
+    const other = await newAdmin('Ada');
+    const m = await newMember('NG');
+
+    // The member opens a ticket and writes again: their message, and the queue moved.
+    const opened = await memberSide.open(m, { clientId: crypto.randomUUID(), body: 'SECRET ONE' });
+    const t = opened.ticket.id;
+    expect(take()).toEqual([
+      {
+        type: 'support.message.new',
+        data: { ticket_id: t, message_id: opened.message.id, kind: 'member' },
+        permission: 'support.tickets',
+        scope: NG,
+      },
+      {
+        type: 'queue.counts',
+        data: { queue: 'support' },
+        permission: 'support.tickets',
+        scope: NG,
+      },
+    ]);
+    const again = await memberSide.reply(m, t, {
+      clientId: crypto.randomUUID(),
+      body: 'SECRET TWO',
+    });
+    expect(take().map((e) => [e.type, e.data])).toEqual([
+      ['support.message.new', { ticket_id: t, message_id: again.id, kind: 'member' }],
+      ['queue.counts', { queue: 'support' }],
+    ]);
+
+    // An agent's reply: the ticket now waits for the member, so the queue moved too; a second
+    // reply leaves the status as it is.
+    const reply = await inbox.reply(actor(agent), t, 'SECRET THREE');
+    expect(take().map((e) => [e.type, e.data])).toEqual([
+      ['support.message.new', { ticket_id: t, message_id: reply.id, kind: 'agent' }],
+      ['queue.counts', { queue: 'support' }],
+    ]);
+    const second = await inbox.reply(actor(agent), t, 'SECRET FOUR');
+    expect(take().map((e) => [e.type, e.data])).toEqual([
+      ['support.message.new', { ticket_id: t, message_id: second.id, kind: 'agent' }],
+    ]);
+    // A note: to the ticket's permission holders only, as every support event.
+    const note = await inbox.note(actor(agent), t, 'SECRET FIVE');
+    expect(take()).toEqual([
+      {
+        type: 'support.message.new',
+        data: { ticket_id: t, message_id: note.id, kind: 'note' },
+        permission: 'support.tickets',
+        scope: NG,
+      },
+    ]);
+
+    // Patch: the assignee and the status each say so; a priority alone sends nothing.
+    let { version } = (await inbox.detail(actor(agent), t))!;
+    ({ version } = await inbox.patch(actor(agent), t, version, { priority: 4 }));
+    expect(take()).toEqual([]);
+    ({ version } = await inbox.patch(actor(agent), t, version, { assigned_admin_id: other }));
+    expect(take().map((e) => [e.type, e.data])).toEqual([
+      ['support.ticket.assigned', { ticket_id: t, assignee_admin_id: other }],
+    ]);
+    await inbox.patch(actor(agent), t, version, { assigned_admin_id: null, status: 'solved' });
+    expect(take().map((e) => [e.type, e.data])).toEqual([
+      ['support.ticket.assigned', { ticket_id: t, assignee_admin_id: null }],
+      ['queue.counts', { queue: 'support' }],
+    ]);
+
+    // Merge: the source closes.
+    const next = await memberTicket(m, 'Another question');
+    take();
+    await inbox.merge(actor(agent), t, next.id);
+    expect(take().map((e) => [e.type, e.data])).toEqual([['queue.counts', { queue: 'support' }]]);
+
+    // A contact's ticket has no country; a safety ticket goes to cases.read.
+    const contact = await contactTicket('p1202');
+    await inbox.reply(actor(agent), contact, 'SECRET SIX');
+    expect(take().map((e) => [e.permission, e.scope])).toEqual([
+      ['support.tickets', {}],
+      ['support.tickets', {}],
+    ]);
+    const safety = await safetyTicket('open');
+    await inbox.note(actor(agent, GLOBAL, CASES_GLOBAL), safety, 'SECRET SEVEN');
+    expect(take().map((e) => [e.type, e.permission])).toEqual([
+      ['support.message.new', 'cases.read'],
+    ]);
+
+    // Never a message's text.
+    // (Each `take()` above emptied the list; the bodies were checked as they went by.)
+    expect(JSON.stringify(published)).not.toContain('SECRET');
+
+    // A relay that fails is logged and never fails the write.
+    failing = true;
+    const kept = await inbox.reply(actor(agent), next.id, 'SECRET EIGHT');
+    expect(kept.author_kind).toBe('agent');
+    const late = await memberSide.reply(m, next.id, { clientId: crypto.randomUUID(), body: 'x' });
+    expect(late.author_kind).toBe('member');
+    expect(warned.length).toBeGreaterThanOrEqual(2);
+    expect(warned.every((w) => w === 'support admin event not published')).toBe(true);
   });
 });

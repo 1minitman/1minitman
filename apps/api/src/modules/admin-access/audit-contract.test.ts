@@ -684,7 +684,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
       ['revenue.export.download'],
     ],
     proof: [
-      'exports.test.ts › the link: a GET of the file, ending with the file, counted and audited, replayed by key',
+      'exports.test.ts › the link: a GET of the file, for admin.export_link_ttl_minutes and never past the file, counted and audited on every call (P-1043)',
       'exports.test.ts › the link to a permission matrix export (A05): counted and audited role.matrix.export.download',
       'exports.test.ts › the link to a billing (A19) or revenue (A23) export: audited by its page, under its own permission',
     ],
@@ -1207,6 +1207,16 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // investor document's finance sign-off are one audited transaction each.
   ...cmsResource('/cms/stories', 'story', { proof: A29_STORIES }),
   'POST /admin/v1/cms/stories/{id}/withdraw': mod15('cms.story.withdraw', A29_STORIES),
+  // P-1187 (TRX-961): a share's photos promoted into its story (one row; a repeat that changes
+  // nothing writes none), and one removed before the story is published.
+  'POST /admin/v1/cms/stories/{id}/photos': mod15(
+    'cms.story.photos_promote',
+    'cms/story-photos.integration.test.ts',
+  ),
+  'DELETE /admin/v1/cms/stories/{id}/photos/{mediaId}': mod15(
+    'cms.story.photos_unpromote',
+    'cms/story-photos.integration.test.ts',
+  ),
   ...cmsResource('/cms/careers', 'job', { localised: false, proof: A29_STORIES }),
   ...cmsResource('/cms/investors', 'investor_document', { localised: false, proof: A29_STORIES }),
   'POST /admin/v1/cms/investors/{id}/finance-signoff': mod15(
@@ -1670,6 +1680,12 @@ const BILLING_READ_AUDITS: Record<string, Row> = {
     writes: [[], ['billing.webhook.view']],
     proof: BILLING_DETAIL_PROOF,
   },
+  // P-1043 (TRX-819): the receipt-PDF link names the invoice and the member.
+  'GET /admin/v1/billing/invoices/{id}/pdf': {
+    module: 'MOD-10',
+    writes: [[], ['billing.invoice.download']],
+    proof: `${BILLING}P-1043 (TRX-819): the receipt link writes one billing.invoice.download row naming the invoice and the member; a refused link writes none`,
+  },
 };
 
 /**
@@ -1789,7 +1805,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A34's export request (P-0965).
     // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
     // Plus MOD-15-API-06's investor document grant and its revocation (P-0871).
-    expect(writes.length).toBe(371);
+    // Plus P-1187's story photo promotion and removal.
+    expect(writes.length).toBe(373);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

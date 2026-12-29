@@ -520,8 +520,8 @@ describe('the Direct Spec routes', () => {
       }),
     requireRecentAuth: () => createMiddleware<AppEnv>(async (_c, next) => next()),
   };
-  const appWith = (wired: boolean) => {
-    const { service, lines } = harness({ inbox: [inboxRow(0)] });
+  const appWith = (wired: boolean, over: Parameters<typeof harness>[0] = {}) => {
+    const { service, lines } = harness({ inbox: [inboxRow(0)], ...over });
     const app = createRouter().basePath('/v1');
     const logger = {
       debug: () => {},
@@ -573,6 +573,39 @@ describe('the Direct Spec routes', () => {
       conversation_id: CONV,
     });
     expect((await post(app, `/requests/${REQ}/decline`)).status).toBe(204);
+  });
+
+  test('P-1172: accept and decline take an optional Idempotency-Key; a keyed retry gets the first answer', async () => {
+    let accepts = 0;
+    let declines = 0;
+    const { app } = appWith(true, {
+      // As the database: once answered, a request is no longer pending.
+      accept: () =>
+        accepts++ === 0
+          ? { ok: true, conversationId: CONV }
+          : { ok: false, refusal: 'not_pending' },
+      decline: () =>
+        declines++ === 0
+          ? { ok: true, conversationId: CONV }
+          : { ok: false, refusal: 'not_pending' },
+    });
+    const key = crypto.randomUUID();
+    expect((await post(app, `/requests/${REQ}/accept`, undefined, key)).status).toBe(200);
+    const again = await post(app, `/requests/${REQ}/accept`, undefined, key);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual({ conversation_id: CONV });
+    expect(accepts).toBe(1);
+    // With no key a repeat is refused as before.
+    expect((await post(app, `/requests/${REQ}/accept`)).status).toBe(409);
+    // The same key on another request is refused, never replayed.
+    const other = await post(app, `/requests/${crypto.randomUUID()}/accept`, undefined, key);
+    expect(other.status).toBe(409);
+    expect(await other.json()).toMatchObject({ reason: 'idempotency_key_reused' });
+
+    const declineKey = crypto.randomUUID();
+    expect((await post(app, `/requests/${REQ}/decline`, undefined, declineKey)).status).toBe(204);
+    expect((await post(app, `/requests/${REQ}/decline`, undefined, declineKey)).status).toBe(204);
+    expect(declines).toBe(1);
   });
 
   test('an empty note never reaches the service; unwired, every route answers 503', async () => {

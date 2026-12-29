@@ -40,9 +40,11 @@ export const AuthFrame = ({ title, lead, before, step, children, ...rest }: Auth
 
   return (
     <div className="flex min-h-dvh flex-col items-center bg-bg text-fg sm:justify-center sm:p-6">
-      <div className="flex w-full justify-end p-4 sm:absolute sm:top-0 sm:right-0">
+      {/* P-1181: the badge and the closing line sit in the page's banner and contentinfo
+          landmarks (axe `region`); the markup changes, the look does not. */}
+      <header className="flex w-full justify-end p-4 sm:absolute sm:top-0 sm:right-0">
         <EnvironmentBadge environment={environment} />
-      </div>
+      </header>
       <main
         data-testid={rest['data-testid']}
         className={cn(
@@ -64,9 +66,9 @@ export const AuthFrame = ({ title, lead, before, step, children, ...rest }: Auth
         </div>
         {children}
       </main>
-      <p className="px-6 pb-6 text-center text-caption text-fg-2 sm:mt-4 sm:pb-0">
-        {t('admin.auth.footer')}
-      </p>
+      <footer className="px-6 pb-6 text-center text-caption text-fg-2 sm:mt-4 sm:pb-0">
+        <p>{t('admin.auth.footer')}</p>
+      </footer>
     </div>
   );
 };

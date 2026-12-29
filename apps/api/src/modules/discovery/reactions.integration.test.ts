@@ -390,6 +390,7 @@ describe.skipIf(!ready)('reactions on PostgreSQL and Redis (MOD-07-API-04)', () 
     expect(await problemOf(react(service(), a, b, 'like'))).toEqual({ code: 'not_found' });
     const down: ServedSet = {
       has: () => Promise.reject(new Error('down')),
+      which: () => Promise.reject(new Error('down')),
       add: () => Promise.reject(new Error('down')),
     };
     expect(await problemOf(react(service({ servedSet: down }), a, b, 'like'))).toEqual({

@@ -35,6 +35,18 @@ export const caseReasonsQuery = () =>
     retry: false,
   });
 
+/**
+ * P-1200 (GAP-MOD09-89): the ladder's suggestion per reason for this case's member, read when
+ * the panel opens and again when it comes back into view (a decision elsewhere moves it on).
+ */
+export const caseLadderQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['safety', 'case', id, 'ladder'],
+    queryFn: () => call(api.GET('/admin/v1/cases/{id}/ladder', { params: { path: { id } } })),
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+
 /** The active safety macros for one case kind, for the decide panel's picker (P-0790). */
 export const caseMacrosQuery = (kind: string) =>
   queryOptions({

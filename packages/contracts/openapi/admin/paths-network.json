@@ -935,7 +935,7 @@
         "x-rate-limit-policy": null,
         "x-admin-permission": "security.ip_lists",
         "summary": "Ask to add an IP rule",
-        "description": "An approval request (202) under `security.ip_lists`; the rule is written when a second holder approves (the requester cannot). 422 for a CIDR that is not canonical, a deny rule without an expiry or beyond 90 days (rule 3), or a change that would leave no live super-admin session able to reach the console without `confirm_lockout` (rule 9, field code `self_lockout`). 409 `duplicate` when a live rule or a pending request has the same network, list and scope. Checked when asked and again when approved. Audited as `security.ip_rule.create.request`, then `security.ip_rule.create`; the network and label are masked in the audit rows.",
+        "description": "An approval request (202) under `security.ip_lists`; the rule is written when a second holder approves (the requester cannot). 422 for a CIDR that is not canonical, a deny rule of scope `all` whose size Cloudflare’s IP Access Rules do not take (field `cidr`, code `not_allowed`; a single address, IPv4 /16 or /24, IPv6 /32, /48 or /64), a deny rule without an expiry or beyond 90 days (rule 3), or a change that would leave no live super-admin session able to reach the console without `confirm_lockout` (rule 9, field code `self_lockout`). 409 `duplicate` when a live rule or a pending request has the same network, list and scope. Checked when asked and again when approved. Audited as `security.ip_rule.create.request`, then `security.ip_rule.create`; the network and label are masked in the audit rows.",
         "parameters": [
           {
             "schema": {
@@ -1761,6 +1761,131 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminNetworkTop"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/network/waf": {
+      "get": {
+        "tags": [
+          "Admin network: WAF"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "x-admin-permission": "network.read",
+        "summary": "The WAF page: Cloudflare status, edge events and IP rule drift",
+        "description": "MOD-17-API-06 (P-1120). Cloudflare’s zone plan, settings, rules and usage, read at most once a minute (kept in Redis `edge:waf:status`); when Cloudflare cannot be reached the answer is still 200, with the last known status and its time (`last_known`) or `unknown` (rule 18). The edge events of the last 24 hours by rule and the IP rules’ drift against Cloudflare come from our own database, so they show whether or not Cloudflare answers. Read only: nothing is changed at Cloudflare (rule 16). Not audited.",
+        "responses": {
+          "200": {
+            "description": "The WAF page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminNetworkWaf"
                 }
               }
             }
@@ -3323,6 +3448,15 @@
               "string",
               "null"
             ]
+          },
+          "sync_state": {
+            "type": "string",
+            "enum": [
+              "in_sync",
+              "pending",
+              "error",
+              "api_only"
+            ]
           }
         },
         "required": [
@@ -3340,7 +3474,8 @@
           "approval_id",
           "detection_id",
           "synced_at",
-          "sync_error"
+          "sync_error",
+          "sync_state"
         ]
       },
       "AdminIpRuleCreate": {
@@ -3821,6 +3956,243 @@
           "max_risk_score",
           "any_vpn",
           "any_hosting"
+        ]
+      },
+      "AdminNetworkWaf": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "live",
+              "last_known",
+              "unknown"
+            ]
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "zone": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "plan": {
+                "type": "string"
+              },
+              "settings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "plan",
+              "settings"
+            ]
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "managed",
+                    "custom",
+                    "rate"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "action": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "name",
+                "enabled",
+                "action"
+              ]
+            }
+          },
+          "usage": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "managed",
+                    "custom",
+                    "rate"
+                  ]
+                },
+                "used": {
+                  "type": "integer"
+                },
+                "limit": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "used",
+                "limit"
+              ]
+            }
+          },
+          "events_24h": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule_id": {
+                  "type": "string"
+                },
+                "rule_name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "blocked": {
+                  "type": "integer"
+                },
+                "challenged": {
+                  "type": "integer"
+                },
+                "logged": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "rule_id",
+                "rule_name",
+                "blocked",
+                "challenged",
+                "logged"
+              ]
+            }
+          },
+          "sync": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "in_sync",
+                  "drift"
+                ]
+              },
+              "drift_count": {
+                "type": "integer"
+              },
+              "last_synced_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "api_only_count": {
+                "type": "integer"
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "cidr": {
+                      "type": "string"
+                    },
+                    "list": {
+                      "type": "string",
+                      "enum": [
+                        "allow",
+                        "deny"
+                      ]
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "error",
+                        "removal_pending"
+                      ]
+                    },
+                    "since": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "sync_error": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "rule_id",
+                    "cidr",
+                    "list",
+                    "kind",
+                    "since",
+                    "sync_error"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "state",
+              "drift_count",
+              "last_synced_at",
+              "api_only_count",
+              "entries"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "checked_at",
+          "zone",
+          "rules",
+          "usage",
+          "events_24h",
+          "sync"
         ]
       },
       "AdminNetworkStreamEvent": {

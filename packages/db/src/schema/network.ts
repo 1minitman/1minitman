@@ -225,13 +225,16 @@ export const apiRequestIpRollups = pgTable(
 /**
  * Cloudflare WAF and security events imported every 15 minutes by `edge.import` (DDR B51). The id
  * is an identity column: insert through the parent. Partitioned monthly by `occurred_at`; 90 days.
- * PII: pseudonymous.
+ * PII: pseudonymous: `ip_prefix` is a /24 or /48 only (0330's CHECK). An event is stored once
+ * (`ray_id`, unique with `occurred_at`).
  */
 export const edgeSecurityEvents = pgTable(
   'edge_security_events',
   {
     id: bigint({ mode: 'number' }).notNull().generatedAlwaysAsIdentity(),
     occurredAt: timestamp('occurred_at', TIMESTAMPTZ).notNull(),
+    /** Cloudflare's request id; unique with `occurred_at` (`uq_edge_events_ray`, 0330, P-1121). */
+    rayId: text('ray_id'),
     ruleId: text('rule_id').notNull(),
     ruleName: text('rule_name'),
     action: text().$type<EdgeEventAction>().notNull(),

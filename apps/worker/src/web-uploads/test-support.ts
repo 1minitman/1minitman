@@ -46,6 +46,8 @@ export interface UploadSpec {
   status?: 'pending' | 'clean' | 'infected' | 'rejected_type';
   /** A contact submission to attach to. */
   attachTo?: string;
+  /** P-1179: the upload's purpose; safety evidence otherwise. */
+  purpose?: 'safety_evidence' | 'contact_attachment' | 'story_photo';
 }
 
 /** A `web_uploads` row (and its object, when bytes are given), as the API's route leaves one. */
@@ -57,12 +59,13 @@ export const insertUpload = async (
 ) => {
   const mimeType = spec.mimeType ?? 'image/jpeg';
   const status = spec.status ?? 'pending';
-  const key = `web/safety_evidence/${crypto.randomUUID()}`;
+  const purpose = spec.purpose ?? 'safety_evidence';
+  const key = `web/${purpose}/${crypto.randomUUID()}`;
   const created = `${spec.hoursAgo ?? 0} hours`;
   const [row] = await database.sql<{ id: string }[]>`
     INSERT INTO web_uploads (purpose, storage_key, mime_type, bytes, scan_status, scanned_at,
                              upload_url_expires_at, created_at, attached_to_type, attached_to_id)
-    VALUES ('safety_evidence', ${key}, ${mimeType}, 1024, ${status},
+    VALUES (${purpose}, ${key}, ${mimeType}, 1024, ${status},
             CASE WHEN ${status} = 'pending' THEN NULL ELSE now() END,
             now() - ${created}::interval + interval '10 minutes', now() - ${created}::interval,
             ${spec.attachTo ? 'contact_submissions' : null}, ${spec.attachTo ?? null}::uuid)

@@ -16,6 +16,7 @@ describe('shell flags', () => {
       'calls.enabled': true,
       'spotlight.enabled': false,
       'registration.open': true,
+      'payments.flutterwave_link_out': false,
     });
   });
 
@@ -38,4 +39,8 @@ describe('shell flags', () => {
     useFlagsStore.getState().reset();
     expect(useFlagsStore.getState().flags).toEqual(FLAG_DEFAULTS);
   });
+});
+
+test('the web-checkout link-out is off until the configuration turns it on (P-1110, MOD-10)', () => {
+  expect(FLAG_DEFAULTS['payments.flutterwave_link_out']).toBe(false);
 });

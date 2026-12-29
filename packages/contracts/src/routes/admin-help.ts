@@ -14,6 +14,8 @@ import {
   AdminHelpCategoryPatchSchema,
   AdminHelpCategorySchema,
   AdminHelpReasonSchema,
+  AdminStaffHelpArticleListSchema,
+  AdminStaffHelpArticleSchema,
   SupportMacroCreateSchema,
   SupportMacroListQuerySchema,
   SupportMacroListSchema,
@@ -119,7 +121,8 @@ export const adminHelpArticleListRoute = createRoute({
   method: 'get',
   path: '/help/articles',
   summary: 'Help articles',
-  description: 'Every locale row, by status, category key or locale; most recently changed first.',
+  description:
+    'Every locale row, by status, category key, locale or audience; most recently changed first.',
   request: { query: AdminHelpArticleListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -169,6 +172,46 @@ export const adminHelpArticlePatchRoute = createRoute({
   responses: {
     ...problemResponses(...WRITE, 'not_found', 'duplicate', ...IF_MATCH),
     200: { description: 'The article.', headers: etag, content: body(AdminHelpArticleSchema) },
+  },
+});
+
+// ---- Staff help (P-1201, TRX-975; coordinator, 28 Dec 2026, ruling 1) ------------------------
+
+const STAFF_HELP = 'Admin help: staff help';
+/** Any signed-in admin: no permission, as `GET /admin/v1/me`. */
+const staffHelp = {
+  tags: [STAFF_HELP],
+  security: ADMIN_SESSION_SECURITY,
+  [ADMIN_PERMISSION_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: null,
+};
+
+export const adminStaffHelpArticleListRoute = createRoute({
+  ...staffHelp,
+  method: 'get',
+  path: '/help/staff-articles',
+  summary: 'Staff help articles',
+  description:
+    'Every live staff-audience article (TRX-108), in every locale, from its live revision; by ' +
+    'category order, then title. Any signed-in admin: no permission.',
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS),
+    200: { description: 'The articles.', content: body(AdminStaffHelpArticleListSchema) },
+  },
+});
+
+export const adminStaffHelpArticleGetRoute = createRoute({
+  ...staffHelp,
+  method: 'get',
+  path: '/help/staff-articles/{id}',
+  summary: 'A staff help article',
+  description:
+    'One live staff-audience article from its live revision; 404 for a member article, a draft ' +
+    'never published, an archived article or an unknown id. Any signed-in admin: no permission.',
+  request: { params: ID },
+  responses: {
+    ...problemResponses(...ADMIN_SESSION_PROBLEMS, 'validation', 'not_found'),
+    200: { description: 'The article.', content: body(AdminStaffHelpArticleSchema) },
   },
 });
 

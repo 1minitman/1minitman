@@ -707,6 +707,8 @@ export const Member360DevicesTabSchema = tabSchema('devices', {
     .object({
       id: z.uuid(),
       device_id: z.uuid().nullable(),
+      /** P-1210: `web` or `app`, as asserted at sign-in (TRX-303); sessions before P-0517 read `app`. */
+      client_kind: z.enum(['web', 'app']),
       auth_method: z.string(),
       created_at: At,
       last_used_at: At,

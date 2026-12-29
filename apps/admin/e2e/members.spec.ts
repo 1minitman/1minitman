@@ -108,6 +108,46 @@ test.describe('member directory', () => {
     await expect(table.getByRole('row')).toHaveCount(4);
   });
 
+  test('P-1207: the order offers sign-up, last active and nickname either way, kept in the URL and sent as the sort', async ({
+    page,
+  }) => {
+    const console = await open(page, '/members');
+    const order = page.getByTestId('members.order');
+    await expect(order.locator('option')).toHaveText([
+      'Newest sign-ups first',
+      'Oldest sign-ups first',
+      'Recently active first',
+      'Least recently active first',
+      'Nickname A to Z',
+      'Nickname Z to A',
+    ]);
+    const lastSort = () =>
+      new URLSearchParams(directoryCalls(console).at(-1)?.query ?? '').get('sort');
+    for (const [value, sort] of [
+      ['active_desc', 'last_active_at:desc'],
+      ['active_asc', 'last_active_at:asc'],
+      ['nickname_asc', 'nickname:asc'],
+      ['nickname_desc', 'nickname:desc'],
+    ] as const) {
+      await order.selectOption(value);
+      await expect(page).toHaveURL(new RegExp(`[?&]order=${value}(&|$)`));
+      await expect.poll(lastSort).toBe(sort);
+    }
+    // The order is not a filter: Clear all keeps it, and a reload reads it back from the URL.
+    await page.getByRole('button', { name: 'More filters' }).click();
+    await page.getByTestId('members.filter-status-restricted').check();
+    await page.getByTestId('members.filter-apply').click();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).toHaveURL(/order=nickname_desc/);
+    await page.reload();
+    await expect(order).toHaveValue('nickname_desc');
+    await expect.poll(lastSort).toBe('nickname:desc');
+    await order.selectOption('desc');
+    await expect(page).not.toHaveURL(/order=/);
+    await expect.poll(lastSort).toBe('created_at:desc');
+  });
+
   test('Clear all takes a typed search and the filters off the address (P-1108)', async ({
     page,
   }) => {

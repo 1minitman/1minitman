@@ -8,8 +8,10 @@ export {
   IP_RULE_CREATE_ACTION,
   IP_RULE_REMOVE_ACTION,
   IP_RULE_UPDATE_ACTION,
+  IP_RULES_SYNC_JOB,
   locksOutSuperAdmins,
   registerIpRuleExecutors,
+  SYNC_STATE,
   type IpRuleReads,
 } from './infrastructure/ip-rules';
 export { mountIpRuleRoutes, type IpRuleRoutesDeps } from './http/ip-rule-routes';

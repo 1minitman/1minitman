@@ -54,6 +54,7 @@ import {
   WAITLIST_ENTRIES_SRC,
   WAITLIST_ENTRIES_STATUS,
   waitlistEntries,
+  waitlistUnsubscribeTokens,
   WEB_REDIRECTS_DAILY_EVENT,
   WEB_REDIRECTS_DAILY_STORE,
   webRedirectsDaily,
@@ -87,6 +88,7 @@ const TABLES: PgTable[] = [
   journalCategories,
   journalAuthors,
   waitlistEntries,
+  waitlistUnsubscribeTokens,
   webRedirectsDaily,
 ];
 

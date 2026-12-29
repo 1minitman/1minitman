@@ -58,6 +58,15 @@ const breach = { isBreached: (p: string) => Promise.resolve(p === BREACHED) };
 const FLOOR_MS = PASSWORD_STEP_FLOOR_MS;
 /** Rule 8's timing: alternating rounds of one request per path (P-0914). */
 const ROUNDS = 15;
+/**
+ * P-1218 (TRX-992): back-to-back pairs (one request per path) in each round; the round's gap is
+ * their median. A leak moves every pair the same way, so it moves the median by all of it, while
+ * one pair caught by a load spike no longer decides a round. Measured under load on the recorded
+ * per-pair gaps (P-1218): three pairs a round kept the bound at BOUND_MS and no run too noisy,
+ * where one pair a round widened it to 19–30 ms and ran too noisy in 6 of 45; and it caught a
+ * seeded 20 ms leak in 15 of 22 runs, against 45 of 90 with one pair.
+ */
+const PAIRS_PER_ROUND = 3;
 /** Rounds whose gap must fall on one side for a large median gap to count as a leak. */
 const SAME_SIDE = 12;
 /** The median gap, outside the hash and the floor's wait, that counts as a leak (P-0914). */
@@ -425,33 +434,40 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     let measured = leakIn([0]);
     let tries = 0;
     try {
-      // Each round times one request of each path back to back, and which goes first alternates,
-      // so drift on a shared runner and any first-of-round cost fall on both alike.
+      // Each pair times one request of each path back to back, and which goes first alternates,
+      // so drift on a shared runner and any first-of-pair cost fall on both alike. A round is
+      // PAIRS_PER_ROUND pairs, and its gap their median (P-1218).
       const measureRounds = async (attempt: number) => {
         const gaps: number[] = [];
         for (let i = 0; i < ROUNDS; i++) {
-          const unknownCall = () => timed(`nobody.${attempt}.${i}.${run}@1minit.com`);
-          const wrongCall = () => timed(admins[i % 2]!.email, 'not the password at all');
-          const unknownFirst = i % 2 === 0;
-          const one = await (unknownFirst ? unknownCall() : wrongCall());
-          const two = await (unknownFirst ? wrongCall() : unknownCall());
-          const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
-          expect(unknown.res.status).toBe(401);
-          expect(wrong.res.status).toBe(401);
-          // Rule 8's hard proof, whatever the clock says: the same hash work on both paths,
-          // exactly one hash checked each, with the same argon2 cost (the dummy hash is made with
-          // the real parameters). An unknown e-mail that skipped the dummy check fails here.
-          expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
-          expect(unknown.params).toStartWith('$argon2id$');
-          expect(unknown.params).toBe(wrong.params);
-          unknownMs.push(unknown.ms);
-          wrongMs.push(wrong.ms);
-          gaps.push(unknown.restMs - wrong.restMs);
-          if (attempt === 0 && i === 0)
-            first = {
-              a: (await unknown.res.json()) as Problem,
-              b: (await wrong.res.json()) as Problem,
-            };
+          const pairGaps: number[] = [];
+          for (let p = 0; p < PAIRS_PER_ROUND; p++) {
+            const n = i * PAIRS_PER_ROUND + p;
+            const unknownCall = () => timed(`nobody.${attempt}.${n}.${run}@1minit.com`);
+            const wrongCall = () => timed(admins[n % 2]!.email, 'not the password at all');
+            const unknownFirst = n % 2 === 0;
+            const one = await (unknownFirst ? unknownCall() : wrongCall());
+            const two = await (unknownFirst ? wrongCall() : unknownCall());
+            const [unknown, wrong] = unknownFirst ? [one, two] : [two, one];
+            expect(unknown.res.status).toBe(401);
+            expect(wrong.res.status).toBe(401);
+            // Rule 8's hard proof, whatever the clock says: the same hash work on both paths,
+            // exactly one hash checked each, with the same argon2 cost (the dummy hash is made with
+            // the real parameters). An unknown e-mail that skipped the dummy check fails here.
+            expect([unknown.checks, wrong.checks]).toEqual([1, 1]);
+            expect(unknown.params).toStartWith('$argon2id$');
+            expect(unknown.params).toBe(wrong.params);
+            unknownMs.push(unknown.ms);
+            wrongMs.push(wrong.ms);
+            pairGaps.push(unknown.restMs - wrong.restMs);
+            if (attempt === 0 && n === 0)
+              first = {
+                a: (await unknown.res.json()) as Problem,
+                b: (await wrong.res.json()) as Problem,
+              };
+          }
+          pairGaps.sort((x, y) => x - y);
+          gaps.push(pairGaps[Math.floor(pairGaps.length / 2)]!);
         }
         return gaps;
       };
@@ -496,6 +512,16 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     // `leakIn` says.
     // The bound is BOUND_MS or three median absolute deviations, at most MAX_BOUND_MS: a run that
     // stays noisier than that after MEASURE_TRIES fails as too noisy to rule a leak out.
+    //
+    // P-1218 (TRX-992): CI failed twice more on a loaded runner: too noisy in three tries, and a
+    // positive control that did not see its own shifted rounds as a leak (four or more of fifteen
+    // single-pair rounds more than twice the bound out the other way). Per-request dumps under
+    // load (330 pairs) showed both paths with the same heavy tail (median 15–17 ms outside the hash,
+    // 95th percentile 68–75 ms, the worst 367 ms), on either side alike: load, not work on one
+    // path, and not the hash limiter (P-1151: its wait is inside the timed check, taken out with
+    // the hash) nor the early refusal (P-1171: members only). Each round's gap is now the median of
+    // PAIRS_PER_ROUND pairs, so a spike in one pair no longer decides a round; the bound, the noise
+    // ceiling, the rounds and SAME_SIDE are unchanged, and so is the positive control.
     expect({
       leak: measured.leak,
       tooNoisy: measured.tooNoisy,
@@ -510,7 +536,7 @@ describe.skipIf(!url)('admin sign-in on PostgreSQL (MOD-01-API-04b, rules 8–12
     // skipped the dummy hash fails earlier, at the exact count of one argon2 check per path.)
     const shifted = leakIn(restGaps.map((g) => g + 2 * measured.boundMs));
     expect(shifted.leak).toBe(true);
-  }, 150_000);
+  }, 420_000);
 
   test('the rule 8 leak test never passes a large same-side gap, however noisy the rounds (P-1100)', () => {
     // A noisy runner (rounds spread by about ±60 ms, so three MADs ask for more than MAX_BOUND_MS)

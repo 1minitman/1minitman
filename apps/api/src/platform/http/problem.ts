@@ -6,7 +6,7 @@ import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ProblemError, type ProblemDetails } from '../errors';
 import type { AppEnv, RequestProblem } from './context';
 import { matchedRoutes } from 'hono/route';
-import { errorSummary, framesOnly } from '@1minitman/redaction';
+import { driverCode, errorSummary, framesOnly } from '@1minitman/redaction';
 
 /** Builds the problem document for a registry code (1MM-STD-13 section 2.1). */
 export const buildProblem = (
@@ -112,6 +112,9 @@ export const currentProblem = (c: Context<AppEnv>): RequestProblem | undefined =
   return problem && problem.status === c.res.status ? problem : undefined;
 };
 
+/** PostgreSQL's `query_canceled`, raised when a statement passes `statement_timeout`. */
+export const STATEMENT_TIMEOUT_SQLSTATE = '57014';
+
 export const notFoundHandler: NotFoundHandler<AppEnv> = (c) => problemResponse(c, 'not_found');
 
 export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
@@ -121,6 +124,18 @@ export const errorHandler: ErrorHandler<AppEnv> = (error, c) => {
   if (error instanceof HTTPException) {
     const code = HTTP_EXCEPTION_CODES[error.status];
     if (code) return problemResponse(c, code, {}, { error });
+  }
+  // A statement that ran past its pool's limit (P-1144, TRX-918; SQLSTATE 57014 `query_canceled`)
+  // is the database being slow, not a bug in the route: 503 `dependency_unavailable`, an
+  // unexpected one (reported). The driver's error is not passed on: only the fixed detail and the
+  // SQLSTATE (a log-only field) leave this handler.
+  if (driverCode(error) === STATEMENT_TIMEOUT_SQLSTATE) {
+    return problemResponse(
+      c,
+      'dependency_unavailable',
+      { detail: 'The database took too long to answer.' },
+      { fields: { driver: STATEMENT_TIMEOUT_SQLSTATE } },
+    );
   }
   // A failed query's message holds its parameters (P-0468): for one, only the driver code and the
   // cause's class are logged, and the stack keeps its frames, not the message line.

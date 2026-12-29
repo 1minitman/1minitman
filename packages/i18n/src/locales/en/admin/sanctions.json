@@ -4,7 +4,7 @@
   "admin.sanctions.tabs_label": "Show",
   "admin.sanctions.tab_ladder": "Ladder",
   "admin.sanctions.tab_reasons": "Reason codes",
-  "admin.sanctions.sent_note": "This page can’t show a change that is already waiting. If another change to the same thing is approved first, this one is refused as out of date: check Approvals before sending another.",
+  "admin.sanctions.sent_note": "Sent for approval. It shows here as waiting until a second admin approves or rejects it, and nothing else can be sent for the same thing meanwhile.",
   "admin.sanctions.ladder_failed": "The ladder could not be loaded.",
   "admin.sanctions.reasons_failed": "The reason codes could not be loaded.",
   "admin.sanctions.ladder_intro": "Version {version}. For each category, the steps a reviewer is offered in turn, counting the member’s earlier sanctions over the look-back.",
@@ -97,5 +97,8 @@
   "admin.sanctions.last_title": "This is the last active reason for {category}",
   "admin.sanctions.last_body": "Retiring it leaves reviewers no reason to choose for this category until another is added.",
   "admin.sanctions.retire_anyway": "Retire it anyway",
-  "admin.sanctions.keep_active": "Keep it active"
+  "admin.sanctions.keep_active": "Keep it active",
+  "admin.sanctions.ladder_waiting_title": "A change to the ladder is waiting for approval",
+  "admin.sanctions.ladder_waiting_body": "A second admin approves or rejects it. Until then no other change can be sent.",
+  "admin.sanctions.reason_waiting": "Change waiting for approval"
 }

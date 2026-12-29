@@ -155,7 +155,10 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
       .orderBy(asc(adminAuditLog.id));
   const problem = async (res: Response) => ({
     status: res.status,
-    ...((await res.json()) as { reason?: string; errors?: { path: string; code: string }[] }),
+    ...((await res.json()) as {
+      reason?: string;
+      errors?: { path: string; code: string; message?: string }[];
+    }),
   });
 
   beforeAll(async () => {
@@ -473,6 +476,100 @@ describe.skipIf(!ready)('IP rules on PostgreSQL (MOD-17-API-04)', () => {
     expect(result).toMatchObject({ ok: false, code: 'validation' });
     expect(await rulesOf(cidr)).toEqual([]);
     await moveChief(`198.19.${octet}.77`);
+  });
+
+  // P-1120 (MOD-17-WRK-01, rules 2 and 4): the approval itself files the sync run, so the rule is at
+  // Cloudflare within seconds (the worker's run-request poller), not at the next 5-minute cron.
+  test('rule 2: an approved create, update or removal files one ip_rules.sync run in the same transaction', async () => {
+    const waiting = async () =>
+      (await database.db.execute(sql`
+        SELECT requested_by::text AS requested_by FROM job_run_requests
+         WHERE job_name = 'ip_rules.sync' AND status = 'pending'`)) as unknown as {
+        requested_by: string;
+      }[];
+    // No worker carries runs out here: each step settles the waiting run as the poller would.
+    const settle = () =>
+      database.db.execute(sql`
+        UPDATE job_run_requests SET status = 'refused', handled_at = now(),
+               detail = 'settled by the IP rules test'
+         WHERE job_name = 'ip_rules.sync' AND status = 'pending'`);
+    await settle();
+    const cidr = net(6);
+    const made = await create({ cidr, list: 'deny', scope: 'all', expires_at: inDays(7) });
+    expect(made.status).toBe(202);
+    // Asking files nothing: only the approved change does.
+    expect(await waiting()).toEqual([]);
+    expect(await approve((await json(made)).approval_id as string)).toMatchObject({ ok: true });
+    expect(await waiting()).toEqual([{ requested_by: requester.adminId }]);
+    await settle();
+
+    const [rule] = await rulesOf(cidr);
+    const extend = await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+      reason: REASON,
+      expires_at: inDays(20),
+    });
+    expect(await approve((await json(extend)).approval_id as string)).toMatchObject({ ok: true });
+    expect(await waiting()).toHaveLength(1);
+    // A waiting run is enough: a second change files no other (it reads the rules when it starts).
+    const relabel = await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+      reason: REASON,
+      label: 'relabelled',
+    });
+    expect(await approve((await json(relabel)).approval_id as string)).toMatchObject({ ok: true });
+    expect(await waiting()).toHaveLength(1);
+    await settle();
+
+    const remove = await call(requester, 'PATCH', `/network/ip-rules/${rule!.id}`, {
+      reason: REASON,
+      remove: true,
+    });
+    expect(await approve((await json(remove)).approval_id as string)).toMatchObject({ ok: true });
+    expect(await waiting()).toHaveLength(1);
+    await settle();
+
+    // A rule the edge never holds (another scope) files none.
+    const scoped = await create({ cidr, list: 'deny', scope: 'api', expires_at: inDays(7) });
+    expect(await approve((await json(scoped)).approval_id as string)).toMatchObject({ ok: true });
+    expect(await waiting()).toEqual([]);
+    const listed = await json(await call(reader, 'GET', '/network/ip-rules?scope=api&limit=100'));
+    expect(
+      (listed.items as { cidr: string; sync_state: string }[]).find((r) => r.cidr === cidr),
+    ).toMatchObject({ sync_state: 'api_only' });
+  });
+
+  // P-1120 (coordinator ruling, 27 Dec 2026): a rule pushed to Cloudflare must be of a size its IP
+  // Access Rules take (developers.cloudflare.com/waf/tools/ip-access-rules/parameters/).
+  test('a scope-all deny rule of a size Cloudflare’s IP Access Rules do not take is 422 naming the sizes; another scope or an allow rule is not refused', async () => {
+    const odd = net(7, 28);
+    const refused = await problem(
+      await create({ cidr: odd, list: 'deny', scope: 'all', expires_at: inDays(7) }),
+    );
+    expect(refused.status).toBe(422);
+    expect(refused.errors).toEqual([
+      expect.objectContaining({
+        path: 'cidr',
+        code: 'not_allowed',
+        message: expect.stringContaining('IPv4 /32, /24 or /16; IPv6 /128, /64, /48 or /32'),
+      }),
+    ]);
+    expect(
+      (await create({ cidr: odd, list: 'deny', scope: 'api', expires_at: inDays(7) })).status,
+    ).toBe(202);
+    // An allow rule is never pushed (API only), so any size goes; an allow-list on `all` asks the
+    // rule 9 confirmation.
+    expect(
+      (await create({ cidr: odd, list: 'allow', scope: 'all', confirm_lockout: odd })).status,
+    ).toBe(202);
+    expect(
+      (
+        await create({
+          cidr: `198.19.${(octet + 8) % 256}.9/32`,
+          list: 'deny',
+          scope: 'all',
+          expires_at: inDays(7),
+        })
+      ).status,
+    ).toBe(202);
   });
 
   test('rule 1: network.read lists and cannot ask; security.ip_lists asks', async () => {
