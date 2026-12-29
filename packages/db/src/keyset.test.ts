@@ -5,8 +5,10 @@ import { createDatabase, type Database } from './client';
 import {
   isKeysetId,
   isKeysetKey,
+  isKeysetSortKey,
   KEYSET_TIMESTAMP_MAX,
   KEYSET_TIMESTAMP_MIN,
+  keysetKey,
   keysetPage,
   keysetPlan,
   type KeysetPosition,
@@ -98,6 +100,21 @@ describe('keysetPlan', () => {
       keysetPlan({ sort, id: t.id, idKind: 'bigint', limit: 25, position: uuidId }),
     ).toThrow(RangeError);
   });
+
+  test('P-1207: a null key starts a page of a nulls-last sort only', () => {
+    const nullable: KeysetSort = { ...sort, nulls: 'last' };
+    const position = { key: null, id: crypto.randomUUID(), toward: 'next' as const };
+    expect(isKeysetSortKey(nullable, null)).toBe(true);
+    expect(isKeysetSortKey(sort, null)).toBe(false);
+    expect(isKeysetSortKey(nullable, '7')).toBe(true);
+    expect(isKeysetSortKey(nullable, '1 OR 1=1')).toBe(false);
+    expect(() => keysetPlan({ sort, id: t.id, limit: 25, position })).toThrow(RangeError);
+    expect(keysetPlan({ sort: nullable, id: t.id, limit: 25, position }).where).toBeDefined();
+    const bad = { key: '1 OR 1=1', id: crypto.randomUUID(), toward: 'prev' as const };
+    expect(() => keysetPlan({ sort: nullable, id: t.id, limit: 25, position: bad })).toThrow(
+      RangeError,
+    );
+  });
 });
 
 describe('keysetPage', () => {
@@ -114,6 +131,12 @@ describe('keysetPage', () => {
     const last = keysetPage([row(1)], { limit: 2, idOf });
     expect(last.next).toBeNull();
     expect(last.hasMore).toBe(false);
+  });
+
+  test('P-1207: a row with a NULL key gives a position with a null key', () => {
+    const rows = [row(1), { id: 'id-n', cursor_key: null }, { id: 'id-m', cursor_key: null }];
+    const page = keysetPage(rows, { limit: 2, idOf });
+    expect(page.next).toEqual({ key: null, id: 'id-n', toward: 'next' });
   });
 
   test('a page read backwards is returned in list order with both cursors', () => {
@@ -342,6 +365,120 @@ describe.skipIf(!ready)('keyset pages on PostgreSQL', () => {
     });
     expect(seen.walked.forward.flat()).toEqual(seen.all);
     expect(seen.walked.forward).toHaveLength(1);
+  });
+
+  describe('P-1207: a nulls-last sort (GAP-MOD05-16)', () => {
+    const sparse = pgTable('keyset_sparse', {
+      id: uuid().primaryKey(),
+      seenAt: timestamp('seen_at', { withTimezone: true, mode: 'date' }),
+      name: text(),
+    });
+    /**
+     * 29 rows: 11 never seen and 10 with no name, so the NULL block spans pages of 4 in either
+     * direction; seen_at and lower(name) repeat, so ties are broken by the id inside and outside
+     * the NULL block.
+     */
+    const seedSparse = async (tx: Tx) => {
+      await tx.execute(sql`CREATE TEMP TABLE keyset_sparse (
+        id uuid PRIMARY KEY, seen_at timestamptz, name text
+      ) ON COMMIT DROP`);
+      await tx.execute(sql`INSERT INTO keyset_sparse
+        SELECT gen_random_uuid(),
+               CASE WHEN i % 8 IN (1, 4, 6) THEN NULL
+                    ELSE timestamptz '2026-12-28 10:00:00' + (i % 5) * interval '1 microsecond' END,
+               CASE WHEN i % 3 = 0 OR i = 29 THEN NULL ELSE (ARRAY['ada','Ada','bola','Chi'])[1 + i % 4] END
+        FROM generate_series(1, 29) AS i`);
+    };
+    const walkSparse = async (tx: Tx, sort: KeysetSort, limit: number) => {
+      const read = async (position?: KeysetPosition<string | null>) => {
+        const plan = keysetPlan({ sort, id: sparse.id, limit, position });
+        const fetched = await tx
+          .select({ id: sparse.id, cursor_key: sql<string | null>`${plan.key}` })
+          .from(sparse)
+          .where(plan.where)
+          .orderBy(...plan.orderBy)
+          .limit(plan.fetch);
+        return keysetPage(fetched, { limit, position, idOf: (r) => r.id });
+      };
+      const forward: string[][] = [];
+      let page = await read();
+      forward.push(page.rows.map((r) => r.id));
+      while (page.next) {
+        page = await read(page.next);
+        forward.push(page.rows.map((r) => r.id));
+      }
+      const backward: string[][] = [];
+      while (page.prev) {
+        page = await read(page.prev);
+        backward.unshift(page.rows.map((r) => r.id));
+      }
+      return { forward, backward };
+    };
+    const lowerName = sql`lower(${sparse.name})`;
+
+    test.each([
+      [
+        'timestamp desc',
+        { column: sparse.seenAt, kind: 'timestamp', direction: 'desc' },
+        sql`seen_at desc nulls last, id desc`,
+      ],
+      [
+        'timestamp asc',
+        { column: sparse.seenAt, kind: 'timestamp', direction: 'asc' },
+        sql`seen_at asc nulls last, id asc`,
+      ],
+      [
+        'lower(text) asc',
+        { column: lowerName, kind: 'text', direction: 'asc' },
+        sql`lower(name) asc nulls last, id asc`,
+      ],
+      [
+        'lower(text) desc',
+        { column: lowerName, kind: 'text', direction: 'desc' },
+        sql`lower(name) desc nulls last, id desc`,
+      ],
+    ] as const)(
+      '%s: every row once, NULL rows last, forwards and backwards',
+      async (_, s, order) => {
+        const sort: KeysetSort = { ...s, nulls: 'last' };
+        const seen = await rolledBack(async (tx) => {
+          await seedSparse(tx);
+          const all = await tx
+            .select({ id: sparse.id, key: sql<string | null>`${keysetKey(sort)}` })
+            .from(sparse)
+            .orderBy(sql`${order}`);
+          return { walked: await walkSparse(tx, sort, 4), all };
+        });
+        const ids = seen.all.map((r) => r.id);
+        expect(ids).toHaveLength(29);
+        // The NULL block is last, and not on one page alone.
+        const firstNull = seen.all.findIndex((r) => r.key === null);
+        expect(firstNull).toBeGreaterThan(0);
+        expect(seen.all.slice(firstNull).every((r) => r.key === null)).toBe(true);
+        expect(firstNull % 4).not.toBe(0);
+        expect(seen.walked.forward.flat()).toEqual(ids);
+        expect(new Set(seen.walked.forward.flat()).size).toBe(29);
+        expect(seen.walked.forward.map((p) => p.length)).toEqual([4, 4, 4, 4, 4, 4, 4, 1]);
+        expect(seen.walked.backward).toEqual(seen.walked.forward.slice(0, -1));
+      },
+    );
+
+    test('a sort without nulls keeps its condition and order: no NULL clause', () => {
+      const plain = keysetPlan({
+        sort: { column: items.n, kind: 'integer', direction: 'asc' },
+        id: items.id,
+        limit: 5,
+        position: { key: '3', id: crypto.randomUUID(), toward: 'next' },
+      });
+      const query = admin.db
+        .select()
+        .from(items)
+        .where(plain.where)
+        .orderBy(...plain.orderBy)
+        .toSQL().sql;
+      expect(query).toContain('order by');
+      expect(query).not.toMatch(/null/i);
+    });
   });
 
   test('rows inserted ahead of the cursor do not shift the next page', async () => {

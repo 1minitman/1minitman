@@ -8,6 +8,8 @@ import SignIn from '@/app/(auth)/sign-in';
 import SignInPhone from '@/app/(auth)/sign-in-phone';
 import VerifyCode from '@/app/(auth)/verify-code';
 import { recoveryCalls } from '@/lib/auth/recovery';
+import { useConfigStore } from '@/lib/config';
+import { CONFIG } from '@/lib/config.test-support';
 import { session } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors';
 import { useSignInStore } from '@/stores/sign-in';
@@ -271,6 +273,24 @@ describe('R3 create a new password', () => {
     await fill('password1');
     expect(screen.getByTestId('newPassword.input.error')).toHaveTextContent(words);
     expect(mockRouter.replace).not.toHaveBeenCalled();
+  });
+
+  it('P-1189: with the minimum from config, R3 shows it, checks it first, and words a refusal with it', async () => {
+    useConfigStore.setState({ config: CONFIG({ config: { 'auth.password_min_length': 10 } }) });
+    try {
+      await open();
+      expect(screen.getByTestId('newPassword.ruleLength')).toHaveTextContent(/10/);
+      await fill('short1');
+      expect(calls.completeReset).not.toHaveBeenCalled();
+      expect(screen.getByTestId('newPassword.input.error')).toHaveTextContent(/10/);
+      calls.completeReset.mockRejectedValue(
+        refusal('validation', { fields: [{ path: 'password', code: 'too_short', message: 'no' }] }),
+      );
+      await fill('LongEnough2026!');
+      expect(screen.getByTestId('newPassword.input.error')).toHaveTextContent(/10/);
+    } finally {
+      useConfigStore.setState({ config: null });
+    }
   });
 
   it('a spent token starts again at R1 with the reason', async () => {

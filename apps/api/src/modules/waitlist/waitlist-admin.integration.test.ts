@@ -255,6 +255,7 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
         'confirmed_at',
         'invited_at',
         'notified_at',
+        'unsubscribed_at',
       ].sort(),
     );
     const next = await json(
@@ -379,7 +380,8 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
       module: 'A29',
       kind: 'waitlist',
       format: 'csv',
-      filters: { country },
+      // P-1178: entries that left the list are left out unless the request asked for them.
+      filters: { country, unsubscribed: 'false' },
       permission_key: 'newsletter.export',
       status: 'queued',
     });
@@ -414,5 +416,97 @@ describe.skipIf(!url || !ownerUrl)('the admin waitlist on PostgreSQL', () => {
     const [approval] = await sqlRows(sql`
       SELECT status::text AS status, target_id FROM admin_approvals WHERE id = ${approvalId as string}::uuid`);
     expect(approval).toEqual({ status: 'executed', target_id: String(city.live) });
+  });
+
+  // P-1178 (TRX-952; GAP-MOD15-24; coordinator, 28 Dec 2026): an entry that left the list.
+  const leave = async (id: string) => {
+    await withAdminTx(database, (tx) =>
+      tx.execute(sql`UPDATE waitlist_entries SET unsubscribed_at = now() WHERE id = ${id}::uuid`),
+    );
+  };
+
+  test('P-1178 the list shows unsubscribed_at and filters on it', async () => {
+    const stays = await entry(30, { city: 'waiting' });
+    const left = await entry(31, { city: 'waiting' });
+    await leave(left);
+    const ids = async (query: string) =>
+      (
+        (
+          await json(
+            await call(
+              editor,
+              'GET',
+              `/cms/waitlist?city_id=${city.waiting}&status=confirmed${query}`,
+            ),
+          )
+        ).items as Row[]
+      ).map((item) => [item.id, item.unsubscribed_at === null ? 'on' : 'left']);
+    expect(await ids('&unsubscribed=true')).toEqual([[left, 'left']]);
+    expect(await ids('&unsubscribed=false')).toContainEqual([stays, 'on']);
+    expect((await ids('&unsubscribed=false')).map(([id]) => id)).not.toContain(left);
+    const both = await ids('');
+    expect(both).toContainEqual([left, 'left']);
+    expect(both).toContainEqual([stays, 'on']);
+    expect((await call(editor, 'GET', '/cms/waitlist?unsubscribed=maybe')).status).toBe(422);
+  });
+
+  test('P-1178 an entry that left the list is never invited, also with a rejoin not yet confirmed: 409, nothing stored', async () => {
+    const target = await entry(32);
+    await leave(target);
+    // A rejoin waiting for its W01 confirmation (coordinator, 28 Dec 2026): still off the list.
+    const owner = postgres(ownerUrl!, { max: 1, onnotice: () => {} });
+    await owner`
+      INSERT INTO waitlist_rejoins (entry_id, token_hash, marketing_opt_in, consent_text_hash,
+                                    consent_text_version)
+      VALUES (${target}::uuid, ${Buffer.alloc(32, 77)}, true, ${Buffer.alloc(32, 78)}, 'v2')`;
+    await owner.end();
+    const listed = await json(
+      await call(editor, 'GET', `/cms/waitlist?city_id=${city.beta}&unsubscribed=true`),
+    );
+    expect((listed.items as Row[]).map((item) => item.id)).toContain(target);
+    await setInviteDays();
+    const res = await call(editor, 'POST', `/cms/waitlist/${target}/invite`, { reason });
+    expect(res.status).toBe(409);
+    const [made] = await sqlRows(sql`
+      SELECT count(*)::int AS n FROM beta_invites WHERE waitlist_entry_id = ${target}::uuid`);
+    expect(made!.n).toBe(0);
+    const [row] = await sqlRows(
+      sql`SELECT status FROM waitlist_entries WHERE id = ${target}::uuid`,
+    );
+    expect(row).toEqual({ status: 'confirmed' });
+  });
+
+  test('P-1178 export: entries that left the list only with include_unsubscribed and its reason', async () => {
+    // Asking for them by filter alone is refused.
+    const refused = await call(editor, 'POST', '/cms/waitlist/export', {
+      filters: { country, unsubscribed: 'true' },
+      format: 'csv',
+      reason,
+    });
+    expect(refused.status).toBe(422);
+    const res = await call(editor, 'POST', '/cms/waitlist/export', {
+      filters: { country, unsubscribed: 'true' },
+      format: 'csv',
+      include_unsubscribed: true,
+      reason: 'Reconciling the leavers for the compliance review',
+    });
+    expect(res.status).toBe(202);
+    const { approval_id: approvalId } = await json(res);
+    expect(
+      await access.approvals.approve(actor(decider), approvalId as string, null),
+    ).toMatchObject({ ok: true });
+    const queued = await sqlRows(sql`
+      SELECT filters FROM admin_exports
+       WHERE requested_by = ${editor.adminId}::uuid ORDER BY created_at DESC LIMIT 1`);
+    expect(queued).toEqual([{ filters: { country, unsubscribed: 'true' } }]);
+    // The request is audited with its reason; the execution records the toggle in plain.
+    const [audit] = await sqlRows(sql`
+      SELECT reason FROM admin_audit_log
+       WHERE action = 'waitlist.export.request' AND approval_id = ${approvalId as string}::uuid`);
+    expect(audit).toEqual({ reason: 'Reconciling the leavers for the compliance review' });
+    const [executed] = await sqlRows(sql`
+      SELECT after->>'include_unsubscribed' AS included FROM admin_audit_log
+       WHERE action = 'waitlist.export' AND approval_id = ${approvalId as string}::uuid`);
+    expect(executed).toEqual({ included: 'true' });
   });
 });

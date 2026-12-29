@@ -9,7 +9,7 @@ variable "zone_name" {
 }
 
 variable "api_hostname" {
-  description = "Staging API host name, a full name inside zone_name. Owner input (GAP-MOD00-13)."
+  description = "Staging API host name, a full name inside zone_name; https://<api_hostname> is PUBLIC_API_URL of the api and worker services. Owner input (GAP-MOD00-13)."
   type        = string
 }
 

@@ -14,6 +14,7 @@ import { appInfo } from '../app-info';
 import { env } from '../env';
 import { clientError } from '../errors';
 import { outbox } from '../outbox';
+import { flushBeforeSignOut } from '../sign-out-flush';
 import { REQUEST_POLICY } from '../policy';
 import { SECURE_KEYS, secureStore } from '../storage/secure';
 import { createRefresher, type AccessToken } from './refresh';
@@ -34,6 +35,11 @@ export interface SessionDeps {
    * given access token; nothing when the device has no token.
    */
   forgetPushToken?: (accessToken: string) => Promise<void>;
+  /**
+   * P-1184 (TRX-958): one last, bounded send of what is still queued, while the session can still
+   * sign it. Never after the logout: what is left then is deleted with the member's data.
+   */
+  flushBeforeSignOut?: () => Promise<unknown>;
   now?: () => number;
   /** Says who is signed in to the offline outbox (GAP-MOD00-59 (g)). */
   setOutboxMember: (id: string) => void;
@@ -134,6 +140,8 @@ export const createSessionClient = (deps: SessionDeps) => {
       const token = live
         ? accessToken
         : ((await refresh().catch(() => null))?.token ?? accessToken);
+      // P-1184 (TRX-958): before the session is revoked, never after.
+      if (deps.flushBeforeSignOut) await deps.flushBeforeSignOut().catch(() => undefined);
       if (token) {
         if (deps.forgetPushToken) await deps.forgetPushToken(token).catch(() => undefined);
         await deps.logout(token).catch(() => undefined);
@@ -235,6 +243,7 @@ export const session = createSessionClient({
       body: { token },
     });
   },
+  flushBeforeSignOut: () => flushBeforeSignOut(),
   setOutboxMember: (id) => outbox.setMember(id),
   setLocale: (locale) => usePreferencesStore.getState().setLocale(locale),
   store: () => useSessionStore.getState(),

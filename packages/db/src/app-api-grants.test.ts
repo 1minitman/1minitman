@@ -561,6 +561,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'dealbreaker_match_count(p_viewer uuid, p_candidates uuid[])': 'definer',
   'decide_intro(p_session uuid, p_user uuid, p_decision intro_decision_t)': 'definer',
   'decide_join_request(p_manager uuid, p_group uuid, p_user uuid, p_approve boolean)': 'definer',
+  'deck_recheck(p_viewer uuid, p_tab text, p_ids uuid[], p_dealbreakers boolean)': 'definer',
   'decline_dm_request(p_request uuid, p_user uuid)': 'definer',
   'decline_group_invite(p_member uuid, p_invite uuid)': 'definer',
   'delete_group(p_owner uuid, p_group uuid)': 'definer',
@@ -691,6 +692,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'support_ticket_messages(p_ticket uuid, p_before timestamp with time zone, p_before_id uuid, p_limit integer)':
     'definer',
   'suppress_marketing_email(p_user uuid)': 'definer',
+  'touch_member_activity()': 'definer',
   'transfer_group(p_owner uuid, p_group uuid, p_user uuid)': 'definer',
   'trial_eligibility(p_member uuid, p_key bytea)': 'definer',
   'trial_identity_fingerprint(p_member uuid, p_event uuid)': 'definer',
@@ -704,6 +706,7 @@ const API_FUNCTIONS: Record<string, FunctionAccess> = {
   'waitlist_count_outside(p_country iso_country)': 'definer',
   'waitlist_join(p_id uuid, p_channel text, p_identifier_hash sha256_hash, p_identifier_enc bytea, p_city_id integer, p_city_text text, p_country text, p_locale app_locale, p_marketing_opt_in boolean, p_confirm_token_hash sha256_hash, p_campaign_code text, p_ref_code text, p_src text, p_source_page text, p_consent_text_hash sha256_hash, p_consent_text_version text)':
     'definer',
+  'waitlist_unsubscribe(p_token_hash sha256_hash)': 'definer',
   'withdraw_verification(p_user uuid)': 'definer',
 };
 

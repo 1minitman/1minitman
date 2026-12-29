@@ -328,7 +328,7 @@ By module A01–A36 and view.
 - **Why:** Table `abuse_rules` has `name`, `locales app_locale[]` (empty = all) and an `applies_to` list that includes `report` and `email` since schema v3.4 [SQL]. The form in the spec has one Locale, no Name and lacks the two surfaces.
 - **Blocks:** `MOD-09-ADM-04`
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Done: P-0792 built the Name field, the Locales multi-select and the `report` and `email` surfaces (GAP-MOD09-11 closed by P-0887; recorded by P-1214)
 
 ### UIU-021 · A21 · Plans: new "Plan presentation" view (perk lines and compare rows)
 
@@ -427,7 +427,7 @@ By module A01–A36 and view.
 - **Why:** The owner chose option (b) of DEC-006 on 26 Nov 2026; the admin spec the item used to open is private and not hosted.
 - **Blocks:** Showing the item (`MOD-14-ADM-03`); `MOD-00-ADM-02` ships it hidden and is not held up
 - **Priority:** Blocks a client task
-- **Status:** Open
+- **Status:** Done (P-1201, TRX-975, 28 Dec 2026): the top bar's Help link (every signed-in admin) opens the read-only `/staff-help`, the live staff-audience articles; per the coordinator's ruling of 28 Dec 2026 it does not open A27, which needs `help.manage`, and it is shown, not hidden
 
 ### UIU-041 · Admin console tables at phone width · Sort control
 

@@ -98,7 +98,15 @@ export interface DiscoveryModuleDeps {
 export const createDiscoveryModule = (
   deps: DiscoveryModuleDeps,
 ): { reactions: Reactions; servedSet: ServedSet; specQuota: SpecQuota } => {
-  const servedSet = deps.servedSet ?? redisServedSet(deps.redis, deps.redisTimeoutMs);
+  // P-1156: a Redis without SMISMEMBER is logged once; the set then reads one id at a time.
+  const servedSet =
+    deps.servedSet ??
+    redisServedSet(deps.redis, deps.redisTimeoutMs, '', (command, error) =>
+      deps.logger.warn('redis refused a batched command; reading one key at a time', {
+        command,
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
   const specLedger = postgresSpecLedger(deps.database);
   const quotaCache = redisQuotaCache(deps.redis, deps.redisTimeoutMs);
   return {
@@ -143,7 +151,7 @@ export {
   type DeckCandidate,
 } from './domain/deck';
 export { postgresDeckReader } from './infrastructure/deck-reader';
-export { redisDeckCache, redisPresence } from './infrastructure/redis-deck';
+export { redisDeckCache, redisDeckInvalidation, redisPresence } from './infrastructure/redis-deck';
 export { visibleToViewer } from './infrastructure/visibility';
 
 // MOD-07-API-05 (P-0431, TRX-235): the spec profile (mounted by the follow-up) and the hide list.

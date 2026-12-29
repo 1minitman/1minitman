@@ -251,12 +251,22 @@ export const AdminUserIdParamSchema = z.object({ user_id: uuid });
 
 // ---------------------------------------------------------------------- A19 subscriptions
 
+/**
+ * P-1203 (TRX-977; GAP-MOD10-41; TRX-300): a store trial started on an identity already used for a
+ * trial, or on none, is flagged on its event (`subscription_events.details.trial_flag`) by
+ * billing.sync; the store has granted it, so nothing is revoked and staff review it in A19.
+ */
+export const TRIAL_FLAGS = ['trial_already_used', 'identity_unavailable'] as const;
+const TRIAL_FLAG = z.enum(TRIAL_FLAGS);
+
 export const AdminSubscriptionsQuerySchema = z.object({
   ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
   user_id: uuid.optional(),
   status: z.string().max(20).optional(),
   provider: PROVIDER.optional(),
   environment: ENVIRONMENT.optional(),
+  /** P-1203: subscriptions with a flagged store trial; `any` for either flag. */
+  trial_flag: z.enum(['any', ...TRIAL_FLAGS]).optional(),
 });
 
 export const AdminSubscriptionSchema = z
@@ -276,6 +286,8 @@ export const AdminSubscriptionSchema = z
     scheduled_change_at: atOrNull,
     /** Why a paused plan is paused: a MOD-05 suspension, the store, or an admin (P-0875; P-0912). */
     paused_reason: z.enum(['suspension', 'store_pause', 'admin']).nullable(),
+    /** P-1203: the flag on the subscription's latest flagged store-trial event; null when none. */
+    trial_flag: TRIAL_FLAG.nullable(),
     created_at: at,
   })
   .openapi('AdminSubscription');
@@ -314,6 +326,8 @@ export const AdminSubscriptionDetailSchema = z
         event: z.string(),
         from_plan: PLAN.nullable(),
         to_plan: PLAN.nullable(),
+        /** P-1203: a flagged store trial's flag on its event; null otherwise. */
+        trial_flag: TRIAL_FLAG.nullable(),
         occurred_at: at,
       }),
     ),
@@ -546,6 +560,11 @@ export const AdminPricesSchema = z
       z.object({
         id: uuid,
         product: z.string(),
+        /**
+         * The product's `plan_code`: null for the Black Badge, a one-off. Rule 12: only Premium
+         * has a trial, so a new version's `trial_days` is offered for `premium` only.
+         */
+        plan: PLAN.nullable(),
         version: z.number().int(),
         provider: PROVIDER,
         provider_product_id: z.string(),
@@ -682,6 +701,17 @@ export const AdminReconciliationItemSchema = z
   .openapi('AdminReconciliationItem');
 
 // ---------------------------------------------------------------------- A21 changes (P-0528)
+
+/**
+ * The entitlement-matrix cells A21 keeps read-only (GAP-MOD10-92; plan §3.4: "Daily caps and
+ * Spotlight cells are read-only there and owned by remote config"). The single list: the API's
+ * matrix executor refuses them and the console shows them read-only.
+ */
+export const READ_ONLY_MATRIX_KEYS = [
+  'discovery.specs_per_day',
+  'spotlight.turns_per_week',
+  'spotlight.priority',
+] as const;
 
 const approvalFields = { reason: AdminReasonSchema, approver_id: uuid.optional() };
 

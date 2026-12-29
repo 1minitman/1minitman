@@ -177,6 +177,8 @@ const fakeStore = (over: Partial<MemberPlanChoicesTx> = {}) => {
     service: createMemberPlanChoices({
       store: { inTransaction: (_member, run) => run(tx) },
       now: () => NOW,
+      // P-1155: the member's cached deck lists dropped after a saved country list.
+      deckChanged: (memberId) => (writes.push(`deck:${memberId}`), Promise.resolve()),
     }),
   };
 };
@@ -266,7 +268,7 @@ describe('saveInternational (GD2)', () => {
     expect(await service.saveInternational(MEMBER, ['GH', 'KE'])).toEqual({
       countries: ['GH', 'KE'],
     });
-    expect(writes).toEqual(['countries:GH,KE', 'step:international']);
+    expect(writes).toEqual(['countries:GH,KE', 'step:international', `deck:${MEMBER}`]);
   });
 
   test('a Gold member saves; an unverified non-Gold member is refused', async () => {

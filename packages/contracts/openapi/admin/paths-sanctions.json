@@ -549,7 +549,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SanctionsLadder"
+                  "$ref": "#/components/schemas/AdminSanctionsLadder"
                 }
               }
             }
@@ -937,6 +937,13 @@
           },
           "etag": {
             "type": "string"
+          },
+          "pending_approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "required": [
@@ -947,7 +954,8 @@
           "is_permanent",
           "is_active",
           "sort",
-          "etag"
+          "etag",
+          "pending_approval_id"
         ]
       },
       "AdminSanctionReasonCreate": {
@@ -1054,6 +1062,54 @@
         ],
         "additionalProperties": false
       },
+      "AdminSanctionsLadder": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SanctionsLadder"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "pending_approval_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "pending_approval_id"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "SanctionsLadderCategory": {
+        "type": "object",
+        "properties": {
+          "lookback_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SanctionsLadderStep"
+            },
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "lookback_days",
+          "steps"
+        ],
+        "additionalProperties": false
+      },
       "SanctionsLadder": {
         "type": "object",
         "properties": {
@@ -1117,31 +1173,6 @@
         "required": [
           "version",
           "categories"
-        ],
-        "additionalProperties": false
-      },
-      "SanctionsLadderCategory": {
-        "type": "object",
-        "properties": {
-          "lookback_days": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1,
-            "maximum": 3650
-          },
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SanctionsLadderStep"
-            },
-            "maxItems": 10
-          }
-        },
-        "required": [
-          "lookback_days",
-          "steps"
         ],
         "additionalProperties": false
       },

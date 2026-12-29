@@ -110,7 +110,7 @@ test('Keep while the other has not chosen: waiting, then their choice arrives as
   await open();
   await fireEvent.press(screen.getByTestId('decide.keep'));
   await flush();
-  expect(calls.decide).toHaveBeenCalledWith(SID, 'keep');
+  expect(calls.decide).toHaveBeenCalledWith(SID, 'keep', expect.any(String));
   expect(screen.getByTestId('decide.outcome.waiting')).toHaveTextContent(
     'Waiting for Amaka to choose.',
   );
@@ -170,7 +170,7 @@ test('Move on: a neutral line, no notice', async () => {
   await open();
   await fireEvent.press(screen.getByTestId('decide.moveOn'));
   await flush();
-  expect(calls.decide).toHaveBeenCalledWith(SID, 'move_on');
+  expect(calls.decide).toHaveBeenCalledWith(SID, 'move_on', expect.any(String));
   expect(screen.getByTestId('decide.outcome.moved_on')).toHaveTextContent(
     "This one didn't click. That's OK.",
   );

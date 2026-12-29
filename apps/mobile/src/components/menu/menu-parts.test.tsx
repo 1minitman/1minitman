@@ -33,6 +33,9 @@ describe('menu parts', () => {
     );
     expect(screen.getByRole('menuitem', { name: 'Activity, 3 new' })).toBeOnTheScreen();
     expect(screen.getByText('3 new')).toBeOnTheScreen();
+    // P-1190: fg-2, which keeps 4.5:1 on the pressed row's sunken fill (fg-3 there was 4.05:1).
+    expect(screen.getByText('3 new').props.className).toMatch(/\btext-fg-2\b/);
+    expect(screen.getByText('3 new').props.className).not.toMatch(/\btext-fg-3\b/);
   });
 
   it('closes the menu before it goes to its destination', async () => {

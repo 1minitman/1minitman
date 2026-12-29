@@ -23,6 +23,8 @@ import { useSetUpStore } from '@/stores/set-up';
 
 /** Where the member lands once set-up is complete: My Specs, with the first-run coach (C8). */
 export const AFTER_SET_UP_ROUTE = '/specs';
+/** OB3, when the system will not ask again (P-1192): its Back and city button return here. */
+export const LOCATION_DENIED_ROUTE = '/permissions/location?cause=denied';
 /** How long C6 waits after the last keystroke before searching. */
 export const CITY_SEARCH_DELAY_MS = 300;
 
@@ -118,7 +120,9 @@ const useCitySearch = (query: string) => {
  * (`invite_required`) asks for the code, which goes again with the same choice; a wrong, used or
  * expired code is shown on the field. A waitlist city (`market_waitlist`) says so, with no link to
  * the website's waitlist yet (GAP-MOD03-114). Either can go back and pick another city (P-0946,
- * the behaviour half of GAP-MOD03-09; the board's visuals are still to come).
+ * the behaviour half of GAP-MOD03-09; the board's visuals are still to come). P-1192 (TRX-966,
+ * store S16): denied when the system will not ask again (`canAskAgain` false, so no prompt shows)
+ * opens OB3 to turn it on in Settings, over the city search.
  */
 export const LocationScreen = () => {
   const t = useTranslate();
@@ -214,6 +218,7 @@ export const LocationScreen = () => {
       const access = await askForLocation();
       if (access.state !== 'granted') {
         setMode('city');
+        if (access.state === 'denied' && !access.canAskAgain) router.push(LOCATION_DENIED_ROUTE);
         return;
       }
       const point = await currentPoint();

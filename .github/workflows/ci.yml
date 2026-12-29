@@ -87,7 +87,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgis/postgis:16-3.4
+        # Tag for readers, digest decides (P-1125): change both together.
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
         env:
           POSTGRES_USER: minitman
           POSTGRES_PASSWORD: minitman
@@ -97,7 +98,7 @@ jobs:
           --health-cmd "pg_isready -U minitman -d minitman"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -175,10 +176,16 @@ jobs:
 
   # Browser tests of the admin console (MOD-00-ADM-01): the design gallery is built, served and
   # checked with axe and from the keyboard in Chromium. No API, database or secret is used.
-  admin-e2e:
-    name: admin-e2e
+  # P-1114 (TRX-888): the suite runs in three Playwright shards, each its own job under the same
+  # 15-minute cap, as the whole suite had outgrown one job. `admin-e2e` below merges their reports.
+  admin-e2e-shard:
+    name: admin-e2e (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -193,10 +200,53 @@ jobs:
       - name: Install Chromium for Playwright
         run: pnpm --filter @1minitman/admin exec playwright install chromium
       # The e2e script builds the workspace packages first (the console imports their built files).
+      # Each shard also writes a blob report for the merge below.
       - name: Admin console browser tests (axe, keyboard, layout)
-        run: pnpm --filter @1minitman/admin e2e
+        run: pnpm --filter @1minitman/admin e2e --shard=${{ matrix.shard }}/3 --reporter=list,blob
+      - name: Keep the shard's report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: admin-e2e-blob-${{ matrix.shard }}
+          path: apps/admin/blob-report
+          retention-days: 7
       - name: The design gallery is in staging builds only
+        if: ${{ matrix.shard == 1 }}
         run: pnpm --filter @1minitman/admin check:production-bundle
+
+  # The admin console suite as one check: the shards' reports merged into one (the whole count and
+  # every failure in one place), and a failure unless every shard passed. It keeps the job name
+  # `admin-e2e` that the suite has always had.
+  admin-e2e:
+    name: admin-e2e
+    if: ${{ always() }}
+    needs: [admin-e2e-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: admin-e2e-blob-*
+          path: apps/admin/all-blob-reports
+          merge-multiple: true
+      - name: One report for the whole suite
+        working-directory: apps/admin
+        run: pnpm exec playwright merge-reports --reporter=list,github all-blob-reports
+      # Cancelled or failed shards fail the check: the suite passes only as a whole.
+      - name: Every shard passed
+        if: ${{ always() }}
+        env:
+          SHARDS: ${{ needs.admin-e2e-shard.result }}
+        run: |
+          echo "shards: $SHARDS"
+          test "$SHARDS" = success
 
   # The console against the real API (MOD-01-ADM-01-followup-real-api-e2e): one browser journey
   # through invite, setup, sign-in by each method and "Your security", with Chromium's virtual
@@ -212,7 +262,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgis/postgis:16-3.4
+        # Tag for readers, digest decides (P-1125): change both together.
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
         env:
           POSTGRES_USER: minitman
           POSTGRES_PASSWORD: minitman
@@ -222,7 +273,7 @@ jobs:
           --health-cmd "pg_isready -U minitman -d minitman"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"

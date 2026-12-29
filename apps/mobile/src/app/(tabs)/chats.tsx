@@ -31,6 +31,7 @@ import { usePreferencesStore } from '@/stores/preferences';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { avatar, avatarOf } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
 
 /**
  * D8 Chats with ES3 (MOD-08-MOB-01, P-0811). The fresh matches row (`GET /v1/matches`, with the
@@ -172,9 +173,11 @@ export default function ChatsScreen() {
     );
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const pageLoad = useLoadState(page);
   const conversations = () => {
     if (searching) return results();
-    if (page.isPending) {
+    if (pageLoad.waiting) {
       return (
         <View className="gap-3" testID="chats.loading">
           <Skeleton className="h-16 w-full rounded" />
@@ -183,15 +186,15 @@ export default function ChatsScreen() {
         </View>
       );
     }
-    if (page.error && rows.length === 0) {
+    if (pageLoad.error && rows.length === 0) {
       return (
         <View className="gap-3">
-          <ErrorText testID="chats.error">{errorText(t, toAppError(page.error))}</ErrorText>
+          <ErrorText testID="chats.error">{errorText(t, pageLoad.error)}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="chats.retry"
-            onPress={() => void page.refetch()}
+            onPress={pageLoad.retry}
           />
         </View>
       );

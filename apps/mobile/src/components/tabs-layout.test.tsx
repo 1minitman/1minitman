@@ -3,6 +3,7 @@ import * as Haptics from 'expo-haptics';
 import type { ReactElement, ReactNode } from 'react';
 import type * as ReactNative from 'react-native';
 import TabsLayout, { TABS } from '@/app/(tabs)/_layout';
+import { useLocationOffCheck } from '@/lib/permissions/location-off-check';
 import { useFlagsStore } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
@@ -34,6 +35,9 @@ jest.mock('@/lib/badges', () => ({
   ...jest.requireActual('@/lib/badges'),
   useUnread: () => mockUnread,
 }));
+
+// OB3's on-resume check has its own tests (P-1192); here, that the signed-in shell runs it.
+jest.mock('@/lib/permissions/location-off-check', () => ({ useLocationOffCheck: jest.fn() }));
 
 // The socket has its own tests (P-0810).
 jest.mock('@/lib/realtime/realtime', () => ({
@@ -139,6 +143,11 @@ describe('tab shell', () => {
       await screen.unmount();
     }
     useSessionStore.getState().clear();
+  });
+
+  it('runs the location-off check on resume (P-1192)', async () => {
+    await render(<TabsLayout />);
+    expect(useLocationOffCheck).toHaveBeenCalled();
   });
 
   it('has the five tabs in the product order', async () => {

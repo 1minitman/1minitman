@@ -8,6 +8,7 @@ import {
   directoryRequest,
   isExactIdentifier,
   lastEight,
+  MEMBER_ORDERS,
   memberSearch,
   pagingOnly,
   tierOf,
@@ -112,6 +113,27 @@ describe('directoryQuery: the request', () => {
       signed_up_to: '2026-12-18T23:59:59.999Z',
       cursor: 'next-page',
     });
+  });
+
+  test('P-1207: each order in the URL asks for its sort; an unknown order is newest first', () => {
+    expect(MEMBER_ORDERS).toEqual({
+      asc: 'created_at:asc',
+      active_desc: 'last_active_at:desc',
+      active_asc: 'last_active_at:asc',
+      nickname_asc: 'nickname:asc',
+      nickname_desc: 'nickname:desc',
+    });
+    for (const [order, sort] of Object.entries(MEMBER_ORDERS)) {
+      const search = memberSearch({ order });
+      expect(search).toEqual({ order });
+      expect(directoryQuery(search).sort).toBe(sort);
+      // The order is paging, not a filter: "Clear all" keeps it.
+      expect(pagingOnly({ ...search, status: ['active'] })).toEqual({ order });
+    }
+    for (const order of ['desc', 'nickname', 'last_active_at:desc', 'toString', '__proto__']) {
+      expect(memberSearch({ order })).toEqual({});
+    }
+    expect(directoryQuery(memberSearch({ order: 'constructor' })).sort).toBe('created_at:desc');
   });
 });
 

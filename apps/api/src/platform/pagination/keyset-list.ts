@@ -6,12 +6,13 @@ import {
   type KeysetPosition,
   type KeysetSort,
 } from '@1minitman/db';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../errors';
 import { createCursorCodec } from './cursor';
 
 /*
- * One keyset list of the API: the sorts a route declares (each an indexed, NOT NULL column) and
- * the cursor that pages it. Usage in a handler:
+ * One keyset list of the API: the sorts a route declares (each an indexed column, NOT NULL unless
+ * the sort says `nulls: 'last'`) and the cursor that pages it. Usage in a handler:
  *
  *   const page = users.plan(query);                    // query: listQuerySchema(...) output
  *   const rows = await tx.select({ ...columns, cursor_key: page.key }).from(t)
@@ -32,8 +33,8 @@ export interface ListPage {
 }
 
 export interface PlannedPage extends KeysetPlan {
-  position: KeysetPosition | undefined;
-  toResponse<R extends { cursor_key: string; id: string }, I>(
+  position: KeysetPosition<string | null> | undefined;
+  toResponse<R extends { cursor_key: string | null; id: string }, I>(
     rows: readonly R[],
     toItem: (row: R) => I,
   ): ListPage & { items: I[] };
@@ -44,7 +45,7 @@ export const defineKeysetList = <S extends string>(args: {
   list: string;
   sorts: Record<S, KeysetSort>;
   /** The primary key that breaks ties. */
-  id: KeysetSort['column'];
+  id: AnyPgColumn;
   /**
    * The type of `id`: a uuid when not given. A `bigint` id is selected as text (`id::text`), so
    * a value past 2^53 reaches the cursor whole.
@@ -71,6 +72,7 @@ export const defineKeysetList = <S extends string>(args: {
       kind: sort.kind,
       idKind,
       formerly: args.formerly?.[query.sort as S],
+      nulls: sort.nulls,
     });
     const position = codec.decode(query.cursor);
     const plan = keysetPlan({ sort, id: args.id, idKind, limit: query.limit, position });

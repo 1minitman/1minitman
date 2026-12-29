@@ -496,7 +496,7 @@ export interface paths {
         put?: never;
         /**
          * Open an appeal’s screenshots
-         * @description Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload.
+         * @description Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload. A live link is signed only from a rendition stored in the member’s own layout, whatever the asset’s moderation status (rejected, hidden or deleted still shows); an item with no such rendition answers `url` null (P-1043).
          */
         post: {
             parameters: {

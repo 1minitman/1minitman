@@ -111,6 +111,7 @@ describe('POST /public/v1/stories/submissions (P-0913)', () => {
         city: 'Lagos',
         howYouMet: 'At a friend’s wedding.',
         consents: { text: true, photos: false, firstNames: true, social: false },
+        photoIds: [],
         locale: 'en',
         ipPrefix: null,
       },
@@ -141,6 +142,39 @@ describe('POST /public/v1/stories/submissions (P-0913)', () => {
       expect((await share(bad)).status).toBe(422);
     }
     expect(calls).toEqual([]);
+  });
+
+  test('P-1179: photos go to the store with the photos consent; without it, twice or more than 3 they are 422 and the store is never asked', async () => {
+    const { store, calls } = recording(() => Promise.resolve({ reference: 'W-100002' }));
+    const { share } = await setup(store);
+    const photo = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+    const withPhotos = { text: true, photos: true, first_names: true, social: false };
+    const ok = await share(
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3)] }),
+    );
+    expect(ok.status).toBe(202);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        consents: { text: true, photos: true, firstNames: true, social: false },
+        photoIds: [photo(1), photo(2), photo(3)],
+      }),
+    ]);
+    // Never dropped silently: photos without the consent are refused (coordinator, 28 Dec 2026).
+    const unticked = await share(body({ photo_ids: [photo(1)] }));
+    expect(unticked.status).toBe(422);
+    expect(await unticked.json()).toMatchObject({
+      errors: [{ path: 'photo_ids', code: 'not_allowed' }],
+    });
+    for (const bad of [
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(1)] }),
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3), photo(4)] }),
+      body({ consents: withPhotos, photo_ids: ['not-a-uuid'] }),
+    ]) {
+      expect((await share(bad)).status).toBe(422);
+    }
+    expect(calls).toHaveLength(1);
+    // The consent alone, with no photo, is a share like any other.
+    expect((await share(body({ consents: withPhotos, photo_ids: [] }))).status).toBe(202);
   });
 
   test('no store wired: 503 after the pipeline', async () => {
@@ -213,6 +247,39 @@ describe('POST /public/v1/stories/confirm (P-0913)', () => {
       expect((await partner(bad)).status).toBe(422);
     }
     expect(calls).toEqual([]);
+  });
+
+  test('P-1179: photos go to the store with the photos consent; without it, twice or more than 3 they are 422 and the store is never asked', async () => {
+    const { store, calls } = recording(() => Promise.resolve({ reference: 'W-100002' }));
+    const { share } = await setup(store);
+    const photo = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+    const withPhotos = { text: true, photos: true, first_names: true, social: false };
+    const ok = await share(
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3)] }),
+    );
+    expect(ok.status).toBe(202);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        consents: { text: true, photos: true, firstNames: true, social: false },
+        photoIds: [photo(1), photo(2), photo(3)],
+      }),
+    ]);
+    // Never dropped silently: photos without the consent are refused (coordinator, 28 Dec 2026).
+    const unticked = await share(body({ photo_ids: [photo(1)] }));
+    expect(unticked.status).toBe(422);
+    expect(await unticked.json()).toMatchObject({
+      errors: [{ path: 'photo_ids', code: 'not_allowed' }],
+    });
+    for (const bad of [
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(1)] }),
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3), photo(4)] }),
+      body({ consents: withPhotos, photo_ids: ['not-a-uuid'] }),
+    ]) {
+      expect((await share(bad)).status).toBe(422);
+    }
+    expect(calls).toHaveLength(1);
+    // The consent alone, with no photo, is a share like any other.
+    expect((await share(body({ consents: withPhotos, photo_ids: [] }))).status).toBe(202);
   });
 
   test('no store wired: 503 after the pipeline', async () => {

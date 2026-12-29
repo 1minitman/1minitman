@@ -12,5 +12,9 @@
   "voice.noteLength": "Voice note, {time}",
   "voice.unavailable": "not available",
   "voice.playNamed": "Play {label}",
-  "voice.stopNamed": "Stop {label}"
+  "voice.stopNamed": "Stop {label}",
+  "voice.primer.body": "1minitman uses the microphone only while you record a voice note or answer, and you can listen before you send it.",
+  "voice.primer.allow": "Allow microphone",
+  "voice.primer.notNow": "Not now",
+  "voice.openSettings": "Open Settings"
 }

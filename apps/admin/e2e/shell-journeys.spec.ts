@@ -59,6 +59,8 @@ test.describe('navigation', () => {
       '/platform/flags': 'Flags',
       // A27 (P-0741): the item "Inbox" in the Support group opens the page "Support inbox".
       '/support/inbox': 'Support inbox',
+      // A21 (P-1209): the item "Plans and prices" opens its first tab, the page "Plans".
+      '/revenue/plans': 'Plans',
     };
 
     for (const item of items) {
@@ -129,16 +131,17 @@ test.describe('navigation', () => {
 });
 
 test.describe('focus order', () => {
-  test('at 1280 px: skip link, brand, search, palette, shortcuts, bell, user menu, navigation, page', async ({
+  test('at 1280 px: skip link, brand, search, palette, shortcuts, help, bell, user menu, navigation, page', async ({
     page,
   }) => {
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 8)).toEqual([
+    expect(await tabOrder(page, 9)).toEqual([
       'Skip to content',
       'shell.brand.home',
       'shell.search',
       'shell.palette.open',
       'shell.shortcuts.open',
+      'shell.help',
       'shell.bell',
       'shell.user.open',
       'shell.nav.group.overview',
@@ -153,16 +156,17 @@ test.describe('focus order', () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest('main'))).toBe(true);
   });
 
-  test('at 375 px: skip link, Menu, brand, palette, bell, user menu, then the page', async ({
+  test('at 375 px: skip link, Menu, brand, palette, help, bell, user menu, then the page', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 6)).toEqual([
+    expect(await tabOrder(page, 7)).toEqual([
       'Skip to content',
       'shell.menu.open',
       'shell.brand.home',
       'shell.palette.open',
+      'shell.help',
       'shell.bell',
       'shell.user.open',
     ]);

@@ -38,6 +38,8 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
   let access: AdminAccess;
   let app: ReturnType<typeof createApp>;
   let unwiredApp: ReturnType<typeof createApp>;
+  /** P-1176: queuing the site build fails, as a database error would. */
+  let failingQueueApp: ReturnType<typeof createApp>;
   let memberStatus: 'active' | 'onboarding' | 'suspended' = 'active';
   const run = crypto.randomUUID().slice(0, 8);
   /** Digits as letters, for keys and codes that take letters only. */
@@ -185,6 +187,19 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       },
     });
     unwiredApp = createApp({ ...base, surfaces: { ...base.surfaces, auth } });
+    failingQueueApp = createApp({
+      ...base,
+      surfaces: {
+        ...base.surfaces,
+        auth,
+        catalogues: {
+          repository: createCatalogueRepository(database, {
+            queueSiteBuild: () => Promise.reject(new Error('the publish queue is unavailable')),
+          }),
+          memberOptions: createMemberOptionsSource(memberDatabase),
+        },
+      },
+    });
   });
 
   afterAll(async () => {
@@ -193,6 +208,10 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       await tx.execute(sql`DELETE FROM report_reasons WHERE key = ${reasonKey}`);
       await tx.execute(sql`DELETE FROM options WHERE key = ${optionKey}`);
       await tx.execute(sql`DELETE FROM languages WHERE code = ${languageCode}`);
+      // P-1176: the site builds the language changes below queued (never picked up here).
+      await tx.execute(sql`
+        DELETE FROM cms_publish_runs
+         WHERE entity_type = 'languages' AND started_by = ANY(${`{${admins.join(',')}}`}::uuid[])`);
       await tx.execute(sql`UPDATE languages SET is_app_locale = true WHERE code = 'pcm'`);
       await tx.delete(adminUserRoles).where(inArray(adminUserRoles.roleId, roleIds));
       await tx.delete(adminRolePermissions).where(inArray(adminRolePermissions.roleId, roleIds));
@@ -240,6 +259,15 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       .limit(1);
     return row;
   };
+  /** P-1176 (GAP-MOD15-36): the site builds a language's changes queued, oldest first. */
+  const siteRuns = async (code: string) =>
+    (
+      await database.db.execute<{ trigger: string; status: string; started_by: string | null }>(sql`
+        SELECT trigger, status, started_by::text AS started_by FROM cms_publish_runs
+         WHERE entity_type = 'languages' AND entity_id = ${code}
+           AND started_by = ANY(${`{${admins.join(',')}}`}::uuid[])
+         ORDER BY queued_at, id`)
+    ).map((row) => ({ ...row }));
   const approve = async (approvalId: string) => {
     const result = await access.approvals.approve(actor(decider), approvalId, null);
     expect(result.ok).toBe(true);
@@ -584,6 +612,94 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
       expect(patched.status).toBe(200);
       expect(await json(patched)).toMatchObject({ popularity: 7, aliases: [] });
       expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.update');
+      // P-1176: the site does not show this language, so neither change queues a build.
+      expect(await siteRuns(languageCode)).toEqual([]);
+    });
+
+    test('P-1176 (GAP-MOD15-36): a change to the same values queues no site build and is audited as before', async () => {
+      const row = await json(await call(editor, 'GET', `/catalogues/languages/${languageCode}`));
+      const res = await call(
+        editor,
+        'PATCH',
+        `/catalogues/languages/${languageCode}`,
+        { popularity: row.popularity, reason },
+        { 'if-match': `"${row.etag as string}"` },
+      );
+      expect(res.status).toBe(200);
+      expect((await json(res)).etag).toBe(row.etag);
+      expect(await lastAudit(languageCode)).toEqual({
+        action: 'catalogue.language.update',
+        permissionKey: 'catalogues.manage',
+        reason,
+      });
+      expect(await siteRuns(languageCode)).toEqual([]);
+    });
+
+    test('P-1176 (GAP-MOD15-36): when the site build cannot be queued, the change fails and is not kept or audited, as a CMS edit', async () => {
+      const row = await json(await call(editor, 'GET', `/catalogues/languages/${languageCode}`));
+      const auditBefore = await database.db.execute(
+        sql`SELECT count(*)::int AS n FROM admin_audit_log WHERE target_id = ${languageCode}`,
+      );
+      const res = await call(
+        editor,
+        'PATCH',
+        `/catalogues/languages/${languageCode}`,
+        { popularity: Number(row.popularity) + 1, reason },
+        { 'if-match': `"${row.etag as string}"` },
+        failingQueueApp,
+      );
+      expect(res.status).toBe(500);
+      const now = await json(await call(editor, 'GET', `/catalogues/languages/${languageCode}`));
+      expect(now.popularity).toBe(row.popularity);
+      expect(now.etag).toBe(row.etag);
+      const auditAfter = await database.db.execute(
+        sql`SELECT count(*)::int AS n FROM admin_audit_log WHERE target_id = ${languageCode}`,
+      );
+      expect(auditAfter).toEqual(auditBefore);
+      expect(await siteRuns(languageCode)).toEqual([]);
+    });
+
+    test('P-1176 (GAP-MOD15-36): a language the site lists queues one site build per change that reaches the site', async () => {
+      // The website lists the test language for this test only (put back after), so its
+      // catalogue changes reach `GET /public/v1/config` `locales`.
+      const [setting] = await database.db.execute<{ value: unknown }>(
+        sql`SELECT value FROM site_settings WHERE key = 'locales'`,
+      );
+      const original = JSON.stringify(setting?.value ?? []);
+      const patch = async (body: Record<string, unknown>) => {
+        const row = await json(await call(editor, 'GET', `/catalogues/languages/${languageCode}`));
+        const res = await call(
+          editor,
+          'PATCH',
+          `/catalogues/languages/${languageCode}`,
+          { ...body, reason },
+          { 'if-match': `"${row.etag as string}"` },
+        );
+        expect(res.status).toBe(200);
+      };
+      const queued = { trigger: 'settings', status: 'queued', started_by: editor.adminId };
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`
+          UPDATE site_settings SET value = value || ${JSON.stringify([languageCode])}::jsonb
+           WHERE key = 'locales'`),
+      );
+      try {
+        await patch({ is_active: false });
+        expect(await siteRuns(languageCode)).toEqual([queued]);
+        expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.deactivate');
+        await patch({ is_active: true });
+        // Each change is its own queued run; site.publish builds once for all of them.
+        expect(await siteRuns(languageCode)).toEqual([queued, queued]);
+        // Aliases and popularity do not reach a listed language's entry.
+        await patch({ aliases: ['Another name'], popularity: 8 });
+        expect(await siteRuns(languageCode)).toEqual([queued, queued]);
+        expect((await lastAudit(languageCode))?.action).toBe('catalogue.language.update');
+      } finally {
+        await withAdminTx(database, (tx) =>
+          tx.execute(sql`
+            UPDATE site_settings SET value = ${original}::jsonb WHERE key = 'locales'`),
+        );
+      }
     });
 
     test('an app language takes no catalogue edit (409)', async () => {
@@ -627,12 +743,24 @@ describe.skipIf(!adminUrl || !memberUrl)('the catalogue API on PostgreSQL', () =
         const pcm = await json(await call(editor, 'GET', '/catalogues/languages/pcm'));
         expect(pcm.is_app_locale).toBe(false);
         expect((await lastAudit('pcm'))?.action).toBe('language.app_locale.update');
+        // P-1176 (GAP-MOD15-36): the approved change queues a site build only when it changes
+        // pcm's entry in the public config. While `site_settings.locales` lists pcm (the seed),
+        // the entry is the same either way, so none is queued; otherwise one per applied change.
+        const [setting] = await database.db.execute<{ listed: boolean }>(sql`
+          SELECT coalesce(value ? 'pcm', false) AS listed FROM site_settings WHERE key = 'locales'`);
+        const queued = { trigger: 'settings', status: 'queued', started_by: ruler.adminId };
+        const runs = (n: number) =>
+          setting?.listed ? [] : Array.from({ length: n }, () => queued);
+        expect(await siteRuns('pcm')).toEqual(runs(1));
         const back = await ask('pcm', true);
         expect(back.status).toBe(202);
+        // Asking queues nothing; the approved change may.
+        expect(await siteRuns('pcm')).toEqual(runs(1));
         await approve((await json(back)).approval_id as string);
         expect(
           (await json(await call(editor, 'GET', '/catalogues/languages/pcm'))).is_app_locale,
         ).toBe(true);
+        expect(await siteRuns('pcm')).toEqual(runs(2));
       }, adminUrl);
     });
   });

@@ -12,14 +12,15 @@ import { linkFor } from '@/lib/auth/sign-in-links';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
+import { usePasswordMin } from '@/lib/password-min';
 import { useRetryWait } from '@/lib/use-wait';
 import { WaitBox } from '@/components/wait-box';
 
 /**
  * PM7 Change password (MOD-03-MOB-08; board M-PM7). The current password, the new one and "Sign
- * out of my other devices", on by default as the API asks (it has no default). The rule shown is
- * the one the API applies besides the minimum length (unknown until `GET /v1/config` is read):
- * the breached-password check. As on R3 (DEC-015, GAP-MOD03-11), no "Letters and numbers" rule
+ * out of my other devices", on by default as the API asks (it has no default). The rules shown are
+ * the ones the API applies: the minimum length from `GET /v1/config` (P-1189, GAP-MOD03-98; not
+ * shown while unknown) and the breached-password check. As on R3 (DEC-015, GAP-MOD03-11), no "Letters and numbers" rule
  * and no meter. A password retired by "It wasn't me" changes only through reset (R1).
  */
 export default function ChangePassword() {
@@ -36,6 +37,7 @@ export default function ChangePassword() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const forgot = linkFor('forgot');
+  const minimum = usePasswordMin(t('changePassword.new'));
   // The polite live-region line is said on both platforms (P-1076: the kit's Text announces on iOS).
 
   // P-1012 (X3): a pause after wrong tries (423), or a 429, holds Save; the pause is counted down.
@@ -49,9 +51,10 @@ export default function ChangePassword() {
     const required = (label: string) => fillMessage(t('error.field.required'), { label });
     const missingCurrent = current === '' ? required(t('changePassword.current')) : null;
     const missingNext = next === '' ? required(t('changePassword.new')) : null;
+    const shortNext = !missingNext && minimum.tooShort(next) ? minimum.shortMessage : null;
     setCurrentError(missingCurrent);
-    setNextError(missingNext);
-    if (missingCurrent || missingNext) return;
+    setNextError(missingNext ?? shortNext);
+    if (missingCurrent || missingNext || shortNext) return;
     setBusy(true);
     try {
       await securityCalls.changePassword(current, next, signOutOthers);
@@ -67,7 +70,7 @@ export default function ChangePassword() {
       } else if (refusal === 'breached') {
         setNextError(t('error.field.breached'));
       } else if (refusal === 'too_short') {
-        setNextError(t('error.validation'));
+        setNextError(minimum.shortMessage);
       } else {
         setCountdown(wait.holdFor(error) && error.until !== null);
         setFailure(errorText(t, error));
@@ -139,9 +142,16 @@ export default function ChangePassword() {
             error={nextError}
             testID="changePassword.new"
           />
-          <Text variant="body-sm" muted testID="changePassword.rules">
-            {t('auth.newPassword.ruleBreached')}
-          </Text>
+          <View className="gap-1" testID="changePassword.rules">
+            {minimum.rule ? (
+              <Text variant="body-sm" muted testID="changePassword.ruleLength">
+                {minimum.rule}
+              </Text>
+            ) : null}
+            <Text variant="body-sm" muted>
+              {t('auth.newPassword.ruleBreached')}
+            </Text>
+          </View>
         </View>
 
         <View className="mt-4 min-h-11 flex-row items-center gap-3">

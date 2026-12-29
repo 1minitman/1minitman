@@ -48,6 +48,7 @@ import ns_admin_notifications from './admin/notifications.json';
 import ns_admin_overview from './admin/overview.json';
 import ns_admin_palette from './admin/palette.json';
 import ns_admin_permissions from './admin/permissions.json';
+import ns_admin_plans from './admin/plans.json';
 import ns_admin_preferences from './admin/preferences.json';
 import ns_admin_priority from './admin/priority.json';
 import ns_admin_queue from './admin/queue.json';
@@ -70,6 +71,7 @@ import ns_admin_shell from './admin/shell.json';
 import ns_admin_shortcuts from './admin/shortcuts.json';
 import ns_admin_sign_in_log from './admin/sign_in_log.json';
 import ns_admin_spotlight from './admin/spotlight.json';
+import ns_admin_staff_help from './admin/staff_help.json';
 import ns_admin_step_up from './admin/step_up.json';
 import ns_admin_support from './admin/support.json';
 import ns_admin_time from './admin/time.json';
@@ -110,6 +112,7 @@ import ns_intro from './intro.json';
 import ns_invoice from './invoice.json';
 import ns_journal from './journal.json';
 import ns_lang from './lang.json';
+import ns_legal from './legal.json';
 import ns_likes from './likes.json';
 import ns_likesFilter from './likesFilter.json';
 import ns_maintenance from './maintenance.json';
@@ -252,6 +255,7 @@ const en = {
   ...ns_admin_overview,
   ...ns_admin_palette,
   ...ns_admin_permissions,
+  ...ns_admin_plans,
   ...ns_admin_preferences,
   ...ns_admin_priority,
   ...ns_admin_queue,
@@ -274,6 +278,7 @@ const en = {
   ...ns_admin_shortcuts,
   ...ns_admin_sign_in_log,
   ...ns_admin_spotlight,
+  ...ns_admin_staff_help,
   ...ns_admin_step_up,
   ...ns_admin_support,
   ...ns_admin_time,
@@ -314,6 +319,7 @@ const en = {
   ...ns_invoice,
   ...ns_journal,
   ...ns_lang,
+  ...ns_legal,
   ...ns_likes,
   ...ns_likesFilter,
   ...ns_maintenance,

@@ -28,6 +28,7 @@ export type PutRequest = (
   headers: Record<string, string>,
   body: ArrayBuffer,
   onProgress: (sent: number) => void,
+  signal?: AbortSignal,
 ) => Promise<void>;
 
 /**
@@ -39,8 +40,15 @@ export type PutRequest = (
  */
 export const PUT_TIMEOUT_MS = 600_000;
 
-export const xhrPut: PutRequest = (url, headers, body, onProgress) =>
+/** A cancel by the member (P-1185): the caller reports nothing more. */
+const aborted = () => new Error('aborted');
+
+export const xhrPut: PutRequest = (url, headers, body, onProgress, signal) =>
   new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(aborted());
+      return;
+    }
     const request = new XMLHttpRequest();
     request.open('PUT', url);
     request.timeout = PUT_TIMEOUT_MS;
@@ -61,6 +69,9 @@ export const xhrPut: PutRequest = (url, headers, body, onProgress) =>
           );
     request.onerror = () => reject(clientError('no_connection'));
     request.ontimeout = () => reject(clientError('timeout'));
+    // P-1185 (TRX-959): Cancel stops the transfer; the file is not sent on.
+    request.onabort = () => reject(aborted());
+    signal?.addEventListener('abort', () => request.abort(), { once: true });
     request.send(body);
   });
 
@@ -74,28 +85,56 @@ export const createUploadPorts = (
   sha256: (bytes) => digest(CryptoDigestAlgorithm.SHA256, bytes),
   requestUpload: async (body) =>
     parseResponse(MediaUploadSchema, (await client.POST('/v1/media/upload-url', { body })).data),
-  put: (upload, bytes, onProgress) => put(upload.url, upload.headers, bytes, onProgress),
+  put: (upload, bytes, onProgress, signal) =>
+    put(upload.url, upload.headers, bytes, onProgress, signal),
   complete: async (mediaId) =>
     parseResponse(
       MediaAssetStateSchema,
       (await client.POST('/v1/media/{id}/complete', { params: { path: { id: mediaId } } })).data,
     ),
   online: () => useNetworkStore.getState().online !== false,
-  waitOnline: () =>
-    new Promise<void>((resolve) => {
+  waitOnline: (signal) =>
+    new Promise<void>((resolve, reject) => {
+      // P-1185 (TRX-959): the caller's time limit or the member's cancel lets the listener go.
+      const giveUp = () => {
+        stop();
+        reject(aborted());
+      };
       const stop = useNetworkStore.subscribe((state) => {
         if (state.online !== false) {
           stop();
+          signal?.removeEventListener('abort', giveUp);
           resolve();
         }
       });
+      if (signal?.aborted) {
+        giveUp();
+        return;
+      }
+      signal?.addEventListener('abort', giveUp, { once: true });
       // Back between the caller's check and the subscription: no change will come to wake it.
       if (useNetworkStore.getState().online !== false) {
         stop();
+        signal?.removeEventListener('abort', giveUp);
         resolve();
       }
     }),
-  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleep: (ms, signal) =>
+    new Promise<void>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(aborted());
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', cancel);
+        resolve();
+      }, ms);
+      const cancel = () => {
+        clearTimeout(timer);
+        reject(aborted());
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+    }),
   now: () => Date.now(),
 });
 

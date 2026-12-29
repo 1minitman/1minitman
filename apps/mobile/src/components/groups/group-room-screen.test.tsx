@@ -211,6 +211,18 @@ describe('D13 a member in the room', () => {
     expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
   });
 
+  it('P-1184: a failed message can be deleted, and is never sent', async () => {
+    calls.send.mockRejectedValueOnce(problem('internal', 500));
+    await open();
+    await sendText('Hi');
+    const key = '0190f0f0-0000-7000-8000-00000000d001';
+    expect(screen.getByTestId(`chat.pending.status.${key}`)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId(`chat.discard.${key}`));
+    await flush();
+    expect(screen.queryByTestId(`chat.pending.${key}`)).toBeNull();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
   it('a safety_filter refusal gives the text back, never sent again by itself', async () => {
     calls.send.mockRejectedValue(problem('safety_filter', 422));
     await open();
@@ -385,6 +397,21 @@ describe('D13 message actions', () => {
         subjectId: gmsg(3, OTHER).id,
       },
     });
+  });
+
+  // Store S18 (P-1194): block a sender from inside the room, through H4 with surface `group`.
+  it("blocks someone else's sender through H4 from the group; never one's own", async () => {
+    await open();
+    await actionsOn(3);
+    expect(screen.getByTestId('group.block')).toHaveTextContent('Block Amaka');
+    await fireEvent.press(screen.getByTestId('group.block'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/block/[userId]',
+      params: { userId: OTHER, surface: 'group' },
+    });
+    expect(screen.queryByTestId('group.actionsMenu')).toBeNull();
+    await fireEvent(screen.getByTestId(`group.msg.${gmsg(2, ME).id}`), 'longPress');
+    expect(screen.queryByTestId('group.block')).toBeNull();
   });
 
   it('deletes the own message after confirming; the owner or an admin may delete any', async () => {

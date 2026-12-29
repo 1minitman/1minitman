@@ -60,6 +60,30 @@ test.describe('the A19 ledger (P-0888)', () => {
     await expect(page.getByTestId('billing.empty')).toContainText('Nothing matches these filters.');
   });
 
+  test('P-1203: a flagged store trial is marked on the list, filtered by, and shown on its subscription', async ({
+    page,
+  }) => {
+    await open(page, '/revenue/subscriptions');
+    const table = page.getByTestId('billing.subscriptions_table');
+    await expect(table.getByTestId('billing.trial_flag')).toHaveText([
+      'Trial already used by this person',
+    ]);
+    await page.getByTestId('billing.trial_flag_filter').selectOption('any');
+    await expect(page).toHaveURL(/trial_flag=any/);
+    await expect(page.getByTestId('billing.provider')).toHaveText(['App Store']);
+    await page.getByTestId('billing.trial_flag_filter').selectOption('identity_unavailable');
+    await expect(page.getByTestId('billing.empty')).toContainText('Nothing matches these filters.');
+    expect(await violations(page)).toEqual([]);
+
+    await page.goto(`/revenue/subscriptions/${STORE_SUB}`);
+    await expect(
+      page.getByTestId('billing.event').filter({ hasText: 'trial_started' }),
+    ).toContainText('Trial already used by this person');
+    await expect(page.getByTestId('billing.trial')).toHaveText(
+      'Store trial, flagged: Trial already used by this person. The store granted it; nothing was revoked.',
+    );
+  });
+
   test('a store-billed plan is managed in the store: no control calls our server', async ({
     page,
   }) => {
@@ -67,7 +91,8 @@ test.describe('the A19 ledger (P-0888)', () => {
     await expect(page.getByTestId('billing.store_managed')).toContainText(
       'Managed in the App Store',
     );
-    await expect(page.getByTestId('billing.timeline').getByTestId('billing.event')).toHaveCount(2);
+    // Created, its flagged store trial (P-1203) and the upgrade.
+    await expect(page.getByTestId('billing.timeline').getByTestId('billing.event')).toHaveCount(3);
     await expect(page.getByRole('button', { name: /cancel|resume|pause|change/i })).toHaveCount(0);
   });
 
