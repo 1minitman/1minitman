@@ -11,9 +11,13 @@ const base = {
 };
 
 describe('the evidence token (P-1055)', () => {
-  test('unset: no evidence targets, the media targets serve', () => {
+  test('unset: the evidence targets are the media ones (same token, same buckets)', () => {
     const storage = mediaStorageFromEnv(base);
-    expect(storage.ok && storage.evidence).toBeUndefined();
+    if (!storage.ok) throw new Error('expected storage');
+    expect(storage.evidence).toEqual({
+      quarantine: storage.targets.quarantine,
+      originals: storage.targets.originals,
+    });
   });
 
   test('set: quarantine and originals with the evidence token; variants never', () => {
@@ -38,5 +42,39 @@ describe('the evidence token (P-1055)', () => {
     expect(
       mediaStorageFromEnv({ ...base, R2_EVIDENCE_SECRET_ACCESS_KEY: 'evidence-secret' }),
     ).toEqual({ ok: false, missing: ['R2_EVIDENCE_ACCESS_KEY_ID'] });
+  });
+});
+
+describe('the evidence bucket (P-1258, GAP-MOD04-57)', () => {
+  test('set: evidence’s originals are that bucket; uploads stay in quarantine; the media originals are kept for deletes', () => {
+    const storage = mediaStorageFromEnv({ ...base, R2_BUCKET_EVIDENCE: 'evidence' });
+    if (!storage.ok) throw new Error('expected storage');
+    expect(storage.evidence?.originals.bucket).toBe('evidence');
+    expect(storage.evidence?.originals.credentials.accessKeyId).toBe('media-id');
+    expect(storage.evidence?.quarantine.bucket).toBe('media-quarantine');
+    expect(storage.evidence?.previousOriginals?.bucket).toBe('media-originals');
+    // Profile media never moves.
+    expect(storage.targets.originals.bucket).toBe('media-originals');
+  });
+
+  test('with the evidence token: the bucket and the token', () => {
+    const storage = mediaStorageFromEnv({
+      ...base,
+      R2_BUCKET_EVIDENCE: 'evidence',
+      R2_EVIDENCE_ACCESS_KEY_ID: 'evidence-id',
+      R2_EVIDENCE_SECRET_ACCESS_KEY: 'evidence-secret',
+    });
+    if (!storage.ok) throw new Error('expected storage');
+    expect(storage.evidence?.originals).toMatchObject({
+      bucket: 'evidence',
+      credentials: { accessKeyId: 'evidence-id' },
+    });
+    // The previous copies are deleted with the media token, which the evidence token may not hold.
+    expect(storage.evidence?.previousOriginals?.credentials.accessKeyId).toBe('media-id');
+  });
+
+  test('unset: no previous originals (evidence is in originals already)', () => {
+    const storage = mediaStorageFromEnv(base);
+    expect(storage.ok && storage.evidence?.previousOriginals).toBeUndefined();
   });
 });

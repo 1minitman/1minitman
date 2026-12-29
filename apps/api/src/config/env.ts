@@ -130,6 +130,12 @@ const EnvSchema = z
     R2_EVIDENCE_ACCESS_KEY_ID: z.string().default(''),
     R2_EVIDENCE_SECRET_ACCESS_KEY: z.string().default(''),
     /**
+     * P-1258 (TRX-1032; GAP-MOD04-57): the evidence bucket, for evidence's clean copies; empty
+     * keeps them in `originals`. Set it before any evidence is written on an environment, or copy
+     * what exists first (`pnpm --filter @1minitman/worker evidence:copy`).
+     */
+    R2_BUCKET_EVIDENCE: z.string().default(''),
+    /**
      * The bucket names (P-0532, TRX-317): required outside local, where a missing one stops the
      * API at start and is named; on a local machine the `.env.example` name stands in
      * (`LOCAL_BUCKETS`). Never a default name on a hosted environment.

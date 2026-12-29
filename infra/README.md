@@ -807,8 +807,9 @@ apply this root, and `infra.yml` never runs it: the owner applies it by hand. CI
 job checks it without credentials (`validate`, and `terraform test` with mocked providers).
 
 Nothing here is decided: every owner decision is listed in the pull request that added this root
-(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) waits for the code to name it; until then
-the API uses the media token for evidence, with a warning.
+(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) is named by `R2_BUCKET_EVIDENCE` on the
+API and the worker (P-1258); this root does not create it yet (an owner step). Until it is set,
+evidence stays in the originals bucket and the services warn at start.
 
 ### Owner checklist, production
 
@@ -838,6 +839,12 @@ a file that is never committed.
 6. **Railway sealed variables.** Every row of "Variables, production" whose source is Railway
    sealed, on each service it names; then the bootstrap of "One-time bootstrap (owner)" with
    `APP_ENV=production` and the `app_environment` row `'production'`.
+   **Evidence bucket (P-1258, GAP-MOD04-57), if production uses one:** create the bucket and its
+   token (scoped to it and to quarantine), and set `R2_BUCKET_EVIDENCE` (with
+   `R2_EVIDENCE_ACCESS_KEY_ID` and `R2_EVIDENCE_SECRET_ACCESS_KEY`) on the API and the worker
+   **before any evidence is written**, that is before launch. Setting it later needs
+   `pnpm --filter @1minitman/worker evidence:copy --bucket <name>` first (a dry run, then
+   `--apply`), as on staging (docs/operations/1MM-OPS-HOSTED-SETTINGS.md, item 1 of section 13).
 7. **GitHub `production` environment.** Settings, Environments, `production`: Required reviewers
    (every job of the production deploy waits for an approval), Deployment branches and tags,
    **Selected branches**, `production` only. Then its secrets and variables (the GitHub rows of

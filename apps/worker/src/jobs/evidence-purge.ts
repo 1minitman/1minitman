@@ -1,7 +1,11 @@
 import { readVendorTimeoutSql, withWorkerTx, type Database } from '@1minitman/db';
-import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
-import { mediaStorageFromProcess, type MediaStorage } from '../media/settings';
+import {
+  deleteEvidenceObject,
+  evidenceTargetsOf,
+  mediaStorageFromProcess,
+  type MediaStorage,
+} from '../media/settings';
 import { defineJob } from '../platform/job';
 
 /** The config key of the purge age, and its bounds (migration 0114; GAP-MOD04-28). */
@@ -38,8 +42,10 @@ export const evidenceObjectsFrom = (storage: MediaStorage): EvidenceObjectsResul
     ? {
         ok: true,
         objects: {
+          // P-1258 (TRX-1032): with the evidence token and in the evidence bucket when they are
+          // set, and from the media `originals` too while a copy from before may remain there.
           delete: (bucket, key, options) =>
-            deleteObject(storage.targets[bucket], key, options ?? {}),
+            deleteEvidenceObject(evidenceTargetsOf(storage), bucket, key, options ?? {}),
         },
       }
     : { ok: false, missing: storage.missing };
