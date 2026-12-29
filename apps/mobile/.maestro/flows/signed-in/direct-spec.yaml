@@ -1,0 +1,62 @@
+# P-1196 (TRX-970): D11, a Direct Spec. The runner makes the member Gold and gives the deck one
+# of the run's own candidates (--plan gold --candidates 1). The first card opens D4; its actions
+# open D11, where the run's own note is sent and D11 says it was sent.
+appId: ${APP_ID}
+name: D11 · send a Direct Spec from D4
+tags:
+  - signed-in
+  - requests
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: 'deck.card'
+    timeout: 30000
+- tapOn:
+    id: 'deck.card'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D4'
+    timeout: 15000
+- tapOn:
+    id: 'spec.more'
+- extendedWaitUntil:
+    visible:
+      id: 'spec.directSpec'
+    timeout: 10000
+- tapOn:
+    id: 'spec.directSpec'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D11'
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: 'd11.week'
+    timeout: 15000
+- tapOn:
+    id: 'd11-msg'
+- inputText: ${NOTE_TEXT}
+# With the keyboard up, a first tap in D11's scroll view only closes it (and the note field is
+# multi-line, so Return adds a line): a tap on the weekly line closes it, then Send.
+- tapOn:
+    id: 'd11.week'
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: 'd11.send'
+- extendedWaitUntil:
+    visible:
+      id: 'd11.sent'
+    timeout: 15000
+- tapOn:
+    id: 'd11.done'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D4'
+    timeout: 15000
+- takeScreenshot: direct-spec

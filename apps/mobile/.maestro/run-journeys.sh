@@ -49,7 +49,8 @@ JOURNEYS=("$@")
 if [ ${#JOURNEYS[@]} -eq 0 ]; then
   JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
     chat-details group-info discovery-settings profile-more security help states-by-link
-    b-grace b-trial b-received b-intro b-article-group b-restricted chat-unmatch b-suspended
+    b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
+    intro-decide chat-unmatch b-suspended
     age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
@@ -83,6 +84,9 @@ BIO_TEXT="Maestro bio $(printf %s "$TAG" | tr 0-9 a-j)"
 # Letters only too (the same filters): a PM8 answer and H1 feedback.
 PROMPT_TEXT="Maestro answer $(printf %s "$TAG" | tr 0-9 a-j)"
 FEEDBACK_TEXT="Maestro feedback $(printf %s "$TAG" | tr 0-9 a-j)"
+# P-1196: a D6 intro message and a D11 note, letters only for the same filters.
+INTRO_TEXT="Maestro intro $(printf %s "$TAG" | tr 0-9 a-j)"
+NOTE_TEXT="Maestro note $(printf %s "$TAG" | tr 0-9 a-j)"
 
 API_LOG=$(mktemp)
 IDS=$(mktemp)
@@ -159,7 +163,12 @@ open_link() { # <session link>: signs the device in (a development build with AP
       adb -s "$DEVICE" shell am start -W -a android.intent.action.VIEW -d "'$1'" "$APP_ID" >/dev/null
       sleep 5
       ;;
-    *) xcrun simctl openurl "$DEVICE" "$1" ;;
+    *)
+      xcrun simctl openurl "$DEVICE" "$1"
+      sleep 2
+      # iOS 26 asks "Open in …?" on every link: accept it (no-op when it does not show).
+      maestro_run onboarding/accept-open-link >/dev/null || true
+      ;;
   esac
   sleep 5
 }
@@ -338,6 +347,26 @@ for journey in "${JOURNEYS[@]}"; do
       fi
       # The match is gone: the next sign-in writes a new one.
       [ "$journey" = chat-unmatch ] && signed_in=0
+      ;;
+    intro-decide | direct-spec | request-accept)
+      # P-1196 (TRX-970): D6 to MF3, D11 and H8, each on its own fixtures, undone afterwards.
+      # intro-decide runs after direct-spec, which starts from a D1 card: after an intro-decide
+      # that failed mid-intro, D1 showed no card ("0 specs left near you today").
+      [ $signed_in = 1 ] || sign_in
+      B_STATES=1
+      case "$journey" in
+        intro-decide) more_fixtures n --intro ;;
+        direct-spec) more_fixtures e --plan gold --candidates 1 ;;
+        request-accept) more_fixtures q --request ;;
+      esac
+      MATCH_ID=$(sed -nE 's/.*intro [0-9a-f-]{36} match ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      if maestro_run "signed-in/$journey" -e MATCH_ID="$MATCH_ID" -e INTRO_TEXT="$INTRO_TEXT" \
+        -e NOTE_TEXT="$NOTE_TEXT"; then
+        pass "$journey"
+      else
+        fail "$journey"
+      fi
+      clean_states
       ;;
     b-grace | b-trial | b-received | b-intro | b-article-group | b-restricted)
       [ $signed_in = 1 ] || sign_in
