@@ -35,7 +35,7 @@
     }
   },
   "submit": {
-    "staging-store": {},
+    "staging-store": { "ios": { "ascAppId": "6853282434" } },
     "production": {}
   }
 }
