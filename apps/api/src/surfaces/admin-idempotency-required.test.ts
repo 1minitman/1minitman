@@ -40,6 +40,9 @@ const SIGN_IN =
   'sign-in and session steps: their own codes, nonces and tokens carry the replay protection';
 const READ =
   'a read sent as POST: it changes nothing but an appended audit row, so a replay is harmless';
+// P-1043 (TRX-819): as for the PII reveal, a replay store would keep the secret the answer holds.
+const SIGNED_LINK =
+  'answers a signed download URL: a replay store would keep it; each call signs a new link and appends its own audit row';
 
 /** Admin writes that need no Idempotency-Key, each with why. */
 const EXEMPT: Record<string, string> = {
@@ -63,16 +66,17 @@ const EXEMPT: Record<string, string> = {
   'POST /admin/v1/members/{id}/pii/reveal': READ,
   'POST /admin/v1/members/search': READ,
   'POST /admin/v1/abuse-rules/{id}/test': READ,
+  'POST /admin/v1/exports/{id}/download-link': SIGNED_LINK,
 };
 
 /**
  * Writes that check who may act, or that a vendor is set, before the key: the right order (a
  * refusal never spends the key). The harness cannot meet those checks for every route at once,
- * so these four are proven by the next test, with their checks met.
+ * so these three are proven by the next test, with their checks met. (P-1043 (TRX-819): the
+ * export download link left this list for EXEMPT.)
  */
 const CHECKED_FIRST = [
   'POST /admin/v1/security-alerts/{alert_id}/respond',
-  'POST /admin/v1/exports/{id}/download-link',
   'POST /admin/v1/risk/devices/{hash}/ban',
   'POST /admin/v1/risk/devices/{hash}/unban',
 ];
@@ -139,15 +143,13 @@ describe('every admin write requires Idempotency-Key (P-0993, GAP-MOD00-13)', ()
     // Exactly these fail: nothing new, and nothing listed that now passes.
     expect(failing.sort()).toEqual([...Object.keys(EXEMPT), ...CHECKED_FIRST, ...PENDING].sort());
   });
-  test('the four checked first refuse a missing key once their checks pass', async () => {
+  test('the three checked first refuse a missing key once their checks pass', async () => {
     const deps = testAppDeps();
     deps.surfaces = {
       ...deps.surfaces,
       auth: { member: denyAllAuth().member, admin: createAdminGuards(everything) },
       adminAccess: {
         ...deps.surfaces.adminAccess,
-        // The caller's own export, whose permission the admin holds.
-        exports: { permissionOf: () => Promise.resolve('audit.export') } as never,
         // The caller's own alert: no reason or step-up needed before the key.
         signIn: {
           securityAlerts: { access: () => Promise.resolve({ ok: true, own: true }) },

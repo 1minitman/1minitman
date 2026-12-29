@@ -159,7 +159,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // safety.escalate_stale_minutes keys, and P-1099's alerts.latency.*, alerts.badge_sla.*,
     // alerts.notification_failures.* and alerts.webhook_signatures.*, none public, all set.
     // 0343 (TRX-953, P-1179) adds web_uploads.mime_types.story_photo, not public, set (JPEG).
-    expect(row).toEqual({ all: 304, public: 65, notSet: 20 });
+    // 0346 (TRX-819, P-1043) adds admin.export_link_ttl_minutes (60), not public, set.
+    expect(row).toEqual({ all: 305, public: 65, notSet: 20 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)

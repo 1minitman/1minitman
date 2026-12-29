@@ -112,6 +112,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 50,
     group: 'admin',
   },
+  'admin.export_link_ttl_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 5,
+    max: 60,
+    group: 'admin',
+  },
   'admin.export_link_valid_hours': {
     valueType: 'int',
     isPublic: false,
