@@ -229,7 +229,7 @@ export interface paths {
         };
         /**
          * One media item
-         * @description The media, its cases and its moderation actions, newest first (TRX-026).
+         * @description The media, its cases and its moderation actions, newest first (TRX-026). Each open writes one `member.view` audit row for the owner (P-1042); unknown or outside scope is 404 and writes none.
          */
         get: {
             parameters: {

@@ -18,6 +18,7 @@ import {
 } from '../domain/password-policy';
 import type { Scope } from '../domain/scope';
 import { deviceRequiredSql } from './device-enforcement';
+import { clampReauthWindowMinutes } from './pipeline-ports';
 
 // Reads for `GET /me` and for routes that need the scopes a permission is held in.
 
@@ -189,7 +190,11 @@ export const readAdminMe = async (
   // An invite's session enrols; a recovery-code session has no factor until it adds one (rule 15).
   const kind =
     admin.status === 'invited' ? 'enrolment' : session.mfaFactorId ? 'signed_in' : 'recovery';
-  const window = configValue(settingKeys.reauth_window_minutes);
+  // P-1043 (TRX-819): the window the guard applies, held to the key's bounds.
+  const window =
+    clampReauthWindowMinutes(
+      configRows.find((row) => row.key === settingKeys.reauth_window_minutes)?.value,
+    ) ?? null;
   const reauthUntil =
     session.reauthAt && window && window > 0
       ? new Date(session.reauthAt.getTime() + window * 60_000)

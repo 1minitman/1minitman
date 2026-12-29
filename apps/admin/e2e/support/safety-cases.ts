@@ -267,10 +267,15 @@ export const answerSafetyCases = (
     if (claimed === 'unclaimed') items = items.filter((item) => item.claimed_by === null);
     const overdue = query.get('overdue');
     if (overdue) items = items.filter((item) => String(item.overdue) === overdue);
+    // P-1043 (TRX-819): as the API, a list row carries no `subject.country` and no `dispute`.
+    const rows = ordered(items, query.get('sort')).map(({ subject, dispute: _dispute, ...row }) => {
+      const { country: _country, ...listed } = subject as Record<string, unknown>;
+      return { ...row, subject: listed };
+    });
     return {
       status: 200,
       json: {
-        items: ordered(items, query.get('sort')),
+        items: rows,
         next_cursor: null,
         prev_cursor: null,
         has_more: false,
