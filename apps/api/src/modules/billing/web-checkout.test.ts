@@ -610,8 +610,9 @@ describe('routes', () => {
     },
     denyList: { isDenied: () => Promise.resolve(false) },
     recentAuth: { isRecent: () => Promise.resolve(false) },
-    accountStatus: { statusOf: () => Promise.resolve('active') },
+    accountStatus: { statusOf: () => Promise.resolve(status) },
   };
+  let status: 'active' | 'restricted' | 'suspended' | 'banned' = 'active';
   const appWith = async (checkout?: WebCheckout) => {
     const policies = createPolicyStore({
       load: () =>
@@ -659,6 +660,84 @@ describe('routes', () => {
       body: JSON.stringify(body),
     });
   const reason = async (res: Response) => ((await res.json()) as { reason: string }).reason;
+
+  describe('P-1245 (TRX-1019): restricted and suspended members', () => {
+    const WRITES = [
+      ['checkout', { product: 'black_badge' }],
+      ['subscription', { plan: 'premium' }],
+      ['subscription/change', { plan: 'gold' }],
+      ['subscription/cancel', { reasons: ['met'] }],
+      ['subscription/resume', {}],
+      ['subscription/payment-method', {}],
+    ] as const;
+    const get = (app: Router, path: string) =>
+      app.request(`/v1/billing/${path}`, { headers: { Authorization: 'Bearer good' } });
+    const READS = ['flutterwave/verify?tx_ref=x', 'proration-preview?plan=gold'];
+    const refused = async (res: Response) =>
+      res.status === 403 && (await reason(res.clone())) === 'suspended';
+
+    test('restricted: no billing route is newly refused (the guard lets every one through)', async () => {
+      status = 'restricted';
+      try {
+        for (const [path, body] of WRITES) {
+          const app = (await appWith(
+            harness({ live: { status: 'active' } }).checkout,
+          )) as unknown as Router;
+          expect({ path, refused: await refused(await post(app, path, body)) }).toEqual({
+            path,
+            refused: false,
+          });
+        }
+        const app = (await appWith(harness().checkout)) as unknown as Router;
+        for (const path of READS) {
+          expect({ path, refused: await refused(await get(app, path)) }).toEqual({
+            path,
+            refused: false,
+          });
+        }
+      } finally {
+        status = 'active';
+      }
+    });
+
+    test('suspended: only cancel passes; every other web billing route is refused 403 suspended', async () => {
+      status = 'suspended';
+      try {
+        for (const [path, body] of WRITES) {
+          const app = (await appWith(
+            harness({ live: { status: 'active' } }).checkout,
+          )) as unknown as Router;
+          expect({ path, refused: await refused(await post(app, path, body)) }).toEqual({
+            path,
+            refused: path !== 'subscription/cancel',
+          });
+        }
+        const app = (await appWith(harness().checkout)) as unknown as Router;
+        for (const path of READS) {
+          expect({ path, refused: await refused(await get(app, path)) }).toEqual({
+            path,
+            refused: true,
+          });
+        }
+      } finally {
+        status = 'active';
+      }
+    });
+
+    test('banned: cancel stays refused (positive control)', async () => {
+      status = 'banned';
+      try {
+        const app = (await appWith(
+          harness({ live: { status: 'active' } }).checkout,
+        )) as unknown as Router;
+        expect(await refused(await post(app, 'subscription/cancel', { reasons: ['met'] }))).toBe(
+          true,
+        );
+      } finally {
+        status = 'active';
+      }
+    });
+  });
 
   test('checkout and subscription answer the hosted link; a retried key answers the first one', async () => {
     const { checkout } = harness();

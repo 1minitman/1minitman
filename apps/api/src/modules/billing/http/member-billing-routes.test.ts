@@ -170,11 +170,7 @@ describe('GET /v1/me/billing', () => {
     expect(fake.calls).toEqual([['billing', MEMBER]]);
   });
 
-  test('403 restricted; 401 without a token; 503 without a store', async () => {
-    const restricted = fakes({ billing: () => Promise.resolve('restricted') });
-    const res = await get(appWith(restricted), '/me/billing');
-    expect(res.status).toBe(403);
-    expect(await reason(res)).toBe('restricted');
+  test('401 without a token; 503 without a store', async () => {
     expect((await get(appWith(fakes()), '/me/billing', null)).status).toBe(401);
     expect((await get(appWith(null), '/me/billing')).status).toBe(503);
   });
@@ -295,11 +291,7 @@ describe('POST /v1/billing/restore (P-0511)', () => {
     expect(await res.json()).toEqual({ restore: 'already_requested', billing: BILLING });
   });
 
-  test('403 restricted; 401 without a token; 503 without a store', async () => {
-    const restricted = fakes({ requestRestore: () => Promise.resolve('restricted') });
-    const res = await post(appWith(restricted));
-    expect(res.status).toBe(403);
-    expect(await reason(res)).toBe('restricted');
+  test('401 without a token; 503 without a store', async () => {
     const fake = fakes();
     expect((await post(appWith(fake), null)).status).toBe(401);
     expect(fake.calls).toEqual([]);
@@ -323,5 +315,42 @@ describe('POST /v1/billing/restore (P-0511)', () => {
     const app = appWith(fake, 'active', true, limits(1));
     expect((await post(app)).status).toBe(202);
     expect((await post(app)).status).toBe(202);
+  });
+});
+
+describe('P-1245 (TRX-1019): billing stays readable while restricted or suspended', () => {
+  const READS = ['/me/billing', '/me/billing/history', `/me/invoices/${INVOICE}/pdf`];
+  const post = (app: ReturnType<typeof appWith>) =>
+    app.request('/v1/billing/restore', { method: 'POST', headers: { authorization: bearer } });
+
+  test('restricted: every read and the restore answer as for an active member', async () => {
+    const fake = fakes();
+    const app = appWith(fake, 'restricted');
+    for (const path of READS) expect((await get(app, path)).status).toBe(200);
+    const restore = await post(app);
+    expect(restore.status).toBe(202);
+    expect(await restore.json()).toEqual({ restore: 'requested', billing: BILLING });
+  });
+
+  test('suspended: every read answers; the restore is refused 403 suspended, nothing recorded', async () => {
+    const fake = fakes();
+    const app = appWith(fake, 'suspended');
+    for (const path of READS) expect((await get(app, path)).status).toBe(200);
+    const restore = await post(app);
+    expect(restore.status).toBe(403);
+    expect(await reason(restore)).toBe('suspended');
+    expect(fake.calls.filter(([call]) => call === 'requestRestore')).toEqual([]);
+  });
+
+  test('banned stays refused on every route (positive control)', async () => {
+    const fake = fakes();
+    const app = appWith(fake, 'banned');
+    for (const path of READS) {
+      const res = await get(app, path);
+      expect(res.status).toBe(403);
+      expect(await reason(res)).toBe('suspended');
+    }
+    expect((await post(app)).status).toBe(403);
+    expect(fake.calls).toEqual([]);
   });
 });

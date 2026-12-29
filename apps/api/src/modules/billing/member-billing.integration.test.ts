@@ -215,11 +215,15 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       });
     });
 
-    test('BL1: a member with a live restriction is refused', async () => {
+    test('P-1245: BL1 stays readable with a live restriction, and while suspended', async () => {
+      // TRX-1019 (plan §6): billing screens stay readable for restricted and suspended members.
       const id = await member();
       await owner`INSERT INTO account_restrictions (user_id, kind, source, reason_code)
                 VALUES (${id}, 'restricted', 'moderator', 'synthetic_test')`;
-      expect(await store.billing(id)).toBe('restricted');
+      expect(await store.billing(id)).toMatchObject({ plan: 'free', subscription: null });
+      const away = await member();
+      await owner`UPDATE users SET status = 'suspended'::account_status_t WHERE id = ${away}`;
+      expect(await store.billing(away)).toMatchObject({ plan: 'free', subscription: null });
     });
 
     test('BL2: own rows newest first with their receipts; keyset pages; no vendor ids', async () => {
@@ -361,11 +365,11 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       // Two taps at once with none pending: one event (the unique event id decides).
       await owner`UPDATE webhook_events SET status = 'processed' WHERE event_id = ${`${base}:2`}`;
       const both = await Promise.all([clocked.requestRestore(id), clocked.requestRestore(id)]);
-      expect(both.filter((r) => r !== 'restricted' && r.recorded).length).toBe(1);
+      expect(both.filter((r) => r.recorded).length).toBe(1);
       expect((await events()).map((e) => e.event_id)).toEqual([base, `${base}:2`, `${base}:3`]);
     });
 
-    test('P-0511 restore: one row per member per hour for billing.sync; a restricted member records none', async () => {
+    test('P-0511 restore: one row per member per hour for billing.sync; P-1245: a restricted member records one too', async () => {
       const id = await member();
       let at = new Date('2026-12-14T12:10:00Z');
       const clocked = createMemberBillingStore(database, {
@@ -408,10 +412,10 @@ describe.skipIf(!memberUrl || !ownerUrl)(
       const held = await member();
       await owner`INSERT INTO account_restrictions (user_id, kind, source, reason_code)
                 VALUES (${held}, 'restricted', 'moderator', 'synthetic_test')`;
-      expect(await clocked.requestRestore(held)).toBe('restricted');
-      const [none] = await owner<{ n: number }[]>`
+      expect(await clocked.requestRestore(held)).toMatchObject({ recorded: true });
+      const [one] = await owner<{ n: number }[]>`
         SELECT count(*)::int AS n FROM webhook_events WHERE event_id LIKE ${`restore:${held}:%`}`;
-      expect(none!.n).toBe(0);
+      expect(one!.n).toBe(1);
     });
 
     test("BL2 PDF: the member's own key; 404 for another's, an erased member's too; null unrendered", async () => {

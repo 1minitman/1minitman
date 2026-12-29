@@ -1769,10 +1769,9 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `restricted`: Account restricted; `ip_blocked`: IP blocked",
+            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
-              "restricted",
               "ip_blocked"
             ],
             "content": {

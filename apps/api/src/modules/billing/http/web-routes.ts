@@ -1,5 +1,6 @@
 import { FlutterwaveQueryError, FlutterwaveUnavailableError } from '@1minitman/billing';
 import {
+  BILLING_READ_STATUSES,
   flutterwaveCheckoutRoute,
   flutterwavePaymentMethodRoute,
   flutterwavePaymentStatusRoute,
@@ -50,9 +51,17 @@ export const mountWebBillingRoutes = (router: Router, deps: WebBillingRoutesDeps
   const replay = idempotent(deps.idempotency);
   router.on('POST', '/billing/flutterwave/checkout', member, checkoutLimit, replay);
   router.on('POST', '/billing/flutterwave/subscription', member, checkoutLimit, replay);
-  for (const path of ['change', 'cancel', 'resume', 'payment-method']) {
+  for (const path of ['change', 'resume', 'payment-method']) {
     router.on('POST', `/billing/flutterwave/subscription/${path}`, member, checkoutLimit, replay);
   }
+  // P-1245 (TRX-1019): a member can cancel what they pay for while restricted or suspended.
+  router.on(
+    'POST',
+    '/billing/flutterwave/subscription/cancel',
+    deps.guards.requireMember({ allow: BILLING_READ_STATUSES }),
+    checkoutLimit,
+    replay,
+  );
   router.on(
     'GET',
     '/billing/flutterwave/verify',
