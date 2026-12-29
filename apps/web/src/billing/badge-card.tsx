@@ -1,5 +1,6 @@
 import { Button, Notice } from '@1minitman/ui-web';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { api } from '../lib/api';
 import { attemptKey, badgeStateOf, type BadgeState } from '../lib/billing';
 import { isHttpsUrl } from '../lib/billing-account';
@@ -29,6 +30,9 @@ export const BadgeCard = () => {
       return data;
     },
   });
+  // P-1240 (TRX-1014): a second press before the button shows it is busy (a double click, Enter
+  // twice) starts nothing. `isPending` is read on the next render, too late for the second press.
+  const starting = useRef(false);
   const pay = useMutation({
     mutationFn: async () => {
       const { data, error, response } = await api.POST('/v1/billing/flutterwave/checkout', {
@@ -48,7 +52,16 @@ export const BadgeCard = () => {
     },
     // Flutterwave's hosted page; it sends the member back to /billing/return.
     onSuccess: (started) => window.location.assign(started.checkout_url),
+    // A refusal ends the attempt: Pay may be pressed again.
+    onError: () => {
+      starting.current = false;
+    },
   });
+  const start = () => {
+    if (starting.current) return;
+    starting.current = true;
+    pay.mutate();
+  };
 
   const failure = pay.error as { reason?: string; status?: number } | null;
   const alreadyPaid = failure?.reason === 'already_paid';
@@ -82,11 +95,7 @@ export const BadgeCard = () => {
               })}
             />
           ) : null}
-          <Button
-            loading={pay.isPending || pay.isSuccess}
-            data-testid="badge.pay"
-            onClick={() => pay.mutate()}
-          >
+          <Button loading={pay.isPending || pay.isSuccess} data-testid="badge.pay" onClick={start}>
             {t('web.billing.badge.pay')}
           </Button>
         </>

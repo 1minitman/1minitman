@@ -273,3 +273,27 @@ test('no offers, and no upgrade read for them, with a live plan, or with web pay
   await expect(page.getByTestId('choose')).toHaveCount(0);
   expect(sent(off, 'GET /v1/upgrade')).toEqual([]);
 });
+
+// P-1240 (TRX-1014): the plan's Start, like the Black Badge's Pay, starts one checkout however
+// quickly it is pressed twice.
+test('P-1240: a double click on Start sends one subscription checkout, Start off while it waits', async ({
+  page,
+}) => {
+  const seen = await signedIn(page, {
+    'GET /v1/upgrade': byPlan({
+      premium: () => view('premium', 'lifestyle'),
+      gold: () => view('gold', 'pay', ['international', 'safety_briefing', 'media']),
+    }),
+    'POST /v1/billing/flutterwave/subscription': () => ({
+      json: { checkout_url: CHECKOUT_URL, tx_ref: '1mm-plan-9' },
+      delayMs: 800,
+    }),
+  });
+  await page.goto('/');
+  const start = page.getByTestId('offer.gold.start');
+  await expect(start).toBeVisible();
+  await start.dblclick();
+  await expect(start).toHaveAttribute('aria-disabled', 'true');
+  await page.waitForURL(CHECKOUT_URL);
+  expect(sent(seen, 'POST /v1/billing/flutterwave/subscription')).toHaveLength(1);
+});
