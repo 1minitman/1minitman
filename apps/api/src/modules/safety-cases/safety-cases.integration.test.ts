@@ -603,6 +603,25 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     });
   });
 
+  test('P-1043: a list row carries no subject country and no dispute block; the detail still does', async () => {
+    // P-1043 (TRX-819): the queue never shows them, so only the audited detail answers them.
+    const kase = await chargebackCase('GH');
+    const res = await call(global, 'GET', '/cases?limit=100&kind=payment_risk&country=GH');
+    expect(res.status).toBe(200);
+    const row = ((await json(res)).items as Json[]).find((item) => item.id === kase.caseId);
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty('dispute');
+    expect(Object.keys(row!.subject as Json).sort()).toEqual(['erased', 'nickname', 'user_id']);
+    expect(row).toMatchObject({
+      subject: { user_id: kase.memberId, erased: false },
+      suggestion: { action: 'restrict', source: 'chargeback', reason_code: 'chargeback' },
+    });
+    const detail = await json(await call(global, 'GET', `/cases/${kase.caseId}`));
+    expect(detail.dispute).toMatchObject({ dispute_id: kase.disputeId, amount_usd_cents: 975 });
+    expect(detail.subject).toHaveProperty('country');
+    expect(detail.subject).toHaveProperty('nickname');
+  });
+
   test('rule 23 (P-0870): a moderator confirms the suggestion through the normal sanction path, sourced chargeback; a report case’s restriction is the moderator’s', async () => {
     const kase = await chargebackCase();
     expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);

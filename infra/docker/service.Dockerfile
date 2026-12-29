@@ -1,9 +1,13 @@
 # One Dockerfile for both Bun services. Build from the repo root:
 #   docker build -f infra/docker/service.Dockerfile --build-arg SERVICE=api -t 1minitman-api .
 #   docker build -f infra/docker/service.Dockerfile --build-arg SERVICE=worker -t 1minitman-worker .
-ARG BUN_VERSION=1.4.5
+# P-1125 (TRX-899): each base image is pinned by digest as well as tag, so a re-pushed tag cannot
+# change what is built. The tag is for readers; the digest decides. Change both together: the
+# digest is the multi-platform index of the tag (`docker buildx imagetools inspect <image:tag>`).
+ARG BUN_VERSION=1.5.0
+ARG BUN_DIGEST=sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
 
-FROM node:24-slim AS build
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 ARG SERVICE
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=1 HUSKY=0
 RUN corepack enable
@@ -33,7 +37,7 @@ RUN pnpm --filter "@1minitman/tokens" build
 # Bundles the service and its workspace packages into one file.
 RUN pnpm --filter "@1minitman/${SERVICE}" build
 
-FROM oven/bun:${BUN_VERSION}-slim AS run
+FROM oven/bun:${BUN_VERSION}-slim@${BUN_DIGEST} AS run
 ARG SERVICE
 # The base image lags behind Debian's security fixes, so they are installed here for both
 # services. The CI job image-scan (1MM-ADR-0085) fails when a high or critical finding with a

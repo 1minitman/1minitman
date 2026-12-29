@@ -133,6 +133,5 @@ export {
   matrixUpdateExecutor,
   priceCloseExecutor,
   priceCreateExecutor,
-  READ_ONLY_MATRIX_KEYS,
   registerBillingChangeExecutors,
 } from './infrastructure/billing-executors';

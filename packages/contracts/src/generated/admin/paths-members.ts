@@ -274,7 +274,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                    sort?: "created_at:desc" | "created_at:asc" | "last_active_at:desc" | "last_active_at:asc" | "nickname:asc" | "nickname:desc" | "created_at" | "last_active_at" | "nickname";
                     /** @description The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18). */
                     q?: string;
                     /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
@@ -411,7 +411,7 @@ export interface paths {
                 query?: {
                     limit?: number;
                     cursor?: string;
-                    sort?: "created_at:desc" | "created_at:asc" | "created_at";
+                    sort?: "created_at:desc" | "created_at:asc" | "last_active_at:desc" | "last_active_at:asc" | "nickname:asc" | "nickname:desc" | "created_at" | "last_active_at" | "nickname";
                     /** @description Any of: onboarding, active, restricted, suspended, banned, deletion_pending, deleted (comma-separated). */
                     status?: string;
                     /** @description Any of: BASIC, PENDING_REVIEW, ACTIVE, CLASSIC, SUPER (comma-separated). */

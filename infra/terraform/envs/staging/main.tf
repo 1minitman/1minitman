@@ -50,6 +50,15 @@ module "redis" {
   name = "1minitman-${local.env}"
 }
 
+# The public origins both services need outside local (P-1162, P-1169): the console and the
+# website are the first origin of their Pages project (the custom host when set, else pages.dev),
+# and the API is its proxied host at the edge.
+locals {
+  admin_console_origin = module.pages.origins["admin"][0]
+  public_site_url      = module.pages.origins["site"][0]
+  public_api_url       = "https://${var.api_hostname}"
+}
+
 # The api and worker services on Railway, EU West (MOD-00-OPS-02). Only plain values are set
 # here; the owner adds the secrets by hand as sealed variables (infra/README.md, "Railway").
 module "railway" {
@@ -75,6 +84,13 @@ module "railway" {
       R2_BUCKET_EXPORTS    = module.r2.bucket_names["exports"]
       R2_BUCKET_BACKUPS    = module.r2.bucket_names["backups"]
       R2_BUCKET_INVOICES   = module.r2.bucket_names["invoices"]
+      # Translation publish snapshots (GAP-MOD02-17, P-0346), written with the media token.
+      R2_BUCKET_I18N_SNAPSHOTS = module.r2.bucket_names["i18n_snapshots"]
+      # Passkeys and bootstrap links (ADMIN_CONSOLE_ORIGIN), template previews and unsubscribe
+      # (PUBLIC_SITE_URL), the Twilio SMS webhook check (PUBLIC_API_URL); P-1169.
+      ADMIN_CONSOLE_ORIGIN = local.admin_console_origin
+      PUBLIC_SITE_URL      = local.public_site_url
+      PUBLIC_API_URL       = local.public_api_url
     },
     # The three Pages origins, then any extra origin the owner lists.
     { CORS_ALLOWED_ORIGINS = join(",", distinct(concat(flatten(values(module.pages.origins)), var.cors_allowed_origins))) },
@@ -102,6 +118,8 @@ module "railway" {
       R2_BUCKET_VARIANTS   = module.r2.bucket_names["variants"]
       R2_BUCKET_EXPORTS    = module.r2.bucket_names["exports"]
       R2_BUCKET_INVOICES   = module.r2.bucket_names["invoices"]
+      # i18n.publish checks the publish snapshots there with the media token (P-0348).
+      R2_BUCKET_I18N_SNAPSHOTS = module.r2.bucket_names["i18n_snapshots"]
       # Before production every dump is sealed to a key pair (1MM-ADR-0082); the worker holds the
       # public key only. Without it backups.dump fails on staging and names what is missing.
       BACKUP_ENCRYPTION = "keypair"
@@ -114,8 +132,10 @@ module "railway" {
     var.termii_sender_id == null ? {} : { TERMII_SENDER_ID = var.termii_sender_id },
     var.termii_base_url == null ? {} : { TERMII_BASE_URL = var.termii_base_url },
     {
-      ADMIN_CONSOLE_ORIGIN = module.pages.origins["admin"][0]
-      PUBLIC_SITE_URL      = module.pages.origins["site"][0]
+      ADMIN_CONSOLE_ORIGIN = local.admin_console_origin
+      PUBLIC_SITE_URL      = local.public_site_url
+      # The base of the List-Unsubscribe link (P-0612); the same value as the api's.
+      PUBLIC_API_URL = local.public_api_url
     },
   )
 }

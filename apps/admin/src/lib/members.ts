@@ -72,6 +72,21 @@ export const DATE_FILTERS = [
 ] as const;
 export type DateFilter = (typeof DATE_FILTERS)[number];
 
+/**
+ * The directory's orders as the URL names them, each with the API sort it asks for (P-1207,
+ * GAP-MOD05-16). Absent is newest sign-ups first (`created_at:desc`); `asc` keeps the name saved
+ * views and links already carry. A never-active member, or one with no nickname, is listed last
+ * in either direction (the API's rule).
+ */
+export const MEMBER_ORDERS = {
+  asc: 'created_at:asc',
+  active_desc: 'last_active_at:desc',
+  active_asc: 'last_active_at:asc',
+  nickname_asc: 'nickname:asc',
+  nickname_desc: 'nickname:desc',
+} as const;
+export type MemberOrder = keyof typeof MEMBER_ORDERS;
+
 /** The directory's URL. Dates are whole days (`YYYY-MM-DD`), read in UTC. */
 export interface MemberSearch {
   q?: string;
@@ -92,8 +107,8 @@ export interface MemberSearch {
   signed_up_to?: string;
   last_active_from?: string;
   last_active_to?: string;
-  /** Oldest first; newest first when absent (GAP-MOD05-16: the API sorts by sign-up only). */
-  order?: 'asc';
+  /** One of `MEMBER_ORDERS`; newest sign-ups first when absent. */
+  order?: MemberOrder;
   limit?: PageSize;
 }
 
@@ -141,7 +156,9 @@ export const memberSearch = (raw: Record<string, unknown>): MemberSearch => {
     const day = text(raw[key]);
     if (day && DAY.test(day) && !Number.isNaN(Date.parse(`${day}T00:00:00Z`))) search[key] = day;
   }
-  if (raw.order === 'asc') search.order = 'asc';
+  if (typeof raw.order === 'string' && Object.hasOwn(MEMBER_ORDERS, raw.order)) {
+    search.order = raw.order as MemberOrder;
+  }
   const limit = Number(raw.limit);
   const size = PAGE_SIZES.find((option) => option === limit);
   if (size && size !== DEFAULT_PAGE_SIZE) search.limit = size;
@@ -152,7 +169,7 @@ export const memberSearch = (raw: Record<string, unknown>): MemberSearch => {
 export const directoryQuery = (search: MemberSearch, cursor?: string) => {
   const query: Record<string, string | number> = {
     limit: search.limit ?? DEFAULT_PAGE_SIZE,
-    sort: search.order === 'asc' ? 'created_at:asc' : 'created_at:desc',
+    sort: search.order ? MEMBER_ORDERS[search.order] : 'created_at:desc',
   };
   if (search.q) query.q = search.q;
   for (const key of Object.keys(MULTI_FILTERS) as MultiFilter[]) {

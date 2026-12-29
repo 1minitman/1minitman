@@ -1,9 +1,10 @@
-import type {
-  AdminInvoiceSchema,
-  AdminSubscriptionDetailSchema,
-  AdminSubscriptionSchema,
-  AdminTransactionDetailSchema,
-  AdminTransactionSchema,
+import {
+  type AdminInvoiceSchema,
+  type AdminSubscriptionDetailSchema,
+  type AdminSubscriptionSchema,
+  type AdminTransactionDetailSchema,
+  type AdminTransactionSchema,
+  TRIAL_FLAGS,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 
@@ -68,8 +69,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pick = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
   list.includes(value as T) ? (value as T) : undefined;
 
+/** P-1203 (GAP-MOD10-41): the A19 list's flagged-trial filter, `any` for either flag. */
+export const TRIAL_FLAG_FILTERS = ['any', ...TRIAL_FLAGS] as const;
+
 export interface SubscriptionSearch {
   status?: (typeof SUBSCRIPTION_STATUSES)[number];
+  trial_flag?: (typeof TRIAL_FLAG_FILTERS)[number];
   provider?: BillingProvider;
   environment?: BillingEnvironment;
   user_id?: string;
@@ -85,6 +90,8 @@ export const subscriptionSearch = (raw: Record<string, unknown>): SubscriptionSe
   if (provider) search.provider = provider;
   const environment = pick(BILLING_ENVIRONMENTS, raw.environment);
   if (environment) search.environment = environment;
+  const trialFlag = pick(TRIAL_FLAG_FILTERS, raw.trial_flag);
+  if (trialFlag) search.trial_flag = trialFlag;
   if (typeof raw.user_id === 'string' && UUID.test(raw.user_id)) search.user_id = raw.user_id;
   if (raw.oldest === true || raw.oldest === 'true') search.oldest = true;
   return search;
@@ -94,6 +101,7 @@ export const subscriptionQuery = (search: SubscriptionSearch, cursor?: string) =
   ...(search.status ? { status: search.status } : {}),
   ...(search.provider ? { provider: search.provider } : {}),
   ...(search.environment ? { environment: search.environment } : {}),
+  ...(search.trial_flag ? { trial_flag: search.trial_flag } : {}),
   ...(search.user_id ? { user_id: search.user_id } : {}),
   sort: search.oldest ? 'created_at:asc' : 'created_at:desc',
   limit: 50,

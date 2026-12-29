@@ -25,7 +25,7 @@ describe('the cfg:* cache', () => {
 
   test('a command with no answer in time rejects, so the reader can use the database', async () => {
     const cache = createRedisConfigCache({ send: () => new Promise(() => {}) }, { timeoutMs: 5 });
-    expect(cache.readRemoteConfig()).rejects.toThrow('config cache timed out after 5 ms');
-    expect(cache.writeFlags([])).rejects.toThrow('config cache timed out after 5 ms');
+    await expect(cache.readRemoteConfig()).rejects.toThrow('config cache timed out after 5 ms');
+    await expect(cache.writeFlags([])).rejects.toThrow('config cache timed out after 5 ms');
   });
 });

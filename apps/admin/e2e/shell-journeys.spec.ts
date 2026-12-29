@@ -59,6 +59,8 @@ test.describe('navigation', () => {
       '/platform/flags': 'Flags',
       // A27 (P-0741): the item "Inbox" in the Support group opens the page "Support inbox".
       '/support/inbox': 'Support inbox',
+      // A21 (P-1209): the item "Plans and prices" opens its first tab, the page "Plans".
+      '/revenue/plans': 'Plans',
     };
 
     for (const item of items) {

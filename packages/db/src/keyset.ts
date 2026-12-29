@@ -11,6 +11,10 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
  * only on indexed columns, MOD-00 plan behaviour 9). The id is the primary key: a uuid, or a
  * bigint identity (`admin_login_attempts`), which a cursor carries as decimal text because a
  * JavaScript number is exact only up to 2^53 (GAP-MOD01-19 c).
+ *
+ * A sort marked `nulls: 'last'` (P-1207, GAP-MOD05-16) may be NULL: its NULL rows come after every
+ * other row in either direction, ordered among themselves by the id, and a position on one of them
+ * carries a `null` key. No other sort accepts a null key.
  */
 
 /** How a sort key is carried as text in a cursor and cast back in SQL. */
@@ -20,14 +24,20 @@ export type KeysetKind = 'timestamp' | 'text' | 'citext' | 'integer' | 'numeric'
 export type KeysetIdKind = 'uuid' | 'bigint';
 
 export interface KeysetSort {
-  column: AnyPgColumn;
+  /** A column, or an expression over one (`lower(nickname)`). */
+  column: AnyPgColumn | SQL;
   kind: KeysetKind;
   direction: 'asc' | 'desc';
+  /** The key may be NULL; NULL rows come last in both directions. Absent: the key is NOT NULL. */
+  nulls?: 'last';
 }
 
-/** Where a page starts: after the row (`next`) or before it (`prev`). */
-export interface KeysetPosition {
-  key: string;
+/**
+ * Where a page starts: after the row (`next`) or before it (`prev`). `key` is `null` only on a
+ * row of a `nulls: 'last'` sort whose key is NULL.
+ */
+export interface KeysetPosition<K extends string | null = string> {
+  key: K;
   id: string;
   toward: 'next' | 'prev';
 }
@@ -93,6 +103,10 @@ export const keysetKey = (sort: KeysetSort): SQL<string> =>
     ? sql<string>`((extract(epoch from ${sort.column}) * 1000000)::bigint)::text`
     : sql<string>`(${sort.column})::text`;
 
+/** True when `key` may start a page of `sort`: a well-formed key, or null on a nullable sort. */
+export const isKeysetSortKey = (sort: KeysetSort, key: unknown): key is string | null =>
+  key === null ? sort.nulls === 'last' : isKeysetKey(sort.kind, key);
+
 const keyValue = (kind: KeysetKind, key: string): SQL => {
   switch (kind) {
     case 'timestamp':
@@ -133,7 +147,7 @@ export const keysetPlan = (args: {
   /** The type of `id`; a uuid when not given. */
   idKind?: KeysetIdKind;
   limit: number;
-  position?: KeysetPosition;
+  position?: KeysetPosition<string | null>;
 }): KeysetPlan => {
   const { sort, id, idKind = 'uuid', limit, position } = args;
   if (!Number.isInteger(limit) || limit < 1)
@@ -144,26 +158,43 @@ export const keysetPlan = (args: {
   const dir = ascending ? sql`asc` : sql`desc`;
   let where: SQL | undefined;
   if (position) {
-    if (!isKeysetKey(sort.kind, position.key) || !isKeysetId(position.id, idKind)) {
+    if (!isKeysetSortKey(sort, position.key) || !isKeysetId(position.id, idKind)) {
       throw new RangeError('keyset position is not well formed');
     }
     const op = ascending ? sql`>` : sql`<`;
     const idValue = idKind === 'uuid' ? sql`${position.id}::uuid` : sql`${position.id}::bigint`;
-    where = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key)}, ${idValue})`;
+    if (sort.nulls !== 'last') {
+      where = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key!)}, ${idValue})`;
+    } else if (position.key === null) {
+      // From a NULL row: forwards, only the NULL rows after it; backwards, every keyed row and
+      // the NULL rows before it.
+      where = backwards
+        ? sql`(${sort.column} IS NOT NULL OR ${id} ${op} ${idValue})`
+        : sql`(${sort.column} IS NULL AND ${id} ${op} ${idValue})`;
+    } else {
+      // From a keyed row: forwards, the keyed rows after it and then every NULL row; backwards,
+      // only keyed rows (a row comparison with a NULL key is never true).
+      const after = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key)}, ${idValue})`;
+      where = backwards
+        ? sql`(${sort.column} IS NOT NULL AND ${after})`
+        : sql`(${sort.column} IS NULL OR ${after})`;
+    }
   }
+  // NULL rows are last in list order, so first when the list is read backwards.
+  const nulls = sort.nulls !== 'last' ? sql`` : backwards ? sql` nulls first` : sql` nulls last`;
   return {
     where,
-    orderBy: [sql`${sort.column} ${dir}`, sql`${id} ${dir}`],
+    orderBy: [sql`${sort.column} ${dir}${nulls}`, sql`${id} ${dir}`],
     fetch: limit + 1,
     key: keysetKey(sort),
   };
 };
 
-export interface KeysetPageResult<R> {
+export interface KeysetPageResult<R, K extends string | null = string> {
   /** At most `limit` rows, in the list's sort order. */
   rows: R[];
-  next: KeysetPosition | null;
-  prev: KeysetPosition | null;
+  next: KeysetPosition<K> | null;
+  prev: KeysetPosition<K> | null;
   hasMore: boolean;
 }
 
@@ -171,21 +202,28 @@ export interface KeysetPageResult<R> {
  * Reads back the rows of a `keysetPlan` query (at most `limit + 1`, in read order). `next` is set
  * when rows follow the page and `prev` when rows precede it; `hasMore` equals `next !== null`.
  */
-export const keysetPage = <R extends { cursor_key: string }>(
+export const keysetPage = <R extends { cursor_key: string | null }>(
   fetched: readonly R[],
-  args: { limit: number; position?: KeysetPosition; idOf: (row: R) => string },
-): KeysetPageResult<R> => {
+  args: {
+    limit: number;
+    position?: KeysetPosition<string | null>;
+    idOf: (row: R) => string;
+  },
+): KeysetPageResult<R, R['cursor_key']> => {
   const { limit, position, idOf } = args;
   const extra = fetched.length > limit;
   const rows = fetched.slice(0, limit);
   if (position?.toward === 'prev') rows.reverse();
   const first = rows[0];
   const last = rows.at(-1);
-  const at = (row: R | undefined, toward: KeysetPosition['toward']): KeysetPosition | null =>
+  const at = (
+    row: R | undefined,
+    toward: KeysetPosition['toward'],
+  ): KeysetPosition<R['cursor_key']> | null =>
     row ? { key: row.cursor_key, id: idOf(row), toward } : null;
 
-  let next: KeysetPosition | null;
-  let prev: KeysetPosition | null;
+  let next: KeysetPosition<R['cursor_key']> | null;
+  let prev: KeysetPosition<R['cursor_key']> | null;
   if (!position) {
     next = extra ? at(last, 'next') : null;
     prev = null;

@@ -389,7 +389,13 @@
               "enum": [
                 "created_at:desc",
                 "created_at:asc",
-                "created_at"
+                "last_active_at:desc",
+                "last_active_at:asc",
+                "nickname:asc",
+                "nickname:desc",
+                "created_at",
+                "last_active_at",
+                "nickname"
               ],
               "default": "created_at:desc"
             },
@@ -742,7 +748,13 @@
               "enum": [
                 "created_at:desc",
                 "created_at:asc",
-                "created_at"
+                "last_active_at:desc",
+                "last_active_at:asc",
+                "nickname:asc",
+                "nickname:desc",
+                "created_at",
+                "last_active_at",
+                "nickname"
               ],
               "default": "created_at:desc"
             },

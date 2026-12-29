@@ -869,8 +869,10 @@ describe.skipIf(!url || !queueUrl || !blindUrl)('the platform admin API on Postg
       const page = await blind.listJobs({ limit: 100 });
       const job = page.items.find((item) => item.name === jobOk);
       expect(job).toMatchObject({ runs_available: false, last_run: null });
-      expect(blind.jobRuns(jobOk, { limit: 10 })).rejects.toBeInstanceOf(QueueUnavailableError);
-      expect(blind.getRun(runIds.failed)).rejects.toBeInstanceOf(QueueUnavailableError);
+      await expect(blind.jobRuns(jobOk, { limit: 10 })).rejects.toBeInstanceOf(
+        QueueUnavailableError,
+      );
+      await expect(blind.getRun(runIds.failed)).rejects.toBeInstanceOf(QueueUnavailableError);
     });
   });
 

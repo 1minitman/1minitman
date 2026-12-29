@@ -109,7 +109,9 @@ const open = async () => {
   );
 };
 
+// P-1221 (TRX-995): fake timers, so the sheet's 350 ms focus move (a11y-focus) runs here, not after the test.
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   mockDataSaver = false;
   mockStatus.playing = false;
@@ -123,6 +125,10 @@ beforeEach(() => {
   noteUnblocked(ID);
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   calls.spec.mockResolvedValue(PROFILE);
+});
+afterEach(() => {
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
 });
 
 describe('D4 after H4 blocked its member (P-0981)', () => {

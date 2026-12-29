@@ -34,9 +34,21 @@ const rolledBack = async (fn: (tx: postgres.TransactionSql) => Promise<void>) =>
   }
 };
 
+/** 24 letters from a fresh uuid, one-to-one (admin_roles.key allows only `[a-z_]`, 3 to 40). */
+const roleWord = () =>
+  crypto
+    .randomUUID()
+    .replaceAll('-', '')
+    .slice(0, 24)
+    .replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)]!);
+
 /** An admin (active unless `status` says otherwise) holding `privacy.requests` through a role. */
 const officer = async (tx: postgres.TransactionSql, status = 'active') => {
   const tag = crypto.randomUUID().slice(0, 8);
+  // P-1230 (TRX-1004): the role key carries a whole uuid with each digit mapped to its own letter
+  // (0-9 to g-p, beside hex a-f), so two officers never share a key; turning every digit into one
+  // letter made keys like t_privreg_xxexxxxx and collided about once in 1,100 runs.
+  const roleKey = `t_privreg_${roleWord()}`;
   const [admin] = await tx<{ id: string }[]>`
     INSERT INTO admin_users (email, full_name, display_name, status, password_hash, password_set_at)
     VALUES (${`o0212-${tag}@example.invalid`}, 'Synthetic Officer', 'Synthetic', ${status}::admin_status_t,
@@ -44,7 +56,7 @@ const officer = async (tx: postgres.TransactionSql, status = 'active') => {
     RETURNING id::text`;
   const [role] = await tx<{ id: string }[]>`
     INSERT INTO admin_roles (key, name, description)
-    VALUES (${`t_privreg_${tag.replace(/[0-9]/g, 'x')}`}, 'Test 0212', 'privacy register proof role')
+    VALUES (${roleKey}, 'Test 0212', 'privacy register proof role')
     RETURNING id::text`;
   await tx`INSERT INTO admin_role_permissions (role_id, permission_key)
            VALUES (${role!.id}::uuid, 'privacy.requests')`;

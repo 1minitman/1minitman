@@ -250,7 +250,7 @@ describe('the moderation service', () => {
   test('bulk: refused above media.bulk_decide_max, never above 50 (rule 20)', async () => {
     const { moderation } = wired(2);
     const three = { decision: 'approve', media_ids: ['a', 'b', 'c'], reason: 'r' } as never;
-    expect(moderation.bulkDecide(actor, three)).rejects.toBeInstanceOf(ProblemError);
+    await expect(moderation.bulkDecide(actor, three)).rejects.toBeInstanceOf(ProblemError);
     expect(
       await moderation.bulkDecide(actor, {
         decision: 'approve',
@@ -263,7 +263,7 @@ describe('the moderation service', () => {
     });
     const { moderation: generous } = wired(500);
     const many = Array.from({ length: 51 }, (_, i) => String(i));
-    expect(
+    await expect(
       generous.bulkDecide(actor, { decision: 'approve', media_ids: many, reason: 'r' } as never),
     ).rejects.toBeInstanceOf(ProblemError);
   });

@@ -22,7 +22,7 @@
     "@1minitman/messaging": "workspace:*",
     "@1minitman/redaction": "workspace:*",
     "@1minitman/storage": "workspace:*",
-    "@sentry/bun": "^11.16.0",
+    "@sentry/bun": "^11.29.0",
     "fflate": "0.8.4",
     "pg-boss": "^12.43.0",
     "zod": "catalog:"
