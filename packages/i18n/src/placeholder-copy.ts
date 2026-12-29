@@ -5,9 +5,11 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 59 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 60 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
-  // P-1203, A19's flagged store trials; English only)
+  // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
+  // by a key, so without a number; English only)
+  'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',

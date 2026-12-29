@@ -1732,50 +1732,6 @@ const MEMBER_VIEW_READ_AUDITS: Record<string, Row> = {
   ),
 };
 
-/**
- * P-1042 (TRX-818; survey P-1040, THR-55): the reads outside Member 360 that show a member's case,
- * report, appeal, escalation, dispute, media or member-filtered billing write `member.view` naming
- * each member shown; a refusal or an unknown id writes none. Each row names a plain test; the proofs
- * are checked whatever the module.
- */
-const SAFETY_REPORTS = '../safety-reports/safety-reports.integration.test.ts › ';
-const memberView = (module: Row['module'], proof: string): Row => ({
-  module,
-  writes: [[], ['member.view']],
-  proof,
-});
-const BILLING_LIST_PROOF = `${BILLING}P-1042: billing lists filtered by user_id write member.view naming the member`;
-const MEMBER_VIEW_READ_AUDITS: Record<string, Row> = {
-  'GET /admin/v1/cases/{id}': memberView(
-    'MOD-09',
-    '../safety-cases/safety-cases.integration.test.ts › the list filters and the detail: member.view is written for the subject',
-  ),
-  'GET /admin/v1/reports/{id}': memberView(
-    'MOD-09',
-    `${SAFETY_REPORTS}P-1042 (TRX-818) M4: each detail open writes member.view for the reporter and the reported member; a 404 writes none`,
-  ),
-  'GET /admin/v1/appeals/{id}': memberView(
-    'MOD-09',
-    '../safety-appeals/safety-appeals.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member; the list and a 404 write none',
-  ),
-  'GET /admin/v1/escalations/{id}': memberView(
-    'MOD-13',
-    '../meetups/escalations.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member and the other member of a date; the queue and a 404 write none',
-  ),
-  'GET /admin/v1/billing/disputes/{id}': memberView(
-    'MOD-10',
-    '../billing/disputes.integration.test.ts › P-1042: opening a dispute or building its pack writes member.view for the member',
-  ),
-  'GET /admin/v1/billing/subscriptions': memberView('MOD-10', BILLING_LIST_PROOF),
-  'GET /admin/v1/billing/transactions': memberView('MOD-10', BILLING_LIST_PROOF),
-  'GET /admin/v1/billing/invoices': memberView('MOD-10', BILLING_LIST_PROOF),
-  'GET /admin/v1/trials': memberView('MOD-10', BILLING_LIST_PROOF),
-  'GET /admin/v1/media/{id}': memberView(
-    'MOD-11',
-    '../media-moderation/moderation.integration.test.ts › detail: the media, its cases, a preview of the reviewed rendition; 404 out of scope',
-  ),
-};
-
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
 const adminWrites = (doc: { paths?: Record<string, unknown> }): string[] =>
   Object.entries(doc.paths ?? {})

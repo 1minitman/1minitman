@@ -124,7 +124,7 @@ describe('appeal evidence signing (P-1043)', () => {
     variants: { review: { key: `u/${USER}/${MEDIA}/review.jpg`, mime: 'image/jpeg' } },
     ...over,
   });
-  const none = { media_id: MEDIA, url: null, url_expires_at: null };
+  const none = { media_id: MEDIA, url: null, url_expires_at: null, frozen: false };
 
   test('an active photo is signed from its own rendition', () => {
     expect(signedAppealMedia(photo(), storage, 150).url).toBe(

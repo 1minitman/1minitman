@@ -195,6 +195,8 @@ export const MEMBER_ROW_AUDIT_TARGETS = [
   'disputes',
   'entitlement_grant',
   'identity_link',
+  // P-1043 (TRX-819): the admin receipt link (`billing.invoice.download`) names the invoice.
+  'invoices',
   'legal_holds',
   'media_asset',
   'moderation_case',
@@ -232,6 +234,7 @@ export const AUDIT_TARGET_KEY_TABLES = [
   'disputes',
   'entitlement_grants',
   'identity_links',
+  'invoices',
   'legal_holds',
   'media_assets',
   'moderation_cases',

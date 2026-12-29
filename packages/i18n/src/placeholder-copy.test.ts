@@ -16,8 +16,8 @@ describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('192 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(192);
+  test('193 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(193);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
@@ -29,7 +29,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD09-94': 9,
       'GAP-MOD09-47': 4,
       'GAP-MOD02-15': 30,
-      'GAP-MOD02-10': 59,
+      'GAP-MOD02-10': 60,
       'GAP-MOD10-120': 18,
       'GAP-MOD10-122': 2,
       'GAP-MOD16-68': 2,
