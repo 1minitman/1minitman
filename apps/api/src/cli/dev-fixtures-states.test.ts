@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { runDevFixtures } from './dev-fixtures';
-import { OPEN_GROUP_NAME } from './dev-fixtures-states';
+import { INTRO_REPLY_TEXT, OPEN_GROUP_NAME } from './dev-fixtures-states';
 import type { Io } from './local-tools';
 
 // P-0997 (TRX-772): the group B states and `--clean`. The refusals need no services; the rest
@@ -49,6 +49,9 @@ test('P-0997 options are checked before any connection (exit 2)', async () => {
     [['--intro'], 'need --tag'],
     [['--request'], 'need --tag'],
     [['--open-group'], 'need --tag'],
+    [['--intro-reply'], 'need --tag'],
+    [['--capped', '--plan', 'gold'], 'not with --plan'],
+    [['--clean', '--capped'], '--clean takes only --member and --partner'],
     [['--clean', '--tag', 'ok'], '--clean takes only --member and --partner'],
     [['--clean', '--plan', 'gold'], '--clean takes only --member and --partner'],
   ] as const) {
@@ -245,5 +248,106 @@ describe.skipIf(!ready)('dev-fixtures P-0997 states on PostgreSQL', () => {
       live: 0,
       subscription: 'active',
     });
+  });
+
+  // P-1228 (TRX-1002): each new flag's round trip, and `--clean` run twice changes nothing more.
+  const specsViewed = async () => {
+    const rows = await owner<{ count: number }[]>`
+      SELECT c.count FROM usage_counters c JOIN users u ON u.id = c.user_id
+       WHERE u.email = ${member} AND c.metric = 'specs_viewed'`;
+    return rows.map((row) => row.count);
+  };
+
+  test('P-1228 --capped: verified Free at the daily cap; --clean puts Premium and the count back', async () => {
+    const seeded = await seed(['--capped']);
+    expect([seeded.code, seeded.text]).toEqual([
+      0,
+      expect.stringContaining('capped: verified Free'),
+    ]);
+    const [cap] = await owner<{ cap: number }[]>`SELECT daily_spec_cap('ACTIVE') AS cap`;
+    expect(await state()).toMatchObject({ role: 'ACTIVE', plan: 'free' });
+    expect(await specsViewed()).toEqual([cap!.cap]);
+    const cleaned = await seed(['--clean']);
+    expect(cleaned.text).toContain('capped count restored');
+    expect(await state()).toMatchObject({ role: 'CLASSIC', plan: 'premium' });
+    // There was no row today: none is left.
+    expect(await specsViewed()).toEqual([]);
+    const again = await seed(['--clean']);
+    expect([again.code, again.text]).toEqual([0, expect.not.stringContaining('capped count')]);
+    expect(await specsViewed()).toEqual([]);
+  });
+
+  test('P-1228 --capped over a count already there: --clean restores that count exactly', async () => {
+    expect((await seed([])).code).toBe(0);
+    const { id } = await state();
+    // The member's local day as `memberLocalDay` reads it: the profile's zone, else the country's.
+    const [today] = await owner<{ day: string }[]>`
+      SELECT (now() AT TIME ZONE coalesce(p.timezone, c.timezone_default, 'UTC'))::date::text AS day
+        FROM users u LEFT JOIN profiles p ON p.user_id = u.id
+        LEFT JOIN countries c ON c.iso2 = u.country
+       WHERE u.id = ${id}`;
+    await owner`
+      INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count)
+      VALUES (${id}, 'specs_viewed', ${today!.day}::date, 'day', 3)`;
+    expect((await seed(['--capped'])).code).toBe(0);
+    expect(await specsViewed()).not.toEqual([3]);
+    expect((await seed(['--clean'])).code).toBe(0);
+    expect(await specsViewed()).toEqual([3]);
+    await owner`DELETE FROM usage_counters WHERE user_id = ${id} AND metric = 'specs_viewed'`;
+  });
+
+  // `discovery.scarcity_threshold` is a shared row, but no API suite reads its value: A24's test
+  // reads keys and groups, and the deck's scarcity test counts joins in a city of its own.
+  test('P-1228 --no-scarcity: the threshold at 1, and --clean puts the old value back once', async () => {
+    const threshold = async () =>
+      (
+        await owner<{ value: string }[]>`
+          SELECT value::text AS value FROM remote_config WHERE key = 'discovery.scarcity_threshold'`
+      )[0]!.value;
+    const before = await threshold();
+    const seeded = await seed(['--no-scarcity']);
+    expect([seeded.code, seeded.text]).toEqual([0, expect.stringContaining('no scarcity')]);
+    expect(await threshold()).toBe('1');
+    // A second seed keeps the first value to restore (the undo is written once).
+    expect((await seed(['--no-scarcity'])).code).toBe(0);
+    const cleaned = await seed(['--clean']);
+    expect(cleaned.text).toContain('restored: discovery.scarcity_threshold');
+    expect(await threshold()).toBe(before);
+    expect((await seed(['--clean'])).text).toContain('restored: nothing shared');
+    expect(await threshold()).toBe(before);
+  });
+
+  test('P-1228 --intro-reply: refused until the intro is live; then the helper’s one message, and the member told by id', async () => {
+    const tag = `r${run}`.slice(0, 12);
+    const seeded = await seed(['--tag', tag, '--intro']);
+    const intro = /intro ([0-9a-f-]{36}) match/.exec(seeded.text)![1]!;
+    await expect(seed(['--tag', tag, '--intro-reply'])).rejects.toThrow('not live');
+    // The member's open starts it (as D6 does); here the session is made live directly.
+    await owner`
+      UPDATE intro_sessions SET status = 'live', a_opened_at = coalesce(a_opened_at, now()),
+             b_opened_at = coalesce(b_opened_at, now()), started_at = now(),
+             ends_at = now() + interval '1 minute' WHERE id = ${intro}`;
+    const { id } = await state();
+    const heard: string[] = [];
+    const listener = new Bun.RedisClient(process.env.REDIS_URL!);
+    await listener.subscribe(`ch:user:${id}`, (message) => heard.push(message));
+    try {
+      const replied = await seed(['--tag', tag, '--intro-reply']);
+      expect([replied.code, replied.text]).toEqual([0, expect.stringContaining(intro)]);
+      const messages = await owner<{ body: string; mine: boolean }[]>`
+        SELECT body, sender_id = ${id}::uuid AS mine FROM intro_messages
+         WHERE intro_session_id = ${intro}`;
+      expect([...messages]).toEqual([{ body: INTRO_REPLY_TEXT, mine: false }]);
+      for (let i = 0; i < 50 && heard.length === 0; i += 1) await Bun.sleep(20);
+      expect(heard.map((text) => JSON.parse(text) as unknown)).toEqual([
+        { type: 'intro.message', data: { intro_session_id: intro } },
+      ]);
+    } finally {
+      listener.close();
+    }
+    expect((await seed(['--clean'])).code).toBe(0);
+    const [left] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM intro_messages WHERE intro_session_id = ${intro}`;
+    expect(left!.n).toBe(0);
   });
 });

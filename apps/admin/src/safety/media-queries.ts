@@ -8,16 +8,18 @@ import {
   type RejectReason,
 } from '../lib/media-moderation';
 import { call } from '../lib/problem';
+import { REVIEW_POLL_MS, reviewPollMs } from '../lib/review-refresh';
 
-// A13's reads (MOD-04-ADM-01, P-0891). The queue reads again every 30 seconds while shown, and at
-// once on the stream's media case events (P-1247). Preview links live 5 minutes and are never kept
+// A13's reads (MOD-04-ADM-01, P-0891). The queue reads again at once on the stream's media case
+// events (P-1247), new cases and prompt answers included (P-1248), with a 120-second safety poll
+// while the stream is live and 30 seconds otherwise. Preview links live 5 minutes and are never kept
 // past that: a read older than 4 minutes is stale, and a card or preview whose link fails asks again.
 
-export const MEDIA_QUEUE_POLL_MS = 30_000;
+export const MEDIA_QUEUE_POLL_MS = REVIEW_POLL_MS.down;
 /** Read again before the 5-minute links run out. */
 export const MEDIA_LINK_STALE_MS = 240_000;
 
-export const mediaQueueQuery = (search: MediaSearch, cursor?: string) =>
+export const mediaQueueQuery = (search: MediaSearch, cursor?: string, live = false) =>
   queryOptions({
     queryKey: ['safety', 'media', 'queue', search, cursor ?? null],
     queryFn: () =>
@@ -33,7 +35,7 @@ export const mediaQueueQuery = (search: MediaSearch, cursor?: string) =>
       const soonest = (items ?? [])
         .map((item) => refreshIn(item.preview_expires_at))
         .filter((ms): ms is number => ms !== false);
-      return Math.min(MEDIA_QUEUE_POLL_MS, ...soonest);
+      return Math.min(reviewPollMs(live), ...soonest);
     },
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,

@@ -1,0 +1,25 @@
+# P-1228 (TRX-1002): AS6, the daily spec cap. The runner makes the member verified Free at today's
+# cap (dev-fixtures --capped: Premium and Gold have no cap), so the deck answers 402
+# quota_exhausted and D1 shows the cap screen; its button opens D7 (Likes).
+appId: ${APP_ID}
+name: AS6 · the daily cap
+tags:
+  - signed-in
+  - discovery
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: 'deck.capped'
+    timeout: 30000
+- tapOn:
+    id: 'deck.capped.likes'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D7'
+    timeout: 15000
+- takeScreenshot: as6-capped
