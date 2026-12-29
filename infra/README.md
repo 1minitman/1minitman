@@ -604,6 +604,23 @@ from the shell only: `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ACCOUNT_ID`, `
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_QUARANTINE`. It exits 1 when a check fails.
 Agents never run it: it calls hosted services.
 
+**Production (P-1257).** `pnpm smoke:production --production`
+(`apps/api/src/cli/production-smoke.ts`) is the read-only half of the staging check, for
+production: every request is a GET, it signs nobody in, writes and sends nothing, and reads no
+secret, so the R2 presign checks are left out. It asks `/health` first and stops unless it says
+`production` (on `SMOKE_EXPECTED_VERSION`, else `GITHUB_SHA`, when set); then `/ready` through
+Cloudflare (also with a forged `X-Origin-Secret`), a fresh worker heartbeat on the commit, the
+origin lock's 404 for `/ready`, `/health`, `/health/worker` and forged Cloudflare headers, and
+`GET /v1/config`, `GET /public/v1/config` and `GET /public/v1/plans` read against their contracts.
+Inputs from the shell only: `SMOKE_TARGET=production`, `PRODUCTION_API_URL` and
+`PRODUCTION_ORIGIN_URL` (`envs/production` output `api_origin_url`). It refuses, with exit 2 and
+before any request, without both `SMOKE_TARGET=production` and `--production`, or for an address
+that is not `https://`, is local, reserved or an IP, names another environment (`staging`, `dev`,
+`preview` and the like), is the other address's host, or is a `STAGING_*_URL` host. It exits 1
+when a check fails. The owner runs it after a production deploy; agents never run it. Running it
+from the production deploy workflow is a separate owner item (an owner-OK pull request), not part
+of this check.
+
 ## Messaging vendors (`MOD-11-OPS-01`)
 
 E-mail leaves through Resend and SMS through Termii [OD-06]; push goes through Expo to APNs and
