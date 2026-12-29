@@ -1,0 +1,61 @@
+# P-1196 (TRX-970): D6 to MF3. The runner's fixtures (--intro) leave a fresh mutual like whose
+# intro the other member has open. The member starts it, sends the run's own text (shown as theirs
+# on their side of the clock), and when the minute ends the app hands over to MF3, where Keep is
+# chosen: the choice is blind, so MF3 says it waits for the other member.
+appId: ${APP_ID}
+name: D6 to MF3 · send in a live intro, then keep
+tags:
+  - signed-in
+  - intro
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://intro/${MATCH_ID}
+- runFlow: ../onboarding/accept-open-link.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'intro.start'
+    timeout: 20000
+- tapOn:
+    id: 'intro.start'
+- extendedWaitUntil:
+    visible:
+      id: 'intro.clock'
+    timeout: 20000
+- tapOn:
+    id: 'd6-msg'
+- inputText: ${INTRO_TEXT}
+# The keyboard covers Send, and a tap there lands on its keys. The message field is multi-line
+# (Return adds a line) and hideKeyboard is unreliable on iOS: a tap on the clock, inside D6's
+# scroll view and above the keyboard, closes it.
+- tapOn:
+    id: 'intro.clock'
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn:
+    id: 'intro.send'
+- extendedWaitUntil:
+    visible:
+      id: 'intro.myMessage'
+      text: ${INTRO_TEXT}
+    timeout: 15000
+# The intro lasts one minute from Start. D6 hands over to MF3 when the worker's intro.expire
+# (every 5 minutes) ends it and its intro.ended frame arrives: up to 6 minutes from here.
+- extendedWaitUntil:
+    visible:
+      id: 'screen.MF3'
+    timeout: 420000
+- extendedWaitUntil:
+    visible:
+      id: 'decide.keep'
+    timeout: 15000
+- tapOn:
+    id: 'decide.keep'
+- extendedWaitUntil:
+    visible:
+      id: 'decide.outcome.waiting'
+    timeout: 15000
+- takeScreenshot: intro-decide
