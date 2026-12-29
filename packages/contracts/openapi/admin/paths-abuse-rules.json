@@ -748,6 +748,168 @@
         }
       }
     },
+    "/admin/v1/abuse-rules/test": {
+      "post": {
+        "tags": [
+          "Admin safety: abuse rules"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "cases.read",
+        "x-rate-limit-policy": "admin.abuse_rule_test",
+        "summary": "Dry-run a new rule",
+        "description": "A rule not yet saved, tried on a sample: alone, and with the surface's live rules. Rule 31: the sample is never stored; the audit row `abuse_rule.test` (no target) holds counts only. A pattern that fails the server’s compile or complexity check is 422 `validation` with a field error on `pattern` naming the problem and its character position (rule 29).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminAbuseRuleDraftTest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the rule would do.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAbuseRuleTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/abuse-rules/{id}": {
       "patch": {
         "tags": [
@@ -1523,6 +1685,118 @@
         "required": [
           "sample",
           "surface"
+        ],
+        "additionalProperties": false
+      },
+      "AdminAbuseRuleDraftTest": {
+        "type": "object",
+        "properties": {
+          "sample": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "nickname",
+              "first_name",
+              "bio",
+              "job_title",
+              "message_early",
+              "message",
+              "group_name",
+              "group_rule",
+              "dm_note",
+              "prompt_text",
+              "status_note",
+              "report",
+              "email"
+            ]
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "en",
+              "pcm",
+              "fr"
+            ]
+          },
+          "draft": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "keyword",
+                  "regex",
+                  "velocity",
+                  "classifier"
+                ]
+              },
+              "pattern": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "block_inline",
+                  "warn_receiver",
+                  "flag",
+                  "auto_restrict"
+                ]
+              },
+              "applies_to": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "nickname",
+                    "first_name",
+                    "bio",
+                    "job_title",
+                    "message_early",
+                    "message",
+                    "group_name",
+                    "group_rule",
+                    "dm_note",
+                    "prompt_text",
+                    "status_note",
+                    "report",
+                    "email"
+                  ]
+                },
+                "minItems": 1,
+                "maxItems": 13
+              },
+              "locales": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "en",
+                    "pcm",
+                    "fr"
+                  ]
+                },
+                "maxItems": 3,
+                "default": []
+              }
+            },
+            "required": [
+              "kind",
+              "action",
+              "applies_to"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "sample",
+          "surface",
+          "draft"
         ],
         "additionalProperties": false
       },

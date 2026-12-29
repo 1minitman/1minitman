@@ -66,6 +66,7 @@ describe('admin safety routes', () => {
       'POST /abuse-rules': 'abuse_rules.manage',
       'PATCH /abuse-rules/{id}': 'abuse_rules.manage',
       'POST /abuse-rules/{id}/test': 'cases.read',
+      'POST /abuse-rules/test': 'cases.read',
       'GET /abuse-rules/{id}/hits': 'cases.read',
       'GET /risk/cross-border': 'cases.read',
       'GET /risk/identity-links': 'cases.read',

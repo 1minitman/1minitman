@@ -3,6 +3,7 @@ import type { ProblemCode } from '../errors/registry';
 import { AdminApprovalAcceptedSchema, AdminReasonSchema } from '../schemas/admin';
 import {
   AdminAbuseRuleCreateSchema,
+  AdminAbuseRuleDraftTestSchema,
   AdminAbuseRuleHitsQuerySchema,
   AdminAbuseRuleHitsSchema,
   AdminAbuseRuleListQuerySchema,
@@ -758,6 +759,21 @@ export const adminAbuseRuleTestRoute = createRoute({
   },
 });
 
+// GAP-MOD09-90 (P-1205, TRX-979): the new-rule form's dry run, before the rule exists.
+export const adminAbuseRuleDraftTestRoute = createRoute({
+  ...common(RULES, 'cases.read'),
+  [RATE_LIMIT_POLICY_EXTENSION]: 'admin.abuse_rule_test',
+  method: 'post',
+  path: '/abuse-rules/test',
+  summary: 'Dry-run a new rule',
+  description: `A rule not yet saved, tried on a sample: alone, and with the surface's live rules. Rule 31: the sample is never stored; the audit row \`abuse_rule.test\` (no target) holds counts only. ${PATTERN_REFUSAL}`,
+  request: { body: json(AdminAbuseRuleDraftTestSchema) },
+  responses: {
+    ...problemResponses(...READ, 'rate_limited'),
+    200: { description: 'What the rule would do.', content: body(AdminAbuseRuleTestResultSchema) },
+  },
+});
+
 export const adminAbuseRuleHitsRoute = createRoute({
   ...common(RULES, 'cases.read'),
   method: 'get',
@@ -924,6 +940,7 @@ export const ADMIN_SAFETY_ROUTES = [
   adminAbuseRuleCreateRoute,
   adminAbuseRulePatchRoute,
   adminAbuseRuleTestRoute,
+  adminAbuseRuleDraftTestRoute,
   adminAbuseRuleHitsRoute,
   adminRiskCrossBorderRoute,
   adminRiskIdentityLinksRoute,

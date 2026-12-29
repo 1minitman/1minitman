@@ -67,6 +67,7 @@ const EXEMPT: Record<string, string> = {
   'POST /admin/v1/members/search': READ,
   'POST /admin/v1/abuse-rules/{id}/test': READ,
   'POST /admin/v1/exports/{id}/download-link': SIGNED_LINK,
+  'POST /admin/v1/abuse-rules/test': READ,
 };
 
 /**
