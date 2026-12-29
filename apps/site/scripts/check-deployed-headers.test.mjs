@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import {
+  siteFrom,
   apiOriginFrom,
   check,
   compare,
   comparePolicy,
   expectedFor,
   parseHeaders,
+  pathsToCheck,
   tokenHeaders,
 } from './check-deployed-headers.mjs';
 
@@ -111,6 +116,20 @@ test('the expected API origin is read from the environment and must be an origin
     /must be an origin/,
   );
   assert.throws(() => apiOriginFrom({ EXPECTED_API_ORIGIN: '*' }), /must be an origin/);
+});
+
+test('the host to check must carry its scheme; a bare host name is refused by name', () => {
+  assert.equal(siteFrom('https://admin.example.org'), 'https://admin.example.org');
+  assert.equal(siteFrom('http://localhost:4321'), 'http://localhost:4321');
+  for (const bad of [
+    'admin.example.org',
+    'staging.app.example.org',
+    '',
+    undefined,
+    'ftp://x.org',
+  ]) {
+    assert.throws(() => siteFrom(bad), /must be an address with its scheme, such as https:/);
+  }
 });
 
 test('a service token is sent to an https site only, and never by halves', () => {
@@ -251,4 +270,44 @@ test('the expected API origin is applied to every path checked', async () => {
   // The local server sends the build's own policy, which names localhost: wrong on every path.
   assert.equal(problems.length, PATHS.length);
   assert.match(problems[0], /connect-src/);
+});
+
+test('a fingerprinted stylesheet is checked in an Astro or a Vite build (P-1115)', () => {
+  const dist = mkdtempSync(join(tmpdir(), 'deployed-headers-'));
+  try {
+    assert.deepEqual(pathsToCheck(dist), ['/', '/fr/', '/favicon.svg', '/no-such-page']);
+    mkdirSync(join(dist, 'assets'));
+    writeFileSync(join(dist, 'assets', 'index-abc.js'), '');
+    writeFileSync(join(dist, 'assets', 'index-abc.css'), '');
+    assert.deepEqual(pathsToCheck(dist).slice(4), ['/assets/index-abc.css']);
+    mkdirSync(join(dist, '_astro'));
+    writeFileSync(join(dist, '_astro', 'base.css'), '');
+    assert.deepEqual(pathsToCheck(dist).slice(4), ['/_astro/base.css', '/assets/index-abc.css']);
+  } finally {
+    rmSync(dist, { recursive: true, force: true });
+  }
+});
+
+test('a detached header is not expected; the rule after it sets its own (P-1115)', () => {
+  const vite = parseHeaders(`/*
+  X-Frame-Options: DENY
+  Cache-Control: no-store
+/assets/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+`);
+  assert.equal(expectedFor(vite, '/').get('cache-control'), 'no-store');
+  assert.equal(expectedFor(vite, '/members/1').get('cache-control'), 'no-store');
+  assert.equal(
+    expectedFor(vite, '/assets/index-abc.js').get('cache-control'),
+    'public, max-age=31536000, immutable',
+  );
+  assert.equal(expectedFor(vite, '/assets/index-abc.js').get('x-frame-options'), 'DENY');
+  // A detach only removes what came before it.
+  const reversed = parseHeaders(`/assets/*
+  ! Cache-Control
+/*
+  Cache-Control: no-store
+`);
+  assert.equal(expectedFor(reversed, '/assets/a.js').get('cache-control'), 'no-store');
 });
