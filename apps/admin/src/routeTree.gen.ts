@@ -43,6 +43,7 @@ import { Route as RevenueEntitlementsRouteImport } from './routes/revenue.entitl
 import { Route as RevenueInvoicesRouteImport } from './routes/revenue.invoices'
 import { Route as RevenueOffersRouteImport } from './routes/revenue.offers'
 import { Route as RevenuePlansRouteImport } from './routes/revenue.plans'
+import { Route as RevenueTrialsRouteImport } from './routes/revenue.trials'
 import { Route as SafetyMacrosRouteImport } from './routes/safety.macros'
 import { Route as SafetyRiskRouteImport } from './routes/safety.risk'
 import { Route as SafetySanctionsRouteImport } from './routes/safety.sanctions'
@@ -278,6 +279,11 @@ const RevenueOffersRoute = RevenueOffersRouteImport.update({
 const RevenuePlansRoute = RevenuePlansRouteImport.update({
   id: '/revenue/plans',
   path: '/revenue/plans',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RevenueTrialsRoute = RevenueTrialsRouteImport.update({
+  id: '/revenue/trials',
+  path: '/revenue/trials',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SafetyMacrosRoute = SafetyMacrosRouteImport.update({
@@ -659,6 +665,7 @@ export interface FileRoutesByFullPath {
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
+  '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -761,6 +768,7 @@ export interface FileRoutesByTo {
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
+  '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -864,6 +872,7 @@ export interface FileRoutesById {
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
+  '/revenue/trials': typeof RevenueTrialsRoute
   '/safety/macros': typeof SafetyMacrosRoute
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
@@ -968,6 +977,7 @@ export interface FileRouteTypes {
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
+    | '/revenue/trials'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -1070,6 +1080,7 @@ export interface FileRouteTypes {
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
+    | '/revenue/trials'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -1172,6 +1183,7 @@ export interface FileRouteTypes {
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
+    | '/revenue/trials'
     | '/safety/macros'
     | '/safety/risk'
     | '/safety/sanctions'
@@ -1275,6 +1287,7 @@ export interface RootRouteChildren {
   RevenueInvoicesRoute: typeof RevenueInvoicesRoute
   RevenueOffersRoute: typeof RevenueOffersRoute
   RevenuePlansRoute: typeof RevenuePlansRoute
+  RevenueTrialsRoute: typeof RevenueTrialsRoute
   SafetyMacrosRoute: typeof SafetyMacrosRoute
   SafetyRiskRoute: typeof SafetyRiskRoute
   SafetySanctionsRoute: typeof SafetySanctionsRoute
@@ -1582,6 +1595,13 @@ declare module '@tanstack/react-router' {
       path: '/revenue/plans'
       fullPath: '/revenue/plans'
       preLoaderRoute: typeof RevenuePlansRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/revenue/trials': {
+      id: '/revenue/trials'
+      path: '/revenue/trials'
+      fullPath: '/revenue/trials'
+      preLoaderRoute: typeof RevenueTrialsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/safety/macros': {
@@ -2083,6 +2103,7 @@ const rootRouteChildren: RootRouteChildren = {
   RevenueInvoicesRoute: RevenueInvoicesRoute,
   RevenueOffersRoute: RevenueOffersRoute,
   RevenuePlansRoute: RevenuePlansRoute,
+  RevenueTrialsRoute: RevenueTrialsRoute,
   SafetyMacrosRoute: SafetyMacrosRoute,
   SafetyRiskRoute: SafetyRiskRoute,
   SafetySanctionsRoute: SafetySanctionsRoute,

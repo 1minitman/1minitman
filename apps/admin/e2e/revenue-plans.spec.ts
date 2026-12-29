@@ -36,6 +36,7 @@ test.describe('A21 plans and prices (P-1209)', () => {
       'Plans',
       'Prices',
       'Entitlements',
+      'Trials',
     ]);
     await expect(
       page.getByTestId('plans.tabs').getByRole('link', { name: 'Plans' }),

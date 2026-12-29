@@ -5,6 +5,7 @@ import { permitted, problem, type FakeConsole } from './console-api';
 // still `TBD:` ("Not set"), Gold on Google Play ($9.75) and the Black Badge on the App Store. A new
 // version or a close answers 202 with an approval, as the API's routes do; closing a closed version
 // is 409. The entitlement matrix (P-1225, TRX-999) answers 202, or 422 naming read-only keys.
+// Trials (P-1226, TRX-1000): four rows, newest first, two a page; `user_id` keeps one member's.
 // Made-up data.
 
 export const PREMIUM_APP_STORE = '0191a2b3-c4d5-7e6f-8a9b-920000000002';
@@ -109,8 +110,54 @@ export const answerPlans = (console: FakeConsole) => {
     if (readOnly.length > 0) return problem(422, 'validation', { read_only_keys: readOnly });
     return accepted(3);
   });
+  console.answer('GET /admin/v1/trials', (_body, _state, _path, query) => {
+    const member = query.get('user_id');
+    const rows = TRIALS.filter((item) => !member || item.user_id === member);
+    const start = query.get('cursor') === 'trials-2' ? 2 : 0;
+    const items = rows.slice(start, start + 2);
+    const more = start + 2 < rows.length;
+    return {
+      status: 200,
+      json: { items, next_cursor: more ? 'trials-2' : null, prev_cursor: null, has_more: more },
+    };
+  });
   return { prices };
 };
+
+export const TRIAL_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-8d00000abcd1';
+export const OTHER_MEMBER = '0191a2b3-c4d5-7e6f-8a9b-8d00000abcd2';
+export const TRIAL_SUB = '0191a2b3-c4d5-7e6f-8a9b-810000000001';
+const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString();
+const trial = (n: number, over: Record<string, unknown>) => ({
+  id: `0191a2b3-c4d5-7e6f-8a9b-94000000000${n}`,
+  user_id: TRIAL_MEMBER,
+  plan: 'premium',
+  provider: 'app_store',
+  subscription_id: null as string | null,
+  started_at: day(-1),
+  ends_at: day(2),
+  converted_at: null as string | null,
+  cancelled_at: null as string | null,
+  ...over,
+});
+export const TRIALS = [
+  trial(1, {}),
+  trial(2, {
+    user_id: OTHER_MEMBER,
+    provider: 'google_play',
+    started_at: day(-5),
+    ends_at: day(-2),
+    converted_at: '2026-12-20T10:00:00.000Z',
+    subscription_id: TRIAL_SUB,
+  }),
+  trial(3, {
+    provider: 'flutterwave',
+    started_at: day(-10),
+    ends_at: day(-7),
+    cancelled_at: '2026-12-19T10:00:00.000Z',
+  }),
+  trial(4, { user_id: OTHER_MEMBER, started_at: day(-20), ends_at: day(-17) }),
+];
 
 const READ_ONLY = ['discovery.specs_per_day', 'spotlight.turns_per_week', 'spotlight.priority'];
 const row = (...values: unknown[]) =>

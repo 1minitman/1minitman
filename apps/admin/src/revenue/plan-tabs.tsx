@@ -2,15 +2,16 @@ import { cn } from '@1minitman/ui-web';
 import { Link, useLocation } from '@tanstack/react-router';
 import { t, type MessageKey } from '../lib/i18n';
 
-// The tabs across A21 (MOD-10-ADM-03, P-1209): plans, prices and the entitlement matrix, all under
-// billing.read. Trials join them in their own pull request.
+// The tabs across A21 (MOD-10-ADM-03, P-1209): plans, prices, the entitlement matrix and (P-1226)
+// trials, all under billing.read.
 const TABS: {
-  to: '/revenue/plans' | '/revenue/prices' | '/revenue/entitlements';
+  to: '/revenue/plans' | '/revenue/prices' | '/revenue/entitlements' | '/revenue/trials';
   label: MessageKey;
 }[] = [
   { to: '/revenue/plans', label: 'admin.plans.tab_plans' },
   { to: '/revenue/prices', label: 'admin.plans.tab_prices' },
   { to: '/revenue/entitlements', label: 'admin.plans.tab_entitlements' },
+  { to: '/revenue/trials', label: 'admin.plans.tab_trials' },
 ];
 
 export const PlanTabs = () => {
