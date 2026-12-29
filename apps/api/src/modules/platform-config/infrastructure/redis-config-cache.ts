@@ -3,6 +3,7 @@ import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { FlagRow } from '../domain/flags';
 import type { ConfigCache } from '../domain/ports';
 import type { RemoteConfigRow } from '../domain/remote-config';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 /** The cache keys of [1MM-STD-12 §7.2]: one hash each, field = config or flag key. */
 export const REMOTE_CONFIG_CACHE_KEY = 'cfg:remote';
@@ -50,7 +51,7 @@ export const createRedisConfigCache = (
   redis: Pick<RedisClient, 'send'>,
   {
     ttlSeconds = CONFIG_CACHE_TTL_SECONDS,
-    timeoutMs = CONFIG_CACHE_TIMEOUT_MS,
+    timeoutMs = defaultRedisCommandTimeout,
     remoteKey = REMOTE_CONFIG_CACHE_KEY,
     flagsKey = FLAGS_CACHE_KEY,
   }: { ttlSeconds?: number; timeoutMs?: LiveNumber; remoteKey?: string; flagsKey?: string } = {},

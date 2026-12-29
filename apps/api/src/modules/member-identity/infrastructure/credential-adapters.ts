@@ -16,6 +16,7 @@ import type {
   WrongPasswordThrottle,
 } from '../application/credential-ports';
 import { INTEGRITY_VERDICTS, type IntegrityVerdict } from '../domain/device';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // Redis, rate-limit, hashing and integrity adapters of the credential core (MOD-03-API-01).
 
@@ -51,7 +52,7 @@ const withTimeout = async <T>(
 /** The resend cool-down in Redis: `SET NX EX`, and `TTL` when one is already running. */
 export const createRedisResendCooldown = (
   redis: RedisClient,
-  timeoutMs: LiveNumber = COOLDOWN_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): ResendCooldown => ({
   async start(destinationHash, seconds) {
     const key = otpCooldownKey(destinationHash);
@@ -88,7 +89,7 @@ const RELEASE_SLOT =
  */
 export const createRedisWrongPasswordThrottle = (
   redis: RedisClient,
-  timeoutMs: number = COOLDOWN_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): WrongPasswordThrottle => {
   const run = (command: string, args: string[]) =>
     withTimeout(redis.send(command, args), timeoutMs, 'sign-in throttle');

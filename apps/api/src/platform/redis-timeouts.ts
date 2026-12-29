@@ -18,3 +18,32 @@ export const REDIS_SETTINGS = {
  */
 export const flooredTimeout = (timeoutMs: LiveNumber, floorMs: number): number =>
   typeof timeoutMs === 'function' ? Math.max(timeoutMs(), floorMs) : timeoutMs;
+
+/**
+ * P-1223 (TRX-997): the one coded default of a request-path Redis command's timeout: the key's
+ * fallback. In the running API main.ts passes the live key to every Redis adapter, so this default
+ * is never read there; it is what an adapter built without the key falls back to (tools, and the
+ * tests that build modules directly). The API's test process (`test-preload.ts`) raises it to
+ * `TEST_REDIS_COMMAND_TIMEOUT_MS`, so a loaded machine's slow Redis reply no longer fails closed in
+ * a test about something else (the password change's deny list, `otp.send.email`'s limiter, the
+ * limiter's own sliding-window test). Tests of timeout and fail-closed behaviour pass their own
+ * small timeout and a stalled Redis. Only `test-preload.ts` may call the setter: a source scan
+ * holds it to that (`redis-command-timeout.test.ts`).
+ */
+export const REDIS_COMMAND_TIMEOUT_MS = REDIS_SETTINGS['vendors.redis.command_timeout_ms'].fallback;
+
+/** The API test process's fallback (P-1223): generous, so load never decides a test. */
+export const TEST_REDIS_COMMAND_TIMEOUT_MS = 2_000;
+
+let fallbackMs: number = REDIS_COMMAND_TIMEOUT_MS;
+
+/** The default every Redis adapter takes: a getter, read at each command like the key itself. */
+export const defaultRedisCommandTimeout = (): number => fallbackMs;
+
+/** For `test-preload.ts` only (see above). */
+export const setRedisCommandTimeoutFallback = (ms: number): void => {
+  if (!Number.isInteger(ms) || ms < 1) {
+    throw new Error(`a Redis command timeout must be a positive integer, got ${ms}`);
+  }
+  fallbackMs = ms;
+};

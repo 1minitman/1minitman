@@ -11,7 +11,9 @@ import type {
 import { capPayload, type SpecQuota, type SpecViewLedger } from '../application/spec-quota';
 import type { LastActive } from '../domain/deck';
 import { memberLocalDay } from './member-local-day';
-import { SERVED_TIMEOUT_MS, servedKey } from './redis-served-set';
+import { servedKey } from './redis-served-set';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
+import { liveValue, type LiveNumber } from '../../../platform/settings/live-settings';
 
 // The deck's adapters (MOD-07-API-02 part b, P-0621; TRX-404): the discovery query, the viewer's
 // entitlements and the quota port over the merged spec quota (MOD-07-API-03).
@@ -69,7 +71,8 @@ export const postgresCandidateSource = (
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const within = async <T>(work: Promise<T>, ms: number, what: string): Promise<T> => {
+const within = async <T>(work: Promise<T>, timeoutMs: LiveNumber, what: string): Promise<T> => {
+  const ms = liveValue(timeoutMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -91,7 +94,7 @@ export interface QuotaPortDeps {
   redis: Pick<RedisClient, 'send'>;
   /** `prefix` is for tests on the shared development Redis; production uses none. */
   prefix?: string;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
 }
 
 /**
@@ -106,7 +109,7 @@ export const specQuotaPort = (deps: QuotaPortDeps): QuotaPort => ({
   async outstanding(memberId, localDay) {
     const served: unknown = await within(
       deps.redis.send('SMEMBERS', [(deps.prefix ?? '') + servedKey(memberId, localDay)]),
-      deps.timeoutMs ?? SERVED_TIMEOUT_MS,
+      deps.timeoutMs ?? defaultRedisCommandTimeout,
       'served set',
     );
     // Only UUIDs reach the array literal; the set holds nothing else.
@@ -148,7 +151,7 @@ export const redisRefillQueue = (deps: {
   entitlements: { dealbreakers(memberId: string): Promise<boolean> };
   /** `prefix` is for tests on the shared development Redis; production uses none. */
   prefix?: string;
-  timeoutMs?: number;
+  timeoutMs?: LiveNumber;
 }): RefillQueue => ({
   async request(memberId, tab, localDay) {
     const flag = (await deps.entitlements.dealbreakers(memberId)) ? '1' : '0';
@@ -157,7 +160,7 @@ export const redisRefillQueue = (deps: {
         (deps.prefix ?? '') + FEED_REFILL_SET,
         `${memberId}:${tab}:${flag}:${localDay}`,
       ]),
-      deps.timeoutMs ?? SERVED_TIMEOUT_MS,
+      deps.timeoutMs ?? defaultRedisCommandTimeout,
       'refill queue',
     );
   },

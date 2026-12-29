@@ -2,7 +2,7 @@ import { enqueueNotification, withMemberTx, type Database } from '@1minitman/db'
 import type { RedisClient } from 'bun';
 import { sql } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import {
   RESETTABLE_STATUSES,
@@ -11,6 +11,7 @@ import {
   type ResetStore,
   type ResetTokens,
 } from '../application/password-reset';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // PostgreSQL and Redis side of password reset (MOD-03-API-05; GAP-MOD03-23, TRX-143).
 
@@ -92,7 +93,7 @@ const parseGrant = (value: unknown): ResetGrant | null => {
  */
 export const createRedisResetTokens = (
   redis: Pick<RedisClient, 'set' | 'get' | 'send'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): ResetTokens => ({
   async issue(grant, ttlSeconds) {
     const token = randomBytes(32).toString('base64url');

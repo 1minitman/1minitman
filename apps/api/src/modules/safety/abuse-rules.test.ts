@@ -24,6 +24,7 @@ import { rateLimiterVelocityCounter, velocityKeys } from './index';
  * inside the measured runs and the numbers stop describing the patterns.
  */
 type Timings = {
+  control: { rounds: number; ms: number };
   shapes: { pattern: string; ok: boolean; ms: number }[];
   cap: { rules: number; allAccepted: boolean; matches: number; failures: number; bestMs: number };
 };
@@ -207,6 +208,14 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     expect(cap.matches).toBe(0);
     expect(cap.failures).toBe(0);
     expect(cap.bestMs).toBeLessThan(EVALUATE_TIME_BUDGET_MS);
+  });
+
+  test('rule 29: the timings are CPU time, and the clock counts the process’s own work (P-1223)', () => {
+    // The CPU clock leaves out a loaded machine's waits; this control shows it still counts the
+    // harness's work: a fixed run of hashing on the same thread reads far over a rule's budget.
+    const { control } = timings();
+    expect(control.rounds).toBeGreaterThan(0);
+    expect(control.ms).toBeGreaterThan(RULE_TIME_BUDGET_MS * 4);
   });
 
   test('rule 30: auto_restrict on a text rule is ignored; on a velocity rule its hit is the request', async () => {
