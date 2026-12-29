@@ -281,13 +281,6 @@ test('P-1232: a server clock behind the device holds MF3 until its own 0', async
   expect(mockRouter.replace).not.toHaveBeenCalled();
 });
 
-test('ended: MF3 takes over', async () => {
-  calls.open.mockResolvedValue(sessionFixture({ status: 'ended' }));
-  await open();
-  expect(mockRouter.replace).toHaveBeenCalledWith(DECIDE);
-  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
-});
-
 test('untimed: no ring', async () => {
   calls.open.mockResolvedValue(sessionFixture({ untimed: true, ends_at: null }));
   await open();
@@ -315,6 +308,8 @@ test('ended: MF3 takes over', async () => {
   calls.open.mockResolvedValue(sessionFixture({ status: 'ended' }));
   await open();
   expect(mockRouter.replace).toHaveBeenCalledWith(`/intro/${MATCH_ID}/decide`);
+  // P-1232: the hand-over happens once.
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
 });
 
 test.each([
