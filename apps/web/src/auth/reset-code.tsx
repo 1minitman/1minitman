@@ -107,7 +107,7 @@ export const ResetCode = ({ email, sent, go }: ResetCodeProps) => {
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={12}
-              className="tracking-[0.4em] tabular-nums"
+              className="tracking-widest tabular-nums"
               data-testid="resetCode.code"
               value={code}
               readOnly={verify.isPending}

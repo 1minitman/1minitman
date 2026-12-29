@@ -128,7 +128,7 @@ export const EnterCode = ({ pending, sent, go, signed }: EnterCodeProps) => {
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={12}
-              className="tracking-[0.4em] tabular-nums"
+              className="tracking-widest tabular-nums"
               data-testid="enterCode.code"
               value={code}
               readOnly={verify.isPending}

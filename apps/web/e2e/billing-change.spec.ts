@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { palette } from '@1minitman/tokens';
 import { ME, mockMemberApi, problem, SIGNED_IN, type Handler, type Seen } from './member-api';
 import { answerHealth, expectNoAxeViolations, expectNoHorizontalScroll, HEALTH } from './support';
 
@@ -46,7 +47,8 @@ const plan = (code: string, rank: number, prices: unknown) => ({
   name_key: `plan.${code}`,
   tagline_key: null,
   key_perk_keys: [],
-  tier_colour: { light: '#000000', dark: '#FFFFFF' },
+  // The tier's colours, as the API sends them (hex); the web app does not draw them.
+  tier_colour: { light: palette.black, dark: palette.paper },
   prices,
 });
 const PLANS = {

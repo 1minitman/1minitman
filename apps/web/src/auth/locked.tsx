@@ -29,7 +29,7 @@ export const Locked = ({ until, go }: { until: string; go: (step: Step) => void 
         <span
           role="timer"
           aria-label={t('auth.locked.timerLabel')}
-          className="text-[32px] font-extrabold tabular-nums"
+          className="text-h1 tabular-nums"
           data-testid="locked.timer"
         >
           {clock(left)}
