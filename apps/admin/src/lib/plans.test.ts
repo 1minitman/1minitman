@@ -28,6 +28,7 @@ import {
 
 const price = (over: Partial<AdminPrice> = {}): AdminPrice => ({
   id: '0191a2b3-c4d5-7e6f-8a9b-900000000001',
+  pending_approval_id: null,
   product: 'premium_monthly',
   plan: 'premium',
   version: 1,

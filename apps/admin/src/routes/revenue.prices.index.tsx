@@ -12,7 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
-import { LoadFailed, Loading, SentNotices, useSent } from '../access/rbac-ui';
+import { LoadFailed, Loading, SentNotices, ViewRequest, useSent } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import { isStepUpCancelled } from '../auth/step-up';
 import { t } from '../lib/i18n';
@@ -32,7 +32,7 @@ import { breadcrumbsFor } from '../shell/page-title';
 // version with "Show history" (`history=true`), under billing.read. A store product id that is
 // still a `TBD:` placeholder shows "Not set" (OD-12). A `plans.manage` holder may ask for a new
 // version or to close an open one; both wait for a second holder's approval, so the page says it
-// was sent, not done.
+// was sent, not done, and while one waits the row says so instead of offering another (P-1253).
 
 export const Route = createFileRoute('/revenue/prices/')({
   validateSearch: pricesSearch,
@@ -115,7 +115,14 @@ function Prices() {
             id: 'actions',
             header: t('admin.plans.column_actions'),
             cell: (row: AdminPrice) =>
-              isOpen(row) ? (
+              // P-1253 (TRX-1027; GAP-MOD10-123): a change already waiting is said, linked, and no
+              // second one is offered until a second admin decides it.
+              row.pending_approval_id ? (
+                <span className="flex items-center gap-2" data-testid="plans.waiting">
+                  <span className="text-body-sm text-fg-2">{t('admin.plans.waiting')}</span>
+                  <ViewRequest id={row.pending_approval_id} />
+                </span>
+              ) : isOpen(row) ? (
                 <Button
                   variant="secondary"
                   size="compact"

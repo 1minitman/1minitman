@@ -346,12 +346,20 @@
               "type": "object",
               "additionalProperties": {}
             }
+          },
+          "pending_approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
           }
         },
         "required": [
           "version",
           "entitlements",
-          "values"
+          "values",
+          "pending_approval_id"
         ]
       },
       "AdminMatrixUpdate": {

@@ -4763,6 +4763,8 @@ export interface components {
                     [key: string]: unknown;
                 };
             };
+            /** Format: uuid */
+            pending_approval_id: string | null;
         };
         AdminMatrixUpdate: {
             changes: {
@@ -8832,6 +8834,8 @@ export interface components {
                 /** Format: date-time */
                 valid_to: string | null;
                 is_active: boolean;
+                /** Format: uuid */
+                pending_approval_id: string | null;
             }[];
         };
         AdminPriceCreate: {

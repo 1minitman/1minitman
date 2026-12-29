@@ -9,6 +9,7 @@ import {
   Loading,
   ReasonField,
   SentNotices,
+  ViewRequest,
   useSent,
 } from '../access/rbac-ui';
 import { isStepUpCancelled } from '../auth/step-up';
@@ -124,6 +125,8 @@ function PriceForm({ prices }: { prices: readonly AdminPrice[] }) {
   const products = productOptions(prices);
   const providers = draft.product ? providerOptions(prices, draft.product) : [];
   const current = draft.provider ? currentPrice(prices, draft.product, draft.provider) : undefined;
+  // P-1253 (TRX-1027; GAP-MOD10-123): a change to this price already waiting for a second admin.
+  const waiting = current?.pending_approval_id ?? null;
   const premium = hasTrial(prices, draft.product);
   const cents = centsOf(draft.amount);
   const errors = priceErrors(draft, premium);
@@ -145,6 +148,7 @@ function PriceForm({ prices }: { prices: readonly AdminPrice[] }) {
     event.preventDefault();
     setShown(true);
     setFailure(undefined);
+    if (waiting) return;
     if (errors.length > 0) {
       focusInvalid();
       return;
@@ -319,13 +323,26 @@ function PriceForm({ prices }: { prices: readonly AdminPrice[] }) {
           error={errorOf('reason')}
         />
         <Checklist draft={draft} current={current} cents={cents} trial={premium} />
+        {waiting ? (
+          <div data-testid="plans.price_waiting">
+            <Notice tone="info" title={t('admin.plans.price_waiting_title')}>
+              <p>{t('admin.plans.waiting_body')}</p>
+              <ViewRequest id={waiting} />
+            </Notice>
+          </div>
+        ) : null}
         {failure ? (
           <div data-testid="plans.refusal">
             <Notice tone="error" title={failure} />
           </div>
         ) : null}
         <div>
-          <Button type="submit" loading={create.busy} data-testid="plans.send">
+          <Button
+            type="submit"
+            loading={create.busy}
+            disabled={waiting !== null}
+            data-testid="plans.send"
+          >
             {t('admin.plans.send')}
           </Button>
         </div>

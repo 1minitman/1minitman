@@ -1102,6 +1102,12 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
 
   // ---------------------------------------------------------------- P-0528: A21 changes
 
+  /** P-1253: each current price row's `pending_approval_id`, by product/provider (and version id). */
+  const pendingPrices = async (history = false) =>
+    ((await get(pricer, `/prices${history ? '?history=true' : ''}`)).body.items as Json[]).map(
+      (p) => ({ id: p.id, key: `${p.product}/${p.provider}`, pending: p.pending_approval_id }),
+    );
+
   const send = async (who: Who, method: string, path: string, body: unknown) => {
     const res = await app.request(`/admin/v1${path}`, {
       method,
@@ -1191,7 +1197,18 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       const approvalId = asked.body.approval_id as string;
       // Nothing changed before the approval.
       expect(await versions('premium_monthly', 'flutterwave')).toEqual(before);
+      // P-1253 (GAP-MOD10-123): the open version of that product and provider shows the request,
+      // and no other row does; a closed version is never marked by a new version's request.
+      const waiting = await pendingPrices();
+      expect(waiting.filter((p) => p.pending !== null)).toEqual([
+        { id: open.id, key: 'premium_monthly/flutterwave', pending: approvalId },
+      ]);
+      expect(
+        (await pendingPrices(true)).filter((p) => p.pending !== null).map((p) => p.id),
+      ).toEqual([open.id]);
       expect(await decide(approvalId)).toMatchObject({ ok: true });
+      // Executed: nothing waits any more.
+      expect((await pendingPrices()).filter((p) => p.pending !== null)).toEqual([]);
       const after = await versions('premium_monthly', 'flutterwave');
       const fresh = after.find((v) => v.approval === approvalId)!;
       expect(fresh).toMatchObject({ version: open.version + 1, amount: 300, trial: 3, open: true });
@@ -1223,6 +1240,10 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       // Closing it: approved, the version closes; closing it again is refused.
       const close = await send(pricer, 'POST', `/prices/${fresh.id}/close`, { reason });
       expect(close.status).toBe(202);
+      // P-1253: a close waiting marks the version it would close.
+      expect((await pendingPrices()).filter((p) => p.pending !== null)).toEqual([
+        { id: fresh.id, key: 'premium_monthly/flutterwave', pending: close.body.approval_id },
+      ]);
       expect(await decide(close.body.approval_id as string)).toMatchObject({ ok: true });
       expect(
         (await versions('premium_monthly', 'flutterwave')).find((v) => v.id === fresh.id)!.open,
@@ -1286,7 +1307,10 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
       });
       expect(asked.status).toBe(202);
       const approvalId = asked.body.approval_id as string;
+      // P-1253 (GAP-MOD10-123): the matrix read shows the change waiting, until it is decided.
+      expect((await get(pricer, '/entitlements/matrix')).body.pending_approval_id).toBe(approvalId);
       expect(await decide(approvalId)).toMatchObject({ ok: true });
+      expect((await get(pricer, '/entitlements/matrix')).body.pending_approval_id).toBeNull();
       const changed = await cell();
       expect(changed.value).toBe(!start.value);
       expect(changed.version).toBeGreaterThan(start.version);
@@ -1349,6 +1373,45 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     format: 'csv',
     reason,
   };
+
+  test('P-1253: a request past its expiry no longer marks a price or the matrix; nothing waits by default', async () => {
+    expect((await pendingPrices(true)).every((p) => p.pending === null)).toBe(true);
+    expect((await get(pricer, '/entitlements/matrix')).body.pending_approval_id).toBeNull();
+    const price = await send(pricer, 'POST', '/prices', {
+      product: 'gold_monthly',
+      provider: 'flutterwave',
+      amount_usd_cents: 900,
+      trial_days: 0,
+      reason,
+    });
+    const matrix = await send(pricer, 'PUT', '/entitlements/matrix', {
+      changes: [{ role: 'ACTIVE', key: 'chat.read_receipts', value: true }],
+      reason,
+    });
+    expect([price.status, matrix.status]).toEqual([202, 202]);
+    const ids = [price.body.approval_id as string, matrix.body.approval_id as string];
+    try {
+      expect(
+        (await pendingPrices()).find((p) => p.key === 'gold_monthly/flutterwave')!.pending,
+      ).toBe(ids[0]);
+      expect((await get(pricer, '/entitlements/matrix')).body.pending_approval_id).toBe(ids[1]);
+      // Past its expiry it can no longer be approved, so it no longer blocks the page.
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`UPDATE admin_approvals SET expires_at = now() - interval '1 minute'
+                        WHERE id IN (${ids[0]}::uuid, ${ids[1]}::uuid)`),
+      );
+      expect(
+        (await pendingPrices()).find((p) => p.key === 'gold_monthly/flutterwave')!.pending,
+      ).toBeNull();
+      expect((await get(pricer, '/entitlements/matrix')).body.pending_approval_id).toBeNull();
+    } finally {
+      await withAdminTx(database, (tx) =>
+        tx.execute(
+          sql`UPDATE admin_approvals SET status = 'cancelled' WHERE id IN (${ids[0]}::uuid, ${ids[1]}::uuid)`,
+        ),
+      );
+    }
+  });
 
   test('A19 export: asked for approval, queued for the requester once a second holder approves; a retry files nothing more', async () => {
     for (const bad of [

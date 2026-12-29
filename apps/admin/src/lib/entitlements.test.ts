@@ -19,6 +19,7 @@ import {
 
 const MATRIX: EntitlementMatrix = {
   version: 4,
+  pending_approval_id: null,
   entitlements: [
     { key: 'chat.read_receipts', value_type: 'bool', description: 'Read receipts' },
     { key: 'media.photos_max', value_type: 'int', description: 'Photos' },
