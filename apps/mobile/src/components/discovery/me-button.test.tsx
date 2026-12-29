@@ -77,11 +77,19 @@ const show = async (onPress = jest.fn()) => {
   return onPress;
 };
 
+// P-1221 (TRX-995): fake timers, so a press waits on no real clock and no timer outlives a test.
 beforeEach(() => {
+  jest.useFakeTimers();
   jest.clearAllMocks();
   calls.me.mockResolvedValue(ME);
   calls.settings.mockResolvedValue({ show_plan_ring: true } as MemberSettings);
 });
+afterEach(() => {
+  jest.runOnlyPendingTimers();
+  jest.useRealTimers();
+});
+const press = (element: Parameters<ReturnType<typeof userEvent.setup>['press']>[0]) =>
+  userEvent.setup({ advanceTimers: jest.advanceTimersByTime }).press(element);
 
 describe('D1 header (P-1191)', () => {
   it('shows the photo in its ring, the nickname, the plan in text and the verified mark; it opens the menu', async () => {
@@ -98,7 +106,7 @@ describe('D1 header (P-1191)', () => {
     expect(button.props.accessibilityRole).toBe('button');
     expect(button.props.accessibilityLabel).toBe('Open menu, Ada, Premium, Verified');
     // A real press: the fire-event helper would also find MeButton's own onPress prop up the tree.
-    await userEvent.setup().press(button);
+    await press(button);
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 
@@ -127,7 +135,7 @@ describe('D1 header (P-1191)', () => {
     const onPress = await show();
     expect(screen.queryByTestId('specs.me.nickname', HIDDEN)).toBeNull();
     expect(screen.getByTestId('specs.menu').props.accessibilityLabel).toBe('Open menu');
-    await userEvent.setup().press(screen.getByTestId('specs.menu'));
+    await press(screen.getByTestId('specs.menu'));
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

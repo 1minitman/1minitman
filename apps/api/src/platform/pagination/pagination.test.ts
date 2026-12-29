@@ -76,6 +76,32 @@ describe('cursor codec', () => {
     expect(() => other.decode(codec.encode(position))).toThrow(ProblemError);
   });
 
+  test('P-1207: a nullable sort carries a null key; any other sort refuses one', () => {
+    const active = createCursorCodec({
+      list: 'admin.members',
+      sort: 'last_active_at:desc',
+      kind: 'timestamp',
+      nulls: 'last',
+    });
+    for (const key of [null, '1764151200123456']) {
+      const position = { key, id: ID, toward: 'prev' as const };
+      expect(active.decode(active.encode(position))).toEqual(position);
+    }
+    // A null key is still a cursor of this list and sort only, and a bad key is still refused.
+    const forged = (k: unknown, s = 'last_active_at:desc') =>
+      Buffer.from(JSON.stringify({ v: 1, l: 'admin.members', s, t: 'n', k, i: ID })).toString(
+        'base64url',
+      );
+    expect(() => active.decode(forged('not-a-key'))).toThrow(ProblemError);
+    expect(() => active.decode(forged(null, 'created_at:desc'))).toThrow(ProblemError);
+    const notNull = createCursorCodec({
+      list: 'admin.members',
+      sort: 'last_active_at:desc',
+      kind: 'timestamp',
+    });
+    expect(problemOf(() => notNull.decode(forged(null))).code).toBe('validation');
+  });
+
   const forge = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
   const valid = { v: 1, l: 'admin.users', s: 'created_at', t: 'n', k: '1764151200123456', i: ID };
 

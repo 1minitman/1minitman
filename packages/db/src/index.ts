@@ -12,6 +12,7 @@ export type { Tx } from './transactions';
 export {
   isKeysetId,
   isKeysetKey,
+  isKeysetSortKey,
   KEYSET_TEXT_KEY_MAX,
   keysetKey,
   keysetPage,

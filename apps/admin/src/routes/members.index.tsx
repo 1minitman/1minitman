@@ -23,6 +23,7 @@ import {
   BLUR_PHOTOS_KEY,
   DATE_FILTERS,
   DEFAULT_PAGE_SIZE,
+  MEMBER_ORDERS,
   MULTI_FILTERS,
   PAGE_SIZES,
   YES_NO_FILTERS,
@@ -34,6 +35,7 @@ import {
   pagingOnly,
   tierOf,
   withoutFilter,
+  type MemberOrder,
   type MemberRow,
   type MemberSearch,
   type MultiFilter,
@@ -49,8 +51,9 @@ import { useValidSearch } from '../lib/route-search';
 // URL parameter. Rows carry no contact detail and only the age (rule 3); a scoped admin's list
 // holds only their scope's members (rule 2), decided by the API; an identifier search is audited
 // by the API with the query masked (rule 4). The shell refuses the page without `users.read`.
-// A row opens the member's A10 screen (P-0689); Ctrl or Cmd opens it in a new tab. The API
-// sorts by sign-up only (GAP-MOD05-16); "Add to saved list" is not offered (GAP-MOD05-17).
+// A row opens the member's A10 screen (P-0689); Ctrl or Cmd opens it in a new tab. The order is
+// sign-up, last active or nickname, either way (P-1207); "Add to saved list" is not offered
+// (GAP-MOD05-17).
 
 export const Route = createFileRoute('/members/')({
   validateSearch: memberSearch,
@@ -249,11 +252,20 @@ function MemberDirectory() {
                 data-testid="members.order"
                 onChange={(event) => {
                   const { order: _order, ...rest } = search;
-                  update(event.target.value === 'asc' ? { ...rest, order: 'asc' } : rest);
+                  const order = event.target.value;
+                  update(
+                    Object.hasOwn(MEMBER_ORDERS, order)
+                      ? { ...rest, order: order as MemberOrder }
+                      : rest,
+                  );
                 }}
               >
                 <option value="desc">{t('admin.members.order_newest')}</option>
                 <option value="asc">{t('admin.members.order_oldest')}</option>
+                <option value="active_desc">{t('admin.members.order_active_desc')}</option>
+                <option value="active_asc">{t('admin.members.order_active_asc')}</option>
+                <option value="nickname_asc">{t('admin.members.order_nickname_asc')}</option>
+                <option value="nickname_desc">{t('admin.members.order_nickname_desc')}</option>
               </Select>
             )}
           </Field>

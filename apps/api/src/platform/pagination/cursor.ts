@@ -28,7 +28,7 @@ interface Payload {
   l: string;
   s: string;
   t: 'n' | 'p';
-  k: string;
+  k: string | null;
   i: string;
 }
 
@@ -40,10 +40,10 @@ const invalid = (message: string) =>
 
 const toBase64Url = (text: string) => Buffer.from(text, 'utf8').toString('base64url');
 
-export interface CursorCodec {
-  encode(position: KeysetPosition): string;
+export interface CursorCodec<K extends string | null = string> {
+  encode(position: KeysetPosition<K>): string;
   /** Undefined for no cursor (the first page); throws a `validation` ProblemError otherwise. */
-  decode(cursor: string | undefined): KeysetPosition | undefined;
+  decode(cursor: string | undefined): KeysetPosition<K> | undefined;
 }
 
 /**
@@ -51,16 +51,19 @@ export interface CursorCodec {
  * differ between lists; `sort` is the sort value of the request; `kind` is that sort's key type;
  * `idKind` is the type of the id that breaks ties (a uuid when not given). `formerly` is the
  * name the same ordering had before it was renamed (a bare field before `field:direction`): a
- * cursor issued under it is still read, and every new cursor carries `sort`.
+ * cursor issued under it is still read, and every new cursor carries `sort`. `nulls: 'last'` is
+ * a sort whose key may be NULL (P-1207): only its cursors may carry a `null` key.
  */
-export const createCursorCodec = (args: {
+export const createCursorCodec = <N extends 'last' | undefined = undefined>(args: {
   list: string;
   sort: string;
   kind: KeysetKind;
   idKind?: KeysetIdKind;
   formerly?: string;
-}): CursorCodec => {
-  const { list, sort, kind, idKind = 'uuid', formerly } = args;
+  nulls?: N;
+}): CursorCodec<N extends 'last' ? string | null : string> => {
+  const { list, sort, kind, idKind = 'uuid', formerly, nulls } = args;
+  type K = N extends 'last' ? string | null : string;
   return {
     encode: (position) =>
       toBase64Url(
@@ -94,10 +97,11 @@ export const createCursorCodec = (args: {
       if (p.l !== list) throw invalid('Cursor was issued by another list');
       if (p.s !== sort && (formerly === undefined || p.s !== formerly))
         throw invalid('Cursor was issued for another sort; start from the first page');
-      if ((p.t !== 'n' && p.t !== 'p') || !isKeysetKey(kind, p.k) || !isKeysetId(p.i, idKind)) {
+      const keyOk = p.k === null ? nulls === 'last' : isKeysetKey(kind, p.k);
+      if ((p.t !== 'n' && p.t !== 'p') || !keyOk || !isKeysetId(p.i, idKind)) {
         throw invalid('Cursor is not an opaque cursor issued by this API');
       }
-      return { key: p.k, id: p.i, toward: p.t === 'n' ? 'next' : 'prev' };
+      return { key: p.k as K, id: p.i, toward: p.t === 'n' ? 'next' : 'prev' };
     },
   };
 };
