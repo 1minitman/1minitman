@@ -67,7 +67,6 @@ function Trials() {
     setShownFor(search.user_id);
     setMember(search.user_id ?? '');
     setMemberError(undefined);
-    setCursors([]);
   }
 
   const filter = (userId: string | undefined) => {
