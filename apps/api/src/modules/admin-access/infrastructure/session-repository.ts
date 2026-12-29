@@ -33,7 +33,7 @@ import type { AuditContext } from './audit-writer';
 import { sessionState, type SessionState } from '../domain/session';
 import { withAuditedAdminTx } from './audit-writer';
 import { liveSessionAt } from './live-session';
-import { reauthWindowFromConfig } from './pipeline-ports';
+import { clampReauthWindowMinutes, reauthWindowFromConfig } from './pipeline-ports';
 import { contextOf } from './signin-repository';
 
 // Database side of step-up, keep-alive and own sessions (MOD-01-API-05, rules 6 and 18–20).
@@ -154,8 +154,8 @@ export const createSessionRepository = (database: Database): SessionRepository =
   const readWindow = reauthWindowFromConfig(database);
   return {
     async reauthWindowMinutes() {
-      const minutes = Number(await readWindow());
-      return Number.isInteger(minutes) && minutes > 0 ? minutes : null;
+      // P-1043 (TRX-819): held to the key's bounds, as the guard's step 6 holds it.
+      return clampReauthWindowMinutes(await readWindow()) ?? null;
     },
 
     async session(sessionId) {

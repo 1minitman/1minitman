@@ -220,14 +220,12 @@ export interface paths {
         put?: never;
         /**
          * A download link for one of my exports
-         * @description Requester only, and only while the caller still holds the permission the export was made under (`permission_key`, step-up when that permission requires it; for an audit export `audit.export`). The link ends when the file does (`expires_at`, at most `admin.export_link_valid_hours`). Not ready yet: `illegal_state`; past its life: `expired`. Counts the download and writes `<module>.export.download` (`audit.export.download`).
+         * @description Requester only, and only while the caller still holds the permission the export was made under (`permission_key`, step-up when that permission requires it; for an audit export `audit.export`). A holder below global scope gets the link only while the export is inside their scopes (a members export: every member in it); outside them, `not_found`, as for no export. The link lives `admin.export_link_ttl_minutes` (5 to 60) and never past the file (`expires_at`). Not ready yet: `illegal_state`; past its life: `expired`. Counts the download and writes `<module>.export.download` (`audit.export.download`). No `Idempotency-Key`: each call signs a new link, so a signed URL is never kept for a replay; answered with `Cache-Control: no-store`.
          */
         post: {
             parameters: {
                 query?: never;
-                header: {
-                    "idempotency-key": string;
-                };
+                header?: never;
                 path: {
                     id: string;
                 };
@@ -238,19 +236,11 @@ export interface paths {
                 /** @description The signed link. */
                 200: {
                     headers: {
+                        "Cache-Control": "no-store";
                         [name: string]: unknown;
                     };
                     content: {
                         "application/json": components["schemas"]["AdminExportLink"];
-                    };
-                };
-                /** @description `idempotency_key_required`: Idempotency-Key required */
-                400: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
@@ -280,7 +270,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `illegal_state`: Illegal state */
+                /** @description `illegal_state`: Illegal state */
                 409: {
                     headers: {
                         [name: string]: unknown;
