@@ -8799,6 +8799,8 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 product: string;
+                /** @enum {string|null} */
+                plan: "free" | "premium" | "gold" | null;
                 version: number;
                 /** @enum {string} */
                 provider: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";

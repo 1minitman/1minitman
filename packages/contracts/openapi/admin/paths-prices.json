@@ -527,6 +527,18 @@
                 "product": {
                   "type": "string"
                 },
+                "plan": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "free",
+                    "premium",
+                    "gold",
+                    null
+                  ]
+                },
                 "version": {
                   "type": "integer"
                 },
@@ -570,6 +582,7 @@
               "required": [
                 "id",
                 "product",
+                "plan",
                 "version",
                 "provider",
                 "provider_product_id",

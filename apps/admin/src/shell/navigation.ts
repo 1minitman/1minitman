@@ -170,6 +170,8 @@ export const NAVIGATION: NavGroup[] = [
       {
         label: 'admin.nav.revenue_plans',
         to: '/revenue/plans',
+        // P-1209: A21's plans and prices share the item (its tabs switch between them).
+        pages: ['/revenue/plans', '/revenue/prices'],
         module: 'A21',
         milestone: 'M5',
         permission: 'billing.read',
