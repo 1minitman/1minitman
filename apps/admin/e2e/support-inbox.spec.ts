@@ -304,8 +304,9 @@ test.describe('support inbox (A27)', () => {
 });
 
 // P-1217 (TRX-991; GAP-MOD14-61): the admin stream's support events (P-1202) read the open ticket
-// and the inbox again at once, well inside their 10 s and 30 s timers. Whether the timers stop
-// (live for a global holder only) is covered by `src/support/support-live.test.ts`.
+// and the inbox again at once, well inside their 10 s and 30 s timers; connecting reads them once.
+// Whether the timers stop (live for a global holder only) is covered by
+// `src/support/support-live.test.ts`.
 test.describe('live updates (P-1217)', () => {
   const event = (type: string, data: object) =>
     `event: ${type}\ndata: ${JSON.stringify({ type, data, at: new Date().toISOString() })}\n\n`;
@@ -353,21 +354,42 @@ test.describe('live updates (P-1217)', () => {
     const path = `/admin/v1/support/tickets/${TICKET}`;
     const before = reads(console, path);
     release();
-    await expect.poll(() => reads(console, path), { timeout: 5_000 }).toBeGreaterThan(before);
+    // One read as the stream connects, one for the event.
+    await expect
+      .poll(() => reads(console, path), { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(before + 2);
   });
 
-  test('the support queue’s counts read the inbox again; another queue’s do not', async ({
+  test('connecting reads the inbox once; another queue’s counts read nothing more', async ({
     page,
   }) => {
     const { console, release } = await openWithStream(
       page,
       '/support/inbox',
-      event('queue.counts', { queue: 'media' }) + event('queue.counts', { queue: 'support' }),
+      event('queue.counts', { queue: 'media' }),
     );
     await expect(rows(page).first()).toBeVisible();
     const path = '/admin/v1/support/tickets';
     const before = reads(console, path);
     release();
     await expect.poll(() => reads(console, path), { timeout: 5_000 }).toBe(before + 1);
+    // The media queue's counts are not the inbox's.
+    await page.waitForTimeout(1_500);
+    expect(reads(console, path)).toBe(before + 1);
+  });
+
+  test('the support queue’s counts read the inbox again', async ({ page }) => {
+    const { console, release } = await openWithStream(
+      page,
+      '/support/inbox',
+      event('queue.counts', { queue: 'support' }),
+    );
+    await expect(rows(page).first()).toBeVisible();
+    const path = '/admin/v1/support/tickets';
+    const before = reads(console, path);
+    release();
+    await expect
+      .poll(() => reads(console, path), { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(before + 2);
   });
 });

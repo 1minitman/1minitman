@@ -136,6 +136,23 @@ describe('listenForSupport', () => {
     expect(invalidateQueries).not.toHaveBeenCalled();
   });
 
+  it('each (re)connect reads the inbox and the open tickets once: nothing sent while down is lost', () => {
+    const source = fakeSource();
+    const invalidateQueries = vi.fn(() => Promise.resolve());
+    listenForSupport(source as unknown as Pick<EventSource, 'addEventListener'>, {
+      invalidateQueries,
+    });
+    expect(invalidateQueries).not.toHaveBeenCalled();
+    // Down, then up again: one read of the queue and of every open ticket.
+    source.emit('open', '');
+    expect(invalidateQueries.mock.calls).toEqual([
+      [{ queryKey: ['support', 'queue'] }],
+      [{ queryKey: ['support', 'ticket'] }],
+    ]);
+    source.emit('open', '');
+    expect(invalidateQueries).toHaveBeenCalledTimes(4);
+  });
+
   it('A04’s counts are not read again for the support inbox’s queue.counts', () => {
     const source = fakeSource();
     const invalidateQueries = vi.fn(() => Promise.resolve());
