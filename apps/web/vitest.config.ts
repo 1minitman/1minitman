@@ -44,9 +44,9 @@ export default defineConfig({
       // are counted once they have a component test.
       include: [
         'src/lib/**/*.ts',
+        'src/auth/frame.tsx',
         'src/billing/badge-card.tsx',
         'src/billing/choose-plan.tsx',
-        'src/auth/locked.tsx',
       ],
       exclude: [
         'src/**/*.test.{ts,tsx}',
