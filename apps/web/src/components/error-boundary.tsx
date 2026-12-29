@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<Props, State> {
         {/* P-1181: the message is the page's h1 (axe `page-has-heading-one`), inside the alert
             so it is still announced. */}
         <div role="alert">
-          <h1 className="text-[20px] leading-[28px] font-bold">{t('common.pageCrashed')}</h1>
+          <h1 className="text-h3">{t('common.pageCrashed')}</h1>
         </div>
         <div>
           <Button data-testid="web.error.retry" onClick={() => window.location.reload()}>

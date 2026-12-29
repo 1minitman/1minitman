@@ -196,10 +196,7 @@ export const ProviderButtons = ({
   if (!ids.google && !ids.apple) return null;
   return (
     <section aria-labelledby="providers-heading" className="flex flex-col gap-3">
-      <h2
-        id="providers-heading"
-        className="text-center text-[12px] leading-4 font-bold tracking-[0.06em] text-fg-3"
-      >
+      <h2 id="providers-heading" className="text-center text-caption font-bold text-fg-3">
         {t('auth.signIn.orWith')}
       </h2>
       {ids.google ? (
