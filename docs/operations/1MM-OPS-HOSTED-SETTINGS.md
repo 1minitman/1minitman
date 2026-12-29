@@ -103,6 +103,8 @@ worker read it once their Cloudflare WAF and IP rule adapters land.
 | `PASSWORD_HASH_CONCURRENCY`      | password hashing (P-1151)              | Railway var                                                                        | owner                                                    | no                 | optional (unset: the CPUs, at most 4; 64 MiB each) |
 | `DATABASE_URL`                   | server start                           | Railway sealed                                                                     | owner                                                    | yes                | required                                           |
 | `ADMIN_DATABASE_URL`             | server start                           | Railway sealed                                                                     | owner                                                    | yes                | required                                           |
+| `DATABASE_POOL_MAX`              | member database pool (P-1271)          | Railway var                                                                        | owner                                                    | no                 | optional (unset: 10 per instance)                  |
+| `ADMIN_DATABASE_POOL_MAX`        | admin database pool (P-1271)           | Railway var                                                                        | owner                                                    | no                 | optional (unset: 5 per instance)                   |
 | `CORS_ALLOWED_ORIGINS`           | HTTP app                               | Railway var                                                                        | Terraform (`cors_allowed_origins` and the Pages origins) | no                 | required                                           |
 | `ORIGIN_SHARED_SECRET`           | origin lock                            | Railway sealed; also a Worker binding through Terraform var `origin_shared_secret` | owner                                                    | yes                | required                                           |
 | `TRUST_EDGE_CITY_HEADER`         | HTTP app                               | Railway var                                                                        | owner                                                    | no                 | optional                                           |
@@ -131,34 +133,35 @@ worker read it once their Cloudflare WAF and IP rule adapters land.
 
 ## 3. Railway: worker only
 
-| Name                            | Read by (worker)                 | Where set                     | Set by                          | Secret    | Production                      |
-| ------------------------------- | -------------------------------- | ----------------------------- | ------------------------------- | --------- | ------------------------------- |
-| `WORKER_DATABASE_URL`           | worker start                     | Railway sealed                | owner                           | yes       | required                        |
-| `QUEUE_DATABASE_URL`            | job queue                        | Railway sealed                | owner                           | yes       | required                        |
-| `BACKUP_DATABASE_URL`           | backups                          | Railway sealed                | owner                           | yes       | required for backups            |
-| `PG_DUMP_PATH`                  | backups                          | Railway var                   | owner                           | no        | optional                        |
-| `R2_BACKUPS_ACCESS_KEY_ID`      | backups, erasure log             | Railway sealed                | owner                           | yes       | required for backups            |
-| `R2_BACKUPS_SECRET_ACCESS_KEY`  | backups, erasure log             | Railway sealed                | owner                           | yes       | required for backups            |
-| `ERASURE_LOG_HMAC_KEY`          | erasure log                      | Railway sealed                | owner                           | yes       | required                        |
-| `ERASURE_LOG_HMAC_KEY_PREVIOUS` | erasure log                      | Railway sealed                | owner                           | yes       | optional (key rotation only)    |
-| `BACKUP_ENCRYPTION`             | backups                          | Railway var                   | Terraform                       | no        | required (`kms` in production)  |
-| `BACKUP_PUBLIC_KEY`             | backups                          | Railway var                   | Terraform (`backup_public_key`) | no        | to be decided (owner)           |
-| `BACKUP_PRIVATE_KEY`            | restore tool                     | never on a host; kept offline | owner                           | yes       | must not be set                 |
-| `SENTRY_DSN_WORKER`             | error reporting                  | Railway sealed                | owner                           | yes (low) | optional                        |
-| `ALERTS_EMAIL_TO`               | alert e-mail                     | Railway var                   | owner                           | no        | to be decided (owner)           |
-| `ALERTS_EMAIL_FROM`             | alert e-mail                     | Railway var                   | owner                           | no        | to be decided (owner)           |
-| `ALERTS_CHAT_WEBHOOK_URL`       | alert chat                       | Railway sealed                | owner                           | yes       | optional                        |
-| `EXPO_PUSH_ACCESS_TOKEN`        | push notifications               | Railway sealed                | owner                           | yes       | optional                        |
-| `REVENUECAT_SECRET_API_KEY`     | store billing sync               | Railway sealed                | owner                           | yes       | required for store billing      |
-| `SITE_BUILD_GITHUB_TOKEN`       | website publishing from the CMS  | Railway sealed                | owner                           | yes       | required for website publishing |
-| `SITE_BUILD_GITHUB_REPOSITORY`  | website publishing               | Railway var                   | owner                           | no        | required for website publishing |
-| `SITE_BUILD_WORKFLOW`           | website publishing               | Railway var                   | owner                           | no        | required for website publishing |
-| `SITE_BUILD_REF`                | website publishing               | Railway var                   | owner                           | no        | required for website publishing |
-| `CLOUDFLARE_SITE_TOKEN`         | website publish, rollback, purge | Railway sealed                | owner                           | yes       | required for website publishing |
-| `CLOUDFLARE_ACCOUNT_ID`         | website publishing               | Railway var                   | owner                           | no        | required for website publishing |
-| `CLOUDFLARE_PAGES_PROJECT_SITE` | website publishing               | Railway var                   | owner                           | no        | required for website publishing |
-| `CF_ACCESS_CLIENT_ID`           | website publishing behind Access | Railway sealed, staging only  | owner (from a Terraform output) | yes       | not in production               |
-| `CF_ACCESS_CLIENT_SECRET`       | website publishing behind Access | Railway sealed, staging only  | owner (from a Terraform output) | yes       | not in production               |
+| Name                            | Read by (worker)                 | Where set                     | Set by                          | Secret    | Production                       |
+| ------------------------------- | -------------------------------- | ----------------------------- | ------------------------------- | --------- | -------------------------------- |
+| `WORKER_DATABASE_URL`           | worker start                     | Railway sealed                | owner                           | yes       | required                         |
+| `WORKER_DATABASE_POOL_MAX`      | worker database pool (P-1271)    | Railway var                   | owner                           | no        | optional (unset: 4 per instance) |
+| `QUEUE_DATABASE_URL`            | job queue                        | Railway sealed                | owner                           | yes       | required                         |
+| `BACKUP_DATABASE_URL`           | backups                          | Railway sealed                | owner                           | yes       | required for backups             |
+| `PG_DUMP_PATH`                  | backups                          | Railway var                   | owner                           | no        | optional                         |
+| `R2_BACKUPS_ACCESS_KEY_ID`      | backups, erasure log             | Railway sealed                | owner                           | yes       | required for backups             |
+| `R2_BACKUPS_SECRET_ACCESS_KEY`  | backups, erasure log             | Railway sealed                | owner                           | yes       | required for backups             |
+| `ERASURE_LOG_HMAC_KEY`          | erasure log                      | Railway sealed                | owner                           | yes       | required                         |
+| `ERASURE_LOG_HMAC_KEY_PREVIOUS` | erasure log                      | Railway sealed                | owner                           | yes       | optional (key rotation only)     |
+| `BACKUP_ENCRYPTION`             | backups                          | Railway var                   | Terraform                       | no        | required (`kms` in production)   |
+| `BACKUP_PUBLIC_KEY`             | backups                          | Railway var                   | Terraform (`backup_public_key`) | no        | to be decided (owner)            |
+| `BACKUP_PRIVATE_KEY`            | restore tool                     | never on a host; kept offline | owner                           | yes       | must not be set                  |
+| `SENTRY_DSN_WORKER`             | error reporting                  | Railway sealed                | owner                           | yes (low) | optional                         |
+| `ALERTS_EMAIL_TO`               | alert e-mail                     | Railway var                   | owner                           | no        | to be decided (owner)            |
+| `ALERTS_EMAIL_FROM`             | alert e-mail                     | Railway var                   | owner                           | no        | to be decided (owner)            |
+| `ALERTS_CHAT_WEBHOOK_URL`       | alert chat                       | Railway sealed                | owner                           | yes       | optional                         |
+| `EXPO_PUSH_ACCESS_TOKEN`        | push notifications               | Railway sealed                | owner                           | yes       | optional                         |
+| `REVENUECAT_SECRET_API_KEY`     | store billing sync               | Railway sealed                | owner                           | yes       | required for store billing       |
+| `SITE_BUILD_GITHUB_TOKEN`       | website publishing from the CMS  | Railway sealed                | owner                           | yes       | required for website publishing  |
+| `SITE_BUILD_GITHUB_REPOSITORY`  | website publishing               | Railway var                   | owner                           | no        | required for website publishing  |
+| `SITE_BUILD_WORKFLOW`           | website publishing               | Railway var                   | owner                           | no        | required for website publishing  |
+| `SITE_BUILD_REF`                | website publishing               | Railway var                   | owner                           | no        | required for website publishing  |
+| `CLOUDFLARE_SITE_TOKEN`         | website publish, rollback, purge | Railway sealed                | owner                           | yes       | required for website publishing  |
+| `CLOUDFLARE_ACCOUNT_ID`         | website publishing               | Railway var                   | owner                           | no        | required for website publishing  |
+| `CLOUDFLARE_PAGES_PROJECT_SITE` | website publishing               | Railway var                   | owner                           | no        | required for website publishing  |
+| `CF_ACCESS_CLIENT_ID`           | website publishing behind Access | Railway sealed, staging only  | owner (from a Terraform output) | yes       | not in production                |
+| `CF_ACCESS_CLIENT_SECRET`       | website publishing behind Access | Railway sealed, staging only  | owner (from a Terraform output) | yes       | not in production                |
 
 The `SITE_BUILD_*`, `CLOUDFLARE_SITE_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`,
 `CLOUDFLARE_PAGES_PROJECT_SITE` and `CF_ACCESS_CLIENT_*` names are read by the worker's website

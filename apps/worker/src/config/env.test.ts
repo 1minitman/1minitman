@@ -189,3 +189,19 @@ describe('external alert settings (P-1087)', () => {
     expect(message).not.toContain('hook-synthetic');
   });
 });
+
+describe('WORKER_DATABASE_POOL_MAX (P-1271)', () => {
+  test("unset or empty keeps today's size, 4", () => {
+    expect(loadEnv(base).WORKER_DATABASE_POOL_MAX).toBe(4);
+    expect(loadEnv({ ...base, WORKER_DATABASE_POOL_MAX: ' ' }).WORKER_DATABASE_POOL_MAX).toBe(4);
+  });
+
+  test('a whole number from 1 to 100', () => {
+    expect(loadEnv({ ...base, WORKER_DATABASE_POOL_MAX: '8' }).WORKER_DATABASE_POOL_MAX).toBe(8);
+    for (const bad of ['0', '101', '2.5', 'four']) {
+      expect(() => loadEnv({ ...base, WORKER_DATABASE_POOL_MAX: bad })).toThrow(
+        'WORKER_DATABASE_POOL_MAX',
+      );
+    }
+  });
+});
