@@ -775,7 +775,8 @@ export const createAdminBillingStore = (database: Database) => {
           await rows(
             tx,
             sql`
-          SELECT prices.id::text AS id, products.code AS product, prices.version,
+          SELECT prices.id::text AS id, products.code AS product,
+                 products.plan_code::text AS plan, prices.version,
                  prices.provider::text AS provider, prices.provider_product_id,
                  prices.amount_usd_cents, prices.interval::text AS interval, prices.trial_days,
                  prices.valid_from, prices.valid_to, prices.is_active
@@ -786,6 +787,7 @@ export const createAdminBillingStore = (database: Database) => {
         ).map((p) => ({
           id: p.id as string,
           product: p.product as string,
+          plan: (p.plan ?? null) as 'free' | 'premium' | 'gold' | null,
           version: num(p.version),
           provider: p.provider as never,
           provider_product_id: p.provider_product_id as string,

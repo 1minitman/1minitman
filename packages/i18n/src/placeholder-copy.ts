@@ -5,9 +5,10 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 59 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 65 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
-  // P-1203, A19's flagged store trials; English only)
+  // P-1203, A19's flagged store trials; P-1209, A21's price warnings and approval notice; English
+  // only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -69,6 +70,13 @@ export const PLACEHOLDER_COPY = {
   'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
   'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
   'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // P-1209 (MOD-10-ADM-03): A21's "Not set" store id, lower-amount warning and approval notice
+  'admin.plans.not_set': 'GAP-MOD02-10',
+  'admin.plans.tbd_warning': 'GAP-MOD02-10',
+  'admin.plans.lower_warning': 'GAP-MOD02-10',
+  'admin.plans.approval_note': 'GAP-MOD02-10',
+  'admin.plans.step_up_create': 'GAP-MOD02-10',
+  'admin.plans.step_up_close': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',
