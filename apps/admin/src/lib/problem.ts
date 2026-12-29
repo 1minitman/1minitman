@@ -21,6 +21,8 @@ export interface ApiProblem {
   /** A refused limit and how much of it is used (a role's holder limit, A05 rule 5). */
   limit?: number;
   used?: number;
+  /** The read-only entitlement keys a matrix change named (A21, GAP-MOD10-92). */
+  readOnlyKeys?: string[];
   /** The failed fields of a `validation` problem. */
   errors: { path: string; code: FieldCode | undefined }[];
 }
@@ -60,6 +62,9 @@ export const toProblem = (status: number, body: unknown): ApiProblem => {
     requestId: text(source.request_id),
     limit: whole(source.limit),
     used: whole(source.used),
+    ...(Array.isArray(source.read_only_keys)
+      ? { readOnlyKeys: source.read_only_keys.filter((key) => typeof key === 'string') }
+      : {}),
     errors,
   };
 };
