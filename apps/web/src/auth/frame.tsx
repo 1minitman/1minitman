@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { BrandMark } from '../components/brand-mark';
 import { healthQuery } from '../lib/api';
-import { t } from '../lib/i18n';
+import { t, useCatalogue } from '../lib/i18n';
 import { serviceBadge } from '../lib/service-badge';
 import { MaintenanceBanner } from '../maintenance/maintenance-banner';
 
@@ -29,10 +29,13 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
   const health = useQuery(healthQuery);
   const badge = serviceBadge(health);
   const heading = useRef<HTMLHeadingElement>(null);
+  // P-1254 (TRX-1028): the tab title follows a catalogue published while the page is open, as the
+  // wordmark does, not only the next step's title.
+  const catalogue = useCatalogue();
 
   useEffect(() => {
     document.title = `${title} · ${t('brand.name')}`;
-  }, [title]);
+  }, [title, catalogue]);
   useEffect(() => {
     heading.current?.focus();
   }, [step]);
