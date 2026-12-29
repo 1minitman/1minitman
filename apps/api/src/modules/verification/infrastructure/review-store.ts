@@ -8,11 +8,13 @@ import {
 } from '@1minitman/db';
 import { badgeApplications } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
-import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, smallint, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
 import { scopeAllows, withAuditedAdminTx, type AuditFn } from '../../admin-access';
 import {
+  caseQueueOrderOf,
+  caseQueueSort,
   casesFor,
   claimCases,
   decideCases,
@@ -48,18 +50,34 @@ const REVIEWABLE = ['submitted', 'in_review'];
 /** The case columns the queue's keyset needs (no drizzle model of the table exists yet). */
 const cases = pgTable('moderation_cases', {
   id: uuid('id').notNull(),
+  priority: smallint('priority').notNull(),
   slaDueAt: timestamp('sla_due_at', { withTimezone: true }).notNull(),
 });
-const sorts = {
-  sla_due_at: { column: cases.slaDueAt, kind: 'timestamp', direction: 'asc' },
-  submitted_at: { column: badgeApplications.submittedAt, kind: 'timestamp', direction: 'asc' },
+const submittedAt = {
+  column: badgeApplications.submittedAt,
+  kind: 'timestamp',
+  direction: 'asc',
 } as const;
+/**
+ * The queue's default `sla_due_at` is the shared queue order (`CASE_QUEUE_ORDER`: priority, then
+ * SLA; P-1211, GAP-MOD04-26), so a raised case comes first, as claim-next takes it; the
+ * application id breaks ties (one open `badge_review` case per application). It was SLA and id
+ * alone before: a cursor from then is refused with a 422. The QA tab lists decided cases, which no
+ * one claims, so it keeps the SLA order.
+ */
 const queueList = defineKeysetList({
   list: 'admin.badge_queue',
-  sorts,
+  sorts: { sla_due_at: caseQueueSort(cases), submitted_at: submittedAt },
   id: badgeApplications.id,
 });
-const qaList = defineKeysetList({ list: 'admin.badge_qa', sorts, id: badgeApplications.id });
+const qaList = defineKeysetList({
+  list: 'admin.badge_qa',
+  sorts: {
+    sla_due_at: { column: cases.slaDueAt, kind: 'timestamp', direction: 'asc' },
+    submitted_at: submittedAt,
+  },
+  id: badgeApplications.id,
+});
 
 const iso = (column: SQL) =>
   sql`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
@@ -662,7 +680,8 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
 
   claimNext(actor, timeoutMinutes) {
     return withAuditedAdminTx(database, actor.context, async (tx, audit) => {
-      // The oldest unclaimed case in scope; one another reviewer takes first is passed over.
+      // The first unclaimed case in scope in the shared queue order (P-1211); one another
+      // reviewer takes first is passed over.
       const passed: string[] = [];
       for (let attempt = 0; attempt < 10; attempt += 1) {
         const [next] = await tx.execute<{ id: string }>(sql`
@@ -680,7 +699,7 @@ export const postgresBadgeReviewStore = (database: Database): BadgeReviewStore =
                  ? sql`AND badge_applications.id <> ALL(${`{${passed.join(',')}}`}::uuid[])`
                  : sql``
              }
-           ORDER BY moderation_cases.sla_due_at, moderation_cases.id
+           ORDER BY ${caseQueueOrderOf('moderation_cases')}
            LIMIT 1`);
         if (!next) break;
         const { app, open } = await loadVisible(tx, actor, next.id, true);

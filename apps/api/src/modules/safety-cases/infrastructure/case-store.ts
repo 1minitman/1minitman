@@ -8,6 +8,7 @@ import { withAuditedAdminTx, type AuditFn, type Scope } from '../../admin-access
 import { recordMemberView } from '../../member-administration';
 import {
   CASE_QUEUE_ORDER,
+  caseQueueSort,
   claimCases,
   decideCases,
   escalateCases,
@@ -262,13 +263,15 @@ const viewOf = async (tx: Tx, caseId: string): Promise<CaseView> => {
 };
 
 /**
- * The /cases list. Keyset pages run on one column and the id, so `priority:desc` breaks ties by
- * id; claim-next uses the full rule-13 order (`CASE_QUEUE_ORDER`). Coordinator, 14 Dec 2026.
+ * The /cases list. `priority:desc`, the default, is the full rule-13 order claim-next takes
+ * (`CASE_QUEUE_ORDER`: priority, then SLA, then the id; P-1211, GAP-MOD04-26; it broke ties by
+ * the id alone before, and a cursor from then is refused with a 422). `sla_due_at:asc` stays the
+ * deadline order the console offers as "Soonest deadline".
  */
 const caseList = defineKeysetList({
   list: 'admin.cases',
   sorts: {
-    'priority:desc': { column: moderationCases.priority, kind: 'integer', direction: 'desc' },
+    'priority:desc': caseQueueSort(moderationCases),
     'sla_due_at:asc': { column: moderationCases.slaDueAt, kind: 'timestamp', direction: 'asc' },
     'created_at:desc': {
       column: moderationCases.createdAt,

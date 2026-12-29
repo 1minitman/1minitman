@@ -102,6 +102,33 @@ describe('cursor codec', () => {
     expect(problemOf(() => notNull.decode(forged(null))).code).toBe('validation');
   });
 
+  test('P-1211: a lead sort carries both keys; its old single key and a malformed pair are 422', () => {
+    const queue = createCursorCodec({
+      list: 'admin.cases',
+      sort: 'priority:desc',
+      kind: 'timestamp',
+      lead: 'integer',
+    });
+    const position = { key: '5,1764151200123456', id: ID, toward: 'next' as const };
+    expect(queue.decode(queue.encode(position))).toEqual(position);
+    const forged = (k: unknown) =>
+      Buffer.from(
+        JSON.stringify({ v: 1, l: 'admin.cases', s: 'priority:desc', t: 'n', k, i: ID }),
+      ).toString('base64url');
+    // The key `priority:desc` carried before P-1211 (the priority alone), and broken pairs.
+    for (const k of ['5', '1764151200123456', '5,', ',1', 'x,1', '5,1,2', null, 5]) {
+      expect(problemOf(() => queue.decode(forged(k))).code).toBe('validation');
+    }
+    // A codec without a lead never takes a pair, and encodes exactly as before.
+    const plain = createCursorCodec({
+      list: 'admin.cases',
+      sort: 'priority:desc',
+      kind: 'integer',
+    });
+    expect(problemOf(() => plain.decode(forged('5,1'))).code).toBe('validation');
+    expect(plain.encode({ key: '5', id: ID, toward: 'next' })).toBe(forged('5'));
+  });
+
   const forge = (payload: unknown) => Buffer.from(JSON.stringify(payload)).toString('base64url');
   const valid = { v: 1, l: 'admin.users', s: 'created_at', t: 'n', k: '1764151200123456', i: ID };
 
@@ -181,6 +208,39 @@ describe('defineKeysetList', () => {
       list.plan({ limit: 25, sort: 'created_at', cursor: response.next_cursor! }),
     );
     expect(problem.code).toBe('validation');
+  });
+
+  test('P-1211: a lead sort issues `<lead>,<key>` cursors and pages from them; a single key is 422', () => {
+    const queue = defineKeysetList({
+      list: 'test.queue',
+      sorts: {
+        queue: {
+          lead: { column: items.n, kind: 'integer', direction: 'desc' },
+          column: items.createdAt,
+          kind: 'timestamp',
+          direction: 'asc',
+        },
+      },
+      id: items.id,
+    });
+    const page = queue.plan({ limit: 1, sort: 'queue' });
+    expect(page.orderBy).toHaveLength(3);
+    const response = page.toResponse(
+      [
+        { id: ID, cursor_key: '5,1764151200123456' },
+        { id: ID, cursor_key: '3,1764151200123457' },
+      ],
+      (r) => r.cursor_key,
+    );
+    const next = queue.plan({ limit: 1, sort: 'queue', cursor: response.next_cursor! });
+    expect(next.position).toEqual({ key: '5,1764151200123456', id: ID, toward: 'next' });
+    expect(next.where).toBeDefined();
+    const single = Buffer.from(
+      JSON.stringify({ v: 1, l: 'test.queue', s: 'queue', t: 'n', k: '1764151200123456', i: ID }),
+    ).toString('base64url');
+    expect(problemOf(() => queue.plan({ limit: 1, sort: 'queue', cursor: single })).code).toBe(
+      'validation',
+    );
   });
 
   test('a route with listQuerySchema answers an unknown sort with a 422 problem', async () => {

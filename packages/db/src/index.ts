@@ -13,6 +13,7 @@ export {
   isKeysetId,
   isKeysetKey,
   isKeysetSortKey,
+  splitKeysetLeadKey,
   KEYSET_TEXT_KEY_MAX,
   keysetKey,
   keysetPage,
@@ -21,6 +22,7 @@ export {
 export type {
   KeysetIdKind,
   KeysetKind,
+  KeysetLead,
   KeysetPageResult,
   KeysetPlan,
   KeysetPosition,

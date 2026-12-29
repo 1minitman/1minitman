@@ -15,6 +15,13 @@ import type { AnyPgColumn } from 'drizzle-orm/pg-core';
  * A sort marked `nulls: 'last'` (P-1207, GAP-MOD05-16) may be NULL: its NULL rows come after every
  * other row in either direction, ordered among themselves by the id, and a position on one of them
  * carries a `null` key. No other sort accepts a null key.
+ *
+ * A sort with a `lead` (P-1211, GAP-MOD04-26) orders by an integer key first, in its own
+ * direction, then by the column and the id in the sort's direction: the case queue order
+ * `priority DESC, sla_due_at ASC, id ASC`. Its cursor key is the two keys as one text,
+ * `<lead>,<key>`; the page condition spells the mixed directions out (`lead` past the cursor's, or
+ * equal and `(column, id)` past). A lead sort is never nullable. Sorts without `lead` build the
+ * same SQL and cursors as before.
  */
 
 /** How a sort key is carried as text in a cursor and cast back in SQL. */
@@ -23,6 +30,13 @@ export type KeysetKind = 'timestamp' | 'text' | 'citext' | 'integer' | 'numeric'
 /** The type of the primary key that breaks ties. */
 export type KeysetIdKind = 'uuid' | 'bigint';
 
+/** A NOT NULL integer key read before a sort's column (`priority`), in its own direction. */
+export interface KeysetLead {
+  column: AnyPgColumn | SQL;
+  kind: 'integer';
+  direction: 'asc' | 'desc';
+}
+
 export interface KeysetSort {
   /** A column, or an expression over one (`lower(nickname)`). */
   column: AnyPgColumn | SQL;
@@ -30,6 +44,8 @@ export interface KeysetSort {
   direction: 'asc' | 'desc';
   /** The key may be NULL; NULL rows come last in both directions. Absent: the key is NOT NULL. */
   nulls?: 'last';
+  /** A key ordered before `column` (P-1211). Not with `nulls`. */
+  lead?: KeysetLead;
 }
 
 /**
@@ -93,19 +109,49 @@ export const isKeysetId = (id: unknown, kind: KeysetIdKind = 'uuid'): id is stri
   return BIGINT_ID.test(id) && BigInt(id) <= INT8_MAX;
 };
 
+/** Separates the lead key from the column's key in the cursor key of a `lead` sort. */
+const LEAD_SEPARATOR = ',';
+
+/**
+ * The two keys of a `lead` sort's cursor key, `<lead>,<key>`, when both are well formed; else
+ * undefined. The lead is an integer, so the first comma is the separator.
+ */
+export const splitKeysetLeadKey = (
+  lead: KeysetLead['kind'],
+  kind: KeysetKind,
+  key: unknown,
+): [string, string] | undefined => {
+  if (typeof key !== 'string') return undefined;
+  const at = key.indexOf(LEAD_SEPARATOR);
+  if (at < 0) return undefined;
+  const parts: [string, string] = [key.slice(0, at), key.slice(at + 1)];
+  return isKeysetKey(lead, parts[0]) && isKeysetKey(kind, parts[1]) ? parts : undefined;
+};
+
+const columnKey = (column: AnyPgColumn | SQL, kind: KeysetKind): SQL<string> =>
+  kind === 'timestamp'
+    ? sql<string>`((extract(epoch from ${column}) * 1000000)::bigint)::text`
+    : sql<string>`(${column})::text`;
+
 /**
  * The sort key of a row as text, to select next to the row (as `cursor_key`). A timestamp is
  * carried as whole microseconds since the epoch: a JavaScript Date keeps only milliseconds,
- * and a cursor rounded to the millisecond would skip or repeat rows.
+ * and a cursor rounded to the millisecond would skip or repeat rows. A `lead` sort's key is the
+ * lead's and the column's, joined by a comma.
  */
 export const keysetKey = (sort: KeysetSort): SQL<string> =>
-  sort.kind === 'timestamp'
-    ? sql<string>`((extract(epoch from ${sort.column}) * 1000000)::bigint)::text`
-    : sql<string>`(${sort.column})::text`;
+  sort.lead
+    ? sql<string>`${columnKey(sort.lead.column, sort.lead.kind)} || ',' || ${columnKey(sort.column, sort.kind)}`
+    : columnKey(sort.column, sort.kind);
 
-/** True when `key` may start a page of `sort`: a well-formed key, or null on a nullable sort. */
-export const isKeysetSortKey = (sort: KeysetSort, key: unknown): key is string | null =>
-  key === null ? sort.nulls === 'last' : isKeysetKey(sort.kind, key);
+/**
+ * True when `key` may start a page of `sort`: a well-formed key, or null on a nullable sort; on a
+ * `lead` sort, a well-formed `<lead>,<key>`.
+ */
+export const isKeysetSortKey = (sort: KeysetSort, key: unknown): key is string | null => {
+  if (sort.lead) return splitKeysetLeadKey(sort.lead.kind, sort.kind, key) !== undefined;
+  return key === null ? sort.nulls === 'last' : isKeysetKey(sort.kind, key);
+};
 
 const keyValue = (kind: KeysetKind, key: string): SQL => {
   switch (kind) {
@@ -152,10 +198,12 @@ export const keysetPlan = (args: {
   const { sort, id, idKind = 'uuid', limit, position } = args;
   if (!Number.isInteger(limit) || limit < 1)
     throw new RangeError('limit must be a positive integer');
+  if (sort.lead && sort.nulls) throw new RangeError('a sort with a lead key is never nullable');
   // Reading backwards (`prev`) walks the index in the opposite direction; keysetPage restores the order.
   const backwards = position?.toward === 'prev';
   const ascending = (sort.direction === 'asc') !== backwards;
   const dir = ascending ? sql`asc` : sql`desc`;
+  const leadAscending = sort.lead !== undefined && (sort.lead.direction === 'asc') !== backwards;
   let where: SQL | undefined;
   if (position) {
     if (!isKeysetSortKey(sort, position.key) || !isKeysetId(position.id, idKind)) {
@@ -163,7 +211,13 @@ export const keysetPlan = (args: {
     }
     const op = ascending ? sql`>` : sql`<`;
     const idValue = idKind === 'uuid' ? sql`${position.id}::uuid` : sql`${position.id}::bigint`;
-    if (sort.nulls !== 'last') {
+    if (sort.lead) {
+      // `lead` past the cursor's in its own direction, or equal and `(column, id)` past.
+      const [leadKey, key] = splitKeysetLeadKey(sort.lead.kind, sort.kind, position.key)!;
+      const leadOp = leadAscending ? sql`>` : sql`<`;
+      const leadValue = keyValue(sort.lead.kind, leadKey);
+      where = sql`(${sort.lead.column} ${leadOp} ${leadValue} OR (${sort.lead.column} = ${leadValue} AND (${sort.column}, ${id}) ${op} (${keyValue(sort.kind, key)}, ${idValue})))`;
+    } else if (sort.nulls !== 'last') {
       where = sql`(${sort.column}, ${id}) ${op} (${keyValue(sort.kind, position.key!)}, ${idValue})`;
     } else if (position.key === null) {
       // From a NULL row: forwards, only the NULL rows after it; backwards, every keyed row and
@@ -182,9 +236,10 @@ export const keysetPlan = (args: {
   }
   // NULL rows are last in list order, so first when the list is read backwards.
   const nulls = sort.nulls !== 'last' ? sql`` : backwards ? sql` nulls first` : sql` nulls last`;
+  const lead = sort.lead ? [sql`${sort.lead.column} ${leadAscending ? sql`asc` : sql`desc`}`] : [];
   return {
     where,
-    orderBy: [sql`${sort.column} ${dir}${nulls}`, sql`${id} ${dir}`],
+    orderBy: [...lead, sql`${sort.column} ${dir}${nulls}`, sql`${id} ${dir}`],
     fetch: limit + 1,
     key: keysetKey(sort),
   };

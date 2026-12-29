@@ -409,6 +409,116 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     expect(await auditOf(harass.caseId)).toEqual(['case.claim']);
   });
 
+  describe('P-1211: the list pages in CASE_QUEUE_ORDER by default (GAP-MOD04-26)', () => {
+    let seeded = 0;
+    /**
+     * 55 report cases of one member, claimed by an admin of this seed alone, so `claimed_by=me`
+     * lists exactly them: every priority 1–5, SLAs on an 11-slot grid from 2.5 hours overdue, so
+     * ties in priority and SLA (broken by the id) are common and SLA order differs from queue order.
+     */
+    const seedQueue = async () => {
+      seeded += 1;
+      // Letters only: role keys take no digits.
+      const owner = await makeAdmin(`queueorder${'abcdef'[seeded]}`, { kind: 'global' });
+      const subject = await member();
+      const ids = await database.db.execute<{ id: string }>(sql`
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      priority, sla_due_at, status, claimed_by, claimed_at)
+        SELECT 'report', ${subject}::uuid, 'reports', gen_random_uuid(), 'NG', 1 + (i * 7) % 5,
+               date_trunc('minute', now()) + ((i * 13) % 11 - 5) * interval '30 minutes',
+               'claimed', ${owner.adminId}::uuid, now()
+          FROM generate_series(0, 54) AS i
+        RETURNING id::text AS id`);
+      const inOrder = async (order: ReturnType<typeof sql>) =>
+        await database.db.execute<{ id: string; priority: number }>(sql`
+          SELECT id::text AS id, priority FROM moderation_cases
+           WHERE id = ANY(${`{${ids.map((row) => row.id).join(',')}}`}::uuid[]) ORDER BY ${order}`);
+      const queue = await inOrder(sql`priority DESC, sla_due_at ASC, id ASC`);
+      return {
+        owner,
+        expected: queue.map((row) => row.id),
+        priorities: queue.map((row) => row.priority),
+        bySla: (await inOrder(sql`sla_due_at ASC, id ASC`)).map((row) => row.id),
+      };
+    };
+    const idsOf = (page: Json) => (page.items as Json[]).map((item) => item.id as string);
+    const pagesOf = (who: Who) => async (query: string) => {
+      const res = await call(who, 'GET', `/cases?claimed_by=me&${query}`);
+      expect(res.status).toBe(200);
+      return json(res);
+    };
+
+    /** Walks every page forwards, then back from the last page; returns both, page by page. */
+    const walk = async (
+      pageOf: (query: string) => Promise<Json>,
+      idsOf: (page: Json) => string[],
+    ) => {
+      const forward: string[][] = [];
+      let page = await pageOf('limit=25');
+      forward.push(idsOf(page));
+      while (page.next_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.next_cursor as string}`);
+        forward.push(idsOf(page));
+      }
+      const backward: string[][] = [];
+      while (page.prev_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.prev_cursor as string}`);
+        backward.unshift(idsOf(page));
+      }
+      return { forward, backward };
+    };
+
+    test('priority:desc (the default) is priority, then SLA, then the id; sla_due_at:asc stays SLA order', async () => {
+      const { owner, expected, priorities, bySla } = await seedQueue();
+      const pageOf = pagesOf(owner);
+      const page = await pageOf('limit=100');
+      expect(idsOf(page)).toEqual(expected);
+      expect((page.items as Json[]).map((item) => item.priority)).toEqual(priorities);
+      expect(idsOf(await pageOf('limit=100&sort=priority:desc'))).toEqual(expected);
+      // "Soonest deadline" is not the queue: it runs by SLA alone.
+      const deadline = await pageOf('limit=100&sort=sla_due_at:asc');
+      expect(idsOf(deadline)).toEqual(bySla);
+      expect(bySla).not.toEqual(expected);
+    });
+
+    test('pages of 25 cross priority boundaries forwards and backwards, each case once', async () => {
+      const { owner, expected, priorities } = await seedQueue();
+      const { forward, backward } = await walk(pagesOf(owner), idsOf);
+      expect(forward.map((ids) => ids.length)).toEqual([25, 25, 5]);
+      expect(forward.flat()).toEqual(expected);
+      expect(new Set(forward.flat()).size).toBe(55);
+      expect(backward).toEqual(forward.slice(0, -1));
+      // The pages break inside runs of one priority and cross from one priority to the next.
+      expect(new Set(priorities.slice(20, 30)).size).toBeGreaterThan(1);
+    });
+
+    test('a priority:desc cursor of the old priority-and-id shape is a 422, never a page', async () => {
+      const { owner } = await seedQueue();
+      const pageOf = pagesOf(owner);
+      const first = await pageOf('limit=25');
+      const issued = JSON.parse(
+        Buffer.from(first.next_cursor as string, 'base64url').toString('utf8'),
+      ) as Json;
+      expect(issued).toMatchObject({ l: 'admin.cases', s: 'priority:desc' });
+      expect(issued.k).toMatch(/^[1-5],-?\d+$/);
+      const forged = (k: unknown) =>
+        Buffer.from(JSON.stringify({ ...issued, k })).toString('base64url');
+      for (const cursor of [forged('5'), forged('5,'), forged(',1'), forged('5,1,2'), forged(5)]) {
+        const res = await call(owner, 'GET', `/cases?claimed_by=me&limit=25&cursor=${cursor}`);
+        expect(res.status).toBe(422);
+        expect((await json(res)).errors).toEqual([expect.objectContaining({ path: 'cursor' })]);
+      }
+      // The deadline sort's cursors keep their single key.
+      const deadline = await pageOf('limit=25&sort=sla_due_at:asc');
+      const key = (
+        JSON.parse(
+          Buffer.from(deadline.next_cursor as string, 'base64url').toString('utf8'),
+        ) as Json
+      ).k;
+      expect(key).toMatch(/^-?\d+$/);
+    });
+  });
+
   test('rule 13: a possible minor is worked first: claim-next takes it before an older, overdue offline case', async () => {
     const overdue = await reportCase({ country: 'QQ', reason: 'offline', dueMinutes: -30 });
     const minor = await reportCase({ country: 'QQ', reason: 'minor', dueMinutes: 60 });

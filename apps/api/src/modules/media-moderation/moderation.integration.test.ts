@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
@@ -331,7 +331,7 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
     return ((await json(res)).items as Json[]).map((item) => item.media_id ?? item.answer_id);
   };
 
-  test('the queue: each tab, in scope only, oldest SLA first', async () => {
+  test('the queue: each tab, in scope only', async () => {
     const both = await waiting({
       cases: ['media_review', 'face_mismatch_review'],
       faceMatch: 'manual_review',
@@ -358,6 +358,137 @@ describe.skipIf(!url)('A13 moderation on PostgreSQL', () => {
       case_status: 'queued',
       status: 'processing',
       face_match: 'manual_review',
+    });
+  });
+
+  describe('P-1211: the queue pages in CASE_QUEUE_ORDER (GAP-MOD04-26)', () => {
+    /** Base64url JSON in the cursor's own shape, for cursors this API no longer issues. */
+    const forged = (payload: Json) => Buffer.from(JSON.stringify(payload)).toString('base64url');
+    /** The members whose seeded cases are removed after each test. */
+    const seededMembers: string[] = [];
+    // The seeds outrank other tests' cases (priority 4 and 5, earlier SLAs), so they are removed
+    // before the next test reads the queue's first page.
+    afterEach(async () => {
+      const ids = sql`${`{${seededMembers.splice(0).join(',')}}`}::uuid[]`;
+      // A case is all the queue reads; the media rows go with the members in afterAll.
+      await withAdminTx(database, (tx) =>
+        tx.execute(sql`DELETE FROM moderation_cases WHERE subject_user_id = ANY(${ids})`),
+      );
+    });
+    /**
+     * 55 media cases of one member under this seed's own label (the `label` filter lists only
+     * them): every priority 1–5, SLAs on an 11-slot grid from 2.5 hours overdue, so ties in
+     * priority and SLA (broken by the case id) are common and SLA order differs from queue order.
+     */
+    const seedQueue = async () => {
+      const userId = await member();
+      seededMembers.push(userId);
+      n += 1;
+      const label = `p1211-${run}-${n}`;
+      const seeded = await database.db.execute<{ id: string }>(sql`
+        WITH m AS (
+          INSERT INTO media_assets (user_id, kind, storage_key, mime_type, bytes, status, face_match,
+                                    moderation_status, moderation_labels)
+          SELECT ${userId}::uuid, 'photo', ${`t/${run}/${label}/`} || i, 'image/jpeg', 1000,
+                 'processing', 'match', 'flagged', ${JSON.stringify({ [label]: 0.9 })}::jsonb
+            FROM generate_series(0, 54) AS i
+          RETURNING id, storage_key)
+        INSERT INTO moderation_cases (kind, subject_user_id, source_table, source_id, country,
+                                      priority, sla_due_at)
+        SELECT 'media_review', ${userId}::uuid, 'media_assets', m.id, 'NG',
+               1 + (i * 7) % 5,
+               date_trunc('minute', now()) + ((i * 13) % 11 - 5) * interval '30 minutes'
+          FROM m, LATERAL (SELECT split_part(m.storage_key, '/', 4)::int AS i) k
+        RETURNING id::text AS id`);
+      const ordered = await database.db.execute<{ id: string; priority: number }>(sql`
+        SELECT id::text AS id, priority FROM moderation_cases
+         WHERE id = ANY(${`{${seeded.map((row) => row.id).join(',')}}`}::uuid[])
+         ORDER BY priority DESC, sla_due_at ASC, id ASC`);
+      return {
+        label,
+        expected: ordered.map((row) => row.id),
+        priorities: ordered.map((row) => row.priority),
+      };
+    };
+    const caseIdsOf = (page: Json) => (page.items as Json[]).map((item) => item.case_id as string);
+
+    /** Walks every page forwards, then back from the last page; returns both, page by page. */
+    const walk = async (
+      pageOf: (query: string) => Promise<Json>,
+      idsOf: (page: Json) => string[],
+    ) => {
+      const forward: string[][] = [];
+      let page = await pageOf('limit=25');
+      forward.push(idsOf(page));
+      while (page.next_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.next_cursor as string}`);
+        forward.push(idsOf(page));
+      }
+      const backward: string[][] = [];
+      while (page.prev_cursor) {
+        page = await pageOf(`limit=25&cursor=${page.prev_cursor as string}`);
+        backward.unshift(idsOf(page));
+      }
+      return { forward, backward };
+    };
+
+    test('priority first, then SLA, then the case id; an overdue low-priority case waits', async () => {
+      const { label, expected, priorities } = await seedQueue();
+      const res = await call(global, 'GET', `/media/queue?tab=media&label=${label}&limit=100`);
+      expect(res.status).toBe(200);
+      const page = await json(res);
+      expect(caseIdsOf(page)).toEqual(expected);
+      const items = page.items as Json[];
+      expect(items.map((item) => item.priority)).toEqual(priorities);
+      expect(priorities[0]).toBe(5);
+      expect(priorities.at(-1)).toBe(1);
+      // The most overdue case at priority 1 comes after every priority-5 case due later.
+      const due = (item: Json) => Date.parse(item.sla_due_at as string);
+      const late = items.filter((item) => item.priority === 1);
+      expect(Math.min(...late.map(due))).toBeLessThan(Math.max(...items.slice(0, 5).map(due)));
+      expect(page.has_more).toBe(false);
+    });
+
+    test('pages of 25 cross priority boundaries forwards and backwards, each case once', async () => {
+      const { label, expected, priorities } = await seedQueue();
+      const pageOf = async (query: string) => {
+        const res = await call(global, 'GET', `/media/queue?tab=media&label=${label}&${query}`);
+        expect(res.status).toBe(200);
+        return json(res);
+      };
+      const { forward, backward } = await walk(pageOf, caseIdsOf);
+      expect(forward.map((ids) => ids.length)).toEqual([25, 25, 5]);
+      expect(forward.flat()).toEqual(expected);
+      expect(new Set(forward.flat()).size).toBe(55);
+      expect(backward).toEqual(forward.slice(0, -1));
+      // The pages break inside runs of one priority and cross from one priority to the next.
+      expect(new Set(priorities.slice(20, 30)).size).toBeGreaterThan(1);
+    });
+
+    test('a cursor of the old SLA-only order, or a malformed queue key, is a 422 and never a page', async () => {
+      const { label } = await seedQueue();
+      const first = await json(
+        await call(global, 'GET', `/media/queue?tab=media&label=${label}&limit=25`),
+      );
+      const issued = JSON.parse(
+        Buffer.from(first.next_cursor as string, 'base64url').toString('utf8'),
+      ) as Json;
+      // The key carries both: `<priority>,<sla microseconds>`.
+      expect(issued).toMatchObject({ l: 'admin.media_queue', s: 'queue' });
+      expect(issued.k).toMatch(/^[1-5],-?\d+$/);
+      const sla = String(issued.k).split(',')[1];
+      const old = forged({ ...issued, s: 'oldest', k: sla });
+      const bareKey = forged({ ...issued, k: sla });
+      const badLead = forged({ ...issued, k: `x,${sla}` });
+      for (const cursor of [old, bareKey, badLead]) {
+        const res = await call(
+          global,
+          'GET',
+          `/media/queue?tab=media&label=${label}&limit=25&cursor=${cursor}`,
+        );
+        expect(res.status).toBe(422);
+        expect((await json(res)).errors).toEqual([expect.objectContaining({ path: 'cursor' })]);
+      }
     });
   });
 
