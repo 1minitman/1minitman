@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { LinkTokens, PendingLink } from '../application/oauth-ports';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 export type { LinkTokens, PendingLink } from '../application/oauth-ports';
 
@@ -39,7 +40,7 @@ export const createRedisLinkTokens = (deps: {
   timeoutMs?: LiveNumber;
   now?: () => Date;
 }): LinkTokens => {
-  const timeoutMs = deps.timeoutMs ?? LINK_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? defaultRedisCommandTimeout;
   const now = deps.now ?? (() => new Date());
   // Redis failing is a 503: a link never goes on without its state. P-1006, TRX-782: the timeout
   // may be the live `vendors.redis.command_timeout_ms`, read at each command.

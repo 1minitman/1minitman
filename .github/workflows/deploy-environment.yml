@@ -15,6 +15,10 @@ on:
         description: Run pnpm smoke:staging after the deploy.
         type: boolean
         default: false
+      health:
+        description: Without the smoke check, still wait until /health at vars.PUBLIC_API_URL reports the deployed commit.
+        type: boolean
+        default: false
       pages:
         description: Build site, admin and web and upload them to the environment's Pages projects.
         type: boolean
@@ -112,9 +116,10 @@ jobs:
 
   # Railway's own health check is off (GAP-MOD00-42 (d)), so readiness is proven here, through
   # Cloudflare: first wait until /health reports this commit, then run the staging smoke check.
+  # With `health` and no `smoke` (production, P-1136) only the wait runs, against PUBLIC_API_URL.
   smoke:
     name: smoke
-    if: inputs.smoke
+    if: inputs.smoke || inputs.health
     needs: deploy
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -138,9 +143,18 @@ jobs:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
       - name: Wait for the new deployment
+        env:
+          # The smoke check's own address when the smoke check runs (staging); the environment's
+          # PUBLIC_API_URL when only the wait runs (production). Never one for the other.
+          HEALTH_API_URL: ${{ inputs.smoke && vars.STAGING_API_URL || (!inputs.smoke && vars.PUBLIC_API_URL) || '' }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
+          if [ -z "$HEALTH_API_URL" ]; then
+            echo "::error::The API URL for the readiness wait is missing in the '${ENVIRONMENT}' environment."
+            exit 1
+          fi
           for attempt in $(seq 1 60); do
-            version=$(curl -sS --max-time 10 "${STAGING_API_URL}/health" | jq -r '.version // empty' 2>/dev/null || true)
+            version=$(curl -sS --max-time 10 "${HEALTH_API_URL}/health" | jq -r '.version // empty' 2>/dev/null || true)
             if [ "$version" = "$GITHUB_SHA" ]; then
               echo "/health reports ${GITHUB_SHA} (attempt ${attempt})"
               exit 0
@@ -150,6 +164,7 @@ jobs:
           echo "::error::/health did not report ${GITHUB_SHA} within 10 minutes (last: '${version}')."
           exit 1
       - name: Staging smoke check
+        if: inputs.smoke
         run: pnpm smoke:staging
 
   # The static apps (MOD-00-OPS-04), after the API they call is deployed and, on staging, has

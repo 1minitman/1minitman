@@ -1,6 +1,10 @@
 import { afterAll } from 'bun:test';
 import * as contractRouteExports from '@1minitman/contracts/routes';
 import { installResponseCheck } from './platform/http/contract-check';
+import {
+  setRedisCommandTimeoutFallback,
+  TEST_REDIS_COMMAND_TIMEOUT_MS,
+} from './platform/redis-timeouts';
 import { CONTRACT_VIOLATIONS } from './surfaces/contract-violations.baseline';
 import {
   concludeRun,
@@ -13,6 +17,11 @@ import {
  * Loaded before every API test file (bunfig.toml): installs the response check of GAP-MOD19-11
  * (P-0616, TRX-401) and, when the run ends, holds what it saw against the baseline.
  */
+
+// P-1223 (TRX-997): an adapter built without the live `vendors.redis.command_timeout_ms` waits
+// this long in tests, not production's 100 ms, so a loaded machine's slow Redis reply does not
+// fail a test about something else. Timeout and fail-closed tests pass their own small timeout.
+setRedisCommandTimeoutFallback(TEST_REDIS_COMMAND_TIMEOUT_MS);
 
 const recording = newRecording();
 // Only the contracts' own routes are judged; a test's fake route is not an API operation.

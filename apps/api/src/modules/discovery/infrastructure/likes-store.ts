@@ -1,10 +1,11 @@
 import { withMemberTx, type Database, type Tx } from '@1minitman/db';
 import type { RedisClient } from 'bun';
 import { sql, type SQL } from 'drizzle-orm';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime';
+import { withTimeout } from '../../../platform/realtime';
 import type { LiveNumber } from '../../../platform/settings';
 import type { LikeRow, LikesFilter, LikesReader, UnreadBadge } from '../application/likes';
 import type { LikesKind, LikesSort } from '../domain/likes';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // Likes on PostgreSQL and the tab badge on Redis (MOD-07-API-06, P-0432). Reads run as the member,
 // so `profiles_read` RLS leaves out hidden profiles and blocked pairs on top of the checks here.
@@ -175,7 +176,7 @@ export const unreadBadgeKey = (memberId: string) => `badge:${memberId}`;
 /** P-1022 (TRX-798): the delete has the live `vendors.redis.command_timeout_ms`. */
 export const redisUnreadBadge = (
   redis: Pick<RedisClient, 'del'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): UnreadBadge => ({
   async clear(memberId) {
     await withTimeout(redis.del(unreadBadgeKey(memberId)), timeoutMs, 'badge clear');
