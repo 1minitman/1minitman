@@ -9,8 +9,8 @@ import {
 } from '../lib/media-moderation';
 import { call } from '../lib/problem';
 
-// A13's reads (MOD-04-ADM-01, P-0891). No admin realtime yet (queue.counts is P-0893's): the
-// queue reads again every 30 seconds while shown. Preview links live 5 minutes and are never kept
+// A13's reads (MOD-04-ADM-01, P-0891). The queue reads again every 30 seconds while shown, and at
+// once on the stream's media case events (P-1247). Preview links live 5 minutes and are never kept
 // past that: a read older than 4 minutes is stale, and a card or preview whose link fails asks again.
 
 export const MEDIA_QUEUE_POLL_MS = 30_000;

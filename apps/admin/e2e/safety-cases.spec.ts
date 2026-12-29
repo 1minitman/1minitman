@@ -173,3 +173,67 @@ test.describe('the case queue (A14, P-0788)', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText("You can't open this page");
   });
 });
+
+// P-1247 (TRX-1021): the admin stream's case events read the queue and an open case again at once,
+// well inside the 30-second timer, which stays until new cases are announced (P-1248).
+test.describe('live updates (P-1247)', () => {
+  const event = (type: string, data: object) =>
+    `event: ${type}\ndata: ${JSON.stringify({ type, data, at: new Date().toISOString() })}\n\n`;
+
+  /** The queue with a stream that answers `events` once `release` is called. */
+  const openWithStream = async (page: Page, path: string, events: string) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: REVIEWER });
+    answerRbac(console);
+    answerApprovals(console);
+    answerSafetyCases(console);
+    let release = () => {};
+    const shown = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/admin/v1/stream', async (route) => {
+      await shown;
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `retry: 3600000\n\n${events}`,
+      });
+    });
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    return { console, release };
+  };
+  const reads = (console: { state: FakeState }, path: string) =>
+    console.state.calls.filter((call) => call.method === 'GET' && call.path === path).length;
+
+  test('another reviewer’s decision reads the queue again at once', async ({ page }) => {
+    const { console, release } = await openWithStream(
+      page,
+      '/safety/cases',
+      event('case.updated', { queue: 'report', case_ids: [REPORT_CASE], status: 'decided' }),
+    );
+    await expect(priorities(page).first()).toBeVisible();
+    const before = reads(console, '/admin/v1/cases');
+    release();
+    // One read as the stream connects, one for the event.
+    await expect
+      .poll(() => reads(console, '/admin/v1/cases'), { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(before + 2);
+  });
+
+  test('connecting reads the queue once; the support inbox’s counts read nothing more', async ({
+    page,
+  }) => {
+    const { console, release } = await openWithStream(
+      page,
+      '/safety/cases',
+      event('queue.counts', { queue: 'support' }),
+    );
+    await expect(priorities(page).first()).toBeVisible();
+    const before = reads(console, '/admin/v1/cases');
+    release();
+    await expect.poll(() => reads(console, '/admin/v1/cases'), { timeout: 5_000 }).toBe(before + 1);
+    await page.waitForTimeout(1_500);
+    expect(reads(console, '/admin/v1/cases')).toBe(before + 1);
+  });
+});

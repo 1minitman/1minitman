@@ -5,7 +5,7 @@ import { listenForSupport } from './support-live';
 import { queueQuery, ticketQuery } from './support-queries';
 
 // P-1217 (TRX-991; GAP-MOD14-61): the inbox reads again on the admin stream's support events
-// (P-1202) and stops its timers only while live for a global holder.
+// (P-1202) and stops its timers while live for a holder of its permissions (P-1236).
 
 const TICKET = '0190a000-0000-7000-8000-000000001217';
 const MESSAGE = '0190a000-0000-7000-8000-000000001218';
