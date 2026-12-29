@@ -42,7 +42,12 @@ export default defineConfig({
       // does not see: `env.ts` reads the build's settings, `sentry.ts` and `telemetry.ts` start
       // and feed the SDK, `i18n.ts` and `api.ts` are one call each. Other pages and components
       // are counted once they have a component test.
-      include: ['src/lib/**/*.ts', 'src/billing/badge-card.tsx', 'src/billing/choose-plan.tsx'],
+      include: [
+        'src/lib/**/*.ts',
+        'src/auth/frame.tsx',
+        'src/billing/badge-card.tsx',
+        'src/billing/choose-plan.tsx',
+      ],
       exclude: [
         'src/**/*.test.{ts,tsx}',
         'src/lib/env.ts',
