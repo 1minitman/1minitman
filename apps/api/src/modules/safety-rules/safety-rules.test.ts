@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import type { RulePatternRefusal } from '@1minitman/contracts';
 import { createLogger } from '../../platform/logger';
 import { type ProblemError } from '../../platform/errors';
 import {
@@ -51,7 +52,14 @@ describe('rule 29: patterns', () => {
     expect(patternProblem({ kind: 'keyword', pattern: ' | ' })).toMatchObject({
       code: 'invalid_format',
     });
-    expect(patternProblem({ kind: 'keyword' })).toMatchObject({ code: 'required' });
+    expect(patternProblem({ kind: 'keyword' })).toEqual({
+      path: 'pattern',
+      code: 'required',
+      message: 'Required',
+    });
+    // P-1206: only a refused regex carries a reason and a position.
+    expect(patternProblem({ kind: 'keyword', pattern: ' | ' })).not.toHaveProperty('position');
+    expect(patternProblem({ kind: 'keyword', pattern: ' | ' })).not.toHaveProperty('reason');
     expect(patternProblem({ kind: 'velocity' })).toBeNull();
     expect(patternProblem({ kind: 'velocity', pattern: 'x' })).toMatchObject({
       code: 'not_allowed',
@@ -63,7 +71,7 @@ describe('rule 29: patterns', () => {
   // the same place. The console's test (`apps/admin/src/lib/abuse-rules.test.ts`) holds this same
   // list, so a drift on either side fails one of the two. Built from parts, as above.
   test('P-0792: each refusal, its reason and position, as the console shows them', () => {
-    const refused: readonly [string, string, number][] = [
+    const refused: readonly [string, RulePatternRefusal, number][] = [
       [['(a)', '\\1'].join(''), 'backreference', 3],
       [['a(?', '=b)'].join(''), 'lookaround', 1],
       [['(a', '+)+'].join(''), 'nested_quantifier', 0],
@@ -83,6 +91,9 @@ describe('rule 29: patterns', () => {
           path: 'pattern',
           code: 'invalid_format',
           message: `Refused (${reason}) at position ${position}`,
+          // P-1206 (TRX-980): the same reason and position, machine-readable.
+          reason,
+          position,
         },
       });
     }

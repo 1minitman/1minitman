@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GOOD_CODE } from './support/console-api';
 import { answerApprovals } from './support/approvals';
+import { violations } from './support/axe';
 import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
@@ -210,6 +211,44 @@ test.describe('abuse rules (A17, P-0792)', () => {
     await expect(page.getByTestId('rule.form')).toContainText('Check Pattern');
     await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
     expect(console.sent(PATCH)).toHaveLength(1);
+  });
+
+  // P-1206 (TRX-980; GAP-MOD09-91, GAP-MOD09-99): a refusal the console's own check did not
+  // foresee, with the server's reason and position, reads exactly as the console's own does.
+  test('P-1206: a save the server refuses with a reason and position shows them under the pattern', async ({
+    page,
+  }) => {
+    const { console, state } = await open(page, `/safety/rules/${CASH_RULE}`);
+    state.refusePattern = true;
+    state.patternRefusal = { reason: 'too_many_paths', position: 4 };
+    await page.getByTestId('rule.pattern').fill('cash.?app');
+    await page.getByTestId('rule.reason').fill('Allow a separator');
+    await page.getByTestId('rule.send').click();
+    await expect(page.getByTestId('rule.pattern')).toHaveAccessibleDescription(
+      /This pattern can.t be used: it can match in too many ways \(at character 5\)\./,
+    );
+    await expect(page.getByTestId('rule.form')).not.toContainText('Check Pattern');
+    await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
+    expect(console.sent(PATCH)).toHaveLength(1);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('P-1206: the dry run refused on draft.pattern with a reason and position says so under the pattern', async ({
+    page,
+  }) => {
+    const { console, state } = await open(page, `/safety/rules/${CASH_RULE}`);
+    state.testPatternRefusal = { reason: 'nested_quantifier', position: 2 };
+    await page.getByTestId('rule.pattern').fill('cash.?app');
+    await page.getByTestId('rule.sample').fill('my cash app is open');
+    await page.getByTestId('rule.test_run').click();
+    await expect(page.getByTestId('rule.pattern')).toHaveAccessibleDescription(
+      /This pattern can.t be used: a repeated group holds another repeat \(at character 3\)\./,
+    );
+    await expect(page.getByTestId('rule.test_error')).toHaveText(
+      'The pattern was refused. The reason is under the pattern.',
+    );
+    await expect(page.getByTestId('rule.form')).not.toContainText('Refused (');
+    expect(console.sent(TEST)).toHaveLength(1);
   });
 
   test('P-1015: a dry run refused with reauth_required asks "Confirm it\'s you", then runs', async ({

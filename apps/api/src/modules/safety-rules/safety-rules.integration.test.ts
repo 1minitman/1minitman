@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { checkRulePattern } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -230,7 +231,29 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
       ...keyword({ kind: 'regex', pattern: '(a+)+$' }),
     });
     expect(res.status).toBe(422);
-    expect(JSON.stringify(await json(res))).toContain('pattern');
+    // P-1206 (TRX-980; GAP-MOD09-91): the refusal's reason and position, as checkRulePattern has them.
+    const refused = checkRulePattern('(a+)+$');
+    expect(refused.ok).toBe(false);
+    const where = refused.ok ? {} : { reason: refused.reason, position: refused.position };
+    expect(where).toEqual({ reason: 'nested_quantifier', position: 0 });
+    expect((await json(res)).errors).toEqual([
+      {
+        path: 'pattern',
+        code: 'invalid_format',
+        message: 'Refused (nested_quantifier) at position 0',
+        ...where,
+      },
+    ]);
+    // A keyword error carries neither.
+    const blank = await call(lead, 'POST', '/abuse-rules', {
+      key: `${prefix}_blank`,
+      reason,
+      ...keyword({ pattern: ' | ' }),
+    });
+    expect(blank.status).toBe(422);
+    expect((await json(blank)).errors).toEqual([
+      { path: 'pattern', code: 'invalid_format', message: 'At least one term' },
+    ]);
     expect(
       (
         await call(lead, 'POST', '/abuse-rules', {
@@ -330,6 +353,24 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
     const rule = await created(key, keyword({ is_active: true }));
     const id = rule.id as string;
     const patch = { reason, ...keyword({ is_active: true, name: 'Renamed' }) };
+    // P-1206: a refused regex in an edit is 422 with the same reason and position.
+    const badEdit = await call(
+      lead,
+      'PATCH',
+      `/abuse-rules/${id}`,
+      { reason, ...keyword({ kind: 'regex', pattern: 'a*b*', is_active: true }) },
+      '"1"',
+    );
+    expect(badEdit.status).toBe(422);
+    expect((await json(badEdit)).errors).toEqual([
+      {
+        path: 'pattern',
+        code: 'invalid_format',
+        message: 'Refused (unbounded_repeat) at position 2',
+        reason: 'unbounded_repeat',
+        position: 2,
+      },
+    ]);
     expect((await call(lead, 'PATCH', `/abuse-rules/${id}`, patch)).status).toBe(428);
     expect((await call(lead, 'PATCH', `/abuse-rules/${id}`, patch, '"9"')).status).toBe(412);
     const asked = await call(lead, 'PATCH', `/abuse-rules/${id}`, patch, '"1"');
@@ -533,6 +574,16 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
       draft: { kind: 'regex', pattern: '(a+)+$', action: 'flag', applies_to: ['status_note'] },
     });
     expect(bad.status).toBe(422);
+    // P-1206 (GAP-MOD09-99): the dry run's refusal carries the reason and position too.
+    expect((await json(bad)).errors).toEqual([
+      {
+        path: 'draft.pattern',
+        code: 'invalid_format',
+        message: 'Refused (nested_quantifier) at position 0',
+        reason: 'nested_quantifier',
+        position: 0,
+      },
+    ]);
     const after = await database.db.execute<{ hits: number; failures: number }>(sql`
       SELECT (SELECT count(*)::int FROM abuse_rule_hits WHERE rule_id = ${id}::uuid) AS hits,
              (SELECT count(*)::int FROM abuse_rule_failures WHERE rule_id = ${id}::uuid) AS failures`);

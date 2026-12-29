@@ -15,6 +15,7 @@ import { formatDayTime } from '../auth/format';
 import {
   draftFromRule,
   hasPattern,
+  isPatternPath,
   isPending,
   type AbuseRule,
   type AbuseRuleHits,
@@ -145,7 +146,7 @@ function RuleBody({
           rule={rule}
           draft={draft}
           onRefused={(problem) => {
-            if (!showsPattern || !problem.errors.some((error) => error.path === 'pattern')) {
+            if (!showsPattern || !problem.errors.some((error) => isPatternPath(error.path))) {
               return false;
             }
             setTried(problem);
