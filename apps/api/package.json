@@ -30,7 +30,7 @@
     "@formatjs/icu-messageformat-parser": "3.5.23",
     "@hono/zod-openapi": "catalog:",
     "@scalar/hono-api-reference": "^0.12.34",
-    "@sentry/bun": "^11.16.0",
+    "@sentry/bun": "^11.29.0",
     "@simplewebauthn/server": "14.2.1",
     "hono": "catalog:",
     "uqr": "0.1.3",

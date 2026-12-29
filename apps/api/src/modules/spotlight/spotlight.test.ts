@@ -67,8 +67,10 @@ describe('the Spotlight rules', () => {
     for (const reason of ['disabled', 'peak_window_not_set', 'turn_minutes_not_set']) {
       const { store, writes } = memberStore({ off: () => Promise.resolve(reason) });
       const spotlight = createSpotlightMember(store);
-      expect(spotlight.view(MEMBER)).rejects.toMatchObject({ code: 'feature_disabled' });
-      expect(spotlight.setOptOut(MEMBER, true)).rejects.toMatchObject({ code: 'feature_disabled' });
+      await expect(spotlight.view(MEMBER)).rejects.toMatchObject({ code: 'feature_disabled' });
+      await expect(spotlight.setOptOut(MEMBER, true)).rejects.toMatchObject({
+        code: 'feature_disabled',
+      });
       expect(writes).toEqual([]);
     }
   });
@@ -77,18 +79,20 @@ describe('the Spotlight rules', () => {
     const unverified = memberStore({
       member: () => Promise.resolve({ turnsPerWeek: 0, isVerified: false, optOut: false }),
     });
-    expect(createSpotlightMember(unverified.store).view(MEMBER)).rejects.toMatchObject({
+    await expect(createSpotlightMember(unverified.store).view(MEMBER)).rejects.toMatchObject({
       code: 'entitlement',
       details: { entitlement: 'spotlight.turns_per_week', upsell: 'B0' },
     });
     const verified = memberStore({ turns: 0 });
-    expect(createSpotlightMember(verified.store).setOptOut(MEMBER, true)).rejects.toMatchObject({
+    await expect(
+      createSpotlightMember(verified.store).setOptOut(MEMBER, true),
+    ).rejects.toMatchObject({
       code: 'entitlement',
       details: { upsell: 'D15?plan=premium' },
     });
     expect(verified.writes).toEqual([]);
     const gone = memberStore({ member: () => Promise.resolve(null) });
-    expect(createSpotlightMember(gone.store).view(MEMBER)).rejects.toMatchObject({
+    await expect(createSpotlightMember(gone.store).view(MEMBER)).rejects.toMatchObject({
       code: 'not_found',
     });
   });

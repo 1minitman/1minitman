@@ -1,0 +1,186 @@
+name: Site publish
+
+# The website rebuild a CMS publish asks for (MOD-15-OPS-01; P-1128 worker side, P-1129 this
+# file; GAP-MOD00-44 (a)). The Pages projects are Direct Upload projects with no deploy hook, so
+# the worker's `site.publish` starts this workflow by `workflow_dispatch` with a fine-grained token
+# (Actions read and write on this repository only) and follows it:
+#
+# - the run is named `cms <run_ref>`, and the Pages deployment carries the commit message
+#   `cms:<run_ref>`: that is how the worker finds the run and the deployment (no run id needed);
+# - the worker reads the deployment's status, purges the cache, smoke-tests the site and rolls the
+#   deployment back on Cloudflare; this workflow only builds and uploads.
+#
+# It builds exactly as deploy-environment.yml's `pages` job does (same toolchain, the bundle check
+# over all three apps, the staging noindex header, the deployed-headers check) and uploads the
+# site only. Never on a push or a pull request.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to publish (staging or production).
+        type: choice
+        options: [staging, production]
+        required: true
+      run_ref:
+        description: The site.publish run reference (a uuid); names the run and the deployment.
+        type: string
+        required: true
+
+run-name: cms ${{ inputs.run_ref }}
+
+# Its own group per environment (coordinator, 27 Dec 2026): publishes queue behind each other and
+# never cancel a code deploy waiting in deploy.yml's `deploy-<branch>` group, nor are cancelled by
+# one (a cancelled run would read to the worker as a failed build: rollback and job.failed). Two
+# publishes pending at once: the newer replaces the older, which is safe, as one build carries every
+# queued run. Overlap with a code deploy is handled by the wait step below.
+concurrency:
+  group: site-pages-${{ inputs.environment }}
+  cancel-in-progress: false
+
+# Least privilege: the token can only read the code. Deploy credentials are environment secrets.
+permissions:
+  contents: read
+  actions: read # the wait step lists deploy.yml runs
+
+jobs:
+  site:
+    name: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.environment }}
+    env:
+      HUSKY: '0'
+      # Build-time settings, the .env.example names: they end up in public bundles, never a secret.
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+      PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
+      PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+    steps:
+      # Only these characters reach a shell, a file name or a commit message (the worker sends a
+      # uuid); anything else stops the run before the checkout.
+      - name: Run reference is valid
+        env:
+          RUN_REF: ${{ inputs.run_ref }}
+        run: |
+          if ! printf '%s' "$RUN_REF" | grep -Eq '^[A-Za-z0-9_-]{1,100}$'; then
+            echo "::error::run_ref must be 1 to 100 letters, digits, '-' or '_'."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Settings are set
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_PAGES_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          CMS_BUILD_TOKEN: ${{ secrets.CMS_BUILD_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          missing=0
+          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_PAGES_API_TOKEN CMS_BUILD_TOKEN; do
+            if [ -z "${!name}" ]; then
+              echo "::error::${name} is missing in the '${ENVIRONMENT}' environment."
+              missing=1
+            fi
+          done
+          exit "$missing"
+      # No overlap with a code deploy: wait while a deploy.yml run on this branch is queued or in
+      # progress, so the two never upload to the site project at once and this build reads the
+      # content after that deploy. Up to 20 minutes, then fail (the worker rolls back and alerts).
+      - name: Wait while a code deploy runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          for attempt in $(seq 1 40); do
+            busy=$(gh api "repos/${REPO}/actions/workflows/deploy.yml/runs?branch=${BRANCH}&per_page=20" \
+              --jq '[.workflow_runs[] | select(.status == "queued" or .status == "in_progress" or .status == "waiting" or .status == "pending")] | length')
+            if [ "$busy" = "0" ]; then
+              exit 0
+            fi
+            echo "A code deploy is running on ${BRANCH} (${busy}); waiting (${attempt} of 40)."
+            sleep 30
+          done
+          echo "::error::A code deploy on ${BRANCH} has run for over 20 minutes; this publish did not upload."
+          exit 1
+      - run: pnpm install --frozen-lockfile
+      # The build scripts load .env.development (dotenv -e). An empty file means only this job's
+      # environment applies.
+      - name: Empty settings file
+        run: ': > .env.development'
+      # The same build as the `pages` job: the bundle check reads all three dist folders. The site
+      # build reads the live content with the read-only build token (GET /public/v1/content/export).
+      - name: Build site, admin and web
+        env:
+          CMS_BUILD_TOKEN: ${{ secrets.CMS_BUILD_TOKEN }}
+        run: pnpm turbo run build --filter=@1minitman/site --filter=@1minitman/admin --filter=@1minitman/web
+      # With the token in the environment, its value is one the check looks for in the bundles.
+      - name: No server-only settings in client bundles
+        env:
+          CMS_BUILD_TOKEN: ${{ secrets.CMS_BUILD_TOKEN }}
+        run: pnpm check:client-bundles
+      # [WEB §7]: the staging site is noindex, inside the file's existing `/*` rule (see the
+      # `pages` job). Production never gets the header.
+      - name: Mark staging noindex
+        if: inputs.environment != 'production'
+        run: node scripts/add-noindex-header.mjs apps/site/dist/_headers
+      - name: Upload the site to Cloudflare Pages
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          RUN_REF: ${{ inputs.run_ref }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          echo "### Cloudflare Pages, ${ENVIRONMENT} site (cms ${RUN_REF})" >> "$GITHUB_STEP_SUMMARY"
+          out="$RUNNER_TEMP/wrangler-site.ndjson"
+          # The production branch of the project is the branch dispatched on (SITE_BUILD_REF), so
+          # the upload becomes the live deployment. The commit message is the worker's key.
+          (cd apps/site && WRANGLER_OUTPUT_FILE_PATH="$out" pnpm exec wrangler pages deploy dist \
+            --project-name "1minitman-${ENVIRONMENT}-site" \
+            --branch "${GITHUB_REF_NAME}" \
+            --commit-hash "${GITHUB_SHA}" \
+            --commit-message "cms:${RUN_REF}" \
+            --commit-dirty=true)
+          url=$(jq -r 'select(.type == "pages-deploy-detailed") | .url' "$out" | tail -n 1)
+          kind=$(jq -r 'select(.type == "pages-deploy-detailed") | .environment' "$out" | tail -n 1)
+          production_branch=$(jq -r 'select(.type == "pages-deploy-detailed") | .production_branch' "$out" | tail -n 1)
+          echo "- site: ${url} (${kind:-unknown})" >> "$GITHUB_STEP_SUMMARY"
+          # A preview leaves the custom host on the older deployment: anything but production fails.
+          if [ "$kind" != "production" ]; then
+            echo "::error::Project 1minitman-${ENVIRONMENT}-site: the upload from branch '${GITHUB_REF_NAME}' is a '${kind:-unknown}' deployment, not the production one. The project's production branch is '${production_branch:-unknown}'."
+            exit 1
+          fi
+      # As the `pages` job: the custom host answers with the headers this build wrote. Outside
+      # production the site is behind Cloudflare Access: the service token is required.
+      - name: Deployed site sends the built headers
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          if [ "$ENVIRONMENT" != "production" ]; then
+            missing=0
+            for name in CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET; do
+              if [ -z "${!name}" ]; then
+                echo "::error::Secret ${name} is missing in the '${ENVIRONMENT}' environment: the site is behind Cloudflare Access and the header check needs a service token."
+                missing=1
+              fi
+            done
+            [ "$missing" -eq 0 ] || exit 1
+          fi
+          EXPECTED_API_ORIGIN=$(node -e 'console.log(new URL(process.argv[1]).origin)' "$PUBLIC_API_URL")
+          export EXPECTED_API_ORIGIN
+          for attempt in 1 2 3 4 5; do
+            if pnpm --filter @1minitman/site check:deployed-headers "$PUBLIC_SITE_URL"; then
+              exit 0
+            fi
+            echo "Attempt ${attempt} of 5 did not match."
+            [ "$attempt" -eq 5 ] || sleep 20
+          done
+          echo "::error::${PUBLIC_SITE_URL} does not send the headers of this build (apps/site/dist/_headers)."
+          exit 1

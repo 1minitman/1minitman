@@ -31,7 +31,7 @@ describe('retention.purge (TRX-207)', () => {
       part('a', () => Promise.reject(new Error('object store down'))),
       part('b', () => (order.push('b'), Promise.resolve({}))),
     ]);
-    expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
+    await expect(job.handle({}, { database: unusedDatabase, logger })).rejects.toThrow(
       'retention.purge parts failed: a',
     );
     await new Promise((resolve) => setTimeout(resolve, 0));

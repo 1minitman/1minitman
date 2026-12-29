@@ -214,7 +214,12 @@ describe.skipIf(!ready)('migration 0233: a member opens their own privacy reques
         RETURNING id::text`;
       const [role] = await tx<{ id: string }[]>`
         INSERT INTO admin_roles (key, name, description)
-        VALUES (${`t_mpr_${tag.replace(/[0-9]/g, 'x')}`}, 'Test 0233', 'member privacy request proof role')
+        VALUES (${`t_mpr_${crypto
+          .randomUUID()
+          .replaceAll('-', '')
+          .slice(0, 24)
+          .replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)]!)}`},
+                'Test 0233', 'member privacy request proof role')
         RETURNING id::text`;
       await tx`INSERT INTO admin_role_permissions (role_id, permission_key)
                VALUES (${role!.id}::uuid, 'privacy.requests')`;
