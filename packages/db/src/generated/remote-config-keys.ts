@@ -1367,6 +1367,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 100,
     group: 'groups',
   },
+  'groups.icon_keys': {
+    valueType: 'json',
+    isPublic: true,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'groups',
+  },
   'groups.invite_batch_max': {
     valueType: 'int',
     isPublic: true,
