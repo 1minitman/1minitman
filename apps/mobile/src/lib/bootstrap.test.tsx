@@ -180,9 +180,14 @@ describe('useBootstrap', () => {
     const hook = await renderHook(() => useBootstrap());
     await waitFor(() => expect(hook.result.current.status).toBe('offline'));
 
-    refresh.mockReturnValue(new Promise<NetState>(() => {}));
+    let answer: (state: NetState) => void = () => {};
+    refresh.mockReturnValue(new Promise<NetState>((resolve) => (answer = resolve)));
     await act(() => hook.result.current.retry());
     expect(hook.result.current.status).toBe('loading');
+
+    // P-1227: the phone answers before the test ends, so the retry's time limit is cleared.
+    await act(async () => answer(network(false)));
+    await waitFor(() => expect(hook.result.current.status).toBe('offline'));
   });
 
   it('treats a start-up step that timed out as offline', async () => {
@@ -204,9 +209,13 @@ describe('useBootstrap', () => {
 
   it('tells a running step to stop when the splash goes away', async () => {
     let seen: AbortSignal | undefined;
+    // P-1227: the step never answers but stops when told, as a real step does, so the attempt
+    // ends with the splash and its time limit is cleared.
     const stuck = stepOf((signal) => {
       seen = signal;
-      return new Promise<void>(() => {});
+      return new Promise<void>((_resolve, reject) =>
+        signal.addEventListener('abort', () => reject(clientError('timeout'))),
+      );
     });
     const hook = await renderHook(() => useBootstrap([stuck]));
     await waitFor(() => expect(seen).toBeDefined());

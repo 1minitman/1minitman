@@ -1,5 +1,5 @@
 import NetInfo from '@react-native-community/netinfo';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import type * as ReactNative from 'react-native';
 import { AccessibilityInfo, Linking, Platform } from 'react-native';
 import Entry from '@/app/index';
@@ -57,12 +57,17 @@ afterEach(() => {
 
 describe('A0 entry', () => {
   it('shows the splash with the ring, the slogan and an accessible name while it starts', async () => {
-    refresh.mockReturnValue(new Promise<NetState>(() => {}));
+    let answer: (state: NetState) => void = () => {};
+    refresh.mockReturnValue(new Promise<NetState>((resolve) => (answer = resolve)));
     await render(<Entry />);
 
     expect(screen.getByTestId('splash.root')).toBeOnTheScreen();
     expect(screen.getByTestId('splash.ring').props.accessibilityLabel).toBe('1minitman. Loading');
     expect(screen.getByTestId('splash.slogan')).toHaveTextContent("Don't waste my time.");
+
+    // P-1227: the phone answers before the test ends, so the start-up's time limit is cleared.
+    await act(async () => answer(network(false)));
+    await waitFor(() => expect(screen.getByTestId('splash.offline')).toBeOnTheScreen());
   });
 
   it('keeps the tabs for a device with no session while the welcome flow leads nowhere', async () => {
