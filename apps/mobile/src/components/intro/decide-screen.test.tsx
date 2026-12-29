@@ -5,7 +5,7 @@ import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
-import { introCalls } from '@/lib/intros';
+import { NOT_ENDED_WAIT_MS, introCalls } from '@/lib/intros';
 import { NOW, OTHER, SID, sessionFixture } from '@/lib/intros.test-support';
 import { createEventBus } from '@/lib/realtime/event-bus';
 
@@ -194,6 +194,52 @@ test('any other refusal says why and keeps both buttons', async () => {
   await flush();
   expect(screen.getByTestId('decide.failed')).toBeOnTheScreen();
   expect(screen.getByTestId('decide.keep')).toBeEnabled();
+});
+
+describe('P-1232: opened by D6 at 0, before the worker ends the session', () => {
+  const pastEnd = () => sessionFixture({ ends_at: new Date(NOW).toISOString() });
+  afterEach(() => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
+  it('a live session past its end shows the two buttons', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    await open();
+    jest.useFakeTimers();
+    expect(screen.getByTestId('decide.keep')).toBeEnabled();
+    expect(screen.getByTestId('decide.moveOn')).toBeEnabled();
+    // decide_by is set when the session ends: no time left to choose until then.
+    expect(screen.queryByTestId('decide.left')).toBeNull();
+  });
+
+  it('a Keep a moment early (409 intro_not_ended) is sent again with its key, and lands', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    calls.decide
+      .mockRejectedValueOnce(problem('intro_not_ended', 409))
+      .mockResolvedValueOnce({ outcome: 'waiting' });
+    await open();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('decide.keep'));
+    await act(() => jest.advanceTimersByTimeAsync(NOT_ENDED_WAIT_MS - 1));
+    expect(calls.decide).toHaveBeenCalledTimes(1);
+    await act(() => jest.advanceTimersByTimeAsync(1));
+    expect(calls.decide).toHaveBeenCalledTimes(2);
+    expect(calls.decide.mock.calls[1]![2]).toBe(calls.decide.mock.calls[0]![2]);
+    expect(screen.getByTestId('decide.outcome.waiting')).toBeOnTheScreen();
+  });
+
+  it('still not ended after two more tries: the error, and both buttons stay', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    calls.decide.mockRejectedValue(problem('intro_not_ended', 409));
+    await open();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('decide.keep'));
+    await act(() => jest.advanceTimersByTimeAsync(2 * NOT_ENDED_WAIT_MS));
+    expect(calls.decide).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('decide.failed')).toBeOnTheScreen();
+    expect(screen.getByTestId('decide.keep')).toBeEnabled();
+  });
 });
 
 test('a session already decided or expired shows its outcome', async () => {

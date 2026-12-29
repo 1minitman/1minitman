@@ -11,7 +11,7 @@ import { timeLeft } from '@/lib/discovery';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
-import { introCalls, type IntroDecision } from '@/lib/intros';
+import { introCalls, untilIntroEnded, type IntroDecision } from '@/lib/intros';
 import { realtime } from '@/lib/realtime/realtime';
 import { useIntroSession } from '@/lib/use-intro-session';
 
@@ -165,7 +165,8 @@ export default function DecideScreen() {
     setFailed(null);
     try {
       const result = await keyed(`decide:${data.id}:${decision}`, (key) =>
-        introCalls.decide(data.id, decision, key),
+        // P-1232: D6 may open MF3 a moment before the server's clock ends the minute.
+        untilIntroEnded(() => introCalls.decide(data.id, decision, key)),
       );
       setNotice(result.notice !== undefined);
       if (result.conversation_id) setConversationId(result.conversation_id);

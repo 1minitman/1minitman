@@ -1,7 +1,7 @@
 import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
@@ -24,6 +24,7 @@ import {
   introMessages,
   ringShare,
   secondsLeft,
+  serverNow,
   type IntroSession,
 } from '@/lib/intros';
 import { useIntroSession } from '@/lib/use-intro-session';
@@ -90,8 +91,16 @@ export default function IntroScreen() {
   const data = session.data;
   const live = data?.status === 'live';
   const endsAt = live ? data.ends_at : null;
-  const left = secondsLeft(endsAt, now);
+  // P-1232: the countdown runs on the server's clock (the session's `Date` offset), so 0 here is
+  // `ends_at` passed there, when the API already takes the decision.
+  const left = secondsLeft(endsAt, serverNow(sessionId, now));
   const { refetch } = session;
+  const handedOver = useRef(false);
+  const toDecide = useCallback(() => {
+    if (handedOver.current) return;
+    handedOver.current = true;
+    router.replace(`/intro/${matchId}/decide`);
+  }, [matchId, router]);
 
   // The clock ticks each second while the minute runs.
   useEffect(() => {
@@ -99,7 +108,8 @@ export default function IntroScreen() {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [endsAt]);
-  // 10 s left: the haptic, once. At 0 the session is read again (the server ends it).
+  // 10 s left: the haptic, once. At 0 MF3 takes over at once (P-1232: the worker's intro.expire
+  // ends the session up to 5 minutes later), and the session is read again.
   useEffect(() => {
     if (left === null) return;
     if (left <= RING_WARN_S && left > 0 && !warned.current) {
@@ -113,12 +123,13 @@ export default function IntroScreen() {
     if (left === 0) {
       AccessibilityInfo.announceForAccessibility(t('intro.timeUp'));
       void refetch();
+      toDecide();
     }
-  }, [left, warn, refetch, t]);
-  // Ended: MF3 takes over.
+  }, [left, warn, refetch, t, toDecide]);
+  // Ended (the worker's intro.ended, or a read after it): MF3 takes over.
   useEffect(() => {
-    if (data?.status === 'ended') router.replace(`/intro/${matchId}/decide`);
-  }, [data?.status, matchId, router]);
+    if (data?.status === 'ended') toDecide();
+  }, [data?.status, toDecide]);
 
   const leave = (
     <Button

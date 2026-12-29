@@ -1,5 +1,17 @@
 import { ME, NOW, OTHER, SID, message, sessionFixture } from './intros.test-support';
-import { clock, createIntroCalls, introMessages, ringShare, secondsLeft } from './intros';
+import { AppError } from './errors';
+import {
+  NOT_ENDED_WAIT_MS,
+  clearServerOffsets,
+  clock,
+  createIntroCalls,
+  introMessages,
+  noteServerDate,
+  ringShare,
+  secondsLeft,
+  serverNow,
+  untilIntroEnded,
+} from './intros';
 
 // MOD-08-MOB-02 (P-0812): the intro calls and the ring's arithmetic, against a stand-in client.
 describe('intro calls', () => {
@@ -113,5 +125,101 @@ it('tells my message from theirs by the other member’s id', () => {
   expect(introMessages(both, OTHER)).toEqual({
     mine: expect.objectContaining({ body: 'Hey' }),
     theirs: expect.objectContaining({ body: 'Hello' }),
+  });
+});
+
+// P-1232 (TRX-1006): D6's countdown on the server's clock, and MF3's retry when it is early.
+describe('the server clock (P-1232)', () => {
+  const OTHER_SESSION = '0190f0f0-0000-7000-8000-0000000000ff';
+  const answer = (date: string | null) => ({
+    data: sessionFixture(),
+    response: { headers: { get: (name: string) => (name === 'date' ? date : null) } },
+  });
+  beforeEach(() => clearServerOffsets());
+
+  it('open keeps the session’s offset from its Date header; other sessions keep the device clock', async () => {
+    const POST = jest.fn().mockResolvedValue(answer('Tue, 22 Dec 2026 12:00:05 GMT'));
+    await createIntroCalls({ POST }, () => NOW).open(SID);
+    expect(serverNow(SID, NOW)).toBe(NOW + 5_000);
+    expect(serverNow(SID, NOW + 1_000)).toBe(NOW + 6_000);
+    expect(serverNow(OTHER_SESSION, NOW)).toBe(NOW);
+    expect(serverNow(null, NOW)).toBe(NOW);
+  });
+
+  it('a server clock behind the device gives a negative offset', () => {
+    noteServerDate(SID, 'Tue, 22 Dec 2026 11:59:57 GMT', NOW);
+    expect(serverNow(SID, NOW)).toBe(NOW - 3_000);
+  });
+
+  it('no Date header, or one that does not parse: the device clock, and any older offset is dropped', async () => {
+    noteServerDate(SID, 'Tue, 22 Dec 2026 12:00:05 GMT', NOW);
+    const POST = jest.fn().mockResolvedValueOnce(answer(null));
+    await createIntroCalls({ POST }, () => NOW).open(SID);
+    expect(serverNow(SID, NOW)).toBe(NOW);
+    noteServerDate(SID, 'Tue, 22 Dec 2026 12:00:05 GMT', NOW);
+    noteServerDate(SID, 'not a date', NOW);
+    expect(serverNow(SID, NOW)).toBe(NOW);
+    // A client without the response at all (as in the other tests here).
+    await createIntroCalls({ POST: jest.fn().mockResolvedValue({ data: sessionFixture() }) }).open(
+      SID,
+    );
+    expect(serverNow(SID, NOW)).toBe(NOW);
+  });
+
+  const problem = (reason: string) =>
+    new AppError({
+      reason,
+      status: 409,
+      requestId: 'req-1',
+      retry: 'backoff',
+      fields: [],
+      upsell: null,
+      until: null,
+      retryAfterSeconds: null,
+    });
+
+  it('409 intro_not_ended is sent again twice, NOT_ENDED_WAIT_MS apart, then succeeds', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(problem('intro_not_ended'))
+      .mockRejectedValueOnce(problem('intro_not_ended'))
+      .mockResolvedValueOnce('kept');
+    const wait = jest.fn(async () => {});
+    await expect(untilIntroEnded(send, wait)).resolves.toBe('kept');
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(wait.mock.calls).toEqual([[NOT_ENDED_WAIT_MS], [NOT_ENDED_WAIT_MS]]);
+  });
+
+  it('a third intro_not_ended goes to the screen; other errors are not sent again', async () => {
+    const notEnded = jest.fn().mockRejectedValue(problem('intro_not_ended'));
+    const wait = jest.fn(async () => {});
+    await expect(untilIntroEnded(notEnded, wait)).rejects.toMatchObject({
+      reason: 'intro_not_ended',
+    });
+    expect(notEnded).toHaveBeenCalledTimes(3);
+    const decided = jest.fn().mockRejectedValue(problem('already_decided'));
+    await expect(untilIntroEnded(decided, wait)).rejects.toMatchObject({
+      reason: 'already_decided',
+    });
+    expect(decided).toHaveBeenCalledTimes(1);
+    expect(wait).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits on the clock it is given: nothing is sent again before 1.5 s (fake timers)', async () => {
+    jest.useFakeTimers();
+    try {
+      const send = jest
+        .fn()
+        .mockRejectedValueOnce(problem('intro_not_ended'))
+        .mockResolvedValueOnce('kept');
+      const result = untilIntroEnded(send);
+      await jest.advanceTimersByTimeAsync(NOT_ENDED_WAIT_MS - 1);
+      expect(send).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      await expect(result).resolves.toBe('kept');
+      expect(send).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

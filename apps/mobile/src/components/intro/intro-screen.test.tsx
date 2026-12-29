@@ -6,7 +6,7 @@ import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { useConfigStore } from '@/lib/config';
 import { AppError } from '@/lib/errors';
-import { introCalls } from '@/lib/intros';
+import { clearServerOffsets, introCalls, noteServerDate } from '@/lib/intros';
 import { ME, NOW, OTHER, SID, message, sessionFixture } from '@/lib/intros.test-support';
 import { createEventBus } from '@/lib/realtime/event-bus';
 
@@ -129,6 +129,7 @@ const open = async () => {
 beforeEach(() => {
   // Opened from D5 (the member's tap arms it, P-1045); a link is tested on its own below.
   clearArmedIntros();
+  clearServerOffsets();
   armIntro('0190f0f0-0000-7000-8000-0000000000a9');
   jest.clearAllMocks();
   mockBus.clear();
@@ -248,6 +249,43 @@ test('10 s left: the double-soft haptic plays once', async () => {
   expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:07 left');
   expect(mockHaptic).toHaveBeenCalledTimes(1);
   expect(announce).not.toHaveBeenCalled();
+});
+
+const DECIDE = '/intro/0190f0f0-0000-7000-8000-0000000000a9/decide';
+
+test('P-1232: at 0 MF3 opens at once, while the session still reads live; once only', async () => {
+  calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW).toISOString() }));
+  await open();
+  expect(mockRouter.replace).toHaveBeenCalledWith(DECIDE);
+  // The read again at 0 says ended (the worker caught up): no second hand-over.
+  calls.open.mockResolvedValue(sessionFixture({ status: 'ended' }));
+  await act(() => mockBus.emit('intro.ended', { intro_session_id: SID }));
+  await flush();
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
+});
+
+test('P-1232: the countdown runs on the server clock from the Date offset', async () => {
+  // The device says 3 s left; the server's clock is 5 s ahead, so its minute is over.
+  calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW + 3_000).toISOString() }));
+  noteServerDate(SID, new Date(NOW + 5_000).toUTCString(), NOW);
+  await open();
+  expect(mockRouter.replace).toHaveBeenCalledWith(DECIDE);
+});
+
+test('P-1232: a server clock behind the device holds MF3 until its own 0', async () => {
+  // The device's minute is over, but the server is 4 s behind: 4 s left there.
+  calls.open.mockResolvedValue(sessionFixture({ ends_at: new Date(NOW).toISOString() }));
+  noteServerDate(SID, new Date(NOW - 4_000).toUTCString(), NOW);
+  await open();
+  expect(screen.getByTestId('intro.clock')).toHaveTextContent('0:04 left');
+  expect(mockRouter.replace).not.toHaveBeenCalled();
+});
+
+test('ended: MF3 takes over', async () => {
+  calls.open.mockResolvedValue(sessionFixture({ status: 'ended' }));
+  await open();
+  expect(mockRouter.replace).toHaveBeenCalledWith(DECIDE);
+  expect(mockRouter.replace).toHaveBeenCalledTimes(1);
 });
 
 test('untimed: no ring', async () => {
