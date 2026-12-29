@@ -5,12 +5,14 @@ import {
   draftFromRule,
   draftProblems,
   emptyDraft,
+  isPatternPath,
   isPending,
   patchBody,
   patternProblem,
   ruleEtag,
   ruleQuery,
   ruleSearch,
+  serverPatternProblem,
   testBody,
   type AbuseRule,
   type RuleDraft,
@@ -207,5 +209,32 @@ describe('A17 abuse rules (P-0792)', () => {
   it('a change waiting for approval blocks another', () => {
     expect(isPending(RULE)).toBe(false);
     expect(isPending({ pending_approval_id: '0193f1a2-0000-7000-8000-0000000000ff' })).toBe(true);
+  });
+
+  // P-1206 (TRX-980; GAP-MOD09-91, GAP-MOD09-99): the server's refusal of a pattern, read as the
+  // console's own check when it carries a known reason and a position.
+  it("reads the server's pattern refusal as its own, on a save or a dry run", () => {
+    expect(isPatternPath('pattern')).toBe(true);
+    expect(isPatternPath('draft.pattern')).toBe(true);
+    expect(isPatternPath('name')).toBe(false);
+    for (const reason of RULE_PATTERN_REFUSALS) {
+      expect(serverPatternProblem({ path: 'pattern', reason, position: 3 })).toEqual({
+        field: 'pattern',
+        kind: 'refused',
+        reason,
+        position: 3,
+      });
+    }
+    expect(
+      serverPatternProblem({ path: 'draft.pattern', reason: 'lookaround', position: 0 }),
+    ).toEqual({ field: 'pattern', kind: 'refused', reason: 'lookaround', position: 0 });
+    // Without both, or with a reason the console does not know, the field code's words show.
+    expect(serverPatternProblem({ path: 'pattern' })).toBeNull();
+    expect(serverPatternProblem({ path: 'pattern', reason: 'lookaround' })).toBeNull();
+    expect(serverPatternProblem({ path: 'pattern', position: 2 })).toBeNull();
+    expect(
+      serverPatternProblem({ path: 'pattern', reason: 'a_new_reason', position: 2 }),
+    ).toBeNull();
+    expect(serverPatternProblem({ path: 'name', reason: 'lookaround', position: 2 })).toBeNull();
   });
 });

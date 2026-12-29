@@ -8,6 +8,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { z } from 'zod';
 import { api, parseResponse } from './api';
+import { toAppError } from './errors';
 
 /**
  * The 1-Minute Intro on mobile (MOD-08-MOB-02, P-0812): D6 (text only; MF2's voice note is
@@ -42,7 +43,7 @@ export const RING_WARN_S = 10;
 type Call = (
   path: string,
   init: { params: { path: { id: string }; header?: Record<string, string> }; body?: unknown },
-) => Promise<{ data?: unknown }>;
+) => Promise<{ data?: unknown; response?: Response }>;
 export interface IntrosClient {
   POST: Call;
 }
@@ -65,9 +66,63 @@ const at = (id: string, key?: string) => ({
   params: { path: { id }, ...(key ? { header: { 'idempotency-key': key } } : {}) },
 });
 
-export const createIntroCalls = (client: IntrosClient): IntroCalls => ({
-  open: async (id) =>
-    parseResponse(IntroSessionSchema, (await client.POST('/v1/intros/{id}/open', at(id))).data),
+/**
+ * P-1232 (TRX-1006): the server's clock less this device's, per session, from the `Date` header of
+ * the session's last read (the API's or the edge's: both are the server side). The header is in
+ * whole seconds and is read after the answer arrived, so the estimate is never ahead of the server.
+ * No header, or one that does not parse: no entry, and the device clock stands (MF3's retry on
+ * `intro_not_ended` covers a device clock that runs ahead).
+ */
+const serverOffsets = new Map<string, number>();
+export const noteServerDate = (sessionId: string, date: string | null, receivedAt: number) => {
+  const at = date === null ? Number.NaN : Date.parse(date);
+  if (Number.isFinite(at)) serverOffsets.set(sessionId, at - receivedAt);
+  else serverOffsets.delete(sessionId);
+};
+/** The server's time now for `sessionId`, as well as this device can tell. */
+export const serverNow = (sessionId: string | null, deviceNow: number): number =>
+  deviceNow + (sessionId === null ? 0 : (serverOffsets.get(sessionId) ?? 0));
+/** Tests and sign-out: no offsets kept. */
+export const clearServerOffsets = () => {
+  serverOffsets.clear();
+};
+
+/** P-1232: MF3's tries again on 409 `intro_not_ended`, and the wait between them. */
+export const NOT_ENDED_RETRIES = 2;
+export const NOT_ENDED_WAIT_MS = 1_500;
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * P-1232 (TRX-1006): D6 opens MF3 when its countdown reaches 0, which can be a moment before the
+ * server's clock passes `ends_at` (no `Date` offset, or a device clock ahead): a choice refused
+ * with 409 `intro_not_ended` (`backoff`, so the server frees its key) is sent again with the same
+ * key, twice, `NOT_ENDED_WAIT_MS` apart; then the error goes to the screen as before.
+ */
+export const untilIntroEnded = async <T>(
+  send: () => Promise<T>,
+  wait: (ms: number) => Promise<void> = pause,
+): Promise<T> => {
+  for (let tries = 0; ; tries += 1) {
+    try {
+      return await send();
+    } catch (thrown) {
+      if (tries >= NOT_ENDED_RETRIES || toAppError(thrown).reason !== 'intro_not_ended') {
+        throw thrown;
+      }
+      await wait(NOT_ENDED_WAIT_MS);
+    }
+  }
+};
+
+export const createIntroCalls = (
+  client: IntrosClient,
+  now: () => number = Date.now,
+): IntroCalls => ({
+  open: async (id) => {
+    const answer = await client.POST('/v1/intros/{id}/open', at(id));
+    noteServerDate(id, answer.response?.headers.get('date') ?? null, now());
+    return parseResponse(IntroSessionSchema, answer.data);
+  },
   sendText: async (id, body, key) =>
     parseResponse(
       IntroMessageSchema,

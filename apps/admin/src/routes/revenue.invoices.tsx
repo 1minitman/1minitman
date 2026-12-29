@@ -1,12 +1,12 @@
 import { DataTable, EmptyState, Select, type DataTableColumn } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import { invoiceSearch, isFiltered, type AdminInvoice, type InvoiceSearch } from '../lib/billing';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { invoiceListQuery } from '../revenue/billing-queries';
 import { InvoicePdfButton } from '../revenue/invoice-pdf';
@@ -29,7 +29,7 @@ const PAGE_SIZE = 50;
 function Invoices() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({
     ...invoiceListQuery(search, cursor),

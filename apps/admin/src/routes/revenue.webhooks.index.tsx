@@ -8,7 +8,6 @@ import {
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import {
@@ -21,6 +20,7 @@ import {
 } from '../lib/billing-ops';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { LedgerTabs } from '../revenue/ledger-tabs';
 import { webhookListQuery } from '../revenue/ops-queries';
@@ -41,7 +41,7 @@ const PAGE_SIZE = 50;
 function Webhooks() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({
     ...webhookListQuery(search, cursor),

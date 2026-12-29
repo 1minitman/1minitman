@@ -9,7 +9,7 @@ import type { AccessTokenVerifier } from '../auth/member';
 import { createMemoryIdempotencyStore } from '../idempotency';
 import { createLogger } from '../logger';
 import { createMemoryRateLimiter, createPolicyStore, staticPolicySource } from '../rate-limit';
-import { connectionKey, userChannel } from './channels';
+import { adminChannel, connectionKey, userChannel } from './channels';
 import { createRedisConnectionRegistry } from './connection-registry';
 import { echoEvent } from './echo';
 import { createWebSocketGateway } from './gateway';
@@ -112,6 +112,13 @@ const startInstance = async (options: { now?: () => number } = {}) => {
     gateway,
     adminStream,
     relay,
+    /**
+     * P-1237 (TRX-1011): this instance's pub/sub connection id, so a test can drop that connection
+     * alone; Redis is shared by every suite on the machine, and `CLIENT KILL TYPE pubsub` dropped
+     * every other run's subscribers too. Asked once it has subscribed: a command sent on it before
+     * its first SUBSCRIBE stopped Bun 1.4's client subscribing again after a reconnect.
+     */
+    subscriberId: async () => String(await subscriber.send('CLIENT', ['ID'])),
     http: `http://localhost:${server.port}`,
     ws: `ws://localhost:${server.port}/v1/ws`,
     async stop() {
@@ -334,7 +341,11 @@ describe.skipIf(!redisUrl)('realtime across two API instances', () => {
     const id = member();
     const onA = await connect(a.ws, `tok:${id}:s1`);
     const onB = await connect(b.ws, `tok:${id}:s2`);
-    await admin!.send('CLIENT', ['KILL', 'TYPE', 'pubsub']);
+    // Only these two instances' pub/sub connections, never another run's (P-1237).
+    await subscribers(userChannel(id), 2);
+    for (const instance of [a, b]) {
+      await admin!.send('CLIENT', ['KILL', 'ID', await instance.subscriberId()]);
+    }
     await subscribers(userChannel(id), 2);
     onA.send({ type: 'echo', data: { text: 'after reconnect' } });
     await onB.waitFor((f) => f.type === 'echo', 2000);
@@ -350,6 +361,8 @@ describe.skipIf(!redisUrl)('realtime across two API instances', () => {
     const res = await fetch(`${b.http}/test/stream/${adminId}`);
     expect(res.headers.get('content-type')).toContain('text/event-stream');
     const reader = res.body!.getReader();
+    // Redis confirms b's subscription before anything is published, as the other tests here do.
+    await subscribers(adminChannel(adminId), 1);
     await a.adminStream.publishToAdmin(adminId, {
       type: 'session.revoked',
       data: { session_id: 'as-test' },
@@ -358,8 +371,13 @@ describe.skipIf(!redisUrl)('realtime across two API instances', () => {
     let text = '';
     const deadline = Date.now() + 1000;
     while (!text.includes('event: session.revoked') && Date.now() < deadline) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
+      // P-1237 (TRX-1011): each read waits only until the deadline, so a lost event fails here
+      // within the second, not at the test's 20 s limit with nothing said.
+      const chunk = await Promise.race([
+        reader.read(),
+        Bun.sleep(Math.max(1, deadline - Date.now())).then(() => null),
+      ]);
+      if (!chunk || chunk.done) break;
       text += new TextDecoder().decode(chunk.value);
     }
     expect(text).toContain('event: session.revoked');

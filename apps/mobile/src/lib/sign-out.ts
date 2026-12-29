@@ -10,6 +10,7 @@ import { outbox } from './outbox';
 import { kv } from './storage/kv';
 import { useLikesFilterStore } from './likes';
 import { clearBlockedHere } from './safety';
+import { clearServerOffsets } from './intros';
 import { clearArmedIntros } from './use-intro-session';
 import { useChatOutboxStore } from './chat-outbox';
 import { clearImageCaches } from './image-cache';
@@ -63,6 +64,8 @@ export const clearLocalData = async (queryClient: QueryClient): Promise<void> =>
   step(() => clearBlockedHere());
   // The intros this member opened (P-1045): the next member has opened none.
   step(() => clearArmedIntros());
+  // Their sessions' server clock offsets (P-1232).
+  step(() => clearServerOffsets());
   // Chat messages the outbox could not send are this member's words (ES6, P-0883).
   step(() => useChatOutboxStore.setState({ dropped: [] }));
   // Messages to support the server refused are this member's words (P-0878).

@@ -8,6 +8,18 @@ export const FieldErrorSchema = z.object({
   code: z.enum(FIELD_CODES),
   /** The zod message: English, for developers. Clients show `error.field.<code>`. */
   message: z.string(),
+  /**
+   * The 0-based index of the refused character in the field's value, set only where a refusal
+   * has one. Today: an A17 `regex` pattern refused by `checkRulePattern` (rule 29; GAP-MOD09-91,
+   * GAP-MOD09-99), where it is the check's own `position`.
+   */
+  position: z.number().int().min(0).optional(),
+  /**
+   * A snake_case refusal code finer than `code`, set only where a refusal has one. Today: an A17
+   * `regex` pattern's refusal, one of `RULE_PATTERN_REFUSALS` (`abuse-rules/pattern.ts`).
+   * Validated by pattern, not by enum, so a client keeps working when a later API adds a code.
+   */
+  reason: z.string().regex(PROBLEM_CODE_PATTERN).optional(),
 });
 export type FieldError = z.infer<typeof FieldErrorSchema>;
 

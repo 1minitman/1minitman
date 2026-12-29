@@ -3389,6 +3389,8 @@ export interface components {
                 /** @enum {string} */
                 code: "required" | "invalid_format" | "too_short" | "too_long" | "out_of_range" | "contact_details" | "reserved" | "breached" | "disposable_email" | "provider_email_unverified" | "voip_blocked" | "not_allowed" | "self" | "self_lockout";
                 message: string;
+                position?: number;
+                reason?: string;
             }[];
             entitlement?: string;
             upsell?: string;

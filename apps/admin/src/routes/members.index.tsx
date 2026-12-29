@@ -45,6 +45,7 @@ import { memberDirectoryQuery } from '../members/member-queries';
 import { PageHeader } from '../shell/page-header';
 import { useOnline } from '../shell/use-online';
 import { SavedViews } from '../members/saved-views';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A09 `/members` (MOD-05-ADM-01, P-0688; MOD-05 plan §3.2 A09, §5). Every filter is a
@@ -97,10 +98,10 @@ function MemberDirectory() {
   const navigate = Route.useNavigate();
   const { holds } = useHolds();
   const online = useOnline();
-  const [cursor, setCursor] = useState<string | undefined>();
   // A full email or phone is searched from memory only, never put in the URL (review of #663).
   const [contactQuery, setContactQuery] = useState<string | undefined>();
   const searched: MemberSearch = contactQuery ? { ...search, q: contactQuery } : search;
+  const [cursor, setCursor] = usePageCursor(searched);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [blur, setBlur] = useState(readBlur);
   const query = useQuery({

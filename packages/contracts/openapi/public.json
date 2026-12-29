@@ -99,6 +99,14 @@
                 },
                 "message": {
                   "type": "string"
+                },
+                "position": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "reason": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{2,48}$"
                 }
               },
               "required": [

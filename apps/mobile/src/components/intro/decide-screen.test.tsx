@@ -5,8 +5,8 @@ import { armIntro, clearArmedIntros } from '@/lib/use-intro-session';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
-import { introCalls } from '@/lib/intros';
-import { NOW, OTHER, SID, sessionFixture } from '@/lib/intros.test-support';
+import { NOT_ENDED_WAIT_MS, introCalls } from '@/lib/intros';
+import { ME, NOW, OTHER, SID, message, sessionFixture } from '@/lib/intros.test-support';
 import { createEventBus } from '@/lib/realtime/event-bus';
 
 // MOD-08-MOB-02 (P-0812): MF3 against a stand-in API, socket and router.
@@ -25,6 +25,11 @@ jest.mock('@/lib/discovery', () => ({
 jest.mock('@/lib/intros', () => ({
   ...jest.requireActual('@/lib/intros'),
   introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
+}));
+// P-1232: MF3 shows a voice message with the voice player.
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
 }));
 const mockBus = createEventBus();
 jest.mock('@/lib/realtime/realtime', () => ({ realtime: () => ({ bus: mockBus }) }));
@@ -194,6 +199,70 @@ test('any other refusal says why and keeps both buttons', async () => {
   await flush();
   expect(screen.getByTestId('decide.failed')).toBeOnTheScreen();
   expect(screen.getByTestId('decide.keep')).toBeEnabled();
+});
+
+test('P-1232: what both said, from the session (no socket event carries a message)', async () => {
+  calls.open.mockResolvedValue({
+    ...ended(),
+    messages: [message(ME, 'Hi Amaka'), message(OTHER, 'Hello you')],
+  });
+  await open();
+  expect(screen.getByTestId('decide.theirMessage')).toHaveTextContent('Hello you');
+  expect(screen.getByTestId('decide.myMessage')).toHaveTextContent('Hi Amaka');
+});
+
+test('P-1232: nothing from the other member says so; no line for a message never sent', async () => {
+  await open();
+  expect(screen.getByTestId('decide.theirMessage')).toHaveTextContent(
+    "Amaka hasn't sent a message yet.",
+  );
+  expect(screen.queryByTestId('decide.myMessage')).toBeNull();
+});
+
+describe('P-1232: opened by D6 at 0, before the worker ends the session', () => {
+  const pastEnd = () => sessionFixture({ ends_at: new Date(NOW).toISOString() });
+  afterEach(() => {
+    jest.runOnlyPendingTimers();
+    jest.useRealTimers();
+  });
+
+  it('a live session past its end shows the two buttons', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    await open();
+    jest.useFakeTimers();
+    expect(screen.getByTestId('decide.keep')).toBeEnabled();
+    expect(screen.getByTestId('decide.moveOn')).toBeEnabled();
+    // decide_by is set when the session ends: no time left to choose until then.
+    expect(screen.queryByTestId('decide.left')).toBeNull();
+  });
+
+  it('a Keep a moment early (409 intro_not_ended) is sent again with its key, and lands', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    calls.decide
+      .mockRejectedValueOnce(problem('intro_not_ended', 409))
+      .mockResolvedValueOnce({ outcome: 'waiting' });
+    await open();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('decide.keep'));
+    await act(() => jest.advanceTimersByTimeAsync(NOT_ENDED_WAIT_MS - 1));
+    expect(calls.decide).toHaveBeenCalledTimes(1);
+    await act(() => jest.advanceTimersByTimeAsync(1));
+    expect(calls.decide).toHaveBeenCalledTimes(2);
+    expect(calls.decide.mock.calls[1]![2]).toBe(calls.decide.mock.calls[0]![2]);
+    expect(screen.getByTestId('decide.outcome.waiting')).toBeOnTheScreen();
+  });
+
+  it('still not ended after two more tries: the error, and both buttons stay', async () => {
+    calls.open.mockResolvedValue(pastEnd());
+    calls.decide.mockRejectedValue(problem('intro_not_ended', 409));
+    await open();
+    jest.useFakeTimers();
+    await fireEvent.press(screen.getByTestId('decide.keep'));
+    await act(() => jest.advanceTimersByTimeAsync(2 * NOT_ENDED_WAIT_MS));
+    expect(calls.decide).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId('decide.failed')).toBeOnTheScreen();
+    expect(screen.getByTestId('decide.keep')).toBeEnabled();
+  });
 });
 
 test('a session already decided or expired shows its outcome', async () => {

@@ -42,6 +42,7 @@ import { t } from '../lib/i18n';
 import { dataTableLabels, dateRangeLabels } from '../lib/labels';
 import { adminName, hoursLeft, shortId, type Approval } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A06 `/access/approvals` (MOD-01-ADM-04a; sorts and filters in
@@ -93,7 +94,7 @@ function Approvals() {
         ? { preset: search.range }
         : { preset: 'any' };
   const period = range.preset === 'any' ? undefined : resolveDateRange(range, at, zone);
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(search);
   const query = useQuery({
     ...approvalsQuery({
       tab,

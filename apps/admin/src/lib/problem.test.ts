@@ -69,6 +69,26 @@ describe('toProblem', () => {
     ]);
   });
 
+  it("keeps a field error's position and reason where the API gives them (P-1206)", () => {
+    const problem = toProblem(422, {
+      reason: 'validation',
+      errors: [
+        {
+          path: 'pattern',
+          code: 'invalid_format',
+          message: 'Refused (nested_quantifier) at position 4',
+          reason: 'nested_quantifier',
+          position: 4,
+        },
+        { path: 'name', code: 'required', position: -1, reason: 7 },
+      ],
+    });
+    expect(problem.errors).toEqual([
+      { path: 'pattern', code: 'invalid_format', reason: 'nested_quantifier', position: 4 },
+      { path: 'name', code: 'required' },
+    ]);
+  });
+
   it('calls anything that is not a problem document a bad response', () => {
     expect(toProblem(502, '<html>').reason).toBe('bad_response');
     expect(toProblem(500, undefined).reason).toBe('bad_response');

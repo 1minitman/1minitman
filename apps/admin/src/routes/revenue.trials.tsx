@@ -14,6 +14,7 @@ import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { isUuid, TRIAL_PAGE_SIZE, trialSearch, trialStatus, type AdminTrial } from '../lib/trials';
 import { MemberCell, providerLabel } from '../revenue/ledger-cells';
@@ -51,7 +52,7 @@ function StatusCell({ trial }: { trial: AdminTrial }) {
 function Trials() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...trialListQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];
@@ -66,7 +67,6 @@ function Trials() {
     setShownFor(search.user_id);
     setMember(search.user_id ?? '');
     setMemberError(undefined);
-    setCursors([]);
   }
 
   const filter = (userId: string | undefined) => {
