@@ -5,6 +5,7 @@ import {
   HELP_VOTED_KEY,
   hasVoted,
   queueFeedback,
+  queueOpenedChat,
   registerHelpSenders,
   VOTE_KIND,
   voteOnce,
@@ -61,6 +62,12 @@ describe('calls (P-0718)', () => {
       params: { path: { slug: 'verify-me' }, query: { locale: 'en' } },
       body: { helpful: true, opened_chat: false },
     });
+    // P-1193: "No → Chat with us".
+    await calls.vote('verify-me', 'en', false, true);
+    expect(POST).toHaveBeenLastCalledWith('/v1/help/articles/{slug}/vote', {
+      params: { path: { slug: 'verify-me' }, query: { locale: 'en' } },
+      body: { helpful: false, opened_chat: true },
+    });
   });
 });
 
@@ -95,7 +102,23 @@ describe('the senders (P-0718)', () => {
         screen_code: 'H1',
       }),
     );
-    expect(calls.vote).toHaveBeenCalledWith('b', 'pcm', false);
+    expect(calls.vote).toHaveBeenCalledWith('b', 'pcm', false, false);
+  });
+
+  // P-1193 (TRX-967): after "No", Chat with us sends the same No with opened_chat, even once voted.
+  test('the opened chat goes as No with opened_chat, and leaves the device vote as it was', async () => {
+    const outbox = box();
+    const calls = {
+      vote: jest.fn(async () => undefined),
+      feedback: jest.fn(async () => undefined),
+    } as unknown as HelpCalls;
+    registerHelpSenders(outbox, calls);
+    expect(voteOnce('c', 'fr', false, outbox)).toBe(true);
+    expect(queueOpenedChat('c', 'fr', outbox)).toBe(true);
+    await outbox.flush();
+    expect(calls.vote).toHaveBeenNthCalledWith(1, 'c', 'fr', false, false);
+    expect(calls.vote).toHaveBeenNthCalledWith(2, 'c', 'fr', false, true);
+    expect(hasVoted('c')).toBe(true);
   });
 
   test('feedback with no text sends no text', async () => {

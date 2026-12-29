@@ -5,6 +5,7 @@ import { clientIdentityHeaders } from '@1minitman/contracts/client';
 import { buildOpenApiDocument, createApp, type AppDeps } from './app';
 import { createCheckReadiness } from './modules/system';
 import { denyAllAuth } from './platform/auth';
+import { CACHEABLE_ROUTES, isAllowedCacheValue, NO_STORE } from './platform/http/cache';
 import { createMemoryIdempotencyStore } from './platform/idempotency';
 import { createLogger } from './platform/logger';
 import { TRACE_HEADERS } from './platform/observability';
@@ -15,6 +16,7 @@ import {
   staticPolicySource,
 } from './platform/rate-limit';
 import { createInMemoryRealtime } from './platform/realtime';
+import { createWebhooksRouter } from './surfaces';
 import {
   createMemoryWebhookStore,
   createWebhookIntake,
@@ -319,4 +321,100 @@ describe('admin sign-in without wiring (MOD-01-API-04b)', () => {
     expect(res.status).toBe(503);
     expect(await res.json()).toMatchObject({ reason: 'dependency_unavailable' });
   });
+});
+
+describe('no-store by default (P-1116, TRX-890)', () => {
+  type Operation = { method: string; path: string };
+  const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
+  const operationsOf = (paths: Record<string, object>): Operation[] =>
+    Object.entries(paths).flatMap(([path, item]) =>
+      METHODS.filter((method) => method in item).map((method) => ({
+        method: method.toUpperCase(),
+        path,
+      })),
+    );
+  const documented = (): Operation[] => [
+    ...SURFACE_NAMES.flatMap((surface) =>
+      operationsOf(buildOpenApiDocument(deps(false), surface).paths ?? {}),
+    ),
+    ...operationsOf(
+      createWebhooksRouter(deps(false).surfaces).getOpenAPI31Document({
+        openapi: '3.1.0',
+        info: { title: 'webhooks', version: 'test' },
+      }).paths ?? {},
+    ),
+  ];
+
+  /**
+   * What is wrong with a response's `Cache-Control`, or `undefined`: 400 and over is `no-store`;
+   * under 400 it is `no-store` unless the operation is on `CACHEABLE_ROUTES` with a value it
+   * allows.
+   */
+  const violation = (operation: string, status: number, cache: string | null) => {
+    if (cache === NO_STORE) return undefined;
+    if (status < 400 && cache !== null && isAllowedCacheValue(operation, cache)) return undefined;
+    return `${operation} ${status}: ${String(cache)}`;
+  };
+
+  test('the check refuses what it should (positive control)', () => {
+    expect(violation('GET /v1/me', 200, null)).toBeDefined();
+    expect(violation('GET /v1/me', 200, 'public, max-age=60')).toBeDefined();
+    expect(violation('GET /v1/plans', 503, 'public, max-age=60')).toBeDefined();
+    expect(violation('GET /v1/plans', 200, 'public, max-age=60, immutable')).toBeDefined();
+    expect(violation('GET /v1/plans', 304, 'public, max-age=60')).toBeUndefined();
+    expect(violation('GET /v1/me', 401, NO_STORE)).toBeUndefined();
+  });
+
+  test('every allow-listed operation is a documented one', () => {
+    const keys = new Set(documented().map(({ method, path }) => `${method} ${path}`));
+    expect(Object.keys(CACHEABLE_ROUTES).filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  // Every documented operation of every surface and the webhooks, plus the routes outside the
+  // documents, through the whole app with deny-all auth and no dependencies wired. Most answers
+  // are refusals or 503s; an allow-listed 200 is seldom reachable here, so the cacheable values
+  // themselves are held by the middleware's unit tests (platform/http/no-store.test.ts), the
+  // routes' own tests and the static guard (platform/http/cache-guard.test.ts).
+  test('every response of the app is no-store unless allow-listed', async () => {
+    const app = build(false);
+    const ID = '00000000-0000-4000-8000-000000000000';
+    const requests = [
+      ...documented().map(({ method, path }) => ({
+        operation: `${method} ${path}`,
+        url: path.replace(/\{[^}/]+\}/g, ID),
+        method,
+      })),
+      ...['/health', '/ready', '/health/worker', '/v1/ws', '/v1/nope', '/docs'].map((url) => ({
+        operation: `GET ${url}`,
+        url,
+        method: 'GET',
+      })),
+      ...SURFACE_NAMES.map((name) => ({
+        operation: `GET /openapi/${name}.json`,
+        url: `/openapi/${name}.json`,
+        method: 'GET',
+      })),
+    ];
+    const problems: string[] = [];
+    const statuses = new Set<number>();
+    for (const { operation, url, method } of requests) {
+      const res = await app.request(url, {
+        method,
+        headers: {
+          authorization: 'Bearer not-a-token',
+          ...(method === 'GET' ? {} : { 'content-type': 'application/json' }),
+        },
+        ...(method === 'GET' ? {} : { body: '{}' }),
+      });
+      await res.arrayBuffer();
+      statuses.add(res.status);
+      const found = violation(operation, res.status, res.headers.get('cache-control'));
+      if (found) problems.push(found);
+    }
+    expect(problems).toEqual([]);
+    // The walk saw both kinds of answer, so both rules were exercised.
+    expect(requests.length).toBeGreaterThan(300);
+    expect([...statuses].some((status) => status < 400)).toBe(true);
+    expect([...statuses].some((status) => status >= 400)).toBe(true);
+  }, 60_000);
 });

@@ -1,9 +1,10 @@
-import type {
-  AdminInvoiceSchema,
-  AdminSubscriptionDetailSchema,
-  AdminSubscriptionSchema,
-  AdminTransactionDetailSchema,
-  AdminTransactionSchema,
+import {
+  type AdminInvoiceSchema,
+  type AdminSubscriptionDetailSchema,
+  type AdminSubscriptionSchema,
+  type AdminTransactionDetailSchema,
+  type AdminTransactionSchema,
+  TRIAL_FLAGS,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 
@@ -68,8 +69,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pick = <T extends string>(list: readonly T[], value: unknown): T | undefined =>
   list.includes(value as T) ? (value as T) : undefined;
 
+/** P-1203 (GAP-MOD10-41): the A19 list's flagged-trial filter, `any` for either flag. */
+export const TRIAL_FLAG_FILTERS = ['any', ...TRIAL_FLAGS] as const;
+
 export interface SubscriptionSearch {
   status?: (typeof SUBSCRIPTION_STATUSES)[number];
+  trial_flag?: (typeof TRIAL_FLAG_FILTERS)[number];
   provider?: BillingProvider;
   environment?: BillingEnvironment;
   user_id?: string;
@@ -85,6 +90,8 @@ export const subscriptionSearch = (raw: Record<string, unknown>): SubscriptionSe
   if (provider) search.provider = provider;
   const environment = pick(BILLING_ENVIRONMENTS, raw.environment);
   if (environment) search.environment = environment;
+  const trialFlag = pick(TRIAL_FLAG_FILTERS, raw.trial_flag);
+  if (trialFlag) search.trial_flag = trialFlag;
   if (typeof raw.user_id === 'string' && UUID.test(raw.user_id)) search.user_id = raw.user_id;
   if (raw.oldest === true || raw.oldest === 'true') search.oldest = true;
   return search;
@@ -94,6 +101,7 @@ export const subscriptionQuery = (search: SubscriptionSearch, cursor?: string) =
   ...(search.status ? { status: search.status } : {}),
   ...(search.provider ? { provider: search.provider } : {}),
   ...(search.environment ? { environment: search.environment } : {}),
+  ...(search.trial_flag ? { trial_flag: search.trial_flag } : {}),
   ...(search.user_id ? { user_id: search.user_id } : {}),
   sort: search.oldest ? 'created_at:asc' : 'created_at:desc',
   limit: 50,
@@ -181,16 +189,33 @@ export const usdWords = (cents: number) => {
 };
 
 /**
- * The local charge as the provider took it, for reference only (never summed): the amount in the
- * currency's minor units shown with two decimals, and its code.
+ * How many decimal places `currency` has (ISO 4217: JPY 0, NGN 2, KWD 3), from the engine's own
+ * currency data; an unknown code is taken as 2 (P-1094, survey A-3).
  */
-export const chargedText = (minor: number | null, currency: string | null) =>
-  minor === null || currency === null
-    ? null
-    : `${currency} ${(minor / 100).toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2,
-      })}`;
+export const minorDigits = (currency: string): number => {
+  try {
+    return (
+      new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
+        .maximumFractionDigits ?? 2
+    );
+  } catch {
+    return 2;
+  }
+};
+
+/**
+ * The local charge as the provider took it, for reference only (never summed): the amount in the
+ * currency's minor units, scaled by that currency's own exponent and shown with its decimals
+ * ("JPY 1,200", "NGN 4,500.00", "KWD 1.250"), and its code.
+ */
+export const chargedText = (minor: number | null, currency: string | null) => {
+  if (minor === null || currency === null) return null;
+  const digits = minorDigits(currency);
+  return `${currency} ${(minor / 10 ** digits).toLocaleString('en-US', {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  })}`;
+};
 
 /** "billedVia decides every action": the stores bill these, so our server changes nothing. */
 export const isStoreBilled = (provider: string) =>

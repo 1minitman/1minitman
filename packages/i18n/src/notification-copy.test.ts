@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import en from './locales/en';
 import {
   ARGUMENT_COPY,
+  ARGUMENT_LINE_COPY,
   DISCREET_COPY,
   NOTIFICATION_ARGUMENTS,
   TEMPLATE_COPY,
@@ -32,8 +33,32 @@ describe('notification copy (TRX-176)', () => {
     for (const key of keys)
       expect({ key, present: key in catalogue }).toEqual({ key, present: true });
     const bundled = Object.keys(catalogue).filter((key) => /^[nw]\d{2}\./.test(key));
-    // The only others are the argument copy (P-0307), each declared below.
-    expect(bundled.sort()).toEqual([...keys, ...Object.keys(ARGUMENT_COPY)].sort());
+    // The only others are the argument copy (P-0307) and the argument lines (P-1179), each
+    // declared below.
+    expect(bundled.sort()).toEqual(
+      [...keys, ...Object.keys(ARGUMENT_COPY), ...Object.keys(ARGUMENT_LINE_COPY)].sort(),
+    );
+  });
+
+  test('argument lines (P-1179): ICU under a template that takes the argument, with only their own arguments', () => {
+    expect(Object.keys(ARGUMENT_LINE_COPY)).toEqual(['w08.photos']);
+    for (const [key, line] of Object.entries(ARGUMENT_LINE_COPY)) {
+      expect(key.startsWith(`${line.template.toLowerCase()}.`)).toBe(true);
+      expect(copyOf(line.template).arguments as readonly string[]).toContain(line.argument);
+      const value = catalogue[key] ?? '';
+      // The arguments a value names, simple or plural (`{count, plural, ...}`).
+      const named = [...new Set([...value.matchAll(/\{([a-z_]+)[,}]/g)].map((m) => m[1]!))];
+      expect({ key, named: named.sort() }).toEqual({ key, named: [...line.arguments].sort() });
+      for (const name of line.arguments) expect(name in NOTIFICATION_ARGUMENTS).toBe(true);
+      expect(value.includes("'")).toBe(false);
+    }
+    // W08 says how many photos the partner confirms (coordinator, 28 Dec 2026; GAP-MOD15-38).
+    expect(catalogue['w08.photos']).toBe(
+      '{count, plural, one {It includes # photo, and confirming agrees to it being used too.} other {It includes # photos, and confirming agrees to them being used too.}}',
+    );
+    expect(catalogue['w08.body']).toBe(
+      'Your partner shared your story with us.{photos} Confirm you’re happy for it to be used: {link}',
+    );
   });
 
   test('argument copy: in the bundle as plain text, under a template that takes the argument', () => {

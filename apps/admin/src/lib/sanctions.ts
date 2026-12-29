@@ -5,6 +5,7 @@ import {
   SANCTION_CATEGORIES,
   sanctionsLadderProblems,
   type AdminSanctionReasonSchema,
+  type AdminSanctionsLadderSchema,
   type LadderProblemCode,
   type LadderStep,
   type LadderStepAction,
@@ -19,13 +20,15 @@ import { LIMITS } from './rbac';
 // coordinator, 22 Dec 2026). Both are changed only through an approval request: the ladder whole,
 // with `If-Match` as the version it read; a reason code one at a time, with the row's `etag`. The
 // ladder's rule 27 checks are the shared `sanctionsLadderProblems`, the same the API runs, so the
-// form shows every problem before anything is sent. Neither carries a pending approval
-// (GAP-MOD09-93): after a send the page says so, and the approval engine refuses a change that
-// another one overtook.
+// form shows every problem before anything is sent. P-1204 (GAP-MOD09-93): both reads name the
+// change already waiting for approval, if any, and the page sends no second one; the approval
+// engine still refuses a change that another one overtook.
 
 export { LADDER_MAX_HOURS, LADDER_MAX_LOOKBACK_DAYS, LADDER_MAX_STEPS, SANCTION_CATEGORIES };
 export type { LadderStepAction, SanctionCategory, SanctionsLadder };
 export type SanctionReason = z.infer<typeof AdminSanctionReasonSchema>;
+/** The ladder as `GET /sanctions/ladder` serves it, with the change waiting, if any (P-1204). */
+export type AdminSanctionsLadder = z.infer<typeof AdminSanctionsLadderSchema>;
 
 export const SANCTIONS_TABS = ['ladder', 'reasons'] as const;
 export type SanctionsTab = (typeof SANCTIONS_TABS)[number];

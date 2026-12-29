@@ -163,7 +163,7 @@ test('live: the ring and the time left as text; one message, then it shows as se
   expect(screen.getByText('8 of 280 characters')).toBeOnTheScreen();
   await fireEvent.press(screen.getByTestId('intro.send'));
   await flush();
-  expect(calls.sendText).toHaveBeenCalledWith(SID, 'Hi Amaka');
+  expect(calls.sendText).toHaveBeenCalledWith(SID, 'Hi Amaka', expect.any(String));
   expect(screen.getByTestId('intro.myMessage')).toHaveTextContent('Hi Amaka');
   expect(screen.queryByTestId('d6-msg')).toBeNull();
 });
@@ -347,7 +347,7 @@ describe('MF2 voice notes (P-0863)', () => {
     expect(screen.queryByTestId('d6-msg')).toBeNull();
     await fireEvent.press(screen.getByTestId('intro.voice.stubSend'));
     await flush();
-    expect(calls.sendVoice).toHaveBeenCalledWith(SID, 'v1');
+    expect(calls.sendVoice).toHaveBeenCalledWith(SID, 'v1', expect.any(String));
     expect(screen.getByTestId('intro.myVoice')).toHaveTextContent(/Voice note, 0:06/);
   });
 

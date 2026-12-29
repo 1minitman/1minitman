@@ -17,7 +17,8 @@ export type SettingsLink =
   | 'blocked'
   | 'partnerPreferences'
   | 'safetyBriefing'
-  | 'international';
+  | 'international'
+  | 'filters';
 
 export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   security: '/settings/security',
@@ -31,6 +32,8 @@ export const SETTINGS_LINKS: Partial<Record<SettingsLink, string>> = {
   safetyBriefing: '/upgrade/safety-briefing',
   // GD2 (P-0917).
   international: '/upgrade/international',
+  // D1·F (P-1189).
+  filters: '/filters',
 };
 
 /** The route a row opens, or null while its screen is not built yet. */

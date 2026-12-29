@@ -43,7 +43,14 @@ export const hrefOf = (pathname: string, params: Record<string, string | string[
 
 /** Route groups and screens a signed-out device may show. */
 const PUBLIC_GROUPS = new Set(['(auth)', '(onboarding)']);
-const PUBLIC_PATHS = new Set(['/', '/language']);
+// P-1111: the legal documents A5 links before sign-up (`GET /v1/legal/{kind}` needs no session).
+const PUBLIC_PATHS = new Set([
+  '/',
+  '/language',
+  '/legal/terms',
+  '/legal/privacy',
+  '/legal/guidelines',
+]);
 export const isPublicRoute = (pathname: string, segments: readonly string[]) =>
   PUBLIC_PATHS.has(pathname) || PUBLIC_GROUPS.has(segments[0] ?? '');
 

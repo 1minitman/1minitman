@@ -371,6 +371,22 @@ describe.skipIf(!url)('member actions on PostgreSQL (MOD-05-API-04)', () => {
     ).toBe('not_found');
   });
 
+  test('a member with deleted_at set but status not deleted is out of scope: not_found, nothing changes', async () => {
+    // P-1043 (TRX-819): the action scope uses the shared memberInScope, which also reads deleted_at.
+    const id = await newMember();
+    await database.db.execute(sql`UPDATE users SET deleted_at = now() WHERE id = ${id}::uuid`);
+    expect(await postgresMemberScope(database).inScope(globalAdmin, 'users.restrict', id)).toBe(
+      false,
+    );
+    expect((await problemOf(actions.hideProfile(as(globalAdmin, 'users.restrict'), id))).code).toBe(
+      'not_found',
+    );
+    const [profile] = await database.db.execute<{ is_hidden: boolean }>(
+      sql`SELECT is_hidden FROM profiles WHERE user_id = ${id}::uuid`,
+    );
+    expect(profile!.is_hidden).toBe(false);
+  });
+
   test('an erased or unknown member is not_found', async () => {
     const id = await newMember();
     await database.db.execute(sql`UPDATE users SET status = 'deleted' WHERE id = ${id}::uuid`);

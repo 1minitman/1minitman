@@ -17,12 +17,14 @@ export interface paths {
         put?: never;
         /**
          * Appeal a sanction
-         * @description One appeal per sanction, for the member's own sanction, within `appeals.window_days` (rule 19). Opens an `appeal` case due within `appeals.sla_hours`. A second appeal of the same sanction is 409 `already_requested` with the first one's reference; an expired window is 410 `window_closed`; another member's sanction is 404.
+         * @description One appeal per sanction, for the member's own sanction, within `appeals.window_days` (rule 19). Opens an `appeal` case due within `appeals.sla_hours`. A second appeal of the same sanction is 409 `already_requested` with the first one's reference; an expired window is 410 `window_closed`; another member's sanction is 404. An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path?: never;
                 cookie?: never;
             };
@@ -77,7 +79,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `already_requested`: Already requested */
+                /** @description `already_requested`: Already requested; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

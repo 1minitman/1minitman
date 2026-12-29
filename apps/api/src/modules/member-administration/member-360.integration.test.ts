@@ -410,7 +410,7 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
         await tx.execute(sql`
           INSERT INTO sessions (user_id, device_id, auth_method, created_at, absolute_expires_at, ip, client_kind)
           VALUES (${id}, ${device!.id}::uuid, 'password', now() - make_interval(mins => ${i}::int),
-                  now() + interval '30 days', ${ip}::inet, 'app')`);
+                  now() + interval '30 days', ${ip}::inet, ${i === 0 ? 'web' : 'app'})`);
       }
       await tx.execute(sql`
         INSERT INTO login_attempts (user_id, identifier_hash, method, success, failure_reason, ip)
@@ -844,6 +844,22 @@ describe.skipIf(!url || !ownerUrl)('Member 360 on PostgreSQL (MOD-05-API-03a)', 
     // The full answer shows the first page only.
     const whole = (await (await get(reader, `/members/${nigerian.id}/devices`)).json()) as TabBody;
     expect(whole.sections.sessions!.items).toHaveLength(25);
+  });
+
+  test('P-1210: each session shows its client_kind beside the device, web or app as it was started', async () => {
+    const body = (await (
+      await get(reader, `/members/${nigerian.id}/devices?section=sessions`)
+    ).json()) as TabBody;
+    expect(MEMBER_360_TAB_SCHEMAS.devices.safeParse(body).success).toBe(true);
+    const items = body.sections.sessions!.items;
+    // Beside the device: the next field after device_id, so the console's column sits next to it.
+    const keys = Object.keys(items[0]!);
+    expect(keys[keys.indexOf('device_id') + 1]).toBe('client_kind');
+    const seededRows = items.filter((item) => item.device_id === seeded.deviceId);
+    // The newest seeded session was started on the web, the rest in the app.
+    expect(seededRows[0]!.client_kind).toBe('web');
+    expect(seededRows.slice(1).every((item) => item.client_kind === 'app')).toBe(true);
+    expect(items.every((item) => ['web', 'app'].includes(item.client_kind as string))).toBe(true);
   });
 
   test('422: a cursor without its section, a cursor of another section, a cursor on a one-page section', async () => {

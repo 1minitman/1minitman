@@ -8,7 +8,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.{ts,tsx}'],
+    // deploy/: the security headers the build writes into dist/_headers (P-1115).
+    include: ['src/**/*.test.{ts,tsx}', 'deploy/**/*.test.ts'],
     coverage: {
       provider: 'v8',
       // The rules. The modules left out need a browser or a build to mean anything and are

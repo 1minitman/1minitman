@@ -47,8 +47,15 @@ export interface SupportClient {
 export interface SupportCalls {
   tickets: () => Promise<SupportTicket[]>;
   messages: (ticketId: string, cursor?: string | null) => Promise<SupportMessagePage>;
-  /** `POST /v1/support/tickets`: onto the open chat ticket, or a new one. */
-  open: (clientId: string, body: string) => Promise<{ ticket: SupportTicket; reused: boolean }>;
+  /**
+   * `POST /v1/support/tickets`: onto the open chat ticket, or a new one. A chat opened from a help
+   * article (H1A "No → Chat with us", P-1193) names it (`help_article_id`).
+   */
+  open: (
+    clientId: string,
+    body: string,
+    helpArticleId?: string,
+  ) => Promise<{ ticket: SupportTicket; reused: boolean }>;
   /** `POST /v1/support/tickets/{id}/messages`: a solved ticket reopens; a closed one is 409. */
   reply: (ticketId: string, clientId: string, body: string) => Promise<SupportMessage>;
   read: (ticketId: string) => Promise<void>;
@@ -68,10 +75,18 @@ export const createSupportCalls = (client: SupportClient): SupportCalls => ({
         })
       ).data,
     ),
-  open: async (clientId, body) => {
+  open: async (clientId, body, helpArticleId) => {
     const made = parseResponse(
       SupportTicketCreatedSchema,
-      (await client.POST('/v1/support/tickets', { body: { client_id: clientId, body } })).data,
+      (
+        await client.POST('/v1/support/tickets', {
+          body: {
+            client_id: clientId,
+            body,
+            ...(helpArticleId ? { help_article_id: helpArticleId } : {}),
+          },
+        })
+      ).data,
     );
     return { ticket: made.ticket, reused: made.reused };
   },
@@ -110,13 +125,21 @@ interface SupportOutboxState {
 /** Messages the outbox dropped (refused, too old, faulty), until the member retries or deletes. */
 export const useSupportOutboxStore = create<SupportOutboxState>()(() => ({ refused: [] }));
 
-/** Queues a message (sent at once when online); null when there is no member to send it as. */
+/**
+ * Queues a message (sent at once when online); null when there is no member to send it as. A first
+ * message (no ticket yet) from a help article carries the article's id (P-1193).
+ */
 export const queueSupportMessage = (
   ticketId: string | null,
   body: string,
   box: Outbox = appOutbox,
+  helpArticleId: string | null = null,
 ): OutboxItem | null => {
-  const item = box.enqueue(SUPPORT_MESSAGE_KIND, { ticket: ticketId ?? '', body: body.trim() });
+  const item = box.enqueue(SUPPORT_MESSAGE_KIND, {
+    ticket: ticketId ?? '',
+    body: body.trim(),
+    ...(!ticketId && helpArticleId ? { article: helpArticleId } : {}),
+  });
   if (item && useNetworkStore.getState().online !== false) {
     void box.flush().catch(() => undefined);
   }
@@ -138,7 +161,8 @@ export const registerSupportSender = (
       const ticketId = String(item.payload.ticket ?? '');
       const body = String(item.payload.body ?? '');
       if (!ticketId) {
-        await calls.open(item.id, body);
+        const article = typeof item.payload.article === 'string' ? item.payload.article : '';
+        await (article ? calls.open(item.id, body, article) : calls.open(item.id, body));
         return;
       }
       try {

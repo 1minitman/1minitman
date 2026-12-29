@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -18,7 +19,8 @@ import { avatarOf } from '@/lib/photo';
  * the fair-use notice; at the open-conversations limit, or without `chat.full`, it says why (D15 is
  * not built, GAP-MOD07-37). Decline asks first and closes it for both. A request already answered
  * (409 `not_pending`) or gone (404, P-1013 M15) reads the lists again. Never queued: offline both
- * are off.
+ * are off. Each answer carries one `Idempotency-Key` (P-1168), kept when the member tries again, so
+ * an answer that landed while its reply was lost comes back as it was, not as `not_pending`.
  */
 export const useAnswerRequest = () => {
   const t = useTranslate();
@@ -27,6 +29,7 @@ export const useAnswerRequest = () => {
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null);
   const [notice, setNotice] = useState<{ id: string; conversationId: string } | null>(null);
+  const keyed = useKeyedAction();
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: REQUESTS_KEY });
@@ -53,7 +56,9 @@ export const useAnswerRequest = () => {
   };
   const accept = (request: InboxRequest) =>
     run(request, async () => {
-      const result = await requestsCalls.accept(request.id);
+      const result = await keyed(`accept:${request.id}`, (key) =>
+        requestsCalls.accept(request.id, key),
+      );
       refresh();
       if (result.notice) setNotice({ id: request.id, conversationId: result.conversation_id });
       else router.push(`/chat/${result.conversation_id}`);
@@ -69,7 +74,7 @@ export const useAnswerRequest = () => {
           style: 'destructive',
           onPress: () =>
             void run(request, async () => {
-              await requestsCalls.decline(request.id);
+              await keyed(`decline:${request.id}`, (key) => requestsCalls.decline(request.id, key));
               refresh();
               after?.();
             }),

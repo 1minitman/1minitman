@@ -67,6 +67,19 @@ describe('requests calls', () => {
     });
   });
 
+  it('P-1168: accept and decline send the action’s Idempotency-Key when given one', async () => {
+    client.POST.mockResolvedValue({ data: { conversation_id: inbox(1).conversation_id } });
+    await calls.accept(inbox(1).id, 'k-accept');
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/requests/{id}/accept', {
+      params: { path: { id: inbox(1).id }, header: { 'idempotency-key': 'k-accept' } },
+    });
+    client.POST.mockResolvedValue({});
+    await calls.decline(inbox(1).id, 'k-decline');
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/requests/{id}/decline', {
+      params: { path: { id: inbox(1).id }, header: { 'idempotency-key': 'k-decline' } },
+    });
+  });
+
   it('refuses a list that is not the contract’s shape', async () => {
     client.GET.mockResolvedValue({ data: pageOf([{ ...inbox(1), status: 'lost' as never }]) });
     await expect(calls.list('pending')).rejects.toMatchObject({ reason: 'bad_response' });

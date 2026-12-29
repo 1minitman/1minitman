@@ -24,7 +24,7 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
   );
   const run = crypto.randomUUID().slice(0, 8);
   const country = `X${'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[Math.floor(Math.random() * 26)]}`;
-  const city = { live: 0, other: 0, paused: 0 };
+  const city = { live: 0, other: 0, paused: 0, quiet: 0 };
   const admins: string[] = [];
   const approvals: string[] = [];
   const rows = async (query: ReturnType<typeof sql>) =>
@@ -83,7 +83,7 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
     await database.db.execute(sql`
       INSERT INTO countries (iso2, name_key, dial_code)
       VALUES (${country}, ${`country.${country.toLowerCase()}`}, '+999') ON CONFLICT (iso2) DO NOTHING`);
-    for (const key of ['live', 'other', 'paused'] as const) {
+    for (const key of ['live', 'other', 'paused', 'quiet'] as const) {
       const [made] = await rows(sql`
         INSERT INTO cities (country, name, ascii_name, centroid, timezone, market_status)
         VALUES (${country}, ${`Launch ${key} ${run}`}, ${`launch-${key}-${run}`},
@@ -271,5 +271,48 @@ describe.skipIf(!databaseTestsReady)('waitlist.notify_launch and the waitlist ex
       optedPending: '',
       notOpted: '',
     });
+  });
+
+  // P-1178 (TRX-952; GAP-MOD15-24; coordinator, 28 Dec 2026): an entry that left the list.
+  const leave = (id: string) =>
+    database.db.execute(
+      sql`UPDATE waitlist_entries SET unsubscribed_at = now() WHERE id = ${id}::uuid`,
+    );
+
+  test('P-1178 the launch skips an entry that left the list: no W02, it stays confirmed', async () => {
+    const stays = await entry(50, { city: city.quiet });
+    const left = await entry(51, { city: city.quiet });
+    await leave(left);
+    const launch = { city_id: city.quiet, approval_id: await approval('executed', city.quiet) };
+    const result = await runLaunch(database, recordingLogger(), { cipher: () => cipher }, launch);
+    expect(result).toEqual({ sent: 1, refused: null });
+    const sent = (await w02()).map((row) => row.ref);
+    expect(sent).toContain(stays);
+    expect(sent).not.toContain(left);
+    expect([await statusOf(stays), await statusOf(left)]).toEqual(['notified', 'confirmed']);
+  });
+
+  test('P-1178 the export leaves out entries that left the list under the filter the API stores by default', async () => {
+    const stays = await entry(60, { city: city.quiet, optIn: true });
+    const left = await entry(61, { city: city.quiet, optIn: true });
+    await leave(left);
+    const ids = async (filters: Parameters<typeof writeWaitlistCsv>[2]) => {
+      let text = '';
+      await writeWaitlistCsv(database, cipher, filters, (chunk) => {
+        text += chunk;
+      });
+      return text
+        .trimEnd()
+        .split('\r\n')
+        .slice(1)
+        .map((line) => line.split(',')[0]);
+    };
+    const kept = await ids({ city_id: city.quiet, country, unsubscribed: 'false' });
+    expect(kept).toContain(stays);
+    expect(kept).not.toContain(left);
+    // Asked for with the toggle and its reason, the API stores no such filter: both are in.
+    const all = await ids({ city_id: city.quiet, country });
+    expect(all).toContain(stays);
+    expect(all).toContain(left);
   });
 });

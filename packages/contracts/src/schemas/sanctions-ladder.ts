@@ -72,6 +72,15 @@ export const SanctionsLadderSchema = z
   .openapi('SanctionsLadder');
 export type SanctionsLadder = z.infer<typeof SanctionsLadderSchema>;
 
+/**
+ * `GET /admin/v1/sanctions/ladder`: the ladder and, P-1204 (GAP-MOD09-93), the change to it
+ * waiting for a second admin, if any (the newest pending `sanctions.ladder.update` not past its
+ * expiry). The stored and written ladder stays `SanctionsLadderSchema`.
+ */
+export const AdminSanctionsLadderSchema = SanctionsLadderSchema.extend({
+  pending_approval_id: z.uuid().nullable(),
+}).openapi('AdminSanctionsLadder');
+
 export const LADDER_PROBLEM_CODES = [
   'no_steps',
   'minor_not_ban',

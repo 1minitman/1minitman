@@ -1,5 +1,6 @@
 import type { AppLocale } from '@1minitman/contracts';
 import { publicLegalVersionsRoute } from '@1minitman/contracts/routes';
+import { cacheFor } from '../../../platform/http/cache';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import type { MemberSetup } from '../application/member-setup';
@@ -17,7 +18,7 @@ export const mountPublicLegalRoutes = (router: Router, deps: { setup?: MemberSet
     if (!deps.setup) throw new ProblemError('dependency_unavailable');
     const { kind } = c.req.valid('param');
     const served = await deps.setup.listLegalVersions(kind, c.req.valid('query').locale ?? 'en');
-    c.header('Cache-Control', PUBLIC_LEGAL_CACHE_CONTROL);
+    cacheFor(c, PUBLIC_LEGAL_CACHE_CONTROL);
     return c.json(
       {
         kind,

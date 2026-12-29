@@ -63,15 +63,22 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
     name: string,
     locale: 'en' | 'pcm' | 'fr',
     title: string,
-    extra: { summary?: string; body?: string; popular?: boolean } = {},
+    extra: {
+      summary?: string;
+      body?: string;
+      popular?: boolean;
+      audience?: 'member' | 'staff';
+      related?: string[];
+    } = {},
   ) => {
     const [row] = await owner<{ id: string }[]>`
       INSERT INTO help_articles (category_id, slug, locale, title, summary, body_md, is_popular,
                                  status, approved_by, last_reviewed_at, native_reviewed_by,
-                                 native_reviewed_at)
+                                 native_reviewed_at, audience, related_ids)
       VALUES (${category}, ${slug(name)}, ${locale}, ${title}, ${extra.summary ?? null},
               ${extra.body ?? null}, ${extra.popular ?? false}, 'published', ${admin}::uuid, now(),
-              ${locale === 'en' ? null : admin}::uuid, ${locale === 'en' ? null : new Date()})
+              ${locale === 'en' ? null : admin}::uuid, ${locale === 'en' ? null : new Date()},
+              ${extra.audience ?? 'member'}, ${`{${(extra.related ?? []).join(',')}}`}::uuid[])
       RETURNING id::text AS id`;
     articles.push(row!.id);
     return row!.id;
@@ -93,8 +100,10 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
 
   test('rule 1 in three locales: the live revision, else English with fallback', async () => {
     const store = postgresHelpStore(database);
-    await publish('pay', 'en', 'Paying for Premium', { summary: 'Cards and transfers' });
-    await publish('pay', 'fr', 'Payer Premium', { summary: 'Cartes et virements' });
+    const payEn = await publish('pay', 'en', 'Paying for Premium', {
+      summary: 'Cards and transfers',
+    });
+    const payFr = await publish('pay', 'fr', 'Payer Premium', { summary: 'Cartes et virements' });
     await publish('safe', 'en', 'Staying safe', { popular: true });
     await publish('safe', 'pcm', 'How to stay safe', { popular: true });
     const pick = async (locale: 'en' | 'pcm' | 'fr') =>
@@ -120,7 +129,9 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
       mine(await store.list({ locale: 'en', words: [], popular: true, categoryKey }, 20)),
     ).toHaveLength(1);
     const read = await store.get(slug('pay'), 'pcm');
+    // P-1215 (TRX-989): the id is the row served, here the English one for pcm.
     expect(read).toMatchObject({
+      id: payEn,
       locale: 'en',
       fallback: true,
       category_key: categoryKey,
@@ -131,6 +142,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
       platforms: ['all'],
     });
     expect(read!.rating).toBeUndefined();
+    expect((await store.get(slug('pay'), 'fr'))?.id).toBe(payFr);
     expect(await store.get(slug('none'), 'en')).toBeNull();
   });
 
@@ -154,6 +166,41 @@ describe.skipIf(!memberUrl || !ownerUrl)('help on PostgreSQL', () => {
     expect(titles).toContain('The published title');
     expect(titles).not.toContain('Archived soon');
     expect(titles).not.toContain('Expired');
+  });
+
+  test('audience (P-1201): a staff article is never listed, searched, read, voted on or named as related; it answers as a missing one', async () => {
+    const store = postgresHelpStore(database);
+    const staff = await publish('staffonly', 'en', 'Refund runbook for agents', {
+      summary: 'Zebracode steps',
+      audience: 'staff',
+    });
+    await publish('staffonly', 'fr', 'Remboursement pour agents', { audience: 'staff' });
+    await publish('withrel', 'en', 'Member article with a related staff one', {
+      related: [staff],
+    });
+    const slugs = async (locale: 'en' | 'pcm' | 'fr', words: string[] = []) =>
+      mine(await store.list({ locale, words, categoryKey }, 50)).map((a) => a.slug);
+    expect(await slugs('en')).not.toContain(slug('staffonly'));
+    expect(await slugs('fr')).not.toContain(slug('staffonly'));
+    expect(await slugs('en', ['zebracode'])).toEqual([]);
+    expect(await store.get(slug('staffonly'), 'en')).toBeNull();
+    expect(await store.get(slug('staffonly'), 'fr')).toBeNull();
+    expect((await store.get(slug('withrel'), 'en'))?.related).toEqual([]);
+    const m = await member();
+    const yes = { helpful: true, openedChat: false };
+    expect(await store.vote({ memberId: m }, slug('staffonly'), 'en', yes)).toBe(false);
+    const visit = createHash('sha256').update('visit-staff-article-0001').digest();
+    expect(await store.vote({ visitHash: visit }, slug('staffonly'), 'en', yes)).toBe(false);
+    expect(await counters(staff)).toEqual({ yes: 0, no: 0 });
+
+    // Moved to member, the article still serves nothing until it is published again: its live
+    // revision was published for staff.
+    await owner`UPDATE help_articles SET audience = 'member' WHERE id = ${staff}::uuid`;
+    expect(await store.get(slug('staffonly'), 'en')).toBeNull();
+    expect(await slugs('en')).not.toContain(slug('staffonly'));
+    await owner`UPDATE help_articles SET version = version + 1 WHERE id = ${staff}::uuid`;
+    expect((await store.get(slug('staffonly'), 'en'))?.title).toBe('Refund runbook for agents');
+    expect((await store.get(slug('withrel'), 'en'))?.related).toEqual([slug('staffonly')]);
   });
 
   test('search folds accents on both sides, needs every word, and pages in slug order', async () => {

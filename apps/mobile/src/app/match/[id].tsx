@@ -13,6 +13,7 @@ import { View, AccessibilityInfo } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { playChime } from '@/lib/chime';
 import { discoveryCalls, timeLeft } from '@/lib/discovery';
@@ -21,6 +22,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { introCalls } from '@/lib/intros';
+import { PUSH_ACCESS_KEY, pushAccess } from '@/lib/permissions/notifications';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
 import { armIntro } from '@/lib/use-intro-session';
@@ -41,7 +43,13 @@ import { avatarOf } from '@/lib/photo';
  * (`conversation_limit`; D15 is not built, GAP-MOD07-37). A maybe match is MF1's two-sided view
  * (MOD-07-MOB-08, P-0884): "You're both a little curious", the intro and "Later", which says how
  * long it waits (the same `intro_expires_at`); the one-sided view is `app/maybe.tsx`.
+ * P-1192 (TRX-966, store S12): "Get notified when {name} replies" (the MOD-07 plan's D5 row, its
+ * own wording) opens C7, the push primer, while the system has never asked about push; once asked,
+ * allowed or not, it is gone.
  */
+/** C7, the push primer (MOD-03-MOB-05); its Back and Not now come back here. */
+const NOTIFICATIONS_ROUTE = '/notifications';
+
 export default function MatchScreen() {
   const t = useTranslate();
   const router = useRouter();
@@ -55,9 +63,13 @@ export default function MatchScreen() {
   });
   useLeaveIfBlocked(match.data?.other.user_id);
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
+  // C7 marks this stale once the system has answered, so back on D5 (still mounted) the link goes.
+  const push = useQuery({ queryKey: PUSH_ACCESS_KEY, queryFn: pushAccess, staleTime: 0 });
   const queryClient = useQueryClient();
   const [skipping, setSkipping] = useState(false);
   const [skipFailed, setSkipFailed] = useState<string | null>(null);
+  // P-1168: one key per skip, so a retry after a lost answer opens the chat, not `already_decided`.
+  const keyed = useKeyedAction();
   const [fairUse, setFairUse] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const enter = useSharedValue(still ? 1 : 0);
@@ -148,7 +160,7 @@ export default function MatchScreen() {
     setSkipping(true);
     setSkipFailed(null);
     try {
-      const result = await introCalls.skip(sessionId);
+      const result = await keyed(`skip:${sessionId}`, (key) => introCalls.skip(sessionId, key));
       void queryClient.invalidateQueries({ queryKey: FRESH_MATCHES_KEY });
       void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
       // The Gold fair-use notice is shown before leaving; otherwise straight to the chat.
@@ -238,6 +250,14 @@ export default function MatchScreen() {
             testID="match.keepBrowsing"
             onPress={() => router.back()}
           />
+          {push.isSuccess && push.data === null ? (
+            <Button
+              label={fillMessage(t('match.getNotified'), { name: other.nickname })}
+              variant="ghost"
+              testID="match.getNotified"
+              onPress={() => router.push(NOTIFICATIONS_ROUTE)}
+            />
+          ) : null}
         </View>
       )}
     </SafeAreaView>

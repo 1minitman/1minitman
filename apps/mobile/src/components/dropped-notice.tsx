@@ -11,6 +11,7 @@ import {
   type DroppedWrite,
   type DroppedWriteKind,
 } from '@/lib/dropped-writes';
+import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useBannerStore } from '@/lib/reconnect';
 import { ME_KEY } from '@/lib/settings';
@@ -28,11 +29,13 @@ const DECK_PREFIX = ['discovery', 'deck'] as const;
  * P-1013 (TRX-789; survey X5): tells the member that something they did offline was not sent,
  * with the server's reason when it refused, and puts back what the app showed: the deck is read
  * again (a reaction refused at the cap shows D1's capped state), and so is the member's own
- * status (the chip shows the saved one). Feedback needs nothing put back. It sits under the
- * network banner and stays until the member closes it.
+ * status (the chip shows the saved one). Feedback needs nothing put back. P-1184 (TRX-958): it
+ * also says how many changes a sign-out deleted unsent. It sits under the network banner and stays
+ * until the member closes it.
  */
 export const DroppedNotice = () => {
   const dropped = useDroppedWritesStore((state) => state.dropped);
+  const unsent = useDroppedWritesStore((state) => state.unsentAtSignOut);
   const bannerShown = useBannerStore((state) => state.banner.status !== 'hidden');
   const segments: readonly string[] = useSegments();
   const insets = useSafeAreaInsets();
@@ -51,7 +54,11 @@ export const DroppedNotice = () => {
     }
   }, [dropped, queryClient]);
 
-  const lines = linesOf(dropped, t);
+  const lines = [
+    // P-1184 (TRX-958): what a sign-out could not send before it deleted it.
+    ...(unsent > 0 ? [fillMessage(t('offline.dropped.signOut'), { count: unsent })] : []),
+    ...linesOf(dropped, t),
+  ];
   const shown = lines.length > 0 && segments.length > 0;
   const said = lines.join(' ');
 

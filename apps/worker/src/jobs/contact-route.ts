@@ -11,6 +11,7 @@ import {
   type SubmissionRow,
 } from '../contact/routing';
 import { defineJob } from '../platform/job';
+import { adminEventsFromProcess, type AdminEvents } from '../realtime/admin-events';
 import { uuidList } from '../web-uploads/storage';
 
 // `contact.route_submissions` (MOD-14-API-followup-submission-routing, P-0640; TRX-424; migration
@@ -44,6 +45,8 @@ export interface RouteOptions {
   signal?: AbortSignal;
   /** Tests only: consider these submissions and no others (the suites share a database). */
   onlyIds?: readonly string[];
+  /** P-1202: told the channel of each ticket opened, after its transaction commits. */
+  onTicket?: (channel: 'web_form' | 'safety') => void;
 }
 
 interface Listed {
@@ -67,7 +70,13 @@ export const routeSubmission = (
   database: Database,
   id: string,
   openers: Openers = sqlOpeners,
-): Promise<{ ticket: boolean; safetyCase: boolean; privacyRequest: boolean } | null> =>
+): Promise<{
+  ticket: boolean;
+  /** The channel of the ticket opened, when one was. */
+  ticketChannel?: 'web_form' | 'safety';
+  safetyCase: boolean;
+  privacyRequest: boolean;
+} | null> =>
   database.sql.begin(async (tx) => {
     const [row] = await tx<SubmissionRow[]>`
       SELECT c.id::text AS id, c.kind::text AS kind, c.email::text AS email, c.topic, c.message,
@@ -95,6 +104,7 @@ export const routeSubmission = (
        WHERE id = ${row.id}::uuid`;
     return {
       ticket: ticketId !== null,
+      ...(ticketId !== null && plan.ticket ? { ticketChannel: plan.ticket } : {}),
       safetyCase: plan.safetyCase,
       privacyRequest: plan.privacyRequest !== undefined,
     };
@@ -102,7 +112,7 @@ export const routeSubmission = (
 
 export const routeSubmissions = async (
   database: Database,
-  { openers = sqlOpeners, batchSize = ROUTE_BATCH, signal, onlyIds }: RouteOptions = {},
+  { openers = sqlOpeners, batchSize = ROUTE_BATCH, signal, onlyIds, onTicket }: RouteOptions = {},
   onError: (submissionId: string, error: unknown) => void = () => undefined,
 ): Promise<RouteOutcome> => {
   const outcome: RouteOutcome = { tickets: 0, cases: 0, privacyRequests: 0, failed: 0 };
@@ -127,6 +137,7 @@ export const routeSubmissions = async (
       try {
         const opened = await routeSubmission(database, item.id, openers);
         if (opened?.ticket) outcome.tickets += 1;
+        if (opened?.ticketChannel) onTicket?.(opened.ticketChannel);
         if (opened?.safetyCase) outcome.cases += 1;
         if (opened?.privacyRequest) outcome.privacyRequests += 1;
       } catch (error) {
@@ -149,6 +160,8 @@ export const errorClass = (error: unknown): string => {
 
 export interface ContactRouteDeps {
   openers?: Openers;
+  /** P-1202: the admin stream (from `REDIS_URL`); none sends no event. */
+  events?: () => Pick<AdminEvents, 'supportQueueChanged' | 'close'> | null;
   /** Tests only: as `RouteOptions.onlyIds`. */
   onlyIds?: readonly string[];
 }
@@ -158,12 +171,16 @@ export const createContactRoute = (deps: ContactRouteDeps = {}) =>
     name: 'contact.route_submissions',
     async handle(_payload, { database, logger, signal }) {
       let firstError: unknown;
+      // P-1202 (TRX-976): one support `queue.counts` per channel a ticket opened on, after the run,
+      // so the staff inbox refetches; a failed publish is logged and never fails the run.
+      const channels = new Set<'web_form' | 'safety'>();
       const outcome = await routeSubmissions(
         database,
         {
           ...(deps.openers ? { openers: deps.openers } : {}),
           ...(signal ? { signal } : {}),
           ...(deps.onlyIds ? { onlyIds: deps.onlyIds } : {}),
+          onTicket: (channel) => channels.add(channel),
         },
         (submissionId, error) => {
           firstError ??= error;
@@ -175,6 +192,20 @@ export const createContactRoute = (deps: ContactRouteDeps = {}) =>
           });
         },
       );
+      if (channels.size > 0) {
+        const events = (deps.events ?? adminEventsFromProcess)();
+        try {
+          for (const channel of [...channels].sort()) {
+            await events?.supportQueueChanged(channel).catch((error: unknown) => {
+              logger.warn('support queue.counts not published', {
+                error: error instanceof Error ? error.name : 'error',
+              });
+            });
+          }
+        } finally {
+          events?.close();
+        }
+      }
       logger.info('website submissions routed', {
         tickets: outcome.tickets,
         cases: outcome.cases,

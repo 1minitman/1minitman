@@ -29,6 +29,9 @@ export const accessOf = (response: Response): LocationAccess => {
 export const locationAccess = async (): Promise<LocationAccess> =>
   accessOf(await Location.getForegroundPermissionsAsync());
 
+/** Whether the device's location services are on at all (OB3's `off`, P-1192). */
+export const servicesOn = (): Promise<boolean> => Location.hasServicesEnabledAsync();
+
 /** The system prompt (only after C6's primer). */
 export const askForLocation = async (): Promise<LocationAccess> =>
   accessOf(await Location.requestForegroundPermissionsAsync());

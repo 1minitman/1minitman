@@ -12,12 +12,17 @@ import {
   workerUrl,
 } from '../platform/test-database';
 import { recordingLogger } from '../platform/test-support';
+import { SiteDeployUnavailableError, type SiteDeployer } from '../site/deployer';
+import { fakeSiteDeployer } from '../site/deployer-fake.test-support';
+import { withdrawStories } from '../jobs/stories-withdraw';
 import {
+  ABANDONED_UPLOAD_HOURS,
   CMS_ARCHIVED_MEDIA_DAYS_KEY,
   cmsArchivedMediaPart,
   parseCmsArchivedMediaDays,
   parseStoryWithdrawnMediaHours,
   purgeCmsMedia,
+  siteMediaPrefix,
   STORY_WITHDRAWN_MEDIA_HOURS_KEY,
 } from './cms-media';
 
@@ -164,12 +169,52 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
   const KEPT = { row: 'archived', original: true, renditions: 2 };
   const GONE = { row: 'gone', original: false, renditions: 0 };
 
-  const ZERO = { purgedWithdrawn: 0, purgedArchived: 0, archived: 0, held: 0, keptLive: 0 };
-  const purge = (scope: string[], days: number | null = null, over: MediaTargets = targets) =>
+  const ZERO = {
+    purgedWithdrawn: 0,
+    purgedArchived: 0,
+    archived: 0,
+    held: 0,
+    keptLive: 0,
+    purgedAbandoned: 0,
+    keptAttached: 0,
+  };
+
+  /**
+   * GAP-MOD15-33: an upload left `status`, its upload URL issued `createdAgoMs` ago, with its
+   * original in quarantine (none for a rejected one: the API deleted it) and no renditions.
+   */
+  const upload = async (status: 'uploading' | 'rejected' | 'ready', createdAgoMs: number) => {
+    const id = crypto.randomUUID();
+    const key = `cms/${id}/f.jpg`;
+    await owner`
+      INSERT INTO media_library (id, storage_key, kind, mime_type, bytes, alt_text_key, licence,
+                                 licence_ref, status, created_at)
+      VALUES (${id}::uuid, ${key}, 'image', 'image/jpeg', 3, 'alt.synthetic', 'owned', 'LOG-1',
+              ${status}, ${ago(createdAgoMs)}::timestamptz)`;
+    media.push(id);
+    if (status !== 'rejected') {
+      s3.seed('media-quarantine', key, Uint8Array.from([1, 2, 3]), 'image/jpeg');
+    }
+    return { id, key, renditions: [] as string[] };
+  };
+  const rowOf = async (id: string) =>
+    (await owner`SELECT 1 FROM media_library WHERE id = ${id}::uuid`).length === 1;
+  const MINUTE = 60_000;
+  const purge = (
+    scope: string[],
+    days: number | null = null,
+    over: MediaTargets = targets,
+    site?: SiteDeployer,
+  ) =>
     withRemoteConfigForTest(
       { [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24, [CMS_ARCHIVED_MEDIA_DAYS_KEY]: days },
       () =>
-        purgeCmsMedia(worker, over, { onlyMediaIds: scope, batchSize: 2, deleteTimeoutMs: 1_000 }),
+        purgeCmsMedia(worker, over, {
+          onlyMediaIds: scope,
+          batchSize: 2,
+          deleteTimeoutMs: 1_000,
+          ...(site ? { site } : {}),
+        }),
     );
 
   test('P-1070: a withdrawn story photo past 24 h is purged (original, renditions, row; image_id nulled); one within 24 h is kept; a second run changes nothing', async () => {
@@ -195,6 +240,36 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     // A second run finds nothing more.
     expect(await purge(scope)).toEqual(ZERO);
     expect(await state(recent)).toEqual(KEPT);
+  });
+
+  test('P-1187: a promoted photo an editor dropped from photo_ids is still the story’s: stories.withdraw archives it and the purge deletes it within 24 h; one of an active story stays', async () => {
+    const dropped = await item(null);
+    const control = await item(null);
+    // A partner withdrew 30 h ago; the story itself is not marked yet (stories.withdraw does it).
+    const withdrawn = await story({ photos: [], consentWithdrawnAgoMs: 30 * HOUR });
+    const active = await story({ photos: [] });
+    for (const [file, storyId] of [
+      [dropped, withdrawn],
+      [control, active],
+    ] as const) {
+      await owner`
+        UPDATE media_library SET source_upload_id = ${crypto.randomUUID()}::uuid,
+               source_story_id = ${storyId}::uuid
+         WHERE id = ${file.id}::uuid`;
+    }
+    expect(await withdrawStories(worker, { onlyIds: [withdrawn, active] })).toEqual({
+      stories: 1,
+      unpublished: 0,
+    });
+    expect({ dropped: await state(dropped), control: await state(control) }).toEqual({
+      dropped: KEPT,
+      control: { row: 'active', original: true, renditions: 2 },
+    });
+    expect(await purge([dropped.id, control.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect({ dropped: await state(dropped), control: await state(control) }).toEqual({
+      dropped: GONE,
+      control: { row: 'active', original: true, renditions: 2 },
+    });
   });
 
   test('P-1070: a photo stage 1 left unarchived (only a partner withdrew) is found and archived, then purged once due', async () => {
@@ -282,6 +357,135 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge cms-media
     // With storage back, the next run purges it.
     expect(await purge([file.id])).toEqual({ ...ZERO, purgedWithdrawn: 1 });
     expect(await state(file)).toEqual(GONE);
+  });
+
+  test('GAP-MOD15-34: the website CDN copy is purged by the item prefix before the row; the placeholder skips it; an unavailable host keeps the row', async () => {
+    expect(siteMediaPrefix('abc')).toBe('/cms/abc/');
+    const file = await item(0);
+    await story({ image: file.id, withdrawnAgoMs: 48 * HOUR });
+    // The host cannot be reached: the transaction rolls back and the row waits for the next run.
+    const down = fakeSiteDeployer();
+    down.failNext('purge', new SiteDeployUnavailableError('unreachable'));
+    await expect(purge([file.id], null, targets, down.deployer)).rejects.toBeInstanceOf(
+      SiteDeployUnavailableError,
+    );
+    expect((await state(file)).row).toBe('archived');
+    // Back: the CDN copy is purged by prefix, then the row goes.
+    const fake = fakeSiteDeployer();
+    const site: SiteDeployer = {
+      ...fake.deployer,
+      purge: async (target, signal) => {
+        expect((await state(file)).row).toBe('archived');
+        return fake.deployer.purge(target, signal);
+      },
+    };
+    expect(await purge([file.id], null, targets, site)).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect(fake.calls).toEqual([`purge-prefix /cms/${file.id}/`]);
+    expect(await state(file)).toEqual(GONE);
+    // The placeholder (no CDN copy without MOD-15-OPS-01): skipped, the purge goes on.
+    const other = await item(0);
+    await story({ image: other.id, withdrawnAgoMs: 48 * HOUR });
+    const part = cmsArchivedMediaPart({
+      storage: () => ({ ok: true, targets }),
+      appEnv: 'production',
+      site: () => fakeSiteDeployer({ placeholder: true }).deployer,
+      options: { onlyMediaIds: [other.id] },
+    });
+    expect(
+      await withRemoteConfigForTest({ [STORY_WITHDRAWN_MEDIA_HOURS_KEY]: 24 }, () =>
+        part.run({ database: worker, logger: recordingLogger() }),
+      ),
+    ).toEqual({ ...ZERO, purgedWithdrawn: 1 });
+    expect(await state(other)).toEqual(GONE);
+  });
+
+  test('GAP-MOD15-33: an upload left uploading or rejected is kept at 23 h 59 and purged (original and row) past 24 h; a ready item is never; a second run changes nothing', async () => {
+    expect(ABANDONED_UPLOAD_HOURS).toBe(24);
+    const uploadingKept = await upload('uploading', 24 * HOUR - MINUTE);
+    const rejectedKept = await upload('rejected', 24 * HOUR - MINUTE);
+    const uploadingDue = await upload('uploading', 24 * HOUR + MINUTE);
+    const rejectedDue = await upload('rejected', 24 * HOUR + MINUTE);
+    const ready = await upload('ready', 30 * 24 * HOUR);
+    const scope = [uploadingKept.id, rejectedKept.id, uploadingDue.id, rejectedDue.id, ready.id];
+    // The site deployer is never called for an upload that was never ready.
+    const fake = fakeSiteDeployer();
+    expect(await purge(scope, null, targets, fake.deployer)).toEqual({
+      ...ZERO,
+      purgedAbandoned: 2,
+    });
+    expect(fake.calls).toEqual([]);
+    expect({
+      uploadingKept: await rowOf(uploadingKept.id),
+      rejectedKept: await rowOf(rejectedKept.id),
+      uploadingDue: await rowOf(uploadingDue.id),
+      rejectedDue: await rowOf(rejectedDue.id),
+      ready: await rowOf(ready.id),
+      keptOriginal: s3.objects.has(`media-quarantine/${uploadingKept.key}`),
+      dueOriginal: s3.objects.has(`media-quarantine/${uploadingDue.key}`),
+      readyOriginal: s3.objects.has(`media-quarantine/${ready.key}`),
+    }).toEqual({
+      uploadingKept: true,
+      rejectedKept: true,
+      uploadingDue: false,
+      rejectedDue: false,
+      ready: true,
+      keptOriginal: true,
+      dueOriginal: false,
+      readyOriginal: true,
+    });
+    expect(await purge(scope)).toEqual(ZERO);
+  });
+
+  test('GAP-MOD15-33: an abandoned upload named by any content, draft or live snapshot, is never purged, counted as kept attached', async () => {
+    const inDraftBlock = await upload('uploading', 48 * HOUR);
+    const inDraftStory = await upload('rejected', 48 * HOUR);
+    const inInvestorDoc = await upload('uploading', 48 * HOUR);
+    const inSnapshot = await upload('uploading', 48 * HOUR);
+    const revision = crypto.randomUUID();
+    const blockIds = await replica(async (tx) => {
+      const draft = await tx<{ id: string }[]>`
+        INSERT INTO site_blocks (key, locale, kind, content, status)
+        VALUES (${`p1180_${run}_draft`}, 'en', 'rich_text',
+                ${JSON.stringify({ image: inDraftBlock.id })}::text::jsonb, 'draft')
+        RETURNING id::text AS id`;
+      const live = await tx<{ id: string }[]>`
+        INSERT INTO site_blocks (key, locale, kind, content, status, live_revision_id)
+        VALUES (${`p1180_${run}_live`}, 'en', 'rich_text', '{}'::jsonb, 'draft', ${revision}::uuid)
+        RETURNING id::text AS id`;
+      await tx`
+        INSERT INTO content_revisions (id, entity_type, entity_id, version, kind, status, data)
+        VALUES (${revision}::uuid, 'site_blocks', ${live[0]!.id}, 1, 'publish', 'published',
+                ${JSON.stringify({ content: { image: inSnapshot.id } })}::text::jsonb)`;
+      return [draft[0]!.id, live[0]!.id];
+    });
+    blocks.push(...blockIds);
+    await story({ image: inDraftStory.id });
+    const [doc] = await owner<{ id: string }[]>`
+      INSERT INTO investor_documents (title, kind, file_id, attachment_ids)
+      VALUES ('Synthetic', 'update', NULL, ${lit([inInvestorDoc.id])}::uuid[])
+      RETURNING id::text AS id`;
+    investorDocs.push(doc!.id);
+    const scope = [inDraftBlock.id, inDraftStory.id, inInvestorDoc.id, inSnapshot.id];
+    expect(await purge(scope)).toEqual({ ...ZERO, keptAttached: 4 });
+    expect(await Promise.all(scope.map(rowOf))).toEqual([true, true, true, true]);
+    expect(s3.objects.has(`media-quarantine/${inDraftBlock.key}`)).toBe(true);
+  });
+
+  test('GAP-MOD15-33: a storage delete failure leaves an abandoned upload (row and original) for the next run', async () => {
+    const file = await upload('uploading', 48 * HOUR);
+    const unreachable = { ...target('media-quarantine'), endpoint: 'http://127.0.0.1:9' };
+    const broken: MediaTargets = {
+      quarantine: unreachable,
+      originals: unreachable,
+      variants: unreachable,
+    };
+    await expect(purge([file.id], null, broken)).rejects.toThrow();
+    expect(await rowOf(file.id)).toBe(true);
+    expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(true);
+    // With storage back, the next run purges it.
+    expect(await purge([file.id])).toEqual({ ...ZERO, purgedAbandoned: 1 });
+    expect(await rowOf(file.id)).toBe(false);
+    expect(s3.objects.has(`media-quarantine/${file.key}`)).toBe(false);
   });
 
   test('the keys: the hours fall back to 24 and are clamped; the days stay unset unless a number', () => {

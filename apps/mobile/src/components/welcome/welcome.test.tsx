@@ -52,11 +52,17 @@ afterEach(() => {
 });
 
 describe('AUTH_LINKS (GAP-MOD03-91)', () => {
-  it('links only the screens this build has (P-0658: sign-in and e-mail sign-up)', () => {
-    expect(AUTH_LINKS).toEqual({ signIn: '/sign-in', emailSignUp: '/email' });
+  it('links only the screens this build has (P-0658: sign-in and e-mail sign-up; P-1111: LG1, LG2)', () => {
+    expect(AUTH_LINKS).toEqual({
+      signIn: '/sign-in',
+      emailSignUp: '/email',
+      terms: '/legal/terms',
+      privacy: '/legal/privacy',
+    });
     expect(linkFor('signIn')).toBe('/sign-in');
     expect(linkFor('google')).toBeNull();
-    expect(linkFor('terms')).toBeNull();
+    expect(linkFor('terms')).toBe('/legal/terms');
+    expect(linkFor('terms', NONE)).toBeNull();
     expect(linkFor('google', ALL)).not.toBeNull();
   });
 
@@ -212,7 +218,7 @@ describe('A5 sign-up choice', () => {
     expect(screen.queryAllByRole('link')).toHaveLength(0);
   });
 
-  it('as shipped (P-0658), offers e-mail and sign-in; Google, Apple and the legal pages wait', async () => {
+  it('as shipped (P-0658, P-1111), offers e-mail, sign-in and the legal pages; Google and Apple wait', async () => {
     await render(<SignUp />);
     expect(screen.getByTestId('signUp.email')).toBeOnTheScreen();
     expect(screen.getByTestId('signUp.signIn')).toBeOnTheScreen();
@@ -221,6 +227,21 @@ describe('A5 sign-up choice', () => {
     await fireEvent.press(screen.getByTestId('signUp.email'));
     await fireEvent.press(screen.getByTestId('signUp.signIn'));
     expect(mockPush.mock.calls.flat()).toEqual(['/email', '/sign-in']);
+  });
+
+  it('P-1111 (Apple 5.1.1(i)): Terms and Privacy Policy are links that open LG1 and LG2 in the app', async () => {
+    await render(<SignUp />);
+    const terms = screen.getByTestId('signUp.link.terms');
+    const privacy = screen.getByTestId('signUp.link.privacy');
+    expect(terms).toHaveTextContent('Terms');
+    expect(privacy).toHaveTextContent('Privacy Policy');
+    expect(terms.props.accessibilityRole).toBe('link');
+    expect(privacy.props.accessibilityRole).toBe('link');
+    expect(screen.getByRole('link', { name: 'Terms' })).toBe(terms);
+    expect(screen.getByRole('link', { name: 'Privacy Policy' })).toBe(privacy);
+    await fireEvent.press(terms);
+    await fireEvent.press(privacy);
+    expect(mockPush.mock.calls.flat()).toEqual(['/legal/terms', '/legal/privacy']);
   });
 
   it('sign-ups paused (registration.open off, P-0946): says so, offers no way to join, still signs in', async () => {

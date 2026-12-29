@@ -36,6 +36,12 @@ describe('calls (P-0715)', () => {
     expect(client.POST).toHaveBeenCalledWith('/v1/appeals', {
       body: { restriction_id: RESTRICTION_ID, text: 'My side' },
     });
+    // P-1168: with the appeal's key, it goes as the Idempotency-Key header.
+    await calls.appeal(RESTRICTION_ID, 'My side', 'k-appeal');
+    expect(client.POST).toHaveBeenLastCalledWith('/v1/appeals', {
+      params: { header: { 'idempotency-key': 'k-appeal' } },
+      body: { restriction_id: RESTRICTION_ID, text: 'My side' },
+    });
   });
 });
 

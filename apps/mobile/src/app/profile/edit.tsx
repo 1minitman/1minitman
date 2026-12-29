@@ -135,7 +135,13 @@ export default function EditProfile() {
           )
         ) : (
           <>
-            {adding.state ? <UploadStatus state={adding.state} onDismiss={adding.dismiss} /> : null}
+            {adding.state ? (
+              <UploadStatus
+                state={adding.state}
+                onDismiss={adding.dismiss}
+                onCancel={adding.cancel}
+              />
+            ) : null}
             <Section label={t('pm1.photos')}>
               <SlotGrid
                 kind="photo"
@@ -191,6 +197,13 @@ export default function EditProfile() {
                   // PM8 (P-0799).
                   onPress={() => router.push('/profile/prompts')}
                   testID="pm1.prompts"
+                />
+                {/* P3 (P-1190): PM1's rows deep-link to P1-P3, as D17 opens P3. */}
+                <Row
+                  label={t('settings.partnerPreferences')}
+                  value=""
+                  onPress={() => router.push('/upgrade/preferences')}
+                  testID="pm1.partnerPreferences"
                 />
                 {/* P1 and P2 (P-0924): a verified member's premium sections, shown only while Premium
                     is held (TRX-068), so the note says so below it. */}

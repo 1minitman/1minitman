@@ -46,6 +46,8 @@ import { Route as SafetyRiskRouteImport } from './routes/safety.risk'
 import { Route as SafetySanctionsRouteImport } from './routes/safety.sanctions'
 import { Route as SignInIndexRouteImport } from './routes/sign-in.index'
 import { Route as SignInMfaRouteImport } from './routes/sign-in.mfa'
+import { Route as StaffHelpIndexRouteImport } from './routes/staff-help.index'
+import { Route as StaffHelpArticleIdRouteImport } from './routes/staff-help.$articleId'
 import { Route as SupportFeedbackRouteImport } from './routes/support.feedback'
 import { Route as SupportMacrosRouteImport } from './routes/support.macros'
 import { Route as AccessAdminsIndexRouteImport } from './routes/access.admins.index'
@@ -287,6 +289,16 @@ const SignInIndexRoute = SignInIndexRouteImport.update({
 const SignInMfaRoute = SignInMfaRouteImport.update({
   id: '/sign-in/mfa',
   path: '/sign-in/mfa',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffHelpIndexRoute = StaffHelpIndexRouteImport.update({
+  id: '/staff-help/',
+  path: '/staff-help/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StaffHelpArticleIdRoute = StaffHelpArticleIdRouteImport.update({
+  id: '/staff-help/$articleId',
+  path: '/staff-help/$articleId',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SupportFeedbackRoute = SupportFeedbackRouteImport.update({
@@ -625,10 +637,12 @@ export interface FileRoutesByFullPath {
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/staff-help/$articleId': typeof StaffHelpArticleIdRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/staff-help/': typeof StaffHelpIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
   '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
@@ -721,10 +735,12 @@ export interface FileRoutesByTo {
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/staff-help/$articleId': typeof StaffHelpArticleIdRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members': typeof MembersIndexRoute
   '/sign-in': typeof SignInIndexRoute
+  '/staff-help': typeof StaffHelpIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
   '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
@@ -818,10 +834,12 @@ export interface FileRoutesById {
   '/safety/risk': typeof SafetyRiskRoute
   '/safety/sanctions': typeof SafetySanctionsRoute
   '/sign-in/mfa': typeof SignInMfaRoute
+  '/staff-help/$articleId': typeof StaffHelpArticleIdRoute
   '/support/feedback': typeof SupportFeedbackRoute
   '/support/macros': typeof SupportMacrosRoute
   '/members/': typeof MembersIndexRoute
   '/sign-in/': typeof SignInIndexRoute
+  '/staff-help/': typeof StaffHelpIndexRoute
   '/access/admins/$adminId': typeof AccessAdminsAdminIdRoute
   '/access/admins/invite': typeof AccessAdminsInviteRoute
   '/access/approvals/$approvalId': typeof AccessApprovalsApprovalIdRoute
@@ -916,10 +934,12 @@ export interface FileRouteTypes {
     | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
+    | '/staff-help/$articleId'
     | '/support/feedback'
     | '/support/macros'
     | '/members/'
     | '/sign-in/'
+    | '/staff-help/'
     | '/access/admins/$adminId'
     | '/access/admins/invite'
     | '/access/approvals/$approvalId'
@@ -1012,10 +1032,12 @@ export interface FileRouteTypes {
     | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
+    | '/staff-help/$articleId'
     | '/support/feedback'
     | '/support/macros'
     | '/members'
     | '/sign-in'
+    | '/staff-help'
     | '/access/admins/$adminId'
     | '/access/admins/invite'
     | '/access/approvals/$approvalId'
@@ -1108,10 +1130,12 @@ export interface FileRouteTypes {
     | '/safety/risk'
     | '/safety/sanctions'
     | '/sign-in/mfa'
+    | '/staff-help/$articleId'
     | '/support/feedback'
     | '/support/macros'
     | '/members/'
     | '/sign-in/'
+    | '/staff-help/'
     | '/access/admins/$adminId'
     | '/access/admins/invite'
     | '/access/approvals/$approvalId'
@@ -1205,10 +1229,12 @@ export interface RootRouteChildren {
   SafetyRiskRoute: typeof SafetyRiskRoute
   SafetySanctionsRoute: typeof SafetySanctionsRoute
   SignInMfaRoute: typeof SignInMfaRoute
+  StaffHelpArticleIdRoute: typeof StaffHelpArticleIdRoute
   SupportFeedbackRoute: typeof SupportFeedbackRoute
   SupportMacrosRoute: typeof SupportMacrosRoute
   MembersIndexRoute: typeof MembersIndexRoute
   SignInIndexRoute: typeof SignInIndexRoute
+  StaffHelpIndexRoute: typeof StaffHelpIndexRoute
   AccessAdminsAdminIdRoute: typeof AccessAdminsAdminIdRoute
   AccessAdminsInviteRoute: typeof AccessAdminsInviteRoute
   AccessApprovalsApprovalIdRoute: typeof AccessApprovalsApprovalIdRoute
@@ -1525,6 +1551,20 @@ declare module '@tanstack/react-router' {
       path: '/sign-in/mfa'
       fullPath: '/sign-in/mfa'
       preLoaderRoute: typeof SignInMfaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff-help/': {
+      id: '/staff-help/'
+      path: '/staff-help'
+      fullPath: '/staff-help/'
+      preLoaderRoute: typeof StaffHelpIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/staff-help/$articleId': {
+      id: '/staff-help/$articleId'
+      path: '/staff-help/$articleId'
+      fullPath: '/staff-help/$articleId'
+      preLoaderRoute: typeof StaffHelpArticleIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/support/feedback': {
@@ -1965,10 +2005,12 @@ const rootRouteChildren: RootRouteChildren = {
   SafetyRiskRoute: SafetyRiskRoute,
   SafetySanctionsRoute: SafetySanctionsRoute,
   SignInMfaRoute: SignInMfaRoute,
+  StaffHelpArticleIdRoute: StaffHelpArticleIdRoute,
   SupportFeedbackRoute: SupportFeedbackRoute,
   SupportMacrosRoute: SupportMacrosRoute,
   MembersIndexRoute: MembersIndexRoute,
   SignInIndexRoute: SignInIndexRoute,
+  StaffHelpIndexRoute: StaffHelpIndexRoute,
   AccessAdminsAdminIdRoute: AccessAdminsAdminIdRoute,
   AccessAdminsInviteRoute: AccessAdminsInviteRoute,
   AccessApprovalsApprovalIdRoute: AccessApprovalsApprovalIdRoute,

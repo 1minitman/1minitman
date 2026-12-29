@@ -11,7 +11,7 @@ import { secureHeaders } from 'hono/secure-headers';
 import type { Env } from './config/env';
 import { createSystemRouter, type CheckReadiness, type CheckWorker } from './modules/system';
 import { bodyLimits, type BodyLimitName, type BodyLimitValue } from './platform/body-limit';
-import { edgeCity, requestContext } from './platform/http/middleware';
+import { defaultNoStore, edgeCity, requestContext } from './platform/http/middleware';
 import { errorHandler, notFoundHandler } from './platform/http/problem';
 import { createRouter } from './platform/http/router';
 import type { Logger } from './platform/logger';
@@ -84,6 +84,9 @@ export const createApp = (deps: AppDeps) => {
   const app = createRouter();
   const surfaceDeps = deps.surfaces;
 
+  // P-1116 (TRX-890): first, so every response leaves with `Cache-Control: no-store` unless an
+  // allow-listed route chose a cacheable value (`cacheFor`, platform/http/cache.ts).
+  app.use('*', defaultNoStore());
   app.use('*', requestContext(deps.logger));
   // The request span, error report and rollup entry; before the origin lock, so refusals count.
   app.use(

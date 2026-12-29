@@ -1,5 +1,6 @@
 import {
   type AdminCaseDetailSchema,
+  type AdminCaseLadderSchema,
   type AdminCaseReasonSchema,
   type AdminMacroSchema,
   CASE_DECISIONS,
@@ -12,11 +13,14 @@ import { LIMITS } from './rbac';
 // decision, a reason code from `GET /cases/reasons` (P-0807) and only the decisions the server
 // accepts with it, the member's message (the reason's own), the length and scope of a restriction
 // or suspension, a note, and the reviewer's own reason: typed, never prefilled (coordinator,
-// 21 Dec 2026). The ladder's suggestion is known only when decide refuses a decision off it
-// (422 on `off_ladder_reason`, GAP-MOD09-89); the panel then asks why and sends again.
+// 21 Dec 2026). P-1200 (GAP-MOD09-89): the ladder's suggestion for the reason is read before the
+// decision (`GET /cases/{id}/ladder`) and shown; a decision off it asks why before it is sent. A
+// 422 on `off_ladder_reason` (the ladder read failed, or moved on) still asks and sends again.
 
 export type AdminCaseDetail = z.infer<typeof AdminCaseDetailSchema>;
 export type CaseReason = z.infer<typeof AdminCaseReasonSchema>;
+export type CaseLadder = z.infer<typeof AdminCaseLadderSchema>;
+export type LadderSuggestion = NonNullable<CaseLadder['items'][number]['suggestion']>;
 export type CaseDecision = (typeof CASE_DECISIONS)[number];
 export type RestrictionScope = (typeof RESTRICTION_SCOPES)[number];
 export type SafetyMacro = z.infer<typeof AdminMacroSchema>;
@@ -44,7 +48,7 @@ export interface DecideDraft {
   /** Restrict only; empty: every scope (the API's default). */
   scope: RestrictionScope[];
   note: string;
-  /** Asked for only after decide says the decision leaves the ladder. */
+  /** Asked for when the decision leaves the ladder: seen before sending, or said by decide. */
   offLadderReason: string;
   needsOffLadder: boolean;
   /** P-0790: the macro the draft came from; dropped when the decision changes (GAP-MOD09-76). */
@@ -143,6 +147,36 @@ export const decideBody = (
     ...(ladderVersion !== undefined ? { ladder_version: ladderVersion } : {}),
     reason: adminReason.trim(),
   };
+};
+
+/**
+ * P-1200: the ladder's suggestion for the draft's reason, for a decision that acts on the member
+ * (rule 26 judges sanctions only); null without one, or before the ladder is read.
+ */
+export const ladderSuggestion = (
+  ladder: CaseLadder | undefined,
+  draft: Pick<DecideDraft, 'decision' | 'reasonCode'>,
+): LadderSuggestion | null => {
+  if (!ladder || draft.decision === '' || !MEMBER_DECISIONS.has(draft.decision)) return null;
+  return ladder.items.find((item) => item.reason_code === draft.reasonCode)?.suggestion ?? null;
+};
+
+/**
+ * Rule 26 as decide applies it (`offLadder`, coordinator 14 Dec 2026): another action, or another
+ * length (none counts as a length), leaves the ladder; the restriction scope does not.
+ */
+export const leavesLadder = (
+  draft: Pick<DecideDraft, 'decision' | 'durationHours'>,
+  suggestion: LadderSuggestion | null,
+): boolean => {
+  if (!suggestion || draft.decision === '') return false;
+  const hours =
+    TIMED_DECISIONS.has(draft.decision) && draft.durationHours.trim() !== ''
+      ? Number(draft.durationHours.trim())
+      : null;
+  return (
+    suggestion.step.action !== draft.decision || (suggestion.step.duration_hours ?? null) !== hours
+  );
 };
 
 /** Only the claimer decides, and only a case still open to a decision. */

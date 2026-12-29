@@ -1,0 +1,4 @@
+{
+  "legal.version": "Version {version}",
+  "legal.versionEffective": "Version {version}, in effect from {date}"
+}
