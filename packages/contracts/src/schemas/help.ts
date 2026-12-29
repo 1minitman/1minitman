@@ -60,6 +60,11 @@ export const HelpArticlePageSchema = z
 
 export const HelpArticleSchema = z
   .object({
+    /**
+     * The article served (in the locale served), P-1215 (TRX-989): H1A sends it as
+     * `help_article_id` on the ticket its "No → Chat with us" opens (MOD-14 plan, H1A).
+     */
+    id: z.uuid(),
     ...HelpArticleSummarySchema.shape,
     steps: z.array(z.unknown()),
     body_md: z.string().nullable(),

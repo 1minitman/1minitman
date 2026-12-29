@@ -18,16 +18,22 @@ export const STANDING_KEY = ['me', 'account-status'] as const;
 
 export interface StandingCalls {
   read: () => Promise<Standing>;
-  appeal: (restrictionId: string, text: string) => Promise<Appeal>;
+  /** P-1168: `key` is the appeal's `Idempotency-Key`, so a retry gets the first appeal back. */
+  appeal: (restrictionId: string, text: string, key?: string) => Promise<Appeal>;
 }
 
 export const createStandingCalls = (client: SignedClient): StandingCalls => ({
   read: async () =>
     parseResponse(AccountStandingSchema, (await client.GET('/v1/me/account-status')).data),
-  appeal: async (restrictionId, text) =>
+  appeal: async (restrictionId, text, key) =>
     parseResponse(
       AppealSchema,
-      (await client.POST('/v1/appeals', { body: { restriction_id: restrictionId, text } })).data,
+      (
+        await client.POST('/v1/appeals', {
+          ...(key ? { params: { header: { 'idempotency-key': key } } } : {}),
+          body: { restriction_id: restrictionId, text },
+        })
+      ).data,
     ),
 });
 

@@ -9,9 +9,14 @@ import { create } from 'zustand';
  */
 interface NetworkState {
   online: boolean | null;
+  /**
+   * NetInfo's connection type (`wifi`, `cellular`, …); null until known. A change while online is
+   * a new connection, which the socket checks (P-1165).
+   */
+  type: string | null;
 }
 
-export const useNetworkStore = create<NetworkState>()(() => ({ online: null }));
+export const useNetworkStore = create<NetworkState>()(() => ({ online: null, type: null }));
 
 /**
  * Connected to a network that is not known to be without internet. `isInternetReachable` is
@@ -25,7 +30,7 @@ export const isOnline = (state: Pick<NetInfoState, 'isConnected' | 'isInternetRe
 export const watchNetwork = (): (() => void) =>
   NetInfo.addEventListener((state) => {
     const online = isOnline(state);
-    useNetworkStore.setState({ online });
+    useNetworkStore.setState({ online, type: state.type });
     onlineManager.setOnline(online);
   });
 

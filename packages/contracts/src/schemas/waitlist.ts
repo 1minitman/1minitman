@@ -68,3 +68,28 @@ export const WaitlistConfirmedSchema = z
   .meta({ id: 'WaitlistConfirmed' });
 
 export type WaitlistJoinRequest = z.infer<typeof WaitlistJoinRequestSchema>;
+
+/**
+ * The waitlist unsubscribe (P-1178; TRX-952; GAP-MOD15-24): the link in every waitlist e-mail but
+ * W01 carries one token for one entry; posting it takes the address off the list. 32 random bytes,
+ * base64url without padding; only its SHA-256 is stored.
+ */
+export const WaitlistUnsubscribeTokenSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{43}$/)
+  .meta({
+    id: 'WaitlistUnsubscribeToken',
+    description: 'The token from the unsubscribe link of a waitlist e-mail.',
+  });
+
+export const WaitlistUnsubscribeRequestSchema = z
+  .object({ token: WaitlistUnsubscribeTokenSchema })
+  .strict()
+  .meta({ id: 'WaitlistUnsubscribeRequest' });
+
+/** One answer for every token: unsubscribed now, before, expired or never issued. */
+export const WaitlistUnsubscribedSchema = z
+  .object({ status: z.literal('received') })
+  .meta({ id: 'WaitlistUnsubscribed' });
+
+export type WaitlistUnsubscribeRequest = z.infer<typeof WaitlistUnsubscribeRequestSchema>;

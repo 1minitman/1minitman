@@ -113,12 +113,14 @@ export interface paths {
         put?: never;
         /**
          * Accept a request (H7, H8)
-         * @description Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001).
+         * @description Opens the conversation (`state` `open`, `opened_via` `dm_accepted`) and uses a slot (rule 18): 403 `conversation_limit` at the limit (upsell `D15` Premium or Gold), 403 `entitlement` without `chat.full`. 409 `not_pending` when the request was already answered or expired. Sends `request.updated`. Carries the fair-use `notice` past the Gold soft cap (TRX-001). An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -162,7 +164,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -217,12 +219,14 @@ export interface paths {
         put?: never;
         /**
          * Decline a request (H7)
-         * @description The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired.
+         * @description The conversation closes with `closed_reason` `declined`; sends `request.updated` and `conversation.closed`. 409 `not_pending` when the request was already answered or expired. An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -264,7 +268,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `not_pending`: Not pending; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

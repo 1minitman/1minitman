@@ -10,6 +10,7 @@ import {
 import { and, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { defineKeysetList, type ListPage } from '../../../platform/pagination';
+import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
 
@@ -25,6 +26,8 @@ type Page<T> = ListPage & { items: T[] };
 export const SUBSCRIPTION_VIEW_ACTION = 'billing.subscription.view';
 export const TRANSACTION_VIEW_ACTION = 'billing.transaction.view';
 export const WEBHOOK_VIEW_ACTION = 'billing.webhook.view';
+/** P-1043 (TRX-819): the admin receipt-PDF link, audited as the member's own receipt download is. */
+export const INVOICE_DOWNLOAD_ACTION = 'billing.invoice.download';
 /** The billing providers whose webhook events A19 shows. */
 export const BILLING_WEBHOOK_PROVIDERS = ['revenuecat', 'flutterwave'] as const;
 /** Drift rows shown at most (`v_role_drift` should be empty). */
@@ -240,8 +243,22 @@ const SUBSCRIPTION_COLUMNS = (extra: SQL = sql``) => sql`
          subscriptions.cancel_at_period_end, subscriptions.grace_ends_at, subscriptions.trial_end,
          subscriptions.scheduled_plan_code::text AS scheduled_plan,
          subscriptions.scheduled_change_at, subscriptions.paused_reason,
+         (SELECT e.details ->> 'trial_flag' FROM subscription_events e
+           WHERE e.subscription_id = subscriptions.id AND e.details ->> 'trial_flag' IS NOT NULL
+           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS trial_flag,
          subscriptions.created_at${extra}
     FROM subscriptions`;
+
+/** P-1203: subscriptions with a flagged store trial (`any`, or that flag). */
+const trialFlagged = (flag: string | undefined) =>
+  flag === undefined
+    ? undefined
+    : sql`EXISTS (SELECT 1 FROM subscription_events e
+                  WHERE e.subscription_id = subscriptions.id
+                    AND ${flag === 'any' ? sql`e.details ->> 'trial_flag' IS NOT NULL` : sql`e.details ->> 'trial_flag' = ${flag}`})`;
+/** A stored flag, or null: an unknown value is not passed on (the contract's two only). */
+const trialFlagOf = (value: unknown) =>
+  value === 'trial_already_used' || value === 'identity_unavailable' ? value : null;
 const subscriptionOf = (r: Row) => ({
   id: r.id as string,
   user_id: r.user_id as string,
@@ -257,6 +274,7 @@ const subscriptionOf = (r: Row) => ({
   scheduled_plan: (r.scheduled_plan ?? null) as 'free' | 'premium' | 'gold' | null,
   scheduled_change_at: isoOrNull(r.scheduled_change_at),
   paused_reason: (r.paused_reason ?? null) as 'suspension' | 'store_pause' | 'admin' | null,
+  trial_flag: trialFlagOf(r.trial_flag),
   created_at: iso(r.created_at),
 });
 
@@ -351,17 +369,27 @@ export const createAdminBillingStore = (database: Database) => {
   // Plain reads run on the admin pool without a transaction (rule 37 audits writes; the reads
   // of a member's billing go through `audited`).
   const read = <T>(fn: (tx: Tx) => Promise<T>) => fn(database.db as unknown as Tx);
-  /** An audited detail read: null (nothing audited) when the row does not exist. */
+  /**
+   * An audited detail read: null (nothing audited) when the row does not exist. P-1043 (TRX-819):
+   * `after` names the member the row belongs to (`member_id`), so the row says whose billing was
+   * read.
+   */
   const audited = async <T>(
     context: AuditContext,
     fn: (tx: Tx) => Promise<T | null>,
-    entry: (value: T) => { action: string; targetType: string; targetId: string },
+    entry: (value: T) => {
+      action: string;
+      targetType: string;
+      targetId: string;
+      after?: Record<string, unknown>;
+      plain?: readonly string[];
+    },
   ): Promise<T | null> => {
     try {
       return await withAuditedAdminTx(database, context, async (tx, audit) => {
         const value = await fn(tx);
         if (value === null) throw new NotFound();
-        await audit({ ...entry(value), before: null, after: null });
+        await audit({ after: null, ...entry(value), before: null });
         return value;
       });
     } catch (error) {
@@ -391,7 +419,13 @@ export const createAdminBillingStore = (database: Database) => {
   return {
     subscriptions: (
       context: AuditContext,
-      q: ListQuery & { user_id?: string; status?: string; provider?: string; environment?: string },
+      q: ListQuery & {
+        user_id?: string;
+        status?: string;
+        provider?: string;
+        environment?: string;
+        trial_flag?: string;
+      },
     ) =>
       memberRead(context, q.user_id, (tx) =>
         pageOf(
@@ -406,6 +440,7 @@ export const createAdminBillingStore = (database: Database) => {
               ? undefined
               : sql`subscriptions.provider::text = ${q.provider}`,
             eq(sql`subscriptions.environment`, q.environment),
+            trialFlagged(q.trial_flag),
           ],
           subscriptionOf,
         ),
@@ -425,7 +460,7 @@ export const createAdminBillingStore = (database: Database) => {
             tx,
             sql`
             SELECT event::text AS event, from_plan::text AS from_plan, to_plan::text AS to_plan,
-                   occurred_at
+                   details ->> 'trial_flag' AS trial_flag, occurred_at
               FROM subscription_events WHERE subscription_id = ${id}::uuid ORDER BY id`,
           );
           const grants = await rows(
@@ -459,6 +494,7 @@ export const createAdminBillingStore = (database: Database) => {
               event: e.event as string,
               from_plan: (e.from_plan ?? null) as 'free' | 'premium' | 'gold' | null,
               to_plan: (e.to_plan ?? null) as 'free' | 'premium' | 'gold' | null,
+              trial_flag: trialFlagOf(e.trial_flag),
               occurred_at: iso(e.occurred_at),
             })),
             grants: grants.map((g) => ({
@@ -492,6 +528,9 @@ export const createAdminBillingStore = (database: Database) => {
           action: SUBSCRIPTION_VIEW_ACTION,
           targetType: 'subscriptions',
           targetId: v.subscription.id,
+          // P-1043 (TRX-819): whose subscription was read.
+          after: { member_id: v.subscription.user_id },
+          plain: ['member_id'],
         }),
       ),
 
@@ -569,6 +608,9 @@ export const createAdminBillingStore = (database: Database) => {
           action: TRANSACTION_VIEW_ACTION,
           targetType: 'transactions',
           targetId: v.transaction.id,
+          // P-1043 (TRX-819): whose payment was read.
+          after: { member_id: v.transaction.user_id },
+          plain: ['member_id'],
         }),
       ),
 
@@ -617,16 +659,42 @@ export const createAdminBillingStore = (database: Database) => {
         ),
       ),
 
-    /** The storage key of a rendered receipt, null while unrendered, or 'not_found'. */
-    invoiceKey: (id: string) =>
-      read(async (tx) => {
-        const [row] = await rows(
-          tx,
-          sql`SELECT pdf_storage_key AS key FROM invoices WHERE id = ${id}::uuid`,
-        );
-        if (!row) return 'not_found' as const;
-        return { key: (row.key ?? null) as string | null };
-      }),
+    /**
+     * P-1043 (TRX-819): a rendered receipt's link, signed by `sign`, and one
+     * `billing.invoice.download` row (the invoice; `after: { member_id }`) in the transaction that
+     * reads it. Null when there is no such invoice; `not_rendered` while it has no PDF. A refusal
+     * (`sign` throws when no bucket is set) rolls back, so only a link given is audited.
+     */
+    invoiceDownload: async <T>(
+      context: AuditContext,
+      id: string,
+      sign: (key: string) => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await withAuditedAdminTx(database, context, async (tx, audit) => {
+          const [row] = await rows(
+            tx,
+            sql`SELECT pdf_storage_key AS key, user_id::text AS user_id
+                  FROM invoices WHERE id = ${id}::uuid`,
+          );
+          if (!row) throw new NotFound();
+          if (row.key === null || row.key === undefined) throw new ProblemError('not_rendered');
+          const link = await sign(row.key as string);
+          await audit({
+            action: INVOICE_DOWNLOAD_ACTION,
+            targetType: 'invoices',
+            targetId: id,
+            before: null,
+            after: { member_id: row.user_id as string },
+            plain: ['member_id'],
+          });
+          return link;
+        });
+      } catch (error) {
+        if (error instanceof NotFound) return null;
+        throw error;
+      }
+    },
 
     drift: () =>
       read(async (tx) => {
@@ -752,7 +820,8 @@ export const createAdminBillingStore = (database: Database) => {
           await rows(
             tx,
             sql`
-          SELECT prices.id::text AS id, products.code AS product, prices.version,
+          SELECT prices.id::text AS id, products.code AS product,
+                 products.plan_code::text AS plan, prices.version,
                  prices.provider::text AS provider, prices.provider_product_id,
                  prices.amount_usd_cents, prices.interval::text AS interval, prices.trial_days,
                  prices.valid_from, prices.valid_to, prices.is_active
@@ -763,6 +832,7 @@ export const createAdminBillingStore = (database: Database) => {
         ).map((p) => ({
           id: p.id as string,
           product: p.product as string,
+          plan: (p.plan ?? null) as 'free' | 'premium' | 'gold' | null,
           version: num(p.version),
           provider: p.provider as never,
           provider_product_id: p.provider_product_id as string,

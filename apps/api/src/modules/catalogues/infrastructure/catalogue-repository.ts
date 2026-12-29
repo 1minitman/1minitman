@@ -3,6 +3,7 @@ import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
 import { auditVerb, contentEtag, type CatalogueDef } from '../domain/definitions';
+import { queueLanguageSiteBuild, type LanguageSiteQueue } from './site-rebuild';
 
 // The admin side of the catalogues (MOD-02-API-07): reads, and the writes that need no approval,
 // each in one audited transaction (rule 18; [ADM §1.2–§1.4]). Table and column names come from
@@ -102,7 +103,20 @@ class Stop extends Error {
   }
 }
 
-export const createCatalogueRepository = (database: Database): CatalogueRepository => {
+/** The admin making the change (an admin context always has one). */
+const adminOf = (context: AuditContext): string | undefined =>
+  context.actorKind === 'admin' ? context.adminId : undefined;
+
+export interface CatalogueRepositoryOptions {
+  /** P-1176 (GAP-MOD15-36): queues the site build a language change needs; tests replace it. */
+  queueSiteBuild?: LanguageSiteQueue;
+}
+
+export const createCatalogueRepository = (
+  database: Database,
+  options: CatalogueRepositoryOptions = {},
+): CatalogueRepository => {
+  const queueSiteBuild = options.queueSiteBuild ?? queueLanguageSiteBuild;
   const read = async (query: SQL): Promise<Row[]> =>
     (await database.db.execute(query)) as unknown as Row[];
 
@@ -182,6 +196,8 @@ export const createCatalogueRepository = (database: Database): CatalogueReposito
               sql`, `,
             )})
             RETURNING ${selectList(d)}`)) as unknown as Row[];
+          // P-1176 (GAP-MOD15-36): a language the website shows is built into it.
+          if (d.type === 'languages') await queueSiteBuild(tx, null, row!, adminOf(context));
           await audit({
             action: `catalogue.${d.resource}.create`,
             targetType: d.resource,
@@ -225,6 +241,8 @@ export const createCatalogueRepository = (database: Database): CatalogueReposito
                )}
              WHERE ${sql.identifier(d.id.column)} = ${idValue(d, id)}
             RETURNING ${selectList(d)}`)) as unknown as Row[];
+          // P-1176 (GAP-MOD15-36): a change to the website's languages is built into it.
+          if (d.type === 'languages') await queueSiteBuild(tx, before, after!, adminOf(context));
           await audit({
             action: `catalogue.${d.resource}.${auditVerb(before, changes)}`,
             targetType: d.resource,

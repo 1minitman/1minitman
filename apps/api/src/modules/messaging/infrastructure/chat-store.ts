@@ -190,7 +190,10 @@ export const postgresChatReader = (database: Database): ChatReader => {
               FROM conversations c
               JOIN conversation_participants cp
                 ON cp.conversation_id = c.id AND cp.user_id = ${memberId}::uuid
-             WHERE c.state <> 'closed' AND cp.hidden_at IS NULL ${scope}
+             -- P-1145: closed_at IS NULL, not state <> 'closed' (the same rows by the conversations
+             -- CHECK): that predicate matches uq_conv_live_pair, which the planner then scans whole
+             -- under the member read policy (migration 0334).
+             WHERE c.closed_at IS NULL AND cp.hidden_at IS NULL ${scope}
           ), hits AS (
             SELECT m.id AS conversation_id, m.other, 'nickname' AS matched, NULL::uuid AS message_id,
                    NULL::text AS body, NULL::timestamptz AS message_created_at,

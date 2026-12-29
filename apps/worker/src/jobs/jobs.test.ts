@@ -47,6 +47,7 @@ test('retention.purge runs media, unsubscribe tokens, report and appeal evidence
   expect(retentionParts.map((part) => [part.name, part.owner])).toEqual([
     ['media', 'MOD-04'],
     ['notifications.unsubscribe_tokens', 'MOD-11'],
+    ['waitlist.unsubscribe_tokens', 'MOD-15'],
     ['report-evidence', 'MOD-09'],
     ['appeal-evidence', 'MOD-09'],
     // P-1053 (TRX-829): the age-check ID, 12 months after the decision (DB-06).

@@ -210,6 +210,8 @@ export const helpArticles = pgTable('help_articles', {
   nativeReviewedBy: uuid('native_reviewed_by'),
   nativeReviewedAt: timestamp('native_reviewed_at', TIMESTAMPTZ),
   fallbackToEn: boolean('fallback_to_en').notNull().default(false),
+  /** TRX-108 (P-1201, migration 0345): who reads the article; ck_help_articles_audience. */
+  audience: text().$type<'member' | 'staff'>().notNull().default('member'),
 });
 
 /** "Was this helpful?": a member (`user_id`) or a hashed visitor (`anon_device_hash`). */

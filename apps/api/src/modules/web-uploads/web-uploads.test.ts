@@ -36,6 +36,8 @@ const SEEDED = {
     'application/pdf',
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   ],
+  // P-1179 (0343): a story photo is a JPEG until images are re-encoded (DEC-036).
+  storyPhotoTypes: ['image/jpeg'],
 };
 
 describe('the limits', () => {
@@ -47,6 +49,7 @@ describe('the limits', () => {
         contact_attachment: SEEDED.contactTypes,
         safety_evidence: SEEDED.evidenceTypes,
         cv: SEEDED.cvTypes,
+        story_photo: ['image/jpeg'],
       },
     });
     const wild = parseLimits({
@@ -58,7 +61,12 @@ describe('the limits', () => {
     expect(wild).toEqual({
       maxBytes: 5_242_880,
       urlTtlSeconds: 60,
-      mimeTypes: { contact_attachment: ['image/png'], safety_evidence: [], cv: [] },
+      mimeTypes: {
+        contact_attachment: ['image/png'],
+        safety_evidence: [],
+        cv: [],
+        story_photo: [],
+      },
     });
     expect(
       parseLimits({
@@ -76,11 +84,12 @@ describe('the limits', () => {
     expect(pdfRefused('production', 'safety_evidence', 'image/png')).toBe(false);
     expect(pdfRefused('production', 'contact_attachment', 'application/pdf')).toBe(false);
     expect(pdfRefused('production', 'safety_evidence', 'application/pdf', true)).toBe(false);
-    expect([formOf('contact_attachment'), formOf('safety_evidence'), formOf('cv')]).toEqual([
-      'contact',
-      'safety_report',
-      'careers_apply',
-    ]);
+    expect([
+      formOf('contact_attachment'),
+      formOf('safety_evidence'),
+      formOf('cv'),
+      formOf('story_photo'),
+    ]).toEqual(['contact', 'safety_report', 'careers_apply', 'story_submission']);
     // P-0859: a PDF CV is not refused (it opens only after a clean scan, as a download).
     expect(pdfRefused('production', 'cv', 'application/pdf')).toBe(false);
   });
@@ -153,7 +162,7 @@ const setup = async (
         }),
   });
   app.route('/', site);
-  const token = async (form: 'contact' | 'safety_report') => {
+  const token = async (form: 'contact' | 'safety_report' | 'story_submission') => {
     const res = await app.request(`/public/v1/forms/${form}/token`);
     const body = (await res.json()) as { token: string };
     now += 5_000;
@@ -292,6 +301,55 @@ describe('POST /public/v1/uploads', () => {
       errors: [{ path: 'mime_type', code: 'not_allowed' }],
     });
     expect(prod.rows).toEqual([]);
+  });
+
+  test('P-1179: a story photo is a JPEG under the story share form; any other type is 415, over the cap 413', async () => {
+    const { token, upload, declared, rows } = await setup({ limits: { maxBytes: 4096 } });
+    const ok = await upload({
+      form_token: await token('story_submission'),
+      purpose: 'story_photo',
+      mime_type: 'image/jpeg',
+      bytes: 4096,
+    });
+    expect(ok.status).toBe(201);
+    expect(rows).toEqual([
+      expect.objectContaining({ purpose: 'story_photo', mimeType: 'image/jpeg' }),
+    ]);
+    expect(declared[0]!.declaration.key).toMatch(/^web\/story_photo\//);
+    // W27 lists PNG, HEIC and WebP too, but only a JPEG loses its metadata before it is clean.
+    for (const mimeType of ['image/png', 'image/heic', 'image/webp', 'application/pdf']) {
+      const res = await upload({
+        form_token: await token('story_submission'),
+        purpose: 'story_photo',
+        mime_type: mimeType,
+        bytes: 10,
+      });
+      expect({ mimeType, status: res.status }).toEqual({ mimeType, status: 415 });
+    }
+    const big = await upload({
+      form_token: await token('story_submission'),
+      purpose: 'story_photo',
+      mime_type: 'image/jpeg',
+      bytes: 4097,
+    });
+    expect(big.status).toBe(413);
+    // Past the schema's 5 MiB: refused before any limit is read.
+    const huge = await upload({
+      form_token: await token('story_submission'),
+      purpose: 'story_photo',
+      mime_type: 'image/jpeg',
+      bytes: 5_242_881,
+    });
+    expect(huge.status).toBe(422);
+    // A contact form's token does not take a story photo: the purpose picks the form.
+    const other = await upload({
+      form_token: await token('contact'),
+      purpose: 'story_photo',
+      mime_type: 'image/jpeg',
+      bytes: 10,
+    });
+    expect(other.status).toBe(404);
+    expect(rows).toHaveLength(1);
   });
 
   test('the purpose picks the form: a token for the other form is refused (404)', async () => {

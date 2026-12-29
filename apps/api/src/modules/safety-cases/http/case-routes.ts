@@ -4,6 +4,7 @@ import {
   adminCaseClaimRoute,
   adminCaseDecideRoute,
   adminCaseGetRoute,
+  adminCaseLadderRoute,
   adminCaseListRoute,
   adminCaseReasonsRoute,
   adminCaseReleaseRoute,
@@ -65,6 +66,8 @@ export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router =>
     ...write(CASES_CLAIM),
   );
   router.on('POST', '/cases/:id/assign', ...write(CASES_ASSIGN));
+  // P-1200 (GAP-MOD09-89): the ladder's suggestion is for deciding, so cases.claim.
+  router.on('GET', '/cases/:id/ladder', guard(CASES_CLAIM));
 
   const service = (): SafetyCases => {
     if (!deps.cases) throw new ProblemError('dependency_unavailable');
@@ -95,6 +98,14 @@ export const mountCaseRoutes = (router: Router, deps: CaseRoutesDeps): Router =>
   router.openapi(adminCaseReasonsRoute, async (c) =>
     c.json((await service().reasons()) as never, 200),
   );
+
+  router.openapi(adminCaseLadderRoute, async (c) => {
+    const cases = service();
+    return c.json(
+      (await cases.ladder(await actor(c, CASES_CLAIM), c.req.valid('param').id)) as never,
+      200,
+    );
+  });
 
   router.openapi(adminCaseGetRoute, async (c) => {
     const cases = service();

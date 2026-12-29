@@ -24,7 +24,10 @@ export const Locked = ({ until, go }: { until: string; go: (step: Step) => void 
       data-testid="locked"
     >
       <p className="flex items-baseline gap-2">
+        {/* P-1181: a timer may carry a name (axe `aria-prohibited-attr`); its region is not live,
+            so the tick every second is not read out. */}
         <span
+          role="timer"
           aria-label={t('auth.locked.timerLabel')}
           className="text-[32px] font-extrabold tabular-nums"
           data-testid="locked.timer"

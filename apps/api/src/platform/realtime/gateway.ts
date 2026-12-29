@@ -374,6 +374,9 @@ export const createWebSocketGateway = (deps: WebSocketGatewayDeps) => {
       await registry.refresh(principal.memberId, ws.data.connectionId);
       ws.data.lastHeartbeatAt = now();
       await deps.onHeartbeat?.(principal);
+      // P-1170 (TRX-944): a heartbeat that carries an id is answered with that id, so the client
+      // can tell a live socket from a dead one. One without an id still gets nothing back.
+      if (frame.id) send(ws, { type: PRESENCE_HEARTBEAT, id: frame.id, data: {} });
     } catch (error) {
       logger.error('realtime store unavailable on heartbeat, closing websocket', {
         error: message(error),

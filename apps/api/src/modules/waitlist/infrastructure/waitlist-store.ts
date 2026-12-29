@@ -36,10 +36,18 @@ export interface WaitlistJoin {
 }
 
 export interface WaitlistStore {
-  /** Records the join and queues W01 when one is due; `city_live` for a live city. */
+  /**
+   * Records the join and queues W01 when one is due (a first join, or a rejoin of an entry that
+   * left the list: a fresh double opt-in, P-1178); `city_live` for a live city.
+   */
   join(input: WaitlistJoin): Promise<'submitted' | 'city_live'>;
   /** Confirms by the W01 token; the same for every token. */
   confirm(token: string): Promise<void>;
+  /**
+   * Leaves the list by the token of a waitlist e-mail's unsubscribe link (P-1178, TRX-952): the
+   * same for every token, live, used, expired or unknown.
+   */
+  unsubscribe(token: string): Promise<void>;
 }
 
 export interface WaitlistStoreDeps {
@@ -96,13 +104,9 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
           const id = made!.id;
           const encoder = new TextEncoder();
           const token = newToken();
-          const [identifier, recipient, sealedToken] = await Promise.all([
-            cipher.encrypt(IDENTIFIER_COLUMN, id, encoder.encode(email)),
-            cipher.encrypt(RECIPIENT_COLUMN, id, encoder.encode(email)),
-            cipher.encrypt(TOKEN_COLUMN, id, encoder.encode(token)),
-          ]);
+          const identifier = await cipher.encrypt(IDENTIFIER_COLUMN, id, encoder.encode(email));
           const [result] = (await tx.execute(sql`
-            SELECT outcome, confirm_due FROM waitlist_join(
+            SELECT outcome, entry_id::text AS entry_id, confirm_due FROM waitlist_join(
               ${id}::uuid, 'email', ${bytes(addressHash(email))}, ${bytes(identifier)},
               ${input.cityId ?? null}::int, ${input.cityText ?? null}, ${input.country},
               ${input.locale}::app_locale, ${input.marketingOptIn}, ${bytes(tokenHash(token))},
@@ -110,10 +114,18 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
               ${input.sourcePage ?? null}, ${bytes(textHash(consent))},
               ${input.consentTextVersion})`)) as unknown as {
             outcome: 'submitted' | 'city_live';
+            entry_id: string | null;
             confirm_due: boolean;
           }[];
           if (result!.outcome === 'city_live') return 'city_live';
           if (result!.confirm_due) {
+            // A new entry is `id`; a rejoin of an entry that left the list (P-1178, a fresh double
+            // opt-in) is that entry's id. The outbox fields are sealed for the entry the mail is for.
+            const entryId = result!.entry_id ?? id;
+            const [recipient, sealedToken] = await Promise.all([
+              cipher.encrypt(RECIPIENT_COLUMN, entryId, encoder.encode(email)),
+              cipher.encrypt(TOKEN_COLUMN, entryId, encoder.encode(token)),
+            ]);
             await enqueueNotification(tx, {
               templateCode: CONFIRM_TEMPLATE,
               recipient: {
@@ -121,11 +133,12 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
                 channel: 'email',
                 addressEncrypted: recipient,
                 addressHash: addressHash(email),
-                sourceId: id,
+                sourceId: entryId,
               },
               locale: input.locale,
               params: { token_enc: Buffer.from(sealedToken).toString('base64') },
-              dedupeKey: `waitlist_confirm:${id}`,
+              // A rejoin's W01 is its own mail, not a repeat of the first join's (`id` is fresh).
+              dedupeKey: entryId === id ? `waitlist_confirm:${id}` : `waitlist_rejoin:${id}`,
             });
           }
           return 'submitted';
@@ -144,6 +157,10 @@ export const postgresWaitlistStore = (deps: WaitlistStoreDeps): WaitlistStore =>
 
     async confirm(token) {
       await database.db.execute(sql`SELECT waitlist_confirm(${bytes(tokenHash(token))})`);
+    },
+
+    async unsubscribe(token) {
+      await database.db.execute(sql`SELECT waitlist_unsubscribe(${bytes(tokenHash(token))})`);
     },
   };
 };

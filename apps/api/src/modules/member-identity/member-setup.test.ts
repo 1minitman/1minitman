@@ -226,6 +226,8 @@ const harness = (options: Options = {}) => {
       });
     },
   };
+  /** P-1155: members whose cached deck lists were dropped. */
+  const dropped: string[] = [];
   const setup = createMemberSetup({
     store,
     legal: {
@@ -270,8 +272,9 @@ const harness = (options: Options = {}) => {
     abuse,
     inviteCodeHash: (code) => `h:${code.trim().toUpperCase()}`,
     ...(options.realClock ? {} : { now: () => NOW }),
+    deckChanged: (memberId) => (dropped.push(memberId), Promise.resolve()),
   });
-  return { setup, state, evaluated };
+  return { setup, state, evaluated, dropped };
 };
 
 describe('rules', () => {
@@ -464,6 +467,15 @@ describe('location', () => {
     expect((await problemOf(noProfile.setup.setLocation(CALLER, gps()))).code).toBe(
       'illegal_state',
     );
+    expect([...early.dropped, ...noProfile.dropped]).toEqual([]);
+  });
+
+  test('P-1155: a saved location drops the member’s cached deck lists', async () => {
+    const h = harness({ nearest: 1, account: { status: 'active' } });
+    expect(h.dropped).toEqual([]);
+    await h.setup.setLocation(CALLER, gps());
+    expect(h.state.location).not.toBeNull();
+    expect(h.dropped).toEqual([MEMBER]);
   });
 });
 

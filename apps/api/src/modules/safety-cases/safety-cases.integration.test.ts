@@ -603,6 +603,25 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
     });
   });
 
+  test('P-1043: a list row carries no subject country and no dispute block; the detail still does', async () => {
+    // P-1043 (TRX-819): the queue never shows them, so only the audited detail answers them.
+    const kase = await chargebackCase('GH');
+    const res = await call(global, 'GET', '/cases?limit=100&kind=payment_risk&country=GH');
+    expect(res.status).toBe(200);
+    const row = ((await json(res)).items as Json[]).find((item) => item.id === kase.caseId);
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty('dispute');
+    expect(Object.keys(row!.subject as Json).sort()).toEqual(['erased', 'nickname', 'user_id']);
+    expect(row).toMatchObject({
+      subject: { user_id: kase.memberId, erased: false },
+      suggestion: { action: 'restrict', source: 'chargeback', reason_code: 'chargeback' },
+    });
+    const detail = await json(await call(global, 'GET', `/cases/${kase.caseId}`));
+    expect(detail.dispute).toMatchObject({ dispute_id: kase.disputeId, amount_usd_cents: 975 });
+    expect(detail.subject).toHaveProperty('country');
+    expect(detail.subject).toHaveProperty('nickname');
+  });
+
   test('rule 23 (P-0870): a moderator confirms the suggestion through the normal sanction path, sourced chargeback; a report case’s restriction is the moderator’s', async () => {
     const kase = await chargebackCase();
     expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
@@ -1004,6 +1023,95 @@ describe.skipIf(!url)('A14 cases on PostgreSQL', () => {
         action: 'warn',
         memberId: next.reported,
         suggested: 'warn',
+      });
+    });
+  });
+
+  test('P-1200 (GAP-MOD09-89): the ladder read is decide’s own suggestion per reason, in rule 15’s scope, with no claim; not audited', async () => {
+    const ladder = {
+      version: 9,
+      categories: Object.fromEntries(
+        SANCTION_CATEGORIES.map((category) => [
+          category,
+          {
+            lookback_days: null,
+            steps:
+              category === 'minor'
+                ? [{ action: 'ban' }]
+                : [{ action: 'warn' }, { action: 'restrict', duration_hours: 24 }],
+          },
+        ]),
+      ),
+    };
+    await withRemoteConfigForTest({ 'safety.sanctions_ladder': ladder }, async () => {
+      const kase = await reportCase();
+      const path = `/cases/${kase.caseId}/ladder`;
+      type Item = { reason_code: string; suggestion: unknown };
+      const read = async (who = global) => {
+        const res = await call(who, 'GET', path);
+        expect(res.status).toBe(200);
+        return (await json(res)) as { ladder_version: number; items: Item[] };
+      };
+      const harassment = (body: { items: Item[] }) =>
+        body.items.find((item) => item.reason_code === 'harassment')!.suggestion;
+
+      // Unclaimed: every reason of /cases/reasons, in its order, with the ladder's version.
+      const audited = [await auditOf(kase.caseId), await auditOf(kase.reported)];
+      const first = await read();
+      expect(first.ladder_version).toBe(9);
+      const reasons = (await json(await call(global, 'GET', '/cases/reasons'))) as {
+        items: { code: string }[];
+      };
+      expect(first.items.map((item) => item.reason_code)).toEqual(
+        reasons.items.map((reason) => reason.code),
+      );
+      expect(harassment(first)).toEqual({ step: { action: 'warn' }, prior: 0 });
+
+      // An earlier harassment warning moves the member one step on.
+      await database.db.execute(sql`
+        INSERT INTO moderation_actions (actor_kind, admin_id, target_user_id, target_type,
+                                        target_id, action, reason_code)
+        VALUES ('admin', ${global.adminId}::uuid, ${kase.reported}::uuid, 'users',
+                ${kase.reported}::uuid, 'warn', 'harassment')`);
+      expect(harassment(await read())).toEqual({
+        step: { action: 'restrict', duration_hours: 24 },
+        prior: 1,
+      });
+      // A plain read: no audit row for the case or the member.
+      expect([await auditOf(kase.caseId), await auditOf(kase.reported)]).toEqual(audited);
+
+      // Decide agrees: the suggested restriction, with the version read, needs no reason.
+      expect((await claim(global, kase.caseId, sanctionApp)).status).toBe(200);
+      const decided = await decide(
+        global,
+        kase.caseId,
+        {
+          decision: 'restrict',
+          member_message_key: 'sanction.harassment',
+          duration_hours: 24,
+          ladder_version: 9,
+        },
+        sanctionApp,
+      );
+      expect(decided.status).toBe(200);
+      expect(applied.at(-1)).toMatchObject({ action: 'restrict', suggested: 'restrict' });
+
+      // Rule 15: the report queue's reviewer reads it; another queue or country does not.
+      const other = await reportCase();
+      expect((await call(reportQueue, 'GET', `/cases/${other.caseId}/ladder`)).status).toBe(200);
+      expect((await call(mediaQueue, 'GET', `/cases/${other.caseId}/ladder`)).status).toBe(404);
+      expect((await call(heardIsland, 'GET', `/cases/${other.caseId}/ladder`)).status).toBe(404);
+      expect((await call(global, 'GET', `/cases/${crypto.randomUUID()}/ladder`)).status).toBe(404);
+      // It is for deciding: cases.read alone is refused.
+      const reader = await makeAdmin('ladderreader', { kind: 'global' }, ['cases.read']);
+      expect((await call(reader, 'GET', `/cases/${other.caseId}/ladder`)).status).toBe(403);
+
+      // A case with no member has nothing to suggest.
+      await database.db.execute(sql`
+        UPDATE moderation_cases SET subject_user_id = NULL WHERE id = ${other.caseId}::uuid`);
+      expect(await json(await call(global, 'GET', `/cases/${other.caseId}/ladder`))).toEqual({
+        ladder_version: 9,
+        items: [],
       });
     });
   });

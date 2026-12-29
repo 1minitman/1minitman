@@ -157,6 +157,13 @@ function Facts({ article }: { article: HelpArticle }) {
                 no: article.helpful_no,
               })}
         </dd>
+        <dt className="text-fg-2">{t('admin.help.column_no_then_chat')}</dt>
+        <dd data-testid="help.no_then_chat">
+          {t('admin.help.no_then_chat_value', {
+            count: article.helpful_no_then_chat,
+            no: article.helpful_no,
+          })}
+        </dd>
         <dt className="text-fg-2">{t('admin.help.last_reviewed')}</dt>
         <dd>{article.last_reviewed_at ? formatDayTime(article.last_reviewed_at) : '—'}</dd>
         {article.locale !== 'en' ? (
@@ -170,7 +177,7 @@ function Facts({ article }: { article: HelpArticle }) {
           </>
         ) : null}
       </dl>
-      <p className="mt-2 text-caption text-fg-2">{t('admin.help.no_chat_count')}</p>
+      <p className="mt-2 text-caption text-fg-2">{t('admin.help.no_then_chat_note')}</p>
     </section>
   );
 }

@@ -77,7 +77,7 @@ export {
   type PublicSiteConfig,
   type SiteConfig,
 } from './application/site-config';
-export { DEFAULT_RETRY_AFTER_SECONDS } from './domain/site-config';
+export { DEFAULT_RETRY_AFTER_SECONDS, siteLocales, type LanguageRow } from './domain/site-config';
 export { createPostgresSiteConfigSource } from './infrastructure/postgres-site-config-source';
 export {
   mountSiteConfigRoutes,

@@ -104,6 +104,16 @@ describe('DataTable', () => {
     expect(onSortChange).toHaveBeenCalledExactlyOnceWith({ columnId: 'joined', direction: 'asc' });
   });
 
+  it('P-1181: the selection column header keeps its name in text for phones, where the box hides', () => {
+    render(<Table />);
+    const header = screen.getAllByRole('columnheader')[0]!;
+    // Below `sm` the box is hidden (`max-sm:hidden`) and the text shows to screen readers only
+    // (the header row is `sr-only` there); from `sm` up the box carries the name.
+    const text = within(header).getByText('Select all 3 on this page');
+    expect(text).toHaveClass('sm:hidden');
+    expect(within(header).getByRole('checkbox').closest('.max-sm\\:hidden')).not.toBeNull();
+  });
+
   it('selects the page from the header box, named for the page and never for all results', async () => {
     const user = userEvent.setup();
     render(<Table />);

@@ -68,6 +68,7 @@ import {
   mountCmsAdminRoutes,
   mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
+  mountCmsStoryPhotoAdminRoutes,
   mountCmsPublicContentRoutes,
   mountCmsPublishingAdminRoutes,
   mountCmsSettingsAdminRoutes,
@@ -75,6 +76,7 @@ import {
   type CmsPublicContentDeps,
   type PublishingStore,
   type CmsMediaService,
+  type CmsStoryPhotoService,
   type CmsSettingsStore,
   type CmsStore,
   type LinkChecker,
@@ -670,6 +672,8 @@ export interface SurfaceDeps {
     store?: CmsStore;
     settings?: CmsSettingsStore;
     media?: CmsMediaService;
+    /** P-1187 (TRX-961): a story share's photos promoted into its story. */
+    storyPhotos?: CmsStoryPhotoService;
     /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
     collections?: CmsCollectionsStore;
     linkChecker?: LinkChecker;
@@ -1110,6 +1114,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountIntroRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
       ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // MOD-08-API-07: read marking, settings, reactions and delete.
@@ -1185,7 +1190,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
-    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
+    mountStandingRoutes(router, {
+      ...deps.memberStanding,
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+    });
     mountAgeCheckSubmitRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAgeCheck ? { submitter: deps.memberAgeCheck } : {}),
@@ -1236,6 +1245,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountWaitlistRoutes(router, {
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
+      // P-1178: the unsubscribe link's GET sends a person to the website's page.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
     mountConsentReceiptRoutes(router, {
@@ -1341,6 +1352,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+      // P-1177: the campaign QR's short URL base.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-15-API-06a (P-0854): A29's press link check, journal categories and authors.
     mountCmsCollectionAdminRoutes(router, {
@@ -1374,6 +1387,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.media ? { media: deps.cms.media } : {}),
+    });
+    // P-1187 (TRX-961): A29's story photos, promoted from the story's share and removed again.
+    mountCmsStoryPhotoAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.storyPhotos ? { photos: deps.cms.storyPhotos } : {}),
     });
     // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
     mountCmsSettingsAdminRoutes(router, {

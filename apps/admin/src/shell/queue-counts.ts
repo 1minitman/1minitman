@@ -3,6 +3,7 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { t } from '../lib/i18n';
 import { call } from '../lib/problem';
+import { supportRefreshOf } from '../lib/support';
 
 // A04's queue counts (MOD-00-ADM-03, P-0893; [ADM A04] "Badge review 14 · 3 overdue"): the open
 // and overdue items of each review queue the admin may read, in the admin's scope, beside its
@@ -50,13 +51,21 @@ export const countText = (count: Pick<QueueCount, 'open' | 'overdue'>) =>
     ? t('admin.shell.queue_count_overdue', { open: count.open, overdue: count.overdue })
     : t('admin.shell.queue_count', { open: count.open });
 
+/** Whether a `queue.counts` message is the support inbox's (P-1202), which A04 does not count. */
+const supportQueueEvent = (raw: unknown) =>
+  typeof raw === 'string' && supportRefreshOf('queue.counts', raw) !== undefined;
+
 /** Listens on the console's stream; returns nothing to clean up (the stream closes itself). */
 export const listenForQueueCounts = (
   source: Pick<EventSource, 'addEventListener'>,
   queryClient: Pick<QueryClient, 'invalidateQueries'>,
 ) => {
   for (const event of QUEUE_COUNTS_EVENTS) {
-    source.addEventListener(event, () => {
+    source.addEventListener(event, (message) => {
+      // P-1217: the support inbox's `queue.counts` (P-1202) is not one of A04's counts.
+      if (event === 'queue.counts' && supportQueueEvent((message as MessageEvent<string>).data)) {
+        return;
+      }
       void queryClient.invalidateQueries({ queryKey: ['queue-counts'] });
     });
   }

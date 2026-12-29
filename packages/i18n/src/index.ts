@@ -31,6 +31,7 @@ export { argumentNames, formatMessage, isWellFormed, PLURAL_LOCALE } from './for
 
 export {
   ARGUMENT_COPY,
+  ARGUMENT_LINE_COPY,
   DISCREET_COPY,
   NOTIFICATION_ARGUMENTS,
   TEMPLATE_COPY,

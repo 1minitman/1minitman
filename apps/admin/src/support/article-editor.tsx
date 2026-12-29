@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
 import {
+  HELP_AUDIENCES,
   HELP_LOCALES,
   HELP_PLANS,
   HELP_PLATFORMS,
@@ -24,18 +25,20 @@ import {
   type ArticleField,
   type ArticleForm,
   type HelpArticle,
+  type HelpAudience,
   type HelpCategory,
   type HelpLocale,
 } from '../lib/help';
 import { t, type MessageKey } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import { call, problemMessage, problemOf } from '../lib/problem';
-import { localeLabel } from './help-ui';
+import { audienceLabel, localeLabel } from './help-ui';
 
 // A27's article editor (MOD-14-ADM, P-0743): one locale's row. A new draft, or a change sent as
 // only what changed with `If-Match` = the version. Any change to an article past draft sends it
 // back to draft (its approval and native review void), and a published one keeps serving its live
 // revision until the next publish: the editor says so before Save. Every write carries a reason.
+// P-1201 (TRX-975): the audience, members (the default) or staff (the console's Help page).
 
 const FIELD_ERROR: Record<ArticleField, MessageKey> = {
   category: 'admin.help.error_category',
@@ -266,6 +269,27 @@ export function ArticleEditor({
             </Field>
           )}
         </div>
+        <Field label={t('admin.help.audience')} required hint={t('admin.help.audience_hint')}>
+          {(control) => (
+            <Select
+              {...control}
+              value={form.audience}
+              onChange={(event) => set({ audience: event.target.value as HelpAudience })}
+              data-testid="help.audience_pick"
+            >
+              {HELP_AUDIENCES.map((audience) => (
+                <option key={audience} value={audience}>
+                  {audienceLabel(audience)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {article && form.audience !== article.audience ? (
+          <div data-testid="help.audience_republish">
+            <Notice tone="info" title={t('admin.help.audience_republish')} />
+          </div>
+        ) : null}
         {line('slug', 'admin.help.slug', 80, { hint: t('admin.help.slug_hint'), mono: true })}
         {line('title', 'admin.help.article_title', 80)}
         {line('summary', 'admin.help.summary', 160, { optional: true })}
