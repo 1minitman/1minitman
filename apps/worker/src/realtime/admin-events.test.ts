@@ -71,7 +71,7 @@ describe('supportQueueCountsMessage (P-1202)', () => {
       type: 'queue.counts',
       data: { queue: 'support' },
       permission: 'support.tickets',
-      scope: {},
+      scope: { rule: 'tickets' },
       at: '2026-12-11T10:15:00.000Z',
     });
     expect(
@@ -138,17 +138,21 @@ describe('escalation.created (MOD-13-API-09, P-0587)', () => {
     contacts: { active: 0, notified_at: null },
   };
 
-  test('the hub’s all-admin message: the row, safety.escalations, the country scope, at', () => {
-    expect(JSON.parse(escalationCreatedMessage(row, 'NG', AT))).toEqual({
+  test('the hub’s all-admin message: the row, safety.escalations, its scope (P-1236), at', () => {
+    expect(JSON.parse(escalationCreatedMessage(row, 'NG', '7', AT))).toEqual({
       type: 'escalation.created',
       data: row,
       permission: 'safety.escalations',
-      scope: { country: 'NG' },
+      scope: { rule: 'escalations', country: 'NG', city: '7' },
       at: AT.toISOString(),
     });
     expect(
-      (JSON.parse(escalationCreatedMessage(row, null, AT)) as { scope: unknown }).scope,
-    ).toEqual({});
+      (JSON.parse(escalationCreatedMessage(row, null, null, AT)) as { scope: unknown }).scope,
+    ).toEqual({ rule: 'escalations' });
+    const assigned = { ...row, assigned_admin_id: 'adm-3' };
+    expect(
+      (JSON.parse(escalationCreatedMessage(assigned, 'NG', null, AT)) as { scope: unknown }).scope,
+    ).toEqual({ rule: 'escalations', country: 'NG', owner: 'adm-3' });
   });
 
   test('published on ch:admin:all, every API instance relays it to the desk', async () => {
@@ -163,8 +167,8 @@ describe('escalation.created (MOD-13-API-09, P-0587)', () => {
       },
       { now: () => AT },
     );
-    await events.escalationCreated(row, 'NG');
-    expect(sent).toEqual([[ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, 'NG', AT)]]);
+    await events.escalationCreated(row, 'NG', '7');
+    expect(sent).toEqual([[ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, 'NG', '7', AT)]]);
     expect(ADMIN_ALL_CHANNEL).toBe('ch:admin:all');
   });
 });

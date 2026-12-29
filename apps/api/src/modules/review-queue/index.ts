@@ -8,6 +8,7 @@ export {
   type QueueDefinition,
   type QueueRegistry,
 } from './domain/registry';
+export { reviewCaseInScope, reviewStreamVisible, type ReviewCaseScopeTarget } from './domain/scope';
 export {
   CASE_QUEUE_ORDER,
   caseQueueOrderOf,

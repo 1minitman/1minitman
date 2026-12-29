@@ -39,16 +39,15 @@ export const SUPPORT_POLL_MS = { queue: 30_000, ticket: 10_000 } as const;
 
 /**
  * P-1217 (TRX-991; GAP-MOD14-61): the inbox's permissions. The admin stream sends the support
- * events (P-1202) to holders of a ticket's permission, but its filter does not match scope yet
- * (GAP-MOD01-20): only a global holder receives them. So the inbox is live only when every one of
- * these the admin holds is held globally (coordinator, 28 Dec 2026); anyone else keeps polling.
+ * events (P-1202) to holders of a ticket's permission whose scope covers the ticket, by the
+ * inbox's own rule (P-1236, TRX-1010; GAP-MOD01-20): a scoped holder receives the events for the
+ * tickets their inbox shows. So the inbox is live for anyone holding one of these, in any scope;
+ * only while the stream is down does it poll.
  */
 export const SUPPORT_LIVE_PERMISSIONS: readonly string[] = ['support.tickets', 'cases.read'];
 
-export const supportLiveFor = (permissions: AdminMe['permissions'] | undefined): boolean => {
-  const held = (permissions ?? []).filter((p) => SUPPORT_LIVE_PERMISSIONS.includes(p.key));
-  return held.length > 0 && held.every((p) => p.scopes.some((scope) => scope.kind === 'global'));
-};
+export const supportLiveFor = (permissions: AdminMe['permissions'] | undefined): boolean =>
+  (permissions ?? []).some((p) => SUPPORT_LIVE_PERMISSIONS.includes(p.key) && p.scopes.length > 0);
 
 /** The page's timer: none while live (the stream's events read it again), else the poll. */
 export const supportPollMs = (page: keyof typeof SUPPORT_POLL_MS, live: boolean): number | false =>

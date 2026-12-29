@@ -28,6 +28,31 @@ export const ADMIN_STREAM_SETTINGS = {
   'realtime.admin_stream_max_queued': { fallback: ADMIN_STREAM_MAX_QUEUED, min: 10, max: 1000 },
 } as const;
 
+/**
+ * P-1236 (TRX-1010; GAP-MOD01-20): which REST read's scope rule decides a broadcast. Each names a
+ * module's own rule function, which MOD-01's filter is given at start-up, so a stream event and
+ * the read it announces cannot disagree on who may see the row:
+ * - `cases`: A14 safety cases (rule 15: country; a queue sees its unclaimed cases and own claims).
+ * - `review`: the media and badge review queues (country, queue, or own claim).
+ * - `tickets`: the support inbox (TRX-331; a safety ticket under `cases.read` by country only).
+ * - `escalations`: A15 (country, city, the safety desk's queue, or own assignment).
+ */
+export const ADMIN_EVENT_SCOPE_RULES = ['cases', 'review', 'tickets', 'escalations'] as const;
+export type AdminEventScopeRule = (typeof ADMIN_EVENT_SCOPE_RULES)[number];
+
+/**
+ * The row an event is about, as its rule reads it: a dimension the row lacks is left out (a
+ * contact's ticket has no country). `owner` is the admin who has claimed or is assigned it.
+ */
+export const AdminEventScopeSchema = z.strictObject({
+  rule: z.enum(ADMIN_EVENT_SCOPE_RULES),
+  country: z.string().min(1).optional(),
+  city: z.string().min(1).optional(),
+  queue: z.string().min(1).optional(),
+  owner: z.string().min(1).optional(),
+});
+export type AdminEventScope = z.infer<typeof AdminEventScopeSchema>;
+
 /** What travels on the admin channels: the event plus what the filter decides on. */
 const AdminChannelMessageSchema = z.strictObject({
   type: EventTypeSchema,
@@ -37,8 +62,11 @@ const AdminChannelMessageSchema = z.strictObject({
    * admin on `ch:admin:{admin_id}` that needs no permission (for example `session.revoked`).
    */
   permission: z.string().min(1).nullable(),
-  /** The target's scope dimensions (for example a country), read only by the filter. */
-  scope: z.record(z.string(), z.string()).optional(),
+  /**
+   * The row's scope, read only by the filter. Without it, an event for every admin reaches only
+   * holders of the permission in global scope (fail closed).
+   */
+  scope: AdminEventScopeSchema.optional(),
   at: TimestampSchema,
 });
 export type AdminChannelMessage = z.infer<typeof AdminChannelMessageSchema>;

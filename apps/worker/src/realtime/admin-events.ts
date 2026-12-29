@@ -25,19 +25,25 @@ export const ESCALATION_PERMISSION = 'safety.escalations';
 
 /**
  * `escalation.created` as the API's hub publishes it to `ch:admin:all`: the A15 queue row (no
- * name, number or place), to holders of `safety.escalations`, scoped by the member's country.
- * The hub's filter does not match scope yet (GAP-MOD01-20): global holders receive it.
+ * name, number or place), to holders of `safety.escalations`, scoped by the escalation as A15's
+ * reads match it (P-1236, TRX-1010): the member's country and city, and the assignee.
  */
 export const escalationCreatedMessage = (
   row: EscalationQueueRow,
   country: string | null,
+  cityId: string | null,
   at: Date,
 ) =>
   JSON.stringify({
     type: EventTypeSchema.parse(ESCALATION_CREATED_EVENT),
     data: row,
     permission: ESCALATION_PERMISSION,
-    scope: country ? { country } : {},
+    scope: {
+      rule: 'escalations',
+      ...(country ? { country } : {}),
+      ...(cityId ? { city: cityId } : {}),
+      ...(row.assigned_admin_id ? { owner: row.assigned_admin_id } : {}),
+    },
     at: TimestampSchema.parse(at.toISOString()),
   });
 
@@ -89,14 +95,15 @@ export const SUPPORT_QUEUE = 'support';
  * The support inbox's `queue.counts` as the API's support events publish it to `ch:admin:all`
  * (P-1202): a website ticket opened. A contact's ticket has no member and so no country: the
  * permission is the ticket's (`cases.read` on channel `safety`, else `support.tickets`) and the
- * scope is empty.
+ * scope names the inbox rule with no country or assignee, as the inbox reads such a ticket (P-1236):
+ * only global holders see it.
  */
 export const supportQueueCountsMessage = (channel: 'web_form' | 'safety', at: Date) =>
   JSON.stringify({
     type: EventTypeSchema.parse(QUEUE_COUNTS_EVENT),
     data: { queue: SUPPORT_QUEUE },
     permission: channel === 'safety' ? 'cases.read' : 'support.tickets',
-    scope: {},
+    scope: { rule: 'tickets' },
     at: TimestampSchema.parse(at.toISOString()),
   });
 
@@ -104,7 +111,11 @@ export interface AdminEvents {
   /** `approval.decided` to one admin's open tabs, on every API instance. */
   approvalDecided(adminId: string, approvalId: string, status: string): Promise<void>;
   /** `escalation.created` to the desk, on every API instance (`checkin.escalate`). */
-  escalationCreated(row: EscalationQueueRow, country: string | null): Promise<void>;
+  escalationCreated(
+    row: EscalationQueueRow,
+    country: string | null,
+    cityId: string | null,
+  ): Promise<void>;
   /** `security.alert` for a new detection, on every API instance (`security.detect`, P-0846). */
   detectionRaised(detectionId: string, rule: string): Promise<void>;
   /** The support inbox's `queue.counts` for a website ticket (`contact.route_submissions`, P-1202). */
@@ -142,9 +153,9 @@ export const createAdminEvents = (
       timeoutMs,
     );
   },
-  async escalationCreated(row, country) {
+  async escalationCreated(row, country, cityId) {
     await withTimeout(
-      redis.publish(ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, country, now())),
+      redis.publish(ADMIN_ALL_CHANNEL, escalationCreatedMessage(row, country, cityId, now())),
       timeoutMs,
     );
   },

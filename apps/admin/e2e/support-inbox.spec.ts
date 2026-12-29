@@ -305,7 +305,7 @@ test.describe('support inbox (A27)', () => {
 
 // P-1217 (TRX-991; GAP-MOD14-61): the admin stream's support events (P-1202) read the open ticket
 // and the inbox again at once, well inside their 10 s and 30 s timers; connecting reads them once.
-// Whether the timers stop (live for a global holder only) is covered by
+// Whether the timers stop (live for any holder of an inbox permission, P-1236) is covered by
 // `src/support/support-live.test.ts`.
 test.describe('live updates (P-1217)', () => {
   const event = (type: string, data: object) =>

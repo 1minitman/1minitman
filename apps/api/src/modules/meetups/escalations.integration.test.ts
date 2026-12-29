@@ -576,7 +576,11 @@ describe.skipIf(!url)('A15 safety desk on PostgreSQL', () => {
     expect(await timelineOf(id)).toEqual(['acknowledged']);
     expect(await auditOf(id)).toEqual(['escalation.acknowledge']);
     expect(published).toEqual([
-      { type: 'escalation.updated', data: body, scope: { country: 'NG' } },
+      {
+        type: 'escalation.updated',
+        data: body,
+        scope: { rule: 'escalations', country: 'NG', city: String(lagos) },
+      },
     ]);
     // Twice: 409, nothing written.
     expect((await call(nigeria, 'POST', `/escalations/${id}/acknowledge`, { reason })).status).toBe(

@@ -84,6 +84,28 @@ export const caseVisible = (
     }
   });
 
+/**
+ * P-1236 (TRX-1010): rule 15 for the admin stream's `cases` events. The event's scope is the case
+ * (`queue` = kind, `country`, `owner` = who has claimed it), read by `caseVisible` itself, so a
+ * queue-scoped reviewer never hears of a case another reviewer has claimed.
+ */
+export const caseStreamVisible = (
+  scopes: readonly Scope[],
+  target: { queue?: string; country?: string; owner?: string },
+  adminId: string,
+): boolean =>
+  target.queue !== undefined &&
+  caseVisible(
+    scopes,
+    {
+      kind: target.queue,
+      status: '',
+      country: target.country ?? null,
+      claimedBy: target.owner ?? null,
+    },
+    adminId,
+  );
+
 export type CaseDecision = (typeof CASE_DECISIONS)[number];
 
 /** How a decision is carried out. */

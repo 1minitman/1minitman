@@ -20,6 +20,7 @@ import {
   decideCases,
   openCasesFor,
   releaseCases,
+  reviewCaseInScope,
   scopeCondition,
   type CaseRow,
 } from '../../review-queue';
@@ -128,9 +129,13 @@ const appRow = async (tx: Tx, applicationId: string, lock: boolean) => {
 /** An application is visible when one scope covers it: its case's country or queue, or own. */
 const inScope = (actor: BadgeActor, app: Pick<AppRow, 'country'>, caseRows: readonly CaseRow[]) =>
   (caseRows.length > 0 ? caseRows : [null]).some((c) =>
-    scopeAllows(
+    reviewCaseInScope(
       actor.scopes,
-      { country: c?.country ?? app.country, queue: c?.kind ?? null, ownerAdminId: c?.claimed_by },
+      {
+        country: c?.country ?? app.country,
+        queue: c?.kind ?? null,
+        claimedBy: c?.claimed_by ?? null,
+      },
       actor.adminId,
     ),
   );

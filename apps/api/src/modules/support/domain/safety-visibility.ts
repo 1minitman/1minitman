@@ -77,3 +77,31 @@ export const ticketVisible = (
 /** The permission an action on a ticket of `channel` is taken under (its audit row's key). */
 export const ticketPermission = (channel: string): string =>
   channel === SAFETY_CHANNEL ? SAFETY_TICKET_PERMISSION : SUPPORT_TICKETS_PERMISSION;
+
+/**
+ * P-1236 (TRX-1010): the inbox rule for the admin stream's `tickets` events. An event goes out
+ * under the ticket's permission (`ticketPermission`), so the permission says the channel: under
+ * `cases.read` it is a safety ticket, matched by country only; under `support.tickets`, any other
+ * ticket, by country or (`own`) its assignee. The event's scope is the ticket (`country`, `owner`
+ * = assignee), read by `ticketVisible` itself with the admin's grants of that one permission.
+ */
+export const ticketStreamVisible = (
+  scopes: readonly Scope[],
+  target: { country?: string; owner?: string },
+  adminId: string,
+  permission: string,
+): boolean => {
+  if (permission !== SAFETY_TICKET_PERMISSION && permission !== SUPPORT_TICKETS_PERMISSION) {
+    return false;
+  }
+  return ticketVisible(
+    scopes,
+    scopes,
+    {
+      channel: permission === SAFETY_TICKET_PERMISSION ? SAFETY_CHANNEL : 'other',
+      country: target.country ?? null,
+      assignedAdminId: target.owner ?? null,
+    },
+    adminId,
+  );
+};
