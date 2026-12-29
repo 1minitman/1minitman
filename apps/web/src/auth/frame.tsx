@@ -31,7 +31,7 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    document.title = `${title} · 1minitman`;
+    document.title = `${title} · ${t('brand.name')}`;
   }, [title]);
   useEffect(() => {
     heading.current?.focus();
@@ -44,7 +44,9 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
     >
       <div className="flex items-center gap-3">
         <BrandMark className="h-10 w-auto" />
-        <span className="text-h3 font-extrabold">1minitman</span>
+        <span className="text-h3 font-extrabold" data-testid="frame.wordmark">
+          {t('brand.name')}
+        </span>
       </div>
       <MaintenanceBanner />
       {back}
