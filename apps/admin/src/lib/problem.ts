@@ -23,8 +23,11 @@ export interface ApiProblem {
   used?: number;
   /** The read-only entitlement keys a matrix change named (A21, GAP-MOD10-92). */
   readOnlyKeys?: string[];
-  /** The failed fields of a `validation` problem. */
-  errors: { path: string; code: FieldCode | undefined }[];
+  /**
+   * The failed fields of a `validation` problem. P-1206 (TRX-980): where a refusal has them (an
+   * A17 regex pattern), the refused character's 0-based `position` and a finer `reason` code.
+   */
+  errors: { path: string; code: FieldCode | undefined; position?: number; reason?: string }[];
 }
 
 export class ApiError extends Error {
@@ -47,9 +50,17 @@ export const toProblem = (status: number, body: unknown): ApiProblem => {
         const entry =
           typeof item === 'object' && item !== null ? (item as Record<string, unknown>) : {};
         const path = text(entry.path);
-        return path === undefined
-          ? []
-          : [{ path, code: isFieldCode(entry.code) ? entry.code : undefined }];
+        if (path === undefined) return [];
+        const position = whole(entry.position);
+        const reason = text(entry.reason);
+        return [
+          {
+            path,
+            code: isFieldCode(entry.code) ? entry.code : undefined,
+            ...(position !== undefined ? { position } : {}),
+            ...(reason !== undefined ? { reason } : {}),
+          },
+        ];
       })
     : [];
   return {

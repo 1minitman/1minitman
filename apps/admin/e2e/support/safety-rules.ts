@@ -101,7 +101,17 @@ export const answerSafetyRules = (console: FakeConsole) => {
     }),
   ];
   /** `testReauth`: the dry run answers its declared 403 `reauth_required` until a step-up (P-1015). */
-  const state = { testLimited: false, refusePattern: false, lastQuery: '', testReauth: false };
+  // P-1206 (TRX-980): `patternRefusal` adds the field error's reason and position to a refused
+  // save, as the API now does; `testPatternRefusal` refuses the dry run's draft pattern with them,
+  // on `draft.pattern` as the API names it. Each is a refusal the console's own check did not see.
+  const state = {
+    testLimited: false,
+    refusePattern: false,
+    lastQuery: '',
+    testReauth: false,
+    patternRefusal: undefined as { reason: string; position: number } | undefined,
+    testPatternRefusal: undefined as { reason: string; position: number } | undefined,
+  };
   const find = (path: string) => rules.find((item) => path.includes(item.id));
   const accepted = (id: string) => ({
     status: 202,
@@ -144,7 +154,12 @@ export const answerSafetyRules = (console: FakeConsole) => {
             request_id: 'req-fake',
             reason: 'validation',
             errors: [
-              { path: 'pattern', code: 'invalid_format', message: 'Refused (x) at position 0' },
+              {
+                path: 'pattern',
+                code: 'invalid_format',
+                message: 'Refused (x) at position 0',
+                ...state.patternRefusal,
+              },
             ],
           },
         }
@@ -202,6 +217,20 @@ export const answerSafetyRules = (console: FakeConsole) => {
         return problem(403, 'reauth_required', { permission: 'abuse_rules.read' });
       }
       if (state.testLimited) return problem(429, 'rate_limited');
+      if (state.testPatternRefusal) {
+        const { reason, position } = state.testPatternRefusal;
+        return problem(422, 'validation', {
+          errors: [
+            {
+              path: 'draft.pattern',
+              code: 'invalid_format',
+              message: `Refused (${reason}) at position ${position}`,
+              reason,
+              position,
+            },
+          ],
+        });
+      }
       const sent = body as { sample: string; draft?: { pattern?: string; action: string } };
       const pattern = sent.draft ? sent.draft.pattern : item.pattern;
       const action = sent.draft ? sent.draft.action : item.action;

@@ -1,4 +1,8 @@
-import { checkRulePattern, type ABUSE_TEST_OUTCOMES } from '@1minitman/contracts';
+import {
+  checkRulePattern,
+  type ABUSE_TEST_OUTCOMES,
+  type RulePatternRefusal,
+} from '@1minitman/contracts';
 import type { AbuseRuleAction, AbuseRuleMatch } from '../../safety';
 
 // A17 abuse rules as rules without a database (MOD-09-API-09, P-0498; plan §4.3 rules 28–31;
@@ -19,6 +23,10 @@ export interface FieldProblem {
   path: string;
   code: 'invalid_format' | 'not_allowed' | 'required';
   message: string;
+  /** A refused `regex` pattern only: where the refused construct starts (GAP-MOD09-91, -99). */
+  position?: number;
+  /** A refused `regex` pattern only: the check's reason, one of `RULE_PATTERN_REFUSALS`. */
+  reason?: RulePatternRefusal;
 }
 
 /**
@@ -53,6 +61,9 @@ export const patternProblem = (rule: {
         path: 'pattern',
         code: 'invalid_format',
         message: `Refused (${check.reason}) at position ${check.position}`,
+        // P-1206 (TRX-980): the same refusal as machine-readable fields (GAP-MOD09-91, -99).
+        reason: check.reason,
+        position: check.position,
       };
 };
 

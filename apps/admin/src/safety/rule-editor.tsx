@@ -17,8 +17,10 @@ import {
   canAutoRestrict,
   draftProblems,
   hasPattern,
+  isPatternPath,
   reasonOk,
   sampleOk,
+  serverPatternProblem,
   type AbuseRule,
   type AbuseRuleTestResult,
   type RuleDraft,
@@ -53,9 +55,10 @@ const FIELD_LABELS: Record<RuleField, MessageKey> = {
 // A17's rule editor and dry run (MOD-09-ADM-04, P-0792; rules 28–31; coordinator, 22 Dec 2026).
 // One form for a new rule and a change: every save is an approval request, and while one is
 // waiting no other change is offered (Q2). Rule 29's check runs here, as the API runs it, before
-// anything is sent; a server refusal of the pattern falls back to the field code's text
-// (GAP-MOD09-91). The dry run is offered on a stored rule only (Q1, GAP-MOD09-90); its sample is
-// sent once and never kept, and no matched text is shown (rule 31).
+// anything is sent; a server refusal of the pattern shows its reason and position the same way
+// (P-1206, TRX-980), or the field code's text when the server gives neither. The dry run tries a
+// stored rule (Q1, GAP-MOD09-90) or a new rule as the form holds it (P-1205); its sample is sent
+// once and never kept, and no matched text is shown (rule 31).
 
 export function RuleForm({
   rule,
@@ -87,11 +90,14 @@ export function RuleForm({
     const local = problems.find((problem) => problem.field === field);
     if (shown && local) return ruleProblemText(local);
     // The server's own refusal of a field, as its code says (never its English); the save's, or
-    // else the dry run's (P-1021, X8 (k)), with the character the API names when it gives one.
-    const remote =
-      server?.errors.find((error) => error.path === field) ??
-      tried?.errors.find((error) => error.path === field);
+    // else the dry run's (P-1021, X8 (k), whose pattern comes as `draft.pattern`). P-1206
+    // (TRX-980): a refused pattern with its reason and position reads as the console's own check.
+    const on = (error: { path: string }) =>
+      error.path === field || (field === 'pattern' && isPatternPath(error.path));
+    const remote = server?.errors.find(on) ?? tried?.errors.find(on);
     if (!remote) return undefined;
+    const refused = serverPatternProblem(remote);
+    if (refused) return ruleProblemText(refused);
     return serverFieldText(remote.code, t(FIELD_LABELS[field]));
   };
   const set = (next: Partial<RuleDraft>) => {
@@ -368,18 +374,6 @@ export function RulePending({ approvalId }: { approvalId: string }) {
   );
 }
 
-/**
- * The API names a refused draft field under `draft.` (`draft.pattern`); the form names it alone.
- * P-1205 found the dry run's refusal never reached the form because of it (P-1021's fake said
- * `pattern`).
- */
-const asFormProblem = (problem: ApiProblem): ApiProblem => ({
-  ...problem,
-  errors: problem.errors.map((error) =>
-    error.path.startsWith('draft.') ? { ...error, path: error.path.slice('draft.'.length) } : error,
-  ),
-});
-
 export function RuleDryRun({
   rule,
   draft,
@@ -418,7 +412,7 @@ export function RuleDryRun({
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));
-    else if (outcome.kind === 'invalid' && onRefused?.(asFormProblem(outcome.problem))) {
+    else if (outcome.kind === 'invalid' && onRefused?.(outcome.problem)) {
       setError(t('admin.rules.test_pattern_refused'));
     } else if (outcome.kind !== 'cancelled') setError(problemMessage(outcome.problem));
   };

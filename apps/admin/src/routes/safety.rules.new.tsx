@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { SentNotices, type SentRequest } from '../access/rbac-ui';
 import type { ApiProblem } from '../lib/problem';
-import { emptyDraft, hasPattern, type RuleDraft } from '../lib/abuse-rules';
+import { emptyDraft, hasPattern, isPatternPath, type RuleDraft } from '../lib/abuse-rules';
 import { t } from '../lib/i18n';
 import { RuleDryRun, RuleForm } from '../safety/rule-editor';
 import { PageHeader } from '../shell/page-header';
@@ -71,7 +71,7 @@ function NewRule() {
             <RuleDryRun
               draft={draft}
               onRefused={(problem) => {
-                if (!hasPattern(draft.kind) || !problem.errors.some((e) => e.path === 'pattern')) {
+                if (!hasPattern(draft.kind) || !problem.errors.some((e) => isPatternPath(e.path))) {
                   return false;
                 }
                 setTried(problem);
