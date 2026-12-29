@@ -62,6 +62,7 @@
   "admin.plans.checklist": "Before you send",
   "admin.plans.current_version": "Current version",
   "admin.plans.current_amount": "Current amount",
+  "admin.plans.current_trial_days": "Current trial days",
   "admin.plans.current_store_id": "Current store product id",
   "admin.plans.new_amount": "New amount",
   "admin.plans.no_current": "No version is open now. The new version continues from the last one.",

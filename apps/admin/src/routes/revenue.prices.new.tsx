@@ -16,6 +16,7 @@ import { t, type MessageKey } from '../lib/i18n';
 import {
   currentPrice,
   emptyPriceDraft,
+  startingTrialDays,
   isLower,
   hasTrial,
   isTbd,
@@ -227,7 +228,16 @@ function PriceForm({ prices }: { prices: readonly AdminPrice[] }) {
               {...control}
               value={draft.provider}
               disabled={draft.product === ''}
-              onChange={(event) => set({ provider: event.target.value as PriceProvider | '' })}
+              onChange={(event) => {
+                const provider = event.target.value as PriceProvider | '';
+                // The trial starts from the current version's, never silently from 0.
+                set({
+                  provider,
+                  trialDays: startingTrialDays(
+                    provider ? currentPrice(prices, draft.product, provider) : undefined,
+                  ),
+                });
+              }}
               data-testid="plans.field_provider"
             >
               <option value="">{t('admin.plans.choose_provider')}</option>
@@ -308,7 +318,7 @@ function PriceForm({ prices }: { prices: readonly AdminPrice[] }) {
           onChange={(reason) => set({ reason })}
           error={errorOf('reason')}
         />
-        <Checklist draft={draft} current={current} cents={cents} />
+        <Checklist draft={draft} current={current} cents={cents} trial={premium} />
         {failure ? (
           <div data-testid="plans.refusal">
             <Notice tone="error" title={failure} />
@@ -332,10 +342,13 @@ function Checklist({
   draft,
   current,
   cents,
+  trial,
 }: {
   draft: PriceDraft;
   current: AdminPrice | undefined;
   cents: number | undefined;
+  /** A Premium product (rule 12): its current trial days are shown too. */
+  trial: boolean;
 }) {
   if (draft.product === '' || draft.provider === '') return null;
   return (
@@ -355,6 +368,14 @@ function Checklist({
           </dd>
           <dt className="text-fg-2">{t('admin.plans.column_interval')}</dt>
           <dd>{intervalLabel(current.interval)}</dd>
+          {trial ? (
+            <>
+              <dt className="text-fg-2">{t('admin.plans.current_trial_days')}</dt>
+              <dd className="tabular-nums" data-testid="plans.current_trial_days">
+                {current.trial_days}
+              </dd>
+            </>
+          ) : null}
           <dt className="text-fg-2">{t('admin.plans.current_store_id')}</dt>
           <dd data-testid="plans.current_store_id">
             <StoreProductId id={current.provider_product_id} />

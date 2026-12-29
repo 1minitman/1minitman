@@ -148,6 +148,9 @@ test.describe('A21 plans and prices (P-1209)', () => {
 
     await page.getByTestId('plans.field_provider').selectOption('app_store');
     await expect(page.getByTestId('plans.tbd_warning')).toHaveCount(0);
+    // The trial starts from the current version's, shown in the checklist (review of #1163).
+    await expect(page.getByTestId('plans.field_trial_days')).toHaveValue('3');
+    await expect(page.getByTestId('plans.current_trial_days')).toHaveText('3');
     await page.getByTestId('plans.field_amount').fill('1.234');
     await page.getByTestId('plans.field_trial_days').fill('31');
     await page.getByTestId('plans.send').click();
@@ -180,6 +183,27 @@ test.describe('A21 plans and prices (P-1209)', () => {
     // The form starts empty after the 202.
     await expect(page.getByTestId('plans.field_product')).toHaveValue('');
     expect(await violations(page)).toEqual([]);
+  });
+
+  test('a Premium amount-only change keeps the current trial days (P-1209 review)', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/revenue/prices/new');
+    await page.getByTestId('plans.field_product').selectOption('premium_monthly');
+    await page.getByTestId('plans.field_provider').selectOption('app_store');
+    await page.getByTestId('plans.field_amount').fill('2.75');
+    await page.getByTestId('rbac.reason').fill('Owner set the December price');
+    await page.getByTestId('plans.send').click();
+    await expect(page.getByTestId('rbac.sent')).toBeVisible();
+    expect(console.sent('POST /admin/v1/prices')).toEqual([
+      {
+        product: 'premium_monthly',
+        provider: 'app_store',
+        amount_usd_cents: 275,
+        trial_days: 3,
+        reason: 'Owner set the December price',
+      },
+    ]);
   });
 
   test('a new version asks "Confirm it\'s you" when the API wants a fresh check', async ({

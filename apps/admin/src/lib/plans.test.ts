@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   currentPrice,
   emptyPriceDraft,
+  startingTrialDays,
   isLower,
   isOpen,
   hasTrial,
@@ -120,6 +121,15 @@ describe('A21 plans and prices (P-1209)', () => {
   it('finds the current version: the open one with the highest number', () => {
     expect(currentPrice(PRICES, 'premium_monthly', 'app_store')?.id).toBe('d');
     expect(currentPrice(PRICES, 'gold_monthly', 'app_store')).toBeUndefined();
+  });
+
+  it('a new version starts from the current trial days, never silently 0 (P-1209 review)', () => {
+    const current = { ...currentPrice(PRICES, 'premium_monthly', 'app_store')!, trial_days: 7 };
+    expect(startingTrialDays(current)).toBe('7');
+    // An amount-only change sends the current trial back unchanged.
+    const sent = priceBody(draft({ trialDays: startingTrialDays(current) }), true);
+    expect(sent.trial_days).toBe(7);
+    expect(startingTrialDays(undefined)).toBe('0');
   });
 
   it('warns on a lower amount only when both are known', () => {

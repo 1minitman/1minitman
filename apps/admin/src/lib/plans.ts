@@ -86,6 +86,14 @@ export const currentPrice = (
     .filter((price) => price.product === product && price.provider === provider && isOpen(price))
     .sort((a, b) => b.version - a.version)[0];
 
+/**
+ * The trial days a new version starts from: the current version's. The new version is written with
+ * the trial days sent, so starting from 0 would drop a Premium trial on an amount-only change
+ * (review of #1163).
+ */
+export const startingTrialDays = (current: AdminPrice | undefined): string =>
+  String(current?.trial_days ?? 0);
+
 /** True when the new amount is lower than the current one (a warning; the API allows it). */
 export const isLower = (cents: number | undefined, current: AdminPrice | undefined) =>
   cents !== undefined && current !== undefined && cents < current.amount_usd_cents;
