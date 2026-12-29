@@ -5,10 +5,15 @@ import { PgBoss } from 'pg-boss';
 import { alertChannelsFromEnv, warnOffChannels } from './alerts/channels';
 import { ALERT_POLL_INTERVAL_MS, deliverAlerts } from './alerts/deliver';
 import { loadEnv } from './config/env';
+import { WORKER_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
 import { FAILED_JOBS_POLL_INTERVAL_MS, reportFailedQueueJobs } from './platform/failed-jobs';
+import {
+  checkEscalateStaleness,
+  ESCALATE_STALE_POLL_INTERVAL_MS,
+} from './platform/escalate-staleness';
 import { createLogger, errorLabel } from './platform/logger';
 import { grantJobReads } from './platform/queue-grants';
 import { createSentryReporter } from './platform/reporter';
@@ -126,6 +131,10 @@ if (redis) {
     missing: ['REDIS_URL'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, WORKER_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 const heartbeat = redis
   ? startPollLoop({
       name: 'worker_heartbeat',
@@ -165,6 +174,20 @@ const failedJobs = startPollLoop({
       logger,
     }),
 });
+// P-1089 (TRX-865): no completed checkin.escalate run for safety.escalate_stale_minutes alerts the
+// safety desk and the super admins, even when the job is switched off. pgboss.job is read only.
+const escalateStale = startPollLoop({
+  name: 'checkin_escalate_stale',
+  intervalMs: ESCALATE_STALE_POLL_INTERVAL_MS,
+  logger,
+  pass: () =>
+    checkEscalateStaleness({
+      queue: boss.getDb(),
+      sql: database.sql,
+      catalogue: postgresCatalogue(database),
+      logger,
+    }),
+});
 
 const shutdown = createShutdown({
   logger,
@@ -175,6 +198,7 @@ const shutdown = createShutdown({
     () => transcriptions.stop(),
     () => privacyEvidence.stop(),
     () => failedJobs.stop(),
+    () => escalateStale.stop(),
     async () => {
       await heartbeat?.stop();
       await alerts?.stop();

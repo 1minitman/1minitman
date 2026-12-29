@@ -30,6 +30,7 @@ const sub = (over: { id: string } & Record<string, unknown>) => ({
   scheduled_plan: null,
   scheduled_change_at: null,
   paused_reason: null,
+  trial_flag: null,
   created_at: '2026-12-20T09:00:00.000Z',
   ...over,
 });
@@ -65,6 +66,8 @@ export const answerBilling = (console: FakeConsole) => {
       status: 'grace',
       provider_subscription_id: '1000000999',
       grace_ends_at: '2026-12-28T09:00:00.000Z',
+      // P-1203: a store trial billing.sync flagged (TRX-300).
+      trial_flag: 'trial_already_used',
       created_at: '2026-12-10T09:00:00.000Z',
     }),
     sub({
@@ -149,7 +152,13 @@ export const answerBilling = (console: FakeConsole) => {
   console.answer('GET /admin/v1/billing/subscriptions', (_body, _state, _path, query) =>
     page(
       sorted(
-        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id']),
+        filtered(subscriptions, query, ['status', 'provider', 'environment', 'user_id']).filter(
+          (item) =>
+            !query.get('trial_flag') ||
+            (query.get('trial_flag') === 'any'
+              ? item.trial_flag !== null
+              : item.trial_flag === query.get('trial_flag')),
+        ),
         'created_at',
         query.get('sort') === 'created_at:asc',
       ),
@@ -178,12 +187,25 @@ export const answerBilling = (console: FakeConsole) => {
             event: 'created',
             from_plan: null,
             to_plan: 'premium',
+            trial_flag: null,
             occurred_at: '2026-12-10T09:00:00.000Z',
           },
+          ...(item.trial_flag
+            ? [
+                {
+                  event: 'trial_started',
+                  from_plan: null,
+                  to_plan: 'premium',
+                  trial_flag: item.trial_flag,
+                  occurred_at: '2026-12-10T09:00:01.000Z',
+                },
+              ]
+            : []),
           {
             event: 'upgraded',
             from_plan: 'premium',
             to_plan: 'gold',
+            trial_flag: null,
             occurred_at: '2026-12-20T09:05:00.000Z',
           },
         ],

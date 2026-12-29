@@ -39,7 +39,7 @@ export interface HelpCalls {
     popular?: boolean;
   }) => Promise<HelpArticleSummary[]>;
   article: (slug: string, locale: Locale) => Promise<HelpArticle>;
-  vote: (slug: string, locale: Locale, helpful: boolean) => Promise<void>;
+  vote: (slug: string, locale: Locale, helpful: boolean, openedChat?: boolean) => Promise<void>;
   feedback: (body: {
     client_id: string;
     rating: number;
@@ -93,10 +93,10 @@ export const createHelpCalls = (client: HelpClient): HelpCalls => ({
         })
       ).data,
     ),
-  vote: async (slug, locale, helpful) => {
+  vote: async (slug, locale, helpful, openedChat = false) => {
     await client.POST('/v1/help/articles/{slug}/vote', {
       params: { path: { slug }, query: { locale } },
-      body: { helpful, opened_chat: false },
+      body: { helpful, opened_chat: openedChat },
     });
   },
   feedback: async (body) => {
@@ -131,6 +131,19 @@ export const voteOnce = (
   return true;
 };
 
+/**
+ * H1A's "No → Chat with us" (P-1193, TRX-967): after "No", the member opened the chat. Sent as the
+ * same "No" again with `opened_chat` true; the API keeps the standing vote and its counts and only
+ * marks that the chat was opened (`cast_help_vote`).
+ */
+export const queueOpenedChat = (slug: string, locale: Locale, box: Outbox = appOutbox): boolean => {
+  if (box.enqueue(VOTE_KIND, { slug, locale, helpful: false, opened_chat: true }) === null) {
+    return false;
+  }
+  sendSoon(box);
+  return true;
+};
+
 /** Queues feedback from H1; null when there is no member to send it as. */
 export const queueFeedback = (rating: number, text: string, box: Outbox = appOutbox) => {
   const item = box.enqueue(FEEDBACK_KIND, { rating, text: text.trim() });
@@ -146,6 +159,7 @@ export const registerHelpSenders = (box: Outbox = appOutbox, calls: HelpCalls = 
         String(item.payload.slug),
         item.payload.locale as Locale,
         Boolean(item.payload.helpful),
+        item.payload.opened_chat === true,
       );
     },
   });

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { SignedClient } from './auth/security';
 import { defineKey, kv } from './storage/kv';
+import { dateLocale } from '@/lib/format';
 
 /**
  * The member's own standing (MOD-05-MOB-01, P-0715, TRX-495): `GET /v1/me/account-status` for H6
@@ -17,16 +18,22 @@ export const STANDING_KEY = ['me', 'account-status'] as const;
 
 export interface StandingCalls {
   read: () => Promise<Standing>;
-  appeal: (restrictionId: string, text: string) => Promise<Appeal>;
+  /** P-1168: `key` is the appeal's `Idempotency-Key`, so a retry gets the first appeal back. */
+  appeal: (restrictionId: string, text: string, key?: string) => Promise<Appeal>;
 }
 
 export const createStandingCalls = (client: SignedClient): StandingCalls => ({
   read: async () =>
     parseResponse(AccountStandingSchema, (await client.GET('/v1/me/account-status')).data),
-  appeal: async (restrictionId, text) =>
+  appeal: async (restrictionId, text, key) =>
     parseResponse(
       AppealSchema,
-      (await client.POST('/v1/appeals', { body: { restriction_id: restrictionId, text } })).data,
+      (
+        await client.POST('/v1/appeals', {
+          ...(key ? { params: { header: { 'idempotency-key': key } } } : {}),
+          body: { restriction_id: restrictionId, text },
+        })
+      ).data,
     ),
 });
 
@@ -68,7 +75,7 @@ export const dataContactOf = (contacts: Record<string, string> | null): string |
 
 /** "28 December 2026": when a temporary sanction ends, in the member's language. */
 export const endDateOf = (iso: string, locale: string): string =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

@@ -9,10 +9,11 @@ import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { MarkdownView } from '@/components/help/markdown-view';
 import { toAppError } from '@/lib/errors';
-import { HELP_KEY, hasVoted, helpCalls, voteOnce } from '@/lib/help';
+import { HELP_KEY, hasVoted, helpCalls, queueOpenedChat, voteOnce } from '@/lib/help';
 import { linkTargetOf } from '@/lib/help-markdown';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useSessionStore } from '@/stores/session';
 
 /** A step as A27 stores it: a string, or an object with `text`; anything else is skipped. */
 const stepText = (step: unknown): string | null => {
@@ -28,6 +29,10 @@ const stepText = (step: unknown): string | null => {
  * safe Markdown subset (no HTML, links only to https or allow-listed screens); the call to action
  * only when its screen is built; related articles; "Was this helpful?" once per article on this
  * device, queued offline. An article shown in English for another language says so.
+ * P-1193 (TRX-967; MOD-14 plan, H1A "No → Chat with us"): right after "No", "Chat with us" opens
+ * H1B for this article. It marks the vote `opened_chat` and the chat's new ticket carries the
+ * article's id (`help_article_id`, P-1215). A suspended or banned member, who has no chat from H1
+ * (GAP-MOD14-64), is not offered it here either.
  */
 export default function HelpArticle() {
   const t = useTranslate();
@@ -39,6 +44,11 @@ export default function HelpArticle() {
     queryFn: () => helpCalls.article(slug, locale),
   });
   const [voted, setVoted] = useState(() => hasVoted(slug));
+  // "No" in this visit: the chat is offered under the thanks.
+  const [saidNo, setSaidNo] = useState(false);
+  const blocked = useSessionStore(
+    (state) => state.member?.status === 'suspended' || state.member?.status === 'banned',
+  );
 
   const data = article.data;
   const cta = data?.cta_deep_link ? linkTargetOf(data.cta_deep_link) : null;
@@ -114,9 +124,22 @@ export default function HelpArticle() {
             ) : null}
             <View className="gap-2" testID="h1a.vote">
               {voted ? (
-                <Text muted testID="h1a.voted">
-                  {t('help.article.voted')}
-                </Text>
+                <>
+                  <Text muted testID="h1a.voted">
+                    {t('help.article.voted')}
+                  </Text>
+                  {saidNo && !blocked ? (
+                    <Button
+                      label={t('help.article.chat')}
+                      variant="secondary"
+                      onPress={() => {
+                        queueOpenedChat(slug, data.locale);
+                        router.push({ pathname: '/help/chat', params: { article: data.id } });
+                      }}
+                      testID="h1a.chat"
+                    />
+                  ) : null}
+                </>
               ) : (
                 <>
                   <Text variant="title">{t('help.article.helpful')}</Text>
@@ -127,7 +150,9 @@ export default function HelpArticle() {
                           label={t(helpful ? 'help.article.yes' : 'help.article.no')}
                           variant="secondary"
                           onPress={() => {
-                            if (voteOnce(slug, data.locale, helpful)) setVoted(true);
+                            if (!voteOnce(slug, data.locale, helpful)) return;
+                            setVoted(true);
+                            setSaidNo(!helpful);
                           }}
                           testID={`h1a.vote.${helpful ? 'yes' : 'no'}`}
                         />

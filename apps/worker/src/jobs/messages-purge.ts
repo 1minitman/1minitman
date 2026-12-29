@@ -20,6 +20,8 @@ export interface MessagesPurgeOutcome {
   failures: number;
   /** Passes off because their key is set to null (the two member-content passes, if an admin unsets them). */
   off: number;
+  /** Deleted messages whose chat media pass b checked for release (migration 0340). */
+  mediaChecked: number;
   batches: number;
 }
 
@@ -30,6 +32,7 @@ type Row = {
   o_client_ids: number;
   o_failures: number;
   o_off: number;
+  o_media_checked: number;
 };
 
 export const purgeMessages = async (
@@ -47,6 +50,7 @@ export const purgeMessages = async (
     clientIds: 0,
     failures: 0,
     off: 0,
+    mediaChecked: 0,
     batches: 0,
   };
   while (outcome.batches < maxBatches && !signal?.aborted) {
@@ -59,12 +63,14 @@ export const purgeMessages = async (
     outcome.clientIds += r.o_client_ids;
     outcome.failures += r.o_failures;
     outcome.off = r.o_off;
+    outcome.mediaChecked += r.o_media_checked;
     // Every pass came back short: nothing more is due this run.
     if (
       r.o_deleted < batchSize &&
       r.o_erased < batchSize &&
       r.o_client_ids < batchSize &&
-      r.o_failures < batchSize
+      r.o_failures < batchSize &&
+      r.o_media_checked < batchSize
     ) {
       break;
     }
@@ -85,6 +91,7 @@ export const messagesPurge = defineJob({
       held: outcome.held,
       client_ids: outcome.clientIds,
       failures: outcome.failures,
+      media_checked: outcome.mediaChecked,
       batches: outcome.batches,
     });
   },

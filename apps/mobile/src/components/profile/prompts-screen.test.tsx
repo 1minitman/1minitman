@@ -12,6 +12,17 @@ const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('@/lib/haptics', () => ({ useHaptic: () => () => undefined }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// P-1190: the saved voice answer's player.
+const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
+const mockAudioSources: unknown[] = [];
+let mockPlaying = false;
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: (source: unknown) => {
+    mockAudioSources.push(source);
+    return mockPlayer;
+  },
+  useAudioPlayerStatus: () => ({ playing: mockPlaying }),
+}));
 // The voice answer has its own test (P-0800): here, what PM8 hands it.
 let mockVoiceProps: Record<string, unknown> | null = null;
 jest.mock('@/components/profile/voice-answer', () => ({
@@ -176,6 +187,34 @@ test('moderation: pending is being checked, rejected says so; a voice answer sho
   expect(screen.getByTestId('pm8.answer.3')).toHaveTextContent('Voice answer · 12 s');
   // Voice answers are not edited as text (recording is P-0800).
   expect(screen.queryByTestId('pm8.edit.3')).toBeNull();
+  // No signed URL: nothing to play.
+  expect(screen.queryByTestId('pm8.play.3')).toBeNull();
+});
+
+test('P-1190: a saved voice answer plays back from its signed URL, never by itself', async () => {
+  mockPlaying = false;
+  mockAudioSources.length = 0;
+  calls.mine.mockResolvedValue(
+    mine([
+      ANSWER({
+        position: 3,
+        prompt_id: 2,
+        kind: 'voice',
+        text: null,
+        media_id: '0190f0f0-0000-7000-8000-0000000000v1',
+        voice_duration_ms: 12_400,
+        voice_url: 'https://media.example.test/v1.m4a',
+      }),
+    ]),
+  );
+  await show();
+  expect(mockAudioSources).toContain('https://media.example.test/v1.m4a');
+  expect(mockPlayer.play).not.toHaveBeenCalled();
+  const play = screen.getByTestId('pm8.play.3');
+  expect(play).toHaveTextContent('Play');
+  await fireEvent.press(play);
+  expect(mockPlayer.seekTo).toHaveBeenCalledWith(0);
+  expect(mockPlayer.play).toHaveBeenCalled();
 });
 
 test('offline: readable, the buttons are off', async () => {

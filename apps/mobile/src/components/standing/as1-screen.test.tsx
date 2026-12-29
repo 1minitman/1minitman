@@ -63,7 +63,7 @@ describe('AS1 (P-0715)', () => {
     expect(screen.getByTestId('as1.scope.discovery')).toHaveTextContent(/Appear in discovery/);
     await fireEvent.changeText(screen.getByTestId('as1.side.text'), 'Context for the team');
     await fireEvent.press(screen.getByTestId('as1.side.send'));
-    expect(appeal).toHaveBeenCalledWith(RESTRICTION_ID, 'Context for the team');
+    expect(appeal).toHaveBeenCalledWith(RESTRICTION_ID, 'Context for the team', expect.any(String));
     expect(await screen.findByTestId('as1.sent')).toHaveTextContent(/reference is A-3/);
   });
 

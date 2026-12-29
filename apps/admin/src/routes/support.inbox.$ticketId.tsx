@@ -40,6 +40,7 @@ import {
   type TicketDraft,
 } from '../lib/support';
 import { PageHeader } from '../shell/page-header';
+import { useSupportLive } from '../support/support-live';
 import { ticketQuery } from '../support/support-queries';
 import { channelLabel, statusLabel, supportCrumbs } from '../support/support-ui';
 import { InternalNotes, MemberThread } from '../support/ticket-thread';
@@ -61,7 +62,8 @@ export const Route = createFileRoute('/support/inbox/$ticketId')({
 
 function TicketPage() {
   const { ticketId } = Route.useParams();
-  const query = useQuery(ticketQuery(ticketId));
+  const live = useSupportLive();
+  const query = useQuery(ticketQuery(ticketId, live));
   const crumbs = supportCrumbs({ label: t('admin.support.inbox_title'), to: '/support/inbox' });
   if (query.isPending) {
     return (

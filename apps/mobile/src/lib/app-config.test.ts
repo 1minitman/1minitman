@@ -52,12 +52,39 @@ describe('the native plugins (P-0364)', () => {
       'expo-location',
       {
         locationWhenInUsePermission: LOCATION_PURPOSE,
+        // P-1112: `false` takes the plugin's generic "Always" and motion purposes out.
+        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysPermission: false,
+        motionUsagePermission: false,
         isIosBackgroundLocationEnabled: false,
         isAndroidBackgroundLocationEnabled: false,
         isAndroidForegroundServiceEnabled: false,
       },
     ]);
-    expect(JSON.stringify(config)).not.toMatch(/Always|BACKGROUND_LOCATION/);
+    // No "Always" purpose text anywhere, and no background location.
+    expect(JSON.stringify(config)).not.toMatch(
+      /NSLocationAlways|"[^"]*Always[^"]*":"|BACKGROUND_LOCATION/,
+    );
+  });
+
+  it('asks the store nothing it does not use (P-1112, TRX-886)', () => {
+    // No Face ID purpose: nothing is kept behind biometrics.
+    expect(plugin('expo-secure-store')).toEqual(['expo-secure-store', { faceIDPermission: false }]);
+    // Only standard, exempt encryption (HTTPS and the operating system's).
+    expect(config.ios?.infoPlist).toMatchObject({ ITSAppUsesNonExemptEncryption: false });
+    expect(config.android?.blockedPermissions).toEqual([
+      'android.permission.SYSTEM_ALERT_WINDOW',
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.READ_MEDIA_IMAGES',
+    ]);
+    // The purposes the app does use keep their text (the owner's copy, unchanged here).
+    expect(plugin('expo-location')?.[1]).toMatchObject({
+      locationWhenInUsePermission: LOCATION_PURPOSE,
+    });
+    expect(config.ios?.infoPlist).toMatchObject({
+      NSMicrophoneUsageDescription: MICROPHONE_PURPOSE,
+    });
   });
 
   it('opens the photo library only, with no camera (P-0668); it does not block the microphone (P-0800)', () => {

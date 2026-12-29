@@ -12,6 +12,8 @@ import {
   adminHelpCategoryCreateRoute,
   adminHelpCategoryListRoute,
   adminHelpCategoryPatchRoute,
+  adminStaffHelpArticleGetRoute,
+  adminStaffHelpArticleListRoute,
   adminSupportMacroCreateRoute,
   adminSupportMacroDeleteRoute,
   adminSupportMacroListRoute,
@@ -45,7 +47,8 @@ import type { MacroBody, SupportMacroStore } from '../infrastructure/support-mac
 // ADM A27; MOD-14 plan §4.1, rule 2; TRX-357; coordinator, 15 Dec 2026). Help writes need
 // `help.manage`, approval and native review `content.review` (`content.review_safety` for the
 // safety category), macros `macros.manage`, each with a reason; feedback is read under
-// `support.tickets` in the admin's scope.
+// `support.tickets` in the admin's scope. Staff help (P-1201, TRX-975; coordinator, 28 Dec 2026,
+// ruling 1): the live staff-audience articles, read by any signed-in admin with no permission.
 
 export const HELP_PERMISSION = 'help.manage';
 export const MACROS_PERMISSION = 'macros.manage';
@@ -142,6 +145,11 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
   const macroGuard = guards.requireAdmin(MACROS_PERMISSION);
   const once = idempotent(deps.idempotency);
   router.on('GET', ['/help/categories', '/help/articles', '/help/articles/:id'], helpGuard);
+  router.on(
+    'GET',
+    ['/help/staff-articles', '/help/staff-articles/:id'],
+    guards.requireAdminSession(),
+  );
   router.on('POST', '/help/categories', helpGuard, once);
   router.on('PATCH', '/help/categories/:id', helpGuard, requireIfMatch(), once);
   router.on(
@@ -222,6 +230,7 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
         ...(query.status ? { status: query.status } : {}),
         ...(query.category ? { category: query.category } : {}),
         ...(query.locale ? { locale: query.locale } : {}),
+        ...(query.audience ? { audience: query.audience } : {}),
         ...(position ? { after: position } : {}),
       },
       size,
@@ -287,6 +296,18 @@ export const mountHelpAdminRoutes = (router: Router, deps: HelpAdminRoutesDeps):
       return article(ctx, row);
     });
   }
+
+  // ---- Staff help ----------------------------------------------------------------------------
+
+  router.openapi(adminStaffHelpArticleListRoute, async (c) =>
+    c.json({ items: await help().staffArticles() } as never, 200),
+  );
+
+  router.openapi(adminStaffHelpArticleGetRoute, async (c) => {
+    const row = await help().staffArticle(c.req.valid('param').id);
+    if (!row) throw new ProblemError('not_found');
+    return c.json(row as never, 200);
+  });
 
   // ---- Support macros ------------------------------------------------------------------------
 

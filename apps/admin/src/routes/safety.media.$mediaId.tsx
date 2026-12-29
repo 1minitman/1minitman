@@ -114,7 +114,9 @@ function Preview({ media, onExpired }: { media: MediaDetail; onExpired: () => vo
           className="absolute inset-0 grid place-items-center bg-sunken/40 p-4 text-center font-bold"
           data-testid="media.reveal"
         >
-          {t('admin.media.blurred')}
+          {/* P-1182: the label on its own solid chip; over the blurred picture its contrast
+              would depend on the picture. */}
+          <span className="rounded-sm bg-bg px-2 py-1 text-fg">{t('admin.media.blurred')}</span>
         </button>
       ) : null}
     </div>

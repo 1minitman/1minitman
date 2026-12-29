@@ -24,7 +24,7 @@
   "admin.audit_export.building_title": "Building your file…",
   "admin.audit_export.building_body": "You'll get a notification when it's ready. You can close this.",
   "admin.audit_export.ready_title": "Your export is ready",
-  "admin.audit_export.link_life": "The link works for 24 hours.",
+  "admin.audit_export.link_life": "The download link works for a short time; ask for a new one when it ends.",
   "admin.audit_export.download": "Download",
   "admin.audit_export.failed_title": "The export didn't finish",
   "admin.audit_export.failed_body": "Nothing was shared. Try again; if it fails twice, pick a shorter period.",

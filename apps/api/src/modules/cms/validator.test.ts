@@ -581,6 +581,36 @@ describe('the publish validator: stories, careers and investors (P-0855)', () =>
     expect(codes(with_(P2, { consentRef: null }))).toEqual(['6:media_consent', '8:story_media']);
   });
 
+  test("P-1187 (rules b, c): photo_ids name only the story's promoted photos, released by the couple", () => {
+    const STORY = '0190a000-0000-7000-8000-0000000000b1';
+    const OTHER = '0190a000-0000-7000-8000-0000000000b2';
+    const released = { licence: 'model_release', consentRef: 'release-1' };
+    const photo = (values: Partial<MediaFacts>) =>
+      story({ id: STORY }, { media: new Map([media(P1, own), media(P2, values)]) });
+    // Promoted for this story, under the couple's release: passes.
+    expect(codes(photo({ ...released, sourceStoryId: STORY }))).toEqual([]);
+    expect(codes(photo({ ...own, sourceStoryId: STORY }))).toEqual([]);
+    // Not promoted, or promoted for another story: refused on its path.
+    expect(codes(photo({ ...own }))).toEqual(['8:photo_not_promoted']);
+    // A model release accepted only on a promoted story photo (coordinator, 28 Dec 2026): one
+    // without source_story_id is not the couple's own photo either.
+    expect(codes(photo({ ...released, sourceStoryId: null }))).toEqual([
+      '8:story_media',
+      '8:photo_not_promoted',
+    ]);
+    expect(codes(photo({ ...released }))).toEqual(['8:story_media', '8:photo_not_promoted']);
+    expect(codes(photo({ ...released, sourceStoryId: OTHER }))).toEqual(['8:photo_not_promoted']);
+    // The story's image is not a photo: a model release is not the couple's own image there.
+    expect(
+      codes(
+        story(
+          { id: STORY, photo_ids: [] },
+          { media: new Map([media(P1, { ...released, sourceStoryId: STORY })]) },
+        ),
+      ),
+    ).toEqual(['8:story_media']);
+  });
+
   test("#851: the couple's names show only with their first_names scope", () => {
     expect(codes(story({ couple_display_names: 'Ada and Tunde' }))).toEqual(['8:story_names']);
     expect(

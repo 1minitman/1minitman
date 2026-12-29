@@ -31,6 +31,9 @@ export const InvestorContactRequestSchema = z
   })
   .meta({ id: 'InvestorContactRequest' });
 
+/** [WEB W27]: at most 3 photos with a story share (P-1179, GAP-MOD15-30). */
+export const STORY_MAX_PHOTOS = 3;
+
 /** The four consent boxes of the share form ([WEB W27]); publishing the text is required. */
 export const StoryConsentsSchema = z
   .object({
@@ -55,6 +58,10 @@ export const StorySubmissionRequestSchema = z
     city: z.string().trim().min(1).max(80),
     how_you_met: z.string().trim().min(1).max(2000),
     consents: StoryConsentsSchema,
+    photo_ids: z.array(z.uuid()).max(STORY_MAX_PHOTOS).optional().meta({
+      description:
+        'P-1179 (GAP-MOD15-30, [WEB W27]): up to 3 photos from `POST /public/v1/uploads` (purpose `story_photo`), each unused, clean and listed once. Only with `consents.photos` (422 otherwise); a file not yet clean is 409 `media_not_ready`. Each partner’s W08 states how many photos the story includes.',
+    }),
     locale: AppLocaleSchema,
   })
   .refine((body) => body.partner1_email.toLowerCase() !== body.partner2_email.toLowerCase(), {

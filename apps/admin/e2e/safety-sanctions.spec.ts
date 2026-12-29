@@ -23,7 +23,7 @@ const open = async (
   page: Page,
   path = '/safety/sanctions',
   initial: Partial<Omit<FakeState, 'calls'>> = {},
-  options: { seeded?: boolean } = {},
+  options: { seeded?: boolean; pending?: { ladder?: boolean; reasons?: string[] } } = {},
 ) => {
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: MANAGER, ...initial });
@@ -101,8 +101,13 @@ test.describe('the sanctions ladder (A16, P-0794)', () => {
     await page.getByTestId('ladder.send').click();
     await expect(page.getByTestId('rbac.sent')).toContainText(`…${LADDER_APPROVAL.slice(-4)}`);
     await expect(page.getByTestId('sanctions.sent_note')).toContainText(
-      'can’t show a change that is already waiting',
+      'It shows here as waiting until a second admin approves or rejects it',
     );
+    // P-1204 (GAP-MOD09-93): read again, the ladder says a change is waiting; no second send.
+    await expect(page.getByTestId('ladder.waiting')).toContainText(
+      'A change to the ladder is waiting for approval',
+    );
+    await expect(page.getByTestId('ladder.send')).toBeDisabled();
     const [body] = console.sent(PUT) as {
       ladder: { version: number; categories: Record<string, unknown> };
       reason: string;
@@ -200,6 +205,25 @@ test.describe('the sanctions ladder (A16, P-0794)', () => {
 
   test('has no axe violations in light and dark', async ({ page }) => {
     await open(page);
+    expect(await violations(page)).toEqual([]);
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('P-1204: a ladder change already waiting is said, linked, and no second one is sent', async ({
+    page,
+  }) => {
+    const { console } = await open(page, '/safety/sanctions', {}, { pending: { ladder: true } });
+    const waiting = page.getByTestId('ladder.waiting');
+    await expect(waiting).toContainText('A change to the ladder is waiting for approval');
+    await expect(waiting.getByTestId('rbac.view-request')).toHaveAttribute(
+      'href',
+      `/access/approvals/${LADDER_APPROVAL}`,
+    );
+    await steps(page, 'harass').nth(1).getByTestId('ladder.step_duration').fill('96');
+    await page.getByTestId('ladder.reason').fill('Longer first restriction');
+    await expect(page.getByTestId('ladder.send')).toBeDisabled();
+    expect(console.sent(PUT)).toEqual([]);
     expect(await violations(page)).toEqual([]);
     await page.evaluate(() => document.documentElement.classList.add('dark'));
     expect(await violations(page)).toEqual([]);
@@ -354,6 +378,25 @@ test.describe('the sanction reason codes (A16, P-0794)', () => {
     await expect(form.getByTestId('reason.refused')).toHaveText(
       'An active safety macro still uses this reason code. Change or turn off that macro first, then try again.',
     );
+  });
+
+  test('P-1204: a code with a change waiting says so and links to it instead of Edit', async ({
+    page,
+  }) => {
+    await open(page, '/safety/sanctions?tab=reasons', {}, { pending: { reasons: ['harassment'] } });
+    const waiting = row(page, 'harassment');
+    await expect(waiting.getByTestId('reasons.waiting')).toHaveText('Change waiting for approval');
+    await expect(waiting.getByTestId('reasons.edit')).toHaveCount(0);
+    await expect(waiting.getByTestId('rbac.view-request')).toHaveAttribute(
+      'href',
+      `/access/approvals/${REASON_APPROVAL}`,
+    );
+    const free = row(page, 'money_request');
+    await expect(free.getByTestId('reasons.waiting')).toHaveCount(0);
+    await expect(free.getByTestId('reasons.edit')).toBeVisible();
+    expect(await violations(page)).toEqual([]);
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    expect(await violations(page)).toEqual([]);
   });
 
   test('without sanctions.manage the page is not offered', async ({ page }) => {

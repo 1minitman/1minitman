@@ -29,6 +29,15 @@ import { createEventBus, type EventBus } from './event-bus';
  *   missed events cost nothing (every event has a REST read, ADR-0019).
  * - `send` resolves with the reply frame that echoes its id, or rejects (an error frame, 10 s with
  *   no answer, or no open socket). It never queues: the outbox is the app's only offline queue.
+ *   A send left with no answer for 10 s means the socket is dead: it is reopened (P-1165). Events
+ *   the server never answers (typing) go by `notify`, which waits for nothing.
+ * - Liveness (P-1165, TRX-939): each heartbeat carries an id. A server that answers heartbeats
+ *   (P-1170) echoes it; once one answer has come on a socket, a heartbeat with no answer within
+ *   `HEARTBEAT_ACK_TIMEOUT_MS` means the socket is dead and it is reopened. Against a server that
+ *   never answers, the timeout is never armed.
+ * - A network change is always checked: going offline drops the socket (it waits for the network),
+ *   and a new connection (Wi-Fi to cellular, say) reopens an open or opening socket at once, since
+ *   the old one may be dead without a close.
  * - A frame that does not parse is dropped and reported with its type at most, never its contents.
  */
 
@@ -72,6 +81,8 @@ export const BACKOFF_RESET_MS = 60_000;
 /** A 4008 close with no `retry_after_seconds` waits this long. */
 export const RATE_LIMITED_WAIT_MS = 60_000;
 export const SEND_TIMEOUT_MS = 10_000;
+/** Once a socket has answered one heartbeat, a heartbeat with no answer this long means it is dead. */
+export const HEARTBEAT_ACK_TIMEOUT_MS = 10_000;
 /** As the API client (`REFRESH_AHEAD_MS`): a token this close to its end is renewed first. */
 export const RENEW_AHEAD_MS = 30_000;
 
@@ -100,9 +111,18 @@ export interface SocketClient {
   resume(): void;
   /** Signed out: closes it and forgets everything. */
   stop(): void;
-  /** The network changed; coming back online retries at once. */
-  networkChanged(online: boolean): void;
+  /**
+   * The network changed. Offline drops the socket; back online retries at once; `switched` (a new
+   * connection, online before and after) reopens an open or opening socket.
+   */
+  networkChanged(online: boolean, switched?: boolean): void;
+  /** An event the server answers (an echoed frame or an error); 10 s of silence means a dead socket. */
   send(type: string, data?: unknown): Promise<ServerFrame>;
+  /**
+   * An event the server never answers (typing, P-1165): sent with no id and not waited on. False
+   * when there is no open socket; nothing is queued.
+   */
+  notify(type: string, data?: unknown): boolean;
 }
 
 /** `https://api…/` to `wss://api…/v1/ws`. */
@@ -123,6 +143,11 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
   let heartbeat: Timer | undefined;
   let stable: Timer | undefined;
   let renew: Timer | undefined;
+  let ackWait: Timer | undefined;
+  /** This socket has answered a heartbeat, so a missing answer means it is dead (P-1170). */
+  let acks = false;
+  /** The id of the heartbeat waiting for its answer. */
+  let beatId: string | null = null;
   const pending = new Map<
     string,
     { resolve: (frame: ServerFrame) => void; reject: (error: Error) => void; timer: Timer }
@@ -139,7 +164,10 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
     ports.clearTimeout(heartbeat);
     ports.clearTimeout(stable);
     ports.clearTimeout(renew);
-    retry = heartbeat = stable = renew = undefined;
+    ports.clearTimeout(ackWait);
+    retry = heartbeat = stable = renew = ackWait = undefined;
+    acks = false;
+    beatId = null;
   };
   const failPending = (code: string) => {
     for (const [id, entry] of pending) {
@@ -178,9 +206,22 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
     scheduleRetry(wait);
   };
 
+  /** The socket stopped answering: reopen it (a gap, so the screens resync). */
+  const dead = () => {
+    if (state !== 'open') return;
+    ports.report(new Error('realtime: the socket stopped answering; reopened'));
+    void reopen(false);
+  };
+
   const beat = (seconds: number) => {
     heartbeat = ports.setTimeout(() => {
-      socket?.send(JSON.stringify({ type: PRESENCE_HEARTBEAT }));
+      seq += 1;
+      beatId = `h${seq}`;
+      socket?.send(JSON.stringify({ type: PRESENCE_HEARTBEAT, id: beatId }));
+      if (acks) {
+        ports.clearTimeout(ackWait);
+        ackWait = ports.setTimeout(dead, HEARTBEAT_ACK_TIMEOUT_MS);
+      }
       beat(seconds);
     }, seconds * 1000);
   };
@@ -205,6 +246,16 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
       return;
     }
     const { type, id, data } = frame.data;
+    if (type === PRESENCE_HEARTBEAT) {
+      // A heartbeat's answer (P-1170, `{ type, id, data: {} }`): this socket is alive, and from now on must keep answering.
+      if (id !== undefined && id === beatId) {
+        acks = true;
+        beatId = null;
+        ports.clearTimeout(ackWait);
+        ackWait = undefined;
+      }
+      return;
+    }
     if (type === WS_READY_FRAME) {
       const ready = ReadyFrameDataSchema.safeParse(data);
       set('open');
@@ -359,11 +410,33 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
       attempt = 0;
       set('idle');
     },
-    networkChanged(online) {
-      if (online && state === 'backoff') {
+    networkChanged(online, switched = false) {
+      const live = state === 'open' || state === 'connecting' || state === 'authenticating';
+      if (!online) {
+        if (!live) return;
+        const wasOpen = state === 'open';
+        drop();
+        lost();
+        if (wasOpen) gap = true;
+        // `connect` holds while offline; coming back calls this again.
+        set('backoff');
+        return;
+      }
+      if (state === 'backoff') {
         attempt = 0;
         void connect();
+        return;
       }
+      if (switched && live) {
+        attempt = 0;
+        void reopen(false);
+      }
+    },
+    notify(type, data) {
+      const open = socket;
+      if (state !== 'open' || !open) return false;
+      open.send(JSON.stringify(data === undefined ? { type } : { type, data }));
+      return true;
     },
     send(type, data) {
       const open = socket;
@@ -374,6 +447,8 @@ export const createSocketClient = (ports: SocketPorts): SocketClient => {
         const timer = ports.setTimeout(() => {
           pending.delete(id);
           reject(new SocketSendError('timeout'));
+          // No answer in 10 s: the socket is dead unless it has been replaced since.
+          if (socket === open) dead();
         }, SEND_TIMEOUT_MS);
         pending.set(id, { resolve, reject, timer });
         open.send(JSON.stringify(data === undefined ? { type, id } : { type, id, data }));

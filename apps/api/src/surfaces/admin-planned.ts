@@ -9,6 +9,7 @@ import {
   adminCaseClaimRoute,
   adminCaseDecideRoute,
   adminCaseGetRoute,
+  adminCaseLadderRoute,
   adminCaseListRoute,
   adminCaseQaRoute,
   adminCaseReasonsRoute,
@@ -70,6 +71,8 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminCaseDecideRoute,
   // P-0807 (TRX-582): the reasons A14's decide panel offers, open to cases.claim.
   adminCaseReasonsRoute,
+  // P-1200 (TRX-974, GAP-MOD09-89): the ladder's suggestion per reason for a case.
+  adminCaseLadderRoute,
   // MOD-09-API-09 (P-0498): A17 abuse rules.
   adminAbuseRuleListRoute,
   adminAbuseRuleCreateRoute,

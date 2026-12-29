@@ -33,6 +33,10 @@ export const AdminWaitlistEntrySchema = z
     confirmed_at: z.iso.datetime().nullable(),
     invited_at: z.iso.datetime().nullable(),
     notified_at: z.iso.datetime().nullable(),
+    unsubscribed_at: z.iso.datetime().nullable().openapi({
+      description:
+        'When the person left the list by the link in a waitlist e-mail (P-1178); no waitlist mail or invite reaches them while set. A fresh join clears it.',
+    }),
   })
   .openapi('AdminWaitlistEntry');
 
@@ -46,6 +50,10 @@ export const AdminWaitlistFiltersSchema = z.object({
   status: WaitlistStatusSchema.optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
+  unsubscribed: z.enum(['true', 'false']).optional().openapi({
+    description:
+      '`true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178).',
+  }),
 });
 
 export const AdminWaitlistListQuerySchema = AdminWaitlistFiltersSchema.extend({
@@ -80,10 +88,18 @@ export const AdminWaitlistExportSchema = z
   .object({
     filters: AdminWaitlistFiltersSchema.strict().default({}),
     format: z.literal('csv'),
+    include_unsubscribed: z.boolean().default(false).openapi({
+      description:
+        'Entries that left the list are left out unless this is true (P-1178); the reason says why they are needed. `filters.unsubscribed` = `true` needs it.',
+    }),
     reason: AdminReasonSchema,
     approver_id: z.uuid().optional(),
   })
   .strict()
+  .refine((body) => body.include_unsubscribed || body.filters.unsubscribed !== 'true', {
+    message: 'Exporting entries that left the list needs include_unsubscribed',
+    path: ['include_unsubscribed'],
+  })
   .openapi('AdminWaitlistExport');
 
 export const AdminWaitlistNotifyLaunchSchema = z

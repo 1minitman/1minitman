@@ -5,6 +5,12 @@ import {
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
 import {
+  createWafReads,
+  createWafStore,
+  redisWafStatusCache,
+  wafReaderFromProcess,
+} from './modules/network-waf';
+import {
   createLiveSamplePublisher,
   createNetworkStream,
   LIVE_WATCH_SETTINGS,
@@ -61,6 +67,7 @@ import {
   postgresDeckReader,
   postgresSpecLedger,
   redisDeckCache,
+  redisDeckInvalidation,
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
@@ -77,6 +84,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { API_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
 import {
   ADMIN_HELP_PAGE_SETTINGS,
@@ -88,8 +96,11 @@ import {
   ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   postgresSupportStore,
+  supportStreamEvents,
   supportTicketReassigner,
+  withSupportStreamEvents,
 } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
@@ -136,7 +147,12 @@ import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
-import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
+import {
+  configurePasswordHashing,
+  createRangeBreachCheck,
+  defaultHashPermits,
+  dummyPasswordHash,
+} from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -149,6 +165,7 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createCmsStoryPhotoService,
   createLinkChecker,
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
@@ -449,6 +466,8 @@ import {
   createMemberReveals,
   createRevealStore,
   memberSearchProvider,
+  MEMBER_EXPORT_MODULE,
+  memberExportScopeCheck,
   registerMemberExportExecutors,
 } from './modules/member-administration';
 import {
@@ -461,10 +480,15 @@ import {
   pendingRowWebhookQueue,
   postgresWebhookStore,
 } from './platform/webhooks';
+import { SERVER_IDLE_TIMEOUT_SECONDS } from './platform/http/server-timeouts';
 
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'api', env: env.APP_ENV });
+// P-1151 (TRX-925): the Argon2id permits, before anything hashes (the dummy hash below).
+configurePasswordHashing({
+  permits: env.PASSWORD_HASH_CONCURRENCY ?? defaultHashPermits(),
+});
 // Sentry before anything else (MOD-00-API-09, DEC-003): tracing wraps the pools below, so one
 // trace joins a request to its queries (TRX-097). No DSN, no telemetry.
 const telemetry = createSentryTelemetry({
@@ -859,6 +883,9 @@ registerIpRuleExecutors(adminAccess.approvalRegistry);
 registerBirthDateRectifyExecutor(adminAccess.approvalRegistry);
 registerBroadcastExecutors(adminAccess.approvalRegistry);
 registerMemberExportExecutors(adminAccess.approvalRegistry);
+// P-1043 (TRX-819): a country-scoped users.export holder downloads an A09 export only while every
+// member it names is in their scope.
+adminAccess.exportScopes.register(MEMBER_EXPORT_MODULE, memberExportScopeCheck(adminDatabase));
 // MOD-15-API-08b (P-0645): the waitlist export and the launch message.
 registerWaitlistExecutors(adminAccess.approvalRegistry);
 registerAnnouncementExecutors(adminAccess.approvalRegistry);
@@ -916,6 +943,8 @@ onAuditCommitted((rows) => {
       .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
   }
 });
+// P-1202 (TRX-976): the support inbox's events on the admin stream.
+const supportEvents = supportStreamEvents(adminStream, logger);
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
     missing: ['ADMIN_CONSOLE_ORIGIN'],
@@ -926,6 +955,10 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
     missing: ['ADMIN_EDGE_SECRET'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, API_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 
 // Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
 // R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
@@ -1060,13 +1093,28 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// P-1155: a saved location, preferences or international countries drops the member's cached deck
+// lists, so the next page is built from what was saved. A Redis failure only logs.
+const deckChanged = redisDeckInvalidation(redis, {
+  timeoutMs: redisCommandTimeout,
+  onError: (error) =>
+    logger.warn('deck lists not dropped', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
-const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+const memberSetup = createMemberSetupModule({
+  database,
+  logger,
+  appEnv: env.APP_ENV,
+  deckChanged,
+});
 
 // MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
 const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
   entitlements: memberEntitlements,
+  deckChanged,
 });
 // P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
 // slots; without storage the slots carry no URL.
@@ -1291,11 +1339,19 @@ const discoveryLikes = createLikes({
   onBadgeError,
   served: discoveryServedRecorder,
 });
+// P-1156: one presence reader for the match views and the deck, so a Redis without MGET is logged
+// once and both then read one key at a time.
+const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
+  logger.warn('redis refused a batched command; reading one key at a time', {
+    command,
+    error: error instanceof Error ? error.message : String(error),
+  }),
+);
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
@@ -1308,11 +1364,17 @@ const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
 const discoveryDeck = createDeck({
   candidates: postgresCandidateSource(database, deckEntitlements),
   consent: specConsent,
-  cache: redisDeckCache(redis, redisCommandTimeout),
+  // P-1183: a Redis without EVAL is logged once; the remainder is then compared and written apart.
+  cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
+    logger.warn('redis refused a scripted command; writing the deck list in two steps', {
+      command,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  ),
   served: discovery.servedSet,
-  reader: postgresDeckReader(database),
+  reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   restriction: postgresRestrictionCheck(database),
   entitlements: deckEntitlements,
   quota: specQuotaPort({
@@ -1327,6 +1389,14 @@ const discoveryDeck = createDeck({
     logger.warn('feed refill request failed', {
       error: error instanceof Error ? error.message : String(error),
     }),
+  // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
+  onServedSetError: (error, step) =>
+    logger.warn(
+      step === 'read'
+        ? 'served set unavailable, deck served without the day de-dup'
+        : 'served set unavailable, deck page refused',
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -1514,6 +1584,10 @@ const app = createApp({
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
           cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
+          storyPhotoTypes: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.storyPhotoTypes,
+            [],
+          ),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
@@ -1688,6 +1762,13 @@ const app = createApp({
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
     networkTraffic: createTrafficStore(adminDatabase),
+    // MOD-17-API-06 (P-1120): the WAF page; the PLACEHOLDER reader until MOD-17-OPS-01's token.
+    networkWaf: createWafReads({
+      store: createWafStore(adminDatabase),
+      cache: redisWafStatusCache(redis, redisCommandTimeout),
+      reader: wafReaderFromProcess(env.APP_ENV),
+      logger,
+    }),
     networkLive,
     safetyReports: {
       reports: safetyReports,
@@ -1994,9 +2075,16 @@ const app = createApp({
     memberPrompts,
     memberHelp: postgresHelpStore(database),
     memberHelpPageSize: listSetting['help.page_size'],
-    memberSupport: postgresSupportStore(database),
+    // P-1202 (GAP-MOD14-61): the staff inbox's events on the admin stream, after each commit.
+    memberSupport: withSupportStreamEvents(
+      postgresSupportStore(database),
+      supportEvents,
+      postgresSupportEventTicket(adminDatabase),
+      logger,
+    ),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
+        events: supportEvents,
         announcer: createSupportReplyAnnouncer({
           outbox: notifications.outbox,
           publish: (memberId, frame) =>
@@ -2065,6 +2153,7 @@ const app = createApp({
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
         environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
       }),
+      deckChanged,
     }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
@@ -2234,6 +2323,12 @@ const app = createApp({
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),
+      // P-1187 (TRX-961): a story share's photos copied within quarantine into the library.
+      storyPhotos: createCmsStoryPhotoService({
+        database: adminDatabase,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
       // MOD-15-API-06a (P-0854): journal categories and authors; rule 16's guarded link check.
       collections: postgresCmsCollectionsStore(adminDatabase),
       linkChecker: createLinkChecker(),
@@ -2256,6 +2351,8 @@ const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
   maxRequestBodySize: MAX_BODY_BYTES,
+  // P-1144: above the admin streams' heartbeat, which Bun's 10 s default cut (server-timeouts.ts).
+  idleTimeout: SERVER_IDLE_TIMEOUT_SECONDS,
   fetch: (request, bunServer) => app.fetch(request, bunServer),
   websocket: gateway.websocket,
 });

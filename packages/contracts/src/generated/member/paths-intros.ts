@@ -139,12 +139,14 @@ export interface paths {
         put?: never;
         /**
          * Send the one intro message: text or voice note (D6, MF2)
-         * @description One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3). 409 `media_not_ready` while the voice note is still being processed, moderated or transcribed (P-0862); 422 for one rejected, of another kind or not the member’s.
+         * @description One per member per session (`UNIQUE (intro_session_id, sender_id)`; 409 `already_sent`). Text at most `intro.text_max_chars` (ceiling 1,000), or a completed `voice_intro` upload at most `intro.voice_max_seconds` (ceiling 20 s): 422 `validation` with field code `too_long`. 422 `safety_filter` when the filter refuses it; 409 `conversation_not_live` when the intro is not live (rule 3). 409 `media_not_ready` while the voice note is still being processed, moderated or transcribed (P-0862); 422 for one rejected, of another kind or not the member’s. An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -201,7 +203,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_sent`: Already sent; `conversation_not_live`: Conversation not live; `media_not_ready`: Media not ready */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_sent`: Already sent; `conversation_not_live`: Conversation not live; `media_not_ready`: Media not ready; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -265,12 +267,14 @@ export interface paths {
         put?: never;
         /**
          * Keep talking or move on (MF3)
-         * @description Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7).
+         * @description Blind and final (rule 5): a repeat returns the stored outcome. `waiting` until both have chosen; `both_keep` creates the conversation and keeps the intro messages (`conversation_id`, and the fair-use `notice` past the Gold soft cap, TRX-001); `moved_on` ends the match and hides the pair both ways (rule 6). 409 `intro_not_ended` before the intro has ended. A verified Free member’s Keep is recorded, and after `both_keep` they get 403 `entitlement` (`chat.full`, upsell `D15` Premium; the intro is saved; rule 7). An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -327,7 +331,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `intro_not_ended`: Intro not ended */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `intro_not_ended`: Intro not ended; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -382,12 +386,14 @@ export interface paths {
         put?: never;
         /**
          * Skip the intro and go straight to chat (D5)
-         * @description Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001).
+         * @description Needs `chat.skip_intro` (Premium and Gold; 403 `entitlement`, upsell `D15` Premium; rule 10). Uses a conversation slot: 403 `conversation_limit` at the open-conversations limit (upsell `D15` Premium or Gold). 409 `already_decided` once decided. One live thread per pair (`uq_conv_live_pair`). Carries the fair-use `notice` past the Gold soft cap (TRX-001). An `Idempotency-Key` is accepted (optional; P-1172): a repeat with the same key and body returns the first answer, so a retry after a lost answer is not refused.
          */
         post: {
             parameters: {
                 query?: never;
-                header?: never;
+                header?: {
+                    "idempotency-key"?: string;
+                };
                 path: {
                     id: string;
                 };
@@ -431,7 +437,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_decided`: Already decided */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `already_decided`: Already decided; `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress */
                 409: {
                     headers: {
                         [name: string]: unknown;

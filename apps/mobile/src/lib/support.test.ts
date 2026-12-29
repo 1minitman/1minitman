@@ -136,6 +136,41 @@ describe('the outbox sender (P-0878)', () => {
     expect(queuedSupportMessages(outbox)).toEqual([]);
   });
 
+  // P-1193 (TRX-967): a chat opened from H1A names the article on its new ticket.
+  test('a first message from a help article opens the ticket with help_article_id', async () => {
+    const outbox = box();
+    const calls = fakeCalls();
+    registerSupportSender(outbox, calls);
+    const ARTICLE = '0190f0f0-0000-7000-8000-0000000000e1';
+    const first = queueSupportMessage(null, 'It did not help', outbox, ARTICLE);
+    await outbox.flush();
+    expect(calls.open).toHaveBeenCalledWith(first!.id, 'It did not help', ARTICLE);
+    // Onto a ticket that exists, the article is not sent again.
+    const next = queueSupportMessage(TICKET, 'Still stuck', outbox, ARTICLE);
+    expect(next!.payload).toEqual({ ticket: TICKET, body: 'Still stuck' });
+    await outbox.flush();
+    expect(calls.reply).toHaveBeenCalledWith(TICKET, next!.id, 'Still stuck');
+  });
+
+  test('open sends help_article_id only when there is one', async () => {
+    const POST = jest.fn(async () => ({ data: { ticket: ticket(), message, reused: false } }));
+    const calls = createSupportCalls({ GET: jest.fn(), POST } as unknown as SupportClient);
+    await calls.open('k1', 'Hi', '0190f0f0-0000-7000-8000-0000000000e1');
+    expect(POST).toHaveBeenLastCalledWith('/v1/support/tickets', {
+      body: {
+        client_id: 'k1',
+        body: 'Hi',
+        help_article_id: '0190f0f0-0000-7000-8000-0000000000e1',
+      },
+    });
+    await calls.open('k2', 'Hi');
+    expect(POST).toHaveBeenLastCalledWith('/v1/support/tickets', {
+      body: { client_id: 'k2', body: 'Hi' },
+    });
+    const last = POST.mock.calls.at(-1) as unknown as [string, { body: object }];
+    expect(Object.keys(last[1].body)).not.toContain('help_article_id');
+  });
+
   test('a closed ticket: the message opens a new one with the same id', async () => {
     const outbox = box();
     const calls = fakeCalls();

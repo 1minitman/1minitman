@@ -1,5 +1,13 @@
 import {
+  ADMIN_QUEUE_COUNTS,
+  ADMIN_SUPPORT_MESSAGE_NEW,
+  ADMIN_SUPPORT_QUEUE,
+  ADMIN_SUPPORT_TICKET_ASSIGNED,
+  type AdminMe,
+  AdminQueueCountsDataSchema,
+  AdminSupportMessageNewDataSchema,
   type AdminSupportMessageSchema,
+  AdminSupportTicketAssignedDataSchema,
   type AdminSupportTicketDetailSchema,
   type AdminSupportTicketSchema,
   TICKET_CHANNELS,
@@ -24,10 +32,64 @@ export { TICKET_CHANNELS, TICKET_STATUSES };
 export const TICKET_PRIORITIES = [5, 4, 3, 2, 1] as const;
 
 /**
- * How often the open pages read again (GAP-MOD14-61: no admin realtime yet, the console polls).
- * TanStack pauses polling while the tab is hidden and reads again on focus.
+ * How often the open pages read again while they are not live (GAP-MOD14-61). TanStack pauses
+ * polling while the tab is hidden and reads again on focus.
  */
 export const SUPPORT_POLL_MS = { queue: 30_000, ticket: 10_000 } as const;
+
+/**
+ * P-1217 (TRX-991; GAP-MOD14-61): the inbox's permissions. The admin stream sends the support
+ * events (P-1202) to holders of a ticket's permission, but its filter does not match scope yet
+ * (GAP-MOD01-20): only a global holder receives them. So the inbox is live only when every one of
+ * these the admin holds is held globally (coordinator, 28 Dec 2026); anyone else keeps polling.
+ */
+export const SUPPORT_LIVE_PERMISSIONS: readonly string[] = ['support.tickets', 'cases.read'];
+
+export const supportLiveFor = (permissions: AdminMe['permissions'] | undefined): boolean => {
+  const held = (permissions ?? []).filter((p) => SUPPORT_LIVE_PERMISSIONS.includes(p.key));
+  return held.length > 0 && held.every((p) => p.scopes.some((scope) => scope.kind === 'global'));
+};
+
+/** The page's timer: none while live (the stream's events read it again), else the poll. */
+export const supportPollMs = (page: keyof typeof SUPPORT_POLL_MS, live: boolean): number | false =>
+  live ? false : SUPPORT_POLL_MS[page];
+
+/** What a stream event asks the inbox to read again: the queue, and the ticket when it names one. */
+export interface SupportRefresh {
+  ticketId: string | null;
+}
+
+/** The support event in a stream message's JSON, or undefined for anything else (P-1202 shapes). */
+export const supportRefreshOf = (type: string, raw: string): SupportRefresh | undefined => {
+  let data: unknown;
+  try {
+    data = (JSON.parse(raw) as { data?: unknown } | null)?.data;
+  } catch {
+    return undefined;
+  }
+  if (type === ADMIN_SUPPORT_MESSAGE_NEW) {
+    const event = AdminSupportMessageNewDataSchema.safeParse(data);
+    return event.success ? { ticketId: event.data.ticket_id } : undefined;
+  }
+  if (type === ADMIN_SUPPORT_TICKET_ASSIGNED) {
+    const event = AdminSupportTicketAssignedDataSchema.safeParse(data);
+    return event.success ? { ticketId: event.data.ticket_id } : undefined;
+  }
+  if (type === ADMIN_QUEUE_COUNTS) {
+    const event = AdminQueueCountsDataSchema.safeParse(data);
+    return event.success && event.data.queue === ADMIN_SUPPORT_QUEUE
+      ? { ticketId: null }
+      : undefined;
+  }
+  return undefined;
+};
+
+/** The stream events the inbox listens to. */
+export const SUPPORT_STREAM_EVENTS = [
+  ADMIN_SUPPORT_MESSAGE_NEW,
+  ADMIN_SUPPORT_TICKET_ASSIGNED,
+  ADMIN_QUEUE_COUNTS,
+] as const;
 
 /** The inbox's URL filters, as the queue route takes them. */
 export interface SupportSearch {

@@ -52,6 +52,8 @@ class FakeXhr {
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
   ontimeout: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  aborted = false;
   constructor() {
     FakeXhr.last = this;
   }
@@ -64,6 +66,10 @@ class FakeXhr {
   }
   send(body: unknown) {
     this.body = body;
+  }
+  abort() {
+    this.aborted = true;
+    this.onabort?.();
   }
 }
 const realXhr = global.XMLHttpRequest;
@@ -163,7 +169,13 @@ describe('createUploadPorts', () => {
     const ports = createUploadPorts(client(null), put);
     const progress = jest.fn();
     await ports.put(UPLOAD, new ArrayBuffer(4), progress);
-    expect(put).toHaveBeenCalledWith(UPLOAD.url, UPLOAD.headers, new ArrayBuffer(4), progress);
+    expect(put).toHaveBeenCalledWith(
+      UPLOAD.url,
+      UPLOAD.headers,
+      new ArrayBuffer(4),
+      progress,
+      undefined,
+    );
 
     const bytes = new Uint8Array([9]).buffer;
     global.fetch = jest.fn(async () => ({
@@ -214,5 +226,65 @@ describe('createUploadPorts', () => {
     await expect(slept).resolves.toBeUndefined();
     jest.useRealTimers();
     expect(Math.abs(ports.now() - Date.now())).toBeLessThan(1000);
+  });
+});
+
+describe('P-1185 (TRX-959): Cancel', () => {
+  const client = (data: unknown) =>
+    ({ POST: jest.fn(async () => ({ data })) }) satisfies UploadClient;
+  const body = new Uint8Array([1, 2, 3, 4]).buffer;
+
+  test('stops a PUT under way, and one already cancelled is never sent', async () => {
+    const stop = new AbortController();
+    const sent = xhrPut('https://r2.test/k', {}, body, () => {}, stop.signal);
+    stop.abort();
+    expect(FakeXhr.last.aborted).toBe(true);
+    await expect(sent).rejects.toThrow('aborted');
+    const before = FakeXhr.last;
+    await expect(xhrPut('https://r2.test/k', {}, body, () => {}, stop.signal)).rejects.toThrow(
+      'aborted',
+    );
+    expect(FakeXhr.last).toBe(before);
+  });
+
+  test('stops the wait for the connection and lets its listener go', async () => {
+    const ports = createUploadPorts(client(null));
+    useNetworkStore.setState({ online: false });
+    const stop = new AbortController();
+    const waiting = ports.waitOnline(stop.signal);
+    stop.abort();
+    await expect(waiting).rejects.toThrow('aborted');
+    // The listener is gone: coming back online later wakes nothing (and throws nothing).
+    useNetworkStore.setState({ online: true });
+    await expect(ports.waitOnline(AbortSignal.abort())).rejects.toThrow('aborted');
+  });
+
+  test('a stopped wait unsubscribes from the network store', async () => {
+    const ports = createUploadPorts(client(null));
+    useNetworkStore.setState({ online: false });
+    const real = useNetworkStore.subscribe;
+    const unsubscribe = jest.fn();
+    const spy = jest.spyOn(useNetworkStore, 'subscribe').mockImplementation((listener) => {
+      const stop = real(listener);
+      unsubscribe.mockImplementation(stop);
+      return unsubscribe;
+    });
+    const stop = new AbortController();
+    const waiting = ports.waitOnline(stop.signal);
+    stop.abort();
+    await expect(waiting).rejects.toThrow('aborted');
+    expect(unsubscribe).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  test('stops a sleep early, and lets its timer go', async () => {
+    jest.useFakeTimers();
+    const ports = createUploadPorts(client(null));
+    const stop = new AbortController();
+    const slept = ports.sleep(60_000, stop.signal);
+    stop.abort();
+    await expect(slept).rejects.toThrow('aborted');
+    expect(jest.getTimerCount()).toBe(0);
+    jest.useRealTimers();
   });
 });

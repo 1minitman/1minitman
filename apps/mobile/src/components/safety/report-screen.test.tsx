@@ -21,6 +21,8 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 // The upload pipeline has its own tests: here "add" hands back the next evidence id at once.
 let mockShotCount = 0;
 let mockShotState: unknown = null;
+let mockShotBusy = false;
+const mockShotCancel = jest.fn();
 let mockLateDone: (() => void) | null = null;
 jest.mock('@/lib/use-media-upload', () => ({
   useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
@@ -28,7 +30,8 @@ jest.mock('@/lib/use-media-upload', () => ({
     mockLateDone = () => onDone({ media_id: '0190f0f0-0000-7000-8000-00000000e009' });
     return {
       state: mockShotState,
-      busy: false,
+      busy: mockShotBusy,
+      cancel: mockShotCancel,
       start: async () => {
         mockShotCount += 1;
         onDone({ media_id: `0190f0f0-0000-7000-8000-00000000e00${mockShotCount}` });
@@ -88,6 +91,7 @@ beforeEach(() => {
   calls.reasons.mockResolvedValue(REASONS);
   mockShotCount = 0;
   mockShotState = null;
+  mockShotBusy = false;
 });
 
 test('step 1: the reasons as radios; the 1-hour line is text, on its reasons only', async () => {
@@ -284,6 +288,16 @@ describe('screenshots (P-0749)', () => {
     expect(screen.queryByTestId('h3.shots.add')).toBeNull();
     await press('h3.send');
     expect(calls.report.mock.calls[0]?.[0].screenshotIds).toHaveLength(2);
+  });
+
+  test('P-1185: a screenshot under way can be stopped', async () => {
+    mockShotState = { phase: 'uploading', progress: 0.1 };
+    mockShotBusy = true;
+    await show();
+    await toDetails();
+    expect(screen.getByTestId('h3.shots.uploading')).toBeOnTheScreen();
+    await press('h3.shots.cancel');
+    expect(mockShotCancel).toHaveBeenCalledTimes(1);
   });
 
   test('a key above the contract ceiling still stops at five (P-1027)', async () => {

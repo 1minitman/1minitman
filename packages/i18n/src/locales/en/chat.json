@@ -62,7 +62,7 @@
   "chat.image.chip": "Photo {position} ✕",
   "chat.image.remove": "Remove photo {position}",
   "chat.image.full": "You can send up to {max} photos at a time.",
-  "chat.image.count": "{count} photos",
+  "chat.image.countLabel": "{count, plural, one {# photo} other {# photos}}",
   "chat.image.processing": "Getting your photos ready…",
   "chat.image.stillProcessing": "Your photos are still being checked. Try again in a moment.",
   "chat.image.label": "Photo {position} of {count}",

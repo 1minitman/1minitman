@@ -342,8 +342,42 @@ describe('after ready', () => {
     await client.settle();
     expect(refreshed).toBe(2);
     expect(beats.map((b) => b.sessionId)).toEqual(['sess-beat', 'sess-beat']);
-    expect(client.sent).toHaveLength(1); // ready only: a heartbeat has no reply
+    expect(client.sent).toHaveLength(1); // ready only: a heartbeat with no id has no reply
 
+    // P-1170: one with an id is answered with that id, after the refresh.
+    client.frame({ type: 'presence.heartbeat', id: 'h7' });
+    await client.settle();
+    expect(refreshed).toBe(3);
+    expect(client.sent).toHaveLength(2);
+    expect(client.sent.at(-1)).toEqual({ type: 'presence.heartbeat', id: 'h7', data: {} });
+
+    revoked.add('sess-beat');
+    // A revoked session closes; its heartbeat is not answered.
+    client.frame({ type: 'presence.heartbeat', id: 'h8' });
+    await client.settle();
+    expect(client.sent.filter((f) => f.id === 'h8')).toEqual([]);
+    expect(client.closed()?.code).toBe(WS_CLOSE_CODES.session_revoked);
+    revoked.delete('sess-beat');
+  });
+
+  test('P-1170: the store failing on a heartbeat closes the socket without answering it', async () => {
+    const memory = createMemoryConnectionRegistry();
+    const registry: ConnectionRegistry = {
+      ...memory.registry,
+      refresh: () => Promise.reject(new Error('store down')),
+    };
+    const client = setup({ registry }).connect();
+    await client.auth(MEMBER_A, 'sess-down');
+    client.frame({ type: 'presence.heartbeat', id: 'h1' });
+    await client.settle();
+    expect(client.sent.filter((f) => f.id === 'h1')).toEqual([]);
+    expect(client.closed()?.code).toBe(WS_CLOSE_CODES.dependency_unavailable);
+  });
+
+  test('a revoked session closes on its next heartbeat', async () => {
+    const memory = createMemoryConnectionRegistry();
+    const client = setup({ registry: memory.registry }).connect();
+    await client.auth(MEMBER_A, 'sess-beat');
     revoked.add('sess-beat');
     client.frame({ type: 'presence.heartbeat' });
     await client.settle();

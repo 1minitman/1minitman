@@ -18,6 +18,11 @@ export interface ShellFlags {
    * `registration_closed`); open until the configuration says otherwise.
    */
   'registration.open': boolean;
+  /**
+   * P-1110 (TRX-884; MOD-10, survey P-1097/P-1109): the in-app link to the web checkout, only
+   * where the stores allow it. Off, the app offers no web purchase at all.
+   */
+  'payments.flutterwave_link_out': boolean;
 }
 
 export const FLAG_DEFAULTS: ShellFlags = {
@@ -25,6 +30,7 @@ export const FLAG_DEFAULTS: ShellFlags = {
   'calls.enabled': false,
   'spotlight.enabled': false,
   'registration.open': true,
+  'payments.flutterwave_link_out': false,
 };
 
 interface FlagsState {

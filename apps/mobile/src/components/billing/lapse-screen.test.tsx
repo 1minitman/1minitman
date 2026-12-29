@@ -12,6 +12,7 @@ import { lapseCalls } from '@/lib/lapse';
 import { chat, lapse, slot } from '@/lib/lapse.test-support';
 import { useNetworkStore } from '@/lib/network';
 import { settingsCalls } from '@/lib/settings';
+import { useFlagsStore } from '@/stores/flags';
 
 // MOD-10-MOB-04 (P-0898): BL6 against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -66,6 +67,8 @@ const checked = (testID: string) => screen.getByTestId(testID).props.accessibili
 
 afterEach(() => client?.clear());
 beforeEach(() => {
+  // P-1110: these tests describe the link-out allowed; the flag-off state has its own tests.
+  useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': true });
   jest.clearAllMocks();
   useNetworkStore.setState({ online: true });
   view.mockResolvedValue(lapse());
@@ -93,7 +96,7 @@ describe('BL6 what to keep', () => {
     expect(checked(`bl6.media.${slot(3).media_id}`)).toBe(false);
     expect(checked(`bl6.media.${slot(4).media_id}`)).toBe(true);
     expect(screen.getByTestId('bl6.count.photos')).toHaveTextContent('2 of 2 photos');
-    expect(screen.getByTestId('bl6.count.clips')).toHaveTextContent('1 of 1 clips');
+    expect(screen.getByTestId('bl6.count.clips')).toHaveTextContent('1 of 1 clip');
     expect(screen.getByTestId('bl6.count.conversations')).toHaveTextContent('2 of 2 chats');
     expect(checked(`bl6.conversation.${chat(3).conversation_id}`)).toBe(false);
   });
@@ -230,5 +233,15 @@ describe('BL6 Renew instead (P-0934)', () => {
     await show();
     await fireEvent.press(screen.getByTestId('bl6.renew'));
     expect(openURL).toHaveBeenCalledWith(WEB);
+  });
+
+  it('with the link-out off: no Renew on the web for a web plan (P-1110)', async () => {
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    jest.mocked(billingCalls.billing).mockResolvedValue(webPlan());
+    useConfigStore.setState({ config: CONFIG({ config: { 'billing.web_app_url': WEB } }) });
+    await show();
+    expect(screen.queryByTestId('bl6.renew')).toBeNull();
+    expect(openURL).not.toHaveBeenCalled();
   });
 });

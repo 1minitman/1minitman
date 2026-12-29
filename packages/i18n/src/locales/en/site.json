@@ -35,6 +35,7 @@
   "site.banner.dismiss": "Dismiss announcement",
   "site.banner.offline": "You’re offline. Pages you opened are still here.",
   "site.banner.status": "Status",
+  "site.banner.until_time": "{time} WAT (UTC+1), {day}",
   "site.forms.paused": "Forms are paused for now. Try again later.",
   "site.forms.paused_until": "Forms are paused until {time}. Try again then.",
   "site.language.label": "Language: {language}",

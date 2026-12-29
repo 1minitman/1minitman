@@ -45,7 +45,19 @@ const instant = z.iso.datetime({ offset: true }).optional();
 
 export const MemberDirectoryQuerySchema = z
   .object({
-    ...directedListQuerySchema(['created_at:desc', 'created_at:asc'], 'created_at:desc').shape,
+    // P-1207 (GAP-MOD05-16): last active and nickname too; never-active members and members
+    // with no nickname come last either way, and nickname compares case-blind.
+    ...directedListQuerySchema(
+      [
+        'created_at:desc',
+        'created_at:asc',
+        'last_active_at:desc',
+        'last_active_at:asc',
+        'nickname:asc',
+        'nickname:desc',
+      ],
+      'created_at:desc',
+    ).shape,
     q: z.string().trim().min(1).max(254).optional().openapi({
       description:
         'The last 8 characters of a member id, or the start of a nickname. An e-mail or phone (anything with an "@" or a leading "+", or nine digits in a row) is refused here with 422: it is searched with `POST /admin/v1/members/search`, so it never sits in a URL (GAP-MOD05-18).',

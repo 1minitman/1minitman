@@ -148,6 +148,8 @@ describe('D17 row rules', () => {
       // GD3 (P-0915).
       safetyBriefing: '/upgrade/safety-briefing',
       international: '/upgrade/international',
+      // D1·F (P-1189).
+      filters: '/filters',
     });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBe('/billing');

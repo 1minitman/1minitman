@@ -110,6 +110,8 @@ export interface MemberSetupModuleDeps {
   logger: Logger;
   /** Production serves published legal documents only (TRX-140 (6)). */
   appEnv: string;
+  /** P-1155: drops the member's cached deck lists after a saved location; never throws. */
+  deckChanged?: (memberId: string) => Promise<void>;
 }
 
 /** Nickname, location, consents and the legal read (MOD-03-API-03c). */
@@ -120,4 +122,5 @@ export const createMemberSetupModule = (deps: MemberSetupModuleDeps) =>
     config: postgresSetupConfig(deps.database),
     abuse: postgresAbuseRuleEvaluator({ database: deps.database, logger: deps.logger }),
     inviteCodeHash: betaInviteCodeHash,
+    ...(deps.deckChanged ? { deckChanged: deps.deckChanged } : {}),
   });

@@ -114,7 +114,7 @@ export const TrialCard = () => {
       {running === 'offer' ? (
         <div className="flex flex-col gap-2" data-testid="trial.offer">
           <p className="text-body font-bold">
-            {t('billing.trial.offer', { days: trial.data!.trial_days })}
+            {t('billing.trial.offerDays', { days: trial.data!.trial_days })}
           </p>
           <p className="text-fg-2">{t('billing.trial.offerBody')}</p>
           {start.error ? <Refusal problem={problemOf(start.error)} testId="trial.problem" /> : null}

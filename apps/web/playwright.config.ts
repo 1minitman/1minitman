@@ -19,8 +19,10 @@ export const APP_WITH_SENTRY_URL = 'http://localhost:4175';
 /** The website's address, so sign-in shows "Create an account" (Q2). */
 export const SITE_URL = 'https://site.e2e.invalid';
 
+// The builds are served side by side from one project, so each preview skips Vite 8.4's
+// one-preview-per-project lock (P-1138).
 const server = (port: number, outDir: string, sentry: Record<string, string>) => ({
-  command: `vite build --outDir ${outDir} --emptyOutDir && vite preview --outDir ${outDir} --port ${port} --strictPort`,
+  command: `vite build --outDir ${outDir} --emptyOutDir && vite preview --outDir ${outDir} --port ${port} --strictPort --bypass-lock`,
   url: `http://localhost:${port}`,
   env: {
     VITE_API_URL: API_URL,

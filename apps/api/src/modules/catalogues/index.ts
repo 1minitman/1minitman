@@ -21,8 +21,14 @@ export {
 export {
   createCatalogueRepository,
   type CatalogueRepository,
+  type CatalogueRepositoryOptions,
   type CatalogueRow,
 } from './infrastructure/catalogue-repository';
+export {
+  changesSite,
+  queueLanguageSiteBuild,
+  type LanguageSiteQueue,
+} from './infrastructure/site-rebuild';
 export {
   languageAppLocaleExecutor,
   registerCatalogueExecutors,

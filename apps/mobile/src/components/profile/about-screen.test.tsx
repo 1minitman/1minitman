@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AccessibilityInfo } from 'react-native';
 import AboutYou from '@/app/profile/about';
+import { rulePackCalls, type AbuseRulePack } from '@/lib/abuse-rule-pack';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { profileCalls, type Profile } from '@/lib/profile';
@@ -29,6 +30,28 @@ jest.mock('@/lib/profile', () => ({
   },
 }));
 
+// The hook reads `rulePackCalls` itself, so the stand-in goes on that object.
+const pack = jest.spyOn(rulePackCalls, 'pack');
+const NO_RULES: AbuseRulePack = { version: 'v0', rules: [] };
+const RULES: AbuseRulePack = {
+  version: 'v1',
+  rules: [
+    {
+      key: 'contact_details',
+      kind: 'regex',
+      pattern: '(\\+?\\d[\\d\\s-]{4,20}\\d|whatsapp)',
+      applies_to: ['bio'],
+      locales: [],
+    },
+    {
+      key: 'reserved_names',
+      kind: 'keyword',
+      pattern: 'admin|support',
+      applies_to: ['nickname'],
+      locales: [],
+    },
+  ],
+};
 const me = jest.mocked(settingsCalls.me);
 const calls = jest.mocked(profileCalls);
 const PROFILE = {
@@ -68,6 +91,7 @@ beforeEach(() => {
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useNetworkStore.setState({ online: true });
   me.mockResolvedValue(meWith());
+  pack.mockResolvedValue(NO_RULES);
   calls.updateProfile.mockImplementation(
     async (_version, change) =>
       ({
@@ -232,5 +256,61 @@ describe('PM3 Bio, nickname and intention', () => {
     await withQueries();
     expect(await screen.findByTestId('pm3.error')).toBeOnTheScreen();
     expect(screen.queryByTestId('pm3.loading')).toBeNull();
+  });
+});
+
+// P-1194 (GAP-MOD09-12): the client rule pack says what the API would refuse, as it is typed.
+describe('PM3 with the client rule pack', () => {
+  it('a reserved nickname says so on the field and cannot be saved', async () => {
+    pack.mockResolvedValue(RULES);
+    await withQueries();
+    await screen.findByDisplayValue('Ada');
+    await waitFor(() => expect(pack).toHaveBeenCalled());
+    await fireEvent.changeText(screen.getByTestId('pm3.nickname'), 'Admin');
+    expect(
+      await screen.findByText("That nickname isn't available. Try another."),
+    ).toBeOnTheScreen();
+    expect(disabled()).toBe(true);
+    await save();
+    expect(calls.setNickname).not.toHaveBeenCalled();
+
+    await fireEvent.changeText(screen.getByTestId('pm3.nickname'), 'Adaeze');
+    expect(screen.queryByText("That nickname isn't available. Try another.")).toBeNull();
+    expect(disabled()).toBe(false);
+  });
+
+  it('contact details in a changed bio say so and cannot be saved', async () => {
+    pack.mockResolvedValue(RULES);
+    await withQueries();
+    await screen.findByDisplayValue('Books and jollof.');
+    await waitFor(() => expect(pack).toHaveBeenCalled());
+    await fireEvent.changeText(screen.getByTestId('pm3.bio'), 'Books. WhatsApp me');
+    expect(await screen.findByText('Remove contact details from your bio.')).toBeOnTheScreen();
+    expect(disabled()).toBe(true);
+    await save();
+    expect(calls.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it('a field not being changed is not checked', async () => {
+    pack.mockResolvedValue(RULES);
+    me.mockResolvedValue(meWith({ nickname: 'Admin', bio: 'whatsapp' }));
+    await withQueries();
+    await screen.findByDisplayValue('whatsapp');
+    await waitFor(() => expect(pack).toHaveBeenCalled());
+    await fireEvent.press(screen.getByTestId('pm3.intention.friends'));
+    expect(screen.queryByText(/Remove contact details|isn't available/)).toBeNull();
+    await save();
+    expect(calls.updateProfile).toHaveBeenCalledWith(4, { intention: 'friends' });
+  });
+
+  it('without the pack the API decides', async () => {
+    pack.mockRejectedValue(refusal('network', 0));
+    await withQueries();
+    await screen.findByDisplayValue('Ada');
+    await waitFor(() => expect(pack).toHaveBeenCalled());
+    await fireEvent.changeText(screen.getByTestId('pm3.nickname'), 'Admin');
+    expect(disabled()).toBe(false);
+    await save();
+    expect(calls.setNickname).toHaveBeenCalledWith('Admin');
   });
 });

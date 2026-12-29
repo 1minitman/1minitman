@@ -1,5 +1,13 @@
 import type { Database, Tx } from '@1minitman/db';
-import { IP_DENY_MAX_DAYS, type AdminIpRule, type AdminIpRulePage } from '@1minitman/contracts';
+import {
+  CLOUDFLARE_IP_PREFIXES_TEXT,
+  CLOUDFLARE_PUSHED_LISTS,
+  cloudflareAcceptsCidr,
+  IP_DENY_MAX_DAYS,
+  pushedToCloudflare,
+  type AdminIpRule,
+  type AdminIpRulePage,
+} from '@1minitman/contracts';
 import { sql, type SQL } from 'drizzle-orm';
 import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
@@ -19,14 +27,21 @@ import { linkDetection, proposable, reopenDetection } from './detections';
 //     session able to pass MOD-01's IP check is refused (422, field code `self_lockout`) unless
 //     `confirm_lockout` repeats the rule's canonical CIDR; it still needs approval.
 // The rule is written when approved; the API enforces it at once (MOD-17-API-02). Nothing is sent
-// to Cloudflare here (MOD-17-WRK-01). The network and the label are personal data: they stay out of
-// the audit rows' plain fields, so they show as `[masked]`.
+// to Cloudflare here: an approved change to a rule the edge holds (a deny rule of scope `all`) files
+// an `ip_rules.sync` run in the same transaction, which the worker starts within seconds
+// (MOD-17-WRK-01, P-1120; rules 2 and 4). Such a rule must be of a size Cloudflare's IP Access
+// Rules take (coordinator ruling, 27 Dec 2026). The network and the label are personal data: they
+// stay out of the audit rows' plain fields, so they show as `[masked]`.
 
 export const IP_LISTS_PERMISSION = 'security.ip_lists';
 export const IP_RULE_CREATE_ACTION = 'security.ip_rule.create';
 export const IP_RULE_UPDATE_ACTION = 'security.ip_rule.update';
 export const IP_RULE_REMOVE_ACTION = 'security.ip_rule.remove';
 const TARGET = 'ip_access_rules';
+/** The worker job that copies rules to Cloudflare (MOD-17-WRK-01, P-1120). */
+export const IP_RULES_SYNC_JOB = 'ip_rules.sync';
+/** The lists pushed to Cloudflare, for SQL (CLOUDFLARE_PUSHED_LISTS). */
+const PUSHED = `{${Object.keys(CLOUDFLARE_PUSHED_LISTS).join(',')}}`;
 /** The fields shown plain in the audit rows: never the network or the label. */
 const PLAIN = ['list', 'scope', 'expires_at', 'state', 'removed_at'] as const;
 
@@ -36,10 +51,26 @@ const rows = async (tx: Pick<Tx, 'execute'>, query: SQL) =>
 const iso = (v: unknown) =>
   v === null || v === undefined ? null : new Date(v as string).toISOString();
 
+/**
+ * Where a rule stands with Cloudflare (`sync_state`, GAP-MOD17-05; P-1120): a rule never pushed is
+ * `api_only`; a live rule not yet confirmed there (no Cloudflare id, or changed since) and an ended
+ * rule still there are `pending`, or `error` when the last attempt failed. The WAF page's drift
+ * (network-waf) counts the same rules.
+ */
+export const SYNC_STATE = sql`CASE
+  WHEN ip_access_rules.scope <> 'all' OR NOT (ip_access_rules.list::text = ANY(${PUSHED}::text[])) THEN 'api_only'
+  WHEN ip_access_rules.removed_at IS NULL AND (ip_access_rules.expires_at IS NULL OR ip_access_rules.expires_at > now())
+    THEN CASE WHEN ip_access_rules.sync_error IS NOT NULL THEN 'error'
+              WHEN ip_access_rules.cf_rule_id IS NULL OR ip_access_rules.synced_at IS NULL THEN 'pending'
+              ELSE 'in_sync' END
+  WHEN ip_access_rules.cf_rule_id IS NULL THEN 'in_sync'
+  WHEN ip_access_rules.sync_error IS NOT NULL THEN 'error'
+  ELSE 'pending' END`;
+
 const COLUMNS = sql`ip_access_rules.id::text AS id, ip_access_rules.cidr::text AS cidr, ip_access_rules.list::text AS list, ip_access_rules.scope, ip_access_rules.label,
   ip_access_rules.reason, ip_access_rules.expires_at, ip_access_rules.created_by::text AS created_by, ip_access_rules.created_at, ip_access_rules.removed_at,
   ip_access_rules.approval_id::text AS approval_id, ip_access_rules.detection_id::text AS detection_id, ip_access_rules.synced_at,
-  ip_access_rules.sync_error,
+  ip_access_rules.sync_error, ${SYNC_STATE} AS sync_state,
   CASE WHEN ip_access_rules.removed_at IS NOT NULL THEN 'removed'
        WHEN ip_access_rules.expires_at IS NOT NULL AND ip_access_rules.expires_at <= now() THEN 'expired'
        ELSE 'live' END AS state`;
@@ -60,6 +91,7 @@ const toRule = (row: Row): AdminIpRule => ({
   detection_id: (row.detection_id as string | null) ?? null,
   synced_at: iso(row.synced_at),
   sync_error: (row.sync_error as string | null) ?? null,
+  sync_state: row.sync_state as AdminIpRule['sync_state'],
 });
 
 // ---- reads ---------------------------------------------------------------------------------------
@@ -264,6 +296,36 @@ const lockoutRefusal = async (
   );
 };
 
+/**
+ * A rule Cloudflare will hold must be of a size its IP Access Rules take (coordinator ruling, 27 Dec
+ * 2026; CLOUDFLARE_IP_PREFIXES): refused when asked, and again when approved.
+ */
+const prefixRefusal = (c: { cidr: string; list: string; scope: string }): Refusal | null =>
+  pushedToCloudflare(c.list, c.scope) && !cloudflareAcceptsCidr(c.cidr)
+    ? field(
+        'cidr',
+        'not_allowed',
+        `A ${c.list} rule of scope all goes to Cloudflare, which takes only these sizes: ${CLOUDFLARE_IP_PREFIXES_TEXT}`,
+      )
+    : null;
+
+/**
+ * Rules 2 and 4 (P-1120): an approved change to a rule Cloudflare holds files an `ip_rules.sync`
+ * run in the approval's transaction. One waiting run per job (0020's partial unique index): when one
+ * is already waiting nothing is filed, as that run reads the rules when it starts.
+ */
+const fileSyncRun = async (
+  tx: Tx,
+  rule: { list: string; scope: string },
+  requestedBy: string,
+): Promise<void> => {
+  if (!pushedToCloudflare(rule.list, rule.scope)) return;
+  await tx.execute(sql`
+    INSERT INTO job_run_requests (job_name, kind, requested_by)
+    VALUES (${IP_RULES_SYNC_JOB}, 'run', ${requestedBy}::uuid)
+    ON CONFLICT DO NOTHING`);
+};
+
 const throwRefusal = (refusal: Refusal | null) => {
   if (refusal) throw new ProblemError(refusal.code, refusal.details as ProblemDetails);
 };
@@ -322,6 +384,7 @@ const createRefusal = async (
   c: IpRuleCreateChange,
 ): Promise<Refusal | null> =>
   (await detectionRefusal(tx, self, c)) ??
+  prefixRefusal(c) ??
   (await expiryRefusal(tx, c.list, c.expires_at, null)) ??
   ((await duplicate(tx, c.cidr, c.list, c.scope, self))
     ? {
@@ -376,6 +439,7 @@ export const createIpRuleCreateExecutor = (): ApprovalExecutor<IpRuleCreateChang
                   ${approvalId}::uuid, ${change.detection_id}::uuid)
           RETURNING id::text AS id`,
     );
+    await fileSyncRun(tx, change, requestedBy);
     return {
       before: null,
       after: {
@@ -460,7 +524,7 @@ export const createIpRuleUpdateExecutor = (): ApprovalExecutor<IpRuleUpdateChang
     return updateRefusal(tx, targetId, await lockRule(tx, targetId), change);
   },
   maskFor: (reader) => (reader.has(IP_LISTS_PERMISSION) ? [] : ['label', 'confirm_lockout']),
-  async execute(tx, { targetId, change }) {
+  async execute(tx, { targetId, change, requestedBy }) {
     if (!targetId) throw new Error('an IP rule update needs its rule');
     const rule = await lockRule(tx, targetId);
     throwRefusal(await updateRefusal(tx, targetId, rule, change));
@@ -470,6 +534,7 @@ export const createIpRuleUpdateExecutor = (): ApprovalExecutor<IpRuleUpdateChang
              label = COALESCE(${change.label ?? null}, label),
              synced_at = NULL
        WHERE id = ${targetId}::uuid`);
+    await fileSyncRun(tx, rule!, requestedBy);
     return {
       before: {
         expires_at: rule!.expires_at,
@@ -522,7 +587,7 @@ export const createIpRuleRemoveExecutor = (): ApprovalExecutor<IpRuleRemoveChang
     return removeRefusal(tx, targetId, await lockRule(tx, targetId), change);
   },
   maskFor: (reader) => (reader.has(IP_LISTS_PERMISSION) ? [] : ['confirm_lockout']),
-  async execute(tx, { targetId, change }) {
+  async execute(tx, { targetId, change, requestedBy }) {
     if (!targetId) throw new Error('an IP rule removal needs its rule');
     const rule = await lockRule(tx, targetId);
     throwRefusal(await removeRefusal(tx, targetId, rule, change));
@@ -531,6 +596,7 @@ export const createIpRuleRemoveExecutor = (): ApprovalExecutor<IpRuleRemoveChang
       sql`UPDATE ip_access_rules SET removed_at = now(), synced_at = NULL
            WHERE id = ${targetId}::uuid RETURNING removed_at`,
     );
+    await fileSyncRun(tx, rule!, requestedBy);
     return {
       before: { state: 'live', list: rule!.list, scope: rule!.scope },
       after: {

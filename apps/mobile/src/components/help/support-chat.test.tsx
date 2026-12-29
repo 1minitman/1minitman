@@ -152,6 +152,36 @@ describe('H1B the chat', () => {
     expect(screen.getByTestId('h1b-msg').props.value).toBe('');
   });
 
+  // P-1193 (TRX-967): opened from H1A's "No → Chat with us".
+  it('from a help article: the first message opens the ticket naming the article', async () => {
+    const ARTICLE = '0190f0f0-0000-7000-8000-0000000000e1';
+    mockParams = { article: ARTICLE };
+    calls.tickets.mockResolvedValue([]);
+    await open();
+    await write('The steps did not work');
+    expect(calls.open).toHaveBeenCalledWith(
+      expect.stringMatching(/^[0-9a-f-]{36}$/),
+      'The steps did not work',
+      ARTICLE,
+    );
+  });
+
+  it('an article param that is not an id is ignored', async () => {
+    mockParams = { article: 'not-an-id' };
+    calls.tickets.mockResolvedValue([]);
+    await open();
+    await write('Hello');
+    expect(calls.open).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f-]{36}$/), 'Hello');
+  });
+
+  it('from a help article with a chat already open: a reply, no article', async () => {
+    mockParams = { article: '0190f0f0-0000-7000-8000-0000000000e1' };
+    await open();
+    await write('More detail');
+    expect(calls.reply).toHaveBeenCalledWith(TICKET, expect.any(String), 'More detail');
+    expect(calls.open).not.toHaveBeenCalled();
+  });
+
   it("a message goes on the chat's ticket; sent reads again, with 'we'll notify you'", async () => {
     await open();
     calls.messages.mockResolvedValue({

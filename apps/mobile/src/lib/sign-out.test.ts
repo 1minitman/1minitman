@@ -8,6 +8,7 @@ import { useMenuStore } from '@/stores/menu';
 import { useLikesFilterStore } from './likes';
 import { noteBlocked, wasBlockedHere } from './safety';
 import { useChatOutboxStore } from './chat-outbox';
+import { clearDropped, useDroppedWritesStore } from './dropped-writes';
 import { useSupportOutboxStore } from './support';
 import { OVERLAY_KEYS } from './catalogue';
 import { applyConfig, CONFIG_CACHE, useConfigStore } from './config';
@@ -165,6 +166,22 @@ describe('clearLocalData', () => {
     expect(outbox.pending()).toEqual([]);
     expect(useOutboxStore.getState().pending).toBe(0);
     remove();
+  });
+
+  it('P-1184: what the outbox still held is counted for the notice, which stays after sign-out', async () => {
+    clearDropped();
+    outbox.setMember('usr_test');
+    outbox.enqueue('test.reaction', { target: 'one' });
+    outbox.enqueue('test.status', { target: 'two' });
+
+    await clearLocalData(new QueryClient());
+
+    expect(outbox.pending()).toEqual([]);
+    expect(useDroppedWritesStore.getState().unsentAtSignOut).toBe(2);
+    // An empty outbox adds nothing.
+    await clearLocalData(new QueryClient());
+    expect(useDroppedWritesStore.getState().unsentAtSignOut).toBe(2);
+    clearDropped();
   });
 
   it('runs the later steps when an earlier one throws', async () => {

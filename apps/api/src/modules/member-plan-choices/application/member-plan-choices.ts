@@ -103,6 +103,11 @@ const requireGoldFlow = async (tx: MemberPlanChoicesTx): Promise<void> => {
 export const createMemberPlanChoices = (deps: {
   store: MemberPlanChoicesStore;
   now?: () => Date;
+  /**
+   * P-1155: after saved international countries, the member's cached deck lists are dropped
+   * (discovery's `redisDeckInvalidation`). Never throws; absent, nothing to drop.
+   */
+  deckChanged?: (memberId: string) => Promise<void>;
 }) => {
   const now = deps.now ?? (() => new Date());
 
@@ -187,11 +192,11 @@ export const createMemberPlanChoices = (deps: {
     });
 
   /** `PUT /v1/me/international` (GD2). */
-  const saveInternational = (
+  const saveInternational = async (
     memberId: string,
     countries: string[],
-  ): Promise<{ countries: string[] }> =>
-    deps.store.inTransaction(memberId, async (tx) => {
+  ): Promise<{ countries: string[] }> => {
+    const result = await deps.store.inTransaction(memberId, async (tx) => {
       await requireGoldFlow(tx);
       const cap = await tx.goldCountryCap();
       if (cap === null) {
@@ -225,6 +230,9 @@ export const createMemberPlanChoices = (deps: {
       await tx.completeGoldStep('international');
       return { countries: saved };
     });
+    await deps.deckChanged?.(memberId);
+    return result;
+  };
 
   /**
    * `GET /v1/me/international` (GD2 read-back; P-0922, TRX-697): the saved countries in order, an

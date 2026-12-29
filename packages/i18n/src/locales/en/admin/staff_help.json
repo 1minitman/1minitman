@@ -1,0 +1,17 @@
+{
+  "admin.staff_help.title": "Staff help",
+  "admin.staff_help.description": "Guides for working in the console, for everyone on the team. The help centre team writes them under Support › Help centre.",
+  "admin.staff_help.caption": "Staff help articles",
+  "admin.staff_help.column_article": "Article",
+  "admin.staff_help.column_language": "Language",
+  "admin.staff_help.column_reviewed": "Last reviewed",
+  "admin.staff_help.open": "Read",
+  "admin.staff_help.open_label": "Read {title}",
+  "admin.staff_help.empty": "No staff help is published yet.",
+  "admin.staff_help.load_failed": "Staff help could not be loaded.",
+  "admin.staff_help.article": "Staff help article",
+  "admin.staff_help.article_failed": "This article could not be loaded.",
+  "admin.staff_help.not_found": "This article is not published as staff help.",
+  "admin.staff_help.steps": "Steps",
+  "admin.staff_help.reviewed": "Last reviewed {date}"
+}

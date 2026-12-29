@@ -1,4 +1,5 @@
 import { memberPlansRoute, publicPlansRoute } from '@1minitman/contracts/routes';
+import { cacheFor } from '../../../platform/http/cache';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { matchesIfNoneMatch } from '../../translations';
@@ -20,7 +21,7 @@ export const mountPlanRoutes = (
     router.openapi(memberPlansRoute, async (c) => {
       const out = await plans.member();
       c.header('ETag', out.etag);
-      c.header('Cache-Control', out.cacheControl);
+      cacheFor(c, out.cacheControl);
       if (matchesIfNoneMatch(c.req.header('if-none-match'), out.etag)) return c.body(null, 304);
       return c.json(out.body, 200);
     });
@@ -29,7 +30,7 @@ export const mountPlanRoutes = (
   router.openapi(publicPlansRoute, async (c) => {
     const out = await plans.public();
     c.header('ETag', out.etag);
-    c.header('Cache-Control', out.cacheControl);
+    cacheFor(c, out.cacheControl);
     if (matchesIfNoneMatch(c.req.header('if-none-match'), out.etag)) return c.body(null, 304);
     return c.json(out.body, 200);
   });

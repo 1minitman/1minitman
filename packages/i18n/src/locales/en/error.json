@@ -33,7 +33,7 @@
   "error.idempotency_key_required": "We couldn't send that request. Try again, and contact support if it keeps happening.",
   "error.idempotency_key_reused": "We couldn't send that request. Reload and try again.",
   "error.idempotency_in_progress": "We're still working on your last request. Wait a moment.",
-  "error.rate_limited": "That's a lot of tries. Wait {seconds} seconds and try again.",
+  "error.rate_limited": "That's a lot of tries. Wait {seconds, plural, one {# second} other {# seconds}} and try again.",
   "error.ip_blocked": "We can't accept requests from this network right now.",
   "error.locked": "Let's pause here. Try again after the countdown ends.",
   "error.ip_not_allowed": "This network can't open the console. Connect from an approved network or ask a super admin.",

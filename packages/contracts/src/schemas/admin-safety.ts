@@ -29,7 +29,7 @@ import {
   ReportStatusSchema,
   ReportSubjectSchema,
 } from './safety';
-import { SANCTION_CATEGORIES } from './sanctions-ladder';
+import { LadderStepSchema, SANCTION_CATEGORIES } from './sanctions-ladder';
 import { boundedText } from './text';
 
 /*
@@ -116,7 +116,18 @@ export const AdminCaseSchema = z
     created_at: z.iso.datetime(),
   })
   .openapi('AdminCase');
-export const AdminCasePageSchema = cursorPage(AdminCaseSchema).openapi('AdminCasePage');
+/**
+ * A row of `GET /cases` (P-1043 (TRX-819); survey P-1040): the case without the subject's
+ * `country` and without the chargeback `dispute` block, which the queue never shows; the detail
+ * and the case writes answer them.
+ */
+export const AdminCaseListItemSchema = AdminCaseSchema.omit({ subject: true, dispute: true })
+  .extend({ subject: MemberRefSchema.omit({ country: true }) })
+  .openapi('AdminCaseListItem', {
+    description:
+      'A case as the queue shows it: no `subject.country` and no `dispute`; `GET /cases/{id}` answers them.',
+  });
+export const AdminCasePageSchema = cursorPage(AdminCaseListItemSchema).openapi('AdminCasePage');
 
 export const CASE_CLAIMED_BY = ['me', 'unclaimed', 'anyone'] as const;
 export const AdminCaseListQuerySchema = z
@@ -249,6 +260,32 @@ export const AdminCaseReasonSchema = z
 export const AdminCaseReasonListSchema = z
   .object({ items: z.array(AdminCaseReasonSchema) })
   .openapi('AdminCaseReasonList');
+
+/**
+ * The sanctions ladder's suggestion for a case's member, per reason (P-1200, TRX-974,
+ * GAP-MOD09-89; rule 26): what A14's decide panel shows before a decision. The same suggestion
+ * the decision is checked against (`suggestLadderStep`), for the reasons of `/cases/reasons`.
+ * `suggestion` is null when the reason's category has no steps; `items` is empty when the case
+ * has no member. `ladder_version` is sent back with the decision (a changed ladder is a 409).
+ */
+export const AdminCaseLadderSchema = z
+  .object({
+    ladder_version: z.number().int().min(1),
+    items: z.array(
+      z
+        .object({
+          reason_code: z.string(),
+          category: z.enum(SANCTION_CATEGORIES),
+          suggestion: z
+            .object({ step: LadderStepSchema, prior: z.number().int().nonnegative() })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .openapi('AdminCaseLadder');
 
 export const AdminCaseWatchSchema = z
   .object({ case_id: z.uuid(), watching: z.boolean() })
@@ -599,6 +636,11 @@ export const AdminSanctionReasonSchema = z
     sort: z.number().int(),
     /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
     etag: z.string(),
+    /**
+     * P-1204 (GAP-MOD09-93): the change to this code waiting for a second admin, if any (the
+     * newest pending `sanction_reason.update` not past its expiry); A16 sends no second one.
+     */
+    pending_approval_id: z.uuid().nullable(),
   })
   .openapi('AdminSanctionReason');
 export const AdminSanctionReasonListSchema = z

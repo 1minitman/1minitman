@@ -3,6 +3,8 @@ import type {
   AdminCaseListQuerySchema,
   AdminCaseSchema,
   AdminCaseDetailSchema,
+  AdminCaseLadderSchema,
+  AdminCaseListItemSchema,
   AdminCaseReasonListSchema,
   AdminCasePageSchema,
 } from '@1minitman/contracts';
@@ -25,8 +27,11 @@ export type CaseListQuery = z.output<typeof AdminCaseListQuerySchema>;
 export type CaseDecideInput = z.output<typeof AdminCaseDecideSchema>;
 export type CaseView = z.input<typeof AdminCaseSchema>;
 export type CaseDetailView = z.input<typeof AdminCaseDetailSchema>;
+/** A row of the list: no `subject.country` and no `dispute` (P-1043 (TRX-819)). */
+export type CaseListItem = z.input<typeof AdminCaseListItemSchema>;
 export type CasePage = z.input<typeof AdminCasePageSchema>;
 export type CaseReasonList = z.input<typeof AdminCaseReasonListSchema>;
+export type CaseLadder = z.input<typeof AdminCaseLadderSchema>;
 
 /** A sanction a case decides (warn, restrict, suspend, ban), carried out by MOD-05's commands. */
 export interface SanctionRequest {
@@ -141,6 +146,8 @@ export interface SafetyCases {
   detail(actor: CaseActor, caseId: string): Promise<CaseDetailView>;
   /** P-0807: the active sanction reasons with the decisions each allows. */
   reasons(): Promise<CaseReasonList>;
+  /** P-1200 (GAP-MOD09-89): the ladder's suggestion per reason for the case's member. */
+  ladder(actor: CaseActor, caseId: string): Promise<CaseLadder>;
   claimNext(actor: CaseActor, input: { kind: string; reason: string }): Promise<CaseView>;
   claim(actor: CaseActor, caseId: string): Promise<CaseView>;
   release(actor: CaseActor, caseId: string): Promise<CaseView>;
@@ -170,6 +177,7 @@ export interface CaseStore {
   list(actor: CaseActor, query: CaseListQuery): Promise<CasePage>;
   detail(actor: CaseActor, caseId: string): Promise<CaseDetailView>;
   reasons(): Promise<CaseReasonList>;
+  ladder(actor: CaseActor, caseId: string): Promise<CaseLadder>;
   claimNext(actor: CaseActor, kind: string, timeoutMinutes: number): Promise<CaseOutcome>;
   claim(actor: CaseActor, caseId: string, timeoutMinutes: number): Promise<CaseOutcome>;
   release(actor: CaseActor, caseId: string): Promise<CaseOutcome>;

@@ -2,7 +2,7 @@
 // W06 site banner (MOD-02-WEB-02): one slim message above the header, filled in the browser from
 // GET /public/v1/config (src/lib/site-config.ts). Built hidden, so a page without the config, or
 // without JavaScript, shows no banner. The same script pauses the forms that opt in.
-import { translate, type Locale } from '@1minitman/i18n';
+import { formattingLocale, translate, type Locale } from '@1minitman/i18n';
 import { PUBLIC_API_URL } from 'astro:env/client';
 
 interface Props {
@@ -32,6 +32,8 @@ const ICONS = {
   data-copy-paused-until={t('site.forms.paused_until')}
   data-copy-paused={t('site.forms.paused')}
   data-copy-status={t('site.banner.status')}
+  data-copy-until-time={t('site.banner.until_time')}
+  data-format-locale={formattingLocale(locale)}
 >
   <div
     data-banner-rule
@@ -100,6 +102,8 @@ const ICONS = {
       pausedUntil: data.copyPausedUntil ?? '',
       paused: data.copyPaused ?? '',
       status: data.copyStatus ?? '',
+      untilTime: data.copyUntilTime ?? '',
+      formatLocale: data.formatLocale ?? 'en-NG',
     };
     const rule = root.querySelector<HTMLElement>('[data-banner-rule]')!;
     const message = root.querySelector<HTMLElement>('[data-banner-message]')!;
@@ -141,7 +145,7 @@ const ICONS = {
     /** Submit buttons of a paused form are disabled, with the reason beside them [WEB W06]. */
     const pauseForms = () => {
       for (const form of document.querySelectorAll<HTMLFormElement>('form[data-form]')) {
-        const reason = formPause(config, form.dataset.form ?? '', locale, copy);
+        const reason = formPause(config, form.dataset.form ?? '', copy);
         const id = `${form.dataset.form}-paused`;
         let note = form.querySelector<HTMLElement>('[data-form-paused]');
         if (reason && !note) {

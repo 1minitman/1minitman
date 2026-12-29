@@ -2,9 +2,7 @@ import type { UpgradePlan } from '@1minitman/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { Linking } from 'react-native';
-import { z } from 'zod';
-import { BILLING_WEB_APP_KEY, httpsOnly } from './billing';
-import { useConfig } from './config';
+import { usePurchaseLinkOut } from './billing';
 import { toAppError } from './errors';
 import { ENTITLEMENTS_KEY, profileCalls } from './profile';
 import { upgradeCalls, upgradeKey, type UpgradeView } from './upgrade';
@@ -76,7 +74,8 @@ export const useUpgradeFlow = (current: FlowStep) => {
     refetchOnReconnect: false,
     retry: false,
   });
-  const webApp = httpsOnly(useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null));
+  // P-1110: the pay step opens the web checkout only while the link-out is allowed.
+  const webApp = usePurchaseLinkOut();
   const inFlow = below && !toPm1 && view.data !== undefined;
   // P-1013 (TRX-789) M20: the flow's read refused (403, 409, 503): the screen shows why with Retry,
   // and Continue stays put instead of silently going back.
@@ -90,6 +89,8 @@ export const useUpgradeFlow = (current: FlowStep) => {
   };
   const next = inFlow ? followingStep(view.data, current) : null;
   const pay = inFlow && next === 'pay' ? webApp : null;
+  /** The flow has reached payment, but there is no way to pay in this app (P-1110). */
+  const payUnavailable = inFlow && next === 'pay' && webApp === null;
 
   const goOn = async () => {
     if (failed) return;
@@ -114,6 +115,7 @@ export const useUpgradeFlow = (current: FlowStep) => {
     limits: view.data?.media_limits ?? null,
     next,
     pay,
+    payUnavailable,
     goOn,
     failed,
     retry,

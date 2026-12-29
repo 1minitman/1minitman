@@ -5,6 +5,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRuleCheck } from '@/lib/abuse-rule-pack';
 import { CONVERSATIONS_KEY } from '@/lib/chats';
 import { useConfig } from '@/lib/config';
 import { discoveryCalls } from '@/lib/discovery';
@@ -37,7 +38,9 @@ type Stop =
  * never says why); a refused note keeps its text and says why (422). Without Gold it says Direct
  * Specs come with Gold, with no upgrade button (D15 is not built, GAP-MOD07-37). A reply to a
  * prompt waits for the answer's id (GAP-MOD08-66, P-0840); "Opening soon" for a country not open
- * yet has no signal (GAP-MOD08-65).
+ * yet has no signal (GAP-MOD08-65). A note the client rule pack refuses says so as it is typed
+ * and cannot be sent (GAP-MOD09-12, P-1194): contact details in their own words, anything else as
+ * the API's refusal would read; the API checks the note again anyway.
  */
 export default function DirectSpecScreen() {
   const t = useTranslate();
@@ -57,6 +60,7 @@ export default function DirectSpecScreen() {
   const [note, setNote] = useState('');
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const checkNote = useRuleCheck('dm_note');
   const [stop, setStop] = useState<Stop | null>(null);
   const key = useRef<string | null>(null);
 
@@ -67,10 +71,18 @@ export default function DirectSpecScreen() {
     : null;
   const week = perWeek(entitlements.data?.entitlements);
   const tooLong = length(note) > noteMax;
+  // What the API would refuse (`safety_filter`), said before sending.
+  const ruled = checkNote(note.trim());
+  const ruledText =
+    ruled === 'contact_details'
+      ? fillMessage(t('error.field.contact_details'), { label: t('d11.noteLabel') })
+      : ruled
+        ? t('error.safety_filter')
+        : null;
 
   const send = async () => {
     const text = note.trim();
-    if (!text || tooLong || sending || online === false) return;
+    if (!text || tooLong || ruled || sending || online === false) return;
     key.current ??= uuidv7();
     setSending(true);
     setRefused(null);
@@ -205,7 +217,7 @@ export default function DirectSpecScreen() {
         error={
           tooLong
             ? fillMessage(t('error.field.too_long'), { label: t('d11.noteLabel'), max: noteMax })
-            : refused
+            : (refused ?? ruledText)
         }
       />
       {online === false ? (
@@ -216,7 +228,7 @@ export default function DirectSpecScreen() {
       <Button
         label={t('d11.send')}
         testID="d11.send"
-        disabled={!note.trim() || tooLong || sending || online === false}
+        disabled={!note.trim() || tooLong || ruled !== null || sending || online === false}
         onPress={() => void send()}
       />
     </>,

@@ -69,6 +69,8 @@ export const SERVICE_ENFORCED: Readonly<Record<string, string>> = {
     'notifications: the handler counts per link once the token is read (email-unsubscribe.integration.test.ts)',
   'POST /public/v1/email/unsubscribe/status public.unsubscribe.token':
     'notifications: the handler counts per link once the token is read (email-unsubscribe.integration.test.ts)',
+  'POST /public/v1/waitlist/unsubscribe public.unsubscribe.token':
+    'waitlist: the handler counts per link once the token is read (waitlist-routes.test.ts, P-1178)',
 };
 
 const ID = '0190a000-0000-7000-8000-000000000001';
