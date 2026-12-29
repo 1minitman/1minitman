@@ -30,17 +30,12 @@ tags:
           id: 'deck.react.pass'
       - waitForAnimationToEnd:
           timeout: 3000
+# When the last card goes, D1 reads the deck again (P-1250) and shows the server's own ES1: its
+# reason and the filters it used, with no relaunch.
 - extendedWaitUntil:
     visible:
-      id: 'deck.empty'
+      id: 'deck.empty.filters'
     timeout: 30000
-# The server's own ES1 (its reason and the filters it used) comes with the next read of the deck:
-# a cold start reads it (when the last card goes, D1 shows ES1 without them; reported, P-1228).
-- launchApp
-- extendedWaitUntil:
-    visible:
-      id: 'deck.empty'
-    timeout: 60000
 - assertVisible:
-    id: 'deck.empty.filters'
+    id: 'deck.empty'
 - takeScreenshot: es1-empty
