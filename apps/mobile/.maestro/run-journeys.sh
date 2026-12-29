@@ -50,7 +50,7 @@ if [ ${#JOURNEYS[@]} -eq 0 ]; then
   JOURNEYS=(signup onboarding smoke tab-shell d4-report-block d1-react d7-match pm-edit
     chat-details group-info discovery-settings profile-more security help states-by-link
     b-grace b-trial b-received b-intro b-article-group b-restricted direct-spec request-accept
-    intro-decide chat-unmatch b-suspended
+    intro-decide es1-empty as6-capped chat-unmatch b-suspended
     age-blocked auth-sign-in auth-reset auth-locked restart offline-banner
     offline-banner-retry offline-relaunch offline-start offline-start-settings)
 fi
@@ -348,24 +348,38 @@ for journey in "${JOURNEYS[@]}"; do
       # The match is gone: the next sign-in writes a new one.
       [ "$journey" = chat-unmatch ] && signed_in=0
       ;;
-    intro-decide | direct-spec | request-accept)
-      # P-1196 (TRX-970): D6 to MF3, D11 and H8, each on its own fixtures, undone afterwards.
-      # intro-decide runs after direct-spec, which starts from a D1 card: after an intro-decide
-      # that failed mid-intro, D1 showed no card ("0 specs left near you today").
+    intro-decide | direct-spec | request-accept | es1-empty | as6-capped)
+      # P-1196 (TRX-970): D6 to MF3, D11 and H8; P-1228 (TRX-1002): ES1 and AS6. Each on its own
+      # fixtures, undone afterwards. intro-decide runs after direct-spec, which starts from a D1
+      # card: after an intro-decide that failed mid-intro, D1 showed no card.
       [ $signed_in = 1 ] || sign_in
       B_STATES=1
       case "$journey" in
         intro-decide) more_fixtures n --intro ;;
         direct-spec) more_fixtures e --plan gold --candidates 1 ;;
         request-accept) more_fixtures q --request ;;
+        es1-empty) more_fixtures y --no-scarcity ;;
+        as6-capped) more_fixtures c --capped ;;
       esac
       MATCH_ID=$(sed -nE 's/.*intro [0-9a-f-]{36} match ([0-9a-f-]{36}).*/\1/p' "$IDS")
+      reply_pid=""
+      if [ "$journey" = intro-decide ]; then
+        # P-1228: the other member's message, once the member has started the intro (the fixture
+        # refuses until it is live); best effort, for up to 2 minutes.
+        (for _ in $(seq 1 60); do
+          bun --env-file="$ENV_FILE" src/cli/dev-fixtures.ts --member "$MEMBER" --partner "$PARTNER" \
+            --tag "${TAG}n" --intro-reply >/dev/null 2>&1 && exit 0
+          sleep 2
+        done) &
+        reply_pid=$!
+      fi
       if maestro_run "signed-in/$journey" -e MATCH_ID="$MATCH_ID" -e INTRO_TEXT="$INTRO_TEXT" \
         -e NOTE_TEXT="$NOTE_TEXT"; then
         pass "$journey"
       else
         fail "$journey"
       fi
+      [ -z "$reply_pid" ] || kill "$reply_pid" 2>/dev/null || true
       clean_states
       ;;
     b-grace | b-trial | b-received | b-intro | b-article-group | b-restricted)

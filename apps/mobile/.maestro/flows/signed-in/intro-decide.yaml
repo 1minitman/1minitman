@@ -42,12 +42,25 @@ tags:
       id: 'intro.myMessage'
       text: ${INTRO_TEXT}
     timeout: 15000
-# The intro lasts one minute from Start. D6 hands over to MF3 when the worker's intro.expire
-# (every 5 minutes) ends it and its intro.ended frame arrives: up to 6 minutes from here.
+# P-1228: the other member's message (the runner's dev-fixtures --intro-reply, once the intro is
+# live) shows while the minute runs: their send tells D6 (intro.message, P-1234).
+- extendedWaitUntil:
+    visible:
+      id: 'intro.theirMessage'
+      text: 'Hello from the dev fixtures intro.'
+    timeout: 45000
+# The intro lasts one minute from Start, and D6 hands over to MF3 at 0 (P-1232).
 - extendedWaitUntil:
     visible:
       id: 'screen.MF3'
-    timeout: 420000
+    timeout: 90000
+# MF3 shows what both said (P-1232).
+- assertVisible:
+    id: 'decide.theirMessage'
+    text: 'Hello from the dev fixtures intro.'
+- assertVisible:
+    id: 'decide.myMessage'
+    text: ${INTRO_TEXT}
 - extendedWaitUntil:
     visible:
       id: 'decide.keep'
