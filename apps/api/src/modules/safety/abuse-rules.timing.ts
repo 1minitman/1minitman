@@ -5,14 +5,25 @@ import { createAbuseRuleEvaluator, MAX_CHECKED_TEXT, type AbuseRule } from './in
 // process and printed as JSON. Not a test file: the test runs it with Bun.spawnSync, so the API
 // suite's own process (timers, garbage collection of other files) stays out of the measured runs.
 // Each figure is the best of three runs after one warm-up.
+//
+// P-1223 (TRX-997): each figure is the process's CPU time (user plus system), not the wall clock.
+// The work is one thread of regex matching, so on an idle machine the two agree; on a loaded one
+// the wall clock also counts the time this process waited for a CPU, which is the machine's, not
+// the evaluator's (a loaded run read 400.2 ms where an idle one reads 60 to 80). The budget it is
+// held to is unchanged.
+
+const cpuMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
 
 const best = async (run: () => unknown | Promise<unknown>) => {
   await run();
   let fastest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < 3; i += 1) {
-    const started = performance.now();
+    const started = cpuMs();
     await run();
-    fastest = Math.min(fastest, performance.now() - started);
+    fastest = Math.min(fastest, cpuMs() - started);
   }
   return fastest;
 };
@@ -46,10 +57,24 @@ const shapes: [string, string][] = [
   ['@[a-z0-9_.]{3}!', at],
 ];
 
+// P-1223: the positive control of the CPU clock, given by the test on the command line: a nested
+// quantifier, which the pattern check refuses and which backtracks exponentially. On 26 characters
+// it takes about 0.6 s of CPU here (Bun's engine stops near 0.7 s). Measured once on the same
+// clock, it must read far over one rule's budget, or the clock is not counting regex work.
+const catastrophic = process.argv[2];
+if (!catastrophic) throw new Error('usage: abuse-rules.timing.ts <catastrophic pattern>');
+let control = { ok: true, ms: 0 };
+
 const shapeTimes: { pattern: string; ok: boolean; ms: number }[] = [];
-for (const [pattern, text] of shapes) {
+for (const [pattern, text] of [...shapes, [catastrophic, `${'a'.repeat(26)}!`]] as const) {
   const ok = checkRulePattern(pattern).ok;
   const regex = new RegExp(pattern, 'iu');
+  if (pattern === catastrophic) {
+    const started = cpuMs();
+    regex.test(text);
+    control = { ok, ms: cpuMs() - started };
+    continue;
+  }
   shapeTimes.push({ pattern, ok, ms: await best(() => regex.test(text)) });
 }
 
@@ -82,6 +107,7 @@ const bestMs = await best(async () => {
 
 console.log(
   JSON.stringify({
+    control,
     shapes: shapeTimes,
     cap: {
       rules: rules.length,

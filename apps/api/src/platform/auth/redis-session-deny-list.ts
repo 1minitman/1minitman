@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { liveValue, type LiveNumber } from '../settings/live-settings';
 import type { SessionDenyList } from './member';
+import { defaultRedisCommandTimeout } from '../redis-timeouts';
 
 /** The denylist key for a member session ([TR §8.1], [DD §14]). MOD-03 writes it. */
 export const sessionDenyKey = (sessionId: string) => `sess:deny:${sessionId}`;
@@ -20,7 +21,7 @@ export const SESSION_DENY_LIST_TIMEOUT_MS = 100;
  */
 export const createRedisSessionDenyList = (
   redis: RedisClient,
-  timeoutMs: LiveNumber = SESSION_DENY_LIST_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): SessionDenyList => ({
   async isDenied(sessionId) {
     const ms = liveValue(timeoutMs);

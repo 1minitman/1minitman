@@ -2,6 +2,7 @@ import type { RedisClient } from 'bun';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { ServedSet } from '../application/served-set';
 import { isUnknownCommand, type OnUnsupportedCommand } from './redis-unknown-command';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // `feed:served:{member_id}:{local_day}` [DD §14] (MOD-07 plan §3.1): a Redis set of the member
 // ids served that local day, expiring 48 hours after it is created. `add` is SADD then EXPIRE NX,
@@ -35,7 +36,7 @@ const within = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<T> =>
 /** `prefix` is for tests on the shared development Redis; production uses none. */
 export const redisServedSet = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: LiveNumber = SERVED_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
   prefix = '',
   onUnsupported?: OnUnsupportedCommand,
 ): ServedSet => {

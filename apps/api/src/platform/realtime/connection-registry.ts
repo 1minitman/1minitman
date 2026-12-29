@@ -2,7 +2,8 @@ import type { RedisClient } from 'bun';
 import { WS_CONNECTION_TTL_SECONDS } from '@1minitman/contracts';
 import { connectionKey } from './channels';
 import type { LiveNumber } from '../settings/live-settings';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from './timeout';
+import { withTimeout } from './timeout';
+import { defaultRedisCommandTimeout } from '../redis-timeouts';
 
 /**
  * The connection registry `ws:conn:{user_id}`: the set of a member's open connection ids, 120 s
@@ -20,7 +21,7 @@ export interface ConnectionRegistry {
 
 export const createRedisConnectionRegistry = (
   redis: Pick<RedisClient, 'send'>,
-  timeoutMs: LiveNumber = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): ConnectionRegistry => {
   const touch = async (userId: string, connectionId: string) => {
     const key = connectionKey(userId);

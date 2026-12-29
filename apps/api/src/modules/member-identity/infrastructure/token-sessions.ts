@@ -14,6 +14,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // The member token service (MOD-03-API-02, rules 13, 14, 25; [TR §8.1], [TR §8.2], TRX-139).
 //
@@ -195,7 +196,7 @@ export const createSessionTokens = (deps: {
   logger?: Logger;
 }): SessionTokens => {
   const { database, redis, access } = deps;
-  const reauthTimeoutMs = deps.reauthTimeoutMs ?? REAUTH_TIMEOUT_MS;
+  const reauthTimeoutMs = deps.reauthTimeoutMs ?? defaultRedisCommandTimeout;
 
   const pairOf = (
     memberId: string,

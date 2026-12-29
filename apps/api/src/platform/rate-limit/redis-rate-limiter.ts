@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { liveValue, type LiveNumber } from '../settings/live-settings';
 import { toSeconds, type RateLimitDecision, type RateLimiter } from './rate-limiter';
+import { defaultRedisCommandTimeout } from '../redis-timeouts';
 
 /**
  * Coded default for every limiter command. 1MM-STD-16 section 6: every Redis command has a
@@ -97,7 +98,7 @@ const withTimeout = async <T>(
 
 export const createRedisRateLimiter = (
   redis: RedisClient,
-  timeoutMs: LiveNumber = RATE_LIMITER_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): RateLimiter => ({
   async consume(keys, rule) {
     const reply = (await withTimeout(
