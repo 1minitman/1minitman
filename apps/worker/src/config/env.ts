@@ -14,6 +14,16 @@ const EnvSchema = z
     APP_VERSION: z.string().default('0.1.0'),
     /** Business data, as the app_worker role (no schema changes). */
     WORKER_DATABASE_URL: z.url(),
+    /**
+     * P-1271 (TRX-1045): connections in the worker's (`WORKER_DATABASE_URL`) pool, per process. Optional: 4 (the value
+     * before it was a setting). A whole number from 1 to 100; sized per instance against the
+     * database's connection limit (P-1269).
+     */
+    WORKER_DATABASE_POOL_MAX: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : 4))
+      .pipe(z.number().int().min(1).max(100)),
     /** pg-boss queue, as the app_queue role: owns the pgboss schema and nothing else. Direct connection. */
     QUEUE_DATABASE_URL: z.url(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),

@@ -49,8 +49,28 @@ const EnvSchema = z
       .pipe(z.number().int().min(1).max(32).optional()),
     /** Member surface (/v1): the app_api login, subject to row-level security. */
     DATABASE_URL: z.url(),
+    /**
+     * P-1271 (TRX-1045): connections in the member surface (`DATABASE_URL`) pool, per process. Optional: 10 (the value
+     * before it was a setting). A whole number from 1 to 100; sized per instance against the
+     * database's connection limit (P-1269).
+     */
+    DATABASE_POOL_MAX: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : 10))
+      .pipe(z.number().int().min(1).max(100)),
     /** Admin surface (/admin/v1): the app_admin_api login, bypasses row-level security. */
     ADMIN_DATABASE_URL: z.url(),
+    /**
+     * P-1271 (TRX-1045): connections in the admin surface (`ADMIN_DATABASE_URL`) pool, per process. Optional: 5 (the value
+     * before it was a setting). A whole number from 1 to 100; sized per instance against the
+     * database's connection limit (P-1269).
+     */
+    ADMIN_DATABASE_POOL_MAX: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : 5))
+      .pipe(z.number().int().min(1).max(100)),
     REDIS_URL: z.url(),
     /** Browser origins allowed to call the API (admin console, web app, website). */
     CORS_ALLOWED_ORIGINS: csv,

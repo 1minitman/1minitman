@@ -503,6 +503,7 @@ const database = createDatabase({
   url: env.DATABASE_URL,
   surface: 'member',
   appEnv: env.APP_ENV,
+  max: env.DATABASE_POOL_MAX,
   applicationName: 'api',
   instrument: telemetry.instrumentSql,
 });
@@ -555,7 +556,7 @@ const adminDatabase = createDatabase({
   url: env.ADMIN_DATABASE_URL,
   surface: 'admin',
   appEnv: env.APP_ENV,
-  max: 5,
+  max: env.ADMIN_DATABASE_POOL_MAX,
   applicationName: 'api-admin',
   instrument: telemetry.instrumentSql,
 });
