@@ -84,11 +84,11 @@ export const SignIn = ({ notice, go, signed }: SignInProps) => {
         },
       });
     },
-    onError: (error) => {
+    onError: (error, body) => {
       const problem = problemOf(error);
       setPassword('');
       if (problem.reason === 'locked' && problem.until) {
-        go({ kind: 'locked', until: problem.until });
+        go({ kind: 'locked', until: problem.until, email: body.email });
         return;
       }
       setWrongPassword(problem.reason === 'invalid_credentials');
