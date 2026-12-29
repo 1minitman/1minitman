@@ -2,7 +2,7 @@ import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, View, type Text as NativeText } from 'react-native';
+import { Pressable, View, useWindowDimensions, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MeButton } from '@/components/discovery/me-button';
 import { SpecCardView } from '@/components/discovery/spec-card';
@@ -39,6 +39,8 @@ const PREFETCH_AT = 3;
 
 /** P-1249: the bar's top margin (`mt-3`). */
 const BAR_GAP = 12;
+/** P-1249: from this system text scale the reaction buttons go one per row. */
+export const STACK_BAR_FONT_SCALE = 1.5;
 
 type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued' };
 
@@ -95,6 +97,8 @@ export default function SpecsScreen() {
   // P-1249: the room the deck body has, and the reaction bar's height (both measured).
   const [deckRoom, setDeckRoom] = useState<number | null>(null);
   const [barHeight, setBarHeight] = useState<number | null>(null);
+  // The reaction buttons stack from this text scale up (the largest settings cut "Pass" short).
+  const stackBar = useWindowDimensions().fontScale >= STACK_BAR_FONT_SCALE;
   const fetching = useRef<string | null>(null);
   // The cursor whose page failed: retried by the next reaction, or by Try again when no card is left.
   const [pageFailed, setPageFailed] = useState<string | null>(null);
@@ -257,22 +261,28 @@ export default function SpecsScreen() {
           onLayout={(event) => setDeckRoom(event.nativeEvent.layout.height)}
           testID="deck.room"
         >
-          <SpecCardView
-            card={card}
-            position={1}
-            count={queue.length}
-            disabled={busy}
-            onReact={(kind) => void onReact(kind)}
-            onOpen={() => router.push(`/spec/${card.user_id}?tab=${tab}`)}
-            maxHeight={cardRoom}
-          />
+          {/* The bar is pinned under the card's box: at the largest text sizes, where even the
+              least photo and the name rows do not fit, the card is cut, never the bar. */}
+          <View className="shrink overflow-hidden" testID="deck.cardBox">
+            <SpecCardView
+              card={card}
+              position={1}
+              count={queue.length}
+              disabled={busy}
+              onReact={(kind) => void onReact(kind)}
+              onOpen={() => router.push(`/spec/${card.user_id}?tab=${tab}`)}
+              maxHeight={cardRoom}
+            />
+          </View>
+          {/* At large text sizes the three buttons go one per row, so no label is cut short
+              (1MM-STD-03 section 7.1: rows wrap). */}
           <View
-            className="mt-3 flex-row gap-2"
+            className={stackBar ? 'mt-3 gap-2' : 'mt-3 flex-row gap-2'}
             onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}
             testID="deck.reactions"
           >
             {(['pass', 'somewhat', 'like'] as const).map((kind) => (
-              <View key={kind} className="flex-1">
+              <View key={kind} className={stackBar ? undefined : 'flex-1'}>
                 <Button
                   label={t(`deck.button.${kind}`)}
                   accessibilityLabel={fillMessage(t(`deck.react.${kind}`), { name: card.nickname })}

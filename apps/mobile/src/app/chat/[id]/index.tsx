@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, FlatList, Pressable, View } from 'react-native';
+import { Alert, FlatList, Pressable, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
 import { EffectPlayer, EffectTray, effectName } from '@/components/chat/effects';
@@ -63,7 +63,7 @@ import { useThread } from '@/lib/use-thread';
 import { useFlag } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
-import { ComposerTool } from '@/components/chat/composer-tool';
+import { ComposerTool, LARGE_TEXT_SCALE } from '@/components/chat/composer-tool';
 import { useKeyboardShown } from '@/lib/use-keyboard-shown';
 import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
@@ -94,6 +94,7 @@ type Row = { pending: PendingMessage } | { message: Message };
 export default function ChatScreen() {
   // P-1249: the composer folds its tools into one row while the keyboard is up.
   const keyboardShown = useKeyboardShown();
+  const { fontScale } = useWindowDimensions();
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -566,6 +567,11 @@ export default function ChatScreen() {
   };
   const tooLong = length(text) > textMax;
 
+  const sendDisabled =
+    (!text.trim() && images.length === 0) || tooLong || (online === false && images.length > 0);
+  // P-1249: at the largest text sizes, with the keyboard up, Send joins the tool row too (an
+  // iPhone SE at accessibility XXXL still left the thread no room with a full-width Send).
+  const sendInRow = keyboardShown && !voiceOpen && fontScale >= LARGE_TEXT_SCALE;
   const effectLabel = effectKey
     ? fillMessage(t('chat.effect.chosen'), {
         name: effectName(t, effects.find((e) => e.key === effectKey) ?? { key: effectKey }),
@@ -618,6 +624,15 @@ export default function ChatScreen() {
             thread keeps its room; the effect tray and the recorder still open in full. */}
         {keyboardShown && !voiceOpen ? (
           <View className="flex-row flex-wrap items-center gap-2" testID="chat.tools">
+            {sendInRow ? (
+              <ComposerTool
+                icon="send"
+                label={t('chat.send')}
+                testID="chat.send"
+                disabled={sendDisabled}
+                onPress={send}
+              />
+            ) : null}
             {effects.length > 0 ? (
               <ComposerTool
                 icon="zap"
@@ -732,16 +747,14 @@ export default function ChatScreen() {
               : composerError
           }
         />
-        <Button
-          label={t('chat.send')}
-          testID="chat.send"
-          disabled={
-            (!text.trim() && images.length === 0) ||
-            tooLong ||
-            (online === false && images.length > 0)
-          }
-          onPress={send}
-        />
+        {sendInRow ? null : (
+          <Button
+            label={t('chat.send')}
+            testID="chat.send"
+            disabled={sendDisabled}
+            onPress={send}
+          />
+        )}
       </View>
     );
   };

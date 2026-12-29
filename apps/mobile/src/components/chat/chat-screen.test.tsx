@@ -1215,9 +1215,11 @@ describe('P-1249: the composer while the keyboard is up', () => {
     await emit('Show');
     const row = screen.getByTestId('chat.tools');
     expect(row).toBeOnTheScreen();
+    // The test renderer's text scale is 2 (large): Send is in the row too (P-1249, the SE at XXXL).
     for (const [id, label] of [
       ['chat.voice.open', 'Voice note'],
       ['chat.image.add', 'Add a photo'],
+      ['chat.send', 'Send'],
     ] as const) {
       const tool = screen.getByTestId(id);
       expect(tool.props.accessibilityLabel).toBe(label);

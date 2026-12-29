@@ -1,13 +1,13 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AccessibilityInfo, Dimensions, StyleSheet } from 'react-native';
 import {
   GestureHandlerRootView,
   State,
   type PanGestureHandler,
 } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
-import SpecsScreen from '@/app/(tabs)/specs';
+import SpecsScreen, { STACK_BAR_FONT_SCALE } from '@/app/(tabs)/specs';
 import { MIN_CARD_PHOTO, cardPhotoHeight } from '@/components/discovery/spec-card';
 import { discoveryCalls, react, type Deck, type SpecCard } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
@@ -539,5 +539,37 @@ describe('D1 My Specs', () => {
     expect(cardPhotoHeight({ width: 300, maxHeight: 1000, infoHeight: 80 })).toBe(400);
     expect(cardPhotoHeight({ width: 300, maxHeight: 300, infoHeight: 80 })).toBe(220);
     expect(cardPhotoHeight({ width: 300, maxHeight: 150, infoHeight: 80 })).toBe(MIN_CARD_PHOTO);
+  });
+
+  // The largest text sizes (reviewer, #1200): an iPhone SE at accessibility XXXL wrapped the
+  // header and grew the name rows past the least photo, and the bar went under the tab bar again,
+  // its labels cut to "Pas" and "So". The bar now sits outside the card's clipping box, and the
+  // buttons stack one per row from STACK_BAR_FONT_SCALE.
+  it('P-1249: the bar is never inside the card box, which clips; at large text the buttons stack', async () => {
+    const window = Dimensions.get('window');
+    const screenSize = Dimensions.get('screen');
+    const scale = (fontScale: number) =>
+      act(() =>
+        Dimensions.set({
+          window: { ...window, fontScale },
+          screen: { ...screenSize, fontScale },
+        }),
+      );
+    // The test renderer's screen says 2: the ordinary size first.
+    await scale(1);
+    await open();
+    await screen.findByText('Amaka, 26');
+    const box = screen.getByTestId('deck.cardBox');
+    expect(box.props.className ?? '').toContain('overflow-hidden');
+    expect(screen.getByTestId('deck.reactions')).toBeOnTheScreen();
+    expect(within(box).queryByTestId('deck.reactions')).toBeNull();
+    expect(screen.getByTestId('deck.reactions').props.className).toContain('flex-row');
+    try {
+      await scale(STACK_BAR_FONT_SCALE);
+      expect(screen.getByTestId('deck.reactions').props.className).not.toContain('flex-row');
+      expect(screen.getByTestId('deck.react.pass')).toBeOnTheScreen();
+    } finally {
+      await act(() => Dimensions.set({ window, screen: screenSize }));
+    }
   });
 });
