@@ -168,8 +168,9 @@ test('the notifications panel: Tab from the bell goes into it, Esc gives focus b
 // `<main>` only: the shell around it is scanned in full by the screens above, which also cover
 // their own pages at both widths and in both themes. The pages run in a few groups, one page and
 // one fake console per group, so the sweep costs one browser context per worker, not per page.
-// P-1209: a module tab that takes input of its own, beside its item's first page (A21's matrix).
-const TAB_PAGES = ['/revenue/entitlements'];
+// P-1209: module tabs with input of their own, beside their item's first page (A21's matrix;
+// P-1226, its trials' member filter).
+const TAB_PAGES = ['/revenue/entitlements', '/revenue/trials'];
 const NAV_PAGES = [
   ...NAVIGATION.flatMap((group) => group.items.map((item) => item.to)),
   ...TAB_PAGES,

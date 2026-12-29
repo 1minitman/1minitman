@@ -1,0 +1,20 @@
+# Copy to backend.hcl (never committed), fill in, then: terraform init -backend-config=backend.hcl
+# Recommendation (P-1136): production state in its own private R2 bucket (EU jurisdiction), not
+# staging's, with its own R2 API token limited to that bucket (Object Read & Write). R2 tokens
+# are scoped by bucket, so a leaked staging or CI token can then never read production's state,
+# which holds secrets. Credentials: AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY from that token,
+# in the owner's shell only. See infra/README.md, "Production".
+bucket = ""
+key    = "production/terraform.tfstate"
+region = "auto"
+endpoints = {
+  # https://<account id>.eu.r2.cloudflarestorage.com for a bucket in the EU jurisdiction
+  s3 = ""
+}
+use_path_style              = true
+use_lockfile                = true
+skip_credentials_validation = true
+skip_region_validation      = true
+skip_requesting_account_id  = true
+skip_metadata_api_check     = true
+skip_s3_checksum            = true

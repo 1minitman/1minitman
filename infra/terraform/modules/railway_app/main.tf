@@ -25,7 +25,7 @@ resource "railway_project" "this" {
 
 locals {
   environment_id = railway_project.this.default_environment.id
-  regions        = [{ region = var.region, num_replicas = 1 }]
+  regions        = [{ region = var.region, num_replicas = var.num_replicas }]
 
   # One Dockerfile for both services. Railway passes service variables to the build as arguments
   # the Dockerfile declares with ARG.
