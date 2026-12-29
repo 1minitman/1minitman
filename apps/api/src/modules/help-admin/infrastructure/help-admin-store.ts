@@ -69,6 +69,8 @@ export interface HelpArticleSummaryRow {
   view_count: number;
   helpful_yes: number;
   helpful_no: number;
+  /** "No", then a support chat (GAP-MOD14-63): votes with helpful false and opened_chat true. */
+  helpful_no_then_chat: number;
   live_revision_id: string | null;
   updated_by: string | null;
   updated_at: string;
@@ -192,6 +194,8 @@ const SUMMARY_COLUMNS = sql`
   a.id::text AS id, a.category_id::int AS category_id, c.key AS category_key, a.slug,
   a.locale::text AS locale, a.title, a.audience, a.status::text AS status, a.version, a.is_popular,
   a.view_count::float8 AS view_count, a.helpful_yes, a.helpful_no,
+  (SELECT count(*) FROM help_article_votes v
+    WHERE v.article_id = a.id AND NOT v.helpful AND v.opened_chat)::int AS helpful_no_then_chat,
   a.live_revision_id::text AS live_revision_id, a.updated_by::text AS updated_by,
   ${iso(sql`a.updated_at`)} AS updated_at`;
 

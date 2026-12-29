@@ -111,6 +111,8 @@ export const AdminHelpArticleSummarySchema = z
     view_count: z.number().int(),
     helpful_yes: z.number().int(),
     helpful_no: z.number().int(),
+    /** Of the "No" answers, those followed by a support chat from the article (GAP-MOD14-63). */
+    helpful_no_then_chat: z.number().int(),
     /** Set while a published revision serves members (also while a newer draft is edited). */
     live_revision_id: z.uuid().nullable(),
     updated_by: z.uuid().nullable(),

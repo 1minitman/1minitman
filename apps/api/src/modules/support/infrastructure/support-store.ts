@@ -168,10 +168,25 @@ export const postgresSupportStore = (database: Database): SupportStore => {
            WHERE ticket_id = ${row!.ticket_id}::uuid ORDER BY created_at, id LIMIT 1`)) as unknown as {
           id: string;
         }[];
+        const reused = first?.id !== row!.message_id;
+        // GAP-MOD14-63 (P-1208, TRX-982; coordinator 28 Dec 2026): a chat opened from a help
+        // article marks the member's own "No" on it as followed by a chat, in this transaction, so
+        // A27's count does not rest on the app's flag alone. The request's article, whether the
+        // ticket is created or the open one reused (a reused ticket keeps the article it was opened
+        // with, or none). Only the member's vote (also row policy help_article_votes_own_change),
+        // only a No. A created ticket's article was checked to exist (its foreign key); a reused
+        // one's is not stored, and an article that does not exist has no vote to mark. A repeat
+        // changes nothing (`AND NOT opened_chat`).
+        if (input.helpArticleId) {
+          await tx.execute(sql`
+            UPDATE help_article_votes SET opened_chat = true
+             WHERE article_id = ${input.helpArticleId}::uuid AND user_id = ${memberId}::uuid
+               AND NOT helpful AND NOT opened_chat`);
+        }
         return {
           ticket,
           message: await messageOf(tx, row!.ticket_id, row!.message_id),
-          reused: first?.id !== row!.message_id,
+          reused,
         };
       }),
 

@@ -10,8 +10,9 @@ import { createSupportReplyAnnouncer, n30CollapseKey, postgresSupportStore } fro
 // another member's ticket with 404 (rule 6); internal notes in no member answer (rule 5); the agent
 // by their support-facing name only (rule 7); the status moves (rule 8), with a solved ticket
 // reopening and a closed or merged one refused; read marks; feedback once per client id; and the
-// member side of an agent's reply (one collapsed N30 row; an event with no text). The owner writes
-// the agent's side and removes everything afterwards.
+// member side of an agent's reply (one collapsed N30 row; an event with no text); and a ticket
+// opened from a help article marking the member's own "No" on it as followed by a chat (P-1208,
+// GAP-MOD14-63). The owner writes the agent's side and removes everything afterwards.
 
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
@@ -23,6 +24,8 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
   let owner: postgres.Sql;
   const run = crypto.randomUUID().slice(0, 8);
   const users: string[] = [];
+  const articles: string[] = [];
+  let category = 0;
   let agent = '';
   const AGENT_EMAIL = `agent.${run}@1minit.com`;
   const AGENT_REAL_NAME = `Real Name ${run}`;
@@ -44,8 +47,18 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
       await owner`DELETE FROM support_client_ids WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM feedback WHERE user_id = ANY(${users}::uuid[])`;
       await owner`DELETE FROM support_tickets WHERE user_id = ANY(${users}::uuid[])`;
-      await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
     }
+    if (articles.length > 0) {
+      await owner`DELETE FROM support_tickets WHERE help_article_id = ANY(${articles}::uuid[])`;
+      await owner`DELETE FROM help_article_votes WHERE article_id = ANY(${articles}::uuid[])`;
+      // Clean-up only, as the help suite does: past the content triggers.
+      await owner.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM help_articles WHERE id = ANY(${articles}::uuid[])`;
+      });
+    }
+    if (category > 0) await owner`DELETE FROM help_categories WHERE id = ${category}`;
+    if (users.length > 0) await owner`DELETE FROM users WHERE id = ANY(${users}::uuid[])`;
     await owner.end();
     await database.close();
     await admin.close();
@@ -71,6 +84,35 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
       VALUES (${ticket}::uuid, 'agent', ${agent}::uuid, ${body}, ${note}) RETURNING id::text AS id`;
     return row!.id;
   };
+  /** A draft help article (a ticket names any article; the vote rows are the owner's). */
+  const helpArticle = async () => {
+    if (category === 0) {
+      const [c] = await owner<{ id: number }[]>`
+        INSERT INTO help_categories (key, title_key, icon, sort)
+        VALUES (${`s_${run}`}, 'help.test', 'info', 9) RETURNING id`;
+      category = c!.id;
+    }
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO help_articles (category_id, slug, locale, title)
+      VALUES (${category}, ${`s-${run}-${articles.length}`}, 'en', 'A help article')
+      RETURNING id::text AS id`;
+    articles.push(row!.id);
+    return row!.id;
+  };
+  const vote = async (article: string, user: string, helpful: boolean) => {
+    await owner`
+      INSERT INTO help_article_votes (article_id, user_id, helpful)
+      VALUES (${article}::uuid, ${user}::uuid, ${helpful})`;
+  };
+  /** [member, helpful, opened_chat] */
+  type Vote = [string | null, boolean, boolean];
+  /** Every vote on the article, by member. */
+  const votes = async (article: string) =>
+    (
+      await owner<{ user_id: string | null; helpful: boolean; opened_chat: boolean }[]>`
+        SELECT user_id::text AS user_id, helpful, opened_chat FROM help_article_votes
+         WHERE article_id = ${article}::uuid ORDER BY user_id`
+    ).map((v): Vote => [v.user_id, v.helpful, v.opened_chat]);
   const codeOf = (promise: Promise<unknown>) =>
     promise.then(
       () => 'ok',
@@ -333,5 +375,101 @@ describe.skipIf(!memberUrl || !ownerUrl || !adminUrl)('support on PostgreSQL', (
       logger: createLogger('error'),
     });
     expect(await failing.afterCommit(reply)).toBeUndefined();
+  });
+
+  test('GAP-MOD14-63: a chat opened from an article, on a new or a reused ticket, marks the member’s own No on that article, nothing else', async () => {
+    const store = postgresSupportStore(database);
+    const [x, y] = [await helpArticle(), await helpArticle()];
+    const [a, b, c, d, f] = [
+      await member(),
+      await member(),
+      await member(),
+      await member(),
+      await member(),
+    ];
+    await vote(x, a, false); // a: No on x, opens chat from x: marked
+    await vote(y, a, false); // a: No on y, later reuses x's ticket from y: marked
+    await vote(x, b, false); // b: No on x, opens a chat only at the end
+    await vote(x, c, true); // c: Yes on x, opens chat from x: a Yes is never marked
+    await vote(x, d, false); // d: No on x, first a chat with no article, then reused from x
+    await vote(y, d, false); // d: No on y, never a chat from y: untouched
+    const before = { x: await votes(x), y: await votes(y) };
+    expect([...before.x, ...before.y].every(([, , chat]) => chat === false)).toBe(true);
+    const mark = (rows: Vote[], ...who: string[]) =>
+      rows.map(([user, helpful, chat]): Vote => [
+        user,
+        helpful,
+        who.includes(user ?? '') ? true : chat,
+      ]);
+
+    // A new ticket from x: a's No on x only.
+    const cid = id();
+    const opened = await store.open(a, { clientId: cid, body: 'Still stuck', helpArticleId: x });
+    expect(opened).toMatchObject({ reused: false, ticket: { help_article_id: x } });
+    await store.open(c, { clientId: id(), body: 'Question', helpArticleId: x });
+    const none = await store.open(d, { clientId: id(), body: 'Question' });
+    expect(none).toMatchObject({ reused: false, ticket: { help_article_id: null } });
+    expect(await votes(x)).toEqual(mark(before.x, a));
+    expect(await votes(y)).toEqual(before.y);
+
+    // A repeat of the same open changes nothing more.
+    const again = await store.open(a, { clientId: cid, body: 'Still stuck', helpArticleId: x });
+    expect(again.ticket.id).toBe(opened.ticket.id);
+    expect(await votes(x)).toEqual(mark(before.x, a));
+    expect(await votes(y)).toEqual(before.y);
+
+    // A reused open ticket (opened with no article) from x: d's No on x is marked; the ticket
+    // keeps no article; d's No on y stays as it was.
+    const reused = await store.open(d, { clientId: id(), body: 'More', helpArticleId: x });
+    expect(reused).toMatchObject({
+      reused: true,
+      ticket: { id: none.ticket.id, help_article_id: null },
+    });
+    expect(await votes(x)).toEqual(mark(before.x, a, d));
+    expect(await votes(y)).toEqual(before.y);
+
+    // A reused ticket opened from x, the request from y: the request's article counts, not the
+    // ticket's. a's No on y is marked; the ticket still names x.
+    const fromY = await store.open(a, { clientId: id(), body: 'Another one', helpArticleId: y });
+    expect(fromY).toMatchObject({
+      reused: true,
+      ticket: { id: opened.ticket.id, help_article_id: x },
+    });
+    expect(await votes(y)).toEqual(mark(before.y, a));
+    expect(await votes(x)).toEqual(mark(before.x, a, d));
+
+    // A reused request with no article marks nothing, even when the ticket names one: f opens from
+    // x before voting, answers No on x, then writes again with no article.
+    const fromX = await store.open(f, { clientId: id(), body: 'Help', helpArticleId: x });
+    await vote(x, f, false);
+    const plain = await store.open(f, { clientId: id(), body: 'Still here' });
+    expect(plain).toMatchObject({
+      reused: true,
+      ticket: { id: fromX.ticket.id, help_article_id: x },
+    });
+    const withF = await votes(x);
+    expect(withF.find(([user]) => user === f)).toEqual([f, false, false]);
+
+    // A reused request naming an article that does not exist: the article is not stored on a
+    // reused ticket, so it is not refused, and there is no vote to mark.
+    const unknown = await store.open(f, { clientId: id(), body: 'Again', helpArticleId: id() });
+    expect(unknown).toMatchObject({ reused: true, ticket: { id: fromX.ticket.id } });
+    expect(await votes(x)).toEqual(withF);
+    expect(await votes(y)).toEqual(mark(before.y, a));
+
+    // A contact's ticket (web form, no member) naming the article marks nothing.
+    await owner`
+      INSERT INTO support_tickets (contact_email, channel, subject, help_article_id)
+      VALUES (${`contact.${run}@example.test`}, 'web_form', 'Help', ${x}::uuid)`;
+    expect(await votes(x)).toEqual(withF);
+
+    // b's No only once b opens a chat from x; a member with no vote on the article opens fine.
+    await store.open(b, { clientId: id(), body: 'Help', helpArticleId: x });
+    const e = await member();
+    expect((await store.open(e, { clientId: id(), body: 'Help', helpArticleId: y })).reused).toBe(
+      false,
+    );
+    expect(await votes(x)).toEqual(mark(withF, b));
+    expect(await votes(y)).toEqual(mark(before.y, a));
   });
 });
