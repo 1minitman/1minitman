@@ -86,6 +86,7 @@ export const MediaSheet = ({
     >
       <Pressable
         className="flex-1 bg-black/40"
+        accessibilityRole="button"
         accessibilityLabel={t('pm2.close')}
         onPress={onClose}
         testID="pm2.backdrop"

@@ -365,6 +365,9 @@ export const PLACEHOLDER_COPY = {
   'voice.primer.allow': 'GAP-MOD08-70',
   'voice.primer.notNow': 'GAP-MOD08-70',
   'voice.openSettings': 'GAP-MOD08-70',
+  // GAP-STD03-08: 1 (P-1274, screen-reader labels across modules under STD-03: H3's numbered
+  // screenshot Remove)
+  'h3.shots.removeLabel': 'GAP-STD03-08',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -389,6 +392,8 @@ export type PlaceholderGap =
   | 'GAP-MOD15-38'
   // P-1192: the microphone primer and Open Settings, raised by api-coordinator on 28 Dec 2026.
   | 'GAP-MOD08-70'
+  // P-1274: screen-reader labels across modules, ruled by api-coordinator on 29 Dec 2026.
+  | 'GAP-STD03-08'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
