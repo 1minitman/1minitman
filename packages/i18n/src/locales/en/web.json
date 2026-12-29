@@ -88,7 +88,7 @@
   "web.billing.step.international": "Where you'd like to meet",
   "web.billing.step.safety_briefing": "The safety briefing",
   "web.billing.manage.title": "Change or cancel",
-  "web.billing.manage.open": "Cancel my plan",
+  "web.billing.manage.open": "Manage my plan",
   "web.billing.manage.lower": "Or switch to {plan}: it starts on {date}, with nothing to pay now.",
   "web.billing.manage.lowerConfirm": "Switch to {plan}",
   "web.billing.manage.lowerDone": "Done. {plan} starts on {date}.",
