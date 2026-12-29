@@ -5,11 +5,11 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 69 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 70 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
   // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
-  // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1225, A21's
-  // matrix step-up and refusals; English only)
+  // by a key, so without a number; P-1209, A21's price warnings and approval notice; P-1207, A09's
+  // orders; English only)
   'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -79,10 +79,11 @@ export const PLACEHOLDER_COPY = {
   'admin.plans.approval_note': 'GAP-MOD02-10',
   'admin.plans.step_up_create': 'GAP-MOD02-10',
   'admin.plans.step_up_close': 'GAP-MOD02-10',
-  // P-1225 (TRX-999): A21's matrix step-up action, its over-the-limit warning and read-only refusal
-  'admin.plans.step_up_matrix': 'GAP-MOD02-10',
-  'admin.plans.editing_over': 'GAP-MOD02-10',
-  'admin.plans.refused_read_only': 'GAP-MOD02-10',
+  // P-1207 (TRX-981): A09's last-active and nickname orders (GAP-MOD05-16)
+  'admin.members.order_active_desc': 'GAP-MOD02-10',
+  'admin.members.order_active_asc': 'GAP-MOD02-10',
+  'admin.members.order_nickname_asc': 'GAP-MOD02-10',
+  'admin.members.order_nickname_desc': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',
