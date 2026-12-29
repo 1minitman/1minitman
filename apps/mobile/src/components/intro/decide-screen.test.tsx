@@ -6,7 +6,7 @@ import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { discoveryCalls, type MatchSummary } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { NOT_ENDED_WAIT_MS, introCalls } from '@/lib/intros';
-import { NOW, OTHER, SID, sessionFixture } from '@/lib/intros.test-support';
+import { ME, NOW, OTHER, SID, message, sessionFixture } from '@/lib/intros.test-support';
 import { createEventBus } from '@/lib/realtime/event-bus';
 
 // MOD-08-MOB-02 (P-0812): MF3 against a stand-in API, socket and router.
@@ -25,6 +25,11 @@ jest.mock('@/lib/discovery', () => ({
 jest.mock('@/lib/intros', () => ({
   ...jest.requireActual('@/lib/intros'),
   introCalls: { open: jest.fn(), sendText: jest.fn(), decide: jest.fn(), skip: jest.fn() },
+}));
+// P-1232: MF3 shows a voice message with the voice player.
+jest.mock('expo-audio', () => ({
+  useAudioPlayer: () => ({ play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) }),
+  useAudioPlayerStatus: () => ({ playing: false }),
 }));
 const mockBus = createEventBus();
 jest.mock('@/lib/realtime/realtime', () => ({ realtime: () => ({ bus: mockBus }) }));
@@ -194,6 +199,24 @@ test('any other refusal says why and keeps both buttons', async () => {
   await flush();
   expect(screen.getByTestId('decide.failed')).toBeOnTheScreen();
   expect(screen.getByTestId('decide.keep')).toBeEnabled();
+});
+
+test('P-1232: what both said, from the session (no socket event carries a message)', async () => {
+  calls.open.mockResolvedValue({
+    ...ended(),
+    messages: [message(ME, 'Hi Amaka'), message(OTHER, 'Hello you')],
+  });
+  await open();
+  expect(screen.getByTestId('decide.theirMessage')).toHaveTextContent('Hello you');
+  expect(screen.getByTestId('decide.myMessage')).toHaveTextContent('Hi Amaka');
+});
+
+test('P-1232: nothing from the other member says so; no line for a message never sent', async () => {
+  await open();
+  expect(screen.getByTestId('decide.theirMessage')).toHaveTextContent(
+    "Amaka hasn't sent a message yet.",
+  );
+  expect(screen.queryByTestId('decide.myMessage')).toBeNull();
 });
 
 describe('P-1232: opened by D6 at 0, before the worker ends the session', () => {

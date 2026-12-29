@@ -28,7 +28,8 @@ import {
   type IntroSession,
 } from '@/lib/intros';
 import { useIntroSession } from '@/lib/use-intro-session';
-import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
+import { VoiceRecorder } from '@/components/chat/voice-note';
+import { MyIntroMessage, TheirIntroMessage } from '@/components/intro/intro-messages';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
@@ -334,35 +335,9 @@ export default function IntroScreen() {
           </Text>
         </View>
       )}
-      <View className="w-full gap-2">
-        <Text muted>{fillMessage(t('intro.theirs'), { name })}</Text>
-        {theirs?.kind === 'voice' ? (
-          <VoicePlayer
-            url={theirs.url}
-            durationMs={theirs.duration_ms}
-            label={fillMessage(t('intro.voice.theirs'), { name })}
-            testID="intro.theirVoice"
-          />
-        ) : (
-          <Text accessibilityLiveRegion="polite" testID="intro.theirMessage">
-            {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
-          </Text>
-        )}
-      </View>
+      <TheirIntroMessage message={theirs} name={name} prefix="intro" />
       {mine ? (
-        <View className="w-full gap-2">
-          <Text muted>{t('intro.yours')}</Text>
-          {mine.kind === 'voice' ? (
-            <VoicePlayer
-              url={mine.url}
-              durationMs={mine.duration_ms}
-              label={t('intro.voice.mine')}
-              testID="intro.myVoice"
-            />
-          ) : (
-            <Text testID="intro.myMessage">{mine.body}</Text>
-          )}
-        </View>
+        <MyIntroMessage message={mine} prefix="intro" />
       ) : voiceMode ? (
         <View className="w-full gap-3">
           <VoiceRecorder

@@ -11,7 +11,8 @@ import { timeLeft } from '@/lib/discovery';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
-import { introCalls, untilIntroEnded, type IntroDecision } from '@/lib/intros';
+import { introCalls, introMessages, untilIntroEnded, type IntroDecision } from '@/lib/intros';
+import { MyIntroMessage, TheirIntroMessage } from '@/components/intro/intro-messages';
 import { realtime } from '@/lib/realtime/realtime';
 import { useIntroSession } from '@/lib/use-intro-session';
 
@@ -159,6 +160,7 @@ export default function DecideScreen() {
   }
 
   const data = session.data;
+  const { mine, theirs } = introMessages(data, match.data.other.user_id);
   const choose = async (decision: IntroDecision) => {
     if (busy) return;
     setBusy(true);
@@ -190,6 +192,10 @@ export default function DecideScreen() {
           {fillMessage(t('intro.decide.left'), timeLeft(data.decide_by, now))}
         </Text>
       ) : null}
+      {/* P-1232: what was said, read from the session (D6 hands over at 0, and no socket event
+          carries a message, GAP-MOD08-19, so the other's may not have shown there). */}
+      <TheirIntroMessage message={theirs} name={name} prefix="decide" />
+      {mine ? <MyIntroMessage message={mine} prefix="decide" /> : null}
       <View className="w-full gap-3">
         <Button
           label={t('intro.decide.keep')}
