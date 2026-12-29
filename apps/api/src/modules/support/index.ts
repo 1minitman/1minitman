@@ -21,6 +21,7 @@ export {
 } from './http/admin-support-routes';
 export {
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   supportTicketReassigner,
   unwiredSupportEscalation,
   type AdminActor,
@@ -47,3 +48,10 @@ export {
   type AgentReply,
   type SupportReplyAnnouncer,
 } from './application/reply-announcer';
+export {
+  noSupportStreamEvents,
+  supportStreamEvents,
+  type SupportEventTicket,
+  type SupportStreamEvents,
+} from './application/stream-events';
+export { withSupportStreamEvents } from './infrastructure/support-stream-store';

@@ -1,6 +1,7 @@
 import {
-  checkRulePattern,
+  compileRulePattern,
   VelocityThresholdSchema,
+  type CompiledRule,
   type AbuseRuleAction,
   type AbuseRuleKind,
 } from '@1minitman/contracts';
@@ -52,38 +53,14 @@ export type AbuseRuleFailureReason =
  */
 export const MAX_CHECKED_TEXT = 2000;
 
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-export type CompiledRule =
-  { ok: true; regex: RegExp } | { ok: false; reason: 'compile' | 'complexity' };
+export type { CompiledRule } from '@1minitman/contracts';
 
 /**
- * `keyword`: the pattern is a `|`-separated list of literal terms, matched without regard to case
- * where the term does not touch another letter or digit ("admin" matches "Admin" and "x.admin" but
- * not "badminton"). `regex`: the pattern as a case-insensitive regular expression, once it passes
- * the complexity check of rule 29 (`checkRulePattern`); a refused pattern never runs.
+ * A text rule's compiled pattern, or why it cannot run: `compileRulePattern` in the contracts
+ * (P-1194), which the app's rule-pack check uses too, so both match the same text.
  */
-export const compileRuleChecked = (rule: Pick<AbuseRule, 'kind' | 'pattern'>): CompiledRule => {
-  if (rule.pattern === null) return { ok: false, reason: 'compile' };
-  if (rule.kind === 'keyword') {
-    const terms = rule.pattern
-      .split('|')
-      .map((term) => term.trim())
-      .filter((term) => term.length > 0)
-      .map(escapeRegExp);
-    if (terms.length === 0) return { ok: false, reason: 'compile' };
-    return {
-      ok: true,
-      regex: new RegExp(`(?<![\\p{L}\\p{N}])(?:${terms.join('|')})(?![\\p{L}\\p{N}])`, 'iu'),
-    };
-  }
-  if (rule.kind !== 'regex') return { ok: false, reason: 'compile' };
-  const check = checkRulePattern(rule.pattern);
-  if (!check.ok) {
-    return { ok: false, reason: check.reason === 'does_not_compile' ? 'compile' : 'complexity' };
-  }
-  return { ok: true, regex: new RegExp(rule.pattern, 'iu') };
-};
+export const compileRuleChecked = (rule: Pick<AbuseRule, 'kind' | 'pattern'>): CompiledRule =>
+  compileRulePattern(rule);
 
 /** The compiled pattern, or null when the rule cannot run (the caller records why). */
 export const compileRule = (rule: Pick<AbuseRule, 'kind' | 'pattern'>): RegExp | null => {

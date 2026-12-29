@@ -240,8 +240,22 @@ const SUBSCRIPTION_COLUMNS = (extra: SQL = sql``) => sql`
          subscriptions.cancel_at_period_end, subscriptions.grace_ends_at, subscriptions.trial_end,
          subscriptions.scheduled_plan_code::text AS scheduled_plan,
          subscriptions.scheduled_change_at, subscriptions.paused_reason,
+         (SELECT e.details ->> 'trial_flag' FROM subscription_events e
+           WHERE e.subscription_id = subscriptions.id AND e.details ->> 'trial_flag' IS NOT NULL
+           ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1) AS trial_flag,
          subscriptions.created_at${extra}
     FROM subscriptions`;
+
+/** P-1203: subscriptions with a flagged store trial (`any`, or that flag). */
+const trialFlagged = (flag: string | undefined) =>
+  flag === undefined
+    ? undefined
+    : sql`EXISTS (SELECT 1 FROM subscription_events e
+                  WHERE e.subscription_id = subscriptions.id
+                    AND ${flag === 'any' ? sql`e.details ->> 'trial_flag' IS NOT NULL` : sql`e.details ->> 'trial_flag' = ${flag}`})`;
+/** A stored flag, or null: an unknown value is not passed on (the contract's two only). */
+const trialFlagOf = (value: unknown) =>
+  value === 'trial_already_used' || value === 'identity_unavailable' ? value : null;
 const subscriptionOf = (r: Row) => ({
   id: r.id as string,
   user_id: r.user_id as string,
@@ -257,6 +271,7 @@ const subscriptionOf = (r: Row) => ({
   scheduled_plan: (r.scheduled_plan ?? null) as 'free' | 'premium' | 'gold' | null,
   scheduled_change_at: isoOrNull(r.scheduled_change_at),
   paused_reason: (r.paused_reason ?? null) as 'suspension' | 'store_pause' | 'admin' | null,
+  trial_flag: trialFlagOf(r.trial_flag),
   created_at: iso(r.created_at),
 });
 
@@ -391,7 +406,13 @@ export const createAdminBillingStore = (database: Database) => {
   return {
     subscriptions: (
       context: AuditContext,
-      q: ListQuery & { user_id?: string; status?: string; provider?: string; environment?: string },
+      q: ListQuery & {
+        user_id?: string;
+        status?: string;
+        provider?: string;
+        environment?: string;
+        trial_flag?: string;
+      },
     ) =>
       memberRead(context, q.user_id, (tx) =>
         pageOf(
@@ -406,6 +427,7 @@ export const createAdminBillingStore = (database: Database) => {
               ? undefined
               : sql`subscriptions.provider::text = ${q.provider}`,
             eq(sql`subscriptions.environment`, q.environment),
+            trialFlagged(q.trial_flag),
           ],
           subscriptionOf,
         ),
@@ -425,7 +447,7 @@ export const createAdminBillingStore = (database: Database) => {
             tx,
             sql`
             SELECT event::text AS event, from_plan::text AS from_plan, to_plan::text AS to_plan,
-                   occurred_at
+                   details ->> 'trial_flag' AS trial_flag, occurred_at
               FROM subscription_events WHERE subscription_id = ${id}::uuid ORDER BY id`,
           );
           const grants = await rows(
@@ -459,6 +481,7 @@ export const createAdminBillingStore = (database: Database) => {
               event: e.event as string,
               from_plan: (e.from_plan ?? null) as 'free' | 'premium' | 'gold' | null,
               to_plan: (e.to_plan ?? null) as 'free' | 'premium' | 'gold' | null,
+              trial_flag: trialFlagOf(e.trial_flag),
               occurred_at: iso(e.occurred_at),
             })),
             grants: grants.map((g) => ({

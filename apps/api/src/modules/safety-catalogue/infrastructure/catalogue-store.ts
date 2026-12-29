@@ -224,12 +224,28 @@ export const registerReasonExecutors = (registry: ApprovalRegistry): void => {
   registry.register(reasonUpdateExecutor);
 };
 
-const toReason = (row: ReasonRow): ReasonView => ({ ...row, etag: reasonEtag(row) });
+const toReason = ({
+  pending_approval_id,
+  ...row
+}: ReasonRow & { pending_approval_id: string | null }): ReasonView => ({
+  ...row,
+  etag: reasonEtag(row),
+  pending_approval_id,
+});
 
 export const postgresReasonStore = (database: Database): ReasonStore => ({
+  // P-1204 (GAP-MOD09-93): each code with the change to it waiting for a second admin, if any:
+  // the newest pending update not past its expiry (an expired one can no longer be approved).
   async list() {
-    const rows = await database.db.execute<ReasonRow>(sql`
-      SELECT ${REASON_COLUMNS} FROM decision_reasons
+    const rows = await database.db.execute<ReasonRow & { pending_approval_id: string | null }>(sql`
+      SELECT ${REASON_COLUMNS}, pending.id::text AS pending_approval_id
+        FROM decision_reasons
+        LEFT JOIN LATERAL (
+          SELECT a.id FROM admin_approvals a
+           WHERE a.target_type = 'decision_reasons' AND a.action = ${REASON_UPDATE}
+             AND a.target_id = decision_reasons.code
+             AND a.status = 'pending' AND a.expires_at > now()
+           ORDER BY a.requested_at DESC LIMIT 1) pending ON true
        WHERE domain = 'sanction' ORDER BY sort, code`);
     return rows.map(toReason);
   },

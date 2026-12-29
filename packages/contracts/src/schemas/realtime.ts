@@ -255,5 +255,39 @@ export const AdminCaseUpdatedDataSchema = z.strictObject({
   status: z.string().min(1).max(40),
 });
 
+/**
+ * MOD-14 admin real-time (plan §4.2: `support.message.new`, `support.ticket.assigned`,
+ * `queue.counts`; P-1202, TRX-976; GAP-MOD14-26, GAP-MOD14-61): the staff inbox and an open ticket
+ * refetch on these instead of polling. Ids and states only, never a message's text, and nothing of
+ * a member typing. Sent to every admin holding the ticket's permission (`support.tickets`, or
+ * `cases.read` for a ticket on channel `safety`), scoped by the member's country.
+ *
+ * `support.message.new` on the admin stream: a message was added to a ticket, by its member or
+ * visitor (`member`), as an agent's reply (`agent`) or as an internal note (`note`). The member's
+ * own `support.message.new` (`SupportMessageNewDataSchema`) is a different event on another channel.
+ */
+export const ADMIN_SUPPORT_MESSAGE_NEW = 'support.message.new';
+export const ADMIN_SUPPORT_MESSAGE_KINDS = ['member', 'agent', 'note'] as const;
+export const AdminSupportMessageNewDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  message_id: z.uuid(),
+  kind: z.enum(ADMIN_SUPPORT_MESSAGE_KINDS),
+});
+export type AdminSupportMessageNewData = z.infer<typeof AdminSupportMessageNewDataSchema>;
+
+/** `support.ticket.assigned`: a ticket's assignee changed; `null` when it went back to the queue. */
+export const ADMIN_SUPPORT_TICKET_ASSIGNED = 'support.ticket.assigned';
+export const AdminSupportTicketAssignedDataSchema = z.strictObject({
+  ticket_id: z.uuid(),
+  assignee_admin_id: z.uuid().nullable(),
+});
+export type AdminSupportTicketAssignedData = z.infer<typeof AdminSupportTicketAssignedDataSchema>;
+
+/**
+ * The support inbox's `queue.counts` (`AdminQueueCountsDataSchema`): a ticket opened, or its status
+ * changed. Not one of the A04 queue counts (`QUEUE_COUNTS`): the console refetches its inbox.
+ */
+export const ADMIN_SUPPORT_QUEUE = 'support';
+
 /** The client falls back to polling this often while the stream is down [ADM §1.6]. */
 export const ADMIN_STREAM_POLL_SECONDS = 30;

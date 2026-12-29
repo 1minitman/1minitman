@@ -545,6 +545,62 @@ describe.skipIf(!url)('admin billing reads on PostgreSQL (MOD-10-API-10a)', () =
     expect(await auditOf(unknown)).toEqual([]);
   });
 
+  // P-1203 (TRX-977; GAP-MOD10-41): a store trial billing.sync flagged (TRX-300) shows in A19.
+  test('P-1203: a flagged store trial shows on its subscription and its event; the list filters by it', async () => {
+    // One live plan per member (uq_subs_one_live): a member each.
+    const user = await member();
+    const flagged = await subscription(user, 'app_store');
+    const other = await member();
+    const plain = await subscription(other, 'app_store');
+    const flag = (id: string, value: string, minutesAgo: number) =>
+      database.db.execute(sql`
+        INSERT INTO subscription_events (subscription_id, event, to_plan, details, occurred_at)
+        VALUES (${id}::uuid, 'trial_started', 'premium',
+                ${JSON.stringify({ store: 'app_store', environment: 'production', type: 'INITIAL_PURCHASE', trial_flag: value })}::jsonb,
+                now() - make_interval(mins => ${minutesAgo}))`);
+    // Flagged twice (billing.sync flags each trial event while no trials row exists): the latest wins.
+    await flag(flagged, 'trial_already_used', 30);
+    await flag(flagged, 'identity_unavailable', 10);
+
+    type Page = { items: { id: string; trial_flag: string | null }[] };
+    const list = async (query = '', who = user) =>
+      (await get(finance, `/billing/subscriptions?user_id=${who}${query}`)).body as Page;
+    const byId = (page: Page) => new Map(page.items.map((item) => [item.id, item.trial_flag]));
+    expect(byId(await list())).toEqual(new Map([[flagged, 'identity_unavailable']]));
+    expect(byId(await list('', other))).toEqual(new Map([[plain, null]]));
+    expect((await list('&trial_flag=any')).items.map((item) => item.id)).toEqual([flagged]);
+    expect((await list('&trial_flag=any', other)).items).toEqual([]);
+    expect((await list('&trial_flag=trial_already_used')).items.map((item) => item.id)).toEqual([
+      flagged,
+    ]);
+    expect((await list('&trial_flag=identity_unavailable')).items.map((item) => item.id)).toEqual([
+      flagged,
+    ]);
+    // Only the two flags are a filter.
+    expect((await get(finance, `/billing/subscriptions?trial_flag=recorded`)).status).toBe(422);
+
+    const detail = (await get(finance, `/billing/subscriptions/${flagged}`)).body as {
+      subscription: { trial_flag: string | null };
+      events: { event: string; trial_flag: string | null }[];
+      trial: unknown;
+    };
+    expect(detail.subscription.trial_flag).toBe('identity_unavailable');
+    expect(detail.events.map((e) => [e.event, e.trial_flag])).toEqual([
+      ['created', null],
+      ['trial_started', 'trial_already_used'],
+      ['trial_started', 'identity_unavailable'],
+    ]);
+    // A flagged store trial has no trials row (record_store_trial inserts only a recorded one).
+    expect(detail.trial).toBeNull();
+    // Another value in the column is not passed on.
+    await flag(plain, 'something_else', 5);
+    expect(byId(await list('', other)).get(plain)).toBeNull();
+    const unknown = (await get(finance, `/billing/subscriptions/${plain}`)).body as {
+      events: { trial_flag: string | null }[];
+    };
+    expect(unknown.events.map((e) => e.trial_flag)).toEqual([null, null]);
+  });
+
   test('A19 pending fulfilment: each waiting payment with its cause and the refund form', async () => {
     const user = await member();
     const doubled = await payment(user, { pending: true, failure: 'subscription_exists' });

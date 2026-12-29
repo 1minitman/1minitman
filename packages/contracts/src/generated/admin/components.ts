@@ -1634,6 +1634,8 @@ export interface components {
             scheduled_change_at: string | null;
             /** @enum {string|null} */
             paused_reason: "suspension" | "store_pause" | "admin" | null;
+            /** @enum {string|null} */
+            trial_flag: "trial_already_used" | "identity_unavailable" | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1645,6 +1647,8 @@ export interface components {
                 from_plan: "free" | "premium" | "gold" | null;
                 /** @enum {string|null} */
                 to_plan: "free" | "premium" | "gold" | null;
+                /** @enum {string|null} */
+                trial_flag: "trial_already_used" | "identity_unavailable" | null;
                 /** Format: date-time */
                 occurred_at: string;
             }[];
@@ -5167,6 +5171,7 @@ export interface components {
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */
@@ -5192,6 +5197,7 @@ export interface components {
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */
@@ -6876,6 +6882,8 @@ export interface components {
                         id: string;
                         /** Format: uuid */
                         device_id: string | null;
+                        /** @enum {string} */
+                        client_kind: "web" | "app";
                         auth_method: string;
                         /** Format: date-time */
                         created_at: string;
@@ -9996,6 +10004,8 @@ export interface components {
             is_active: boolean;
             sort: number;
             etag: string;
+            /** Format: uuid */
+            pending_approval_id: string | null;
         };
         AdminSanctionReasonCreate: {
             code: string;
@@ -10018,6 +10028,14 @@ export interface components {
             sort?: number;
             reason: string;
         };
+        AdminSanctionsLadder: components["schemas"]["SanctionsLadder"] & {
+            /** Format: uuid */
+            pending_approval_id: string | null;
+        };
+        SanctionsLadderCategory: {
+            lookback_days: number | null;
+            steps: components["schemas"]["SanctionsLadderStep"][];
+        };
         SanctionsLadder: {
             version: number;
             categories: {
@@ -10033,10 +10051,6 @@ export interface components {
                 chargeback: components["schemas"]["SanctionsLadderCategory"];
                 ban_evasion: components["schemas"]["SanctionsLadderCategory"];
             };
-        };
-        SanctionsLadderCategory: {
-            lookback_days: number | null;
-            steps: components["schemas"]["SanctionsLadderStep"][];
         };
         SanctionsLadderWrite: {
             version: number;

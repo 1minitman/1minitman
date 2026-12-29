@@ -38,6 +38,17 @@ describe('the searches and their API queries', () => {
       oldest: true,
     });
     expect(subscriptionSearch({ status: 'nope', provider: 'paypal', user_id: 'x' })).toEqual({});
+    // P-1203: the flagged-trial filter, either flag or one; nothing else.
+    expect(subscriptionSearch({ trial_flag: 'any' })).toEqual({ trial_flag: 'any' });
+    expect(subscriptionSearch({ trial_flag: 'identity_unavailable' })).toEqual({
+      trial_flag: 'identity_unavailable',
+    });
+    expect(subscriptionSearch({ trial_flag: 'recorded' })).toEqual({});
+    expect(subscriptionQuery({ trial_flag: 'trial_already_used' })).toEqual({
+      trial_flag: 'trial_already_used',
+      sort: 'created_at:desc',
+      limit: 50,
+    });
     expect(subscriptionQuery({})).toEqual({ sort: 'created_at:desc', limit: 50 });
     expect(subscriptionQuery({ status: 'active', oldest: true }, 'c1')).toEqual({
       status: 'active',

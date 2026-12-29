@@ -223,8 +223,10 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     const sorts = items.map((item) => item.sort as number);
     expect(sorts).toEqual([...sorts].sort((a, b) => a - b));
     const harassment = items.find((item) => item.code === 'harassment')!;
-    const { etag, ...fields } = harassment;
+    const { etag, pending_approval_id: waiting, ...fields } = harassment;
     expect(etag).toBe(reasonEtag(fields as never));
+    // P-1204 (GAP-MOD09-93): nothing waits for approval on it.
+    expect(waiting).toBeNull();
     expect(fields).toEqual((await reasonOf('harassment'))!);
     expect((await call(reader, 'GET', '/sanctions/reasons')).status).toBe(403);
   });
@@ -297,17 +299,36 @@ describe.skipIf(!url)('A17 reason codes and A14 safety macros on PostgreSQL', ()
     expect((await call(lead, 'PATCH', path, { sort: 901, reason })).status).toBe(428);
     expect((await call(lead, 'PATCH', path, { sort: 901, reason }, '"stale"')).status).toBe(412);
     const tag = await etagOf(code);
+    // P-1204 (GAP-MOD09-93): each code names the change to it waiting for approval, if any.
+    const waiting = async (of = code) =>
+      (await listed()).find((item) => item.code === of)!.pending_approval_id;
+    expect(await waiting()).toBeNull();
     const first = await call(lead, 'PATCH', path, { sort: 901, reason }, tag);
     expect(first.status).toBe(202);
+    const firstId = (await json(first)).approval_id as string;
+    expect(await waiting()).toBe(firstId);
     const second2 = await call(lead, 'PATCH', path, { category: 'money', reason }, tag);
     expect(second2.status).toBe(202);
-    const firstId = (await json(first)).approval_id as string;
     const secondId = (await json(second2)).approval_id as string;
+    // The newest one; another code's row is not touched.
+    expect(await waiting()).toBe(secondId);
+    expect(await waiting('harassment')).toBeNull();
     expect((await access.approvals.approve(actor(second), firstId, null)).ok).toBe(true);
     expect(await reasonOf(code)).toMatchObject({ sort: 901, category: 'other' });
     // The second was asked against the old tag: approving it now changes nothing.
     expect((await access.approvals.approve(actor(second), secondId, null)).ok).toBe(false);
     expect(await reasonOf(code)).toMatchObject({ sort: 901, category: 'other' });
+    // One past its expiry can no longer be approved, so it does not count as waiting.
+    const third = await call(lead, 'PATCH', path, { sort: 902, reason }, await etagOf(code));
+    expect(third.status).toBe(202);
+    const thirdId = (await json(third)).approval_id as string;
+    expect(await waiting()).toBe(thirdId);
+    await database.db.execute(sql`
+      UPDATE admin_approvals SET expires_at = now() - interval '1 second'
+       WHERE id = ${thirdId}::uuid`);
+    // The overtaken second is still pending (its approval was refused, not decided) until an
+    // approver rejects it or it expires, as the Approvals page shows it.
+    expect(await waiting()).toBe(secondId);
     expect(await etagOf(code)).not.toBe(tag);
     // The code never changes, and a seeded code keeps its stored keys when another field moves.
     expect(

@@ -63,6 +63,7 @@ const article = (over: Partial<Article> & Pick<Article, 'id' | 'slug' | 'title'>
   view_count: 40,
   helpful_yes: 3,
   helpful_no: 1,
+  helpful_no_then_chat: 0,
   live_revision_id: null,
   updated_by: OTHER_ADMIN,
   updated_at: older(),
@@ -102,6 +103,7 @@ const SUMMARY_KEYS = [
   'view_count',
   'helpful_yes',
   'helpful_no',
+  'helpful_no_then_chat',
   'live_revision_id',
   'updated_by',
   'updated_at',
@@ -141,7 +143,14 @@ export const answerSupportHelp = (console: FakeConsole) => {
     },
   ];
   const articles: Article[] = [
-    article({ id: DRAFT_EN, slug: 'refunds', title: 'Refunds', helpful_yes: 9, helpful_no: 3 }),
+    article({
+      id: DRAFT_EN,
+      slug: 'refunds',
+      title: 'Refunds',
+      helpful_yes: 9,
+      helpful_no: 3,
+      helpful_no_then_chat: 2,
+    }),
     article({
       id: REVIEW_PCM,
       slug: 'refunds',

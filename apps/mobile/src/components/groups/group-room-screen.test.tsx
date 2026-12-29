@@ -399,6 +399,21 @@ describe('D13 message actions', () => {
     });
   });
 
+  // Store S18 (P-1194): block a sender from inside the room, through H4 with surface `group`.
+  it("blocks someone else's sender through H4 from the group; never one's own", async () => {
+    await open();
+    await actionsOn(3);
+    expect(screen.getByTestId('group.block')).toHaveTextContent('Block Amaka');
+    await fireEvent.press(screen.getByTestId('group.block'));
+    expect(mockRouter.push).toHaveBeenCalledWith({
+      pathname: '/block/[userId]',
+      params: { userId: OTHER, surface: 'group' },
+    });
+    expect(screen.queryByTestId('group.actionsMenu')).toBeNull();
+    await fireEvent(screen.getByTestId(`group.msg.${gmsg(2, ME).id}`), 'longPress');
+    expect(screen.queryByTestId('group.block')).toBeNull();
+  });
+
   it('deletes the own message after confirming; the owner or an admin may delete any', async () => {
     jest.spyOn(Alert, 'alert').mockImplementation((_title, _body, buttons) => {
       buttons?.find((button) => button.style === 'destructive')?.onPress?.();
