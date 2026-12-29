@@ -15,6 +15,17 @@
       "autoIncrement": true,
       "env": { "APP_ENV": "staging" }
     },
+    "staging-store": {
+      "distribution": "store",
+      "channel": "preview",
+      "environment": "preview",
+      "autoIncrement": true,
+      "android": { "buildType": "app-bundle" },
+      "env": {
+        "APP_ENV": "staging",
+        "EXPO_PUBLIC_API_URL": "https://api-staging.1minitman.com"
+      }
+    },
     "production": {
       "autoIncrement": true,
       "channel": "production",
@@ -23,5 +34,8 @@
       "env": { "APP_ENV": "production" }
     }
   },
-  "submit": { "production": {} }
+  "submit": {
+    "staging-store": { "ios": { "ascAppId": "6853282434" } },
+    "production": {}
+  }
 }
