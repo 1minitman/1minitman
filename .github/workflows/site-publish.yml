@@ -54,7 +54,6 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
       PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
-      WRANGLER_VERSION: 4.177.0
     steps:
       # Only these characters reach a shell, a file name or a commit message (the worker sends a
       # uuid); anything else stops the run before the checkout.
@@ -141,7 +140,7 @@ jobs:
           out="$RUNNER_TEMP/wrangler-site.ndjson"
           # The production branch of the project is the branch dispatched on (SITE_BUILD_REF), so
           # the upload becomes the live deployment. The commit message is the worker's key.
-          (cd apps/site && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+          (cd apps/site && WRANGLER_OUTPUT_FILE_PATH="$out" pnpm exec wrangler pages deploy dist \
             --project-name "1minitman-${ENVIRONMENT}-site" \
             --branch "${GITHUB_REF_NAME}" \
             --commit-hash "${GITHUB_SHA}" \
