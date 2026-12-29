@@ -3,8 +3,8 @@ import { api } from '../lib/api';
 import { call } from '../lib/problem';
 import { reportQuery, type ReportSearch } from '../lib/reports';
 
-// A14's report reads (MOD-09-ADM-02, P-0791). Like the case queue, no admin realtime yet: the
-// list reads again every 30 seconds while shown. Frozen evidence is never read here: it opens
+// A14's report reads (MOD-09-ADM-02, P-0791). Like the case queue, the list reads again every 30
+// seconds while shown, and at once on a report case's stream event (P-1247). Frozen evidence is never read here: it opens
 // only through `POST /reports/{id}/evidence`, held by the viewer and never cached (rule 17).
 
 export const REPORT_LIST_POLL_MS = 30_000;
