@@ -1,5 +1,10 @@
 import { WORKER_HEARTBEAT_INTERVAL_MS } from '@1minitman/contracts';
-import { assertAppEnv, createDatabase, readVendorTimeoutSql } from '@1minitman/db';
+import {
+  assertAppEnv,
+  createDatabase,
+  listenForQueueChanges,
+  readVendorTimeoutSql,
+} from '@1minitman/db';
 import { RedisClient } from 'bun';
 import { PgBoss } from 'pg-boss';
 import { alertChannelsFromEnv, warnOffChannels } from './alerts/channels';
@@ -26,6 +31,7 @@ import { beat } from './platform/heartbeat';
 import { publishTimeoutMs, refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
+import { createQueueRelay } from './realtime/queue-relay';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
 import { LIVENESS_POLL_INTERVAL_MS, pollLivenessTemplates } from './verification/poller';
 import { pollTranscriptions, TRANSCRIBE_POLL_INTERVAL_MS } from './media/transcribe-poller';
@@ -189,6 +195,35 @@ const escalateStale = startPollLoop({
     }),
 });
 
+// P-1248 (TRX-1022): every new review case and prompt answer in review (migration 0347) becomes the
+// console's `queue.counts`. LISTEN holds one session, so it uses the queue login's direct
+// connection (QUEUE_DATABASE_URL: one more long-lived connection); the driver reconnects and
+// listens again by itself, and each (re)listen is logged. Needs the API's Redis, as the heartbeat.
+let queueListens = 0;
+const queueRelay = redis ? createQueueRelay(redis, { timeoutMs: publishTimeoutMs }) : null;
+const queueChanges = queueRelay
+  ? await listenForQueueChanges({
+      url: env.QUEUE_DATABASE_URL,
+      onListen: () => {
+        queueListens += 1;
+        if (queueListens === 1) logger.info('admin queue changes: listening');
+        else
+          logger.warn('admin queue changes: listening again after a reconnect', {
+            listens: queueListens,
+          });
+      },
+      onPayload: (payload) => {
+        void queueRelay.relay(payload).then(
+          (outcome) => {
+            if (outcome === 'malformed') logger.warn('admin queue change malformed, dropped');
+          },
+          (error: unknown) =>
+            logger.warn('admin queue change not relayed', { error: errorLabel(error) }),
+        );
+      },
+    })
+  : null;
+
 const shutdown = createShutdown({
   logger,
   steps: [
@@ -200,6 +235,7 @@ const shutdown = createShutdown({
     () => failedJobs.stop(),
     () => escalateStale.stop(),
     async () => {
+      await queueChanges?.close();
       await heartbeat?.stop();
       await alerts?.stop();
       redis?.close();

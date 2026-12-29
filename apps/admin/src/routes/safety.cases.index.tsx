@@ -40,6 +40,7 @@ import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
 import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
+import { useReviewLive } from '../safety/review-live';
 
 // Admin spec A14 `/safety/cases` (MOD-09-ADM-01a, P-0788; MOD-09 plan §3.2, rules 13–15): one
 // queue of every case kind, as the API orders and scopes it (a queue-scoped reviewer sees their
@@ -69,7 +70,11 @@ function CaseQueue() {
   const canOpenMember = holds('users.read');
   const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
-  const query = useQuery({ ...caseQueueQuery(search, cursor), placeholderData: keepPreviousData });
+  const live = useReviewLive('cases');
+  const query = useQuery({
+    ...caseQueueQuery(search, cursor, live),
+    placeholderData: keepPreviousData,
+  });
   const rows = query.data?.items ?? [];
   const page = query.data;
   const [pending, setPending] = useState<ClaimAction | undefined>();
