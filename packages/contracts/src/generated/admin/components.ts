@@ -387,6 +387,23 @@ export interface components {
                 locales: ("en" | "pcm" | "fr")[];
             };
         };
+        AdminAbuseRuleDraftTest: {
+            sample: string;
+            /** @enum {string} */
+            surface: "nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email";
+            /** @enum {string} */
+            locale?: "en" | "pcm" | "fr";
+            draft: {
+                /** @enum {string} */
+                kind: "keyword" | "regex" | "velocity" | "classifier";
+                pattern?: string;
+                /** @enum {string} */
+                action: "block_inline" | "warn_receiver" | "flag" | "auto_restrict";
+                applies_to: ("nickname" | "first_name" | "bio" | "job_title" | "message_early" | "message" | "group_name" | "group_rule" | "dm_note" | "prompt_text" | "status_note" | "report" | "email")[];
+                /** @default [] */
+                locales: ("en" | "pcm" | "fr")[];
+            };
+        };
         AdminAbuseRuleCreate: {
             key: string;
             name: string;

@@ -90,8 +90,9 @@ export const useRuleActions = () => {
     );
   };
 
+  /** A stored rule's dry run, or with no rule a new one's (GAP-MOD09-90, P-1205). */
   const dryRun = async (
-    rule: AbuseRule,
+    rule: AbuseRule | undefined,
     draft: RuleDraft,
     sample: string,
     surface: RuleSurface,
@@ -103,10 +104,14 @@ export const useRuleActions = () => {
       const result = await stepUp.run(
         () =>
           call(
-            api.POST('/admin/v1/abuse-rules/{id}/test', {
-              params: { path: { id: rule.id } },
-              body: testBody(draft, sample, surface, locale),
-            } as never),
+            rule
+              ? api.POST('/admin/v1/abuse-rules/{id}/test', {
+                  params: { path: { id: rule.id } },
+                  body: testBody(draft, sample, surface, locale),
+                } as never)
+              : api.POST('/admin/v1/abuse-rules/test', {
+                  body: testBody(draft, sample, surface, locale),
+                } as never),
           ),
         t('admin.step_up.action_test_rule'),
       );
