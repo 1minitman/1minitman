@@ -104,8 +104,10 @@ describe('the generated registry', () => {
     // 0224 adds the public discovery.distance_steps_km (TRX-552, P-0777). 0234 adds the public
     // chat.reaction_set (GAP-MOD08-09, P-0805). 0258 adds the public billing.web_app_url
     // (TRX-676, P-0901). 0277 adds the public analytics.client (GAP-MOD18-02, P-0978). 0290 adds
-    // the public reports.screenshots_max (GAP-MOD09-20, P-1008).
-    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(65);
+    // the public reports.screenshots_max (GAP-MOD09-20, P-1008). 0348 adds the public
+    // groups.icon_keys (GAP-MOD12-26, P-1266).
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toHaveLength(66);
+    expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('groups.icon_keys');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('reports.screenshots_max');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('analytics.client');
     expect(PUBLIC_REMOTE_CONFIG_KEYS).toContain('chat.reaction_set');

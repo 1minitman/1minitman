@@ -60,7 +60,7 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
   const keysOf = async (rows: Promise<{ key: string }[]>) =>
     (await rows).map((row) => row.key).sort();
 
-  test('remote_config: 252 keys, 65 public, 19 not set', async () => {
+  test('remote_config: 306 keys, 66 public, 21 not set', async () => {
     // 86 in the baseline, 11 added by 0007 (TRX change set), 13 by 0009 (admin access), 4 by
     // 0014 (admin sign-in alerts, none public); 0018 (MOD-03) removes 3 (one public,
     // login.lockout_minutes) and adds 2, neither public; 0025 (MOD-02-WRK-01) adds 3, none public;
@@ -160,7 +160,8 @@ describe.skipIf(!ready)('MOD-02 seeds on PostgreSQL', () => {
     // alerts.notification_failures.* and alerts.webhook_signatures.*, none public, all set.
     // 0343 (TRX-953, P-1179) adds web_uploads.mime_types.story_photo, not public, set (JPEG).
     // 0346 (TRX-819, P-1043) adds admin.export_link_ttl_minutes (60), not public, set.
-    expect(row).toEqual({ all: 305, public: 65, notSet: 20 });
+    // 0348 (TRX-1040, P-1266) adds groups.icon_keys, public, not set (GAP-MOD12-26).
+    expect(row).toEqual({ all: 306, public: 66, notSet: 21 });
     const [snooze] = await admin.db
       .select()
       .from(remoteConfig)
