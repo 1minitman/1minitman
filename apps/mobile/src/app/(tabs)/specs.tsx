@@ -143,12 +143,19 @@ export default function SpecsScreen() {
   const { refetch } = deck;
   const exhausted =
     base !== null && base.cards.length > 0 && queue.length === 0 && cursor === null && !pageFailed;
-  const rereadFor = useRef<Deck | null>(null);
+  // Once per run-out, not per page: a page read back holding only cards this screen hides (a
+  // reaction still in the outbox, someone dealt with from D4) is a new page, and must not read
+  // again in a loop (reviewer, #1210). It is armed again only once the queue has cards.
+  const reread = useRef(false);
   useEffect(() => {
-    if (!exhausted || rereadFor.current === base) return;
-    rereadFor.current = base;
+    if (queue.length > 0) {
+      reread.current = false;
+      return;
+    }
+    if (!exhausted || reread.current) return;
+    reread.current = true;
     void refetch();
-  }, [exhausted, base, refetch]);
+  }, [queue.length, exhausted, refetch]);
   const rereading = exhausted && deck.isFetching;
 
   // The Undo toast goes when its window closes (the shared UndoToast, P-0754).

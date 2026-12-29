@@ -618,4 +618,21 @@ describe('D1 My Specs', () => {
     await waitFor(() => expect(calls.undo).toHaveBeenCalledWith(card(1).user_id));
     expect(await screen.findByText('Amaka, 26')).toBeOnTheScreen();
   });
+
+  it('P-1250: a page read back with only cards the screen hides is read once, not in a loop', async () => {
+    // A member dealt with from D4 stays hidden; the server may still hand the card back. Each
+    // read is a new page (its quota moves), as on a live server.
+    let used = 3;
+    calls.deck.mockImplementation(async () =>
+      deckOf([card(1)], { quota: { used: (used += 1), limit: 30 } }),
+    );
+    await open();
+    await screen.findByText('Amaka, 26');
+    const reads = calls.deck.mock.calls.length;
+    await act(async () => useDeckStore.getState().done(card(1).user_id));
+    await waitFor(() => expect(calls.deck.mock.calls.length).toBe(reads + 1));
+    // Let any further reads happen if the guard were per page: none may.
+    for (let i = 0; i < 5; i += 1) await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(calls.deck.mock.calls.length).toBe(reads + 1);
+  });
 });
