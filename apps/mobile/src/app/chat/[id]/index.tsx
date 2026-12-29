@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, FlatList, Pressable, View } from 'react-native';
+import { Alert, FlatList, Pressable, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ImageAttach } from '@/components/chat/chat-images';
 import { EffectPlayer, EffectTray, effectName } from '@/components/chat/effects';
@@ -63,6 +63,8 @@ import { useThread } from '@/lib/use-thread';
 import { useFlag } from '@/stores/flags';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { ComposerTool, LARGE_TEXT_SCALE } from '@/components/chat/composer-tool';
+import { useKeyboardShown } from '@/lib/use-keyboard-shown';
 import { handOffSheet } from '@/lib/safety';
 import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 import { useLoadState } from '@/lib/load-state';
@@ -90,6 +92,9 @@ type Row = { pending: PendingMessage } | { message: Message };
  * safe-date bar, attachments (P-0817).
  */
 export default function ChatScreen() {
+  // P-1249: the composer folds its tools into one row while the keyboard is up.
+  const keyboardShown = useKeyboardShown();
+  const { fontScale } = useWindowDimensions();
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -562,6 +567,16 @@ export default function ChatScreen() {
   };
   const tooLong = length(text) > textMax;
 
+  const sendDisabled =
+    (!text.trim() && images.length === 0) || tooLong || (online === false && images.length > 0);
+  // P-1249: at the largest text sizes, with the keyboard up, Send joins the tool row too (an
+  // iPhone SE at accessibility XXXL still left the thread no room with a full-width Send).
+  const sendInRow = keyboardShown && !voiceOpen && fontScale >= LARGE_TEXT_SCALE;
+  const effectLabel = effectKey
+    ? fillMessage(t('chat.effect.chosen'), {
+        name: effectName(t, effects.find((e) => e.key === effectKey) ?? { key: effectKey }),
+      })
+    : t('chat.effect.open');
   const composer = () => {
     if (isClosed) {
       return (
@@ -604,73 +619,117 @@ export default function ChatScreen() {
             {t('chat.offline')}
           </Text>
         ) : null}
-        {effects.length > 0 ? (
-          <View className="gap-2">
-            <Button
-              label={
-                effectKey
-                  ? fillMessage(t('chat.effect.chosen'), {
-                      name: effectName(
-                        t,
-                        effects.find((e) => e.key === effectKey) ?? { key: effectKey },
-                      ),
-                    })
-                  : t('chat.effect.open')
-              }
-              variant="ghost"
-              testID="chat.effects"
-              onPress={() => setTrayOpen((open) => !open)}
-            />
-            {trayOpen ? (
-              <EffectTray
-                effects={effects}
-                selected={effectKey}
-                onSelect={(key) => {
-                  setEffectKey(key);
-                  setTrayOpen(false);
-                }}
+        {/* P-1249 (TRX-1023): with the keyboard up the three tools fold into one row of icon
+            buttons (each with its full label and a 44 pt target), so on a small screen the
+            thread keeps its room; the effect tray and the recorder still open in full. */}
+        {keyboardShown && !voiceOpen ? (
+          <View className="flex-row flex-wrap items-center gap-2" testID="chat.tools">
+            {sendInRow ? (
+              <ComposerTool
+                icon="send"
+                label={t('chat.send')}
+                testID="chat.send"
+                disabled={sendDisabled}
+                onPress={send}
               />
             ) : null}
+            {effects.length > 0 ? (
+              <ComposerTool
+                icon="zap"
+                label={effectLabel}
+                testID="chat.effects"
+                onPress={() => setTrayOpen((open) => !open)}
+              />
+            ) : null}
+            <ComposerTool
+              icon="mic"
+              label={t('chat.voice.open')}
+              testID="chat.voice.open"
+              disabled={online === false}
+              onPress={() => setVoiceOpen(true)}
+            />
+            <ImageAttach
+              compact
+              images={images}
+              max={imagesMax}
+              disabled={online === false}
+              onAdd={(mediaId) => setImages((now) => [...now, mediaId])}
+              onRemove={(at) => setImages((now) => now.filter((_, index) => index !== at))}
+            />
           </View>
         ) : null}
-        {voiceOpen ? (
-          <VoiceRecorder
-            kind="chat_voice"
-            capMs={voiceMaxS * 1000}
-            online={online !== false}
-            testID="chat.voice"
-            onCancel={() => setVoiceOpen(false)}
-            onUploaded={(mediaId) => {
-              setVoiceOpen(false);
-              stopTyping();
-              const reply = replyTo?.id ?? null;
-              setReplyTo(null);
-              void deliver({
-                clientMsgId: uuidv7(),
-                body: '',
-                replyTo: reply,
-                voice: mediaId,
-                status: 'sending',
-                error: null,
-              });
+        {keyboardShown && !voiceOpen && trayOpen && effects.length > 0 ? (
+          <EffectTray
+            effects={effects}
+            selected={effectKey}
+            onSelect={(key) => {
+              setEffectKey(key);
+              setTrayOpen(false);
             }}
           />
-        ) : (
-          <Button
-            label={t('chat.voice.open')}
-            variant="ghost"
-            testID="chat.voice.open"
-            disabled={online === false}
-            onPress={() => setVoiceOpen(true)}
-          />
+        ) : null}
+        {keyboardShown && !voiceOpen ? null : (
+          <>
+            {effects.length > 0 ? (
+              <View className="gap-2">
+                <Button
+                  label={effectLabel}
+                  variant="ghost"
+                  testID="chat.effects"
+                  onPress={() => setTrayOpen((open) => !open)}
+                />
+                {trayOpen ? (
+                  <EffectTray
+                    effects={effects}
+                    selected={effectKey}
+                    onSelect={(key) => {
+                      setEffectKey(key);
+                      setTrayOpen(false);
+                    }}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            {voiceOpen ? (
+              <VoiceRecorder
+                kind="chat_voice"
+                capMs={voiceMaxS * 1000}
+                online={online !== false}
+                testID="chat.voice"
+                onCancel={() => setVoiceOpen(false)}
+                onUploaded={(mediaId) => {
+                  setVoiceOpen(false);
+                  stopTyping();
+                  const reply = replyTo?.id ?? null;
+                  setReplyTo(null);
+                  void deliver({
+                    clientMsgId: uuidv7(),
+                    body: '',
+                    replyTo: reply,
+                    voice: mediaId,
+                    status: 'sending',
+                    error: null,
+                  });
+                }}
+              />
+            ) : (
+              <Button
+                label={t('chat.voice.open')}
+                variant="ghost"
+                testID="chat.voice.open"
+                disabled={online === false}
+                onPress={() => setVoiceOpen(true)}
+              />
+            )}
+            <ImageAttach
+              images={images}
+              max={imagesMax}
+              disabled={online === false}
+              onAdd={(mediaId) => setImages((now) => [...now, mediaId])}
+              onRemove={(at) => setImages((now) => now.filter((_, index) => index !== at))}
+            />
+          </>
         )}
-        <ImageAttach
-          images={images}
-          max={imagesMax}
-          disabled={online === false}
-          onAdd={(mediaId) => setImages((now) => [...now, mediaId])}
-          onRemove={(at) => setImages((now) => now.filter((_, index) => index !== at))}
-        />
         <TextField
           label={t('chat.message')}
           value={text}
@@ -688,16 +747,14 @@ export default function ChatScreen() {
               : composerError
           }
         />
-        <Button
-          label={t('chat.send')}
-          testID="chat.send"
-          disabled={
-            (!text.trim() && images.length === 0) ||
-            tooLong ||
-            (online === false && images.length > 0)
-          }
-          onPress={send}
-        />
+        {sendInRow ? null : (
+          <Button
+            label={t('chat.send')}
+            testID="chat.send"
+            disabled={sendDisabled}
+            onPress={send}
+          />
+        )}
       </View>
     );
   };
