@@ -8,7 +8,6 @@ import {
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useAdminNames } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
@@ -29,6 +28,7 @@ import { PageHeader } from '../shell/page-header';
 import { useSupportLive } from '../support/support-live';
 import { queueQuery } from '../support/support-queries';
 import { channelLabel, statusLabel, supportCrumbs } from '../support/support-ui';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/inbox` (MOD-14-ADM, P-0741; MOD-14 plan §4.3 rules 10, 12): the tickets
@@ -48,7 +48,7 @@ function Inbox() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
   const { names, admins, allowed: canListAdmins } = useAdminNames();
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const live = useSupportLive();
   const query = useQuery({

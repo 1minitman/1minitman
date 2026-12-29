@@ -26,6 +26,7 @@ import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { adminName, grantActions, scopeText, type Grant } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A05 `/access/grants` (MOD-01-ADM-03a), board A05f. Every grant, newest first, by
@@ -55,7 +56,7 @@ function Grants() {
   const roles = useQuery(rolesQuery);
   const [status, setStatus] = useState<GrantStatus | 'any'>('any');
   const [adminId, setAdminId] = useState('');
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor({ status, adminId });
   const query = useQuery({
     ...grantsQuery({
       ...(status === 'any' ? {} : { status }),

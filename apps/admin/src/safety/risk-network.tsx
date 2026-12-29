@@ -16,6 +16,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { LoadFailed, Loading, ReasonField, ViewRequest, type SentRequest } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
+import { useCursorStack } from '../lib/cursor-stack';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { problemMessage, problemOf } from '../lib/problem';
@@ -125,7 +126,7 @@ export function DevicesTab({
   onSent: (request: SentRequest) => void;
 }) {
   const [filters, setFilters] = useState<DeviceFilters>(DEVICE_FILTERS);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(filters);
   const [acting, setActing] = useState<RiskDevice | null>(null);
   const query = useQuery({
     ...devicesQuery(filters, cursors.at(-1)),
@@ -401,7 +402,7 @@ function BanPanel({
 
 export function IpsTab() {
   const [filters, setFilters] = useState<IpFilters>(IP_FILTERS);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(filters);
   const query = useQuery({
     ...ipsQuery(filters, cursors.at(-1)),
     placeholderData: keepPreviousData,

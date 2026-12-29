@@ -15,11 +15,13 @@ import { formatDayTime } from '../auth/format';
 import {
   draftFromRule,
   hasPattern,
+  isPatternPath,
   isPending,
   type AbuseRule,
   type AbuseRuleHits,
   type RuleDraft,
 } from '../lib/abuse-rules';
+import { useCursorStack } from '../lib/cursor-stack';
 import { t } from '../lib/i18n';
 import type { ApiProblem } from '../lib/problem';
 import { dataTableLabels } from '../lib/labels';
@@ -145,7 +147,7 @@ function RuleBody({
           rule={rule}
           draft={draft}
           onRefused={(problem) => {
-            if (!showsPattern || !problem.errors.some((error) => error.path === 'pattern')) {
+            if (!showsPattern || !problem.errors.some((error) => isPatternPath(error.path))) {
               return false;
             }
             setTried(problem);
@@ -230,7 +232,7 @@ type Hit = AbuseRuleHits['items'][number];
 
 function RuleHits({ rule, canOpenMembers }: { rule: AbuseRule; canOpenMembers: boolean }) {
   const [days, setDays] = useState<number>(30);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack({ rule: rule.id, days });
   const query = useQuery({
     ...ruleHitsQuery(rule.id, days, cursors.at(-1)),
     placeholderData: keepPreviousData,

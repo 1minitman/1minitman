@@ -9,7 +9,6 @@ import {
 import { APPEAL_STATUSES } from '@1minitman/contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
 import {
@@ -22,6 +21,7 @@ import {
 } from '../lib/appeals';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { memberLabel } from '../lib/reports';
 import { SlaCell } from '../review-queue/sla-cell';
@@ -50,7 +50,7 @@ const target = (item: AdminAppeal) =>
 function Appeals() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...appealListQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];

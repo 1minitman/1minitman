@@ -49,6 +49,7 @@ import { dataTableLabels } from '../lib/labels';
 import { ApiError, problemOf } from '../lib/problem';
 import { shortId } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A08 `/access/admins/:id` (MOD-01-ADM-06a), read only. Five tabs: the profile, the
@@ -317,7 +318,7 @@ function Sessions({ adminId }: { adminId: string }) {
   const { me, holds } = useHolds();
   const allowed = holds('admins.manage');
   const stepUp = useStepUp();
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(adminId);
   const query = useQuery({
     ...adminSessionsQuery(adminId, cursor),
     enabled: allowed,
@@ -450,7 +451,7 @@ function Activity({ adminId }: { adminId: string }) {
   const allowed = holds('audit.read');
   // The window is counted from when the tab opened, so its pages stay one search.
   const [at] = useState(() => new Date());
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(adminId);
   const params = auditQuery(activityRange(at), { admin_id: adminId }, false);
   const query = useQuery({
     ...auditListQuery({ ...params, ...(cursor ? { cursor } : {}) }),
