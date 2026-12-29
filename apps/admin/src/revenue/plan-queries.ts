@@ -7,6 +7,7 @@ import { t } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import type { MatrixBody } from '../lib/entitlements';
 import type { PriceCreateBody } from '../lib/plans';
+import { trialQuery, type TrialSearch } from '../lib/trials';
 import { call } from '../lib/problem';
 
 // A21's reads and writes (MOD-10-ADM-03, P-1209): the plans and the price versions
@@ -107,3 +108,12 @@ export const useMatrixUpdate = () => {
   };
   return { run, busy };
 };
+
+/** P-1226 (TRX-1000): one page of the app's trials, newest first (`billing.read`). */
+export const trialListQuery = (search: TrialSearch, cursor?: string) =>
+  queryOptions({
+    queryKey: ['revenue', 'trials', search, cursor ?? null],
+    queryFn: () =>
+      call(api.GET('/admin/v1/trials', { params: { query: trialQuery(search, cursor) as never } })),
+    retry: false,
+  });
