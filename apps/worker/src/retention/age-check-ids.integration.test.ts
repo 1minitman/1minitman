@@ -198,7 +198,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('retention.purge age-check
     expect(
       await ageCheckIdRetentionPart({ storage: missing, appEnv: 'local' }).run(context),
     ).toEqual({ skipped: 1 });
-    expect(
+    await expect(
       ageCheckIdRetentionPart({ storage: missing, appEnv: 'staging' }).run(context),
     ).rejects.toThrow('R2_ACCOUNT_ID');
     const part = ageCheckIdRetentionPart({

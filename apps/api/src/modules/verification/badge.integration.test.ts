@@ -180,7 +180,7 @@ describe.skipIf(!memberUrl || !adminUrl)('the badge lifecycle on PostgreSQL', ()
       // Beyond a smallint: refused as unknown, not a server error.
       [tagIds[0]!, tagIds[1]!, 40000],
     ]) {
-      expect(store().putVibes(userId, { vibe_tag_ids: ids })).rejects.toMatchObject({
+      await expect(store().putVibes(userId, { vibe_tag_ids: ids })).rejects.toMatchObject({
         code: 'validation',
       });
     }

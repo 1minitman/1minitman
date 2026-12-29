@@ -1367,6 +1367,8 @@ export interface components {
             last_reviewed_at: string | null;
         };
         HelpArticle: {
+            /** Format: uuid */
+            id: string;
             slug: string;
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";

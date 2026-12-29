@@ -18,7 +18,9 @@ import {
 // share writes the submission and both partners' consent rows, each unconfirmed with its own
 // token's hash, and queues W08 to each partner with that token sealed for its link; a share naming
 // an address that already has a pending link writes and sends nothing and answers a decoy. A token
-// then confirms, declines or withdraws, and an expired or unknown one is refused.
+// then confirms, declines or withdraws, and an expired or unknown one is refused. P-1179
+// (GAP-MOD15-30): clean `story_photo` uploads attached to the share's submission, the rest refused,
+// and W08 saying how many photos there are.
 
 const memberUrl = process.env.DATABASE_URL;
 const ownerUrl = process.env.DATABASE_MIGRATION_URL;
@@ -29,6 +31,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('stories on PostgreSQL (P-0913)', () =>
   const run = crypto.randomUUID().slice(0, 8);
   const cipher = createFieldCipher(localMasterKeySource(new Uint8Array(randomBytes(32))));
   const references: string[] = [];
+  const uploads: string[] = [];
   const warnings: unknown[] = [];
   const logger = { warn: (...args: unknown[]) => void warnings.push(args) };
   const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -42,6 +45,7 @@ describe.skipIf(!memberUrl || !ownerUrl)('stories on PostgreSQL (P-0913)', () =>
                   SELECT c.id FROM story_consents c JOIN contact_submissions s ON s.id = c.submission_id
                    WHERE s.reference = ANY(${references}::text[]))`;
     await owner`DELETE FROM contact_submissions WHERE reference = ANY(${references}::text[])`;
+    await owner`DELETE FROM web_uploads WHERE id = ANY(${uploads}::uuid[])`;
     await Promise.all([member.close(), owner.end()]);
   });
 
@@ -55,9 +59,39 @@ describe.skipIf(!memberUrl || !ownerUrl)('stories on PostgreSQL (P-0913)', () =>
     city: 'Lagos',
     howYouMet: 'At a friend’s wedding.',
     consents: { text: true as const, photos: false, firstNames: true, social: false },
+    photoIds: [] as string[],
     locale: 'en' as const,
     ipPrefix: '198.51.100.0/24',
   });
+  /** A `web_uploads` row as the upload route and the scan leave it (P-1179). */
+  const upload = async (
+    status: 'pending' | 'clean' | 'infected' | 'rejected_type' = 'clean',
+    purpose = 'story_photo',
+  ) => {
+    const [row] = await owner<{ id: string }[]>`
+      INSERT INTO web_uploads (purpose, storage_key, mime_type, bytes, scan_status, scanned_at,
+                               exif_stripped, upload_url_expires_at)
+      VALUES (${purpose}, ${`web/${purpose}/${crypto.randomUUID()}`}, 'image/jpeg', 1024, ${status},
+              CASE WHEN ${status} = 'pending' THEN NULL ELSE now() END, ${status} = 'clean',
+              now() + interval '10 minutes')
+      RETURNING id::text AS id`;
+    uploads.push(row!.id);
+    return row!.id;
+  };
+  const attachedTo = async (ids: string[]) =>
+    (
+      await owner<{ id: string; type: string | null; to: string | null }[]>`
+        SELECT id::text AS id, attached_to_type AS type, attached_to_id::text AS to
+          FROM web_uploads WHERE id = ANY(${ids}::uuid[]) ORDER BY id`
+    ).map((row) => ({ ...row }));
+  const photosParam = async (reference: string) =>
+    (
+      await owner<{ photos: string | null }[]>`
+        SELECT n.params ->> 'photos' AS photos
+          FROM notifications n JOIN story_consents c ON c.id = n.recipient_ref_id
+          JOIN contact_submissions s ON s.id = c.submission_id
+         WHERE s.reference = ${reference} AND n.template_code = 'W08' ORDER BY c.partner_no`
+    ).map((row) => row.photos);
   const refusal = async (promise: Promise<unknown>) => {
     try {
       await promise;
@@ -179,6 +213,91 @@ describe.skipIf(!memberUrl || !ownerUrl)('stories on PostgreSQL (P-0913)', () =>
     ]);
     expect(partner1.token).not.toBe(partner2.token);
     for (const token of tokens) expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  test('P-1179: clean story photos are attached to the share and listed; W08 says how many', async () => {
+    const photos = [await upload(), await upload()];
+    const withPhotos = {
+      ...input(30),
+      consents: { text: true as const, photos: true, firstNames: true, social: false },
+      photoIds: photos,
+    };
+    const { reference } = await store().share(withPhotos, logger);
+    references.push(reference);
+    const [submission] = await owner<{ id: string; ids: string[] }[]>`
+      SELECT id::text AS id, attachment_ids::text[] AS ids FROM contact_submissions
+       WHERE reference = ${reference}`;
+    expect([...submission!.ids].sort()).toEqual([...photos].sort());
+    expect(await attachedTo(photos)).toEqual(
+      [...photos].sort().map((id) => ({ id, type: 'contact_submissions', to: submission!.id })),
+    );
+    // Both partners are told, with the count: a confirmation covers what W08 states.
+    const line = ' It includes 2 photos, and confirming agrees to them being used too.';
+    expect(await photosParam(reference)).toEqual([line, line]);
+    // One photo: the singular form. None: an empty line, so W08 reads as before.
+    const one = await store().share(
+      { ...withPhotos, ...input(31), consents: withPhotos.consents, photoIds: [await upload()] },
+      logger,
+    );
+    references.push(one.reference);
+    expect(await photosParam(one.reference)).toEqual([
+      ' It includes 1 photo, and confirming agrees to it being used too.',
+      ' It includes 1 photo, and confirming agrees to it being used too.',
+    ]);
+    const none = await shared(32);
+    expect(await photosParam(none.reference)).toEqual(['', '']);
+  });
+
+  test('P-1179: a pending photo is 409; an infected, wrong-type, unknown, other-purpose or used one 422; nothing written', async () => {
+    const used = await upload();
+    const first = await store().share(
+      {
+        ...input(33),
+        consents: { text: true as const, photos: true, firstNames: true, social: false },
+        photoIds: [used],
+      },
+      logger,
+    );
+    references.push(first.reference);
+    const cases: [string, string][] = [
+      [await upload('pending'), 'media_not_ready:'],
+      [await upload('infected'), 'validation:'],
+      [await upload('rejected_type'), 'validation:'],
+      [await upload('clean', 'contact_attachment'), 'validation:'],
+      [crypto.randomUUID(), 'validation:'],
+      [used, 'validation:'],
+    ];
+    for (const [n, [id, expected]] of cases.entries()) {
+      const share = {
+        ...input(40 + n),
+        consents: { text: true as const, photos: true, firstNames: true, social: false },
+        photoIds: [await upload(), id],
+      };
+      expect({ n, outcome: await refusal(store().share(share, logger)) }).toEqual({
+        n,
+        outcome: expected,
+      });
+      expect(await stored(address('ada', 40 + n))).toEqual({
+        submissions: 0,
+        consents: 0,
+        mails: 0,
+      });
+      // The clean one listed with it was not attached either.
+      expect((await attachedTo([share.photoIds[0]!]))[0]!.type).toBeNull();
+    }
+  });
+
+  test('P-1179: a suppressed share attaches nothing; its photos stay orphans for web_uploads.purge', async () => {
+    await shared(50);
+    const photo = await upload();
+    const repeat = {
+      ...input(51, 50),
+      consents: { text: true as const, photos: true, firstNames: true, social: false },
+      photoIds: [photo],
+    };
+    const answer = await store().share(repeat, logger);
+    expect(answer.reference).toMatch(/^W-\d+$/);
+    expect(await attachedTo([photo])).toEqual([{ id: photo, type: null, to: null }]);
   });
 
   test('H2: a share naming an address with a pending link writes and sends nothing and answers a decoy; another address is mailed', async () => {

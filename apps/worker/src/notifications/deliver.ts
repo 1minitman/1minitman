@@ -363,6 +363,28 @@ const suppression = async (tx: Tx, row: Row, address: string) => {
   return found.reason === 'unsubscribe_marketing' && !row.is_marketing ? null : found.reason;
 };
 
+/** The reason a waitlist e-mail ends `suppressed` once its entry left the list (P-1178). */
+export const WAITLIST_UNSUBSCRIBED = 'waitlist_unsubscribed';
+/** W01, the double opt-in: the one waitlist e-mail that never carries the unsubscribe link. */
+export const WAITLIST_CONFIRM_TEMPLATE = 'W01';
+
+/**
+ * P-1178 (TRX-952; GAP-MOD15-24; coordinators, 28 Dec 2026): an entry that left the waitlist by its
+ * link gets no further waitlist mail (W02, W09, anything sent to the list). W01 still goes: it is
+ * queued only by a join the person made, and a rejoin is a fresh double opt-in whose W01 must
+ * arrive while the entry is still marked; confirming it clears the mark.
+ */
+const leftWaitlist = async (tx: Tx, row: Row) => {
+  if (row.recipient_kind !== 'waitlist' || row.recipient_ref_id === null) return false;
+  if (row.template_code === WAITLIST_CONFIRM_TEMPLATE) return false;
+  const found = await one<{ left: boolean }>(
+    tx,
+    sql`SELECT unsubscribed_at IS NOT NULL AS left FROM waitlist_entries
+         WHERE id = ${row.recipient_ref_id}::uuid`,
+  );
+  return found?.left === true;
+};
+
 /**
  * Rules 4 and 5 for e-mail: a required channel is always sent; otherwise the member's switch or
  * the category default. SMS goes to non-members only, who have no switches. In-app rows are not
@@ -608,6 +630,10 @@ const deliverEmail = async (
   done: Done,
   content: Content = null,
 ) => {
+  if (await leftWaitlist(tx, row)) {
+    await finish(tx, row, { status: 'suppressed', error: WAITLIST_UNSUBSCRIBED });
+    return done({ kind: 'suppressed', reason: WAITLIST_UNSUBSCRIBED });
+  }
   const address = await addressOf(tx, deps, row);
   if (!address.ok) return settle(tx, row, done, address.outcome);
   const suppressed = await suppression(tx, row, address.value);
@@ -643,6 +669,7 @@ const deliverEmail = async (
  * mail goes without the header.
  */
 const unsubscribeHeaders = async (tx: Tx, deps: DeliveryDeps, row: Row) => {
+  if (row.recipient_kind === 'waitlist') return waitlistUnsubscribeHeaders(tx, deps, row);
   // A member row is exactly one with a `user_id` (`ck_notifications_recipient`): staff and other
   // non-member mail has none, so it never gets the header.
   if (row.user_id === null || !row.unsubscribable) {
@@ -659,6 +686,33 @@ const unsubscribeHeaders = async (tx: Tx, deps: DeliveryDeps, row: Row) => {
                                              ${hash}::sha256_hash)`,
   );
   const link = new URL('/public/v1/email/unsubscribe', deps.apiUrl);
+  link.searchParams.set('token', token);
+  return {
+    'List-Unsubscribe': `<${link.toString()}>`,
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  };
+};
+
+/**
+ * The same headers for a waitlist e-mail (P-1178; TRX-952; GAP-MOD15-24; coordinator, 28 Dec 2026):
+ * every one but W01, the double opt-in itself, carries a link to leave the list, with a fresh token
+ * for the entry, issued in this transaction (only its SHA-256 is stored, 0342). The category stays
+ * `account`: this is the waitlist's own rule, not MOD-11's category rule.
+ */
+const waitlistUnsubscribeHeaders = async (tx: Tx, deps: DeliveryDeps, row: Row) => {
+  if (row.template_code === WAITLIST_CONFIRM_TEMPLATE || row.recipient_ref_id === null) {
+    return undefined;
+  }
+  if (!deps.apiUrl) {
+    deps.unsubscribeBaseMissing?.();
+    return undefined;
+  }
+  const token = randomBytes(32).toString('base64url');
+  const hash = createHash('sha256').update(token).digest();
+  await tx.execute(
+    sql`SELECT issue_waitlist_unsubscribe_token(${row.recipient_ref_id}::uuid, ${hash}::sha256_hash)`,
+  );
+  const link = new URL('/public/v1/waitlist/unsubscribe', deps.apiUrl);
   link.searchParams.set('token', token);
   return {
     'List-Unsubscribe': `<${link.toString()}>`,

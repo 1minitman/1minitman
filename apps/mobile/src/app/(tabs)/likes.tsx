@@ -22,6 +22,7 @@ import { useFlag } from '@/stores/flags';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount } from '@/lib/a11y-focus';
 import { photoCacheKey, photoUri } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
 
 const DIRECTIONS: readonly LikesDirection[] = ['received', 'sent'];
 
@@ -87,8 +88,10 @@ export default function LikesScreen() {
     }
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const pageLoad = useLoadState(page);
   const body = () => {
-    if (page.isPending) {
+    if (pageLoad.waiting) {
       return (
         <View className="flex-row flex-wrap gap-3" testID="likes.loading">
           <Skeleton className="aspect-[3/4] w-[47%] rounded" />
@@ -96,15 +99,15 @@ export default function LikesScreen() {
         </View>
       );
     }
-    if (page.error) {
+    if (pageLoad.error) {
       return (
         <View className="gap-3">
-          <ErrorText testID="likes.error">{errorText(t, toAppError(page.error))}</ErrorText>
+          <ErrorText testID="likes.error">{errorText(t, pageLoad.error)}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="likes.retry"
-            onPress={() => void page.refetch()}
+            onPress={pageLoad.retry}
           />
         </View>
       );
@@ -114,6 +117,23 @@ export default function LikesScreen() {
         <View className="gap-2" testID="likes.empty">
           <Text variant="h3">{t(`likes.empty.${direction}`)}</Text>
           <Text muted>{t(`likes.empty.${direction}.body`)}</Text>
+          {/* ES2 (P-1190): nobody yet, so the member's own profile is the next step. */}
+          {direction === 'received' ? (
+            <>
+              <Button
+                label={t('me.edit')}
+                variant="secondary"
+                testID="likes.empty.editProfile"
+                onPress={() => router.push('/profile/edit')}
+              />
+              <Button
+                label={t('pm3.title')}
+                variant="ghost"
+                testID="likes.empty.about"
+                onPress={() => router.push('/profile/about')}
+              />
+            </>
+          ) : null}
           {spotlightOn && direction === 'received' ? (
             <Button
               label={t('spotlight.fromLikes')}

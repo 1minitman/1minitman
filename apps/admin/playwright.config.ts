@@ -31,9 +31,11 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     viewport: { width: 1280, height: 800 },
   },
+  // Both previews serve the same project side by side, so each skips Vite 8.4's one-preview-per-
+  // project lock (P-1138).
   webServer: [
     {
-      command: `pnpm exec vite build && pnpm exec vite preview --port ${PORT}`,
+      command: `pnpm exec vite build && pnpm exec vite preview --port ${PORT} --bypass-lock`,
       url: `http://localhost:${PORT}/_design`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
@@ -47,7 +49,7 @@ export default defineConfig({
       },
     },
     {
-      command: `pnpm exec vite build --outDir ${SENTRY_OUT_DIR} --emptyOutDir && pnpm exec vite preview --outDir ${SENTRY_OUT_DIR} --port ${DSN_PORT} --strictPort`,
+      command: `pnpm exec vite build --outDir ${SENTRY_OUT_DIR} --emptyOutDir && pnpm exec vite preview --outDir ${SENTRY_OUT_DIR} --port ${DSN_PORT} --strictPort --bypass-lock`,
       url: `${APP_WITH_SENTRY_URL}/_design`,
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,

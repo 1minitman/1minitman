@@ -5,6 +5,8 @@ import type { AppEnv } from '../../platform/http/context';
 import { requestContext } from '../../platform/http/middleware';
 import { errorHandler } from '../../platform/http/problem';
 import { createRouter } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
+import { ProblemError } from '../../platform/errors';
 import { createLogger } from '../../platform/logger';
 import { createPolicyStore, staticPolicySource } from '../../platform/rate-limit';
 import { createMemoryRateLimiter } from '../../platform/rate-limit/rate-limiter';
@@ -34,6 +36,7 @@ const appWith = (intros?: IntroService, maxMessages = 30) => {
   app.onError(errorHandler);
   mountIntroRoutes(app, {
     guards,
+    idempotency: createMemoryIdempotencyStore(),
     rateLimits: {
       policies: (policies = createPolicyStore(
         staticPolicySource([
@@ -182,6 +185,106 @@ describe('the intro routes', () => {
     const refused = await open();
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  test('P-1172: message, decision and skip take an optional Idempotency-Key; a keyed retry gets the first answer', async () => {
+    let sent = 0;
+    let decisions = 0;
+    let skips = 0;
+    const intros: IntroService = {
+      open: () => Promise.resolve(session),
+      // As the store: one message per member per intro, then 409 `already_sent`.
+      message: () =>
+        sent++ === 0 ? Promise.resolve(message) : Promise.reject(new ProblemError('already_sent')),
+      decide: () => {
+        decisions += 1;
+        return Promise.resolve({ outcome: 'waiting' });
+      },
+      skip: () =>
+        skips++ === 0
+          ? Promise.resolve({ outcome: 'skipped_to_chat', conversation_id: SESSION })
+          : Promise.reject(new ProblemError('already_decided')),
+    };
+    // Two messages a minute: a replay must not use up the second.
+    const app = appWith(intros, 2);
+    await policies.reload();
+    const post = (path: string, key?: string, body?: unknown) =>
+      app.request(`/v1/intros/${SESSION}/${path}`, {
+        method: 'POST',
+        headers: {
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(key ? { 'idempotency-key': key } : {}),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const hi = { kind: 'text', body: 'Hi' };
+
+    const key = crypto.randomUUID();
+    const first = await post('message', key, hi);
+    expect(first.status).toBe(200);
+    const again = await post('message', key, hi);
+    expect(again.status).toBe(200);
+    expect(await again.json()).toEqual(await first.json());
+    expect(sent).toBe(1);
+    // The same key with another body is refused, never replayed.
+    const reused = await post('message', key, { kind: 'text', body: 'Hello' });
+    expect(reused.status).toBe(409);
+    expect(await reused.json()).toMatchObject({ reason: 'idempotency_key_reused' });
+    // With no key a repeat is refused as before; the replay above did not count against the limit.
+    const bare = await post('message', undefined, hi);
+    expect(bare.status).toBe(409);
+    expect(await bare.json()).toMatchObject({ reason: 'already_sent' });
+
+    const decision = crypto.randomUUID();
+    expect((await post('decision', decision, { decision: 'keep' })).status).toBe(200);
+    expect((await post('decision', decision, { decision: 'keep' })).status).toBe(200);
+    expect(decisions).toBe(1);
+
+    const skip = crypto.randomUUID();
+    expect((await post('skip', skip)).status).toBe(200);
+    const skipAgain = await post('skip', skip);
+    expect(skipAgain.status).toBe(200);
+    expect(await skipAgain.json()).toEqual({
+      outcome: 'skipped_to_chat',
+      conversation_id: SESSION,
+    });
+    expect(skips).toBe(1);
+    expect((await post('skip')).status).toBe(409);
+  });
+
+  test('P-1172: the guard comes before the key, so a refused member never spends it', async () => {
+    const refusing: MemberGuards = {
+      ...guards,
+      requireMember: () =>
+        createMiddleware<AppEnv>(() => Promise.reject(new ProblemError('unauthenticated'))),
+    };
+    const memory = createMemoryIdempotencyStore();
+    const claimed: string[] = [];
+    const store = {
+      ...memory,
+      begin: (...args: Parameters<typeof memory.begin>) => {
+        claimed.push(args[0]);
+        return memory.begin(...args);
+      },
+    };
+    const app = createRouter().basePath('/v1');
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    mountIntroRoutes(app, {
+      guards: refusing,
+      idempotency: store,
+      rateLimits: {
+        policies: createPolicyStore(staticPolicySource([])),
+        limiter: createMemoryRateLimiter(),
+      },
+    });
+    const key = crypto.randomUUID();
+    const res = await app.request(`/v1/intros/${SESSION}/skip`, {
+      method: 'POST',
+      headers: { 'idempotency-key': key },
+    });
+    expect(res.status).toBe(401);
+    expect(claimed).toEqual([]);
   });
 
   test('without a service both routes answer 503', async () => {

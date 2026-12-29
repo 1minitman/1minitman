@@ -28,6 +28,13 @@ const appEnvFallback = (database: Database) =>
   sql`set_config('app.env', COALESCE(NULLIF(current_setting('app.env', true), ''), ${database.appEnv}), true)`;
 
 /**
+ * The pool's statement limit for this transaction only (P-1144, TRX-918): `true` makes it local, so
+ * it ends with the transaction and never reaches the next request through a pooler.
+ */
+const statementTimeout = (database: Database) =>
+  sql`set_config('statement_timeout', ${String(database.statementTimeoutMs)}, true)`;
+
+/**
  * One member transaction on the `app_api` pool [TR §8.1], [1MM-DB-05 §4.1].
  *
  * The first statement is `SELECT set_config('app.user_id', $1, true)` (TRX-033): the id is a bound
@@ -47,7 +54,7 @@ export const withMemberTx = async <T>(
   }
   return database.db.transaction(async (tx) => {
     await tx.execute(
-      sql`SELECT set_config('app.user_id', ${memberId}, true), ${appEnvFallback(database)}`,
+      sql`SELECT set_config('app.user_id', ${memberId}, true), ${appEnvFallback(database)}, ${statementTimeout(database)}`,
     );
     return fn(tx);
   });
@@ -59,7 +66,9 @@ export const withMemberTx = async <T>(
  */
 const withBypassTx = <T>(database: Database, fn: (tx: Tx) => Promise<T>): Promise<T> =>
   database.db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT set_config('app.user_id', '', true), ${appEnvFallback(database)}`);
+    await tx.execute(
+      sql`SELECT set_config('app.user_id', '', true), ${appEnvFallback(database)}, ${statementTimeout(database)}`,
+    );
     return fn(tx);
   });
 

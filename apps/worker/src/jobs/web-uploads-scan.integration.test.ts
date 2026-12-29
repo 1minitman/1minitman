@@ -97,6 +97,81 @@ describe.skipIf(!databaseTestsReady)('web_uploads.scan', () => {
     }
   });
 
+  test('P-1179: a story photo loses its EXIF (GPS included) and XMP location before it is clean; production keeps it pending', async () => {
+    const ascii = (text: string) => [...new TextEncoder().encode(text)];
+    /** An APPn segment of `body` (its length counts the two length bytes). */
+    const segment = (marker: number, body: number[]) => [
+      0xff,
+      marker,
+      (body.length + 2) >> 8,
+      (body.length + 2) & 0xff,
+      ...body,
+    ];
+    // EXIF with a GPS IFD pointer (tag 0x8825) and coordinates, and an XMP packet with a location.
+    const exifGps = segment(0xe1, [
+      ...ascii('Exif\0\0MM\0*\0\0\0\x08\0\x01'),
+      0x88,
+      0x25,
+      0x00,
+      0x04,
+      0x00,
+      0x00,
+      0x00,
+      0x01,
+      0x00,
+      0x00,
+      0x00,
+      0x1a,
+      ...ascii('GPSLatitude 6.5244 N GPSLongitude 3.3792 E'),
+    ]);
+    const xmp = segment(0xe1, [
+      ...ascii('http://ns.adobe.com/xap/1.0/\0<exif:GPSLatitude>6,31.46N</exif:GPSLatitude>'),
+    ]);
+    const comment = segment(0xfe, ascii('Taken at 12 Admiralty Way, Lekki'));
+    const photoBytes = Uint8Array.from([
+      0xff,
+      0xd8,
+      ...exifGps,
+      ...xmp,
+      ...comment,
+      ...QUANT,
+      ...SCAN,
+    ]);
+    const { store, objects } = memoryWebUploadStore();
+    const photo = await insertUpload(worker, made, objects, {
+      purpose: 'story_photo',
+      bytes: photoBytes,
+    });
+    const outcome = await scanPendingUploads(worker, store, {
+      scanner: placeholderUploadScanner('staging'),
+      appEnv: 'staging',
+      onlyIds: [photo.id],
+    });
+    expect(outcome).toMatchObject({ clean: 1 });
+    expect(await state(photo.id)).toEqual({
+      scan_status: 'clean',
+      exif_stripped: true,
+      scanned: true,
+    });
+    const stored = objects.get(photo.key)!;
+    expect([...stored]).toEqual([0xff, 0xd8, ...QUANT, ...SCAN]);
+    const text = new TextDecoder('latin1').decode(stored);
+    for (const trace of ['Exif', 'GPS', 'xap', 'Admiralty']) expect(text).not.toContain(trace);
+    // In production nothing re-encodes images yet (DEC-036): a story photo stays pending, unusable.
+    const prod = memoryWebUploadStore();
+    const held = await insertUpload(worker, made, prod.objects, {
+      purpose: 'story_photo',
+      bytes: photoBytes,
+    });
+    await scanPendingUploads(worker, prod.store, {
+      scanner: fixedScanner('clean').scanner,
+      appEnv: 'production',
+      onlyIds: [held.id],
+    });
+    expect((await state(held.id))!.scan_status).toBe('pending');
+    expect([...prod.objects.get(held.key)!]).toEqual([...photoBytes]);
+  });
+
   test('bytes that are not the declared type are rejected_type, in production too, and never reach the scanner', async () => {
     const { store, objects } = memoryWebUploadStore();
     const wrong = await insertUpload(worker, made, objects, { bytes: png() });

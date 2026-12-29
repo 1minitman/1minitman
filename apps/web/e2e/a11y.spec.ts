@@ -1,6 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { API_URL, APP_URL } from '../playwright.config';
-import { answerHealth, expectNoAxeViolations, expectNoHorizontalScroll, HEALTH } from './support';
+import {
+  answerHealth,
+  expectNoAxeFindings,
+  expectNoAxeViolations,
+  expectNoHorizontalScroll,
+  HEALTH,
+} from './support';
 
 /**
  * Accessibility and keyboard paths of the pages the billing web app has today: the shell in its
@@ -218,6 +224,20 @@ test.describe('accessibility of the error fallback', () => {
     // The button says what it does in words.
     await expect(page.getByRole('button')).toHaveCount(1);
     await expect(page.getByRole('button')).toHaveAccessibleName(/\S/);
+  });
+
+  // P-1181 (P-1174 sweep, axe best practice `page-has-heading-one`): the message is the page's
+  // one h1, and it is still the alert.
+  test("P-1181: the message is the page's h1, inside the alert", async ({ page }) => {
+    await openFallback(page);
+
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveCount(1);
+    await expect(heading).toHaveText(
+      'This page hit a problem on our side. Reload the page to carry on.',
+    );
+    await expect(page.getByRole('alert').getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expectNoAxeFindings(page, ['page-has-heading-one']);
   });
 
   test('the button is the first and only stop, with a visible focus ring', async ({ page }) => {

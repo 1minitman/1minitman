@@ -328,7 +328,10 @@ export const DataTable = <TRow extends RowData>({
                   scope="col"
                   className="sticky top-0 z-10 w-12 border-b border-border-strong bg-bg px-2"
                 >
-                  {/* Phones show rows as cards with no header: the hidden control takes no focus. */}
+                  {/* Phones show rows as cards with no header: the hidden control takes no focus,
+                      and the cell keeps its name for screen readers (P-1181, axe
+                      `empty-table-header`), as the sortable headers do. */}
+                  <span className="sm:hidden">{labels.selectAllOnPage}</span>
                   <span className="contents max-sm:hidden">
                     <Checkbox
                       aria-label={labels.selectAllOnPage}

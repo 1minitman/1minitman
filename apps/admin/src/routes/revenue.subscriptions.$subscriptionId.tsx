@@ -14,6 +14,7 @@ import {
   Money,
   providerLabel,
   StatusCell,
+  TrialFlagBadge,
 } from '../revenue/ledger-cells';
 import { LedgerTabs } from '../revenue/ledger-tabs';
 import { SubscriptionActions } from '../revenue/subscription-actions';
@@ -144,7 +145,8 @@ function SubscriptionPage() {
                 <span className="font-mono">{event.event}</span>
                 {event.from_plan || event.to_plan
                   ? ` (${plan(event.from_plan)} → ${plan(event.to_plan)})`
-                  : ''}
+                  : ''}{' '}
+                <TrialFlagBadge flag={event.trial_flag} />
               </li>
             ))}
           </ol>
@@ -223,7 +225,12 @@ function SubscriptionPage() {
               (trial.cancelled_at
                 ? ` · ${t('admin.billing.trial_cancelled', { at: formatDayTime(trial.cancelled_at) })}`
                 : '')
-            : t('admin.billing.no_trial')}
+            : sub.trial_flag
+              ? // P-1203: a flagged store trial has no trial row (TRX-300); the store granted it.
+                t('admin.billing.store_trial_flagged', {
+                  reason: t(`admin.billing.trial_flag_${sub.trial_flag}` as MessageKey),
+                })
+              : t('admin.billing.no_trial')}
         </p>
         {lapse_choice ? (
           <p className="mt-2 text-body-sm" data-testid="billing.lapse_choice">

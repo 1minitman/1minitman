@@ -34,6 +34,8 @@ import { handOffSheet } from '@/lib/safety';
 import { RemoteImage } from '@/components/remote-image';
 import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
 import { photoCacheKey, photoUri } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
+import { useDataSaver } from '@/lib/data-saver';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -71,6 +73,8 @@ export default function SpecProfileScreen() {
     queryKey: ['discovery', 'spec', params.id],
     queryFn: () => discoveryCalls.spec(params.id),
   });
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const specLoad = useLoadState(spec);
   // Blocked from H4 (P-0981): once the sheet closes, back to the deck without the card, never the
   // "not available" state the profile's read now answers.
   useFocusEffect(
@@ -83,6 +87,10 @@ export default function SpecProfileScreen() {
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const canDirectSpec = perWeek(entitlements.data?.entitlements) !== null;
   const [photo, setPhoto] = useState(0);
+  // P-1186 (TRX-960; STD-03 section 9.1): with data saver on, only the first photo loads by itself;
+  // each other one loads when tapped, and nothing is loaded ahead.
+  const dataSaver = useDataSaver();
+  const [tapped, setTapped] = useState<ReadonlySet<number>>(() => new Set());
   const [actions, setActions] = useState(false);
   // P-1076: the sheet's first action takes focus when it opens; More gets it back when it closes.
   const [sheetTitleRef, sheetOpenerRef] = useSheetFocus<
@@ -122,7 +130,7 @@ export default function SpecProfileScreen() {
   };
 
   if (!spec.data) {
-    const error = spec.error ? toAppError(spec.error) : null;
+    const error = specLoad.error;
     return (
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D4">
         <AuthHeader onBack={() => router.back()} title="" />
@@ -187,7 +195,25 @@ export default function SpecProfileScreen() {
                 const size = { width, height: (width * 4) / 3 };
                 // P-1103 (survey P-1097 item 3d; STD-03 section 9.2 Memory): only the photo shown
                 // and its neighbours are loaded and decoded; the rest keep their place, empty.
-                return Math.abs(index - photo) <= PHOTO_WINDOW ? (
+                const load = dataSaver
+                  ? index === 0 || tapped.has(index)
+                  : Math.abs(index - photo) <= PHOTO_WINDOW;
+                if (!load && dataSaver) {
+                  return (
+                    <Pressable
+                      key={url}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${label}, ${t('chat.image.tapToLoad')}`}
+                      onPress={() => setTapped((now) => new Set(now).add(index))}
+                      className="items-center justify-center bg-border"
+                      style={size}
+                      testID={`spec.photo.${index}.load`}
+                    >
+                      <Text variant="caption">{t('chat.image.tapToLoad')}</Text>
+                    </Pressable>
+                  );
+                }
+                return load ? (
                   <RemoteImage
                     key={url}
                     uri={url}
@@ -239,7 +265,9 @@ export default function SpecProfileScreen() {
             <Text testID="spec.intention">{t(`auth.setUp.intention.${profile.intention}`)}</Text>
           ) : null}
           {profile.bio ? <Text testID="spec.bio">{profile.bio}</Text> : null}
-          {profile.clip ? <SpecClip clip={profile.clip} name={profile.nickname} /> : null}
+          {profile.clip ? (
+            <SpecClip clip={profile.clip} name={profile.nickname} held={dataSaver} />
+          ) : null}
           <SpecPrompts
             prompts={profile.prompts}
             onReply={

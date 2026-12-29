@@ -1,8 +1,9 @@
 import { Button, Text } from '@1minitman/ui-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Linking, View } from 'react-native';
+import { MicrophonePrimer } from '@/components/microphone-primer';
 import { UploadStatus } from '@/components/profile/upload-status';
 import { useConfigStore } from '@/lib/config';
 import { fillMessage } from '@/lib/format';
@@ -24,7 +25,8 @@ export const clockMs = (ms: number) => {
  * while recording, which is visible (the time and the cap, and Stop); it stops at the cap and when
  * the app leaves the foreground. Then the member plays it back, records again or uses it; using it
  * uploads it as recorded (AAC in MPEG-4) and hands the media id on. Without the microphone it says
- * so, and "Type instead" goes back to text.
+ * so, and "Type instead" goes back to text. P-1192 (TRX-966): the microphone primer comes before
+ * the system prompt, and a refusal links to this app's page in Settings.
  */
 export const VoiceRecorder = ({
   kind,
@@ -46,6 +48,8 @@ export const VoiceRecorder = ({
   const recorder = useVoiceRecorder(capMs);
   const player = useAudioPlayer(recorder.recording?.uri ?? null);
   const [upload, setUpload] = useState<UploadState | null>(null);
+  // P-1185 (TRX-959): the upload under way, so Cancel can stop it.
+  const running = useRef<AbortController | null>(null);
   const uploading =
     upload?.phase === 'preparing' || upload?.phase === 'uploading' || upload?.phase === 'finishing';
 
@@ -67,12 +71,18 @@ export const VoiceRecorder = ({
       setUpload({ phase: 'refused', refusal: { reason: 'unavailable' } });
       return;
     }
+    const run = new AbortController();
+    running.current = run;
     const last = await uploadMedia(
       { uri: recording.uri, kind, mimeType: 'audio/mp4', durationMs: recording.durationMs },
       limits,
       uploadPorts,
       setUpload,
+      undefined,
+      run.signal,
     );
+    if (running.current === run) running.current = null;
+    if (run.signal.aborted) return;
     if (last.phase === 'done') {
       setUpload(null);
       onUploaded(last.asset.media_id, recording.durationMs);
@@ -80,10 +90,24 @@ export const VoiceRecorder = ({
     }
   };
 
+  if (recorder.phase === 'primer') {
+    return (
+      <MicrophonePrimer
+        testID={`${testID}.primer`}
+        onAllow={() => void recorder.allow()}
+        onNotNow={recorder.notNow}
+      />
+    );
+  }
   if (recorder.phase === 'denied') {
     return (
       <View className="gap-2" testID={testID}>
         <Text testID={`${testID}.denied`}>{t('voice.denied')}</Text>
+        <Button
+          label={t('voice.openSettings')}
+          testID={`${testID}.settings`}
+          onPress={() => void Linking.openSettings().catch(() => undefined)}
+        />
         <Button
           label={t('voice.typeInstead')}
           variant="secondary"
@@ -144,7 +168,17 @@ export const VoiceRecorder = ({
             onPress={() => void use()}
           />
         </View>
-        {upload ? <UploadStatus state={upload} onDismiss={() => setUpload(null)} /> : null}
+        {upload ? (
+          <UploadStatus
+            state={upload}
+            onDismiss={() => setUpload(null)}
+            onCancel={() => {
+              running.current?.abort();
+              running.current = null;
+              setUpload(null);
+            }}
+          />
+        ) : null}
       </View>
     );
   }

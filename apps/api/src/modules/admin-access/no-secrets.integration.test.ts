@@ -269,6 +269,8 @@ const A29_COLLECTION_WRITES = Object.fromEntries([
 ]);
 const A29_STORY_WRITE =
   'a MOD-15 A29 story, job or investor-document write (P-0855): a create needs a full body and every other write an existing row with its ETag, a withdrawal an existing story and a finance sign-off an investor document with figures, none of which the scan sends or creates; their answers carry content, workflow, consent-status and sign-off fields only, never session, factor, credential or partner email data (cms/stories-careers-investors.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
+const A29_STORY_PHOTO_WRITE =
+  'a MOD-15 A29 story photo write (P-1187): a promotion needs a reason, the third-parties tick, a story with its ETag and clean story_photo uploads of its share, and a removal a photo promoted for an unpublished story, none of which the scan sends or creates; their answers carry story and media library fields only, never a stored key, a hash, a partner email or session, factor or credential data (cms/story-photos.integration.test.ts drives each to success); it answers here with 403, 422 or 428';
 const A29_STORY_WRITES = Object.fromEntries([
   ...(['stories', 'careers', 'investors'] as const).flatMap((kind) => [
     [`POST /cms/${kind}`, A29_STORY_WRITE],
@@ -287,6 +289,10 @@ const A29_STORY_WRITES = Object.fromEntries([
   ]),
   ['POST /cms/stories/{id}/withdraw', A29_STORY_WRITE],
   ['POST /cms/investors/{id}/finance-signoff', A29_STORY_WRITE],
+  // P-1187: a promotion needs a reason, the tick, uploads and a story with its ETag; a removal a
+  // promoted photo of an unpublished story. The scan creates none of them.
+  ['POST /cms/stories/{id}/photos', A29_STORY_PHOTO_WRITE],
+  ['DELETE /cms/stories/{id}/photos/{mediaId}', A29_STORY_PHOTO_WRITE],
 ]);
 const A28_WRITES = Object.fromEntries(
   (['pages', 'blocks'] as const).flatMap((kind) => [

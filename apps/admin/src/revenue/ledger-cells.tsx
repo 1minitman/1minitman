@@ -65,6 +65,18 @@ export function EnvironmentBadge({ environment }: { environment: string }) {
   );
 }
 
+/** P-1203 (GAP-MOD10-41): a store trial billing.sync flagged (TRX-300); nothing when unflagged. */
+export function TrialFlagBadge({ flag }: { flag: string | null }) {
+  if (!flag) return null;
+  return (
+    <span data-testid="billing.trial_flag">
+      <StatusBadge tone="warning">
+        {t(`admin.billing.trial_flag_${flag}` as MessageKey)}
+      </StatusBadge>
+    </span>
+  );
+}
+
 export function StatusCell({ status }: { status: string }) {
   const tone =
     status === 'active' || status === 'succeeded'

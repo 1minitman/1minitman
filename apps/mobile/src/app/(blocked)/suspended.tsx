@@ -149,7 +149,7 @@ export default function Suspended() {
                 title={t('h6.appeal.title')}
                 sendLabel={t('h6.appeal.send')}
                 disabled={online === false}
-                send={(text) => standingCalls.appeal(restriction.id, text)}
+                send={(text, key) => standingCalls.appeal(restriction.id, text, key)}
                 onSent={(made) => {
                   setSent(made);
                   setAppealing(false);

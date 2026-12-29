@@ -296,6 +296,9 @@ export const mediaLibrary = pgTable('media_library', {
   processingAttempts: smallint('processing_attempts').notNull().default(0),
   lastError: text('last_error'),
   nextAttemptAt: timestamp('next_attempt_at', TIMESTAMPTZ),
+  // 0344 (P-1187): a story share photo promoted into the library: its upload and its story.
+  sourceUploadId: uuid('source_upload_id'),
+  sourceStoryId: uuid('source_story_id'),
 });
 
 /** `redirects.source` CHECK [SQL]. */
@@ -390,6 +393,10 @@ export const cmsPublishRuns = pgTable('cms_publish_runs', {
   finishedAt: timestamp('finished_at', TIMESTAMPTZ),
   queuedAt: timestamp('queued_at', TIMESTAMPTZ).notNull().defaultNow(),
   trigger: text().$type<CmsPublishRunsTrigger>().notNull().default('publish'),
+  /** Migration 0331 (P-1128, TRX-902): the build, its Pages deployment, the rollback target. */
+  buildRef: text('build_ref'),
+  deploymentId: text('deployment_id'),
+  rolledBackTo: text('rolled_back_to'),
 });
 
 /** `faqs.topics` CHECK [SQL]. */
@@ -844,6 +851,20 @@ export const waitlistEntries = pgTable('waitlist_entries', {
   // P-0620 (migration 0200): which consent text was accepted.
   consentTextHash: sha256Hash('consent_text_hash'),
   consentTextVersion: text('consent_text_version'),
+  // P-1178 (migration 0342): when the person left the list.
+  unsubscribedAt: timestamp('unsubscribed_at', TIMESTAMPTZ),
+});
+
+/**
+ * Waitlist e-mail unsubscribe links (migration 0342, P-1178): the SHA-256 of the token only, one
+ * entry each, valid until `expires_at`. No app role reads it but the worker (its purge):
+ * `issue_waitlist_unsubscribe_token` and `waitlist_unsubscribe` are the only way in.
+ */
+export const waitlistUnsubscribeTokens = pgTable('waitlist_unsubscribe_tokens', {
+  tokenHash: sha256Hash('token_hash').primaryKey(),
+  entryId: uuid('entry_id').notNull(),
+  createdAt: timestamp('created_at', TIMESTAMPTZ).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', TIMESTAMPTZ).notNull(),
 });
 
 /** `web_redirects_daily.event` CHECK [SQL]. */

@@ -186,7 +186,7 @@ jobs:
       VITE_API_URL: ${{ vars.VITE_API_URL }}
       PUBLIC_API_URL: ${{ vars.PUBLIC_API_URL }}
       PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
-      WRANGLER_VERSION: 4.160.1
+      # P-1124: wrangler comes from the lockfile (root devDependency), not `npx` at run time.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -239,7 +239,7 @@ jobs:
             # The production branch of each project is the branch deployed here, so the upload
             # becomes the live deployment. Run inside the app so its functions/ folder, when one
             # exists, is uploaded with it.
-            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" npx --yes "wrangler@${WRANGLER_VERSION}" pages deploy dist \
+            (cd "apps/${app}" && WRANGLER_OUTPUT_FILE_PATH="$out" pnpm exec wrangler pages deploy dist \
               --project-name "1minitman-${ENVIRONMENT}-${app}" \
               --branch "${GITHUB_REF_NAME}" \
               --commit-hash "${GITHUB_SHA}" \

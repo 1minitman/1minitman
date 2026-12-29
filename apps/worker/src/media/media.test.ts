@@ -320,7 +320,7 @@ describe('placeholderProviders (GAP-MOD04-04)', () => {
     ]);
     expect(out.durationMs).toBeNull();
     // P-1055: a JPEG it cannot read is refused, never stored with its metadata.
-    expect(
+    await expect(
       providers.transcoder.process({
         kind: 'photo',
         mime: 'image/jpeg',

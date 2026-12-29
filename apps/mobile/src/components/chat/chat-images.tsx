@@ -58,7 +58,7 @@ export const ImageAttach = ({
         </Text>
       ) : null}
       {upload.state && upload.state.phase !== 'done' ? (
-        <UploadStatus state={upload.state} onDismiss={upload.dismiss} />
+        <UploadStatus state={upload.state} onDismiss={upload.dismiss} onCancel={upload.cancel} />
       ) : null}
     </View>
   );

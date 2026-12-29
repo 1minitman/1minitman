@@ -8,34 +8,34 @@ catalog:
   zod: ^4.6.7
   react: 19.3.0
   react-dom: 19.3.0
-  '@types/react': ^19.3.0
+  '@types/react': ^19.3.4
   '@types/react-dom': ^19.3.0
-  vite: ^8.3.8
+  vite: ^8.4.5
   tailwindcss: ^4.3.5
   '@tailwindcss/vite': ^4.3.5
   hono: ^4.13.26
-  '@hono/zod-openapi': ^1.6.3
+  '@hono/zod-openapi': ^1.6.5
   drizzle-orm: ^0.45.4
-  postgres: ^3.4.7
-  bun: 1.4.5
-  '@types/bun': ^1.4.5
-  '@tanstack/react-query': ^5.108.4
+  postgres: ^3.4.11
+  bun: 1.5.0
+  '@types/bun': ^1.5.0
+  '@tanstack/react-query': ^5.108.9
   # React Native is pinned to the exact version the Expo SDK ships with, everywhere.
   react-native: 0.88.2
   # Web test tooling, shared by the admin console, the billing web app, the website and ui-web.
   # Playwright and axe are pinned exactly so every lane runs the same browser build.
-  '@playwright/test': 1.65.2
+  '@playwright/test': 1.66.1
   '@axe-core/playwright': 4.14.1
   vitest: ^5.0.0
   '@vitest/coverage-v8': ^5.0.0
-  jsdom: ^31.0.0
+  jsdom: ^31.3.0
   '@testing-library/react': ^16.3.0
-  '@testing-library/user-event': ^14.6.0
+  '@testing-library/user-event': ^14.6.15
   '@testing-library/jest-dom': ^8.0.0
   # Used by ui-web and by the apps that render its icons and forms.
-  lucide-react: ^1.78.0
-  react-hook-form: ^7.90.0
-  '@hookform/resolvers': ^7.0.0
+  lucide-react: ^1.96.0
+  react-hook-form: ^7.94.0
+  '@hookform/resolvers': ^7.0.26
 
 # Security overrides (Dependabot alerts 1 and 2; cross-spawn GHSA-ghv9-86vm-4v8m via eslint).
 # All are development tools only. plist (GHSA-rwwr-mcmf-whxp, uncontrolled recursion; P-0821) is
@@ -66,9 +66,13 @@ onlyBuiltDependencies:
 # the binary arrives as an optional dependency (@sentry/cli-<platform>), so no script is needed.
 # @parcel/watcher (Jest's file watcher): the same, its script is a node-gyp fallback for
 # platforms without a prebuilt package.
+# workerd (P-1124: wrangler's local runtime): its postinstall checks the platform package
+# (@cloudflare/workerd-<platform>, in the lockfile) and otherwise downloads a tarball outside the
+# lockfile's integrity; `wrangler pages deploy`, our only use, never runs workerd.
 ignoredBuiltDependencies:
   - '@sentry/cli'
   - '@parcel/watcher'
+  - workerd
 
 # Expo / React Native need a flat node_modules layout.
 nodeLinker: hoisted
@@ -81,6 +85,12 @@ strictDepBuilds: true
 # Never resolve a version published less than 3 days ago (minutes): most malicious releases are
 # caught and unpublished within that window.
 minimumReleaseAge: 4320
+# Owner decision of 29 Dec 2026 (P-1220, TRX-994): node-forge 1.5.0 is the first release that
+# fixes GHSA-9qhm-wq3j-j774 and GHSA-q5xr-2c22-5qfr (high; reached through expo > @expo/cli,
+# command-line tooling only). Published 27 Dec 2026 18:29 UTC, it passes the 3-day age on 30 Dec
+# 18:29 UTC. Only this exact version skips the age check; remove the entry after that time.
+minimumReleaseAgeExclude:
+  - node-forge@1.5.0
 # Refuse a version whose publishing trust is weaker than an earlier version of the same package
 # (for example signed provenance yesterday, a plain token upload today: a stolen-token pattern).
 trustPolicy: no-downgrade

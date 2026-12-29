@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { ProblemError } from '../../../platform/errors';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import type { PendingSignIn, PendingSignIns } from '../application/sign-in';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // The pending sign-in of L1 → L2 → L3 (GAP-MOD03-41, DD §14 `signin:pending:{token_hash}`): an
 // opaque 32-byte token, kept only as its SHA-256, alive for `otp.ttl_minutes`, spent once by
@@ -54,7 +55,7 @@ export const createRedisPendingSignIns = (deps: {
   timeoutMs?: LiveNumber;
   now?: () => Date;
 }): PendingSignIns => {
-  const timeoutMs = deps.timeoutMs ?? PENDING_TIMEOUT_MS;
+  const timeoutMs = deps.timeoutMs ?? defaultRedisCommandTimeout;
   const now = deps.now ?? (() => new Date());
   // Redis failing is a 503: a sign-in never goes on without its pending state.
   const run = async <T>(work: () => Promise<T>): Promise<T> => {

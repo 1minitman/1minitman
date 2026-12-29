@@ -92,6 +92,8 @@ const CODE_OF_REASON: Readonly<Record<string, FieldCode>> = {
   // Site settings and redirects (MOD-15-API-04, P-0579): a missing value or verification.
   required: 'required',
   unverified_number: 'required',
+  // P-1187 (GAP-MOD15-39): a story photo is promoted only with the third-parties check ticked.
+  third_parties_unchecked: 'required',
 };
 
 /** An issue with its registry code; the reason stays in the message. */

@@ -1,3 +1,4 @@
+import { READ_ONLY_MATRIX_KEYS } from '@1minitman/contracts';
 import type { Tx } from '@1minitman/db';
 import { z } from '@hono/zod-openapi';
 import { sql, type SQL } from 'drizzle-orm';
@@ -21,16 +22,9 @@ export const PRICE_CREATE_ACTION = 'billing.price.create';
 export const PRICE_CLOSE_ACTION = 'billing.price.close';
 export const MATRIX_UPDATE_ACTION = 'billing.matrix.update';
 
-/**
- * The matrix cells A21 shows read-only [ADM A21] (plan §3.4: "Daily caps and Spotlight cells are
- * read-only there and owned by remote config"): the daily spec cap (`daily_spec_cap()` reads
- * `discovery.daily_cap.*`) and the two Spotlight cells.
- */
-export const READ_ONLY_MATRIX_KEYS = [
-  'discovery.specs_per_day',
-  'spotlight.turns_per_week',
-  'spotlight.priority',
-] as const;
+// The matrix cells A21 shows read-only [ADM A21] live in contracts (READ_ONLY_MATRIX_KEYS,
+// GAP-MOD10-92): the daily spec cap (`daily_spec_cap()` reads `discovery.daily_cap.*`) and the two
+// Spotlight cells.
 
 const PROVIDERS = ['app_store', 'google_play', 'flutterwave'] as const;
 

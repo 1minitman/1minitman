@@ -1,6 +1,7 @@
 import type { RedisClient } from 'bun';
 import { liveValue, type LiveNumber } from '../settings/live-settings';
 import type { IdempotencyRecord, IdempotencyStore } from './store';
+import { defaultRedisCommandTimeout } from '../redis-timeouts';
 
 /**
  * Coded default for every idempotency command, the same as the rate limiter's (1MM-STD-16
@@ -55,7 +56,7 @@ const withTimeout = async <T>(work: Promise<T>, timeoutMs: LiveNumber): Promise<
 
 export const createRedisIdempotencyStore = (
   redis: RedisClient,
-  timeoutMs: LiveNumber = IDEMPOTENCY_STORE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): IdempotencyStore => {
   const run = (script: string, key: string, args: string[]) =>
     withTimeout<unknown>(redis.send('EVAL', [script, '1', key, ...args]), timeoutMs);

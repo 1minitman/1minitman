@@ -126,7 +126,7 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
       });
     }
     const current = found.admin.passwordHash;
-    if (current && (await verifyPassword(password, current))) {
+    if (current && (await verifyPassword(password, current, 'admin'))) {
       return fieldRefusal('password', 'not_allowed');
     }
     // A list that cannot be read throws 503: a password is never accepted unchecked.
@@ -137,7 +137,7 @@ export const createOwnAccount = (deps: OwnAccountDeps) => {
       caller,
       adminId,
       sessionId,
-      hash: await hashPassword(password),
+      hash: await hashPassword(password, 'admin'),
       at: now(),
     });
     await announce(adminId);

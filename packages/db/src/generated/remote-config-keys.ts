@@ -112,6 +112,15 @@ export const REMOTE_CONFIG_KEYS = {
     max: 50,
     group: 'admin',
   },
+  'admin.export_link_ttl_minutes': {
+    valueType: 'int',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: 'minutes',
+    min: 5,
+    max: 60,
+    group: 'admin',
+  },
   'admin.export_link_valid_hours': {
     valueType: 'int',
     isPublic: false,
@@ -2682,6 +2691,15 @@ export const REMOTE_CONFIG_KEYS = {
     group: 'forms',
   },
   'web_uploads.mime_types.safety_evidence': {
+    valueType: 'json',
+    isPublic: false,
+    permissionKey: 'config.remote',
+    unit: null,
+    min: null,
+    max: null,
+    group: 'forms',
+  },
+  'web_uploads.mime_types.story_photo': {
     valueType: 'json',
     isPublic: false,
     permissionKey: 'config.remote',

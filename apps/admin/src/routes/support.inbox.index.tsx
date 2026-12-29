@@ -26,6 +26,7 @@ import {
   type SupportTicket,
 } from '../lib/support';
 import { PageHeader } from '../shell/page-header';
+import { useSupportLive } from '../support/support-live';
 import { queueQuery } from '../support/support-queries';
 import { channelLabel, statusLabel, supportCrumbs } from '../support/support-ui';
 import { useValidSearch } from '../lib/route-search';
@@ -49,7 +50,11 @@ function Inbox() {
   const { names, admins, allowed: canListAdmins } = useAdminNames();
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
-  const query = useQuery({ ...queueQuery(search, cursor), placeholderData: keepPreviousData });
+  const live = useSupportLive();
+  const query = useQuery({
+    ...queueQuery(search, cursor, live),
+    placeholderData: keepPreviousData,
+  });
   const rows = query.data?.items ?? [];
   const now = query.dataUpdatedAt;
 

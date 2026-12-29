@@ -292,3 +292,30 @@ describe('PUBLIC_FORM_TOKEN_KEY (P-0554, TRX-339)', () => {
     }
   });
 });
+
+describe('PASSWORD_HASH_CONCURRENCY (P-1151)', () => {
+  test('unset or empty is undefined: main.ts then takes the CPUs, at most 4', () => {
+    expect(loadEnv(base).PASSWORD_HASH_CONCURRENCY).toBeUndefined();
+    expect(
+      loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: '' }).PASSWORD_HASH_CONCURRENCY,
+    ).toBeUndefined();
+    expect(
+      loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: '  ' }).PASSWORD_HASH_CONCURRENCY,
+    ).toBeUndefined();
+  });
+
+  test('a whole number from 1 to 32', () => {
+    expect(loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: '1' }).PASSWORD_HASH_CONCURRENCY).toBe(1);
+    expect(loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: ' 6 ' }).PASSWORD_HASH_CONCURRENCY).toBe(
+      6,
+    );
+    expect(loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: '32' }).PASSWORD_HASH_CONCURRENCY).toBe(
+      32,
+    );
+    for (const bad of ['0', '33', '2.5', 'four', '-1']) {
+      expect(() => loadEnv({ ...base, PASSWORD_HASH_CONCURRENCY: bad })).toThrow(
+        'PASSWORD_HASH_CONCURRENCY',
+      );
+    }
+  });
+});

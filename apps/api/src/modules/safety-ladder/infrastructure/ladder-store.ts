@@ -40,6 +40,19 @@ export const readLadder = async (
 };
 
 /**
+ * P-1204 (GAP-MOD09-93): the ladder change waiting for a second admin, if any: the newest
+ * pending `sanctions.ladder.update` not past its expiry (an expired one can no longer be approved).
+ */
+export const pendingLadderChange = async (tx: Tx | Database['db']): Promise<string | null> => {
+  const [row] = await tx.execute<{ id: string }>(sql`
+    SELECT id::text AS id FROM admin_approvals
+     WHERE target_type = 'remote_config' AND target_id = ${LADDER_KEY} AND action = ${LADDER_ACTION}
+       AND status = 'pending' AND expires_at > now()
+     ORDER BY requested_at DESC LIMIT 1`);
+  return row?.id ?? null;
+};
+
+/**
  * The member's earlier sanctions in a category (rule 26): `moderation_actions` that warn,
  * restrict, suspend or ban, whose reason is a `sanction` reason of the category, inside the
  * category's look-back (null: all time), less those a later row reverses (an overturn).

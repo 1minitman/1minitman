@@ -9,6 +9,7 @@ import type { RedisClient } from 'bun';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // The member's own account (MOD-03-API-08; GAP-MOD03-22, TRX-144): `GET /v1/me`, settings,
 // sessions and the entitlement source. Every query names the member from the verified token.
@@ -326,7 +327,7 @@ const timed = async <T>(promise: Promise<T>, timeoutMs: LiveNumber): Promise<T> 
 /** `ent:{user_id}` in Redis. */
 export const redisEntitlementCache = (
   redis: Pick<RedisClient, 'get' | 'set'>,
-  timeoutMs: LiveNumber = ENTITLEMENT_CACHE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): EntitlementCache => ({
   get: (key) => timed(redis.get(key), timeoutMs),
   set: async (key, value, seconds) => {

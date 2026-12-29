@@ -264,6 +264,32 @@ describe('createSessionClient', () => {
     expect(order).toEqual(['forget:access-2', 'logout:access-2']);
   });
 
+  it('P-1184: the last outbox send runs after the renewal and before the session is revoked', async () => {
+    const order: string[] = [];
+    let read: () => string | null = () => null;
+    const { client, state } = setUp({
+      now: () => Date.parse('2026-12-11T13:00:00.000Z'),
+      flushBeforeSignOut: jest.fn(async () => void order.push(`flush:${read()}`)),
+      forgetPushToken: jest.fn(async (token: string) => void order.push(`forget:${token}`)),
+      logout: jest.fn(async (token: string) => void order.push(`logout:${token}`)),
+    });
+    read = () => state.accessToken;
+    await client.restore();
+    await client.signOut();
+    // The flush is signed with the renewed token, and nothing is sent once the session is gone.
+    expect(order).toEqual(['flush:access-2', 'forget:access-2', 'logout:access-2']);
+  });
+
+  it('P-1184: a failed last send never stops the sign-out', async () => {
+    const { client, deps, ended } = setUp({
+      flushBeforeSignOut: jest.fn(async () => Promise.reject(new Error('flush failed'))),
+    });
+    await client.restore();
+    await client.signOut();
+    expect(deps.logout).toHaveBeenCalledWith('access-1');
+    expect(ended).toHaveBeenCalledWith('signed_out');
+  });
+
   it('P-1046: a token about to run out (within 30 seconds) is renewed too', async () => {
     const order: string[] = [];
     const { client } = setUp({

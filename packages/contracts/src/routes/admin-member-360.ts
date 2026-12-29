@@ -94,7 +94,7 @@ const TAB_NOTES: Record<Member360Tab, string> = {
   verification:
     'Applications, records, liveness sessions (never the video), face template metadata only, carrier checks, the masked phone, briefing acks, upgrade progress and pending actions (rule 5).',
   devices:
-    'Device and session addresses and user agents masked; `password_credentials` gives `set_at`, `breach_checked_at` and `must_change` only; push tokens show their last four characters. Writes one `member.tab.view` audit row.',
+    'Device and session addresses and user agents masked; each session shows `client_kind` (`web` or `app`, the client that started it; sessions from before P-0517 read `app`); `password_credentials` gives `set_at`, `breach_checked_at` and `must_change` only; push tokens show their last four characters. Writes one `member.tab.view` audit row.',
   consents:
     'The current state per kind (`v_current_consents`) and the append-only history, with IP and user agent masked.',
   audit: 'The admin audit rows whose target is this member, newest first. Needs `audit.read`.',

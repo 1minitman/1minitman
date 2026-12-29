@@ -22,4 +22,6 @@ export const WEB_UPLOAD_KEYS = {
   evidenceTypes: 'web_uploads.mime_types.safety_evidence',
   /** P-0859 (migration 0260). */
   cvTypes: 'web_uploads.mime_types.cv',
+  /** P-1179 (migration 0343): `image/jpeg` only until images are re-encoded (DEC-036). */
+  storyPhotoTypes: 'web_uploads.mime_types.story_photo',
 } as const;

@@ -40,7 +40,8 @@ describe.skipIf(!url || !ownerUrl)('refunds on PostgreSQL', () => {
       const [row] = await tx
         .insert(adminRoles)
         .values({
-          key: `rf_${key}_${run.replace(/[0-9]/g, 'x')}`,
+          // P-1230: digits map one-to-one (0-9 to g-p), so the key keeps the run's uniqueness.
+          key: `rf_${key}_${run.replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)]!)}`,
           name: `Test ${key}`,
           description: 'refund test',
         })

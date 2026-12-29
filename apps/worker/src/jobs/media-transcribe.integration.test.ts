@@ -23,7 +23,9 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
   let worker: Database;
   const owner = postgres(migrationUrl ?? '', { max: 1, onnotice: () => {} });
   const run = crypto.randomUUID().slice(0, 8);
-  const WORD = `zq${run.replace(/[0-9]/g, '')}word`;
+  // P-1230: digits map one-to-one (0-9 to g-p) rather than being dropped, so the word keeps all
+  // eight characters of the run.
+  const WORD = `zq${run.replace(/[0-9]/g, (digit) => 'ghijklmnop'[Number(digit)]!)}word`;
   let member: string;
   let ruleId: string;
   // P-1053: the job hashes the recording before the vendor reads it; since P-1054 that is the
@@ -365,7 +367,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('media.transcribe', () => 
     const { transcriber, calls } = fixed('anything');
     await job(transcriber, 'local', missing).handle({ media_id: media }, context());
     expect(calls).toHaveLength(0);
-    expect(
+    await expect(
       job(transcriber, 'staging', missing).handle({ media_id: media }, context()),
     ).rejects.toThrow('R2_ACCESS_KEY_ID');
     expect(job(transcriber).payload!.safeParse({ mediaId: media }).success).toBe(false);

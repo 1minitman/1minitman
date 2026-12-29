@@ -1,4 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render as renderTree, screen, waitFor } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
 import { askForPush, pushToken } from '@/lib/permissions/notifications';
 import { registerPushToken } from '@/lib/sign-up/setup-calls';
 import { refused } from '@/components/sign-up/test-errors';
@@ -13,6 +15,7 @@ const mockRouter = {
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(() => Promise.resolve()) }));
 jest.mock('@/lib/permissions/notifications', () => ({
+  PUSH_ACCESS_KEY: ['permissions', 'push'],
   askForPush: jest.fn(),
   pushToken: jest.fn(),
 }));
@@ -20,6 +23,15 @@ jest.mock('@/lib/sign-up/setup-calls', () => ({
   ...jest.requireActual<object>('@/lib/sign-up/setup-calls'),
   registerPushToken: jest.fn(() => Promise.resolve()),
 }));
+// C7 marks D5's push answer stale (P-1192), so it renders inside a query client.
+const render = (ui: ReactElement) =>
+  renderTree(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      {ui}
+    </QueryClientProvider>,
+  );
 const ask = jest.mocked(askForPush);
 const token = jest.mocked(pushToken);
 const register = jest.mocked(registerPushToken);

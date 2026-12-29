@@ -1014,7 +1014,10 @@ export const AdminExportSchema = z
     status: z.enum(ADMIN_EXPORT_STATUSES),
     filters: z.record(z.string(), z.unknown()),
     created_at: z.iso.datetime(),
-    /** Set when the file is ready; the link and file last `admin.export_link_valid_hours`. */
+    /**
+     * Set when the file is ready; the file lasts `admin.export_link_valid_hours`, a link to it
+     * `admin.export_link_ttl_minutes` at most (P-1043 (TRX-819)).
+     */
     expires_at: z.iso.datetime().nullable(),
     /** Set when ready (MOD-01-WRK-02): rows in the file, and its size in bytes. */
     row_count: BigintTextSchema.nullable(),

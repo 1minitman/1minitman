@@ -29,6 +29,18 @@ export {
   type CmsMediaService,
 } from './infrastructure/media-store';
 export { cmsKindLimits, cmsMediaKey, mediaIssues, REFUSED_MEDIA_KINDS } from './domain/media';
+// P-1187 (TRX-961): a story share's photos promoted into its story, and removed before publish.
+export {
+  mountCmsStoryPhotoAdminRoutes,
+  type CmsStoryPhotoAdminDeps,
+} from './http/story-photo-routes';
+export {
+  createCmsStoryPhotoService,
+  STORY_PHOTOS_CHECK,
+  STORY_PHOTOS_PROMOTE_ACTION,
+  STORY_PHOTOS_UNPROMOTE_ACTION,
+  type CmsStoryPhotoService,
+} from './infrastructure/story-photos-store';
 // MOD-15-API-06a (P-0854): the A29 collections (FAQs, press, the journal) and rule 16's link check.
 export {
   mountCmsCollectionAdminRoutes,
@@ -58,3 +70,5 @@ export {
 } from './infrastructure/public-content-store';
 export { postgresPublishingStore, type PublishingStore } from './infrastructure/publishing-store';
 export { isBuildToken, signPreviewToken, verifyPreviewToken } from './domain/preview-token';
+// P-1176 (GAP-MOD15-36): other modules whose changes reach the website queue into the same outbox.
+export { queuePublishRun, type QueuedChange } from './infrastructure/publish-queue';

@@ -6,8 +6,9 @@ import {
 } from '@1minitman/contracts';
 import type { Logger } from '../../../platform/logger';
 import type { LiveNumber } from '../../../platform/settings';
-import { REALTIME_REDIS_TIMEOUT_MS, withTimeout } from '../../../platform/realtime/timeout';
+import { withTimeout } from '../../../platform/realtime/timeout';
 import type { AccountSignal } from '../application/account-signal';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 /** `ent:{user_id}`, the resolved entitlements cache [DD §14]. */
 export const entitlementCacheKey = (memberId: string) => `ent:${memberId}`;
@@ -29,7 +30,7 @@ export const createAccountSignal = ({
   del,
   publishToUser,
   logger,
-  timeoutMs = REALTIME_REDIS_TIMEOUT_MS,
+  timeoutMs = defaultRedisCommandTimeout,
 }: AccountSignalDeps): AccountSignal => {
   const fail = (error: unknown) =>
     logger.warn('account signal failed', {

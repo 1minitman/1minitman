@@ -156,8 +156,16 @@ const deck = (
         ]),
     },
     consent,
-    cache: { get: () => Promise.resolve(null), set: () => Promise.resolve() },
-    served: { has: () => Promise.resolve(false), add: () => Promise.resolve() },
+    cache: {
+      get: () => Promise.resolve(null),
+      set: () => Promise.resolve(),
+      keep: () => Promise.resolve(false),
+    },
+    served: {
+      has: () => Promise.resolve(false),
+      which: () => Promise.resolve(new Set()),
+      add: () => Promise.resolve(),
+    },
     reader: {
       localDay: () => Promise.resolve('2026-12-17'),
       cityOf: () => Promise.resolve(null),

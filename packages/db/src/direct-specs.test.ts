@@ -354,21 +354,21 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
     const [a, b] = [await newMember(), await newMember()];
     const sent = await send(a, b);
     if (!sent.ok) throw new Error('send failed');
-    expect(withMemberTx(member, a, (tx) => sendDirectSpec(tx, input(b, a)))).rejects.toBeInstanceOf(
-      MessagingGuardError,
-    );
-    expect(
+    await expect(
+      withMemberTx(member, a, (tx) => sendDirectSpec(tx, input(b, a))),
+    ).rejects.toBeInstanceOf(MessagingGuardError);
+    await expect(
       withMemberTx(member, a, (tx) =>
         acceptDmRequest(tx, { requestId: sent.id, memberId: b, slotLimit: 20 }),
       ),
     ).rejects.toBeInstanceOf(MessagingGuardError);
-    expect(
+    await expect(
       withMemberTx(member, a, (tx) => declineDmRequest(tx, { requestId: sent.id, memberId: b })),
     ).rejects.toBeInstanceOf(MessagingGuardError);
     // With no member context, the member login is refused.
-    expect(member.db.transaction((tx) => sendDirectSpec(tx, input(a, b)))).rejects.toBeInstanceOf(
-      MessagingGuardError,
-    );
+    await expect(
+      member.db.transaction((tx) => sendDirectSpec(tx, input(a, b))),
+    ).rejects.toBeInstanceOf(MessagingGuardError);
   });
 
   // P-1069 (TRX-845; P-1068 survey): the caps are counted under the per-sender `dm.send` lock

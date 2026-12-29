@@ -27,15 +27,15 @@ files to read first and the first tasks to give to agents.
 
 Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 
-| Series | Folder             | What it holds                                                                                   |
-| ------ | ------------------ | ----------------------------------------------------------------------------------------------- |
-| `EXE`  | `docs/execution/`  | The execution plan: the master plan and one plan per module                                     |
-| `STD`  | `docs/standards/`  | Standards and reference documents                                                               |
-| `DB`   | `docs/database/`   | Database design                                                                                 |
-| `RES`  | `docs/resources/`  | Helper resources: open-source platforms and libraries                                           |
-| `OPS`  | `docs/operations/` | Operations runbooks: one file, `1MM-OPS-RUNBOOKS.md`, with no number (coordinator, 26 Dec 2026) |
-| `ADR`  | `docs/adrs/`       | Architecture decision records                                                                   |
-| `LOG`  | `docs/`            | Running logs                                                                                    |
+| Series | Folder             | What it holds                                                                                                 |
+| ------ | ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `EXE`  | `docs/execution/`  | The execution plan: the master plan and one plan per module                                                   |
+| `STD`  | `docs/standards/`  | Standards and reference documents                                                                             |
+| `DB`   | `docs/database/`   | Database design                                                                                               |
+| `RES`  | `docs/resources/`  | Helper resources: open-source platforms and libraries                                                         |
+| `OPS`  | `docs/operations/` | Operations: `1MM-OPS-RUNBOOKS.md` and `1MM-OPS-HOSTED-SETTINGS.md`, with no number (coordinator, 26 Dec 2026) |
+| `ADR`  | `docs/adrs/`       | Architecture decision records                                                                                 |
+| `LOG`  | `docs/`            | Running logs                                                                                                  |
 
 ## Execution plan (`docs/execution/`)
 
@@ -110,9 +110,10 @@ Every derived document is named `1MM-<SERIES>-<NN>-<UPPER-KEBAB-TITLE>.md`.
 
 ## Operations (`docs/operations/`)
 
-| Document                                           | Title                                                                                | Lines |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------ | ----- |
-| [1MM-OPS-RUNBOOKS](operations/1MM-OPS-RUNBOOKS.md) | Operations runbooks: what the on-call admin does for each alert, standing procedures | 660   |
+| Document                                                         | Title                                                                                          | Lines |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----- |
+| [1MM-OPS-RUNBOOKS](operations/1MM-OPS-RUNBOOKS.md)               | Operations runbooks: what the on-call admin does for each alert, standing procedures           | 714   |
+| [1MM-OPS-HOSTED-SETTINGS](operations/1MM-OPS-HOSTED-SETTINGS.md) | Hosted settings reference: every setting the hosted system reads, where it is set, who sets it | 356   |
 
 ## Architecture decision records (`docs/adrs/`)
 
@@ -160,6 +161,7 @@ The product specification (Technical Reference, admin and website specifications
 
 | Version | Date        | Change                                                                                                     |
 | ------- | ----------- | ---------------------------------------------------------------------------------------------------------- |
+| v1.12   | 27 Dec 2026 | Added 1MM-OPS-HOSTED-SETTINGS, the hosted settings reference (P-1134, TRX-908).                            |
 | v1.11   | 26 Dec 2026 | Added `docs/operations/` and 1MM-OPS-RUNBOOKS, the operations runbooks (P-1098, TRX-872).                  |
 | v1.10   | 11 Dec 2026 | Added `docs/log/`: progress entries one file each from P-0200, and the module states (P-0206, P-0332).     |
 | v1.9    | 10 Dec 2026 | Added 1MM-LOG-08, the progress log archive for P-0150 to P-0199 (P-0253).                                  |

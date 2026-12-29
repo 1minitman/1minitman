@@ -43,12 +43,14 @@ const ARTICLE: HelpArticle = {
   slug: 'refunds',
   locale: 'en',
   title: 'Refunds',
+  audience: 'member',
   status: 'draft',
   version: 4,
   is_popular: false,
   view_count: 120,
   helpful_yes: 9,
   helpful_no: 3,
+  helpful_no_then_chat: 2,
   live_revision_id: null,
   updated_by: OTHER,
   updated_at: '2026-12-20T09:00:00.000Z',
@@ -81,6 +83,9 @@ describe('the list (P-0743)', () => {
       locale: 'pcm',
     });
     expect(helpSearch({ status: 'live', category: 'Bad Key', locale: 'de' })).toEqual({});
+    // P-1201: the audience filter, member or staff only.
+    expect(helpSearch({ audience: 'staff' })).toEqual({ audience: 'staff' });
+    expect(helpSearch({ audience: 'everyone' })).toEqual({});
   });
 
   test('helpful %: rounded; none before any answer', () => {
@@ -167,6 +172,7 @@ describe('articles', () => {
       locale: 'pcm',
       category_key: 'billing',
       title: 'Refund dey',
+      audience: 'member',
       steps: ['Open Settings'],
       is_popular: false,
       related_ids: [],
@@ -190,6 +196,11 @@ describe('articles', () => {
       summary: null,
       steps: ['Open Settings', 'Tap Billing', 'Tap Refund'],
       applies_to_plans: ['free', 'gold'],
+      reason: 'Clearer steps',
+    });
+    // P-1201: the audience is sent only when it changed.
+    expect(articlePatch(ARTICLE, { ...base, audience: 'staff' })).toEqual({
+      audience: 'staff',
       reason: 'Clearer steps',
     });
   });

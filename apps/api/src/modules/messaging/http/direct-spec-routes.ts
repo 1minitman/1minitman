@@ -30,7 +30,13 @@ export const mountDirectSpecRoutes = (router: Router, deps: DirectSpecRoutesDeps
   const member = deps.guards.requireMember();
   router.on('POST', '/direct-specs', member, idempotent(deps.idempotency, { required: false }));
   router.on('GET', '/requests', member);
-  router.on('POST', ['/requests/:id/accept', '/requests/:id/decline'], member);
+  // P-1172 (TRX-946): a retry after a lost answer gets the first answer, not 409 `not_pending`.
+  router.on(
+    'POST',
+    ['/requests/:id/accept', '/requests/:id/decline'],
+    member,
+    idempotent(deps.idempotency, { required: false }),
+  );
 
   router.openapi(directSpecCreateRoute, async (c) =>
     c.json(

@@ -7,6 +7,7 @@ import {
 import { currentMember, type MemberGuards } from '../../../platform/auth/member';
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
+import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { IntroService } from '../infrastructure/intro-store';
 
@@ -18,6 +19,8 @@ import type { IntroService } from '../infrastructure/intro-store';
 export interface IntroRoutesDeps {
   guards: MemberGuards;
   rateLimits: RateLimits;
+  /** P-1172 (TRX-946): an optional `Idempotency-Key` on the writes a member may tap again. */
+  idempotency: IdempotencyStore;
   /** Absent (documents, tests of other modules): the routes answer 503. */
   intros?: IntroService;
 }
@@ -32,10 +35,19 @@ export const mountIntroRoutes = (router: Router, deps: IntroRoutesDeps): Router 
     return deps.intros;
   };
   const member = deps.guards.requireMember();
-  router.on('POST', ['/intros/:id/decision', '/intros/:id/skip'], member);
+  // P-1172 (TRX-946): after the guard, so a refused session never spends the key; before the rate
+  // limit, so a replay of a stored answer does not count against it.
+  const replay = idempotent(deps.idempotency, { required: false });
+  router.on('POST', ['/intros/:id/decision', '/intros/:id/skip'], member, replay);
   // TRX-267 (P-0472): opening was unlimited.
   router.on('POST', '/intros/:id/open', member, rateLimit(deps.rateLimits, 'chat.actions'));
-  router.on('POST', '/intros/:id/message', member, rateLimit(deps.rateLimits, 'messages.user'));
+  router.on(
+    'POST',
+    '/intros/:id/message',
+    member,
+    replay,
+    rateLimit(deps.rateLimits, 'messages.user'),
+  );
 
   router.openapi(introOpenRoute, async (c) =>
     c.json((await need().open(currentMember(c).memberId, c.req.valid('param').id)) as never, 200),

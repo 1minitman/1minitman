@@ -7,6 +7,7 @@ import type { OAuthProvider } from '../domain/provider-token';
 
 export type { NonceLedger } from '../application/oauth-ports';
 import { CLOCK_SKEW_SECONDS } from './provider-tokens';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // GAP-MOD03-27: a provider nonce is spent once. The first use stores its hash until the id token
 // that carries it expires (plus the clock skew), so a replayed token is refused; the raw nonce is
@@ -28,7 +29,7 @@ const ttlSeconds = (tokenExpiresAt: number, now: number) =>
 export const createRedisNonceLedger = (
   redis: Pick<RedisClient, 'send'>,
   now: () => number = () => Date.now() / 1000,
-  timeoutMs: LiveNumber = NONCE_TIMEOUT_MS,
+  timeoutMs: LiveNumber = defaultRedisCommandTimeout,
 ): NonceLedger => ({
   async spend(provider, rawNonce, tokenExpiresAt) {
     let timer: ReturnType<typeof setTimeout> | undefined;

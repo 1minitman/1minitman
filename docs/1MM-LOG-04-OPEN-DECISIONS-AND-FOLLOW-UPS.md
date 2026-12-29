@@ -917,7 +917,7 @@ named; "no task yet" means the coordinator adds one to
 - **Task:** `MOD-00-ADM-02`; site milestone M1 (`MOD-00-WEB-01`)
 - **Size:** medium
 - **Gaps:** GAP-STD01-04, GAP-STD04-02
-- **Status:** Open
+- **Status:** Done (7 Dec 2026): Playwright and `@axe-core/playwright` in `apps/admin` (`MOD-00-ADM-01`, #53; CI jobs `admin-e2e` and `admin-e2e-api`), `apps/web` (`MOD-00-WEB-03`, #46; CI `e2e-web`) and `apps/site` (`MOD-00-WEB-01`, #45; CI `site`); recorded by P-1214
 
 **REP-015** · Maestro smoke flow and device runner
 

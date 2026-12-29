@@ -14,6 +14,7 @@ import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
 import { liveValue, type LiveNumber } from '../../../platform/settings';
 import { ACCESS_TOKEN_SECONDS, type AccessTokens } from './token-access';
+import { defaultRedisCommandTimeout } from '../../../platform/redis-timeouts';
 
 // The member token service (MOD-03-API-02, rules 13, 14, 25; [TR §8.1], [TR §8.2], TRX-139).
 //
@@ -139,6 +140,15 @@ const withTimeout = async <T>(
   }
 };
 
+/**
+ * P-1159 (TRX-933): `users.last_active_at` for the member of this transaction, written at most
+ * once in 15 minutes by `touch_member_activity()` (migration 0337), which reads the member from
+ * the transaction (`app.user_id`), never from an argument.
+ */
+export const touchMemberActivity = async (tx: Tx): Promise<void> => {
+  await tx.execute(sql`SELECT touch_member_activity()`);
+};
+
 /** Inserts a refresh token of the session, ending at most at the session's absolute end. */
 const insertRefreshToken = async (tx: Tx, sessionId: string, absoluteEnd: Date) => {
   const { token, hash } = newRefreshToken();
@@ -186,7 +196,7 @@ export const createSessionTokens = (deps: {
   logger?: Logger;
 }): SessionTokens => {
   const { database, redis, access } = deps;
-  const reauthTimeoutMs = deps.reauthTimeoutMs ?? REAUTH_TIMEOUT_MS;
+  const reauthTimeoutMs = deps.reauthTimeoutMs ?? defaultRedisCommandTimeout;
 
   const pairOf = (
     memberId: string,
@@ -217,6 +227,8 @@ export const createSessionTokens = (deps: {
   return {
     async startSession(tx, input) {
       const opened = await openSession(tx, input);
+      // P-1159 (TRX-933): a member who signs in is active now (at most once in 15 minutes).
+      await touchMemberActivity(tx);
       return pairOf(input.memberId, opened.sessionId, input.clientKind, opened.refresh);
     },
 
@@ -300,6 +312,8 @@ export const createSessionTokens = (deps: {
         await tx.execute(
           sql`UPDATE sessions SET last_used_at = now() WHERE id = ${row.session_id}::uuid`,
         );
+        // P-1159: an app in use refreshes about every 15 minutes (the access token's life).
+        await touchMemberActivity(tx);
         // The session's own kind, fixed at sign-in: a refresh never reads the request's mode.
         return { pair: pairOf(memberId, row.session_id, row.client_kind, next) };
       });

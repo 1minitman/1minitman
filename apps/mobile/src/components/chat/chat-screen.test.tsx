@@ -85,14 +85,27 @@ jest.mock('@/components/chat/voice-note', () => {
     ),
   };
 });
-const mockUpload: { onDone: ((asset: { media_id: string }) => void) | null; start: jest.Mock } = {
+const mockUpload: {
+  onDone: ((asset: { media_id: string }) => void) | null;
+  start: jest.Mock;
+  cancel: jest.Mock;
+  state: unknown;
+} = {
   onDone: null,
   start: jest.fn(),
+  cancel: jest.fn(),
+  state: null,
 };
 jest.mock('@/lib/use-media-upload', () => ({
   useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
     mockUpload.onDone = onDone;
-    return { state: null, busy: false, start: mockUpload.start, dismiss: jest.fn() };
+    return {
+      state: mockUpload.state,
+      busy: mockUpload.state !== null,
+      start: mockUpload.start,
+      cancel: mockUpload.cancel,
+      dismiss: jest.fn(),
+    };
   },
 }));
 jest.mock('@/lib/effects', () => ({
@@ -104,9 +117,9 @@ jest.mock('@/lib/profile', () => ({
   profileCalls: { entitlements: jest.fn() },
 }));
 const mockBus = createEventBus();
-const mockSend = jest.fn();
+const mockNotify = jest.fn();
 jest.mock('@/lib/realtime/realtime', () => ({
-  realtime: () => ({ bus: mockBus, send: mockSend }),
+  realtime: () => ({ bus: mockBus, notify: mockNotify }),
   useRealtimePoll: () => false,
 }));
 
@@ -180,7 +193,7 @@ beforeEach(() => {
   useNetworkStore.setState({ online: true });
   useFlagsStore.getState().reset();
   useConfigStore.setState({ config: null });
-  mockSend.mockResolvedValue({});
+  mockNotify.mockResolvedValue({});
   calls.page.mockResolvedValue(pageOf([msg(2, OTHER), msg(1, ME)]));
   calls.read.mockResolvedValue();
   jest.mocked(chatsCalls.conversations).mockResolvedValue({
@@ -421,10 +434,10 @@ describe('D9 sending', () => {
     await open();
     await type('H');
     await type('He');
-    expect(mockSend).toHaveBeenCalledTimes(1);
-    expect(mockSend).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledWith('typing.start', { conversation_id: CID });
     await sendNow();
-    expect(mockSend).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
+    expect(mockNotify).toHaveBeenLastCalledWith('typing.stop', { conversation_id: CID });
   });
 });
 
@@ -793,6 +806,17 @@ describe('D9 photos (P-0817)', () => {
       expect.objectContaining({ body: '', images: ['m1', 'm3'] }),
     );
     expect(screen.queryByTestId('chat.images')).toBeNull();
+  });
+
+  it('P-1185: a photo under way can be stopped from its row', async () => {
+    mockUpload.state = { phase: 'uploading', progress: 0.3 };
+    try {
+      await open();
+      await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+      expect(mockUpload.cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      mockUpload.state = null;
+    }
   });
 
   it('the photo limit stops more being added', async () => {

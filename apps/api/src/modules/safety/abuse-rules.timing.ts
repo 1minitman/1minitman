@@ -5,14 +5,25 @@ import { createAbuseRuleEvaluator, MAX_CHECKED_TEXT, type AbuseRule } from './in
 // process and printed as JSON. Not a test file: the test runs it with Bun.spawnSync, so the API
 // suite's own process (timers, garbage collection of other files) stays out of the measured runs.
 // Each figure is the best of three runs after one warm-up.
+//
+// P-1223 (TRX-997): each figure is the process's CPU time (user plus system), not the wall clock.
+// The work is one thread of regex matching, so on an idle machine the two agree; on a loaded one
+// the wall clock also counts the time this process waited for a CPU, which is the machine's, not
+// the evaluator's (a loaded run read 400.2 ms where an idle one reads 60 to 80). The budget it is
+// held to is unchanged.
+
+const cpuMs = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
 
 const best = async (run: () => unknown | Promise<unknown>) => {
   await run();
   let fastest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < 3; i += 1) {
-    const started = performance.now();
+    const started = cpuMs();
     await run();
-    fastest = Math.min(fastest, performance.now() - started);
+    fastest = Math.min(fastest, cpuMs() - started);
   }
   return fastest;
 };
@@ -53,6 +64,17 @@ for (const [pattern, text] of shapes) {
   shapeTimes.push({ pattern, ok, ms: await best(() => regex.test(text)) });
 }
 
+// P-1223: the positive control of the CPU clock. A fixed amount of work on this thread (chained
+// SHA-256 rounds, about 0.7 s of CPU here), measured once on the same clock, must read far over one
+// rule's budget, or the clock is not counting this process's work.
+const CONTROL_ROUNDS = 1_500_000;
+const controlStarted = cpuMs();
+let digest = new Uint8Array(64);
+for (let i = 0; i < CONTROL_ROUNDS; i += 1) {
+  digest = new Uint8Array(new Bun.CryptoHasher('sha256').update(digest).digest());
+}
+const control = { rounds: CONTROL_ROUNDS, ms: cpuMs() - controlStarted, last: digest[0] };
+
 // One evaluate at the highest cap the key allows (0098: 1 to 10), each rule at the atom cap. The
 // per-rule backstop is lifted so that no rule is skipped and the whole run is measured.
 const cap = 10;
@@ -82,6 +104,7 @@ const bestMs = await best(async () => {
 
 console.log(
   JSON.stringify({
+    control,
     shapes: shapeTimes,
     cap: {
       rules: rules.length,

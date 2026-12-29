@@ -117,7 +117,7 @@ test('maintenance: one banner, forms paused with the reason, the safety report o
     ),
   );
   await page.goto('/how-it-works');
-  const reason = 'Forms are paused until 03:00 WAT (UTC+1), Sun 22 Nov 2026. Try again then.';
+  const reason = 'Forms are paused until 03:00 WAT (UTC+1), Sun, 22 Nov 2026. Try again then.';
   await expect(page.getByTestId('banner')).toContainText(reason);
   await expect(page.locator('[data-testid="banner"]')).toHaveCount(1);
   await expect(page.getByTestId('banner.link')).toHaveText('Status');

@@ -90,8 +90,14 @@ export const RealtimeProvider = ({
       if (next === 'active') socket.resume();
       else if (next === 'background') socket.pause();
     });
+    // P-1165: a new connection while online (Wi-Fi to cellular) is a change too: the socket may
+    // be dead without a close.
     const network = useNetworkStore.subscribe((now, before) => {
-      if (now.online !== before.online) socket.networkChanged(now.online !== false);
+      const online = now.online !== false;
+      if (now.online !== before.online) socket.networkChanged(online);
+      else if (online && before.type !== null && now.type !== before.type) {
+        socket.networkChanged(online, true);
+      }
     });
     const offs = [
       // P-1102: after a gap, the socket's reads once; not every query in the cache.
