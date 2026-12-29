@@ -153,6 +153,26 @@ test('X1: a lockout shows the pause and its countdown; back returns to L1', asyn
   await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();
 });
 
+test('X1: the lock page offers the reset with the typed e-mail; the pause stays (P-1252)', async ({
+  page,
+}) => {
+  const seen = await mockMemberApi(page, {
+    'POST /v1/auth/refresh': noSession,
+    'POST /v1/auth/password/login': () =>
+      problem(423, 'locked', { until: new Date(Date.now() + 15 * 60_000).toISOString() }),
+  });
+  await page.goto('/');
+  await fill(page, 'wrong');
+  await expect(page.getByTestId('locked.resetNow')).toHaveText('You can reset your password now.');
+  await expectNoAxeViolations(page);
+  await page.getByRole('button', { name: 'Reset password' }).click();
+  // R1, with the e-mail typed at L1; nothing was asked of the API on the way.
+  await expect(page.getByRole('heading', { level: 1, name: 'Reset your password' })).toBeFocused();
+  await expect(page.getByTestId('resetStart.email')).toHaveValue(EMAIL);
+  expect(sent(seen, 'POST /v1/auth/password/login')).toHaveLength(1);
+  expect(seen.filter(({ path }) => path.startsWith('/v1/auth/password/reset'))).toEqual([]);
+});
+
 test('a new device: L2 channel choice, L3 code with a wrong try, then signed in', async ({
   page,
 }) => {
