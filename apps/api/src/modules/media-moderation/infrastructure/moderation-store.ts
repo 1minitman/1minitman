@@ -7,7 +7,7 @@ import {
 } from '@1minitman/db';
 import { promptAnswers } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
-import { pgTable, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { pgTable, smallint, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { ProblemError } from '../../../platform/errors';
 import type { ObjectStorage } from '../../../platform/storage/port';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
@@ -19,6 +19,7 @@ import {
   escalateCases,
   openCasesFor,
   casesFor,
+  caseQueueSort,
   releaseCases,
   scopeCondition,
   type CaseRow,
@@ -54,14 +55,20 @@ const TAB_KINDS: Record<string, string> = {
 const SOURCE = 'media_assets';
 const PERMISSION = 'media.moderate';
 
-/** The two columns the queue's keyset needs (no drizzle model of the table exists yet). */
+/** The columns the queue's keyset needs (no drizzle model of the table exists yet). */
 const cases = pgTable('moderation_cases', {
   id: uuid('id').notNull(),
+  priority: smallint('priority').notNull(),
   slaDueAt: timestamp('sla_due_at', { withTimezone: true }).notNull(),
 });
+/**
+ * The media and face-match tabs page in the shared queue order (`CASE_QUEUE_ORDER`: priority,
+ * then SLA, then the case id; P-1211, GAP-MOD04-26), so an escalated case comes first. The sort
+ * was `oldest` (SLA and id) before: a cursor of it is refused with a 422 that says to start again.
+ */
 const mediaQueue = defineKeysetList({
   list: 'admin.media_queue',
-  sorts: { oldest: { column: cases.slaDueAt, kind: 'timestamp', direction: 'asc' } },
+  sorts: { queue: caseQueueSort(cases) },
   id: cases.id,
 });
 const promptQueue = defineKeysetList({
@@ -590,7 +597,7 @@ export const postgresModerationStore = (
       }));
     }
     const kind = TAB_KINDS[query.tab]!;
-    const page = mediaQueue.plan({ ...query, sort: 'oldest' });
+    const page = mediaQueue.plan({ ...query, sort: 'queue' });
     const rows = await database.db.execute<
       MediaRow &
         Omit<CaseRow, 'status' | 'kind' | 'country'> & {

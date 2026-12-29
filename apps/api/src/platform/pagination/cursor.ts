@@ -1,6 +1,7 @@
 import {
   isKeysetId,
   isKeysetKey,
+  splitKeysetLeadKey,
   type KeysetIdKind,
   type KeysetKind,
   type KeysetPosition,
@@ -52,7 +53,9 @@ export interface CursorCodec<K extends string | null = string> {
  * `idKind` is the type of the id that breaks ties (a uuid when not given). `formerly` is the
  * name the same ordering had before it was renamed (a bare field before `field:direction`): a
  * cursor issued under it is still read, and every new cursor carries `sort`. `nulls: 'last'` is
- * a sort whose key may be NULL (P-1207): only its cursors may carry a `null` key.
+ * a sort whose key may be NULL (P-1207): only its cursors may carry a `null` key. `lead` is the
+ * kind of a key the sort orders by first (P-1211): its cursors carry `<lead>,<key>`, and a cursor
+ * of the single key the sort had before is refused like any other malformed one (a 422).
  */
 export const createCursorCodec = <N extends 'last' | undefined = undefined>(args: {
   list: string;
@@ -61,8 +64,9 @@ export const createCursorCodec = <N extends 'last' | undefined = undefined>(args
   idKind?: KeysetIdKind;
   formerly?: string;
   nulls?: N;
+  lead?: 'integer';
 }): CursorCodec<N extends 'last' ? string | null : string> => {
-  const { list, sort, kind, idKind = 'uuid', formerly, nulls } = args;
+  const { list, sort, kind, idKind = 'uuid', formerly, nulls, lead } = args;
   type K = N extends 'last' ? string | null : string;
   return {
     encode: (position) =>
@@ -97,7 +101,12 @@ export const createCursorCodec = <N extends 'last' | undefined = undefined>(args
       if (p.l !== list) throw invalid('Cursor was issued by another list');
       if (p.s !== sort && (formerly === undefined || p.s !== formerly))
         throw invalid('Cursor was issued for another sort; start from the first page');
-      const keyOk = p.k === null ? nulls === 'last' : isKeysetKey(kind, p.k);
+      const keyOk =
+        p.k === null
+          ? nulls === 'last'
+          : lead
+            ? splitKeysetLeadKey(lead, kind, p.k) !== undefined
+            : isKeysetKey(kind, p.k);
       if ((p.t !== 'n' && p.t !== 'p') || !keyOk || !isKeysetId(p.i, idKind)) {
         throw invalid('Cursor is not an opaque cursor issued by this API');
       }
