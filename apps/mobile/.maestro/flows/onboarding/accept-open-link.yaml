@@ -1,0 +1,14 @@
+# P-1196 (TRX-970): the iOS 26 simulator asks "Open in “1minitman”?" every time a link opens the
+# app (simctl openurl and openLink alike), a system dialog over the app that hides it from the
+# flow. "Open" accepts it when it shows; Android never shows it.
+appId: ${APP_ID}
+---
+- waitForAnimationToEnd:
+    timeout: 3000
+- runFlow:
+    when:
+      visible:
+        text: 'Open'
+    commands:
+      - tapOn:
+          text: 'Open'
