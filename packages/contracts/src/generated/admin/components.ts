@@ -1634,6 +1634,8 @@ export interface components {
             scheduled_change_at: string | null;
             /** @enum {string|null} */
             paused_reason: "suspension" | "store_pause" | "admin" | null;
+            /** @enum {string|null} */
+            trial_flag: "trial_already_used" | "identity_unavailable" | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1645,6 +1647,8 @@ export interface components {
                 from_plan: "free" | "premium" | "gold" | null;
                 /** @enum {string|null} */
                 to_plan: "free" | "premium" | "gold" | null;
+                /** @enum {string|null} */
+                trial_flag: "trial_already_used" | "identity_unavailable" | null;
                 /** Format: date-time */
                 occurred_at: string;
             }[];
