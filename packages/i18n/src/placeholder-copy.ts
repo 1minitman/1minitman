@@ -5,9 +5,9 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 59 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 63 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
-  // P-1203, A19's flagged store trials; English only)
+  // P-1203, A19's flagged store trials; P-1207, A09's orders; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -69,6 +69,11 @@ export const PLACEHOLDER_COPY = {
   'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
   'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
   'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // P-1207 (TRX-981): A09's last-active and nickname orders (GAP-MOD05-16)
+  'admin.members.order_active_desc': 'GAP-MOD02-10',
+  'admin.members.order_active_asc': 'GAP-MOD02-10',
+  'admin.members.order_nickname_asc': 'GAP-MOD02-10',
+  'admin.members.order_nickname_desc': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',
