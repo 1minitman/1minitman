@@ -61,7 +61,8 @@ const POST_BLOCK_KEYS = {
  * otherwise the reason shows in its place. Long press: one reaction from `groups.reaction_set`
  * (hidden while it is unset, GAP-MOD12-36), Reply, Copy (written, never read), Delete (own, or as
  * the owner or an admin) and Report (someone else's: `group_message`, from `chat_actions`;
- * coordinator, 23 Dec 2026). Opening reads the room up to its newest message, which clears the
+ * coordinator, 23 Dec 2026), and Block {name} (someone else's: H4 with surface `group`; store S18,
+ * P-1194; the server then hides the pair from each other in Groups, rule 19). Opening reads the room up to its newest message, which clears the
  * unread count D12 shows. Anyone not an active member sees the group's description and rules and
  * Join (`public`), Request to join (`ask`, then "Request sent"), or that it is invite-only; never
  * its messages (coordinator, 23 Dec 2026). Not here: pinning and the other admin
@@ -622,6 +623,22 @@ export default function GroupRoomScreen() {
                     subjectType: 'group_message',
                     subjectId: target.id,
                   },
+                });
+              }}
+            />
+          ) : null}
+          {actionsFor.sender_id !== null && actionsFor.sender_id !== me ? (
+            <Button
+              label={fillMessage(t('chat.block'), { name: senderOf(actionsFor) })}
+              variant="secondary"
+              testID="group.block"
+              onPress={() => {
+                const target = actionsFor;
+                setActionsFor(null);
+                handOffSheet(target.sender_id ?? '', { name: target.sender_nickname ?? '' });
+                router.push({
+                  pathname: '/block/[userId]',
+                  params: { userId: target.sender_id ?? '', surface: 'group' },
                 });
               }}
             />

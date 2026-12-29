@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 import DirectSpecScreen from '@/app/direct-spec/[userId]';
 import RequestScreen from '@/app/messages/[id]';
 import RequestsScreen from '@/app/messages/requests';
+import { rulePackCalls, type AbuseRulePack } from '@/lib/abuse-rule-pack';
 import { chatsCalls } from '@/lib/chats';
 import { discoveryCalls } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
@@ -95,8 +96,25 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+// D11 reads the client rule pack (P-1194); the hook calls this object, so the stand-in goes on it.
+const pack = jest.spyOn(rulePackCalls, 'pack');
+const NOTE_RULES: AbuseRulePack = {
+  version: 'v1',
+  rules: [
+    {
+      key: 'contact_details',
+      kind: 'keyword',
+      pattern: 'whatsapp',
+      applies_to: ['dm_note'],
+      locales: [],
+    },
+    { key: 'spam_words', kind: 'keyword', pattern: 'crypto', applies_to: ['dm_note'], locales: [] },
+  ],
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
+  pack.mockResolvedValue({ version: 'v0', rules: [] });
   mockBus.clear();
   mockIds = 0;
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -202,6 +220,29 @@ describe('D11 Direct Spec', () => {
     await write('call me on 555');
     await send();
     expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(/contact details/i);
+  });
+
+  // P-1194 (GAP-MOD09-12): what the API would refuse is said as it is typed, and not sent.
+  it('a note the rule pack refuses says why and cannot be sent', async () => {
+    pack.mockResolvedValue(NOTE_RULES);
+    await open(<DirectSpecScreen />);
+    await write('my WhatsApp is open');
+    expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(
+      'Remove contact details from Your note.',
+    );
+    expect(screen.getByTestId('d11.send').props.accessibilityState?.disabled).toBe(true);
+    await send();
+    expect(calls.send).not.toHaveBeenCalled();
+
+    await write('want some crypto?');
+    expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(
+      "This wasn't sent because it may break our safety rules. Edit it and try again.",
+    );
+    await write('Hi Tunde');
+    expect(screen.queryByTestId('d11-msg.error')).toBeNull();
+    calls.send.mockResolvedValue({} as never);
+    await send();
+    expect(calls.send).toHaveBeenCalledTimes(1);
   });
 
   it('an edited note is a new Direct Spec with a new key', async () => {
