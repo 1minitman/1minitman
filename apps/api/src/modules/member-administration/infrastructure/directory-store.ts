@@ -29,11 +29,34 @@ const list = (values: readonly (string | number)[]) => `{${values.join(',')}}`;
 /** P-1043 (TRX-819): an export's member ids are checked as UUIDs before they reach `list`. */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** A nickname sorts case-blind; a member with no profile (so no nickname) sorts after the rest. */
+const nicknameKey = sql`lower(${profiles.nickname})`;
+
+/**
+ * The directory's sorts (P-1207, GAP-MOD05-16; coordinator's ruling): sign-up, last active and
+ * nickname, each either way, the id breaking ties. A never-active member, or one with no nickname,
+ * comes last in both directions (`nulls: 'last'`). `last_active_at` is written since P-1159
+ * (migration 0337) and read through idx_users_last_active.
+ */
 export const directoryList = defineKeysetList({
   list: 'admin.members',
   sorts: {
     'created_at:desc': { column: users.createdAt, kind: 'timestamp', direction: 'desc' },
     'created_at:asc': { column: users.createdAt, kind: 'timestamp', direction: 'asc' },
+    'last_active_at:desc': {
+      column: users.lastActiveAt,
+      kind: 'timestamp',
+      direction: 'desc',
+      nulls: 'last',
+    },
+    'last_active_at:asc': {
+      column: users.lastActiveAt,
+      kind: 'timestamp',
+      direction: 'asc',
+      nulls: 'last',
+    },
+    'nickname:asc': { column: nicknameKey, kind: 'text', direction: 'asc', nulls: 'last' },
+    'nickname:desc': { column: nicknameKey, kind: 'text', direction: 'desc', nulls: 'last' },
   },
   id: users.id,
 });
@@ -126,7 +149,7 @@ export const directoryWhere = (
 /** One directory row as stored: no contact details are selected (rule 3). */
 export interface DirectoryRow {
   id: string;
-  cursor_key: string;
+  cursor_key: string | null;
   nickname: string | null;
   birth_date: string | null;
   has_photo: boolean;

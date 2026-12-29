@@ -606,6 +606,186 @@ describe.skipIf(!url)('the member directory on PostgreSQL (MOD-05-API-02)', () =
     );
   });
 
+  describe('P-1207 (GAP-MOD05-16): last-active and nickname sorts', () => {
+    /**
+     * Seven members of their own, signed up inside one hour of 1981 that only this run uses, so
+     * the sign-up filter isolates them. Two share a last-active instant and a case-blind nickname;
+     * three were never active; three have no profile, so no nickname.
+     */
+    const SORTED = ['a', 'b', 'c', 'd', 'e', 'f', 'g'] as const;
+    type Label = (typeof SORTED)[number];
+    const sorted: Partial<Record<Label, string>> = {};
+    const window = new Date(Date.UTC(1981, 0, 1) + (Number.parseInt(run, 16) % 400_000) * 60_000);
+    const windowQuery = {
+      signed_up_from: window.toISOString(),
+      signed_up_to: new Date(window.getTime() + 3_600_000).toISOString(),
+    };
+    const nick = `Sx${letters.slice(0, 6)}`;
+
+    beforeAll(async () => {
+      const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+      const twoHoursAgo = new Date(Date.now() - 7_200_000).toISOString();
+      const halfHourAgo = new Date(Date.now() - 1_800_000).toISOString();
+      const plan: Record<Label, { lastActive: string | null; nickname: string | null }> = {
+        a: { lastActive: hourAgo, nickname: `${nick}b` },
+        b: { lastActive: hourAgo, nickname: `${nick}B` },
+        c: { lastActive: twoHoursAgo, nickname: `${nick}a` },
+        d: { lastActive: null, nickname: `${nick}c` },
+        e: { lastActive: null, nickname: null },
+        f: { lastActive: null, nickname: null },
+        g: { lastActive: halfHourAgo, nickname: null },
+      };
+      await withAdminTx(database, async (tx) => {
+        for (const [i, label] of SORTED.entries()) {
+          const { lastActive, nickname } = plan[label];
+          const [user] = (await tx.execute(sql`
+            INSERT INTO users (email, first_name, last_name, status, plan, onboarding_step,
+                               created_at, last_active_at)
+            VALUES (${`dir.sort${label}.${run}@example.test`}, ${`Synthia${letters}`},
+                    ${`Directory${letters}`}, 'active', 'free', 10,
+                    ${new Date(window.getTime() + (i + 1) * 60_000).toISOString()}::timestamptz,
+                    ${lastActive}::timestamptz)
+            RETURNING id`)) as unknown as { id: string }[];
+          if (nickname) {
+            await tx.execute(sql`
+              INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id)
+              VALUES (${user!.id}::uuid, ${nickname}, '1994-03-02', 'woman', 'men', 'long_term', 1)`);
+          }
+          members.push(user!.id);
+          sorted[label] = user!.id;
+        }
+      });
+    });
+
+    const idsOf = (labels: readonly Label[]) => labels.map((label) => sorted[label]!);
+    /** The labels in id order: the tie-break, ascending or descending. */
+    const byId = (labels: readonly Label[], direction: 'asc' | 'desc') => {
+      const order = [...labels].sort((x, y) => (sorted[x]! < sorted[y]! ? -1 : 1));
+      return direction === 'asc' ? order : order.reverse();
+    };
+    const expected = (): Record<string, Label[]> => ({
+      'created_at:desc': ['g', 'f', 'e', 'd', 'c', 'b', 'a'],
+      'created_at:asc': ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+      // Never-active members last both ways; a and b share an instant, so the id decides.
+      'last_active_at:desc': [
+        'g',
+        ...byId(['a', 'b'], 'desc'),
+        'c',
+        ...byId(['d', 'e', 'f'], 'desc'),
+      ],
+      'last_active_at:asc': ['c', ...byId(['a', 'b'], 'asc'), 'g', ...byId(['d', 'e', 'f'], 'asc')],
+      // "…b" and "…B" are one nickname case-blind; no nickname (no profile) last both ways.
+      'nickname:asc': ['c', ...byId(['a', 'b'], 'asc'), 'd', ...byId(['e', 'f', 'g'], 'asc')],
+      'nickname:desc': ['d', ...byId(['a', 'b'], 'desc'), 'c', ...byId(['e', 'f', 'g'], 'desc')],
+    });
+    const page = async (query: Record<string, string>) => {
+      const res = await app.request(
+        `/admin/v1/members?${new URLSearchParams({ ...windowQuery, ...query })}`,
+        { headers: headers(reader) },
+      );
+      return {
+        status: res.status,
+        body: (await res.json()) as {
+          items: { id: string; last_active_at: string | null; nickname: string | null }[];
+          next_cursor: string | null;
+        },
+      };
+    };
+
+    test('each sort orders the members, the id breaking ties, nulls last both ways; created_at:desc stays the default', async () => {
+      for (const [sort, labels] of Object.entries(expected())) {
+        const { status, body } = await page({ sort });
+        expect({ sort, status }).toEqual({ sort, status: 200 });
+        expect({ sort, ids: body.items.map((item) => item.id) }).toEqual({
+          sort,
+          ids: idsOf(labels),
+        });
+      }
+      const fallback = await page({});
+      expect(fallback.body.items.map((item) => item.id)).toEqual(
+        idsOf(expected()['created_at:desc']!),
+      );
+      // The bare field is its first listed direction (MOD-01-API-followup-list-sort-form).
+      expect((await page({ sort: 'last_active_at' })).body.items.map((item) => item.id)).toEqual(
+        idsOf(expected()['last_active_at:desc']!),
+      );
+      expect((await page({ sort: 'nickname' })).body.items.map((item) => item.id)).toEqual(
+        idsOf(expected()['nickname:asc']!),
+      );
+      const never = (await page({ sort: 'last_active_at:asc' })).body.items.slice(-3);
+      expect(never.map((item) => item.last_active_at)).toEqual([null, null, null]);
+      const nameless = (await page({ sort: 'nickname:desc' })).body.items.slice(-3);
+      expect(nameless.map((item) => item.nickname)).toEqual([null, null, null]);
+      expect((await page({ sort: 'last_seen:desc' })).status).toBe(422);
+    });
+
+    test('paging across the NULL block, forwards and back, has no duplicate and no gap', async () => {
+      const directory = createMemberDirectory(database);
+      const context = {
+        actorKind: 'admin' as const,
+        adminId: reader.adminId,
+        sessionId: reader.sessionId,
+      };
+      const filters = {
+        signedUpFrom: new Date(windowQuery.signed_up_from),
+        signedUpTo: new Date(windowQuery.signed_up_to),
+      };
+      for (const [sort, labels] of Object.entries(expected())) {
+        // The route takes 25, 50 or 100 a page; the store pages any size, so two and three rows
+        // a page put a page boundary inside the NULL block and at its edge.
+        for (const limit of [2, 3]) {
+          const read = (cursor?: string) =>
+            directory.list(context, reader.adminId, {
+              query: { limit, sort, ...(cursor ? { cursor } : {}) },
+              filters,
+            });
+          const pages = [await read()];
+          while (pages.at(-1)!.next_cursor) pages.push(await read(pages.at(-1)!.next_cursor!));
+          const forward = pages.flatMap((p) => p.items.map((item) => item.id));
+          expect({ sort, limit, forward }).toEqual({ sort, limit, forward: idsOf(labels) });
+          const back = [pages.at(-1)!.items.map((item) => item.id)];
+          let at = pages.at(-1)!;
+          while (at.prev_cursor) {
+            at = await read(at.prev_cursor);
+            back.unshift(at.items.map((item) => item.id));
+          }
+          expect({ sort, limit, back }).toEqual({
+            sort,
+            limit,
+            back: pages.map((p) => p.items.map((item) => item.id)),
+          });
+        }
+      }
+    });
+
+    test('a cursor of one sort is refused under another', async () => {
+      const directory = createMemberDirectory(database);
+      const context = { actorKind: 'admin' as const, adminId: reader.adminId };
+      const filters = {
+        signedUpFrom: new Date(windowQuery.signed_up_from),
+        signedUpTo: new Date(windowQuery.signed_up_to),
+      };
+      const { next_cursor } = await directory.list(context, reader.adminId, {
+        query: { limit: 5, sort: 'last_active_at:asc' },
+        filters,
+      });
+      // That cursor sits in the NULL block (a never-active member).
+      expect(next_cursor).not.toBeNull();
+      const res = await app.request(
+        `/admin/v1/members?${new URLSearchParams({ ...windowQuery, sort: 'nickname:asc', cursor: next_cursor! })}`,
+        { headers: headers(reader) },
+      );
+      expect(res.status).toBe(422);
+      const same = await app.request(
+        `/admin/v1/members?${new URLSearchParams({ ...windowQuery, sort: 'last_active_at:asc', cursor: next_cursor! })}`,
+        { headers: headers(reader) },
+      );
+      expect(same.status).toBe(200);
+      const rest = ((await same.json()) as { items: { id: string }[] }).items.map((i) => i.id);
+      expect(rest).toEqual(idsOf(expected()['last_active_at:asc']!).slice(5));
+    });
+  });
+
   test('a typed % or _ in the nickname search is a character, not a wildcard', async () => {
     const wildcard = await app.request(
       `/admin/v1/members?${new URLSearchParams({ q: `${PREFIX.toLowerCase()}za_c` })}`,
