@@ -1,6 +1,6 @@
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import {
   GestureHandlerRootView,
   State,
@@ -8,6 +8,7 @@ import {
 } from 'react-native-gesture-handler';
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils';
 import SpecsScreen from '@/app/(tabs)/specs';
+import { MIN_CARD_PHOTO, cardPhotoHeight } from '@/components/discovery/spec-card';
 import { discoveryCalls, react, type Deck, type SpecCard } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
@@ -501,5 +502,42 @@ describe('D1 My Specs', () => {
         'https://m.test/4-card.webp',
       ]),
     );
+  });
+
+  // P-1249 (TRX-1023): the reaction bar always ends above the tab bar. The room is the deck
+  // body's height between its top and the tab bar's top, from the iPhone 16e device run (body top
+  // 194 pt, tab bar top 755 pt); the iPhone SE has a 20 pt status bar and no home indicator
+  // (body top 167 pt, tab bar top 618 pt). Before P-1249 the bar ended 57 pt under the 16e's tab
+  // bar: a 3:4 photo of 477 pt whatever the room.
+  const BAR = 50;
+  const INFO = 80;
+  describe.each([
+    { device: 'iPhone SE (375 x 667)', room: 451, width: 343 },
+    { device: 'iPhone 16e (390 x 844)', room: 561, width: 358 },
+  ])('P-1249: on an $device', ({ room, width }) => {
+    it('the card, the gap and the reaction bar fit in the room above the tab bar', async () => {
+      await open();
+      await screen.findByText('Amaka, 26');
+      const layout = (id: string, w: number, h: number) =>
+        fireEvent(screen.getByTestId(id), 'layout', {
+          nativeEvent: { layout: { x: 0, y: 0, width: w, height: h } },
+        });
+      await layout('deck.room', width, room);
+      await layout('deck.reactions', width, BAR);
+      await layout('deck.card', width, 0);
+      await layout('deck.card.info', width - 2, INFO);
+      const photo = StyleSheet.flatten(screen.getByTestId('deck.card.photoBox').props.style)
+        ?.height as number;
+      expect(photo).toBeGreaterThanOrEqual(MIN_CARD_PHOTO);
+      // Photo, the card's border, the name rows, the bar's 12 pt margin and the bar.
+      expect(photo + 2 + INFO + 12 + BAR).toBeLessThanOrEqual(room);
+      expect(screen.getByTestId('deck.react.pass')).toBeOnTheScreen();
+    });
+  });
+
+  it('P-1249: a tall screen keeps the 3:4 photo; the photo never shrinks below its least', () => {
+    expect(cardPhotoHeight({ width: 300, maxHeight: 1000, infoHeight: 80 })).toBe(400);
+    expect(cardPhotoHeight({ width: 300, maxHeight: 300, infoHeight: 80 })).toBe(220);
+    expect(cardPhotoHeight({ width: 300, maxHeight: 150, infoHeight: 80 })).toBe(MIN_CARD_PHOTO);
   });
 });

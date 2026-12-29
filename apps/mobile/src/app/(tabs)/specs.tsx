@@ -37,6 +37,9 @@ import { useLoadState } from '@/lib/load-state';
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
 
+/** P-1249: the bar's top margin (`mt-3`). */
+const BAR_GAP = 12;
+
 type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued' };
 
 /**
@@ -89,6 +92,9 @@ export default function SpecsScreen() {
   // The cap applies to the page it was met on: a fresh page (tomorrow, another tab) clears it.
   const [cappedOn, setCappedOn] = useState<Deck | null>(null);
   const [busy, setBusy] = useState(false);
+  // P-1249: the room the deck body has, and the reaction bar's height (both measured).
+  const [deckRoom, setDeckRoom] = useState<number | null>(null);
+  const [barHeight, setBarHeight] = useState<number | null>(null);
   const fetching = useRef<string | null>(null);
   // The cursor whose page failed: retried by the next reaction, or by Try again when no card is left.
   const [pageFailed, setPageFailed] = useState<string | null>(null);
@@ -241,8 +247,16 @@ export default function SpecsScreen() {
       );
     }
     if (card) {
+      // P-1249 (TRX-1023): the card takes what is left above the reaction bar, measured, so the
+      // bar never sits under the tab bar on a small screen (`cardPhotoHeight`).
+      const cardRoom =
+        deckRoom !== null && barHeight !== null ? deckRoom - barHeight - BAR_GAP : undefined;
       return (
-        <>
+        <View
+          className="flex-1"
+          onLayout={(event) => setDeckRoom(event.nativeEvent.layout.height)}
+          testID="deck.room"
+        >
           <SpecCardView
             card={card}
             position={1}
@@ -250,8 +264,13 @@ export default function SpecsScreen() {
             disabled={busy}
             onReact={(kind) => void onReact(kind)}
             onOpen={() => router.push(`/spec/${card.user_id}?tab=${tab}`)}
+            maxHeight={cardRoom}
           />
-          <View className="mt-3 flex-row gap-2" testID="deck.reactions">
+          <View
+            className="mt-3 flex-row gap-2"
+            onLayout={(event) => setBarHeight(event.nativeEvent.layout.height)}
+            testID="deck.reactions"
+          >
             {(['pass', 'somewhat', 'like'] as const).map((kind) => (
               <View key={kind} className="flex-1">
                 <Button
@@ -265,7 +284,7 @@ export default function SpecsScreen() {
               </View>
             ))}
           </View>
-        </>
+        </View>
       );
     }
     if (pageFailed !== null) {

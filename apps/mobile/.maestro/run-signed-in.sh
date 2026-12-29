@@ -61,7 +61,16 @@ case "$DEVICE" in
       >/dev/null
     sleep 5
     ;;
-  *) xcrun simctl openurl "$DEVICE" "$LINK" ;;
+  *)
+    xcrun simctl openurl "$DEVICE" "$LINK"
+    sleep 2
+    # P-1249: iOS 26 asks "Open in …?" on every link (P-1196's helper; no-op when it does not
+    # show).
+    device_flag=()
+    [ "$DEVICE" = booted ] || device_flag=(--device "$DEVICE")
+    maestro ${device_flag[@]+"${device_flag[@]}"} test -e APP_ID="$APP_ID" \
+      "$MAESTRO_DIR/flows/onboarding/accept-open-link.yaml" >/dev/null || true
+    ;;
 esac
 unset LINK
 sleep 5

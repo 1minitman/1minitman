@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as Clipboard from 'expo-clipboard';
-import { Alert } from 'react-native';
+import { Alert, Keyboard, StyleSheet } from 'react-native';
 import ChatScreen from '@/app/chat/[id]';
 import { CONVERSATIONS_KEY, chatsCalls, type ConversationRow } from '@/lib/chats';
 import { useConfigStore } from '@/lib/config';
@@ -1177,5 +1177,62 @@ describe('D9 message effects (P-0836)', () => {
     expect(screen.getByTestId('d9-msg.error')).toHaveTextContent(/isn't available/);
     expect(screen.getByTestId('chat.effects')).toHaveTextContent('Add an effect');
     expect(jest.mocked(effectsCalls.list).mock.calls.length).toBeGreaterThan(reads);
+  });
+});
+
+// P-1249 (TRX-1023): on an iPhone SE (375 x 667) with the keyboard up, the composer's three
+// stacked rows (effect, voice note, photo), the field and Send took all the room above the
+// keyboard, and the thread had none. With the keyboard up they fold into one row of icon buttons.
+describe('P-1249: the composer while the keyboard is up', () => {
+  const keyboard = () => {
+    const handlers: { event: string; handler: () => void }[] = [];
+    jest.spyOn(Keyboard, 'addListener').mockImplementation(((
+      event: string,
+      handler: () => void,
+    ) => {
+      const entry = { event, handler };
+      handlers.push(entry);
+      return {
+        remove: () => handlers.splice(handlers.indexOf(entry), 1),
+      } as unknown as ReturnType<typeof Keyboard.addListener>;
+    }) as typeof Keyboard.addListener);
+    // iOS says `will`, Android `did`: both are sent, whichever the test platform listens for.
+    return (change: 'Show' | 'Hide') =>
+      act(() => {
+        for (const { event, handler } of [...handlers]) {
+          if (event === `keyboardWill${change}` || event === `keyboardDid${change}`) handler();
+        }
+      });
+  };
+
+  it('folds the tools into one row of labelled 44 pt icon buttons, and unfolds them when it goes', async () => {
+    jest.mocked(effectsCalls.list).mockResolvedValue([]);
+    const emit = keyboard();
+    await open();
+    // Keyboard down: the full rows, as before.
+    expect(screen.queryByTestId('chat.tools')).toBeNull();
+    expect(screen.getByText('Voice note')).toBeOnTheScreen();
+    await emit('Show');
+    const row = screen.getByTestId('chat.tools');
+    expect(row).toBeOnTheScreen();
+    for (const [id, label] of [
+      ['chat.voice.open', 'Voice note'],
+      ['chat.image.add', 'Add a photo'],
+    ] as const) {
+      const tool = screen.getByTestId(id);
+      expect(tool.props.accessibilityLabel).toBe(label);
+      expect(tool.props.accessibilityRole).toBe('button');
+      const style = StyleSheet.flatten(tool.props.style) ?? {};
+      expect(style.minWidth).toBeGreaterThanOrEqual(44);
+      expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    }
+    // No full-width rows any more: their words are labels only.
+    expect(screen.queryByText('Voice note')).toBeNull();
+    expect(screen.queryByText('Add a photo')).toBeNull();
+    // Still reachable: the voice note opens from the folded row.
+    await fireEvent.press(screen.getByTestId('chat.voice.open'));
+    expect(screen.queryByTestId('chat.tools')).toBeNull();
+    await emit('Hide');
+    expect(screen.queryByTestId('chat.tools')).toBeNull();
   });
 });
