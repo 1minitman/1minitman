@@ -45,6 +45,7 @@ export default defineConfig({
       include: [
         'src/lib/**/*.ts',
         'src/auth/frame.tsx',
+        'src/auth/locked.tsx',
         'src/billing/badge-card.tsx',
         'src/billing/choose-plan.tsx',
       ],
