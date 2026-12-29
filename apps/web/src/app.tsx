@@ -100,7 +100,7 @@ export const App = () => {
     case 'signIn':
       return <SignIn key={step.notice ?? ''} notice={step.notice} go={setStep} signed={signed} />;
     case 'locked':
-      return <Locked until={step.until} go={setStep} />;
+      return <Locked until={step.until} email={step.email} go={setStep} />;
     case 'confirmDevice':
       return <ConfirmDevice pending={step.pending} notice={step.notice} go={setStep} />;
     case 'enterCode':

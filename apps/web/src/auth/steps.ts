@@ -19,7 +19,8 @@ export interface SentCode {
 export type Step =
   | { kind: 'booting' }
   | { kind: 'signIn'; notice?: string | undefined }
-  | { kind: 'locked'; until: string }
+  // P-1252: the e-mail typed at L1, when the pause came from a password sign-in (for X1's reset).
+  | { kind: 'locked'; until: string; email?: string | undefined }
   | { kind: 'confirmDevice'; pending: PendingSignIn; notice?: string | undefined }
   | { kind: 'enterCode'; pending: PendingSignIn; sent: SentCode }
   | { kind: 'home'; accountStatus: AccountStatus }

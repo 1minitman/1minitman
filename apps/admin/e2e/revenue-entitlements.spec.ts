@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
 import { GOOD_CODE, fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { answerPlans } from './support/plans';
+import { WAITING_APPROVAL, answerPlans } from './support/plans';
 import { mockSystem } from './support/shell';
 
 // Admin spec A21 "Entitlements" (MOD-10-ADM-03, P-1209): the matrix of keys × the five member
@@ -185,5 +185,31 @@ test.describe('A21 entitlement matrix (P-1209)', () => {
     await expect(page.getByTestId('entitlements.edit')).toHaveCount(0);
     await expect(page.getByText('Use a screen at least 1024 pixels wide')).toBeVisible();
     expect(await violations(page)).toEqual([]);
+  });
+
+  // P-1253 (TRX-1027; GAP-MOD10-123): a change already waiting for a second admin.
+  test('a change waiting: said and linked, and Edit is off until it is decided', async ({
+    page,
+  }) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: MANAGE });
+    answerPlans(console, { matrix: true });
+    await page.goto('/revenue/entitlements');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const waiting = page.getByTestId('entitlements.waiting');
+    await expect(waiting).toContainText('A change to the matrix is waiting for approval');
+    await expect(waiting.getByTestId('rbac.view-request')).toHaveAttribute(
+      'href',
+      `/access/approvals/${WAITING_APPROVAL}`,
+    );
+    await expect(page.getByTestId('entitlements.edit')).toBeDisabled();
+    expect(console.sent(PUT)).toEqual([]);
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('nothing waiting: no notice, and Edit is on', async ({ page }) => {
+    await open(page, { permissions: MANAGE });
+    await expect(page.getByTestId('entitlements.waiting')).toHaveCount(0);
+    await expect(page.getByTestId('entitlements.edit')).toBeEnabled();
   });
 });
