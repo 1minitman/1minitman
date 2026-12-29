@@ -51,6 +51,12 @@ const person = async (tx: Tx) => {
     INSERT INTO users (email, first_name, country, status, onboarding_step)
     VALUES (${`bcn.${run}.${n}@example.test`}, 'Synthetic', 'NG', 'active', 10)
     RETURNING id::text AS id`;
+  // A visible profile: since 0302 (P-1031) an invite reaches only a member the group reads may name
+  // (`member_listed`), so a person without one would be answered `unavailable` for that alone.
+  await tx`
+    INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention)
+    VALUES (${row!.id}, ${`Bcn ${'abcdefghij'[n % 10]}`}, DATE '1995-01-01', 'man', 'women',
+            'long_term')`;
   return row!.id;
 };
 

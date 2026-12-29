@@ -77,6 +77,8 @@ export const sendLaunchBatch = async (
              c.name AS city
         FROM waitlist_entries e JOIN cities c ON c.id = e.city_id
        WHERE e.city_id = ${cityId} AND e.status = 'confirmed' AND e.identifier_enc IS NOT NULL
+         -- P-1178 (TRX-952): an entry that left the list gets no W02.
+         AND e.unsubscribed_at IS NULL
        ORDER BY e.id LIMIT ${batch}
          FOR UPDATE OF e SKIP LOCKED`)) as unknown as Entry[];
     for (const entry of entries) {

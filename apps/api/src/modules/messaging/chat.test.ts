@@ -43,7 +43,8 @@ const resolver = (receipts: boolean): EntitlementResolver => ({
 });
 
 const signer: ChatSigner = {
-  photo: ({ mediaId }) => Promise.resolve(`https://media.test/${mediaId}`),
+  photo: ({ mediaId, variant }) =>
+    Promise.resolve(`https://media.test/${mediaId}${variant ? `/${variant}` : ''}`),
   attachments: (_viewer, ids) =>
     Promise.resolve(
       new Map(
@@ -55,6 +56,9 @@ const signer: ChatSigner = {
     ),
 };
 
+/** P-1106: a media id is a UUID in the contract. */
+const M_ADA = '0190a8a4-0000-7000-9000-0000000000ad';
+
 const chatRow = (i: number) => ({
   conversationId: `0190a8a4-0000-7000-8000-${String(1000 + i).padStart(12, '0')}`,
   kind: 'direct_spec',
@@ -62,7 +66,7 @@ const chatRow = (i: number) => ({
   state: 'open',
   otherUserId: ADA,
   otherNickname: i === 0 ? null : 'Ada',
-  otherPhotoMediaId: i === 0 ? null : 'm-ada',
+  otherPhotoMediaId: i === 0 ? null : M_ADA,
   lastMessageAt: T,
   lastMessagePreview: 'hello',
   unreadCount: 1,
@@ -101,7 +105,7 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
         matchId: MATCH,
         userId: ADA,
         nickname: 'Ada',
-        mainPhotoMediaId: 'm-ada',
+        mainPhotoMediaId: M_ADA,
         isVerified: true,
       }),
     participant: () =>
@@ -128,7 +132,6 @@ const fakeReader = (over: Partial<ChatReader> = {}): { reader: ChatReader; calls
           effectKey: null,
           meetupId: null,
           safetyVerdict: 'clean',
-          safetyFlags: [],
           createdAt: T,
           cursorKey: K,
           deletedAt: T,
@@ -211,10 +214,21 @@ describe('the chat service', () => {
     const reads = service(reader);
     const page = await reads.list(ME, undefined);
     expect(page.items).toHaveLength(CHAT_PAGE_SIZE);
-    expect(page.items[0]).toMatchObject({ other_nickname: null, other_photo_url: null });
+    expect(page.items[0]).toMatchObject({
+      other_nickname: null,
+      other_photo_url: null,
+      other_photo_media_id: null,
+      other_photo_variants: null,
+    });
     expect(page.items[1]).toMatchObject({
       other_nickname: 'Ada',
-      other_photo_url: 'https://media.test/m-ada',
+      other_photo_url: `https://media.test/${M_ADA}`,
+      other_photo_media_id: M_ADA,
+      other_photo_variants: {
+        avatar: `https://media.test/${M_ADA}/avatar`,
+        card: `https://media.test/${M_ADA}/card`,
+        full: `https://media.test/${M_ADA}/full`,
+      },
     });
     expect(page.has_more).toBe(true);
     await reads.list(ME, page.next_cursor!);
@@ -278,7 +292,13 @@ describe('the chat service', () => {
     expect(shown.other).toEqual({
       user_id: ADA,
       nickname: 'Ada',
-      photo_url: 'https://media.test/m-ada',
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: {
+        avatar: `https://media.test/${M_ADA}/avatar`,
+        card: `https://media.test/${M_ADA}/card`,
+        full: `https://media.test/${M_ADA}/full`,
+      },
       is_verified: true,
     });
     const veiled = fakeReader({
@@ -297,6 +317,8 @@ describe('the chat service', () => {
       user_id: ADA,
       nickname: null,
       photo_url: null,
+      photo_media_id: null,
+      photo_variants: null,
       is_verified: false,
     });
   });
@@ -444,6 +466,69 @@ describe('the chat service', () => {
       [ME, ['0190a8a4-0000-7000-8000-000000000456', '0190a8a4-0000-7000-8000-00000000045a']],
       [ME, ['0190a8a4-0000-7000-8000-000000000457', '0190a8a4-0000-7000-8000-00000000045a']],
     ]);
+  });
+
+  test('P-1106: with a one-check signer, each photo is signed once with its sizes, never by photo()', async () => {
+    const asked: string[] = [];
+    const oneCheck: ChatSigner = {
+      ...signer,
+      photo: () => Promise.reject(new Error('photo() is not used when photoWithVariants exists')),
+      photoWithVariants: ({ mediaId }) => {
+        asked.push(mediaId);
+        return Promise.resolve({
+          url: `https://media.test/${mediaId}`,
+          variants: { avatar: 'https://media.test/a', card: 'https://media.test/c', full: null },
+        });
+      },
+    };
+    const other = (await service(fakeReader().reader, false, oneCheck).thread(ME, CONV, undefined))
+      .other;
+    expect(asked).toEqual([M_ADA]);
+    expect(other).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: { avatar: 'https://media.test/a', card: 'https://media.test/c', full: null },
+    });
+  });
+
+  test('P-1106: the list, search and thread show a photo processed before the named sizes with its photo_url, its media id and null sizes', async () => {
+    const legacy: ChatSigner = {
+      ...signer,
+      photo: ({ mediaId, variant }) =>
+        Promise.resolve(variant ? null : `https://media.test/${mediaId}`),
+    };
+    const reads = service(fakeReader().reader, false, legacy);
+    const sizes = { avatar: null, card: null, full: null };
+    expect((await reads.list(ME, undefined)).items[1]).toMatchObject({
+      other_photo_url: `https://media.test/${M_ADA}`,
+      other_photo_media_id: M_ADA,
+      other_photo_variants: sizes,
+    });
+    const base = fakeReader().reader;
+    const withPhoto = fakeReader({
+      search: async (id, input) =>
+        ((await base.search(id, input)) ?? []).map((row) => ({
+          ...row,
+          otherPhotoMediaId: M_ADA,
+        })),
+    }).reader;
+    expect(
+      (await service(withPhoto, false, legacy).search(ME, { q: 'ab' })).items[0],
+    ).toMatchObject({
+      other_photo_url: `https://media.test/${M_ADA}`,
+      other_photo_media_id: M_ADA,
+      other_photo_variants: sizes,
+    });
+    // With the sizes stored, each is signed.
+    expect((await service(withPhoto).search(ME, { q: 'ab' })).items[0]).toMatchObject({
+      other_photo_media_id: M_ADA,
+      other_photo_variants: { avatar: `https://media.test/${M_ADA}/avatar` },
+    });
+    expect((await reads.thread(ME, CONV, undefined)).other).toMatchObject({
+      photo_url: `https://media.test/${M_ADA}`,
+      photo_media_id: M_ADA,
+      photo_variants: sizes,
+    });
   });
 });
 

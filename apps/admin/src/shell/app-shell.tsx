@@ -1,7 +1,15 @@
 import { Button, Notice, Sheet, cn, useDensity, useTheme } from '@1minitman/ui-web';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Keyboard, Menu, PanelLeftClose, PanelLeftOpen, Search, WifiOff } from 'lucide-react';
+import {
+  CircleHelp,
+  Keyboard,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  WifiOff,
+} from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { t } from '../lib/i18n';
 import { meQuery, signOut } from '../lib/session';
@@ -199,6 +207,11 @@ export const AppShell = ({
     },
     { id: 'shortcuts', title: t('admin.shortcuts.title'), run: () => setShortcutsOpen(true) },
     {
+      id: 'staff-help',
+      title: t('admin.staff_help.title'),
+      run: () => void navigate({ to: '/staff-help' }),
+    },
+    {
       id: 'security',
       title: t('admin.security.open'),
       run: () => void navigate({ to: '/account/security' }),
@@ -262,7 +275,7 @@ export const AppShell = ({
         </button>
         <button
           type="button"
-          aria-label={t('admin.shell.help')}
+          aria-label={t('admin.shell.shortcuts')}
           aria-haspopup="dialog"
           data-testid="shell.shortcuts.open"
           onClick={() => setShortcutsOpen(true)}
@@ -272,6 +285,17 @@ export const AppShell = ({
         </button>
         {signedIn ? (
           <>
+            {/* UIU-035 (P-1201): staff help, for every signed-in admin. Below 360 px the top bar
+                has no room for it (WCAG 1.4.10 reflow); the command palette opens it there. */}
+            <Link
+              to="/staff-help"
+              aria-label={t('admin.shell.help')}
+              title={t('admin.shell.help')}
+              data-testid="shell.help"
+              className={cn(topButton, 'max-[359px]:hidden')}
+            >
+              <CircleHelp aria-hidden focusable={false} className="size-4.5" />
+            </Link>
             <LiveStatus />
             <ApprovalsChip canRead={holdsFrom(signedIn)('approvals.read')} />
             <NotificationsBell />
@@ -286,6 +310,7 @@ export const AppShell = ({
 
       {online ? null : (
         <Notice
+          live
           tone="warning"
           icon={WifiOff}
           title={t('admin.shell.offline')}

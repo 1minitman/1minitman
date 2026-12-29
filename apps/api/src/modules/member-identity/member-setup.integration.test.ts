@@ -329,6 +329,44 @@ describe.skipIf(!ready)('member set-up on PostgreSQL (MOD-03-API-03c)', () => {
     expect((await profile(two.caller.memberId)).city_id).toBeNull();
   });
 
+  // P-1069 (TRX-845; P-1068 survey): redeem_beta_invite() locks the invite row (0276:26), so one
+  // code shared by two sign-ups at the same moment is redeemed once; the other is refused (422).
+  test('one beta invite code redeemed by two members at once: one redeems it, the other is refused validation (P-1069)', async () => {
+    const code = `R-${run}`;
+    const [invite] = await admin!.db.execute<{ id: string }>(sql`
+      INSERT INTO beta_invites (identifier_hash, city_id, code_hash, expires_at)
+      VALUES (${Buffer.from(sha(`race-${run}`), 'hex')}, ${city.beta},
+              ${Buffer.from(betaInviteCodeHash(code), 'hex')}, now() + interval '1 day')
+      RETURNING id::text AS id`);
+    inviteIds.push(invite!.id);
+    const [one, two] = [await accountAtC5('Chidi'), await accountAtC5('Dayo')];
+    await grantC5(one.caller.memberId);
+    await grantC5(two.caller.memberId);
+    const outcomes = await Promise.all(
+      [one, two].map((who) =>
+        failure(
+          setup().setLocation(who.caller, { source: 'city', cityId: city.beta, inviteCode: code }),
+        ),
+      ),
+    );
+    const [used] = await admin!.db.execute<{ status: string; by: string }>(sql`
+      SELECT status, redeemed_by::text AS by FROM beta_invites WHERE id = ${invite!.id}::uuid`);
+    const placed = [
+      (await profile(one.caller.memberId)).city_id,
+      (await profile(two.caller.memberId)).city_id,
+    ];
+    const winner = outcomes[0] === null ? one : two;
+    expect({
+      outcomes: outcomes.map((o) => o ?? 'redeemed').sort(),
+      invite: used,
+      placed: placed.filter((id) => id === city.beta).length,
+    }).toEqual({
+      outcomes: ['redeemed', 'validation'],
+      invite: { status: 'redeemed', by: winner.caller.memberId },
+      placed: 1,
+    });
+  });
+
   test('a nickname change is held for the hold days; another member cannot take it', async () => {
     const one = await accountAtC5(`Zed${tag}`);
     const before = (await profile(one.caller.memberId)).nickname;

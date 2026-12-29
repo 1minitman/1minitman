@@ -150,7 +150,7 @@ export interface paths {
         put?: never;
         /**
          * Finish an upload
-         * @description The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Every upload must also start with its declared type's file signature (P-0518, TRX-304), else `type_mismatch` and the object is discarded, so a renamed file is refused. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.
+         * @description The `media.complete` rate limit first (429; P-1055, TRX-831: each call reads the stored object whole). The member's own upload only (404 otherwise). The object must be in quarantine with the declared size and type, and its SHA-256, read from the stored object, must equal the declared `sha256`; otherwise 409 `upload_mismatch` (with `cause` `missing`, `size_mismatch`, `type_mismatch` or `hash_mismatch`) and the asset stays as it was. Every upload must also start with its declared type's file signature (P-0518, TRX-304), else `type_mismatch` and the object is discarded, so a renamed file is refused. Then the asset moves to `processing`, a photo or clip takes the next free slot of its kind (never the main photo), and `media.process` is queued. Completing again answers the current state.
          */
         post: {
             parameters: {
@@ -210,6 +210,15 @@ export interface paths {
                 };
                 /** @description `validation`: Validation failed */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };

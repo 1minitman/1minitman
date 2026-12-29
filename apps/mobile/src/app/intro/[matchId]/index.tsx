@@ -2,9 +2,10 @@ import { Button, Skeleton, Text, TextField, useReduceMotion } from '@1minitman/u
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CountdownRing } from '@/components/intro/countdown-ring';
 import { useConfig } from '@/lib/config';
 import { toAppError, type AppError } from '@/lib/errors';
@@ -30,6 +31,7 @@ import { VoicePlayer, VoiceRecorder } from '@/components/chat/voice-note';
 import { MEDIA_WAITS_MS, mayBeProcessing } from '@/lib/thread';
 import { z } from 'zod';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { useLeaveIfBlocked } from '@/lib/use-leave-if-blocked';
 
 const TextMaxSchema = z.number().int().min(1).max(1000);
 const length = (text: string) => Array.from(text.trim()).length;
@@ -43,11 +45,19 @@ const length = (text: string) => Array.from(text.trim()).length;
  * "Not this time" only leaves: the intro waits until it expires (plan Q1). Without the Black
  * Badge (403 `entitlement`) it says so; B0 is not built (GAP-MOD07-37). Copy: GAP-MOD08-61.
  */
+/**
+ * The number under the ring: every second, or with reduced motion in 10 s steps, rounded up so it
+ * never says less time than is left (1MM-STD-03 section 7.3; P-1077).
+ */
+export const shownLeft = (left: number, still: boolean) =>
+  still ? Math.ceil(left / 10) * 10 : left;
+
 export default function IntroScreen() {
   const t = useTranslate();
   const router = useRouter();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  const { match, session, sessionId } = useIntroSession(matchId);
+  const { match, session, sessionId, needsTap, start } = useIntroSession(matchId);
+  useLeaveIfBlocked(match.data?.other.user_id);
   const textMax = useConfig('intro.text_max_chars', TextMaxSchema, INTRO_TEXT_MAX_DEFAULT);
   const still = useReduceMotion();
   const warn = useHaptic('double-soft');
@@ -71,6 +81,9 @@ export default function IntroScreen() {
     INTRO_VOICE_MAX_DEFAULT,
   );
   const [sendError, setSendError] = useState<string | null>(null);
+  // P-1168: one key per message (its text or its voice note), kept when the member tries again, so
+  // a message that landed while its answer was lost comes back as sent, not as `already_sent`.
+  const keyed = useKeyedAction();
   const [now, setNow] = useState(() => Date.now());
   const warned = useRef(false);
 
@@ -92,9 +105,16 @@ export default function IntroScreen() {
     if (left <= RING_WARN_S && left > 0 && !warned.current) {
       warned.current = true;
       warn();
+      // P-1076 (1MM-STD-03 section 7.4 rule 5): the timer's turning points are said, politely.
+      AccessibilityInfo.announceForAccessibility(
+        fillMessage(t('intro.timeLeft'), { time: clock(left) }),
+      );
     }
-    if (left === 0) void refetch();
-  }, [left, warn, refetch]);
+    if (left === 0) {
+      AccessibilityInfo.announceForAccessibility(t('intro.timeUp'));
+      void refetch();
+    }
+  }, [left, warn, refetch, t]);
   // Ended: MF3 takes over.
   useEffect(() => {
     if (data?.status === 'ended') router.replace(`/intro/${matchId}/decide`);
@@ -161,6 +181,18 @@ export default function IntroScreen() {
       </>,
     );
   }
+  // Reached by a link (P-1045): nothing opens the intro until the member taps Start.
+  if (match.data && needsTap) {
+    return frame(
+      <>
+        <Text className="text-center" testID="intro.start.body">
+          {fillMessage(t('intro.start.body'), { name: match.data.other.nickname })}
+        </Text>
+        <Button label={t('intro.start.button')} testID="intro.start" onPress={start} />
+        {leave}
+      </>,
+    );
+  }
   if (!match.data || !data) {
     return frame(
       <View testID="intro.loading">
@@ -189,7 +221,9 @@ export default function IntroScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const sent = await introCalls.sendText(data.id, body);
+      const sent = await keyed(`text:${data.id}:${body}`, (key) =>
+        introCalls.sendText(data.id, body, key),
+      );
       queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
         old ? { ...old, messages: [...old.messages, sent] } : old,
       );
@@ -213,7 +247,9 @@ export default function IntroScreen() {
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
-          const sent = await introCalls.sendVoice(data.id, mediaId);
+          const sent = await keyed(`voice:${data.id}:${mediaId}`, (key) =>
+            introCalls.sendVoice(data.id, mediaId, key),
+          );
           queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
             old ? { ...old, messages: [...old.messages, sent] } : old,
           );
@@ -283,11 +319,11 @@ export default function IntroScreen() {
           <Text variant="h3" testID="intro.clock">
             {left === 0
               ? t('intro.timeUp')
-              : fillMessage(t('intro.timeLeft'), { time: clock(left) })}
+              : fillMessage(t('intro.timeLeft'), { time: clock(shownLeft(left, still)) })}
           </Text>
         </View>
       )}
-      <View className="w-full gap-2" accessibilityLiveRegion="polite">
+      <View className="w-full gap-2">
         <Text muted>{fillMessage(t('intro.theirs'), { name })}</Text>
         {theirs?.kind === 'voice' ? (
           <VoicePlayer
@@ -297,7 +333,7 @@ export default function IntroScreen() {
             testID="intro.theirVoice"
           />
         ) : (
-          <Text testID="intro.theirMessage">
+          <Text accessibilityLiveRegion="polite" testID="intro.theirMessage">
             {theirs?.body ?? fillMessage(t('intro.theirsPending'), { name })}
           </Text>
         )}

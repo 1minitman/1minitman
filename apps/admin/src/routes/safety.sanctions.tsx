@@ -10,7 +10,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
-import { LoadFailed, Loading, SentNotices, type SentRequest } from '../access/rbac-ui';
+import { LoadFailed, Loading, SentNotices, ViewRequest, type SentRequest } from '../access/rbac-ui';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { useValidSearch } from '../lib/route-search';
@@ -32,9 +32,9 @@ import { breadcrumbsFor } from '../shell/page-title';
 // Admin spec A16 `/safety/sanctions` (MOD-09-ADM-03 part b, P-0794; MOD-09 plan rules 26–27;
 // coordinator, 22 Dec 2026): the sanctions ladder and the sanction reason codes, one tab each (the
 // tab is in the URL). Both need sanctions.manage (the shell refuses the route without it), and
-// every change is an approval request. The API does not say when a change is already waiting
-// (GAP-MOD09-93): the page lists what it sent, and the approval engine refuses a change that
-// another one overtook.
+// every change is an approval request. P-1204 (GAP-MOD09-93): a reason code with a change waiting
+// for approval says so and links to it instead of offering Edit; the page also lists what it
+// sent, and the approval engine refuses a change that another one overtook.
 
 export const Route = createFileRoute('/safety/sanctions')({
   validateSearch: sanctionsSearch,
@@ -183,6 +183,11 @@ function ReasonsTab({ onSent }: { onSent: (request: SentRequest) => void }) {
               <StatusBadge tone="info">{t('admin.sanctions.permanent')}</StatusBadge>
             </span>
           ) : null}
+          {row.pending_approval_id ? (
+            <span data-testid="reasons.waiting">
+              <StatusBadge tone="warning">{t('admin.sanctions.reason_waiting')}</StatusBadge>
+            </span>
+          ) : null}
         </span>
       ),
     },
@@ -234,7 +239,7 @@ function ReasonsTab({ onSent }: { onSent: (request: SentRequest) => void }) {
         </Panel>
       ) : null}
       {editing.kind === 'change' && !stored ? (
-        <Notice tone="warning" title={t('admin.sanctions.reason_gone')} />
+        <Notice live tone="warning" title={t('admin.sanctions.reason_gone')} />
       ) : null}
       {reasons.length === 0 ? (
         <div data-testid="reasons.empty">
@@ -247,16 +252,20 @@ function ReasonsTab({ onSent }: { onSent: (request: SentRequest) => void }) {
           rows={reasons}
           getRowId={(row) => row.code}
           getRowLabel={(row) => row.code}
-          rowActions={(row) => (
-            <Button
-              variant="ghost"
-              size="compact"
-              onClick={() => setEditing({ kind: 'change', code: row.code })}
-              data-testid="reasons.edit"
-            >
-              {t('admin.sanctions.edit')}
-            </Button>
-          )}
+          rowActions={(row) =>
+            row.pending_approval_id ? (
+              <ViewRequest id={row.pending_approval_id} />
+            ) : (
+              <Button
+                variant="ghost"
+                size="compact"
+                onClick={() => setEditing({ kind: 'change', code: row.code })}
+                data-testid="reasons.edit"
+              >
+                {t('admin.sanctions.edit')}
+              </Button>
+            )
+          }
           labels={dataTableLabels<SanctionReason>(reasons.length)}
           data-testid="reasons.table"
         />

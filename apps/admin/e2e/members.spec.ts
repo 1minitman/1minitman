@@ -108,6 +108,21 @@ test.describe('member directory', () => {
     await expect(table.getByRole('row')).toHaveCount(4);
   });
 
+  test('Clear all takes a typed search and the filters off the address (P-1108)', async ({
+    page,
+  }) => {
+    await open(page, '/members');
+    await page.getByRole('button', { name: 'More filters' }).click();
+    await page.getByTestId('members.filter-status-restricted').check();
+    await page.getByTestId('members.filter-apply').click();
+    await page.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('searchbox').first().fill('kofi');
+    await expect(page).toHaveURL(/q=kofi/);
+    await page.getByRole('button', { name: 'Clear all' }).click();
+    await expect(page).not.toHaveURL(/[?&](q|status)=/);
+    await expect(page.getByRole('searchbox').first()).toHaveValue('');
+  });
+
   test('without users.read: the console refuses the page and nothing is read', async ({ page }) => {
     const console = await open(page, '/members', { permissions: [] });
     await expect(page.getByRole('heading', { level: 1 })).toHaveText("You can't open this page");

@@ -8,12 +8,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
 import { ChoiceCards } from '@/components/set-up/choice-cards';
+import { useRuleCheck, type RuleRefusal } from '@/lib/abuse-rule-pack';
 import { toAppError, type AppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { dayOf, profileCalls, type Profile, type ProfilePatch } from '@/lib/profile';
-import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { charCount, NICKNAME_MAX } from '@/lib/sign-up/rules';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
@@ -38,6 +39,8 @@ const draftOf = (profile: Profile): Draft => ({
  * through MOD-03's `PUT /v1/me/nickname` (ruling R12), read-only with its next change date while
  * the cooldown runs. A contact detail in the bio is shown on the field (422); a stale version
  * (412) offers Reload, which reads the profile again and starts over. Saved, it goes back to PM1.
+ * A changed nickname or bio that the client rule pack refuses says so on the field as it is typed,
+ * in the API's words, and cannot be saved (GAP-MOD09-12, P-1194); the API checks it again anyway.
  */
 export default function AboutYou() {
   const t = useTranslate();
@@ -45,7 +48,7 @@ export default function AboutYou() {
   const queryClient = useQueryClient();
   const online = useIsOnline();
   const locale = usePreferencesStore((state) => state.locale);
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const profile = me.data?.profile ?? null;
   // Untouched, the form is the profile read; the first edit takes a copy (and a reload drops it).
   const [edited, setDraft] = useState<Draft | null>(null);
@@ -54,6 +57,8 @@ export default function AboutYou() {
   const [stale, setStale] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof Draft, string>>>({});
+  const checkNickname = useRuleCheck('nickname');
+  const checkBio = useRuleCheck('bio');
 
   if (!profile || !draft) {
     return (
@@ -83,6 +88,12 @@ export default function AboutYou() {
   const nicknameChanged = !cooldown && draft.nickname.trim() !== original.nickname;
   const dirty = Object.keys(change).length > 0 || nicknameChanged;
   const tooLong = charCount(draft.bio) > BIO_MAX || charCount(draft.nickname) > NICKNAME_MAX;
+  // What the API would refuse, said before saving: only a field that is being changed.
+  const nicknameRefusal = nicknameChanged ? checkNickname(draft.nickname.trim()) : null;
+  const bioRefusal = 'bio' in change ? checkBio(draft.bio) : null;
+  const refused = nicknameRefusal !== null || bioRefusal !== null;
+  const refusalText = (code: RuleRefusal | null, label: string) =>
+    code ? fillMessage(t(`error.field.${code}`), { label }) : null;
 
   const edit = (field: keyof Draft, value: string) => {
     setDraft({ ...draft, [field]: value });
@@ -95,7 +106,7 @@ export default function AboutYou() {
   };
 
   const save = async () => {
-    if (saving || !dirty || tooLong) return;
+    if (saving || !dirty || tooLong || refused) return;
     setSaving(true);
     setFailure(null);
     setFieldErrors({});
@@ -177,7 +188,7 @@ export default function AboutYou() {
                     })
                   : t('pm3.nickname.hint')
               }
-              error={fieldErrors.nickname ?? null}
+              error={fieldErrors.nickname ?? refusalText(nicknameRefusal, t('pm3.nickname.name'))}
               testID="pm3.nickname"
             />
             <TextField
@@ -189,6 +200,7 @@ export default function AboutYou() {
               hint={fillMessage(t('pm3.bio.count'), { count: charCount(draft.bio), max: BIO_MAX })}
               error={
                 fieldErrors.bio ??
+                refusalText(bioRefusal, t('pm3.bio.name')) ??
                 (charCount(draft.bio) > BIO_MAX
                   ? fillMessage(t('error.field.too_long'), { label: t('pm3.bio'), max: BIO_MAX })
                   : null)
@@ -213,7 +225,7 @@ export default function AboutYou() {
             <Button
               label={t(saving ? 'pm3.saving' : 'pm3.save')}
               testID="pm3.save"
-              disabled={!dirty || saving || tooLong || stale || online === false}
+              disabled={!dirty || saving || tooLong || refused || stale || online === false}
               onPress={() => void save()}
             />
             {online === false ? (

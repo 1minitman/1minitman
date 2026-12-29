@@ -150,7 +150,7 @@ function VerifyDialog({
     >
       {request.isSuccess ? (
         <div data-testid="chain.verify-asked">
-          <Notice tone="success" title={t('admin.audit.verify_asked')}>
+          <Notice live tone="success" title={t('admin.audit.verify_asked')}>
             {t('admin.audit.verify_asked_body')}
           </Notice>
         </div>

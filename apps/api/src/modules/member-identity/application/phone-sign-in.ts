@@ -9,6 +9,7 @@ import type { IntegrityVerifier } from './credential-ports';
 import type { CodePhoneSender, CodeSent } from './member-sign-in';
 import type { OtpService } from './otp-service';
 import { phoneSignInBlocked, type SimSwapSignal } from './sim-swap';
+import type { SmsGate } from './sms-gate';
 import type { SignInInput, SignInMember, SignInOutcome, SignInStore } from './sign-in';
 import { refuseBannedDevice, type DeviceBans } from './device-bans';
 
@@ -67,6 +68,13 @@ export interface PhoneSignInDeps {
   appEnv: string;
   /** `SIM_SWAP_SIGNAL`; unset (`off`) asks nothing. */
   simSwap?: SimSwapSignal;
+  /**
+   * P-1051 (TRX-827): a number outside `sms.allowed_countries` is refused at start for every
+   * number alike (422 `not_allowed`, before any lookup of the account); a code that would be sent
+   * counts `sms.country` and `sms.global` off the request path, and is not sent over either.
+   * Absent (tests of other parts), no check.
+   */
+  smsGate?: SmsGate;
   logger: Logger;
 }
 
@@ -179,6 +187,8 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
       identifierHash: sha256(input.e164),
       fingerprint,
     });
+    // P-1051: by the number alone, so the answer is the same whether or not it signs anyone in.
+    const country = deps.smsGate ? await deps.smsGate.country(input.e164, 'e164') : null;
     const account = await deps.store.accountByPhone(input.e164);
     // The decoy is issued exactly as a real code: same counters, cool-down and row (GAP-MOD03-37).
     const issued = await deps.otp.issue({
@@ -201,10 +211,27 @@ export const createPhoneSignIn = (deps: PhoneSignInDeps) => {
           locale: account.locale,
           expiresAt: issued.expiresAt,
         });
-      // Without a signal the code leaves at once, exactly as before the signal existed.
-      const sending = deps.simSwap
-        ? mayReceiveCode(account, issued.challengeId).then((ok) => (ok ? send() : undefined))
-        : send();
+      // P-1051: the paid send is counted per country and in total; over a cap (or with the limiter
+      // unanswered) no code leaves, and the member asks again after the cool-down. Off the request
+      // path, as the send is, so a decoy is never told apart by a refusal.
+      const gate = deps.smsGate;
+      const withinCaps = async () => {
+        if (!gate || country === null) return true;
+        const counted = await gate.tryCount(country);
+        if (counted.outcome === 'allowed') return true;
+        deps.logger.warn('phone sign-in code not sent: SMS cap', {
+          challengeId: issued.challengeId,
+          outcome: counted.outcome,
+        });
+        return false;
+      };
+      // Without a signal or a gate the code leaves at once, exactly as before either existed.
+      const sending =
+        deps.simSwap || gate
+          ? (deps.simSwap ? mayReceiveCode(account, issued.challengeId) : Promise.resolve(true))
+              .then((ok) => (ok ? withinCaps() : false))
+              .then((ok) => (ok ? send() : undefined))
+          : send();
       void sending.catch((error: unknown) => {
         deps.logger.error('phone sign-in code not sent', {
           challengeId: issued.challengeId,

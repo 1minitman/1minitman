@@ -1,5 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { constantTimeEqual, type WebhookVendor } from '../../../platform/webhooks';
+import type { Logger } from '../../../platform/logger';
+import {
+  constantTimeEqual,
+  unconfiguredVendor,
+  type WebhookIntake,
+  type WebhookVendor,
+} from '../../../platform/webhooks';
 
 // `/webhooks/twilio-sms` (MOD-13-API-07, P-0586, TRX-371): a trusted contact's reply by SMS
 // (rule 15). Twilio posts the inbound message as a form and signs it in `X-Twilio-Signature`:
@@ -81,4 +87,39 @@ export const createTwilioSmsWebhookVendor = (options: TwilioSmsWebhookOptions): 
     },
     handles: (eventType) => eventType === 'sms.inbound',
   };
+};
+
+/**
+ * Registers `/webhooks/twilio-sms`: on only with Twilio's auth token and the API's public URL (the
+ * signature covers the full URL). Without either the route answers the same 503 as every
+ * unconfigured vendor (P-1038, L9), so Twilio retries and nothing unsigned is ever taken; the
+ * missing names are logged once at start outside local, never a value.
+ */
+export const registerTwilioSmsWebhook = ({
+  env,
+  webhooks,
+  logger,
+}: {
+  env: { APP_ENV: string; TWILIO_AUTH_TOKEN?: string; PUBLIC_API_URL?: string };
+  webhooks: WebhookIntake;
+  logger: Logger;
+}): void => {
+  if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
+    webhooks.register(
+      createTwilioSmsWebhookVendor({
+        authToken: env.TWILIO_AUTH_TOKEN,
+        publicApiUrl: env.PUBLIC_API_URL,
+      }),
+    );
+    return;
+  }
+  webhooks.register(unconfiguredVendor('twilio', TWILIO_SMS_WEBHOOK_PATH));
+  if (env.APP_ENV !== 'local') {
+    logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
+      missing: [
+        ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
+        ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
+      ],
+    });
+  }
 };

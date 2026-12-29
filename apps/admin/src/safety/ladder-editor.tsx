@@ -1,7 +1,15 @@
 import { RESTRICTION_SCOPES } from '@1minitman/contracts';
-import { Button, Field, Notice, Select, TextArea, TextInput } from '@1minitman/ui-web';
+import {
+  Button,
+  Field,
+  Notice,
+  Select,
+  TextArea,
+  TextInput,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState } from 'react';
-import type { SentRequest } from '../access/rbac-ui';
+import { ViewRequest, type SentRequest } from '../access/rbac-ui';
 import { t } from '../lib/i18n';
 import { problemMessage, type ApiProblem } from '../lib/problem';
 import {
@@ -17,8 +25,8 @@ import {
   type LadderDraft,
   type LadderFormProblem,
   type LadderStepAction,
+  type AdminSanctionsLadder,
   type SanctionCategory,
-  type SanctionsLadder,
   type StepDraft,
 } from '../lib/sanctions';
 import { useSanctionActions } from './sanction-actions';
@@ -35,16 +43,16 @@ const STEP_ACTIONS: readonly LadderStepAction[] = ['warn', 'restrict', 'suspend'
 // A16's ladder editor (MOD-09-ADM-03 part b, P-0794; rules 26–27; coordinator, 22 Dec 2026). Every
 // category with its look-back and steps, in order. Rule 27's problems (the shared check the API
 // runs) show where they are as the ladder is edited, so a seeded category with no steps says so
-// from the start (GAP-MOD09-13). The whole ladder is sent for approval with the version read; the
-// page cannot see a change already waiting (GAP-MOD09-93), and the approval engine refuses one
-// that another change overtook.
+// from the start (GAP-MOD09-13). The whole ladder is sent for approval with the version read.
+// P-1204 (GAP-MOD09-93): while a change waits for approval, the page says so, links to it and
+// sends no second one; the approval engine still refuses one that another change overtook.
 
 export function LadderEditor({
   ladder,
   onSent,
   onReload,
 }: {
-  ladder: SanctionsLadder;
+  ladder: AdminSanctionsLadder;
   onSent: (request: SentRequest) => void;
   onReload: () => void;
 }) {
@@ -56,6 +64,7 @@ export function LadderEditor({
   const [server, setServer] = useState<ApiProblem | undefined>();
   const problems = ladderDraftProblems(draft);
   const changed = changedCategories(draft, ladder);
+  const waiting = ladder.pending_approval_id;
 
   const setCategory = (
     category: SanctionCategory,
@@ -67,10 +76,16 @@ export function LadderEditor({
   const setSteps = (category: SanctionCategory, steps: StepDraft[]) =>
     setCategory(category, { steps });
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setShown(true);
     setServer(undefined);
-    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) return;
+    if (waiting) return;
+    if (problems.length > 0 || changed.length === 0 || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = await actions.changeLadder(ladder, draft, reason);
     if (outcome.kind === 'sent') {
       setReason('');
@@ -101,7 +116,7 @@ export function LadderEditor({
     >
       {stale ? (
         <div data-testid="ladder.stale">
-          <Notice tone="warning" title={t('admin.sanctions.ladder_stale')}>
+          <Notice live tone="warning" title={t('admin.sanctions.ladder_stale')}>
             <Button variant="secondary" size="compact" type="button" onClick={onReload}>
               {t('admin.sanctions.load_latest')}
             </Button>
@@ -130,6 +145,14 @@ export function LadderEditor({
         data-testid="ladder.send_panel"
       >
         <h2 className="text-heading-sm font-bold">{t('admin.sanctions.ladder_send_title')}</h2>
+        {waiting ? (
+          <div data-testid="ladder.waiting">
+            <Notice tone="info" title={t('admin.sanctions.ladder_waiting_title')}>
+              <p>{t('admin.sanctions.ladder_waiting_body')}</p>
+              <ViewRequest id={waiting} />
+            </Notice>
+          </div>
+        ) : null}
         <p className="text-body-sm" data-testid="ladder.changed">
           {changed.length === 0
             ? t('admin.sanctions.ladder_unchanged')
@@ -168,7 +191,9 @@ export function LadderEditor({
         <div className="flex flex-wrap gap-2">
           <Button
             type="submit"
-            disabled={actions.busy || changed.length === 0 || problems.length > 0}
+            disabled={
+              actions.busy || waiting !== null || changed.length === 0 || problems.length > 0
+            }
             data-testid="ladder.send"
           >
             {t('admin.sanctions.send_for_approval')}
@@ -229,7 +254,8 @@ function CategoryEditor({
       data-testid={`ladder.category.${category}`}
       aria-labelledby={`ladder-${category}`}
     >
-      <h3 id={`ladder-${category}`} className="flex items-center gap-2 font-bold">
+      {/* P-1080 (TRX-856): an h2 like the send panel's, so no level is skipped under the h1. */}
+      <h2 id={`ladder-${category}`} className="flex items-center gap-2 font-bold">
         {categoryLabel(category)}
         <span className="font-mono text-caption text-fg-2">{category}</span>
         {changed ? (
@@ -237,7 +263,7 @@ function CategoryEditor({
             {t('admin.sanctions.changed')}
           </span>
         ) : null}
-      </h3>
+      </h2>
       <Field
         label={t('admin.sanctions.lookback')}
         hint={t('admin.sanctions.lookback_hint')}
@@ -273,7 +299,7 @@ function CategoryEditor({
             return (
               <li
                 key={index}
-                className="flex flex-col gap-2 rounded-md bg-surface-2 p-3"
+                className="flex flex-col gap-2 rounded-md bg-surface p-3"
                 data-testid="ladder.step"
               >
                 <div className="flex flex-wrap items-end gap-3">

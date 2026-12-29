@@ -255,7 +255,6 @@ describe('two gateway instances on one relay (the done-when)', () => {
           effectKey: null,
           meetupId: null,
           safetyVerdict: 'clean',
-          safetyFlags: [],
           createdAt: T,
           cursorKey: '1',
           deletedAt: null,

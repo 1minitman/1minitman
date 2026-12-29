@@ -94,15 +94,15 @@ describe.skipIf(!ready)('MOD-10 Drizzle models on PostgreSQL', () => {
       gold_monthly: 975,
     });
     const matrix = await admin.db.select().from(roleEntitlements);
-    expect(matrix).toHaveLength(25 * 5);
+    expect(matrix).toHaveLength(26 * 5); // 0303 (P-1034): discovery.incognito
   });
 
-  test('compare rows: 25, each naming its entitlement (0113)', async () => {
+  test('compare rows: 26, each naming its entitlement (0113; 0303 adds discovery.incognito)', async () => {
     const rows = await admin.db
       .select({ key: planCompareRows.key, entitlement: planCompareRows.entitlementKey })
       .from(planCompareRows)
       .orderBy(asc(planCompareRows.sort));
-    expect(rows).toHaveLength(25);
+    expect(rows).toHaveLength(26);
     expect(rows[0]).toEqual({
       key: 'discovery_specs_per_day',
       entitlement: 'discovery.specs_per_day',

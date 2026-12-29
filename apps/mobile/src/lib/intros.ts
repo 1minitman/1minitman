@@ -41,7 +41,7 @@ export const RING_WARN_S = 10;
 
 type Call = (
   path: string,
-  init: { params: { path: { id: string } }; body?: unknown },
+  init: { params: { path: { id: string }; header?: Record<string, string> }; body?: unknown },
 ) => Promise<{ data?: unknown }>;
 export interface IntrosClient {
   POST: Call;
@@ -49,41 +49,55 @@ export interface IntrosClient {
 
 export interface IntroCalls {
   open: (sessionId: string) => Promise<IntroSession>;
-  sendText: (sessionId: string, body: string) => Promise<IntroMessage>;
+  /** P-1168: `key` is the action's `Idempotency-Key`, so a retry gets the first answer back. */
+  sendText: (sessionId: string, body: string, key?: string) => Promise<IntroMessage>;
   /** MF2 (P-0863): one uploaded `voice_intro` note. */
-  sendVoice: (sessionId: string, mediaId: string) => Promise<IntroMessage>;
-  decide: (sessionId: string, decision: IntroDecision) => Promise<IntroDecisionResult>;
-  skip: (sessionId: string) => Promise<IntroSkipResult>;
+  sendVoice: (sessionId: string, mediaId: string, key?: string) => Promise<IntroMessage>;
+  decide: (
+    sessionId: string,
+    decision: IntroDecision,
+    key?: string,
+  ) => Promise<IntroDecisionResult>;
+  skip: (sessionId: string, key?: string) => Promise<IntroSkipResult>;
 }
 
-const at = (id: string) => ({ params: { path: { id } } });
+const at = (id: string, key?: string) => ({
+  params: { path: { id }, ...(key ? { header: { 'idempotency-key': key } } : {}) },
+});
 
 export const createIntroCalls = (client: IntrosClient): IntroCalls => ({
   open: async (id) =>
     parseResponse(IntroSessionSchema, (await client.POST('/v1/intros/{id}/open', at(id))).data),
-  sendText: async (id, body) =>
-    parseResponse(
-      IntroMessageSchema,
-      (await client.POST('/v1/intros/{id}/message', { ...at(id), body: { kind: 'text', body } }))
-        .data,
-    ),
-  sendVoice: async (id, mediaId) =>
+  sendText: async (id, body, key) =>
     parseResponse(
       IntroMessageSchema,
       (
         await client.POST('/v1/intros/{id}/message', {
-          ...at(id),
+          ...at(id, key),
+          body: { kind: 'text', body },
+        })
+      ).data,
+    ),
+  sendVoice: async (id, mediaId, key) =>
+    parseResponse(
+      IntroMessageSchema,
+      (
+        await client.POST('/v1/intros/{id}/message', {
+          ...at(id, key),
           body: { kind: 'voice', media_id: mediaId },
         })
       ).data,
     ),
-  decide: async (id, decision) =>
+  decide: async (id, decision, key) =>
     parseResponse(
       IntroDecisionResultSchema,
-      (await client.POST('/v1/intros/{id}/decision', { ...at(id), body: { decision } })).data,
+      (await client.POST('/v1/intros/{id}/decision', { ...at(id, key), body: { decision } })).data,
     ),
-  skip: async (id) =>
-    parseResponse(IntroSkipResultSchema, (await client.POST('/v1/intros/{id}/skip', at(id))).data),
+  skip: async (id, key) =>
+    parseResponse(
+      IntroSkipResultSchema,
+      (await client.POST('/v1/intros/{id}/skip', at(id, key))).data,
+    ),
 });
 
 export const introCalls = createIntroCalls(api as unknown as IntrosClient);

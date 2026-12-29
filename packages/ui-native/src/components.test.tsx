@@ -66,7 +66,9 @@ describe('Button', () => {
     expect(screen.getByTestId('test.primary').props.className).toContain('bg-inverse-bg');
     expect(screen.getByTestId('test.secondary').props.className).toContain('border-border-strong');
     // 48 px high: above the 44 px touch target.
-    expect(screen.getByTestId('test.primary').props.className).toContain('h-12');
+    // P-1075 (1MM-STD-03 section 7.1): at least 48 px, and it grows with the text: never a fixed height.
+    expect(screen.getByTestId('test.primary').props.className).toContain('min-h-12');
+    expect(screen.getByTestId('test.primary').props.className).not.toMatch(/(^| )h-\d/);
   });
 });
 
@@ -123,5 +125,18 @@ describe('theme', () => {
       </ThemeProvider>,
     );
     expect(screen.getByText('Inside')).toBeTruthy();
+  });
+});
+
+describe('Button, a long label (P-1075; P-1081 M-18)', () => {
+  it('wraps and grows rather than clip: no fixed height, no line limit, centred', async () => {
+    const label = 'Accepter la demande de Chukwuemeka Adebayo-Okonkwo et ouvrir la conversation';
+    await render(<Button label={label} testID="test.long" />);
+    const button = screen.getByTestId('test.long');
+    expect(button.props.className).toContain('min-h-12');
+    expect(button.props.className).not.toMatch(/(^| )h-\d/);
+    const text = screen.getByText(label);
+    expect(text.props.numberOfLines).toBeUndefined();
+    expect(text.props.className).toContain('text-center');
   });
 });

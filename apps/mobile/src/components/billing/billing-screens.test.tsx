@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import type { ReactElement } from 'react';
+import { usePreventScreenCapture } from 'expo-screen-capture';
 import { Linking } from 'react-native';
 import BillingHub from '@/app/billing';
 import CancelPlan from '@/app/billing/cancel';
@@ -26,6 +27,7 @@ import { lapse } from '@/lib/lapse.test-support';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
 import { reportError } from '@/lib/sentry';
+import { useFlagsStore } from '@/stores/flags';
 
 // MOD-10-MOB-03 (P-0899): the hub, BL2, BL3, BL4, BL5 and BL7 against a stand-in API.
 const mockRouter = { push: jest.fn(), replace: jest.fn(), back: jest.fn() };
@@ -38,6 +40,11 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn(async () => ({})) }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+jest.mock('expo-screen-capture', () => ({
+  usePreventScreenCapture: jest.fn(),
+  enableAppSwitcherProtectionAsync: jest.fn(() => Promise.resolve()),
+  disableAppSwitcherProtectionAsync: jest.fn(() => Promise.resolve()),
+}));
 jest.mock('@/lib/auth/session', () => ({ unsignedApi: { GET: jest.fn() } }));
 jest.mock('@/lib/lapse', () => ({
   ...jest.requireActual('@/lib/lapse'),
@@ -88,6 +95,8 @@ const web = (over = {}) =>
 let openURL: jest.SpyInstance;
 afterEach(() => client?.clear());
 beforeEach(() => {
+  // P-1110: these tests describe the link-out allowed; the flag-off state has its own tests.
+  useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': true });
   jest.clearAllMocks();
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
   openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
@@ -208,7 +217,7 @@ describe('BL1 plan & billing (P-0908)', () => {
     });
     await show(<BillingHub />);
     expect(screen.getByTestId('bl1.billedVia')).toHaveTextContent('Billed on the web');
-    expect(screen.getByTestId('bl1.card')).toHaveTextContent('Visa •••• 4242 · Expires 08/28');
+    expect(screen.getByTestId('bl1.card')).toHaveTextContent(/^Visa •••• 4242 · Expires 08\/28/);
     expect(screen.queryByTestId('bl1.card.change')).toBeNull();
     expect(screen.queryByTestId('billing.cancel')).toBeNull();
     await screen.unmount();
@@ -216,6 +225,22 @@ describe('BL1 plan & billing (P-0908)', () => {
     await show(<BillingHub />);
     await fireEvent.press(screen.getByTestId('bl1.card.change'));
     expect(openURL).toHaveBeenCalledWith(WEB);
+    expect(screen.getByTestId('billing.cancel')).toBeOnTheScreen();
+  });
+
+  it('with the link-out off: no change-card link, plain words instead; cancel stays (P-1110)', async () => {
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    withWebApp(WEB);
+    calls.billing.mockResolvedValue({
+      ...web(),
+      payment_method: { brand: 'Visa', last4: '4242', exp_month: 8, exp_year: 2028 },
+    });
+    await show(<BillingHub />);
+    expect(screen.queryByTestId('bl1.card.change')).toBeNull();
+    expect(screen.getByTestId('bl1.card.manageOnWeb')).toHaveTextContent(
+      'Manage your payment on the 1minitman website.',
+    );
+    // Cancelling stays easy: it is not a purchase (coordinator, 26 Dec 2026).
     expect(screen.getByTestId('billing.cancel')).toBeOnTheScreen();
   });
 
@@ -428,6 +453,21 @@ describe('BL5 payment did not go through', () => {
     await show(<Grace />);
     expect(screen.getByTestId('bl5.none')).toBeOnTheScreen();
   });
+
+  it('with the link-out off: a web plan gets no update link, plain words instead (P-1110)', async () => {
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    withWebApp(WEB);
+    calls.billing.mockResolvedValue({
+      ...grace(7 * DAY, { billed_via: 'flutterwave' }),
+      store_manage_url: null,
+    });
+    await show(<Grace />);
+    expect(screen.queryByTestId('bl5.update')).toBeNull();
+    expect(screen.getByTestId('bl5.manageOnWeb')).toHaveTextContent(
+      'Manage your payment on the 1minitman website.',
+    );
+    expect(openURL).not.toHaveBeenCalled();
+  });
 });
 
 describe('BL7 the Premium trial', () => {
@@ -448,6 +488,18 @@ describe('BL7 the Premium trial', () => {
     expect(screen.queryByTestId('bl7.start')).toBeNull();
   });
 
+  it('with the link-out off: no Start on the web, an honest line instead (P-1110)', async () => {
+    useFlagsStore.getState().setFlags({ 'payments.flutterwave_link_out': false });
+    withWebApp(WEB);
+    calls.trial.mockResolvedValue(eligibility({ eligible: true, reason: null, trial_days: 7 }));
+    await show(<Trial />);
+    expect(screen.queryByTestId('bl7.start')).toBeNull();
+    expect(screen.getByTestId('bl7.start.unavailable')).toHaveTextContent(
+      "Buying a plan isn't available in this app yet.",
+    );
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
   it('a web trial: its end, and Cancel trial through the API', async () => {
     calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
     calls.billing.mockResolvedValue(billing({ plan: 'free', subscription: null }));
@@ -460,6 +512,23 @@ describe('BL7 the Premium trial', () => {
     await flush();
     expect(calls.cancelTrial).toHaveBeenCalledTimes(1);
     expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it('P-1167: offline, Cancel trial is off and says why; nothing is sent', async () => {
+    calls.trial.mockResolvedValue(eligibility({ trial: runningTrial(3 * DAY) }));
+    calls.billing.mockResolvedValue(billing({ plan: 'free', subscription: null }));
+    await show(<Trial />);
+    await act(async () => useNetworkStore.setState({ online: false }));
+    expect(screen.getByTestId('bl7.cancel')).toBeDisabled();
+    expect(screen.getByTestId('bl7.offline')).toHaveTextContent(
+      "You're offline. Check your connection and try again.",
+    );
+    await fireEvent.press(screen.getByTestId('bl7.cancel'));
+    await flush();
+    expect(calls.cancelTrial).not.toHaveBeenCalled();
+    await act(async () => useNetworkStore.setState({ online: true }));
+    expect(screen.getByTestId('bl7.cancel')).toBeEnabled();
+    expect(screen.queryByTestId('bl7.offline')).toBeNull();
   });
 
   it('a store trial is cancelled in the store; the last day offers Keep Premium on the web', async () => {
@@ -563,5 +632,20 @@ describe('BL1 on hold opens the store only over https (P-1011)', () => {
     expect(screen.getByTestId('bl1.notice.on_hold')).toBeOnTheScreen();
     expect(screen.queryByTestId('bl1.notice.action')).toBeNull();
     expect(openURL).not.toHaveBeenCalled();
+  });
+});
+
+describe('payment screens are protected from capture (P-1044, STD-12 section 3.4)', () => {
+  it.each([
+    ['BL1', () => <BillingHub />],
+    ['BL2', () => <BillingHistory />],
+    ['BL3', () => <CancelPlan />],
+    ['BL4', () => <PlanChanged />],
+    ['BL5', () => <Grace />],
+    ['BL7', () => <Trial />],
+  ] as const)('%s', async (_name, ui) => {
+    jest.mocked(usePreventScreenCapture).mockClear();
+    await show(ui());
+    expect(usePreventScreenCapture).toHaveBeenCalledWith(expect.stringMatching(/^payment:/));
   });
 });

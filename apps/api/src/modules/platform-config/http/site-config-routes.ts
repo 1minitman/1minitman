@@ -1,5 +1,6 @@
 import { publicConfigRoute } from '@1minitman/contracts/routes';
 import type { MiddlewareHandler } from 'hono';
+import { cacheFor } from '../../../platform/http/cache';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
@@ -21,7 +22,7 @@ export const unavailableSiteConfig: SiteConfig = {
 export const mountSiteConfigRoutes = (router: Router, deps: { siteConfig: SiteConfig }): Router => {
   router.openapi(publicConfigRoute, async (c) => {
     const body = await deps.siteConfig.read();
-    c.header('Cache-Control', PUBLIC_CONFIG_CACHE_CONTROL);
+    cacheFor(c, PUBLIC_CONFIG_CACHE_CONTROL);
     return c.json(body, 200);
   });
   return router;

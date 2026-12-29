@@ -1,16 +1,19 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
+import { Linking } from 'react-native';
 import { VoicePlayer, VoiceRecorder, clockMs } from '@/components/chat/voice-note';
 import { useConfigStore } from '@/lib/config';
 import { uploadMedia } from '@/lib/media-upload';
 
 // P-0863: the voice note's recorder and player against a stand-in recorder, player and upload.
 const mockRecorder = {
-  phase: 'idle' as 'idle' | 'denied' | 'recording' | 'recorded',
+  phase: 'idle' as 'idle' | 'primer' | 'denied' | 'recording' | 'recorded',
   recording: null as { uri: string; durationMs: number } | null,
   elapsedMs: 0,
   start: jest.fn(),
+  allow: jest.fn(),
+  notNow: jest.fn(),
   stop: jest.fn(),
   discard: jest.fn(),
 };
@@ -92,6 +95,32 @@ describe('the voice recorder', () => {
     expect(onCancel).toHaveBeenCalled();
   });
 
+  // P-1192 (TRX-966, store S17).
+  it('without the microphone, Open Settings opens the app’s page; a failure changes nothing', async () => {
+    mockRecorder.phase = 'denied';
+    const settings = jest
+      .spyOn(Linking, 'openSettings')
+      .mockRejectedValue(new Error('no settings'));
+    await show(recorder());
+    await fireEvent.press(screen.getByRole('button', { name: 'Open Settings' }));
+    expect(settings).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('v.denied')).toBeOnTheScreen();
+  });
+
+  it('never asked: the primer, whose Allow asks and Not now goes back', async () => {
+    mockRecorder.phase = 'primer';
+    await show(recorder());
+    expect(screen.getByTestId('v.primer.body')).toHaveTextContent(
+      /uses the microphone only while you record/,
+    );
+    expect(screen.queryByTestId('v.record')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Allow microphone' }));
+    expect(mockRecorder.allow).toHaveBeenCalledTimes(1);
+    expect(mockRecorder.notNow).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByRole('button', { name: 'Not now' }));
+    expect(mockRecorder.notNow).toHaveBeenCalledTimes(1);
+  });
+
   it('recorded: play it back, record again, or send: uploaded as recorded, then handed on', async () => {
     Object.assign(mockRecorder, {
       phase: 'recorded',
@@ -110,9 +139,36 @@ describe('the voice recorder', () => {
       expect.objectContaining({ maxBytes: expect.objectContaining({ chat_voice: 2_097_152 }) }),
       expect.anything(),
       expect.any(Function),
+      undefined,
+      expect.any(AbortSignal),
     );
     expect(onUploaded).toHaveBeenCalledWith('v1', 7_000);
     expect(mockRecorder.discard).toHaveBeenCalled();
+  });
+
+  it('P-1185: Cancel stops an upload under way, clears its row, and hands nothing on', async () => {
+    Object.assign(mockRecorder, {
+      phase: 'recorded',
+      recording: { uri: 'file:///n.m4a', durationMs: 7_000 },
+    });
+    let signal: AbortSignal | undefined;
+    upload.mockImplementation(
+      (_file, _limits, _ports, onState, _plan, given) =>
+        new Promise((resolve) => {
+          signal = given;
+          onState?.({ phase: 'uploading', progress: 0.5 });
+          given?.addEventListener('abort', () => resolve({ phase: 'failed', error: {} } as never));
+        }),
+    );
+    await show(recorder());
+    await fireEvent.press(screen.getByTestId('v.use'));
+    await flush();
+    await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+    await flush();
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByTestId('pm1.upload.uploading')).toBeNull();
+    expect(screen.queryByTestId('pm1.upload.error')).toBeNull();
+    expect(onUploaded).not.toHaveBeenCalled();
   });
 
   it('a refused upload says why and hands nothing on', async () => {

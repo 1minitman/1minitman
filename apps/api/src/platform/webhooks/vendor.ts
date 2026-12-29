@@ -38,10 +38,26 @@ export interface WebhookVendor {
   /**
    * False while the vendor cannot verify anything (its secret is not set): the route answers 503
    * `dependency_unavailable` before reading the body and stores nothing (GAP-MOD10-25). Left out,
-   * the vendor is always available; a vendor with no route instead answers 404.
+   * the vendor is always available. A path no vendor registered answers 404, so a vendor whose
+   * secret is unset still registers (`unconfiguredVendor()`): the vendor gets the 503 and retries.
    */
   available?(): boolean;
 }
+
+/**
+ * P-1038 (TRX-814, L9): the route of a vendor whose secret is not set. It answers the same 503
+ * `dependency_unavailable` as every unconfigured vendor, before the body is read, and stores and
+ * verifies nothing, so the vendor keeps retrying until the secret is set (a 404 would tell it to
+ * give up). The body names nothing beyond the path.
+ */
+export const unconfiguredVendor = (provider: WebhookProvider, path: string): WebhookVendor => ({
+  provider,
+  path,
+  available: () => false,
+  verify: () => false,
+  parse: () => null,
+  handles: () => false,
+});
 
 /** Compares two secrets or digests in constant time; a length difference is simply unequal. */
 export const constantTimeEqual = (a: string | Uint8Array, b: string | Uint8Array): boolean => {

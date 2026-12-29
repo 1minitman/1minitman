@@ -43,8 +43,8 @@ export const NOTIFICATION_ARGUMENTS = {
   amount: { sample: '$9.75', meaning: 'A price with its currency' },
   receipt: { sample: '1MM-2026-R60417', meaning: 'A receipt number' },
   days: { sample: '7', meaning: 'Days of the renewal retry window (billing.grace_days)' },
-  date: { sample: '1 Dec', meaning: 'A day, in the member’s locale' },
-  until: { sample: '24 Nov', meaning: 'The last day of the renewal retry window' },
+  date: { sample: '1 Dec 2026', meaning: 'A day, in the member’s locale' },
+  until: { sample: '24 Nov 2026', meaning: 'The last day of the renewal retry window' },
   store: {
     sample: 'the App Store',
     meaning: 'Where the plan is billed (the App Store, Google Play)',
@@ -55,6 +55,11 @@ export const NOTIFICATION_ARGUMENTS = {
   minutes: { sample: '10', meaning: 'Minutes a code is valid (otp.ttl_minutes)' },
   reference: { sample: 'C-20481', meaning: 'A form submission’s reference' },
   role: { sample: 'Product designer', meaning: 'A job’s title' },
+  photos: {
+    sample: ' It includes 2 photos, and confirming agrees to them being used too.',
+    meaning:
+      'W08: how many photos a shared story includes (`w08.photos`, rendered by the enqueuer, after a space), or empty when none (P-1179)',
+  },
   link: {
     sample: 'https://1minitman.com/waitlist/confirm?t=sample',
     meaning:
@@ -112,7 +117,8 @@ export const TEMPLATE_COPY: Record<TemplateCode, TemplateCopy> = {
   W05: { arguments: ['reference'], email: false, source: 'provisional' },
   W06: { arguments: ['role'], email: false, source: 'provisional' },
   W07: { arguments: ['role', 'name', 'link'], email: false, source: 'provisional' },
-  W08: { arguments: ['link'], email: false, source: 'provisional' },
+  // P-1179 (migration 0343): `photos`, the line on the story's photos (`w08.photos`), or empty.
+  W08: { arguments: ['photos', 'link'], email: false, source: 'provisional' },
   // P-0871 (migration 0291): the investor document link; a placeholder until GAP-MOD15-15.
   W09: { arguments: ['link'], email: false, source: 'placeholder' },
 };
@@ -141,6 +147,26 @@ export const ARGUMENT_COPY = {
   /** N18's `city` when the device's city is not known (P-0309, GAP-MOD03-90). */
   'n18.city.unknown': { template: 'N18', argument: 'city' },
 } as const satisfies Record<string, { template: TemplateCode; argument: NotificationArgument }>;
+
+/**
+ * Copy the enqueuer renders with arguments of its own and passes, rendered, as one argument of a
+ * template (P-1179, TRX-953): a key of its own in the bundle and in `i18n_strings` (migration
+ * 0343), ICU, taking only the arguments listed. Unlike `ARGUMENT_COPY` it is not plain text.
+ */
+export const ARGUMENT_LINE_COPY = {
+  /**
+   * W08's `photos` when the share attached photos: a partner's confirmation covers them only when
+   * the e-mail says so, with the count (coordinator, 28 Dec 2026). Placeholder (GAP-MOD15-38).
+   */
+  'w08.photos': { template: 'W08', argument: 'photos', arguments: ['count'] },
+} as const satisfies Record<
+  string,
+  {
+    template: TemplateCode;
+    argument: NotificationArgument;
+    arguments: readonly NotificationArgument[];
+  }
+>;
 
 /**
  * The push text in discreet mode (MOD-11 rule 9, [CN notif-rules]; MOD-11-WRK-02a, TRX-191): it

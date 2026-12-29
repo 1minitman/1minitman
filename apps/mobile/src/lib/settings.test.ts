@@ -56,6 +56,9 @@ const SETTINGS = {
   show_plan_ring: true,
   send_read_receipts: true,
   locale: 'en',
+  // P-1034 (TRX-810): D17's profile switches.
+  show_distance: true,
+  incognito: false,
   // #372's field (TRX-196): the answer parses with it once that merges, and is ignored before.
   coach_tips_done_at: null,
 };
@@ -145,6 +148,8 @@ describe('D17 row rules', () => {
       // GD3 (P-0915).
       safetyBriefing: '/upgrade/safety-briefing',
       international: '/upgrade/international',
+      // D1·F (P-1189).
+      filters: '/filters',
     });
     expect(settingsLink('security')).toBe('/settings/security');
     expect(settingsLink('plan')).toBe('/billing');

@@ -82,6 +82,10 @@ test('the saved preferences, edited; Save sends the whole document, untouched fi
   expect(screen.getByTestId('filters.distance')).toHaveTextContent('25 km');
   await press('filters.distance.more');
   await press('filters.ageMax.less');
+  // P-1075: an unselected chip is outlined in border-strong (3:1 or more), not border.
+  expect(screen.getByTestId('filters.showMe.men').props.className).toContain(
+    'border-border-strong',
+  );
   await press('filters.showMe.both');
   await press('filters.intention.friends');
   await press('filters.save');

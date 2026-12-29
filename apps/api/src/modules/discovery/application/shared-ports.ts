@@ -1,3 +1,10 @@
+import {
+  signEach,
+  type PhotoVariant,
+  type PhotoVariantUrls,
+  type SignedWithVariants,
+} from '../../member-profile/application/photo-variants';
+
 // Ports the discovery routes share (MOD-07). MOD-07-API-04 (P-0430) adds `RestrictionCheck`;
 // P-0428 (the deck) adds `CardPhotoSigner` and `SpecConsent` here.
 
@@ -15,14 +22,44 @@ export interface RestrictionCheck {
 
 /**
  * MOD-04's variant signer (#400, TRX-219): a short-lived GET for a member's processed photo, from
- * the variants bucket only; null when the asset has no signable rendition.
+ * the variants bucket only; null when the asset has no signable rendition. With `variant`
+ * (P-1106, TRX-880) that named size only, null when the asset has none.
  */
 export interface CardPhotoSigner {
   sign(input: {
     userId: string;
     mediaId: string;
+    variant?: PhotoVariant;
   }): Promise<{ url: string; expiresAt: string } | null>;
+  /**
+   * P-1106: the main rendition and the three named sizes after one shown/approved check (the
+   * variants read once, each signed in memory). Null when the main does not sign; a size the
+   * asset lacks is null. Absent on a signer without that path: {@link signCardPhoto} falls back.
+   */
+  signWithVariants?(input: { userId: string; mediaId: string }): Promise<{
+    main: { url: string; expiresAt: string };
+    variants: PhotoVariantUrls;
+  } | null>;
 }
+
+/**
+ * A card's photo with its named sizes (P-1106): one check through `signWithVariants` when the
+ * signer has it, else the main and each size by `sign`.
+ */
+export const signCardPhoto = async (
+  signer: CardPhotoSigner,
+  userId: string,
+  mediaId: string,
+): Promise<SignedWithVariants | null> => {
+  if (signer.signWithVariants) {
+    const signed = await signer.signWithVariants({ userId, mediaId });
+    return signed ? { url: signed.main.url, variants: signed.variants } : null;
+  }
+  return signEach(
+    async (variant) =>
+      (await signer.sign({ userId, mediaId, ...(variant ? { variant } : {}) }))?.url ?? null,
+  );
+};
 
 /**
  * Consent for sensitive option sets (`option_sets.needs_consent`; migration 0054's consent check,

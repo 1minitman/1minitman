@@ -1,4 +1,10 @@
-export { AppEnvMismatchError, assertAppEnv, checkAppEnv, createDatabase } from './client';
+export {
+  AppEnvMismatchError,
+  assertAppEnv,
+  checkAppEnv,
+  createDatabase,
+  STATEMENT_TIMEOUT_MS,
+} from './client';
 export type { Database, DatabaseOptions, DatabaseSurface, Db } from './client';
 export { listMigrations, migrate, migrationStatus } from './migrator';
 export { TransactionContextError, withAdminTx, withMemberTx, withWorkerTx } from './transactions';
@@ -101,7 +107,15 @@ export {
   readOtpSmsSettings,
 } from './otp-sms';
 export type { FailoverState, OtpSmsSettings, QuerySql } from './otp-sms';
+export {
+  DEFAULT_VENDOR_DOWN_THRESHOLD,
+  readVendorDownThreshold,
+  VENDOR_DOWN_THRESHOLD_KEY,
+  vendorOutage,
+} from './vendor-outage';
+export type { VendorOutage } from './vendor-outage';
 export { PUBLIC_REMOTE_CONFIG_KEYS, REMOTE_CONFIG_KEYS } from './generated/remote-config-keys';
+export { LATEST_MIGRATION } from './generated/migrations';
 export {
   CLAIM_TIMEOUT_DEFAULT_MINUTES,
   CLAIM_TIMEOUT_KEY,

@@ -129,7 +129,7 @@ export default function RequestsScreen() {
             accessibilityRole="tab"
             accessibilityState={{ selected: list === tab.list }}
             className={`min-h-12 flex-1 items-center justify-center rounded-sm ${
-              list === tab.list ? 'bg-inverse-bg' : 'border border-border'
+              list === tab.list ? 'bg-inverse-bg' : 'border border-border-strong'
             }`}
             onPress={() => setList(tab.list)}
             testID={`requests.tab.${tab.list}`}

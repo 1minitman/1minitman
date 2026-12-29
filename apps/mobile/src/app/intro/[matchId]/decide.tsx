@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY } from '@/lib/chats';
 import { timeLeft } from '@/lib/discovery';
 import { toAppError } from '@/lib/errors';
@@ -38,13 +39,19 @@ export default function DecideScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { matchId } = useLocalSearchParams<{ matchId: string }>();
-  const { match, session, sessionId } = useIntroSession(matchId);
+  const { match, session, sessionId, needsTap } = useIntroSession(matchId);
+  // Reached by a link before the intro was opened here (P-1045): D6, which waits for the tap.
+  useEffect(() => {
+    if (needsTap) router.replace(`/intro/${matchId}`);
+  }, [needsTap, matchId, router]);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [notice, setNotice] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // P-1168: one key per decision, so a retry after a lost answer gets the first outcome back.
+  const keyed = useKeyedAction();
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 60_000);
@@ -157,7 +164,9 @@ export default function DecideScreen() {
     setBusy(true);
     setFailed(null);
     try {
-      const result = await introCalls.decide(data.id, decision);
+      const result = await keyed(`decide:${data.id}:${decision}`, (key) =>
+        introCalls.decide(data.id, decision, key),
+      );
       setNotice(result.notice !== undefined);
       if (result.conversation_id) setConversationId(result.conversation_id);
       setOutcome(result.outcome);

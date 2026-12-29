@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { answerApprovals } from './support/approvals';
+import { violations } from './support/axe';
 import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import { answerRbac } from './support/rbac';
@@ -29,7 +30,7 @@ const open = async (
   page: Page,
   id = MINE_CASE,
   initial: Partial<Omit<FakeState, 'calls'>> = {},
-  cases: { chargebackCases?: boolean; chargebackReason?: boolean } = {},
+  cases: { chargebackCases?: boolean; chargebackReason?: boolean; ladder?: boolean } = {},
 ) => {
   await mockSystem(page);
   const console = await fakeConsoleApi(page, { permissions: REVIEWER, ...initial });
@@ -124,6 +125,8 @@ test.describe('deciding a case (A14, P-0789)', () => {
     await page.getByTestId('case_decide.decision').selectOption('suspend');
     await page.getByTestId('case_decide.reason_code').selectOption('harassment');
     await page.getByTestId('case_decide.duration').fill('24');
+    // P-1200: with no ladder read, the panel says so and decide asks instead.
+    await expect(page.getByTestId('case_decide.ladder_failed')).toBeVisible();
     await page.getByTestId('case_decide.open').click();
     await adminReason(page).fill('Threats in two chats');
     await dialog(page).getByRole('button', { name: 'Suspend' }).click();
@@ -151,6 +154,98 @@ test.describe('deciding a case (A14, P-0789)', () => {
     const keys = console.keys(DECIDE);
     expect(keys[0]).not.toEqual(keys[1]);
   });
+
+  test('P-1200: the ladder’s suggestion is shown; deciding on it asks nothing more and sends the version', async ({
+    page,
+  }) => {
+    const { console } = await open(page, MINE_CASE, {}, { ladder: true });
+    await page.getByTestId('case_decide.decision').selectOption('suspend');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    const ladder = page.getByTestId('case_decide.ladder');
+    await expect(ladder).toContainText(
+      'The sanctions ladder suggests: Suspend for 72 h. Earlier sanctions in this category: 1.',
+    );
+    // No length is open-ended, not the suggestion's 72 hours.
+    await expect(page.getByTestId('case_decide.ladder_leaves')).toBeVisible();
+    await page.getByTestId('case_decide.duration').fill('72');
+    await expect(page.getByTestId('case_decide.ladder_leaves')).toHaveCount(0);
+    await page.getByTestId('case_decide.open').click();
+    await expect(page.getByTestId('case_decide.off_ladder_block')).toHaveCount(0);
+    await adminReason(page).fill('Threats in two chats');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'suspend',
+        reason_code: 'harassment',
+        member_message_key: 'sanction.message.harassment',
+        duration_hours: 72,
+        ladder_version: 3,
+        reason: 'Threats in two chats',
+      },
+    ]);
+  });
+
+  test('P-1200: off the ladder’s suggestion, the confirmation asks why before anything is sent', async ({
+    page,
+  }) => {
+    const { console } = await open(page, MINE_CASE, {}, { ladder: true });
+    await page.getByTestId('case_decide.decision').selectOption('suspend');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await page.getByTestId('case_decide.duration').fill('24');
+    await expect(page.getByTestId('case_decide.ladder_leaves')).toBeVisible();
+    await page.getByTestId('case_decide.open').click();
+    await expect(page.getByTestId('case_decide.off_ladder_block')).toContainText(
+      'The ladder suggests Suspend for 72 h for this member and reason.',
+    );
+    await adminReason(page).fill('Threats in two chats');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(dialog(page)).toContainText('Write why you are leaving the ladder');
+    expect(console.sent(DECIDE)).toEqual([]);
+    await page
+      .getByTestId('case_decide.off_ladder')
+      .fill('A shorter suspension fits a first threat');
+    await dialog(page).getByRole('button', { name: 'Suspend' }).click();
+    await expect(page.getByText('Case decided.')).toBeVisible();
+    expect(console.sent(DECIDE)).toEqual([
+      {
+        decision: 'suspend',
+        reason_code: 'harassment',
+        member_message_key: 'sanction.message.harassment',
+        duration_hours: 24,
+        off_ladder_reason: 'A shorter suspension fits a first threat',
+        ladder_version: 3,
+        reason: 'Threats in two chats',
+      },
+    ]);
+  });
+
+  test('P-1200: a dismissal and a reason with no steps show no suggestion', async ({ page }) => {
+    await open(page, MINE_CASE, {}, { ladder: true });
+    await page.getByTestId('case_decide.decision').selectOption('dismiss');
+    await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+    await expect(page.getByTestId('case_decide.ladder')).toHaveCount(0);
+    await page.getByTestId('case_decide.decision').selectOption('warn');
+    await page.getByTestId('case_decide.reason_code').selectOption('quiet_note');
+    await expect(page.getByTestId('case_decide.ladder')).toHaveCount(0);
+    await expect(page.getByTestId('case_decide.ladder_failed')).toHaveCount(0);
+  });
+
+  for (const theme of ['light', 'dark'] as const) {
+    test(`P-1200: the suggestion and the question in the confirmation have no axe violations in ${theme}`, async ({
+      page,
+    }) => {
+      await page.addInitScript((value) => localStorage.setItem('mm-theme', value), theme);
+      await open(page, MINE_CASE, {}, { ladder: true });
+      await page.getByTestId('case_decide.decision').selectOption('suspend');
+      await page.getByTestId('case_decide.reason_code').selectOption('harassment');
+      await expect(page.getByTestId('case_decide.ladder_leaves')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+      await page.getByTestId('case_decide.open').click();
+      await expect(page.getByTestId('case_decide.off_ladder_block')).toBeVisible();
+      expect(await violations(page)).toEqual([]);
+    });
+  }
 
   test('a restriction: the length and the ticked scopes, in the contract’s order', async ({
     page,

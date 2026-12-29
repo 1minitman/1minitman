@@ -104,12 +104,16 @@ export const mountWaitlistAdminRoutes = (router: Router, deps: WaitlistAdminDeps
   );
 
   router.openapi(adminWaitlistExportRoute, async (c) => {
-    const { filters, format, ...body } = c.req.valid('json');
+    const { filters, format, include_unsubscribed, ...body } = c.req.valid('json');
     return c.json(
       await request(
         c,
         EXPORTS,
-        { action: WAITLIST_EXPORT_ACTION, targetId: null, change: { filters, format } },
+        {
+          action: WAITLIST_EXPORT_ACTION,
+          targetId: null,
+          change: { filters, format, include_unsubscribed },
+        },
         body,
       ),
       202,

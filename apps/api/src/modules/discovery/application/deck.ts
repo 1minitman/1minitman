@@ -1,8 +1,10 @@
 import { ProblemError } from '../../../platform/errors';
+import { signedPhoto } from '../../member-profile/application/photo-variants';
 import {
   DECK_CACHE_SIZE,
   DEFAULT_SCARCITY_THRESHOLD,
   emptyReason,
+  isStale,
   needsRefill,
   pageAllowance,
   parseDistanceSteps,
@@ -11,6 +13,7 @@ import {
   showScarcity,
   SOURCED_DECK_TABS,
   suggestedDistance,
+  type CachedDeck,
   type DeckCandidate,
 } from '../domain/deck';
 import type {
@@ -26,6 +29,7 @@ import type {
 import type { ServedSet } from './served-set';
 import {
   visibleSpecKeys,
+  signCardPhoto,
   type CardPhotoSigner,
   type RestrictionCheck,
   type SpecConsent,
@@ -33,9 +37,10 @@ import {
 
 // MOD-07-API-02 (P-0428, TRX-233): `GET /v1/discovery/deck` (MOD-07 plan §4.1, rules 12–17). The
 // ranked candidate ids are cached per tab; each page serves up to 10 not served today and adds
-// them to the served set. P-0622 (TRX-405): under 15 unserved the tab is queued for `feed.refill`
-// (the worker rebuilds the list within a minute); the request rebuilds it inline only when the
-// cache is missing or cannot fill this page.
+// them to the served set. P-0622 (TRX-405): a low list is queued for `feed.refill` (the worker
+// rebuilds it within a minute). P-1183 (TRX-957): queued when a page leaves fewer than three pages
+// or the list is older than 15 minutes (stale-while-revalidate; lists are kept for the local day);
+// the request rebuilds inline only when the list is missing, from another day, or empty.
 
 export interface DeckDeps {
   candidates: CandidateSource;
@@ -52,9 +57,24 @@ export interface DeckDeps {
   refill?: RefillQueue;
   /** A queue failure never fails the deck (the list still serves; the next request asks again). */
   onRefillError?: (error: unknown) => void;
+  /**
+   * P-1150 (TRX-924): a served-set read that fails (a Redis timeout under load) never fails the
+   * deck: the page is served without the day's de-dup (rule 13's "no repeat within a day" is an
+   * ordering rule). A failed write is a 503 with Retry-After instead: the set is what lets the
+   * member react to the cards (P-0430), so a page it does not record is never shown.
+   */
+  onServedSetError?: (error: unknown, step: 'read' | 'write') => void;
+  /** P-1183: the clock for a list's age (epoch ms) and a new list's stamp; tests fix them. */
+  now?: () => number;
+  stamp?: () => string;
 }
 
+/** P-1150: the Retry-After of the deck's 503 when the served set cannot record the page. */
+export const DECK_SERVED_RETRY_AFTER_SECONDS = 2;
+
 export const createDeck = (deps: DeckDeps) => {
+  const now = deps.now ?? Date.now;
+  const newStamp = deps.stamp ?? (() => crypto.randomUUID());
   return {
     async deck(memberId: string, tab: DeckTab) {
       // Nearby and New have no rule yet (GAP-MOD07-32, GAP-MOD07-33): 422 on the tab, the
@@ -96,36 +116,85 @@ export const createDeck = (deps: DeckDeps) => {
         counter.remaining === null
           ? pageAllowance(null, 0)
           : pageAllowance(counter.remaining, await deps.quota.outstanding(memberId, localDay));
+      // P-1156: one read for the whole list (SMISMEMBER), not one per card. P-1150: a failed read
+      // counts the list as unserved and stops the reads (a rebuild would wait out the timeout again).
+      let readFailed = false;
       const servedOf = async (candidates: readonly DeckCandidate[]) => {
-        const seen = new Set<string>();
-        for (const { userId } of candidates) {
-          if (await deps.served.has(memberId, userId, localDay)) seen.add(userId);
+        if (readFailed || candidates.length === 0) return new Set<string>();
+        try {
+          return await deps.served.which(
+            memberId,
+            candidates.map((candidate) => candidate.userId),
+            localDay,
+          );
+        } catch (error) {
+          readFailed = true;
+          deps.onServedSetError?.(error, 'read');
+          return new Set<string>();
         }
-        return seen;
       };
 
-      let cached = await deps.cache.get(memberId, tab);
+      // P-1183: a list built for another local day is that day's; today's first visit builds anew.
+      const stored = await deps.cache.get(memberId, tab);
+      const entry = stored && stored.day === localDay ? stored : null;
+      let cached: readonly DeckCandidate[] | null = entry?.candidates ?? null;
       let seen = await servedOf(cached ?? []);
       const unserved = cached ? cached.length - seen.size : 0;
-      if (!cached || unserved < allowance || (!deps.refill && needsRefill(unserved))) {
+      // P-1183: with feed.refill a list that still holds anything serves it (a short page) while
+      // the refill runs; only an empty one is rebuilt here. Without the queue, as before.
+      const short = deps.refill
+        ? unserved === 0 && allowance > 0
+        : unserved < allowance || needsRefill(unserved);
+      let built: CachedDeck | null = null;
+      // P-1155: a list rebuilt in the last minute is not rebuilt again inline (the query cannot see
+      // the served set, so it would return the same members); the page serves what is left.
+      if (!cached || (short && !(await deps.cache.rebuiltRecently?.(memberId, tab)))) {
         // Ranked by the query itself (rule 13, on coarse facts only).
         cached = await deps.candidates.candidates(memberId, tab, DECK_CACHE_SIZE);
         seen = await servedOf(cached);
-      } else if (deps.refill && needsRefill(unserved)) {
+        built = { candidates: cached, stamp: newStamp(), day: localDay, builtAt: now() };
+        await deps.cache.markRebuilt?.(memberId, tab);
+      }
+      const { page, rest } = servePage(cached, seen, allowance);
+      // P-1183: queued when this page leaves fewer than three pages, or the list is past rule 13's
+      // 15 minutes (stale-while-revalidate): the next list is built before it is needed.
+      if (
+        entry &&
+        !built &&
+        deps.refill &&
+        (needsRefill(unserved - page.length) || isStale(entry.builtAt, now()))
+      ) {
         try {
-          await deps.refill.request(memberId, tab);
+          await deps.refill.request(memberId, tab, localDay);
         } catch (error) {
           deps.onRefillError?.(error);
         }
       }
-      const { page, rest } = servePage(cached, seen, allowance);
-      await deps.cache.set(memberId, tab, rest);
+      // P-1150: recorded before the cache moves on, so a page the set refused stays in the list.
       if (page.length > 0) {
-        await deps.served.add(
-          memberId,
-          page.map((candidate) => candidate.userId),
-          localDay,
-        );
+        try {
+          await deps.served.add(
+            memberId,
+            page.map((candidate) => candidate.userId),
+            localDay,
+          );
+        } catch (error) {
+          deps.onServedSetError?.(error, 'write');
+          throw new ProblemError('dependency_unavailable', {
+            retry_after_seconds: DECK_SERVED_RETRY_AFTER_SECONDS,
+          });
+        }
+      }
+      // All served: the list is kept as it is, so the next page still says `seen_all_today`.
+      if (built) {
+        await deps.cache.set(memberId, tab, {
+          ...built,
+          candidates: rest.length > 0 ? rest : cached,
+        });
+      } else if (entry && page.length > 0 && rest.length > 0) {
+        // P-1183: only over the list this page was served from; a refill written meanwhile wins
+        // (its served members are skipped by the day's served set).
+        await deps.cache.keep(memberId, tab, { ...entry, candidates: rest });
       }
 
       const rows = new Map(
@@ -133,6 +202,7 @@ export const createDeck = (deps: DeckDeps) => {
           await deps.reader.cards(
             memberId,
             page.map((candidate) => candidate.userId),
+            tab,
           )
         ).map((row) => [row.userId, row]),
       );
@@ -142,15 +212,18 @@ export const createDeck = (deps: DeckDeps) => {
         const row = rows.get(candidate.userId);
         // A member who left the pool since the cache was built is skipped, never shown.
         if (!row) continue;
+        // P-1106: the media id and named sizes beside the main photo, all null when unsignable.
+        const photo = await signedPhoto(row.mainPhotoMediaId, (mediaId) =>
+          signCardPhoto(deps.signer, candidate.userId, mediaId),
+        );
         cards.push({
           user_id: candidate.userId,
           nickname: row.nickname,
           age: row.age,
           is_verified: row.isVerified,
-          photo_url: row.mainPhotoMediaId
-            ? ((await deps.signer.sign({ userId: candidate.userId, mediaId: row.mainPhotoMediaId }))
-                ?.url ?? null)
-            : null,
+          photo_url: photo.url,
+          photo_media_id: photo.mediaId,
+          photo_variants: photo.variants,
           distance_band: candidate.distanceBand,
           shared_specs: await visibleSpecKeys(
             deps.consent,

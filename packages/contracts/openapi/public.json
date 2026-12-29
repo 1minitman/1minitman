@@ -205,17 +205,87 @@
                 "required": [
                   "status"
                 ]
+              },
+              "migrations": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  },
+                  "latency_ms": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
+              },
+              "worker": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "up",
+                      "down"
+                    ]
+                  },
+                  "latency_ms": {
+                    "type": "number"
+                  },
+                  "detail": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ]
               }
             },
             "required": [
               "database",
-              "redis"
+              "redis",
+              "migrations"
             ]
           }
         },
         "required": [
           "status",
           "checks"
+        ]
+      },
+      "WorkerHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "age_seconds": {
+            "type": "integer"
+          },
+          "version": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
         ]
       },
       "PublicSiteConfig": {
@@ -906,6 +976,51 @@
           "token"
         ]
       },
+      "WaitlistUnsubscribed": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "received"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "WaitlistUnsubscribeToken": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$",
+        "description": "The token from the unsubscribe link of a waitlist e-mail."
+      },
+      "WaitlistUnsubscribeRequest": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "$ref": "#/components/schemas/WaitlistUnsubscribeToken"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
+      },
+      "EmailOneClickBody": {
+        "type": "object",
+        "properties": {
+          "List-Unsubscribe": {
+            "type": "string",
+            "enum": [
+              "One-Click"
+            ]
+          }
+        },
+        "required": [
+          "List-Unsubscribe"
+        ]
+      },
       "ConsentReceiptCreate": {
         "type": "object",
         "properties": {
@@ -1263,7 +1378,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Headers the PUT must send unchanged (the declared `Content-Type`); an addition to the plan (P-0562)."
+            "description": "Headers the PUT must send unchanged (the declared `Content-Type`, and `If-None-Match: *`, which makes the URL create-only: a second PUT is refused with 412, P-1053); an addition to the plan (P-0562)."
           },
           "expires_at": {
             "type": "string",
@@ -1318,7 +1433,8 @@
         "enum": [
           "contact_attachment",
           "safety_evidence",
-          "cv"
+          "cv",
+          "story_photo"
         ]
       },
       "ContactReceipt": {
@@ -1763,6 +1879,15 @@
           "consents": {
             "$ref": "#/components/schemas/StoryConsents"
           },
+          "photo_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 3,
+            "description": "P-1179 (GAP-MOD15-30, [WEB W27]): up to 3 photos from `POST /public/v1/uploads` (purpose `story_photo`), each unused, clean and listed once. Only with `consents.photos` (422 otherwise); a file not yet clean is 409 `media_not_ready`. Each partner’s W08 states how many photos the story includes."
+          },
           "locale": {
             "type": "string",
             "enum": [
@@ -1919,20 +2044,6 @@
           "token"
         ],
         "additionalProperties": false
-      },
-      "EmailOneClickBody": {
-        "type": "object",
-        "properties": {
-          "List-Unsubscribe": {
-            "type": "string",
-            "enum": [
-              "One-Click"
-            ]
-          }
-        },
-        "required": [
-          "List-Unsubscribe"
-        ]
       },
       "PublicPlanList": {
         "type": "object",
@@ -2379,7 +2490,7 @@
         "tags": [
           "System"
         ],
-        "summary": "Readiness probe (database and Redis)",
+        "summary": "Readiness probe (database, Redis and migrations; the worker for information)",
         "security": [],
         "x-rate-limit-policy": null,
         "responses": {
@@ -2425,6 +2536,64 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/worker": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "summary": "Worker liveness probe (its heartbeat)",
+        "security": [],
+        "x-rate-limit-policy": null,
+        "responses": {
+          "200": {
+            "description": "The worker wrote its heartbeat within the last 90 seconds.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealth"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No heartbeat, or an older one: the worker is down or cannot reach Redis.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealth"
                 }
               }
             }
@@ -3444,6 +3613,249 @@
         }
       }
     },
+    "/public/v1/waitlist/unsubscribe": {
+      "post": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "Leave the waitlist from the link in a waitlist e-mail",
+        "security": [],
+        "x-rate-limit-policy": "public.unsubscribe.token",
+        "parameters": [
+          {
+            "schema": {
+              "$ref": "#/components/schemas/WaitlistUnsubscribeToken"
+            },
+            "required": false,
+            "description": "The token from the unsubscribe link of a waitlist e-mail.",
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WaitlistUnsubscribeRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailOneClickBody"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailOneClickBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Received, the same for every token. `Cache-Control: no-store`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitlistUnsubscribed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`bad_request`: Bad request",
+            "x-problem-codes": [
+              "bad_request"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "`unsupported_media_type`: Unsupported media type",
+            "x-problem-codes": [
+              "unsupported_media_type"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Website"
+        ],
+        "summary": "The unsubscribe link of a waitlist e-mail: to the website's page",
+        "security": [],
+        "x-rate-limit-policy": "public.unsubscribe.ip",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To `{PUBLIC_SITE_URL}/waitlist/unsubscribe`, with the token when it is well formed. Nothing changes.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "description": "The website's waitlist unsubscribe page."
+                },
+                "required": true,
+                "description": "The website's waitlist unsubscribe page."
+              }
+            }
+          },
+          "403": {
+            "description": "`ip_blocked`: IP blocked",
+            "x-problem-codes": [
+              "ip_blocked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/consent-receipts": {
       "post": {
         "tags": [
@@ -4004,7 +4416,7 @@
           "Website"
         ],
         "summary": "A presigned upload into quarantine for a website form attachment",
-        "description": "The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43).",
+        "description": "The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43). A story photo (`story_photo`, P-1179) runs the story share pipeline (`story_submission`) and is a JPEG (`web_uploads.mime_types.story_photo`) until images are re-encoded (DEC-036, GAP-MOD14-37).",
         "security": [],
         "x-rate-limit-policy": "public.forms",
         "requestBody": {
@@ -5037,7 +5449,7 @@
           "Website"
         ],
         "summary": "Share a couple’s story",
-        "description": "A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.",
+        "description": "A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Up to 3 clean `story_photo` uploads may come with it, only when the photos consent is ticked (P-1179, GAP-MOD15-30); they are attached to the submission and each partner’s W08 states how many there are. Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.",
         "security": [],
         "x-rate-limit-policy": "public.forms",
         "requestBody": {
@@ -5103,11 +5515,12 @@
             }
           },
           "409": {
-            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown",
+            "description": "`idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready",
             "x-problem-codes": [
               "idempotency_key_reused",
               "idempotency_in_progress",
-              "cooldown"
+              "cooldown",
+              "media_not_ready"
             ],
             "content": {
               "application/problem+json": {

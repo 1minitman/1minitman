@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { deviceDetails } from '@/lib/auth/device';
 import { destinationFor, routeFor } from '@/lib/auth/guards';
+import { takePendingLink } from '@/lib/cold-start';
 import { linkFor } from '@/lib/auth/sign-in-links';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
@@ -33,10 +34,12 @@ export default function SignedIn() {
 
   // Then the member's first screen, chosen as the entry route chooses it.
   useEffect(() => {
-    const timer = setTimeout(
-      () => router.replace((routeFor(destinationFor(member)) ?? '/specs') as Href),
-      SIGNED_IN_HOLD_MS,
-    );
+    const timer = setTimeout(() => {
+      // A link that started the app before the sign-in continues there (P-1045).
+      const destination = destinationFor(member);
+      const link = destination.area === 'home' ? takePendingLink() : null;
+      router.replace((link ?? routeFor(destination) ?? '/specs') as Href);
+    }, SIGNED_IN_HOLD_MS);
     return () => clearTimeout(timer);
   }, [router, member]);
 

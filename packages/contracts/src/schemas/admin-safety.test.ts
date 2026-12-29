@@ -29,6 +29,7 @@ describe('admin safety routes', () => {
       // P-0807: deciding needs the reasons, so cases.claim (TRX-582).
       'GET /cases/reasons': 'cases.claim',
       'GET /cases/{id}': 'cases.read',
+      'GET /cases/{id}/ladder': 'cases.claim',
       'POST /cases/claim-next': 'cases.claim',
       'POST /cases/{id}/claim': 'cases.claim',
       'POST /cases/{id}/release': 'cases.claim',

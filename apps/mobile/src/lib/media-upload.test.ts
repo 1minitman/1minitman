@@ -5,6 +5,7 @@ import {
   isPassThroughKind,
   limitsFromConfig,
   photoResize,
+  OFFLINE_WAIT_MS,
   RETRY_DELAYS_MS,
   toHex,
   uploadMedia,
@@ -228,11 +229,108 @@ describe('uploadMedia', () => {
     expect(ports.sleep.mock.calls).toEqual([[1000], [2000]]);
   });
 
+  // P-1053 (TRX-829): the URL is create-only. When the first PUT stores the file but its answer is
+  // lost, the retry gets 412, which `xhrPut` resolves (media-upload-ports.test.ts). Safe only
+  // because `complete` re-verifies the stored file's hash, which is called once here.
+  test('P-1053: a PUT whose answer was lost is tried again; the retry (412: already stored) goes on to complete once', async () => {
+    const put = jest
+      .fn<Promise<void>, Parameters<UploadPorts['put']>>()
+      .mockRejectedValueOnce(clientError('no_connection'))
+      .mockResolvedValueOnce();
+    const ports = portsWith({ put });
+    expect((await run(ports)).last.phase).toBe('done');
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put.mock.calls[1]?.[0]).toBe(put.mock.calls[0]?.[0]);
+    expect(ports.complete).toHaveBeenCalledTimes(1);
+  });
+
   test('offline, it waits for the connection before each try', async () => {
     const online = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
     const ports = portsWith({ online });
     expect((await run(ports)).last.phase).toBe('done');
     expect(ports.waitOnline).toHaveBeenCalledTimes(1);
+  });
+
+  test('P-1185: offline for longer than OFFLINE_WAIT_MS, it fails as no_connection and lets the wait go', async () => {
+    let waitSignal: AbortSignal | undefined;
+    const ports = portsWith({
+      online: jest.fn(() => false),
+      waitOnline: jest.fn((signal?: AbortSignal) => {
+        waitSignal = signal;
+        return new Promise<void>(() => undefined);
+      }),
+    });
+    const { last } = await run(ports);
+    expect(last).toMatchObject({ phase: 'failed', error: { reason: 'no_connection' } });
+    expect(ports.sleep).toHaveBeenCalledWith(OFFLINE_WAIT_MS, expect.any(AbortSignal));
+    expect(waitSignal?.aborted).toBe(true);
+    expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('P-1185: back online within OFFLINE_WAIT_MS, it goes on', async () => {
+    const online = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const ports = portsWith({
+      online,
+      sleep: jest.fn(() => new Promise<void>(() => undefined)),
+    });
+    expect((await run(ports)).last.phase).toBe('done');
+  });
+
+  test('P-1185: Cancel while waiting for the connection stops it, and nothing more is reported', async () => {
+    const stop = new AbortController();
+    const ports = portsWith({
+      online: jest.fn(() => false),
+      waitOnline: jest.fn(
+        (signal?: AbortSignal) =>
+          new Promise<void>((_, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      ),
+      sleep: jest.fn(() => new Promise<void>(() => undefined)),
+    });
+    const states: UploadState[] = [];
+    const going = uploadMedia(
+      PHOTO,
+      LIMITS,
+      ports,
+      (state) => states.push(state),
+      undefined,
+      stop.signal,
+    );
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const seen = states.length;
+    stop.abort();
+    expect((await going).phase).toBe('failed');
+    expect(states).toHaveLength(seen);
+    expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('P-1185: Cancel during the PUT stops it there: no finish, nothing more reported', async () => {
+    const stop = new AbortController();
+    const put = jest.fn(
+      (_upload: unknown, _bytes: unknown, _progress: unknown, signal?: AbortSignal) =>
+        new Promise<void>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          stop.abort();
+        }),
+    );
+    const ports = portsWith({ put: put as never });
+    const states: UploadState[] = [];
+    const last = await uploadMedia(
+      PHOTO,
+      LIMITS,
+      ports,
+      (state) => states.push(state),
+      undefined,
+      stop.signal,
+    );
+    expect(last.phase).toBe('failed');
+    expect(put.mock.calls[0]?.[3]).toBe(stop.signal);
+    expect(states.map((state) => state.phase)).not.toContain('failed');
+    expect(states.map((state) => state.phase)).not.toContain('finishing');
+    expect(ports.complete).not.toHaveBeenCalled();
+    expect(ports.sleep).not.toHaveBeenCalled();
   });
 
   test('after four waits it gives up with the network error', async () => {

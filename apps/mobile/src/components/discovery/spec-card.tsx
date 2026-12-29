@@ -1,9 +1,11 @@
 import { Text } from '@1minitman/ui-native';
-import { Image, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import type { ReactionKind, SpecCard } from '@/lib/discovery';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
+import { RemoteImage } from '@/components/remote-image';
+import { deckPhoto } from '@/lib/discovery';
 
 /** How far a swipe must travel to count: a deliberate move, not a nudge. */
 export const SWIPE_DISTANCE = 120;
@@ -33,6 +35,8 @@ export const SpecCardView = ({
   /** Opens the full profile, D4 (P-0678). */
   onOpen: () => void;
 }) => {
+  // P-1104: the card-sized photo (720 x 960), the size the deck prefetches.
+  const cardPhoto = deckPhoto(card);
   const t = useTranslate();
   const swipe = Gesture.Pan()
     .withTestId('deck.swipe')
@@ -79,12 +83,8 @@ export const SpecCardView = ({
         className="overflow-hidden rounded border border-border bg-bg"
       >
         <View className="aspect-[3/4] w-full bg-border">
-          {card.photo_url ? (
-            <Image
-              source={{ uri: card.photo_url }}
-              className="h-full w-full"
-              testID="deck.card.photo"
-            />
+          {cardPhoto ? (
+            <RemoteImage uri={cardPhoto} className="h-full w-full" testID="deck.card.photo" />
           ) : null}
         </View>
         <View className="gap-1 p-3.5">

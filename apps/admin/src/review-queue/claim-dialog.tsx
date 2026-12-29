@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, TextArea } from '@1minitman/ui-web';
+import { Button, Dialog, Field, TextArea, useInvalidSubmit } from '@1minitman/ui-web';
 import { useState } from 'react';
 import { t, type MessageKey } from '../lib/i18n';
 
@@ -30,9 +30,12 @@ export function ClaimReasonDialog({
   const [shown, setShown] = useState(false);
   const trimmed = reason.trim();
   const ok = required ? trimmed.length >= 5 : trimmed.length === 0 || trimmed.length >= 5;
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix.
+  const { focusInvalid } = useInvalidSubmit();
   const confirm = () => {
     setShown(true);
     if (ok) onConfirm(trimmed);
+    else focusInvalid();
   };
   return (
     <Dialog

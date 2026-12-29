@@ -24,10 +24,17 @@ export function MemberCell({ userId }: { userId: string }) {
   );
 }
 
+// P-1080 (TRX-856): an `aria-label` on a plain span is not read, so the spoken form is
+// visually hidden text and the figures are hidden from assistive technology instead.
 export function Money({ cents, testId }: { cents: number; testId?: string }) {
   return (
-    <span className="font-mono tabular-nums" aria-label={usdWords(cents)} data-testid={testId}>
-      {usd(cents)}
+    <span className="font-mono tabular-nums">
+      <span aria-hidden data-testid={testId}>
+        {usd(cents)}
+      </span>
+      <span className="sr-only" data-testid={testId ? `${testId}.words` : undefined}>
+        {usdWords(cents)}
+      </span>
     </span>
   );
 }
@@ -35,12 +42,13 @@ export function Money({ cents, testId }: { cents: number; testId?: string }) {
 /** A proration credit, shown as A19 does: "− $1.67 credit". */
 export function Credit({ cents }: { cents: number }) {
   return (
-    <span
-      className="font-mono tabular-nums text-fg-2"
-      aria-label={t('admin.billing.credit_words', { amount: usdWords(cents) })}
-      data-testid="billing.credit"
-    >
-      {t('admin.billing.credit', { amount: usd(cents) })}
+    <span className="font-mono tabular-nums text-fg-2">
+      <span aria-hidden data-testid="billing.credit">
+        {t('admin.billing.credit', { amount: usd(cents) })}
+      </span>
+      <span className="sr-only" data-testid="billing.credit.words">
+        {t('admin.billing.credit_words', { amount: usdWords(cents) })}
+      </span>
     </span>
   );
 }
@@ -53,6 +61,18 @@ export function EnvironmentBadge({ environment }: { environment: string }) {
   return (
     <span className="ml-2 rounded-sm border border-dashed border-border-strong px-1 text-caption">
       <span data-testid="billing.sandbox">{t('admin.billing.sandbox')}</span>
+    </span>
+  );
+}
+
+/** P-1203 (GAP-MOD10-41): a store trial billing.sync flagged (TRX-300); nothing when unflagged. */
+export function TrialFlagBadge({ flag }: { flag: string | null }) {
+  if (!flag) return null;
+  return (
+    <span data-testid="billing.trial_flag">
+      <StatusBadge tone="warning">
+        {t(`admin.billing.trial_flag_${flag}` as MessageKey)}
+      </StatusBadge>
     </span>
   );
 }

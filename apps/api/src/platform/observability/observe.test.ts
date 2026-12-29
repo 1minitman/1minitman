@@ -3,17 +3,18 @@ import { Hono } from 'hono';
 import { ProblemError } from '../errors';
 import type { AppEnv } from '../http/context';
 import { requestContext } from '../http/middleware';
-import { errorHandler } from '../http/problem';
+import { errorHandler, problemResponse } from '../http/problem';
 import { createLogger } from '../logger';
 import {
   CLIENT_COUNTRY_HEADER,
   CLIENT_PLATFORM_HEADER,
   CLIENT_VERSION_HEADER,
   observe,
+  SENTRY_EVENTS_PER_MINUTE,
   UNMATCHED_ROUTE,
 } from './observe';
 import type { RequestMetrics, RequestObservation } from './request-metrics';
-import { noopTelemetry, type ErrorTags, type Telemetry } from './telemetry';
+import { noopTelemetry, type CaptureOptions, type ErrorTags, type Telemetry } from './telemetry';
 import { buildTestApp } from './test-support';
 
 const recorder = () => {
@@ -28,7 +29,7 @@ const recorder = () => {
 const fakeTelemetry = () => {
   const routes: string[] = [];
   const statuses: number[] = [];
-  const errors: Array<{ error: unknown; tags: ErrorTags }> = [];
+  const errors: Array<{ error: unknown; tags: ErrorTags; options?: CaptureOptions }> = [];
   const traceHeaders: Array<Record<string, string | undefined>> = [];
   const telemetry: Telemetry = {
     ...noopTelemetry,
@@ -40,7 +41,7 @@ const fakeTelemetry = () => {
         setStatus: (status) => statuses.push(status),
       });
     },
-    captureException: (error, tags) => errors.push({ error, tags }),
+    captureException: (error, tags, options) => errors.push({ error, tags, options }),
   };
   return { telemetry, routes, statuses, errors, traceHeaders };
 };
@@ -156,12 +157,14 @@ describe('observe middleware', () => {
       [429, 'rate_limited'],
       [500, 'internal'],
     ]);
-    // ProblemErrors are answers, not crashes: only the unexpected error reaches Sentry.
+    // A 4xx is an answer, not a crash: only the 5xx reaches Sentry (P-1088: every unexpected
+    // 5xx does, tagged with its reason).
     expect(errors).toHaveLength(1);
     expect((errors[0]?.error as Error).message).toBe('boom');
     expect(errors[0]?.tags).toEqual({
       request_id: broken.headers.get('x-request-id') ?? '',
       route: '/v1/broken',
+      reason: 'internal',
     });
   });
 
@@ -205,5 +208,113 @@ describe('observe middleware', () => {
     ]);
     // Without observability the app still serves (tests that do not pass it).
     expect((await buildTestApp(undefined).request('/health')).status).toBe(200);
+  });
+
+  // P-1088 (TRX-864, 1MM-STD-13 section 7.5): every unexpected 5xx reaches Sentry, handled or
+  // not, grouped by reason and route and capped per minute; an expected one never does.
+  describe('Sentry for handled 5xx (P-1088)', () => {
+    let clock = 0;
+    const fiveXxApp = (metrics: RequestMetrics, telemetry: Telemetry) => {
+      const app = new Hono<AppEnv>();
+      app.use('*', requestContext(createLogger('error')));
+      app.use('*', observe({ metrics, telemetry, now: () => clock }));
+      app.onError(errorHandler);
+      app.get('/v1/vendor', () => {
+        throw new ProblemError('provider_error', {
+          detail: 'vendor answered 500',
+          permission: 'xmember',
+        });
+      });
+      app.get('/v1/slow', () => {
+        throw new ProblemError('provider_timeout');
+      });
+      app.get('/v1/internal', () => {
+        throw new ProblemError('internal');
+      });
+      app.get('/v1/down', () => {
+        throw new ProblemError('dependency_unavailable');
+      });
+      app.get('/v1/guard', (c) => problemResponse(c, 'dependency_unavailable'));
+      app.get('/v1/closed', () => {
+        throw new ProblemError(
+          'dependency_unavailable',
+          { detail: 'not open yet' },
+          { expected: true },
+        );
+      });
+      app.get('/v1/maintenance', (c) =>
+        problemResponse(c, 'maintenance', { retry_after_seconds: 60 }),
+      );
+      app.get('/v1/limited', (c) => problemResponse(c, 'rate_limited', { retry_after_seconds: 3 }));
+      return app;
+    };
+
+    test('each unexpected 5xx class is sent with its reason, route and fingerprint; ids and code only', async () => {
+      clock = 0;
+      const { metrics } = recorder();
+      const { telemetry, errors } = fakeTelemetry();
+      const app = fiveXxApp(metrics, telemetry);
+      const paths = ['/v1/vendor', '/v1/slow', '/v1/internal', '/v1/down', '/v1/guard'];
+      for (const path of paths) await app.request(path);
+      expect(errors.map((e) => [e.tags.reason, e.tags.route, e.options?.fingerprint])).toEqual([
+        ['provider_error', '/v1/vendor', ['provider_error', '/v1/vendor']],
+        ['provider_timeout', '/v1/slow', ['provider_timeout', '/v1/slow']],
+        ['internal', '/v1/internal', ['internal', '/v1/internal']],
+        ['dependency_unavailable', '/v1/down', ['dependency_unavailable', '/v1/down']],
+        ['dependency_unavailable', '/v1/guard', ['dependency_unavailable', '/v1/guard']],
+      ]);
+      const [vendor] = errors;
+      expect((vendor?.error as Error).message).toBe('provider_error: vendor answered 500');
+      expect((vendor?.error as Error).stack).toContain('observe.test.ts');
+      // Never the problem's extension members.
+      expect(vendor?.error).not.toBeInstanceOf(ProblemError);
+      expect(
+        JSON.stringify({ ...(vendor?.error as object), stack: (vendor?.error as Error).stack }),
+      ).not.toContain('xmember');
+      // A guard's direct answer has a stack too: the place that answered.
+      expect((errors[4]?.error as Error).stack).toContain('problem.ts');
+    });
+
+    test('an expected 503 and maintenance are never sent; a 4xx neither (positive control: an unexpected one is)', async () => {
+      clock = 0;
+      const { telemetry, errors } = fakeTelemetry();
+      const app = fiveXxApp(recorder().metrics, telemetry);
+      expect((await app.request('/v1/closed')).status).toBe(503);
+      expect((await app.request('/v1/maintenance')).status).toBe(503);
+      expect((await app.request('/v1/limited')).status).toBe(429);
+      expect(errors).toHaveLength(0);
+      await app.request('/v1/down');
+      expect(errors).toHaveLength(1);
+    });
+
+    test('at most 10 events per reason and route per minute; another route and the next minute count afresh', async () => {
+      clock = 120_000;
+      const { telemetry, errors } = fakeTelemetry();
+      const app = fiveXxApp(recorder().metrics, telemetry);
+      for (let i = 0; i < SENTRY_EVENTS_PER_MINUTE + 5; i += 1) await app.request('/v1/down');
+      expect(errors).toHaveLength(SENTRY_EVENTS_PER_MINUTE);
+      await app.request('/v1/guard');
+      expect(errors).toHaveLength(SENTRY_EVENTS_PER_MINUTE + 1);
+      clock += 59_000;
+      await app.request('/v1/down');
+      expect(errors).toHaveLength(SENTRY_EVENTS_PER_MINUTE + 1);
+      clock += 1_000;
+      await app.request('/v1/down');
+      expect(errors).toHaveLength(SENTRY_EVENTS_PER_MINUTE + 2);
+    });
+
+    test('the rollup keeps the code of a problem answered directly (the errorCode bug)', async () => {
+      clock = 0;
+      const { metrics, seen } = recorder();
+      const app = fiveXxApp(metrics, noopTelemetry);
+      await app.request('/v1/limited');
+      await app.request('/v1/guard');
+      await app.request('/v1/closed');
+      expect(seen.map((o) => [o.status, o.errorCode])).toEqual([
+        [429, 'rate_limited'],
+        [503, 'dependency_unavailable'],
+        [503, 'dependency_unavailable'],
+      ]);
+    });
   });
 });

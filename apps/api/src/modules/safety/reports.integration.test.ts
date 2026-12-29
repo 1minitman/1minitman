@@ -1,12 +1,27 @@
 import { createDatabase, type Database } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import { RedisClient } from 'bun';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
+import { createMiddleware } from 'hono/factory';
+import postgres from 'postgres';
+import type { MemberGuards } from '../../platform/auth/member';
 import { ProblemError } from '../../platform/errors';
+import type { AppEnv } from '../../platform/http/context';
+import { requestContext } from '../../platform/http/middleware';
+import { errorHandler } from '../../platform/http/problem';
+import { createRouter } from '../../platform/http/router';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 import { createLogger } from '../../platform/logger';
+import {
+  createPolicyStore,
+  createRedisRateLimiter,
+  postgresPolicySource,
+} from '../../platform/rate-limit';
 import type { AbuseCheck } from './application/abuse-rules';
 import { createReports, type Reports } from './application/reports';
 import { postgresReportStore } from './infrastructure/report-store';
+import { mountReportRoutes } from './http/report-routes';
 
 // MOD-09-API-04 (P-0486) on PostgreSQL: the report service with the real store, as the member
 // API's login. MOD-09 rules 1, 2, 3, 5, 7 and 8, screenshots and the caller's own list. The block
@@ -16,10 +31,18 @@ import { postgresReportStore } from './infrastructure/report-store';
 const urls = {
   member: process.env.DATABASE_URL,
   worker: process.env.WORKER_DATABASE_URL,
+  // P-1069: the route race sets `reports.user` as the owner and counts in Redis.
+  owner: process.env.DATABASE_MIGRATION_URL,
+  redis: process.env.REDIS_URL,
 };
 const ready = Boolean(urls.member && urls.worker);
+const routeReady = ready && Boolean(urls.owner && urls.redis);
 const ci = !['', 'false', '0'].includes(process.env.CI?.trim().toLowerCase() ?? '');
-if (ci && !ready) throw new Error('Report tests need DATABASE_URL and WORKER_DATABASE_URL in CI');
+if (ci && !routeReady) {
+  throw new Error(
+    'Report tests need DATABASE_URL, WORKER_DATABASE_URL, DATABASE_MIGRATION_URL and REDIS_URL in CI',
+  );
+}
 
 describe.skipIf(!ready)('MOD-09-API-04: reports on PostgreSQL', () => {
   let member: Database;
@@ -542,5 +565,100 @@ describe.skipIf(!ready)('MOD-09-API-04: reports on PostgreSQL', () => {
       'resolved_at',
       'status',
     ]);
+  });
+  // P-1069 (TRX-845; P-1068 survey): `POST /v1/reports` counts against `reports.user` with the
+  // Redis limiter, one Lua script per hit (redis-rate-limiter.ts). N reports sent at once by one
+  // member with the cap set low: exactly the cap is filed, the rest are 429, and the reports table
+  // holds the cap. The policy row is a fixture set as the owner under an advisory lock and put back
+  // as it was, as support-rate-limits.integration.test.ts does.
+  describe.skipIf(!routeReady)('the report route under a race', () => {
+    const POLICY = 'reports.user';
+    const CAP = 3;
+    const SENT = 8;
+
+    const withReportPolicy = async <T>(max: number, run: () => Promise<T>): Promise<T> => {
+      const owner = postgres(urls.owner!, { max: 1, onnotice: () => {} });
+      const locker = postgres(urls.owner!, { max: 1, onnotice: () => {} });
+      try {
+        await locker`SELECT pg_advisory_lock(hashtextextended(${`test-rate-limit:${POLICY}`}, 0))`;
+        const held = await owner<{ row: string }[]>`
+          SELECT row_to_json(p)::text AS row FROM rate_limit_policies p WHERE key = ${POLICY}`;
+        try {
+          await owner`DELETE FROM rate_limit_policies WHERE key = ${POLICY}`;
+          await owner`
+            INSERT INTO rate_limit_policies (key, scope, max_requests, window_seconds, algorithm,
+                                             applies_to, description)
+            VALUES (${POLICY}, 'account', ${max}, 86400, 'fixed_window', 'POST /v1/reports',
+                    'Test fixture (P-1069)')`;
+          return await run();
+        } finally {
+          await owner`DELETE FROM rate_limit_policies WHERE key = ${POLICY}`;
+          for (const { row } of held) {
+            await owner`
+              INSERT INTO rate_limit_policies
+              SELECT * FROM json_populate_record(NULL::rate_limit_policies, ${row}::text::json)`;
+          }
+        }
+      } finally {
+        await locker`SELECT pg_advisory_unlock_all()`;
+        await Promise.all([locker.end(), owner.end()]);
+      }
+    };
+
+    test('N reports sent at once by one member with reports.user set low: exactly the cap is filed, the rest are 429 (P-1069)', async () => {
+      const reporter = await person();
+      const targets = await Promise.all(Array.from({ length: SENT }, () => person()));
+      const redis = new RedisClient(urls.redis!);
+      try {
+        await withReportPolicy(CAP, async () => {
+          const policies = createPolicyStore(postgresPolicySource(member));
+          await policies.reload();
+          const guards: MemberGuards = {
+            requireMember: () =>
+              createMiddleware<AppEnv>(async (c, next) => {
+                c.set('member', { memberId: reporter, sessionId: 's', clientKind: 'app' });
+                await next();
+              }),
+            requireRecentAuth: () => createMiddleware<AppEnv>((_c, next) => next()),
+          };
+          const app = createRouter().basePath('/v1');
+          app.use('*', requestContext(createLogger('error')));
+          app.onError(errorHandler);
+          mountReportRoutes(app, {
+            guards,
+            rateLimits: { policies, limiter: createRedisRateLimiter(redis, 2000) },
+            idempotency: createMemoryIdempotencyStore(),
+            reports,
+          });
+          const statuses = await Promise.all(
+            targets.map(async (target) => {
+              const res = await app.request('/v1/reports', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ...base,
+                  subject_type: 'user',
+                  reported_user_id: target,
+                  reason_key: 'fake',
+                  include_messages: false,
+                }),
+              });
+              return res.status;
+            }),
+          );
+          const filed = await one<{ n: number }>(
+            sql`SELECT count(*)::int AS n FROM reports WHERE reporter_id = ${reporter}::uuid`,
+          );
+          expect({
+            created: statuses.filter((code) => code === 201).length,
+            limited: statuses.filter((code) => code === 429).length,
+            filed: filed!.n,
+          }).toEqual({ created: CAP, limited: SENT - CAP, filed: CAP });
+        });
+      } finally {
+        await redis.send('DEL', [`rl:${POLICY}:${reporter}`, `lock:${POLICY}:${reporter}`]);
+        redis.close();
+      }
+    });
   });
 });

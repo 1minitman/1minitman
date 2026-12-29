@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { AppEnv } from '../http/context';
 import { problemResponse } from '../http/problem';
 import type { Logger } from '../logger';
+import { ipCounterKey } from './ip-prefix';
 import { failsClosed, type PolicyStore, type RateLimitPolicy } from './policies';
 import type { RateLimiter } from './rate-limiter';
 
@@ -65,19 +66,25 @@ export const resolveSubject = (
       : normaliseIdentity(policy.scope, identity);
   const signedIn = c.get('member')?.memberId ?? c.get('admin')?.adminId;
   switch (policy.scope) {
+    // P-1050 (TRX-826): an IPv6 caller counts by its /64 (`ipCounterKey`).
     case 'ip':
-      return sha256(clientIp(c));
+      return sha256(ipCounterKey(clientIp(c)));
     case 'account':
       return supplied === undefined ? signedIn : sha256(supplied);
     case 'account_ip': {
       const account = supplied ?? signedIn;
-      return account === undefined ? undefined : sha256(`${account}|${clientIp(c)}`);
+      return account === undefined ? undefined : sha256(`${account}|${ipCounterKey(clientIp(c))}`);
     }
     case 'device':
       return supplied;
     case 'phone':
     case 'email':
       return supplied === undefined ? undefined : sha256(supplied);
+    // P-1049 (TRX-825): the country a route names (an ISO code, kept as it is), and one counter.
+    case 'country':
+      return supplied === undefined ? undefined : supplied.toUpperCase();
+    case 'global':
+      return 'all';
   }
 };
 
@@ -122,8 +129,12 @@ export const checkRateLimit = async (
     return { outcome: decision.outcome, policy, retryAfterSeconds: decision.retryAfterSeconds };
   } catch (error) {
     const refuse = failsClosed(policy);
+    // `outcome` lets the log pipeline count the limiter's Redis failures (P-1088, TRX-864); the
+    // alert itself comes from the worker's Redis probe (`vendor.down`, P-1096), not from here.
     const details = {
       policy: policy.key,
+      outcome: 'unavailable',
+      fails: refuse ? 'closed' : 'open',
       error: error instanceof Error ? error.message : String(error),
     };
     // Both are alert-worthy (rule 5); a refusal is an error because members are turned away.

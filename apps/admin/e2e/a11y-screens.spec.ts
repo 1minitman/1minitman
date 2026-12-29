@@ -3,10 +3,16 @@ import { answerAdmins, answerAdminWrites } from './support/admins';
 import { APPROVAL, answerApprovals, answerDecisions, approvals } from './support/approvals';
 import { answerAudit, answerExports, ROW } from './support/audit';
 import { violations } from './support/axe';
-import { fakeConsoleApi, OTHER_ADMIN_ID } from './support/console-api';
+import { UPGRADE_TX } from './support/billing';
+import { fakeConsoleApi, GOOD_CODE, OTHER_ADMIN_ID } from './support/console-api';
+import { answerEveryPage, EVERY_PERMISSION } from './support/every-page';
 import { fontsReady } from './support/fonts';
+import { M360 } from './support/member360';
 import { answerRbac, answerRbacWrites, ROLE } from './support/rbac';
+import { MINE_CASE } from './support/safety-cases';
+import { OPEN_REPORT } from './support/safety-reports';
 import { ALL_VIEW_PERMISSIONS, mockSystem } from './support/shell';
+import { NAVIGATION } from '../src/shell/navigation';
 
 // MOD-00-QA-followup-console-a11y (P-0248): every signed-in console screen, in both themes at a
 // desktop and a phone width, has no axe violation (WCAG 2.2 AA), and every Tab stop is visible,
@@ -155,4 +161,204 @@ test('the notifications panel: Tab from the bell goes into it, Esc gives focus b
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(bell).toBeFocused();
+});
+
+// P-1079 (TRX-855): every page of the navigation, read from the navigation itself so a new page
+// is covered as soon as it is listed. One load and one axe pass each (desktop, light), scanning
+// `<main>` only: the shell around it is scanned in full by the screens above, which also cover
+// their own pages at both widths and in both themes. The pages run in a few groups, one page and
+// one fake console per group, so the sweep costs one browser context per worker, not per page.
+const NAV_PAGES = NAVIGATION.flatMap((group) => group.items.map((item) => item.to)).filter(
+  (path) => !SCREENS.includes(path),
+);
+const GROUPS = 4;
+
+const openEvery = async (page: Page, path: string) => {
+  await mockSystem(page);
+  const console = await fakeConsoleApi(page, { permissions: EVERY_PERMISSION });
+  answerEveryPage(page, console, { tuning: path.startsWith('/engagement/tuning') });
+  await page.goto(path);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await console.settled();
+  return console;
+};
+
+/** The tuning page answers remote config with keys of its own, so it gets a group to itself. */
+const tuning = (path: string) => path.startsWith('/engagement/tuning');
+const sweep = NAV_PAGES.filter((path) => !tuning(path));
+const NAV_GROUPS = [
+  ...Array.from({ length: GROUPS }, (_, index) =>
+    sweep.filter((_path, at) => at % GROUPS === index),
+  ),
+  NAV_PAGES.filter(tuning),
+].filter((group) => group.length > 0);
+
+test.describe('every page of the navigation (P-1079)', () => {
+  NAV_GROUPS.forEach((paths, index) => {
+    test(`group ${index + 1} of ${NAV_GROUPS.length}: no axe violation in the main region`, async ({
+      page,
+    }) => {
+      test.setTimeout(30_000 + paths.length * 10_000);
+      await mockSystem(page);
+      const console = await fakeConsoleApi(page, { permissions: EVERY_PERMISSION });
+      answerEveryPage(page, console, { tuning: paths.some(tuning) });
+      for (const path of paths) {
+        await test.step(path, async () => {
+          await page.goto(path);
+          await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+          await console.settled();
+          // Soft, so one page's failure still lets the rest of its group be scanned.
+          expect.soft(await violations(page, { include: 'main' }), path).toEqual([]);
+        });
+      }
+    });
+  });
+});
+
+/** The element that has focus, as a test id or a tag, for a readable failure. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    if (!element || element === document.body) return 'body';
+    return element.getAttribute('data-testid') ?? element.tagName.toLowerCase();
+  });
+
+test.describe('keys inside menus (P-1079)', () => {
+  test('the Columns menu: the arrow keys move focus from item to item', async ({ page }) => {
+    await mockSystem(page);
+    await page.goto('/_design');
+    await page.getByRole('button', { name: 'Columns' }).focus();
+    await page.keyboard.press('Enter');
+    // Focus goes to the first item that can be changed; the arrow keys move it on and back.
+    const current = page.locator('[role="menuitemcheckbox"]:focus');
+    await expect(current).toHaveCount(1);
+    const first = await current.textContent();
+    await page.keyboard.press('ArrowDown');
+    await expect(current).toHaveCount(1);
+    await expect(current).not.toHaveText(first ?? '');
+    await expect(current).toBeInViewport();
+    await page.keyboard.press('ArrowUp');
+    await expect(current).toHaveText(first ?? '');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('button', { name: 'Columns' })).toBeFocused();
+  });
+
+  test('the command palette: the arrow keys move the active option, which is shown', async ({
+    page,
+  }) => {
+    await openEvery(page, '/overview');
+    await page.keyboard.press('Control+k');
+    const input = page.getByRole('combobox');
+    await expect(input).toBeFocused();
+    const options = page.getByRole('option');
+    await expect(options.nth(1)).toBeVisible();
+    const before = await input.getAttribute('aria-activedescendant');
+    await page.keyboard.press('ArrowDown');
+    await expect(input).not.toHaveAttribute('aria-activedescendant', before ?? '');
+    const active = await input.getAttribute('aria-activedescendant');
+    await expect(page.locator(`[id="${active}"]`)).toBeInViewport();
+    await expect(input).toBeFocused();
+  });
+});
+
+test.describe('a refused send moves focus to what to fix (P-1079)', () => {
+  test('the refund form: focus goes to its list of fields to fix', async ({ page }) => {
+    await openEvery(page, `/revenue/refunds/new?transaction_id=${UPGRADE_TX}`);
+    await page.getByTestId('refund.amount').fill('9.76');
+    await page.getByTestId('refund.send').press('Enter');
+    const summary = page.getByTestId('rbac.error-summary');
+    await expect(summary).toBeFocused();
+    await expect(summary).not.toHaveAttribute('role', 'alert');
+    await expect(summary.getByRole('link')).toHaveText([
+      'That is more than is left to refund.',
+      'Choose a refund reason.',
+      'Choose what happens to the plan.',
+      'Write a reason (5 to 2,000 characters).',
+    ]);
+    // The plan choice's error is tied to its group.
+    const plan = page.getByTestId('refund.access');
+    await expect(plan).toHaveAttribute('aria-invalid', 'true');
+    await expect(plan).toHaveAccessibleDescription('Choose what happens to the plan.');
+    expect(await violations(page)).toEqual([]);
+  });
+
+  test('the claim dialog: focus goes to the reason, which says what is wrong', async ({ page }) => {
+    await openEvery(page, '/safety/cases');
+    await page.getByRole('row').filter({ hasText: 'R-1042' }).getByTestId('cases.claim').click();
+    const dialog = page.getByTestId('queue.claim-dialog');
+    await dialog.getByTestId('queue.claim-confirm').press('Enter');
+    const reason = dialog.getByTestId('queue.claim-reason');
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAccessibleDescription(/Enter a reason of at least 5 characters\./);
+  });
+});
+
+test.describe('focus after a dialog whose opener is gone (P-1079)', () => {
+  test('the user menu: Keyboard shortcuts closes back to the menu button', async ({ page }) => {
+    await openEvery(page, '/overview');
+    await page.getByTestId('shell.user.open').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('shell.user.shortcuts').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('shell.shortcuts')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('shell.user.open')).toBeFocused();
+  });
+
+  test('member actions: Restrict closes back to the Actions button', async ({ page }) => {
+    await openEvery(page, `/members/${M360}`);
+    await page.getByTestId('member_actions.open').focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('member_actions.restrict').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('alertdialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('member_actions.open')).toBeFocused();
+  });
+
+  test('the evidence viewer: Show moves focus to the evidence it uncovers', async ({ page }) => {
+    await openEvery(page, `/safety/reports/${OPEN_REPORT}`);
+    await page.getByTestId('evidence.open').click();
+    await page.getByRole('textbox', { name: /Why you need to see it/ }).fill('Checking the chat');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Open evidence' }).click();
+    await expect(page.getByTestId('evidence.viewer')).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.getByTestId('evidence.reveal').focus();
+    await page.keyboard.press('Enter');
+    const content = page.getByTestId('evidence.content');
+    await expect(content).toHaveAttribute('data-blurred', 'false');
+    await expect(content).toBeFocused();
+    expect(await focused(page)).toBe('evidence.content');
+  });
+
+  test('step-up, then a sign-in method removed: focus is kept on the page, not dropped', async ({
+    page,
+  }) => {
+    await mockSystem(page);
+    await fakeConsoleApi(page, { permissions: ALL_VIEW_PERMISSIONS, recentlyVerified: false });
+    await page.goto('/account/security');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await page.getByRole('button', { name: 'Remove Laptop' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Remove Laptop' }).focus();
+    await page.keyboard.press('Enter');
+    await page.getByTestId('step-up.code').fill(GOOD_CODE);
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('Sign-in method removed.')).toBeVisible();
+    await expect(page.getByTestId('step-up')).toHaveCount(0);
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect.poll(() => focused(page)).not.toBe('body');
+  });
+
+  test('a case decision refused on the page moves focus to its list of fields to fix', async ({
+    page,
+  }) => {
+    await openEvery(page, `/safety/cases/${MINE_CASE}`);
+    const open = page.getByTestId('case_decide.open');
+    await expect(open).toBeVisible();
+    await open.press('Enter');
+    await expect(
+      page.getByTestId('case_decide.panel').getByTestId('rbac.error-summary'),
+    ).toBeFocused();
+  });
 });

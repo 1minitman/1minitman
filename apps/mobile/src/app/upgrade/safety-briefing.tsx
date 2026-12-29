@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { toAppError } from '@/lib/errors';
-import { fillMessage } from '@/lib/format';
+import { fillMessage, dateLocale } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import {
@@ -20,7 +20,7 @@ import {
 import { usePreferencesStore } from '@/stores/preferences';
 
 const dateOf = (iso: string, locale: string) =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -123,7 +123,7 @@ export default function SafetyBriefing() {
               accessibilityHint={ready ? undefined : t('upgrade.gd3.locked')}
               disabled={!ready}
               onPress={() => setTicked((on) => !on)}
-              className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${ready ? '' : 'opacity-50'}`}
+              className={`min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3 ${ready ? '' : 'opacity-50'}`}
               testID="gd3.tick"
             >
               <Text>{ticked ? '☑' : '☐'}</Text>

@@ -61,6 +61,23 @@ const buildApp = () => {
   app.get('/boom', () => {
     throw new Error('database password is hunter2');
   });
+  // P-1144: a statement past its pool's limit, as postgres.js raises it (SQLSTATE 57014), on its
+  // own and wrapped as Drizzle wraps a failed query; and another driver error as a control.
+  const driverError = (code: string, message: string) =>
+    Object.assign(new Error(message), { name: 'PostgresError', code });
+  app.get('/slow', () => {
+    throw driverError('57014', 'canceling statement due to statement timeout');
+  });
+  app.get('/slow-wrapped', () => {
+    throw new Error('Failed query: select secret_value from t where id = $1', {
+      cause: driverError('57014', 'canceling statement due to statement timeout'),
+    });
+  });
+  app.get('/unique', () => {
+    throw new Error('Failed query: insert …', {
+      cause: driverError('23505', 'duplicate key value violates unique constraint'),
+    });
+  });
   return app;
 };
 
@@ -155,11 +172,30 @@ describe('problem responses', () => {
   test('an unhandled error is internal, logged, and leaks nothing', async () => {
     errorLines.length = 0;
     const res = await send('/boom');
-    expect(errorLines).toEqual(['unhandled error']);
+    // P-1088: errorHandler's redacted line, then the request's own line at error (STD-13 §7.3).
+    expect(errorLines).toEqual(['unhandled error', 'request']);
     expect(res.status).toBe(500);
     const body = await problemOf(res);
     expect(body.reason).toBe('internal');
     expect(JSON.stringify(body)).not.toContain('hunter2');
+  });
+
+  test('P-1144: a statement past its limit is 503 dependency_unavailable, not internal', async () => {
+    for (const path of ['/slow', '/slow-wrapped']) {
+      errorLines.length = 0;
+      const res = await send(path);
+      expect(res.status).toBe(503);
+      const body = await problemOf(res);
+      expect(body.reason).toBe('dependency_unavailable');
+      expect(body.detail).toBe('The database took too long to answer.');
+      // Nothing of the query reaches the answer, and no `unhandled error` line is written.
+      expect(JSON.stringify(body)).not.toContain('secret_value');
+      expect(errorLines).toEqual(['request']);
+    }
+    // Control: another driver error is still internal.
+    const other = await send('/unique');
+    expect(other.status).toBe(500);
+    expect((await problemOf(other)).reason).toBe('internal');
   });
 
   test.each([

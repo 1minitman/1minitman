@@ -69,7 +69,7 @@ export const waitlistWhere = (filters: AdminWaitlistFilters): SQL => waitlistEnt
 const ENTRY_COLUMNS = sql`
   e.id::text AS id, e.channel, e.city_id, e.city_text, e.country::text AS country, e.status,
   e.marketing_opt_in, e.campaign_code, e.src, e.created_at, e.confirmed_at, e.invited_at,
-  e.notified_at`;
+  e.notified_at, e.unsubscribed_at`;
 const entryOf = (row: Row) => ({
   id: row.id as string,
   channel: row.channel as 'email' | 'sms' | 'whatsapp',
@@ -84,6 +84,7 @@ const entryOf = (row: Row) => ({
   confirmed_at: iso(row.confirmed_at),
   invited_at: iso(row.invited_at),
   notified_at: iso(row.notified_at),
+  unsubscribed_at: iso(row.unsubscribed_at ?? null),
 });
 
 const INVITE_COLUMNS = sql`
@@ -159,18 +160,25 @@ export const createWaitlistAdminStore = (database: Database): WaitlistAdminStore
       );
       const days = setting ? Number(setting.value) : Number.NaN;
       if (!Number.isInteger(days) || days < 1) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'Invites are off until the invite life is set (waitlist.invite_valid_days).',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'Invites are off until the invite life is set (waitlist.invite_valid_days).',
+          },
+          { expected: true },
+        );
       }
       const [entry] = await rows(
         tx,
-        sql`SELECT e.status, e.city_id, e.identifier_hash, c.market_status
+        sql`SELECT e.status, e.city_id, e.identifier_hash, c.market_status,
+                   e.unsubscribed_at IS NOT NULL AS left_list
               FROM waitlist_entries e LEFT JOIN cities c ON c.id = e.city_id
              WHERE e.id = ${entryId}::uuid FOR UPDATE OF e`,
       );
       if (!entry) throw new ProblemError('not_found');
       if (entry.status !== 'confirmed') throw illegal(`The entry is ${String(entry.status)}.`);
+      // P-1178 (TRX-952): an entry that left the list is never invited.
+      if (entry.left_list === true) throw illegal('The entry left the waitlist.');
       if (entry.market_status !== 'beta') throw illegal('The entry’s city is not in beta.');
       // Rule 19: single-use, stored only as its hash. Nothing carries the code until W09 exists.
       const codeHash = createHash('sha256').update(randomBytes(32)).digest();
@@ -255,9 +263,23 @@ const refuseIfWaiting = async (
 };
 
 const exportChange = z
-  .object({ filters: AdminWaitlistFiltersSchema.strict(), format: z.literal('csv') })
+  .object({
+    filters: AdminWaitlistFiltersSchema.strict(),
+    format: z.literal('csv'),
+    // P-1178 (TRX-952): absent in approvals requested before it, which therefore leave them out.
+    include_unsubscribed: z.boolean().optional(),
+  })
   .strict();
 export type WaitlistExportChange = z.infer<typeof exportChange>;
+
+/**
+ * The filters the worker applies (P-1178; TRX-952; coordinator, 28 Dec 2026): entries that left the
+ * list are left out unless the request asked for them, with its reason, as `include_unsubscribed`.
+ */
+export const exportFilters = (change: WaitlistExportChange): AdminWaitlistFilters =>
+  change.include_unsubscribed === true
+    ? change.filters
+    : { ...change.filters, unsubscribed: 'false' };
 
 /**
  * The export ([ADM A29], AD-06: `newsletter.export` needs a second admin). The approval queues the
@@ -274,17 +296,22 @@ export const waitlistExportExecutor: ApprovalExecutor<WaitlistExportChange> = {
     await refuseIfWaiting(tx, WAITLIST_EXPORT_ACTION, approvalId, { targetId, requestedBy });
   },
   async execute(tx, { change, requestedBy }) {
+    const filters = exportFilters(change);
     const [made] = await rows(
       tx,
       sql`INSERT INTO admin_exports (requested_by, permission_key, module, kind, filters, format)
           VALUES (${requestedBy}::uuid, 'newsletter.export', ${WAITLIST_EXPORT_MODULE},
-                  ${WAITLIST_EXPORT_KIND}, ${JSON.stringify(change.filters)}::jsonb, 'csv')
+                  ${WAITLIST_EXPORT_KIND}, ${JSON.stringify(filters)}::jsonb, 'csv')
           RETURNING id::text AS id`,
     );
     return {
       before: null,
-      after: { export_id: made!.id as string, filters: Object.keys(change.filters).sort() },
-      plain: ['export_id', 'filters'],
+      after: {
+        export_id: made!.id as string,
+        filters: Object.keys(change.filters).sort(),
+        include_unsubscribed: change.include_unsubscribed === true,
+      },
+      plain: ['export_id', 'filters', 'include_unsubscribed'],
       createdId: made!.id as string,
     };
   },

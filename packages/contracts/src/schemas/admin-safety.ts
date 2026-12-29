@@ -29,7 +29,7 @@ import {
   ReportStatusSchema,
   ReportSubjectSchema,
 } from './safety';
-import { SANCTION_CATEGORIES } from './sanctions-ladder';
+import { LadderStepSchema, SANCTION_CATEGORIES } from './sanctions-ladder';
 import { boundedText } from './text';
 
 /*
@@ -261,6 +261,32 @@ export const AdminCaseReasonListSchema = z
   .object({ items: z.array(AdminCaseReasonSchema) })
   .openapi('AdminCaseReasonList');
 
+/**
+ * The sanctions ladder's suggestion for a case's member, per reason (P-1200, TRX-974,
+ * GAP-MOD09-89; rule 26): what A14's decide panel shows before a decision. The same suggestion
+ * the decision is checked against (`suggestLadderStep`), for the reasons of `/cases/reasons`.
+ * `suggestion` is null when the reason's category has no steps; `items` is empty when the case
+ * has no member. `ladder_version` is sent back with the decision (a changed ladder is a 409).
+ */
+export const AdminCaseLadderSchema = z
+  .object({
+    ladder_version: z.number().int().min(1),
+    items: z.array(
+      z
+        .object({
+          reason_code: z.string(),
+          category: z.enum(SANCTION_CATEGORIES),
+          suggestion: z
+            .object({ step: LadderStepSchema, prior: z.number().int().nonnegative() })
+            .strict()
+            .nullable(),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .openapi('AdminCaseLadder');
+
 export const AdminCaseWatchSchema = z
   .object({ case_id: z.uuid(), watching: z.boolean() })
   .openapi('AdminCaseWatch');
@@ -390,10 +416,20 @@ const SnapshotMessageSchema = z.object({
   safety_flags: z.array(z.string()),
 });
 const SignedMediaSchema = z.object({
-  media_id: z.uuid(),
-  /** A short-lived signed GET of the processed rendition; the viewer watermarks it. */
+  /**
+   * The asset the evidence was taken from; null once the asset itself is gone (a reported photo
+   * purged after its frozen copy was made, P-1063) and only the frozen copy remains.
+   */
+  media_id: z.uuid().nullable(),
+  /**
+   * A short-lived signed GET; the viewer watermarks it. The evidence's frozen copy when it has one
+   * (`frozen` true; P-1063, GAP-MOD09-101), else the live asset: a processed photo or clip's
+   * rendition, or an evidence upload's clean copy.
+   */
   url: z.string().nullable(),
   url_expires_at: z.iso.datetime().nullable(),
+  /** True when `url` is the evidence's frozen copy, which outlives the live asset (P-1063). */
+  frozen: z.boolean(),
 });
 
 export const AdminEvidenceItemSchema = z
@@ -600,6 +636,11 @@ export const AdminSanctionReasonSchema = z
     sort: z.number().int(),
     /** The `If-Match` value of a change (a hash of the row's fields; GAP-MOD09-73). */
     etag: z.string(),
+    /**
+     * P-1204 (GAP-MOD09-93): the change to this code waiting for a second admin, if any (the
+     * newest pending `sanction_reason.update` not past its expiry); A16 sends no second one.
+     */
+    pending_approval_id: z.uuid().nullable(),
   })
   .openapi('AdminSanctionReason');
 export const AdminSanctionReasonListSchema = z

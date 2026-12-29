@@ -47,6 +47,7 @@ const rateLimitUpdate = z
     window_seconds: z.number().int().min(1).max(31_536_000),
     lockout_seconds: z.number().int().min(1).max(31_536_000).nullable(),
     is_active: z.boolean(),
+    fail_closed: z.boolean(),
   })
   .partial()
   // P-0781 (MOD-17 rule 7; coordinator ruling (d)): a change proposed as the response to a
@@ -71,7 +72,7 @@ const lockPolicy = async (tx: Tx, key: string | null) =>
     : (
         await rows(
           tx,
-          sql`SELECT max_requests, window_seconds, lockout_seconds, is_active
+          sql`SELECT max_requests, window_seconds, lockout_seconds, is_active, fail_closed
                 FROM rate_limit_policies WHERE key = ${key} FOR UPDATE`,
         )
       )[0];

@@ -476,9 +476,10 @@
             }
           },
           "403": {
-            "description": "`suspended`: Account suspended; `ip_blocked`: IP blocked",
+            "description": "`suspended`: Account suspended; `entitlement`: Entitlement required; `ip_blocked`: IP blocked",
             "x-problem-codes": [
               "suspended",
+              "entitlement",
               "ip_blocked"
             ],
             "content": {
@@ -490,10 +491,11 @@
             }
           },
           "409": {
-            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state",
+            "description": "`onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `illegal_state`: Illegal state",
             "x-problem-codes": [
               "onboarding_incomplete",
-              "deletion_state"
+              "deletion_state",
+              "illegal_state"
             ],
             "content": {
               "application/problem+json": {
@@ -3458,13 +3460,13 @@
           "Member setup"
         ],
         "summary": "Set the location",
-        "description": "C6 and OB3. During sign-up the city decides (GAP-MOD03-57): live saves; beta needs an invite (403 `invite_required`); waitlist, a city in no market, or no city within 50 km is 403 `market_waitlist` and nothing is saved. An active member’s move is always saved.",
+        "description": "C6 and OB3. During sign-up the city decides (GAP-MOD03-57): live saves; beta needs an invite (403 `invite_required`); waitlist, a city in no market, or no city within 50 km is 403 `market_waitlist` and nothing is saved. An active member’s move is always saved. 20 saves an hour per member (`member.location`; 429 `rate_limited`).",
         "security": [
           {
             "memberToken": []
           }
         ],
-        "x-rate-limit-policy": null,
+        "x-rate-limit-policy": "member.location",
         "requestBody": {
           "required": true,
           "content": {
@@ -3547,6 +3549,19 @@
             "description": "`validation`: Validation failed",
             "x-problem-codes": [
               "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`rate_limited`: Too many requests",
+            "x-problem-codes": [
+              "rate_limited"
             ],
             "content": {
               "application/problem+json": {
@@ -9412,6 +9427,14 @@
               "fr"
             ]
           },
+          "show_distance": {
+            "type": "boolean",
+            "description": "Others see your distance. Your own choice; not a paid feature (P-1034)."
+          },
+          "incognito": {
+            "type": "boolean",
+            "description": "Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034)."
+          },
           "coach_tips_done_at": {
             "type": [
               "string",
@@ -9431,6 +9454,8 @@
           "show_plan_ring",
           "send_read_receipts",
           "locale",
+          "show_distance",
+          "incognito",
           "coach_tips_done_at"
         ]
       },
@@ -9479,6 +9504,14 @@
               "pcm",
               "fr"
             ]
+          },
+          "show_distance": {
+            "type": "boolean",
+            "description": "Others see your distance. Your own choice; not a paid feature (P-1034)."
+          },
+          "incognito": {
+            "type": "boolean",
+            "description": "Only members you liked see you in their specs. Turning it on needs discovery.incognito (Gold): 403 entitlement otherwise. Kept but not applied while you are not Gold (P-1034)."
           },
           "coach_tips_done": {
             "type": "boolean",

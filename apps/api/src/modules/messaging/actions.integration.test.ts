@@ -8,9 +8,17 @@ import {
   type Database,
 } from '@1minitman/db';
 import { withSharedTablesLock } from '@1minitman/db/test-support';
+import type { EntitlementResolver } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
-import { postgresActionsStore, postgresChatReader, postgresSendStore } from './index';
+import { ProblemError } from '../../platform/errors';
+import { createLogger } from '../../platform/logger';
+import {
+  createConversationActions,
+  postgresActionsStore,
+  postgresChatReader,
+  postgresSendStore,
+} from './index';
 
 // Read marking, settings, reactions and delete on PostgreSQL (MOD-08-API-07, P-0451; TRX-262), as
 // the member through the store the API uses: migration 0087's mark_read() and delete_message(),
@@ -296,6 +304,76 @@ describe.skipIf(!memberUrl || !adminUrl || !ownerUrl)(
       expect(c2!.preview).toBe('third');
       expect(await store().otherMember(me, conv)).toBe(ada);
       expect(await store().otherMember(await member(), conv)).toBeNull();
+    });
+
+    test('P-1032: a delete after a block, in a closed or a hidden conversation is 409 conversation_not_live, as a send is, and publishes no frame', async () => {
+      const frames: { userId: string; type: string }[] = [];
+      const actions = createConversationActions({
+        store: store(),
+        reader: postgresChatReader(database),
+        entitlements: { resolve: () => Promise.resolve(null) } as unknown as EntitlementResolver,
+        publish: (userId, frame) => {
+          frames.push({ userId, type: frame.type });
+          return Promise.resolve();
+        },
+        logger: createLogger('error'),
+        reactionSet: () => Promise.resolve(null),
+      });
+      const answer = (memberId: string, messageId: string) =>
+        actions.deleteMessage(memberId, messageId).then(
+          () => 'deleted',
+          (error: unknown) => (error instanceof ProblemError ? error.code : String(error)),
+        );
+      const me = await member();
+      const ada = await member();
+      const conv = await conversation(me, ada);
+      const mine = await send(conv, me, 'mine');
+      const sendAfter = async () =>
+        (
+          await postgresSendStore(database).send(me, {
+            conversationId: conv,
+            senderId: me,
+            clientMsgId: crypto.randomUUID(),
+            kind: 'text',
+            body: 'again',
+            replyTo: null,
+            effectKey: null,
+            mediaIds: [],
+            safetyVerdict: 'clean',
+            safetyFlags: [],
+            slotLimit: null,
+          })
+        ).ok;
+      // Blocked either way: the delete refuses as the send does, and nothing is announced.
+      await admin.db.execute(sql`
+        INSERT INTO blocks (blocker_id, blocked_id, surface)
+        VALUES (${ada}::uuid, ${me}::uuid, 'chat_actions')`);
+      expect(await sendAfter()).toBe(false);
+      expect(await answer(me, mine)).toBe('conversation_not_live');
+      expect(await store().deleteMessage(me, mine)).toEqual({ ok: false, refusal: 'not_live' });
+      expect(frames).toEqual([]);
+      const [kept] = await owner<{ deleted: boolean }[]>`
+        SELECT deleted_at IS NOT NULL AS deleted FROM messages WHERE id = ${mine}::uuid`;
+      expect(kept!.deleted).toBe(false);
+      // Closed, and hidden by the sender: the same.
+      const closed = await conversation(me, await member());
+      const inClosed = await send(closed, me, 'closed soon');
+      await admin.db.execute(sql`
+        UPDATE conversations SET state = 'closed', closed_at = now(), closed_reason = 'unmatched'
+         WHERE id = ${closed}::uuid`);
+      expect(await answer(me, inClosed)).toBe('conversation_not_live');
+      const hidden = await conversation(me, await member());
+      const inHidden = await send(hidden, me, 'hidden soon');
+      await admin.db.execute(sql`
+        UPDATE conversation_participants SET hidden_at = now()
+         WHERE conversation_id = ${hidden}::uuid AND user_id = ${me}::uuid`);
+      expect(await answer(me, inHidden)).toBe('conversation_not_live');
+      expect(frames).toEqual([]);
+      // An open conversation still deletes and tells both.
+      const open = await conversation(me, await member());
+      const inOpen = await send(open, me, 'still open');
+      expect(await answer(me, inOpen)).toBe('deleted');
+      expect(frames.map((f) => f.type)).toEqual(['message.deleted', 'message.deleted']);
     });
 
     test('the definers refuse a member acting in another member’s name', async () => {

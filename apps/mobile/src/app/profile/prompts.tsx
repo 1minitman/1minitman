@@ -7,6 +7,7 @@ import { Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText } from '@/components/feedback';
+import { SavedVoicePlayer } from '@/components/profile/saved-voice';
 import { VoiceAnswer } from '@/components/profile/voice-answer';
 import { UndoToast } from '@/components/undo-toast';
 import { useConfig } from '@/lib/config';
@@ -150,6 +151,14 @@ export default function Prompts() {
         </Text>
       ) : null}
       <View className="flex-row gap-2">
+        {/* P-1190 (GAP-MOD04-52): the saved voice answer can be played back. */}
+        {answer.kind === 'voice' && answer.voice_url ? (
+          <SavedVoicePlayer
+            url={answer.voice_url}
+            words={promptText(answer.prompt_id)}
+            testID={`pm8.play.${answer.position}`}
+          />
+        ) : null}
         {answer.kind === 'text' ? (
           <Button
             label={t('pm8.edit')}
@@ -189,7 +198,7 @@ export default function Prompts() {
                 accessibilityRole="radio"
                 accessibilityState={{ checked: on }}
                 onPress={() => setEditing({ ...state, mode, promptId: null })}
-                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+                className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
                 testID={`pm8.mode.${mode}`}
               >
                 <Text className={on ? 'text-inverse-fg' : 'text-fg'}>{t(`pm8.mode.${mode}`)}</Text>
@@ -213,7 +222,7 @@ export default function Prompts() {
                 select();
                 setEditing({ ...state, promptId: prompt.id });
               }}
-              className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${on ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`pm8.prompt.${prompt.key}`}
             >
               <Text className={on ? 'text-inverse-fg' : 'text-fg'}>

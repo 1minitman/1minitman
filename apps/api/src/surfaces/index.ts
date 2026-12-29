@@ -68,6 +68,7 @@ import {
   mountCmsAdminRoutes,
   mountCmsCollectionAdminRoutes,
   mountCmsMediaAdminRoutes,
+  mountCmsStoryPhotoAdminRoutes,
   mountCmsPublicContentRoutes,
   mountCmsPublishingAdminRoutes,
   mountCmsSettingsAdminRoutes,
@@ -75,6 +76,7 @@ import {
   type CmsPublicContentDeps,
   type PublishingStore,
   type CmsMediaService,
+  type CmsStoryPhotoService,
   type CmsSettingsStore,
   type CmsStore,
   type LinkChecker,
@@ -263,6 +265,7 @@ import {
   type IpRuleReads,
 } from '../modules/network-rules';
 import { mountTrafficRoutes, type TrafficStore } from '../modules/network-traffic';
+import { mountWafRoutes, type WafReads } from '../modules/network-waf';
 import { mountNetworkStreamRoutes, type NetworkStream } from '../modules/network-live';
 import { mountRulePackRoutes, type RulePackSource } from '../modules/safety';
 import { mountTrialRoutes, type Trials } from '../modules/billing-trials';
@@ -531,6 +534,8 @@ export interface SurfaceDeps {
   networkDetections?: DetectionStore;
   /** MOD-17-API-03a (P-0844): the network reads. Left out, the routes answer 503. */
   networkTraffic?: TrafficStore;
+  /** MOD-17-API-06 (P-1120): the WAF page. Left out, the route answers 503. */
+  networkWaf?: WafReads;
   /** MOD-17-API-03b (P-0845): the Live stream. Left out, the route answers 503. */
   networkLive?: NetworkStream;
   /**
@@ -667,6 +672,8 @@ export interface SurfaceDeps {
     store?: CmsStore;
     settings?: CmsSettingsStore;
     media?: CmsMediaService;
+    /** P-1187 (TRX-961): a story share's photos promoted into its story. */
+    storyPhotos?: CmsStoryPhotoService;
     /** MOD-15-API-06a (P-0854): journal categories and authors, and rule 16's link check. */
     collections?: CmsCollectionsStore;
     linkChecker?: LinkChecker;
@@ -896,7 +903,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       ...(deps.catalogues?.memberOptions ? { source: deps.catalogues.memberOptions } : {}),
     });
     mountTokenRoutes(router, deps.memberIdentity ?? {});
-    mountResetRoutes(router, deps.memberIdentity ?? {});
+    mountResetRoutes(router, { ...deps.memberIdentity, rateLimits: deps.rateLimits });
     mountAccountRoutes(router, {
       ...deps.memberIdentity,
       guards: deps.auth.member,
@@ -955,6 +962,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountMemberSetupRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberSetup ? { setup: deps.memberSetup } : {}),
     });
     // MOD-16-API-02 (P-0592): the consent history and the sensitive-data switches.
@@ -996,6 +1004,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountMeetupsRoutes(router, {
       guards: deps.auth.member,
       idempotency: deps.idempotency,
+      rateLimits: deps.rateLimits,
       ...(deps.memberMeetups ? { meetups: deps.memberMeetups } : {}),
     });
     // MOD-13-API-05: LG4's trusted contacts.
@@ -1058,6 +1067,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountPhoneStepRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.badgePhone ? { phone: deps.badgePhone } : {}),
     });
     mountBadgeRoutes(router, {
@@ -1104,6 +1114,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountIntroRoutes(router, {
       guards: deps.auth.member,
       rateLimits: deps.rateLimits,
+      idempotency: deps.idempotency,
       ...(deps.memberIntros ? { intros: deps.memberIntros } : {}),
     });
     // MOD-08-API-07: read marking, settings, reactions and delete.
@@ -1179,7 +1190,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       rateLimits: deps.rateLimits,
       ...(deps.memberSupport ? { store: deps.memberSupport } : {}),
     });
-    mountStandingRoutes(router, { ...deps.memberStanding, guards: deps.auth.member });
+    mountStandingRoutes(router, {
+      ...deps.memberStanding,
+      guards: deps.auth.member,
+      idempotency: deps.idempotency,
+    });
     mountAgeCheckSubmitRoutes(router, {
       guards: deps.auth.member,
       ...(deps.memberAgeCheck ? { submitter: deps.memberAgeCheck } : {}),
@@ -1205,6 +1220,7 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     });
     mountCallRoutes(router, {
       guards: deps.auth.member,
+      rateLimits: deps.rateLimits,
       ...(deps.memberCalls ?? { flags: CALLS_OFF }),
     });
     // MOD-10-API-01: the plans read (no sign-in).
@@ -1229,6 +1245,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
     mountWaitlistRoutes(router, {
       forms,
       ...(deps.waitlist ? { store: deps.waitlist } : {}),
+      // P-1178: the unsubscribe link's GET sends a person to the website's page.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-16-API-06 (P-0706, TRX-484): W03's consent receipts, open during maintenance (0219).
     mountConsentReceiptRoutes(router, {
@@ -1334,6 +1352,8 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.store ? { store: deps.cms.store } : {}),
+      // P-1177: the campaign QR's short URL base.
+      ...(deps.publicSiteUrl ? { siteUrl: deps.publicSiteUrl } : {}),
     });
     // MOD-15-API-06a (P-0854): A29's press link check, journal categories and authors.
     mountCmsCollectionAdminRoutes(router, {
@@ -1367,6 +1387,12 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       idempotency: deps.idempotency,
       ...(deps.cms?.media ? { media: deps.cms.media } : {}),
+    });
+    // P-1187 (TRX-961): A29's story photos, promoted from the story's share and removed again.
+    mountCmsStoryPhotoAdminRoutes(router, {
+      guards: deps.auth.admin,
+      idempotency: deps.idempotency,
+      ...(deps.cms?.storyPhotos ? { photos: deps.cms.storyPhotos } : {}),
     });
     // MOD-15-API-04: A28 site settings (two keys through approval) and redirects.
     mountCmsSettingsAdminRoutes(router, {
@@ -1576,6 +1602,11 @@ const builders: Record<SurfaceName, (router: Router, deps: SurfaceDeps) => Route
       guards: deps.auth.admin,
       ...(deps.networkTraffic ? { traffic: deps.networkTraffic } : {}),
     });
+    // MOD-17-API-06 (P-1120): the WAF page, read only (rules 16 and 18).
+    mountWafRoutes(router, {
+      guards: deps.auth.admin,
+      ...(deps.networkWaf ? { waf: deps.networkWaf } : {}),
+    });
     // MOD-17-API-03b (P-0845): the Live stream of sampled requests.
     mountNetworkStreamRoutes(router, {
       guards: deps.auth.admin,
@@ -1729,4 +1760,8 @@ export const createSurfaceRouter = (name: SurfaceName, deps: SurfaceDeps): Route
 
 /** Vendor webhooks: signature verified, stored once, never part of a client SDK. */
 export const createWebhooksRouter = (deps: SurfaceDeps): Router =>
-  mountWebhookRoutes(createRouter().basePath(WEBHOOKS_BASE_PATH) as Router, deps.webhooks);
+  mountWebhookRoutes(
+    createRouter().basePath(WEBHOOKS_BASE_PATH) as Router,
+    deps.webhooks,
+    deps.rateLimits,
+  );

@@ -16,7 +16,7 @@ import { seededRateLimitPolicies } from './test-support/sources';
  */
 
 /** Error responses that are deliberately not problem documents (1MM-STD-13 section 2.2). */
-const NOT_A_PROBLEM = new Set(['GET /ready 503']);
+const NOT_A_PROBLEM = new Set(['GET /ready 503', 'GET /health/worker 503']);
 
 const operations = openApiOperations();
 

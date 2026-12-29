@@ -1,8 +1,15 @@
-import { Button, Skeleton, Text } from '@1minitman/ui-native';
+import { Button, Skeleton, Text, useReduceMotion } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useCallback, useState, type ComponentRef } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type Text as NativeText,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { SpecClip } from '@/components/discovery/spec-clip';
@@ -23,6 +30,12 @@ import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
 import { perWeek } from '@/lib/requests';
 import { wasBlockedHere } from '@/lib/safety';
 import { useDeckStore } from '@/stores/deck';
+import { handOffSheet } from '@/lib/safety';
+import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount, useSheetFocus } from '@/lib/a11y-focus';
+import { photoCacheKey, photoUri } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
+import { useDataSaver } from '@/lib/data-saver';
 
 /**
  * D4 a spec profile (MOD-07-MOB-05, P-0678), opened from a D1 card. What `GET /v1/specs/{id}`
@@ -38,7 +51,14 @@ import { useDeckStore } from '@/stores/deck';
  * Without the Black Badge the API answers 403: the copy says to verify, with no button while
  * B0 is not built (GAP-MOD07-37). A profile that is not available (404) says so.
  */
+/** Photos either side of the one shown that are loaded too (P-1103): at most three at once. */
+export const PHOTO_WINDOW = 1;
+
 export default function SpecProfileScreen() {
+  // P-1077 (1MM-STD-03 section 7.3): with reduced motion the sheet fades in, never slides.
+  const reduceMotion = useReduceMotion();
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const router = useRouter();
   const tap = useHaptic('selection');
@@ -53,6 +73,8 @@ export default function SpecProfileScreen() {
     queryKey: ['discovery', 'spec', params.id],
     queryFn: () => discoveryCalls.spec(params.id),
   });
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const specLoad = useLoadState(spec);
   // Blocked from H4 (P-0981): once the sheet closes, back to the deck without the card, never the
   // "not available" state the profile's read now answers.
   useFocusEffect(
@@ -65,7 +87,16 @@ export default function SpecProfileScreen() {
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const canDirectSpec = perWeek(entitlements.data?.entitlements) !== null;
   const [photo, setPhoto] = useState(0);
+  // P-1186 (TRX-960; STD-03 section 9.1): with data saver on, only the first photo loads by itself;
+  // each other one loads when tapped, and nothing is loaded ahead.
+  const dataSaver = useDataSaver();
+  const [tapped, setTapped] = useState<ReadonlySet<number>>(() => new Set());
   const [actions, setActions] = useState(false);
+  // P-1076: the sheet's first action takes focus when it opens; More gets it back when it closes.
+  const [sheetTitleRef, sheetOpenerRef] = useSheetFocus<
+    ComponentRef<typeof Pressable>,
+    ComponentRef<typeof Pressable>
+  >(actions);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
 
@@ -99,7 +130,7 @@ export default function SpecProfileScreen() {
   };
 
   if (!spec.data) {
-    const error = spec.error ? toAppError(spec.error) : null;
+    const error = specLoad.error;
     return (
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D4">
         <AuthHeader onBack={() => router.back()} title="" />
@@ -123,12 +154,20 @@ export default function SpecProfileScreen() {
   }
 
   const profile = spec.data;
-  const photos = profile.photo_urls;
+  // P-1104: each photo at the card size, cached by its media id, else its own URL.
+  const photos = profile.photo_urls.map((url, index) => {
+    const sized = profile.photo_variants_list?.[index];
+    return {
+      url: photoUri(url, sized, 'card') ?? url,
+      cacheKey: photoCacheKey(sized?.media_id, sized, 'card'),
+    };
+  });
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D4">
       <View className="flex-row items-center justify-between px-4">
         <AuthHeader onBack={() => router.back()} title="" />
         <Button
+          ref={sheetOpenerRef}
           label={t('spec.more')}
           variant="ghost"
           testID="spec.more"
@@ -147,18 +186,53 @@ export default function SpecProfileScreen() {
               }
               testID="spec.photos"
             >
-              {photos.map((url, index) => (
-                <Image
-                  key={url}
-                  source={{ uri: url }}
-                  accessibilityLabel={fillMessage(t('spec.photo'), {
-                    position: index + 1,
-                    count: photos.length,
-                  })}
-                  style={{ width, height: (width * 4) / 3 }}
-                  testID={`spec.photo.${index}`}
-                />
-              ))}
+              {photos.map(({ url, cacheKey }, index) => {
+                const label = fillMessage(t('spec.photo.label'), {
+                  position: index + 1,
+                  count: photos.length,
+                  name: profile.nickname,
+                });
+                const size = { width, height: (width * 4) / 3 };
+                // P-1103 (survey P-1097 item 3d; STD-03 section 9.2 Memory): only the photo shown
+                // and its neighbours are loaded and decoded; the rest keep their place, empty.
+                const load = dataSaver
+                  ? index === 0 || tapped.has(index)
+                  : Math.abs(index - photo) <= PHOTO_WINDOW;
+                if (!load && dataSaver) {
+                  return (
+                    <Pressable
+                      key={url}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${label}, ${t('chat.image.tapToLoad')}`}
+                      onPress={() => setTapped((now) => new Set(now).add(index))}
+                      className="items-center justify-center bg-border"
+                      style={size}
+                      testID={`spec.photo.${index}.load`}
+                    >
+                      <Text variant="caption">{t('chat.image.tapToLoad')}</Text>
+                    </Pressable>
+                  );
+                }
+                return load ? (
+                  <RemoteImage
+                    key={url}
+                    uri={url}
+                    {...(cacheKey ? { cacheKey } : {})}
+                    accessibilityLabel={label}
+                    style={size}
+                    testID={`spec.photo.${index}`}
+                  />
+                ) : (
+                  <View
+                    key={url}
+                    accessible
+                    accessibilityLabel={label}
+                    className="bg-border"
+                    style={size}
+                    testID={`spec.photo.${index}.later`}
+                  />
+                );
+              })}
             </ScrollView>
             {photos.length > 1 ? (
               <Text variant="caption" muted className="px-4 pt-1" testID="spec.photoCount">
@@ -169,7 +243,9 @@ export default function SpecProfileScreen() {
         ) : null}
         <View className="gap-2 px-4 pt-3">
           <View className="flex-row items-center gap-2">
-            <Text variant="h2">{`${profile.nickname}, ${profile.age}`}</Text>
+            <Text ref={titleRef} variant="h2" accessibilityRole="header">
+              {`${profile.nickname}, ${profile.age}`}
+            </Text>
             {profile.is_verified ? (
               <Text
                 className="text-fg-2"
@@ -189,7 +265,9 @@ export default function SpecProfileScreen() {
             <Text testID="spec.intention">{t(`auth.setUp.intention.${profile.intention}`)}</Text>
           ) : null}
           {profile.bio ? <Text testID="spec.bio">{profile.bio}</Text> : null}
-          {profile.clip ? <SpecClip clip={profile.clip} name={profile.nickname} /> : null}
+          {profile.clip ? (
+            <SpecClip clip={profile.clip} name={profile.nickname} held={dataSaver} />
+          ) : null}
           <SpecPrompts
             prompts={profile.prompts}
             onReply={
@@ -222,9 +300,15 @@ export default function SpecProfileScreen() {
         ))}
       </View>
       {actions ? (
-        <Modal transparent animationType="slide" visible onRequestClose={() => setActions(false)}>
+        <Modal
+          transparent
+          animationType={reduceMotion ? 'fade' : 'slide'}
+          visible
+          onRequestClose={() => setActions(false)}
+        >
           <Pressable
             className="flex-1 bg-black/40"
+            accessibilityRole="button"
             accessibilityLabel={t('pm2.close')}
             onPress={() => setActions(false)}
             testID="spec.actions.backdrop"
@@ -250,18 +334,16 @@ export default function SpecProfileScreen() {
               {t('spec.hideNote')}
             </Text>
             <Button
+              ref={sheetTitleRef}
               label={fillMessage(t('spec.block'), { name: profile.nickname })}
               variant="secondary"
               testID="spec.block"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/block/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    surface: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, surface: 'spec_profile' },
                 });
               }}
             />
@@ -271,13 +353,10 @@ export default function SpecProfileScreen() {
               testID="spec.report"
               onPress={() => {
                 setActions(false);
+                handOffSheet(profile.user_id, { name: profile.nickname });
                 router.push({
                   pathname: '/report/[userId]',
-                  params: {
-                    userId: profile.user_id,
-                    context: 'spec_profile',
-                    name: profile.nickname,
-                  },
+                  params: { userId: profile.user_id, context: 'spec_profile' },
                 });
               }}
             />

@@ -15,6 +15,7 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { LAPSE_KEY, lapseCalls } from '@/lib/lapse';
 import {
   linkedProviders,
+  FRESH_ME_MS,
   ME_KEY,
   phoneHint,
   SETTINGS_KEY,
@@ -33,6 +34,8 @@ import {
 } from '@/lib/upgrade';
 import { useConfigSection } from '@/lib/config';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useLoadState } from '@/lib/load-state';
+import { useIsOnline } from '@/lib/network';
 
 const THEMES = ['system', 'light', 'dark'] as const;
 
@@ -53,13 +56,20 @@ export default function Settings() {
     languages?.find((language) => language.code === code)?.native_name ?? code.toUpperCase();
   const router = useRouter();
   const queryClient = useQueryClient();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   // GD2 has nothing to offer while no country but the member's own is open (P-0917).
   const noOtherCountries =
     internationalRows(useConfigSection('countries'), me.data?.country).length === 0;
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
   const methods = useQuery({ queryKey: SIGN_IN_METHODS_KEY, queryFn: settingsCalls.signInMethods });
   const sessions = useQuery({ queryKey: SESSIONS_KEY, queryFn: securityCalls.sessions });
+  // P-1167: offline or a load that runs long shows the error line, never only skeletons.
+  const meLoad = useLoadState(me);
+  const settingsLoad = useLoadState(settings);
+  const methodsLoad = useLoadState(methods);
+  const sessionsLoad = useLoadState(sessions);
+  // P-1167 (N7): a switch saves on the server at once, so offline it is off with the reason.
+  const offline = useIsOnline() === false;
   // GD3's and GD2's rows (P-0915, P-0917): a Gold member, or one whose Gold flow lists the step. The flow is read
   // only below Gold: a Gold member's read would deliver the Gold pending action meant for GD6.
   // The entitlements decide it as well, since they turn Gold (and open GD6) before /v1/me does;
@@ -67,6 +77,8 @@ export default function Settings() {
   // on the web.
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const plan = entitlements.data?.plan === 'gold' ? 'gold' : me.data?.plan;
+  // P-1189: Incognito is Gold's (`discovery.incognito`, ADR-0064).
+  const incognitoHeld = entitlements.data?.entitlements['discovery.incognito'] === true;
   const goldFlow = useQuery({
     queryKey: upgradeKey('gold'),
     queryFn: () => upgradeCalls.view('gold'),
@@ -119,8 +131,8 @@ export default function Settings() {
   };
   const providers = methods.data ? linkedProviders(methods.data) : null;
   const phone = methods.data ? phoneHint(methods.data) : null;
-  const loadError = me.error ?? settings.error ?? methods.error ?? sessions.error;
-  const message = failure ?? (loadError ? errorText(t, toAppError(loadError)) : null);
+  const loadError = meLoad.error ?? settingsLoad.error ?? methodsLoad.error ?? sessionsLoad.error;
+  const message = failure ?? (loadError ? errorText(t, loadError) : null);
 
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="settings">
@@ -175,14 +187,7 @@ export default function Settings() {
                 label={t('settings.security')}
                 value={
                   sessions.data
-                    ? fillMessage(
-                        t(
-                          sessions.data.length === 1
-                            ? 'settings.devices.one'
-                            : 'settings.devices.other',
-                        ),
-                        { count: sessions.data.length },
-                      )
+                    ? fillMessage(t('settings.devices'), { count: sessions.data.length })
                     : ''
                 }
                 onPress={open('security')}
@@ -203,11 +208,17 @@ export default function Settings() {
         {settings.data ? (
           <>
             <Section label={t('settings.presence')}>
+              {offline ? (
+                <Text variant="body-sm" muted className="px-3.5 pt-1" testID="settings.offline">
+                  {t('error.no_connection')}
+                </Text>
+              ) : null}
               <SwitchRow
                 label={t('settings.planRing')}
                 hint={t('settings.planRingHint')}
                 value={settings.data.show_plan_ring}
                 onChange={(on) => void save({ show_plan_ring: on })}
+                disabled={offline}
                 testID="settings.planRing"
               />
               <SwitchRow
@@ -215,6 +226,7 @@ export default function Settings() {
                 hint={t('settings.activeNowHint')}
                 value={settings.data.show_active_status}
                 onChange={(on) => void save({ show_active_status: on })}
+                disabled={offline}
                 testID="settings.activeNow"
               />
               {/* H5 (P-0751). */}
@@ -239,6 +251,33 @@ export default function Settings() {
                   testID="settings.safetyBriefing"
                 />
               ) : null}
+            </Section>
+            {/* P-1189 (TRX-963): D17's DISCOVERY rows. The two switches are P-1034's profile
+                settings; Incognito needs Gold (`discovery.incognito`): without it the row is off
+                and says so, though a choice kept from Gold can still be turned off. */}
+            <Section label={t('settings.discovery')}>
+              <Row
+                label={t('filters.title')}
+                value=""
+                onPress={open('filters')}
+                testID="settings.filters"
+              />
+              <SwitchRow
+                label={t('settings.showDistance')}
+                hint={t('settings.showDistanceHint')}
+                value={settings.data.show_distance}
+                onChange={(on) => void save({ show_distance: on })}
+                disabled={offline}
+                testID="settings.showDistance"
+              />
+              <SwitchRow
+                label={t('settings.incognito')}
+                hint={t(incognitoHeld ? 'settings.incognitoHint' : 'settings.incognitoGold')}
+                value={settings.data.incognito}
+                onChange={(on) => void save({ incognito: on })}
+                disabled={offline || (!incognitoHeld && !settings.data.incognito)}
+                testID="settings.incognito"
+              />
               {me.data && plan && showsInternationalRow(plan, goldFlow.data) ? (
                 <Row
                   label={t('settings.international')}
@@ -254,6 +293,15 @@ export default function Settings() {
                 value={nativeNameOf(locale)}
                 onPress={() => router.push('/language')}
                 testID="settings.language"
+              />
+              {/* P-1186 (TRX-960): data saver, kept on the server; off while offline (P-1167). */}
+              <SwitchRow
+                label={t('settings.dataSaver')}
+                hint={t('settings.dataSaverHint')}
+                value={settings.data.data_saver}
+                onChange={(on) => void save({ data_saver: on })}
+                disabled={offline}
+                testID="settings.dataSaver"
               />
               <View className="min-h-13 flex-row items-center gap-3 px-3.5 py-1.5">
                 <Text className="flex-1 font-title">{t('settings.appearance')}</Text>
@@ -271,7 +319,7 @@ export default function Settings() {
                         accessibilityState={{ checked: on }}
                         testID={`settings.theme.${theme}`}
                         onPress={() => (on ? undefined : void save({ theme }))}
-                        className={`h-7 justify-center rounded-sm px-2.5 ${on ? 'bg-bg' : ''}`}
+                        className={`min-h-touch justify-center rounded-sm px-2.5 ${on ? 'border border-border-strong bg-bg' : ''}`}
                       >
                         <Text variant="caption" className={on ? 'font-title text-fg' : 'text-fg-2'}>
                           {t(`settings.theme.${theme}`)}
@@ -356,12 +404,14 @@ const SwitchRow = ({
   hint,
   value,
   onChange,
+  disabled = false,
   testID,
 }: {
   label: string;
   hint: string;
   value: boolean;
   onChange: (on: boolean) => void;
+  disabled?: boolean;
   testID: string;
 }) => (
   <View className="min-h-13 flex-row items-center gap-3 border-b border-border px-3.5 py-1.5">
@@ -371,6 +421,12 @@ const SwitchRow = ({
         {hint}
       </Text>
     </View>
-    <Switch value={value} onValueChange={onChange} accessibilityLabel={label} testID={testID} />
+    <Switch
+      value={value}
+      onValueChange={onChange}
+      disabled={disabled}
+      accessibilityLabel={label}
+      testID={testID}
+    />
   </View>
 );

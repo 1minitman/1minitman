@@ -617,6 +617,10 @@
       "HelpArticle": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
           "slug": {
             "type": "string"
           },
@@ -720,6 +724,7 @@
           }
         },
         "required": [
+          "id",
           "slug",
           "locale",
           "fallback",

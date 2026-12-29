@@ -877,6 +877,38 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
     expect(await redis.exists(reauthKey(sessionId))).toBe(false);
   });
 
+  test('P-1159: a sign-in and a later refresh record the member as active (migration 0337)', async () => {
+    const { id, email } = await newMember();
+    const lastActive = async () => {
+      const [row] = await admin.db.execute<{ at: string | null }>(
+        sql`SELECT last_active_at::text AS at FROM users WHERE id = ${id}::uuid`,
+      );
+      return row!.at === null ? null : new Date(row!.at);
+    };
+    expect(await lastActive()).toBeNull();
+    // Its own test address, so this sign-in does not spend the run's `login.ip` budget.
+    const ip = `198.19.${Math.floor(Math.random() * 256)}.${Math.floor(Math.random() * 256)}`;
+    redisKeys.add(`rl:login.ip:${ip}`).add(`lock:login.ip:${ip}`);
+    const body = (await signInNewDevice(email, `device-${run}-active`, {
+      'cf-connecting-ip': ip,
+    })) as unknown as {
+      refresh_token: string;
+    };
+    const signedIn = await lastActive();
+    expect(signedIn).not.toBeNull();
+    expect(Date.now() - signedIn!.getTime()).toBeLessThan(60_000);
+
+    // A day later the app refreshes its access token: the member is active again.
+    await admin.db.execute(
+      sql`UPDATE users SET last_active_at = now() - interval '1 day' WHERE id = ${id}::uuid`,
+    );
+    const sessions = createSessionTokens({ database, redis, access });
+    const rotated = await sessions.refresh(body.refresh_token);
+    expect(rotated).toHaveProperty('accessToken');
+    const refreshed = await lastActive();
+    expect(Date.now() - refreshed!.getTime()).toBeLessThan(60_000);
+  });
+
   test('rule 27, API gate: a log scan at debug level finds no password, code or token', async () => {
     // Every line the logger writes, at its most verbose, while passwords, codes and tokens pass
     // through sign-in, the new-device code, re-auth (with its error path), refresh and reuse.
@@ -920,6 +952,7 @@ describe.skipIf(!ready)('member sign-in through the routes (MOD-03-API-04)', () 
       if ('accessToken' in rotated) secrets.add(rotated.accessToken).add(rotated.refreshToken);
       expect((await sessions.refresh(body.refresh_token)) as unknown).toEqual({
         refused: 'token_reuse',
+        sessionId: expect.any(String),
       });
     } finally {
       out.mockRestore();

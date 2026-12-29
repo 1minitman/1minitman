@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
-import SpecProfileScreen from '@/app/spec/[id]';
+import { AccessibilityInfo, Dimensions } from 'react-native';
+import SpecProfileScreen, { PHOTO_WINDOW } from '@/app/spec/[id]';
 import { discoveryCalls, react, type SpecProfile } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
 import { profileCalls } from '@/lib/profile';
@@ -19,6 +19,9 @@ jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void) => jest.requireActual('react').useEffect(effect, [effect]),
 }));
 jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
+// P-1186: the member's data saver, from its own hook (tested in lib/data-saver.test.tsx).
+let mockDataSaver = false;
+jest.mock('@/lib/data-saver', () => ({ useDataSaver: () => mockDataSaver }));
 const mockPlayer = { play: jest.fn(), pause: jest.fn(), seekTo: jest.fn(async () => {}) };
 const mockStatus = { playing: false };
 const mockSources: unknown[] = [];
@@ -108,6 +111,7 @@ const open = async () => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDataSaver = false;
   mockStatus.playing = false;
   mockSources.length = 0;
   mockVideoSources.length = 0;
@@ -144,7 +148,9 @@ describe('D4 a spec profile', () => {
     await open();
     expect(await screen.findByText('Amaka, 27')).toBeOnTheScreen();
     expect(calls.spec).toHaveBeenCalledWith(ID);
-    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe('Photo 1 of 2');
+    expect(screen.getByTestId('spec.photo.0').props.accessibilityLabel).toBe(
+      'Photo 1 of 2 of Amaka',
+    );
     expect(screen.getByTestId('spec.photoCount')).toHaveTextContent('Photo 1 of 2');
     expect(screen.getByTestId('spec.verified')).toBeOnTheScreen();
     expect(screen.getByTestId('spec.distance')).toHaveTextContent('Within 5 km');
@@ -367,6 +373,47 @@ describe('D4 a spec profile', () => {
     expect(screen.queryByTestId('spec.actions')).toBeNull();
   });
 
+  it('P-1186: data saver on, only the first photo loads by itself; the others load when tapped', async () => {
+    mockDataSaver = true;
+    const urls = [1, 2, 3].map((n) => `https://media.example.test/${n}.webp`);
+    calls.spec.mockResolvedValue({ ...PROFILE, photo_urls: urls });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0')).toBeOnTheScreen();
+    // The neighbour is not loaded ahead, as it is without data saver.
+    expect(screen.queryByTestId('spec.photo.1')).toBeNull();
+    expect(screen.getByTestId('spec.photo.1.load')).toHaveProp(
+      'accessibilityLabel',
+      'Photo 2 of 3 of Amaka, Tap to load',
+    );
+    expect(screen.getByTestId('spec.photo.2.load')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('spec.photo.2.load'));
+    expect(screen.getByTestId('spec.photo.2')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.1.load')).toBeOnTheScreen();
+  });
+
+  it('P-1186: data saver on, the clip has no player until it is tapped', async () => {
+    mockDataSaver = true;
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      clip: {
+        url: 'https://media.example.test/clip.mp4',
+        url_expires_at: '2026-12-22T13:00:00.000Z',
+        duration_ms: 12_400,
+      },
+    });
+    mockVideoSources.length = 0;
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.queryByTestId('spec.clip.video')).toBeNull();
+    expect(mockVideoSources).toEqual([]);
+    expect(screen.getByTestId('spec.clip.label')).toHaveTextContent("Amaka's clip, 13 s");
+    await fireEvent.press(screen.getByTestId('spec.clip.load'));
+    expect(screen.getByTestId('spec.clip.video')).toBeOnTheScreen();
+    expect(mockVideoSources).toContain('https://media.example.test/clip.mp4');
+    expect(mockVideo.play).not.toHaveBeenCalled();
+  });
+
   it('the clip (P-0861): muted, never playing by itself, labelled with its length; none, nothing', async () => {
     calls.spec.mockResolvedValue({
       ...PROFILE,
@@ -402,7 +449,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.block'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: ID, surface: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, surface: 'spec_profile' },
     });
     expect(screen.queryByTestId('spec.actions')).toBeNull();
     await fireEvent.press(screen.getByTestId('spec.more'));
@@ -410,7 +457,7 @@ describe('D4 a spec profile', () => {
     await fireEvent.press(screen.getByTestId('spec.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: ID, context: 'spec_profile', name: 'Amaka' },
+      params: { userId: ID, context: 'spec_profile' },
     });
     expect(calls.hide).not.toHaveBeenCalled();
   });
@@ -450,5 +497,58 @@ describe('D4 a spec profile', () => {
     calls.spec.mockReturnValue(new Promise<SpecProfile>(() => {}));
     await open();
     expect(screen.getByTestId('spec.loading')).toBeOnTheScreen();
+  });
+
+  it('with reduced motion the actions sheet fades in, never slides (P-1077)', async () => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
+    await open();
+    await screen.findByText('Amaka, 27');
+    await fireEvent.press(screen.getByTestId('spec.more'));
+    // The sheet's own host element, up to the Modal that presents it.
+    type HostNode = { props: { animationType?: string }; parent: HostNode | null };
+    let node: HostNode | null = screen.getByTestId('spec.actions') as unknown as HostNode;
+    while (node && node.props.animationType === undefined) node = node.parent;
+    expect(node?.props.animationType).toBe('fade');
+  });
+
+  it('shows each photo at the card size, keyed by its media id; the URL when there is no size (P-1104)', async () => {
+    const media = '0190f0f0-0000-7000-8000-0000000000aa';
+    calls.spec.mockResolvedValue({
+      ...PROFILE,
+      photo_variants_list: [
+        { media_id: media, avatar: null, card: 'https://m.test/1-card.webp', full: null },
+        { media_id: media.replace('aa', 'ab'), avatar: null, card: null, full: null },
+      ],
+    });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0').props.source).toEqual([
+      { uri: 'https://m.test/1-card.webp', cacheKey: `${media}:card` },
+    ]);
+    expect(screen.getByTestId('spec.photo.1').props.source).toEqual([
+      { uri: PROFILE.photo_urls[1], cacheKey: `${media.replace('aa', 'ab')}:original` },
+    ]);
+  });
+
+  it('loads the photo shown and its neighbours only, never all at once (P-1103)', async () => {
+    const urls = [1, 2, 3, 4].map((n) => `https://media.example.test/${n}.webp`);
+    calls.spec.mockResolvedValue({ ...PROFILE, photo_urls: urls });
+    await open();
+    await screen.findByText('Amaka, 27');
+    expect(screen.getByTestId('spec.photo.0')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.1')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.2.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3.later')).toHaveProp(
+      'accessibilityLabel',
+      'Photo 4 of 4 of Amaka',
+    );
+    // Paged to the third photo: the first is let go, the fourth comes in.
+    await fireEvent(screen.getByTestId('spec.photos'), 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { x: 2 * Dimensions.get('window').width, y: 0 } },
+    });
+    expect(screen.getByTestId('spec.photo.0.later')).toBeOnTheScreen();
+    expect(screen.getByTestId('spec.photo.3')).toBeOnTheScreen();
+    expect(PHOTO_WINDOW).toBe(1);
   });
 });

@@ -497,7 +497,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
 
   /** Rule 8: a wrong password counts; the try that starts the pause answers 423. */
   const wrongPassword = async (account: OAuthAccount, ip: string | null, fingerprint: string) => {
-    const until = await deps.lockout.recordWrongPassword(account.email, account.id);
+    const until = await deps.lockout.recordWrongPassword(account.email, account.id, ip);
     await deps.attempts.recordAttempt(null, {
       memberId: account.id,
       identifierHash: accountSubject(account.email),
@@ -521,7 +521,7 @@ export const createOAuthSignIn = (deps: OAuthSignInDeps) => {
     const { link: pending, account } = await linkOf(input.linkToken);
     let linkedVia: 'link_password' | 'link_email_code';
     if ('password' in input.proof) {
-      await deps.lockout.assertNotLocked(account.email);
+      await deps.lockout.assertNotLocked(account.email, input.ip);
       // The same Argon2id work whether or not the account has a password (rule 4).
       const matches = await deps.passwords.verify(
         input.proof.password,

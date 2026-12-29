@@ -197,6 +197,29 @@ export const RETENTION_REGISTRY: readonly RetentionRule[] = [
     then: '–',
     jobs: [],
   }),
+  // Not a 1MM-DB-06 §5 row: the age-check ID of §4's special-category table ("12 months after the
+  // decision", basis Counsel), enforced since P-1053 (TRX-829; migration 0310).
+  {
+    id: 'age_check_id',
+    data: 'age_verification_requests.media_id (the ID document, media kind evidence)',
+    keptFor: 'retention.age_check_id_days (365, set by counsel) after the decision',
+    then: 'Files deleted, the asset released and media_id cleared; legal holds respected',
+    jobs: ['retention.purge'],
+    source: '1MM-DB-06 §4 (Age-check ID); P-1053 (TRX-829); not in 1MM-DB-06 §5',
+  },
+  // Not a 1MM-DB-06 §5 row: the website's media library (MOD-15), which DB-06 does not cover,
+  // purged since P-1070 (TRX-846; migration 0319); both periods are the owner's and counsel's.
+  // P-1180 (TRX-954; GAP-MOD15-33) adds abandoned uploads at 24 h, as the coordinator ruled.
+  {
+    id: 'cms_archived_media',
+    data: 'media_library rows and their objects (quarantine original, variants renditions)',
+    keptFor:
+      "A withdrawn story's photos retention.story_withdrawn_media_hours (24, owner to confirm) after the withdrawal; other archived items retention.cms_archived_media_days (unset: kept) after archiving; uploads left uploading or rejected 24 hours after the upload began",
+    then: 'Files and row deleted; kept while named live, behind an investor document or press item, or under a legal hold on a story partner; an abandoned upload kept while any content names it',
+    jobs: ['retention.purge'],
+    source:
+      'P-1070 (TRX-846); P-1180 (TRX-954; GAP-MOD15-33: 24 h, coordinator 28 Dec 2026); DB-06 silent: periods set by counsel',
+  },
   // Not a 1MM-DB-06 §5 row: privacy request evidence (P-0759; TRX-536; migration 0222), owned by
   // the request, its period proposed pending legal confirmation (GAP-MOD16-60).
   {

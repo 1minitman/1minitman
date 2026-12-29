@@ -131,6 +131,56 @@ export interface components {
             /** @description The `ETag` an edit sends back. */
             version: string;
         };
+        AdminCmsMedia: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
+            mime_type: string;
+            bytes: number;
+            width: number | null;
+            height: number | null;
+            alt_text_key: string | null;
+            decorative: boolean;
+            caption_key: string | null;
+            credit: string | null;
+            source_url: string | null;
+            /** @enum {string} */
+            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
+            licence_url: string | null;
+            licence_ref: string | null;
+            consent_ref: string | null;
+            model_release_ref: string | null;
+            is_real_member_or_model: boolean;
+            focal_point: {
+                x: number;
+                y: number;
+            } | null;
+            /** Format: uuid */
+            dark_variant_id: string | null;
+            renditions: unknown[];
+            internal_only: boolean;
+            /** Format: date-time */
+            expires_at: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** @enum {string} */
+            status: "uploading" | "ready" | "rejected";
+            /** Format: date-time */
+            processed_at: string | null;
+            processing_attempts: number;
+            last_error: string | null;
+            version: number;
+            etag: string;
+            /** Format: uuid */
+            uploaded_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description How many content fields name the item. */
+            usage_count: number;
+        };
         AdminCatalogueLanguage: {
             code: string;
             name_key: string;
@@ -206,7 +256,27 @@ export interface components {
                     latency_ms?: number;
                     detail?: string;
                 };
+                migrations: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
+                worker?: {
+                    /** @enum {string} */
+                    status: "up" | "down";
+                    latency_ms?: number;
+                    detail?: string;
+                };
             };
+        };
+        WorkerHealth: {
+            /** @enum {string} */
+            status: "up" | "down";
+            at?: string;
+            age_seconds?: number;
+            version?: string;
+            detail?: string;
         };
         AdminAbuseRulePage: {
             items: components["schemas"]["AdminAbuseRule"][];
@@ -1089,10 +1159,11 @@ export interface components {
                 caption: string | null;
                 media: {
                     /** Format: uuid */
-                    media_id: string;
+                    media_id: string | null;
                     url: string | null;
                     /** Format: date-time */
                     url_expires_at: string | null;
+                    frozen: boolean;
                 };
             }[];
             watermark: {
@@ -1563,6 +1634,8 @@ export interface components {
             scheduled_change_at: string | null;
             /** @enum {string|null} */
             paused_reason: "suspension" | "store_pause" | "admin" | null;
+            /** @enum {string|null} */
+            trial_flag: "trial_already_used" | "identity_unavailable" | null;
             /** Format: date-time */
             created_at: string;
         };
@@ -1574,6 +1647,8 @@ export interface components {
                 from_plan: "free" | "premium" | "gold" | null;
                 /** @enum {string|null} */
                 to_plan: "free" | "premium" | "gold" | null;
+                /** @enum {string|null} */
+                trial_flag: "trial_already_used" | "identity_unavailable" | null;
                 /** Format: date-time */
                 occurred_at: string;
             }[];
@@ -2285,6 +2360,18 @@ export interface components {
             member_message_key: string | null;
             is_permanent: boolean;
             allowed_actions: ("dismiss" | "warn" | "hide_content" | "remove_content" | "restrict" | "suspend" | "ban" | "escalate" | "approve_group" | "remove_group" | "refund")[];
+        };
+        AdminCaseLadder: {
+            ladder_version: number;
+            items: {
+                reason_code: string;
+                /** @enum {string} */
+                category: "minor" | "fake" | "harass" | "photos" | "money" | "offline" | "contact_details" | "other" | "abuse_rule" | "chargeback" | "ban_evasion";
+                suggestion: {
+                    step: components["schemas"]["SanctionsLadderStep"];
+                    prior: number;
+                } | null;
+            }[];
         };
         AdminCaseDetail: {
             /** Format: uuid */
@@ -3077,56 +3164,6 @@ export interface components {
             expires_at?: string | null;
             reason: string;
         };
-        AdminCmsMedia: {
-            /** Format: uuid */
-            id: string;
-            /** @enum {string} */
-            kind: "image" | "illustration" | "svg" | "video" | "document" | "font" | "zip";
-            mime_type: string;
-            bytes: number;
-            width: number | null;
-            height: number | null;
-            alt_text_key: string | null;
-            decorative: boolean;
-            caption_key: string | null;
-            credit: string | null;
-            source_url: string | null;
-            /** @enum {string} */
-            licence: "CC0" | "CC-BY" | "commercial" | "owned" | "model_release";
-            licence_url: string | null;
-            licence_ref: string | null;
-            consent_ref: string | null;
-            model_release_ref: string | null;
-            is_real_member_or_model: boolean;
-            focal_point: {
-                x: number;
-                y: number;
-            } | null;
-            /** Format: uuid */
-            dark_variant_id: string | null;
-            renditions: unknown[];
-            internal_only: boolean;
-            /** Format: date-time */
-            expires_at: string | null;
-            /** Format: date-time */
-            archived_at: string | null;
-            /** @enum {string} */
-            status: "uploading" | "ready" | "rejected";
-            /** Format: date-time */
-            processed_at: string | null;
-            processing_attempts: number;
-            last_error: string | null;
-            version: number;
-            etag: string;
-            /** Format: uuid */
-            uploaded_by: string | null;
-            /** Format: date-time */
-            created_at: string;
-            /** Format: date-time */
-            updated_at: string;
-            /** @description How many content fields name the item. */
-            usage_count: number;
-        };
         AdminCmsMediaComplete: {
             reason: string;
         };
@@ -3277,6 +3314,11 @@ export interface components {
             invited_at: string | null;
             /** Format: date-time */
             notified_at: string | null;
+            /**
+             * Format: date-time
+             * @description When the person left the list by the link in a waitlist e-mail (P-1178); no waitlist mail or invite reaches them while set. A fresh join clears it.
+             */
+            unsubscribed_at: string | null;
         };
         /** @enum {string} */
         WaitlistStatus: "pending" | "confirmed" | "invited" | "notified" | "deleted";
@@ -3308,9 +3350,19 @@ export interface components {
                 from?: string;
                 /** Format: date-time */
                 to?: string;
+                /**
+                 * @description `true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178).
+                 * @enum {string}
+                 */
+                unsubscribed?: "true" | "false";
             };
             /** @enum {string} */
             format: "csv";
+            /**
+             * @description Entries that left the list are left out unless this is true (P-1178); the reason says why they are needed. `filters.unsubscribed` = `true` needs it.
+             * @default false
+             */
+            include_unsubscribed: boolean;
             reason: string;
             /** Format: uuid */
             approver_id?: string;
@@ -3829,6 +3881,7 @@ export interface components {
             city?: string | null;
             met_year?: number | null;
             pull_quote?: string | null;
+            /** @description Only photos promoted for this story from its share (`POST /cms/stories/{id}/photos`); any other id is 422 on its path (`photo_not_promoted`, P-1187). Reorder or drop them here; a story being created has none. */
             photo_ids?: string[];
             tags?: string[];
             seo?: components["schemas"]["AdminCmsSeo"];
@@ -3847,6 +3900,7 @@ export interface components {
             city?: string | null;
             met_year?: number | null;
             pull_quote?: string | null;
+            /** @description Only photos promoted for this story from its share (`POST /cms/stories/{id}/photos`); any other id is 422 on its path (`photo_not_promoted`, P-1187). Reorder or drop them here; a story being created has none. */
             photo_ids?: string[];
             tags?: string[];
             seo?: components["schemas"]["AdminCmsSeo"];
@@ -4180,6 +4234,22 @@ export interface components {
             reason: string;
         };
         AdminInvestorGrantRevoke: {
+            reason: string;
+        };
+        AdminCmsStoryPhotos: {
+            story: components["schemas"]["AdminCmsStory"];
+            items: components["schemas"]["AdminCmsMedia"][];
+        };
+        AdminCmsStoryPhotosPromote: {
+            /** @description The share's `story_photo` uploads (P-1179), 1 to 3. */
+            upload_ids: string[];
+            /** @description True once the editor checked that no third party and no minor is shown (GAP-MOD15-39); false is 422 `third_parties_unchecked`. */
+            third_parties_checked: boolean;
+            /** @description The photos' alt text key (rule 6). */
+            alt_text_key: string;
+            reason: string;
+        };
+        AdminCmsStoryPhotoRemove: {
             reason: string;
         };
         AdminMarketLanguageList: {
@@ -5146,12 +5216,15 @@ export interface components {
             locale: "en" | "pcm" | "fr";
             title: string;
             /** @enum {string} */
+            audience: "member" | "staff";
+            /** @enum {string} */
             status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
             version: number;
             is_popular: boolean;
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */
@@ -5169,12 +5242,15 @@ export interface components {
             locale: "en" | "pcm" | "fr";
             title: string;
             /** @enum {string} */
+            audience: "member" | "staff";
+            /** @enum {string} */
             status: "draft" | "in_review" | "approved" | "scheduled" | "published" | "archived";
             version: number;
             is_popular: boolean;
             view_count: number;
             helpful_yes: number;
             helpful_no: number;
+            helpful_no_then_chat: number;
             /** Format: uuid */
             live_revision_id: string | null;
             /** Format: uuid */
@@ -5218,6 +5294,8 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             title: string;
+            /** @enum {string} */
+            audience?: "member" | "staff";
             summary?: string | null;
             steps?: string[];
             body_md?: string | null;
@@ -5233,6 +5311,8 @@ export interface components {
             category_key?: string;
             slug?: string;
             title?: string;
+            /** @enum {string} */
+            audience?: "member" | "staff";
             summary?: string | null;
             steps?: string[];
             body_md?: string | null;
@@ -5243,6 +5323,35 @@ export interface components {
             applies_to_plans?: ("free" | "premium" | "gold")[];
             platforms?: ("ios" | "android" | "all")[];
             reason: string;
+        };
+        AdminStaffHelpArticleList: {
+            items: components["schemas"]["AdminStaffHelpArticleSummary"][];
+        };
+        AdminStaffHelpArticleSummary: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            category_key: string;
+            title: string;
+            summary: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+        };
+        AdminStaffHelpArticle: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            /** @enum {string} */
+            locale: "en" | "pcm" | "fr";
+            category_key: string;
+            title: string;
+            summary: string | null;
+            /** Format: date-time */
+            last_reviewed_at: string | null;
+            steps: unknown[];
+            body_md: string | null;
         };
         AdminI18nPage: {
             items: components["schemas"]["AdminI18nString"][];
@@ -5294,6 +5403,7 @@ export interface components {
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
             reason: string;
+            allow_mass_drop?: boolean;
         };
         AdminJobPage: {
             items: components["schemas"]["AdminJob"][];
@@ -5778,7 +5888,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5845,7 +5955,7 @@ export interface components {
             media_kind: "photo" | "clip" | "voice_prompt" | "voice_intro" | "chat_image" | "chat_voice" | "evidence" | "group_avatar";
             mime_type: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             moderation_labels: {
@@ -5918,7 +6028,7 @@ export interface components {
             /** Format: uuid */
             media_id: string;
             /** @enum {string} */
-            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted";
+            status: "quarantine" | "processing" | "active" | "hidden" | "rejected" | "deleted" | "failed";
             /** @enum {string} */
             moderation_status: "pending" | "approved" | "flagged" | "rejected";
             /** @enum {string} */
@@ -6825,6 +6935,8 @@ export interface components {
                         id: string;
                         /** Format: uuid */
                         device_id: string | null;
+                        /** @enum {string} */
+                        client_kind: "web" | "app";
                         auth_method: string;
                         /** Format: date-time */
                         created_at: string;
@@ -8232,6 +8344,8 @@ export interface components {
             /** Format: date-time */
             synced_at: string | null;
             sync_error: string | null;
+            /** @enum {string} */
+            sync_state: "in_sync" | "pending" | "error" | "api_only";
         };
         AdminIpRuleCreate: {
             /** @description A canonical network in CIDR form (`198.51.100.0/24`, `2001:db8::/48`). */
@@ -8342,6 +8456,60 @@ export interface components {
             any_vpn: boolean;
             any_hosting: boolean;
         } | null;
+        AdminNetworkWaf: {
+            /** @enum {string} */
+            status: "live" | "last_known" | "unknown";
+            /** Format: date-time */
+            checked_at: string | null;
+            zone: {
+                plan: string;
+                settings: {
+                    key: string;
+                    value: string;
+                }[];
+            } | null;
+            rules: {
+                /** @enum {string} */
+                kind: "managed" | "custom" | "rate";
+                id: string;
+                name: string;
+                enabled: boolean;
+                action: string;
+            }[];
+            usage: {
+                /** @enum {string} */
+                kind: "managed" | "custom" | "rate";
+                used: number;
+                limit: number;
+            }[];
+            events_24h: {
+                rule_id: string;
+                rule_name: string | null;
+                blocked: number;
+                challenged: number;
+                logged: number;
+            }[];
+            sync: {
+                /** @enum {string} */
+                state: "in_sync" | "drift";
+                drift_count: number;
+                /** Format: date-time */
+                last_synced_at: string | null;
+                api_only_count: number;
+                entries: {
+                    /** Format: uuid */
+                    rule_id: string;
+                    cidr: string;
+                    /** @enum {string} */
+                    list: "allow" | "deny";
+                    /** @enum {string} */
+                    kind: "pending" | "error" | "removal_pending";
+                    /** Format: date-time */
+                    since: string;
+                    sync_error: string | null;
+                }[];
+            };
+        };
         AdminNetworkStreamEvent: {
             /** @enum {string} */
             type: "network.sample";
@@ -8801,7 +8969,7 @@ export interface components {
             release_note: string | null;
         };
         /** @enum {string} */
-        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission";
+        LegalHoldScope: "user" | "report" | "conversation" | "contact_submission" | "job_application";
         /** @enum {string} */
         LegalHoldStatus: "pending_approval" | "live" | "rejected" | "released";
         AdminLegalHoldPlace: {
@@ -9272,10 +9440,11 @@ export interface components {
             }[] | null;
             media: {
                 /** Format: uuid */
-                media_id: string;
+                media_id: string | null;
                 url: string | null;
                 /** Format: date-time */
                 url_expires_at: string | null;
+                frozen: boolean;
             } | null;
             call: {
                 /** Format: date-time */
@@ -9888,6 +10057,8 @@ export interface components {
             is_active: boolean;
             sort: number;
             etag: string;
+            /** Format: uuid */
+            pending_approval_id: string | null;
         };
         AdminSanctionReasonCreate: {
             code: string;
@@ -9910,6 +10081,14 @@ export interface components {
             sort?: number;
             reason: string;
         };
+        AdminSanctionsLadder: components["schemas"]["SanctionsLadder"] & {
+            /** Format: uuid */
+            pending_approval_id: string | null;
+        };
+        SanctionsLadderCategory: {
+            lookback_days: number | null;
+            steps: components["schemas"]["SanctionsLadderStep"][];
+        };
         SanctionsLadder: {
             version: number;
             categories: {
@@ -9925,10 +10104,6 @@ export interface components {
                 chargeback: components["schemas"]["SanctionsLadderCategory"];
                 ban_evasion: components["schemas"]["SanctionsLadderCategory"];
             };
-        };
-        SanctionsLadderCategory: {
-            lookback_days: number | null;
-            steps: components["schemas"]["SanctionsLadderStep"][];
         };
         SanctionsLadderWrite: {
             version: number;
@@ -10015,7 +10190,7 @@ export interface components {
         AdminRateLimit: {
             key: string;
             /** @enum {string} */
-            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip";
+            scope: "ip" | "device" | "account" | "phone" | "email" | "account_ip" | "country" | "global";
             max_requests: number;
             window_seconds: number;
             lockout_seconds: number | null;
@@ -10023,6 +10198,7 @@ export interface components {
             algorithm: "sliding_window" | "token_bucket" | "fixed_window";
             applies_to: string;
             is_active: boolean;
+            fail_closed: boolean;
             description: string;
             /** Format: uuid */
             approval_id: string | null;
@@ -10035,6 +10211,7 @@ export interface components {
             window_seconds?: number;
             lockout_seconds?: number | null;
             is_active?: boolean;
+            fail_closed?: boolean;
             reason: string;
             /** Format: uuid */
             approver_id?: string;

@@ -130,7 +130,7 @@ export interface paths {
         };
         /**
          * The reasons a case decision may give
-         * @description P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.
+         * @description P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion per reason is `GET /cases/{id}/ladder` (P-1200). A plain read, not audited.
          */
         get: {
             parameters: {
@@ -148,6 +148,110 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["AdminCaseReasonList"];
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/cases/{id}/ladder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The ladder’s suggestion for a case, per reason
+         * @description P-1200 (TRX-974, GAP-MOD09-89): for each active `sanction` reason, what the sanctions ladder suggests for the case’s member (rule 26): the step and how many earlier sanctions of the category count. The same suggestion `POST /cases/{id}/decide` checks the decision against, so a decision on it needs no `off_ladder_reason`. Rule 15 scope (404 outside it); no claim needed. `items` is empty when the case has no member. A plain read, not audited.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The suggestions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AdminCaseLadder"];
                     };
                 };
                 /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */

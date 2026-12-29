@@ -13,5 +13,6 @@
   "pm2.main.makeNext": "Make the next photo my main",
   "pm2.deleted.photo": "Photo deleted.",
   "pm2.deleted.clip": "Clip deleted.",
-  "pm2.undo": "Undo"
+  "pm2.undo": "Undo",
+  "pm2.status.failed": "We couldn't process this file, so it isn't shown. Delete it and add another one."
 }

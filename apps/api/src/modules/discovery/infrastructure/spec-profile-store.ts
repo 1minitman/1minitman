@@ -41,7 +41,9 @@ export const postgresSpecProfileReader = (database: Database): SpecProfileReader
           tx,
           sql`
           SELECT p.nickname, date_part('year', age(current_date, p.birth_date))::int AS age,
-                 u.is_verified, p.intention::text AS intention, p.bio, p.incognito,
+                 u.is_verified, p.intention::text AS intention, p.bio,
+                 -- P-1034 (TRX-810): Incognito applies only while they hold discovery.incognito.
+                 (p.incognito AND incognito_entitled(u.role)) AS incognito,
                  (EXISTS (SELECT 1 FROM reactions r
                            WHERE r.actor_id = p.user_id AND r.target_id = ${viewerId}::uuid
                              AND r.kind IN ('like', 'somewhat') AND r.undone_at IS NULL)

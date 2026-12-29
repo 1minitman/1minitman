@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createDatabase, type Database } from '@1minitman/db';
+import { formatMediumDate } from '@1minitman/i18n';
 import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import postgres from 'postgres';
 import { databaseTestsReady, migrationUrl, workerUrl } from '../platform/test-database';
@@ -22,7 +23,8 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 // Midnight UTC yesterday: the grants made below are live now, so the role reads as the plan.
 const T0 = new Date(Math.floor(Date.now() / DAY) * DAY - DAY);
-const isoDate = (at: Date) => at.toISOString().slice(0, 10);
+// P-1083: a day as the notices now carry it, for a member with no profile (`Africa/Lagos`) in `en`.
+const mediumDate = (at: Date) => formatMediumDate(at, 'en', 'Africa/Lagos');
 
 describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () => {
   let worker: Database;
@@ -94,6 +96,16 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
     return row!.id;
   };
 
+  /** P-1083: the member's locale, and a profile in `timeZone` when one is given. */
+  const localise = async (user: string, locale: string, timeZone?: string) => {
+    await owner`UPDATE users SET locale = ${locale} WHERE id = ${user}::uuid`;
+    if (timeZone) {
+      await worker.sql`
+        INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, timezone)
+        VALUES (${user}, 'Billing', DATE '1995-01-01', 'woman', 'men', 'long_term', ${timeZone})`;
+    }
+  };
+
   const sent = async (user: string, template: string) =>
     (
       await owner<{ key: string; params: Record<string, unknown> }[]>`
@@ -149,8 +161,8 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect(n15[0]!.params).toEqual({
         plan: 'Premium',
         days: 7,
-        date: isoDate(T0),
-        until: isoDate(new Date(T0.getTime() + 7 * DAY)),
+        date: mediumDate(T0),
+        until: mediumDate(new Date(T0.getTime() + 7 * DAY)),
       });
     });
 
@@ -276,6 +288,26 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       expect((await subState(id)).status).toBe('grace');
       expect(await graceRun([user], day8)).toMatchObject({ lapsed: 1 });
     });
+
+    test('N15 and N17 in the member’s locale and zone: medium dates and the plan from plan.* (P-1083)', async () => {
+      const fr = await member();
+      const en = await member();
+      await localise(fr, 'fr', 'America/New_York');
+      // Grace from 03:00 UTC on 1 Mar to 03:00 UTC on 8 Mar 2027: in New York both are the evening
+      // before; in Lagos (en, no profile) the same days as UTC.
+      const graceEnds = new Date('2027-03-08T03:00:00Z');
+      for (const u of [fr, en]) await subscription(u, { status: 'grace', graceEnds });
+      const day1 = new Date('2027-03-01T04:00:00Z');
+      expect((await graceRun([fr, en], day1)).reminded).toBe(2);
+      expect((await sent(fr, 'N15')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', days: 7, date: '28 févr. 2027', until: '7 mars 2027' },
+      ]);
+      expect((await sent(en, 'N15')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', days: 7, date: '1 Mar 2027', until: '8 Mar 2027' },
+      ]);
+      expect((await graceRun([fr, en], new Date('2027-03-08T04:00:00Z'))).lapsed).toBe(2);
+      expect((await sent(fr, 'N17')).map((n) => n.params)).toEqual([{ plan: 'Premium' }]);
+    });
   });
 
   describe('billing.trial_reminder (rule 12)', () => {
@@ -295,7 +327,30 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
       });
       const n16 = await sent(user, 'N16');
       expect(n16.map((n) => n.params)).toEqual([
-        { plan: 'Premium', amount: '$2.50', date: isoDate(trialEnd), store: 'Google Play' },
+        { plan: 'Premium', amount: '$2.50', date: mediumDate(trialEnd), store: 'Google Play' },
+      ]);
+    });
+
+    test('N16 in the member’s locale and zone: a medium date, the brand price, the store from billing.store.* (P-1083)', async () => {
+      const fr = await member();
+      const en = await member();
+      await localise(fr, 'fr', 'Europe/London');
+      // 23:30 UTC on 10 Jan is the 10th in London and already the 11th in Lagos (en, no profile).
+      const trialEnd = new Date('2027-01-10T23:30:00Z');
+      await subscription(fr, { provider: 'google_play', status: 'trialing', trialEnd });
+      await subscription(en, { provider: 'app_store', status: 'trialing', trialEnd });
+      expect(
+        await runTrialReminders(worker, {
+          onlyUsers: [fr, en],
+          now: () => new Date(trialEnd.getTime() - 2 * HOUR),
+        }),
+      ).toEqual({ reminded: 2 });
+      // fr has no reviewed strings yet, so the plan and store names fall back to English.
+      expect((await sent(fr, 'N16')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', amount: '$2.50', date: '10 janv. 2027', store: 'Google Play' },
+      ]);
+      expect((await sent(en, 'N16')).map((n) => n.params)).toEqual([
+        { plan: 'Premium', amount: '$2.50', date: '11 Jan 2027', store: 'the App Store' },
       ]);
     });
 
@@ -359,6 +414,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         requeued: 2,
         exhausted: 0,
         permanent: 0,
+        refused: 0,
       });
       expect(await Promise.all([early1, due1, early3, due3].map(status))).toEqual([
         'failed',
@@ -377,14 +433,17 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         requeued: 1,
         exhausted: 1,
         permanent: 1,
+        refused: 1,
       });
       expect(await Promise.all([refused, capped, nearCap].map(status))).toEqual([
         'failed',
         'failed',
         'received',
       ]);
+      // P-1038 (L7): the refusal is alerted as well, by the same notification.
       expect(alerts).toEqual([
         { job: 'webhooks.retry', jobId: capped, reason: 'retries_exhausted' },
+        { job: 'webhooks.retry', jobId: refused, reason: 'permanent_refusal' },
       ]);
     });
 
@@ -447,18 +506,85 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
 
     test('unsigned events and other providers are never touched', async () => {
       const unsigned = await failed({ attempts: 1, lastAgoSeconds: 3600, signed: false });
-      const resend = await failed({ attempts: 1, lastAgoSeconds: 3600, provider: 'resend' });
+      const termii = await failed({ attempts: 1, lastAgoSeconds: 3600, provider: 'termii' });
       const flutterwave = await failed({
         attempts: 1,
         lastAgoSeconds: 3600,
         provider: 'flutterwave',
       });
-      expect(await run([unsigned, resend, flutterwave])).toMatchObject({ requeued: 1 });
-      expect(await Promise.all([unsigned, resend, flutterwave].map(status))).toEqual([
+      expect(await run([unsigned, termii, flutterwave])).toMatchObject({ requeued: 1 });
+      expect(await Promise.all([unsigned, termii, flutterwave].map(status))).toEqual([
         'failed',
         'failed',
         'received',
       ]);
+    });
+
+    test('P-1038 L3: failed Resend and Twilio events are retried with the same backoff and cap', async () => {
+      alerts.length = 0;
+      const resendDue = await failed({ attempts: 1, lastAgoSeconds: 60, provider: 'resend' });
+      const resendEarly = await failed({ attempts: 1, lastAgoSeconds: 59, provider: 'resend' });
+      const twilioDue = await failed({ attempts: 2, lastAgoSeconds: 120, provider: 'twilio' });
+      const twilioCapped = await failed({
+        attempts: 5,
+        lastAgoSeconds: 36_000,
+        provider: 'twilio',
+      });
+      const unsignedTwilio = await failed({
+        attempts: 1,
+        lastAgoSeconds: 3600,
+        provider: 'twilio',
+        signed: false,
+      });
+      const ids = [resendDue, resendEarly, twilioDue, twilioCapped, unsignedTwilio];
+      expect(await run(ids)).toEqual({ requeued: 2, exhausted: 1, permanent: 0, refused: 0 });
+      expect(await Promise.all(ids.map(status))).toEqual([
+        'received',
+        'failed',
+        'received',
+        'failed',
+        'failed',
+      ]);
+      expect(alerts).toEqual([
+        { job: 'webhooks.retry', jobId: twilioCapped, reason: 'retries_exhausted' },
+      ]);
+    });
+
+    test('P-1038 L7: with a jobs.read admin, a permanent refusal is alerted once and not again', async () => {
+      const admin = crypto.randomUUID();
+      const role = crypto.randomUUID();
+      await owner`INSERT INTO admin_roles (id, key, name, description)
+                  VALUES (${role}, ${`t_jobs_${admin.slice(0, 8).replace(/[^a-z]/g, 'x')}`}, 'Test jobs',
+                          'webhooks.retry test')`;
+      await owner`INSERT INTO admin_role_permissions (role_id, permission_key) VALUES (${role}, 'jobs.read')`;
+      await owner`
+        INSERT INTO admin_users (id, email, full_name, display_name, status, password_hash)
+        VALUES (${admin}, ${`wr-${admin}@example.test`}, 'Synthetic Ops', 'Ops', 'active',
+                'synthetic-not-a-real-hash')`;
+      await owner`INSERT INTO admin_user_roles (admin_id, role_id, scope_kind)
+                  VALUES (${admin}, ${role}, 'global')`;
+      try {
+        const refused = await failed({ attempts: 1, lastAgoSeconds: 3600, permanent: true });
+        const real = postgresFailureNotifier(worker);
+        const go = () =>
+          retryFailedWebhooks(
+            { database: worker, notifier: real },
+            { onlyEvents: [refused], now: () => NOW },
+          );
+        expect(await go()).toMatchObject({ requeued: 0, permanent: 1, refused: 1 });
+        expect(await go()).toMatchObject({ requeued: 0, permanent: 1, refused: 0 });
+        expect(await status(refused)).toBe('failed');
+        const [alert] = await owner<{ n: number }[]>`
+          SELECT count(*)::int AS n FROM admin_notifications
+           WHERE admin_id = ${admin} AND dedupe_key = ${`job.failed:webhooks.retry:${refused}`}`;
+        expect(alert!.n).toBe(1);
+      } finally {
+        await owner`DELETE FROM admin_notifications WHERE admin_id = ${admin}`;
+        await owner`DELETE FROM admin_user_roles WHERE admin_id = ${admin}`;
+        await owner`DELETE FROM admin_users WHERE id = ${admin}`;
+        await owner`DELETE FROM admin_role_permissions WHERE role_id = ${role}`;
+        await owner`DELETE FROM admin_roles WHERE id = ${role}`;
+      }
     });
 
     test('the settings are read from remote_config, within their bounds', async () => {
@@ -507,7 +633,7 @@ describe.skipIf(!databaseTestsReady || !migrationUrl)('MOD-10 billing jobs', () 
         trialEnd: new Date(Date.now() + 23 * HOUR),
       });
       await billingTrialReminder.handle({}, { database: worker, logger });
-      expect((await sent(user, 'N16')).map((n) => n.params.store)).toEqual(['App Store']);
+      expect((await sent(user, 'N16')).map((n) => n.params.store)).toEqual(['the App Store']);
     });
 
     test('webhooks.retry: a due billing event goes back to received', async () => {

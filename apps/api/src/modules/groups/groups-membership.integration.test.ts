@@ -476,6 +476,29 @@ describe.skipIf(!memberUrl || !ownerUrl)('group membership through the member lo
     });
   });
 
+  // P-1069 (TRX-845; P-1068 survey): decide_join_request() and join_group() both take the group
+  // row lock before the cap (0296:292, 314; 0295). The owner approves a request while another
+  // member joins, both for the last seat.
+  test('the seat cap under a race: the owner approves a request while another member joins, one seat left; one gets it, the other is group full (P-1069)', async () => {
+    const host = await person();
+    const g = await group(host, { joinRule: 'ask', max: 2 });
+    const [asker, joiner] = [await person(), await person()];
+    const w = postgresGroupsMembershipWriter(database);
+    await w.join(asker, g);
+    // Open the group, so the other member's join is a join at once and not a request.
+    await owner`UPDATE groups SET join_rule = 'public' WHERE id = ${g}`;
+    const [decided, joined] = await Promise.all([
+      w.decide(host, g, asker, true),
+      w.join(joiner, g),
+    ]);
+    const statuses = [await statusOf(g, asker), await statusOf(g, joiner)];
+    expect({
+      outcomes: [result(decided), result(joined)].sort(),
+      count: await count(g),
+      oneActive: statuses.filter((s) => s === 'active').length,
+    }).toEqual({ outcomes: ['group full', 'ok'], count: 2, oneActive: 1 });
+  });
+
   test('approve at the cap is group full (still pending, count unchanged); removing a pending member is not found', async () => {
     const host = await person();
     const ask = await group(host, { joinRule: 'ask', max: 2 });

@@ -9,7 +9,6 @@ import { BillingReadError } from '@/components/billing/read-error';
 import { LapseLink } from '@/components/billing/lapse-link';
 import {
   BILLING_KEY,
-  BILLING_WEB_APP_KEY,
   GRACE_DAYS_DEFAULT,
   billingCalls,
   graceDay,
@@ -18,12 +17,14 @@ import {
   longDate,
   manageUrl,
   storeNameKey,
+  usePurchaseLinkOut,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
 import { fillMessage } from '@/lib/format';
 import { useTranslate } from '@/lib/i18n';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL5 Payment didn't go through (MOD-10-MOB-03, P-0899): a failed renewal keeps the plan for
@@ -33,6 +34,8 @@ import { usePreferencesStore } from '@/stores/preferences';
  * address is not set). Coming back, the plan is read again.
  */
 export default function Grace() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);
@@ -43,7 +46,8 @@ export default function Grace() {
     z.number().int().min(1).max(60),
     GRACE_DAYS_DEFAULT,
   );
-  const webApp = useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null);
+  // P-1110: the web link only while the link-out is allowed (store-billed plans keep the store's).
+  const webApp = usePurchaseLinkOut();
   const subscription = billing.data?.subscription ?? null;
   const stage = graceStage(graceDay(subscription, graceDays, billing.dataUpdatedAt));
   const url = manageUrl(billing.data, webApp);
@@ -90,6 +94,10 @@ export default function Grace() {
             testID="bl5.update"
             onPress={() => void Linking.openURL(url).catch(() => undefined)}
           />
+        ) : subscription && !isStoreBilled(subscription) ? (
+          <Text muted testID="bl5.manageOnWeb">
+            {t('billing.payment.manageOnWeb')}
+          </Text>
         ) : null}
       </View>
     );

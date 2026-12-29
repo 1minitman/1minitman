@@ -8,11 +8,13 @@ import {
   Select,
   TextArea,
   TextInput,
+  useGroupError,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
-import { LoadFailed, Loading } from '../access/rbac-ui';
+import { ErrorSummary, LoadFailed, Loading } from '../access/rbac-ui';
 import {
   APPROVAL_DECISIONS,
   decideBody,
@@ -21,6 +23,8 @@ import {
   emptyDraft,
   fillNote,
   isOpenEnded,
+  ladderSuggestion,
+  leavesLadder,
   macroUsable,
   MEMBER_DECISIONS,
   NOTE_MAX,
@@ -32,24 +36,37 @@ import {
   type AdminCaseDetail,
   type CaseDecision,
   type DecideDraft,
+  type LadderSuggestion,
   type SafetyMacro,
 } from '../lib/case-decide';
 import { t, type MessageKey } from '../lib/i18n';
 import { LIMITS } from '../lib/rbac';
 import { useCaseDecide, type DecideRefused } from './case-decide';
-import { caseMacrosQuery, caseReasonsQuery } from './case-queries';
+import { caseLadderQuery, caseMacrosQuery, caseReasonsQuery } from './case-queries';
 
 // A14's decide panel (MOD-09-ADM-01b, P-0789): on the reviewer's own claimed case only. The
 // form is on the page; "Decide" opens the confirmation, where the reviewer types their own reason
-// (never prefilled, coordinator 21 Dec 2026). A decision off the ladder keeps the dialog open and
-// asks why, so the typed reason is not lost.
+// (never prefilled, coordinator 21 Dec 2026). P-1200 (GAP-MOD09-89): the ladder's suggestion for
+// the chosen reason is shown, and a decision off it asks why in the confirmation before it is
+// sent. A refusal off the ladder (its read failed, or it moved on) keeps the dialog open and asks
+// why, so the typed reason is not lost.
 
 const decisionLabel = (decision: CaseDecision) =>
   t(`admin.case_decide.decision_${decision}` as MessageKey);
 
+/** A ladder step in words: "Restrict for 24 h", "Warn". */
+const stepLabel = ({ step }: LadderSuggestion) =>
+  step.duration_hours
+    ? t('admin.case_decide.ladder_step_hours', {
+        decision: decisionLabel(step.action),
+        hours: step.duration_hours,
+      })
+    : decisionLabel(step.action);
+
 export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   const reasonsQuery = useQuery(caseReasonsQuery());
   const macrosQuery = useQuery(caseMacrosQuery(item.kind));
+  const ladderQuery = useQuery(caseLadderQuery(item.id));
   const navigate = useNavigate();
   const [draft, setDraft] = useState<DecideDraft>(emptyDraft);
   const [confirming, setConfirming] = useState(false);
@@ -59,6 +76,11 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   // P-1021 (X8): the fields the API refused (422 `validation`), under each until the form changes.
   const [refused, setRefused] = useState<DecideRefused>({});
   const { decide, busy } = useCaseDecide(item.id);
+  // P-1079 (TRX-855): a refused Decide lists what to fix and moves focus to that list; a refused
+  // confirmation moves focus to its own field to fix. The scope's error is tied to its group.
+  const { scopeRef: pageScope, focusInvalid: focusPageInvalid } = useInvalidSubmit<HTMLElement>();
+  const { focusInvalid: focusDialogInvalid } = useInvalidSubmit();
+  const scopeError = useGroupError(refused.scope);
 
   if (reasonsQuery.isPending) return <Loading />;
   if (reasonsQuery.isError) {
@@ -77,7 +99,11 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
   const decisions = offeredDecisions(reasons, CASE_DECISIONS);
   const allowed = reasonsFor(reasons, draft.decision);
   const chosen = allowed.find((reason) => reason.code === draft.reasonCode);
-  const problems = draftProblems(draft, reasons);
+  // P-1200: off the ladder's suggestion, the confirmation asks why before anything is sent.
+  const suggestion = ladderSuggestion(ladderQuery.data, draft);
+  const leaves = leavesLadder(draft, suggestion);
+  const asked: DecideDraft = leaves ? { ...draft, needsOffLadder: true } : draft;
+  const problems = draftProblems(asked, reasons);
   const shown = (problem: (typeof problems)[number]) => showErrors && problems.includes(problem);
   // Anything the ladder judges changed: decide says again whether it leaves the ladder.
   const set = (patch: Partial<DecideDraft>) => {
@@ -85,14 +111,39 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
     setDraft((current) => ({ ...current, ...patch, needsOffLadder: false, offLadderReason: '' }));
   };
   const decision = draft.decision;
+  const reasonCodeError = shown('reason_code')
+    ? t('admin.case_decide.choose_reason')
+    : shown('no_member_message')
+      ? t('admin.case_decide.no_member_message')
+      : undefined;
+  const summary = [
+    ...(shown('decision')
+      ? [{ id: 'case-decide-decision', message: t('admin.case_decide.choose_decision') }]
+      : []),
+    ...(reasonCodeError ? [{ id: 'case-decide-reason-code', message: reasonCodeError }] : []),
+    ...(shown('duration')
+      ? [{ id: 'case-decide-duration', message: t('admin.case_decide.duration_invalid') }]
+      : []),
+    ...(shown('note')
+      ? [
+          {
+            id: 'case-decide-note',
+            message: t('admin.case_decide.note_too_long', { max: NOTE_MAX }),
+          },
+        ]
+      : []),
+  ];
 
   const send = async (adminReason: string) => {
     if (problems.length > 0) {
       setShowErrors(true);
+      focusDialogInvalid();
       return;
     }
     setRefused({});
-    const outcome = await decide(decideBody(draft, reasons, adminReason));
+    const outcome = await decide(
+      decideBody(asked, reasons, adminReason, ladderQuery.data?.ladder_version),
+    );
     if (typeof outcome === 'object') {
       // P-1021 (X8): a refused reason stays in the dialog with what was typed; a refused length,
       // scope or reason code is on the page, so the dialog closes onto it, the form kept.
@@ -115,6 +166,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
 
   return (
     <section
+      ref={pageScope}
       aria-labelledby="case-decide-heading"
       className="mt-4 rounded-md border border-border p-4"
       data-testid="case_decide.panel"
@@ -122,6 +174,9 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       <h2 id="case-decide-heading" className="mb-3 text-heading-sm">
         {t('admin.case_decide.heading')}
       </h2>
+      <div className={summary.length > 0 ? 'mb-3' : undefined}>
+        <ErrorSummary errors={summary} focused />
+      </div>
       {suggested ? (
         <div className="mb-3">
           <Button
@@ -165,6 +220,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       />
       <div className="grid gap-3 md:grid-cols-2">
         <Field
+          id="case-decide-decision"
           label={t('admin.case_decide.decision')}
           requirement={t('admin.common.required')}
           required
@@ -197,17 +253,12 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
           )}
         </Field>
         <Field
+          id="case-decide-reason-code"
           label={t('admin.case_decide.reason_code')}
           requirement={t('admin.common.required')}
           required
           hint={decision === '' ? t('admin.case_decide.reason_code_hint') : undefined}
-          error={
-            shown('reason_code')
-              ? t('admin.case_decide.choose_reason')
-              : shown('no_member_message')
-                ? t('admin.case_decide.no_member_message')
-                : refused.reason_code
-          }
+          error={reasonCodeError ?? refused.reason_code}
         >
           {(control) => (
             <Select
@@ -236,9 +287,31 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
             : t('admin.case_decide.no_member_message')}
         </p>
       ) : null}
+      {decision !== '' && MEMBER_DECISIONS.has(decision) && chosen ? (
+        ladderQuery.isError ? (
+          <p className="mt-2 text-body-sm text-fg-2" data-testid="case_decide.ladder_failed">
+            {t('admin.case_decide.ladder_failed')}
+          </p>
+        ) : suggestion ? (
+          <div className="mt-2 text-body-sm" data-testid="case_decide.ladder">
+            <p>
+              {t('admin.case_decide.ladder_suggests', {
+                step: stepLabel(suggestion),
+                prior: suggestion.prior,
+              })}
+            </p>
+            {leaves ? (
+              <p className="font-bold" data-testid="case_decide.ladder_leaves">
+                {t('admin.case_decide.ladder_leaves')}
+              </p>
+            ) : null}
+          </div>
+        ) : null
+      ) : null}
       {decision !== '' && TIMED_DECISIONS.has(decision) ? (
         <div className="mt-3 max-w-xs">
           <Field
+            id="case-decide-duration"
             label={t('admin.case_decide.duration')}
             requirement={t('admin.common.optional')}
             hint={t('admin.case_decide.duration_hint')}
@@ -257,11 +330,15 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
         </div>
       ) : null}
       {decision === 'restrict' ? (
-        <fieldset className="mt-3" data-testid="case_decide.scope">
+        <fieldset className="mt-3" {...scopeError.group} data-testid="case_decide.scope">
           <legend className="text-body-sm font-bold">{t('admin.case_decide.scope')}</legend>
           <p className="text-body-sm text-fg-2">{t('admin.case_decide.scope_hint')}</p>
           {refused.scope ? (
-            <p className="text-body-sm font-bold text-error" data-testid="case_decide.scope_error">
+            <p
+              id={scopeError.errorId}
+              className="text-body-sm font-bold text-error"
+              data-testid="case_decide.scope_error"
+            >
               {refused.scope}
             </p>
           ) : null}
@@ -285,6 +362,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       ) : null}
       <div className="mt-3">
         <Field
+          id="case-decide-note"
           label={t('admin.case_decide.note')}
           requirement={t('admin.common.optional')}
           hint={t('admin.case_decide.note_hint')}
@@ -312,6 +390,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
             const blocking = problems.filter((problem) => problem !== 'off_ladder');
             if (blocking.length > 0) {
               setShowErrors(true);
+              focusPageInvalid();
               return;
             }
             setShowErrors(false);
@@ -368,7 +447,7 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
       >
         {isOpenEnded(draft) ? (
           <div className="mb-3" data-testid="case_decide.open_ended">
-            <Notice tone="warning" title={t('admin.case_decide.open_ended_title')}>
+            <Notice live tone="warning" title={t('admin.case_decide.open_ended_title')}>
               {t('admin.case_decide.open_ended_body', {
                 decision: decision === '' ? '' : decisionLabel(decision),
               })}
@@ -384,10 +463,12 @@ export function DecidePanel({ item }: { item: AdminCaseDetail }) {
             {refused.reason}
           </p>
         ) : null}
-        {draft.needsOffLadder ? (
+        {asked.needsOffLadder ? (
           <div data-testid="case_decide.off_ladder_block">
-            <Notice tone="warning" title={t('admin.case_decide.off_ladder_title')}>
-              {t('admin.case_decide.off_ladder_body')}
+            <Notice live tone="warning" title={t('admin.case_decide.off_ladder_title')}>
+              {leaves && suggestion && !draft.needsOffLadder
+                ? t('admin.case_decide.off_ladder_ahead_body', { step: stepLabel(suggestion) })
+                : t('admin.case_decide.off_ladder_body')}
             </Notice>
             <Field
               label={t('admin.case_decide.off_ladder')}

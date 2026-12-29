@@ -1,5 +1,5 @@
 import { isStepUpCancelled } from '../auth/step-up';
-import { Button, Field, Notice, TextArea, useToast } from '@1minitman/ui-web';
+import { Button, Field, Notice, TextArea, useToast, useInvalidSubmit } from '@1minitman/ui-web';
 import { APP_LOCALES, type AppLocale } from '@1minitman/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
@@ -138,7 +138,8 @@ const LocaleLinks = ({ entry, current }: { entry: TranslationEntry; current: App
             className={
               locale === current
                 ? 'inline-flex min-h-10 items-center gap-2 rounded-sm bg-inverse-bg px-3 font-semibold text-inverse-fg'
-                : 'inline-flex min-h-10 items-center gap-2 rounded-sm border border-border px-3 font-semibold'
+                : // P-1080 (TRX-856): the control border (3:1), not the divider colour.
+                  'inline-flex min-h-10 items-center gap-2 rounded-sm border border-border-strong px-3 font-semibold'
             }
           >
             {t(LOCALE_HEADER[locale])}
@@ -185,6 +186,8 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
   const [value, setValue] = useState(saved);
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
+  // P-1080 (TRX-856): a refused send moves focus to the error summary (read once, on focus).
+  const { scopeRef: summaryScope, focusInvalid } = useInvalidSubmit<HTMLDivElement>();
   const [serverValueError, setServerValueError] = useState<string>();
   const [refusal, setRefusal] = useState<string>();
 
@@ -222,7 +225,10 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
   const onSave = () => {
     setTried(true);
     setRefusal(undefined);
-    if (value.trim() === '' || icu || tooLong(value, maxLength) || !reasonOk) return;
+    if (value.trim() === '' || icu || tooLong(value, maxLength) || !reasonOk) {
+      focusInvalid();
+      return;
+    }
     save.mutate(
       {
         key: entry.key,
@@ -262,7 +268,11 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
   const onReview = () => {
     setTried(true);
     setRefusal(undefined);
-    if (block || !reasonOk) return;
+    if (block) return;
+    if (!reasonOk) {
+      focusInvalid();
+      return;
+    }
     review.mutate(
       { key: entry.key, locale, reason },
       {
@@ -291,11 +301,11 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
   };
 
   return (
-    <div className="flex flex-col gap-6" data-testid="translation.editor">
+    <div ref={summaryScope} className="flex flex-col gap-6" data-testid="translation.editor">
       {locale !== 'en' ? (
         <section className="flex flex-col gap-1" data-testid="translation.source">
           <h2 className="font-bold">{t('admin.translation.source_title')}</h2>
-          <p className="rounded-sm border border-border bg-surface-2 p-3 whitespace-pre-wrap">
+          <p className="rounded-sm border border-border bg-surface p-3 whitespace-pre-wrap">
             {english.value}
           </p>
         </section>
@@ -306,7 +316,7 @@ function Editor({ entry, locale }: { entry: TranslationEntry; locale: AppLocale 
           <Notice tone="error" title={refusal} />
         </div>
       ) : null}
-      <ErrorSummary errors={errors} />
+      <ErrorSummary errors={errors} focused />
 
       {wide ? (
         <Field

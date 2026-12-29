@@ -19,6 +19,8 @@
   "admin.rate_limits.scope_phone": "Phone number",
   "admin.rate_limits.scope_email": "Email address",
   "admin.rate_limits.scope_account_ip": "Account + IP",
+  "admin.rate_limits.scope_country": "Destination country",
+  "admin.rate_limits.scope_global": "Everyone (one shared count)",
   "admin.rate_limits.method_sliding_window": "Sliding window",
   "admin.rate_limits.method_token_bucket": "Token bucket",
   "admin.rate_limits.method_fixed_window": "Fixed window",
@@ -48,9 +50,13 @@
   "admin.rate_limits.error_max_requests": "Enter a whole number of requests from 1 to 1,000,000",
   "admin.rate_limits.error_seconds": "Enter a whole number of seconds from 1 to 31,536,000",
   "admin.rate_limits.error_reason": "Give a reason of 5 to 2,000 characters",
-  "admin.rate_limits.error_unchanged": "Change the limit, the window or the lockout first",
+  "admin.rate_limits.error_unchanged": "Change the limit, the window, the lockout or what happens if the limiter is down first",
   "admin.rate_limits.send": "Send for approval",
   "admin.rate_limits.refused_changed": "Someone changed this policy since you opened it. Open it again to see the new numbers.",
   "admin.rate_limits.change": "{from} to {to}",
-  "admin.rate_limits.change_lockout": "lockout {from} to {to}"
+  "admin.rate_limits.change_lockout": "lockout {from} to {to}",
+  "admin.rate_limits.column_if_down": "If the limiter is down",
+  "admin.rate_limits.if_down_refuse": "Refuse requests",
+  "admin.rate_limits.if_down_allow": "Let requests through",
+  "admin.rate_limits.change_if_down": "if the limiter is down, {from} to {to}"
 }

@@ -370,4 +370,77 @@ describe.skipIf(!ready)('Direct Specs and DM request answers (migration 0089)', 
       MessagingGuardError,
     );
   });
+
+  // P-1069 (TRX-845; P-1068 survey): the caps are counted under the per-sender `dm.send` lock
+  // (0089:71). Two sends on two connections at once, with one left: exactly one is written.
+  // Each send waits, inside its open transaction, until every racer holds a connection, so the
+  // calls truly overlap (a cold second connection would otherwise let the first finish alone).
+  const sendTogether = (
+    sends: { sender: string; target: string; over: Partial<SendDirectSpecInput> }[],
+  ) => {
+    let waiting = sends.length;
+    let go!: () => void;
+    const all = new Promise<void>((resolve) => (go = resolve));
+    return Promise.all(
+      sends.map(({ sender, target, over }) =>
+        withMemberTx(member, sender, async (tx) => {
+          await tx.execute(sql`SELECT 1`);
+          waiting -= 1;
+          if (waiting === 0) go();
+          await all;
+          return sendDirectSpec(tx, input(sender, target, over));
+        }),
+      ),
+    );
+  };
+  const outcome = (sent: Awaited<ReturnType<typeof send>>) => (sent.ok ? 'sent' : sent.refusal);
+  const sentBy = async (sender: string, crossBorder?: boolean) =>
+    (await one(
+      worker.db.execute<{ n: number }>(sql`
+        SELECT count(*)::int AS n FROM dm_requests
+         WHERE sender_id = ${sender}::uuid AND kind = 'direct_spec'
+           AND (${crossBorder ?? null}::boolean IS NULL OR is_cross_border = ${crossBorder ?? null}::boolean)`),
+    ))!.n;
+
+  test('the week’s cap under a race: two sends at once with one left, one sent and one week_limit (P-1069)', async () => {
+    const sender = await newMember('NG');
+    const [first, x, y] = [await newMember('NG'), await newMember('NG'), await newMember('NG')];
+    expect(await send(sender, first, { weekLimit: 2 })).toMatchObject({ ok: true });
+    const raced = await sendTogether([
+      { sender, target: x, over: { weekLimit: 2 } },
+      { sender, target: y, over: { weekLimit: 2 } },
+    ]);
+    expect({
+      outcomes: raced.map(outcome).sort(),
+      used: raced.find((r) => !r.ok),
+      count: await sentBy(sender),
+    }).toEqual({
+      outcomes: ['sent', 'week_limit'],
+      used: { ok: false, refusal: 'week_limit', used: 2 },
+      count: 2,
+    });
+  });
+
+  test('the abroad cap of a new Gold plan under a race: two sends abroad at once with one left, one sent and one abroad_limit (P-1069)', async () => {
+    const gold = await newMember('NG');
+    await setMemberRoleForTest(gold, {
+      role: 'SUPER',
+      plan: 'gold',
+      history: { reason: 'subscription' },
+    });
+    const [ghana, kenya] = [await newMember('GH'), await newMember('KE')];
+    const raced = await sendTogether([
+      { sender: gold, target: ghana, over: { weekLimit: null, abroadLimit: 1 } },
+      { sender: gold, target: kenya, over: { weekLimit: null, abroadLimit: 1 } },
+    ]);
+    expect({
+      outcomes: raced.map(outcome).sort(),
+      used: raced.find((r) => !r.ok),
+      abroad: await sentBy(gold, true),
+    }).toEqual({
+      outcomes: ['abroad_limit', 'sent'],
+      used: { ok: false, refusal: 'abroad_limit', used: 1 },
+      abroad: 1,
+    });
+  });
 });

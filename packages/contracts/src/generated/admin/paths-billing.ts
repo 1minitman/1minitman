@@ -27,6 +27,7 @@ export interface paths {
                     status?: string;
                     provider?: "app_store" | "google_play" | "flutterwave" | "stripe" | "crypto";
                     environment?: "production" | "sandbox";
+                    trial_flag?: "any" | "trial_already_used" | "identity_unavailable";
                 };
                 header?: never;
                 path?: never;

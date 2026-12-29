@@ -44,6 +44,20 @@ export const expectNoAxeViolations = async (page: Page) => {
   expect(results.violations.map((violation) => violation.id)).toEqual([]);
 };
 
+/**
+ * P-1181 (P-1174 sweep): runs only the named axe rules, best-practice ones included, and expects
+ * no finding: neither a violation nor a node axe could not decide ("incomplete").
+ */
+export const expectNoAxeFindings = async (page: Page, rules: string[]) => {
+  const results = await new AxeBuilder({ page }).withRules(rules).analyze();
+  expect(
+    [...results.violations, ...results.incomplete].map((finding) => ({
+      rule: finding.id,
+      nodes: finding.nodes.map((node) => node.target.join(' ')),
+    })),
+  ).toEqual([]);
+};
+
 export const expectNoHorizontalScroll = async (page: Page) => {
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

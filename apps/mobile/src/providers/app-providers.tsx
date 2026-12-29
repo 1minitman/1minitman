@@ -1,9 +1,12 @@
-import { ThemeProvider } from '@1minitman/ui-native';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { ReduceMotionProvider, ThemeProvider } from '@1minitman/ui-native';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { session } from '@/lib/auth/session';
+import { onFreshMe } from '@/lib/auth/restored-me';
+import { onStandingRefused, session } from '@/lib/auth/session';
+import { SETTINGS_KEY, settingsCalls } from '@/lib/settings';
+import { useSessionStore } from '@/stores/session';
 import { useCatalogueSync } from '@/lib/catalogue-sync';
 import { useConfigRefresh } from '@/lib/config';
 import { registerChatSender } from '@/lib/chat-outbox';
@@ -12,7 +15,9 @@ import { registerHelpSenders } from '@/lib/help';
 import { registerLocaleSender } from '@/lib/language';
 import { watchNetwork } from '@/lib/network';
 import { createQueryClient, watchAppFocus } from '@/lib/query-client';
+import { refreshStanding } from '@/lib/query-families';
 import { watchReconnect } from '@/lib/reconnect';
+import { ME_KEY } from '@/lib/settings';
 import { clearLocalData } from '@/lib/sign-out';
 import { registerStatusSender } from '@/lib/status';
 import { registerSupportSender } from '@/lib/support';
@@ -25,6 +30,21 @@ const ConfigKeeper = () => {
 };
 
 /** Everything the screens rely on, in one place, so the root layout stays about routing. */
+/**
+ * The member's reduce-motion choice over the phone's (1MM-STD-03 section 7.3, P-1077): read with
+ * their settings once someone is signed in; until then, and while it is null, the phone decides.
+ */
+export const MemberMotion = ({ children }: { children: ReactNode }) => {
+  const signedIn = useSessionStore((state) => state.member !== null);
+  const settings = useQuery({
+    queryKey: SETTINGS_KEY,
+    queryFn: settingsCalls.settings,
+    enabled: signedIn,
+  });
+  const value = signedIn ? (settings.data?.reduce_motion ?? null) : null;
+  return <ReduceMotionProvider value={value}>{children}</ReduceMotionProvider>;
+};
+
 export const AppProviders = ({ children }: { children: ReactNode }) => {
   const [queryClient] = useState(createQueryClient);
 
@@ -33,6 +53,16 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     session.onSessionEnded(() => clearLocalData(queryClient));
   }, [queryClient]);
+
+  // P-1101: the `/v1/me` the session read at start-up goes into the cache the badges read.
+  useEffect(
+    () => onFreshMe((me, at) => queryClient.setQueryData(ME_KEY, me, { updatedAt: at })),
+    [queryClient],
+  );
+
+  // P-1102: a 403 `suspended` or 409 `deletion_state` refetches the status and entitlements now,
+  // however fresh they were (P-1012, X4).
+  useEffect(() => onStandingRefused(() => void refreshStanding(queryClient)), [queryClient]);
 
   useEffect(() => {
     const stopNetwork = watchNetwork();
@@ -68,7 +98,9 @@ export const AppProviders = ({ children }: { children: ReactNode }) => {
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <ConfigKeeper />
-          <ThemeProvider>{children}</ThemeProvider>
+          <ThemeProvider>
+            <MemberMotion>{children}</MemberMotion>
+          </ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>

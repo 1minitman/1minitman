@@ -3,6 +3,7 @@ import {
   BACKOFF_RESET_MS,
   backoffMs,
   createSocketClient,
+  HEARTBEAT_ACK_TIMEOUT_MS,
   RATE_LIMITED_WAIT_MS,
   SEND_TIMEOUT_MS,
   SocketSendError,
@@ -375,4 +376,134 @@ test('send while connecting or authenticating rejects and writes nothing', async
   expect(h.client.state()).toBe('authenticating');
   await expect(h.client.send('read.mark', {})).rejects.toMatchObject({ code: 'socket_closed' });
   expect(socket.sent).toEqual([{ type: 'auth', data: { token: 'access-1' } }]);
+});
+
+// P-1165 (TRX-939): liveness.
+
+const beats = (socket: FakeSocket) => socket.sent.filter((f) => f.type === 'presence.heartbeat');
+const answer = (socket: FakeSocket) =>
+  socket.frame({ type: 'presence.heartbeat', id: beats(socket).at(-1)!.id, data: {} });
+
+test('each heartbeat carries its own id; a server that never answers is never taken for dead', async () => {
+  const h = harness();
+  const socket = await opened(h);
+  await h.advance(30_000 * 10);
+  const sent = beats(socket);
+  expect(sent).toHaveLength(10);
+  expect(new Set(sent.map((f) => f.id)).size).toBe(10);
+  expect(h.sockets).toHaveLength(1);
+  expect(h.client.state()).toBe('open');
+  expect(h.ports.report).not.toHaveBeenCalled();
+});
+
+test('once a heartbeat is answered, one left unanswered for 10 s reopens the socket, then resync', async () => {
+  const h = harness();
+  const resync = jest.fn();
+  h.client.bus.on('resync', resync);
+  const socket = await opened(h);
+  await h.advance(30_000);
+  answer(socket);
+  await h.advance(30_000);
+  answer(socket); // Answered in time: still the same socket.
+  await h.advance(HEARTBEAT_ACK_TIMEOUT_MS * 2);
+  expect(h.sockets).toHaveLength(1);
+  await h.advance(30_000 - HEARTBEAT_ACK_TIMEOUT_MS * 2); // The next beat, never answered.
+  await h.advance(HEARTBEAT_ACK_TIMEOUT_MS - 1);
+  expect(h.sockets).toHaveLength(1);
+  await h.advance(1);
+  expect(socket.closedWith).toBe(1000);
+  expect(h.sockets).toHaveLength(2);
+  expect(h.ports.report).toHaveBeenCalledWith(
+    new Error('realtime: the socket stopped answering; reopened'),
+  );
+  h.last().open();
+  h.last().ready();
+  expect(resync).toHaveBeenCalledTimes(1);
+});
+
+test('the answer is per socket: a new socket that never answers is not timed out', async () => {
+  const h = harness();
+  const first = await opened(h);
+  await h.advance(30_000);
+  answer(first);
+  first.serverClose(1006);
+  await h.advance(BACKOFF_CAP_MS);
+  h.last().open();
+  h.last().ready();
+  await h.advance(30_000 * 4);
+  expect(h.sockets).toHaveLength(2);
+  expect(h.client.state()).toBe('open');
+});
+
+test('an answer to an older heartbeat, or with no id, proves nothing', async () => {
+  const h = harness();
+  const socket = await opened(h);
+  await h.advance(30_000);
+  socket.frame({ type: 'presence.heartbeat', data: {} });
+  socket.frame({ type: 'presence.heartbeat', id: 'h999', data: {} });
+  await h.advance(30_000 * 3);
+  expect(h.sockets).toHaveLength(1); // Never armed: no real answer came.
+});
+
+test('offline drops an open socket and waits; back online connects at once, then resync', async () => {
+  const h = harness();
+  const resync = jest.fn();
+  h.client.bus.on('resync', resync);
+  const socket = await opened(h);
+  h.setOnline(false);
+  h.client.networkChanged(false);
+  expect(socket.closedWith).toBe(1000);
+  expect(h.client.state()).toBe('backoff');
+  await h.advance(BACKOFF_CAP_MS * 4);
+  expect(h.sockets).toHaveLength(1);
+  h.setOnline(true);
+  h.client.networkChanged(true);
+  await flush();
+  expect(h.sockets).toHaveLength(2);
+  h.last().open();
+  h.last().ready();
+  expect(resync).toHaveBeenCalledTimes(1);
+});
+
+test('a switch of connection reopens an open or opening socket at once; idle and paused stay put', async () => {
+  const h = harness();
+  h.client.networkChanged(true, true);
+  await flush();
+  expect(h.sockets).toHaveLength(0); // Idle: nothing to check.
+  const socket = await opened(h);
+  h.client.networkChanged(true, true);
+  await flush();
+  expect(socket.closedWith).toBe(1000);
+  expect(h.sockets).toHaveLength(2);
+  const opening = h.last();
+  h.client.networkChanged(true, true); // Still connecting: that one may be dead too.
+  await flush();
+  expect(opening.closedWith).toBe(1000);
+  expect(h.sockets).toHaveLength(3);
+  h.client.pause();
+  h.client.networkChanged(true, true);
+  await flush();
+  expect(h.sockets).toHaveLength(3);
+});
+
+test('a send with no answer in 10 s reopens the socket', async () => {
+  const h = harness();
+  const socket = await opened(h);
+  const silent = h.client.send('typing.start', { conversation_id: 'c' });
+  void h.advance(SEND_TIMEOUT_MS);
+  await expect(silent).rejects.toMatchObject({ code: 'timeout' });
+  await flush();
+  expect(socket.closedWith).toBe(1000);
+  expect(h.sockets).toHaveLength(2);
+});
+
+test('notify: no id and no wait, so a server that never answers typing never looks dead', async () => {
+  const h = harness();
+  expect(h.client.notify('typing.start', { conversation_id: 'c' })).toBe(false);
+  const socket = await opened(h);
+  expect(h.client.notify('typing.start', { conversation_id: 'c' })).toBe(true);
+  expect(socket.sent.at(-1)).toEqual({ type: 'typing.start', data: { conversation_id: 'c' } });
+  await h.advance(SEND_TIMEOUT_MS * 3);
+  expect(h.sockets).toHaveLength(1);
+  expect(h.client.state()).toBe('open');
 });

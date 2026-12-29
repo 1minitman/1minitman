@@ -14,9 +14,11 @@ import { appInfo } from '../app-info';
 import { env } from '../env';
 import { clientError } from '../errors';
 import { outbox } from '../outbox';
+import { flushBeforeSignOut } from '../sign-out-flush';
 import { REQUEST_POLICY } from '../policy';
 import { SECURE_KEYS, secureStore } from '../storage/secure';
 import { createRefresher, type AccessToken } from './refresh';
+import { noteFreshMe } from './restored-me';
 
 /** What the session client needs from the outside; the app's are below, tests pass their own. */
 export interface SessionDeps {
@@ -33,6 +35,11 @@ export interface SessionDeps {
    * given access token; nothing when the device has no token.
    */
   forgetPushToken?: (accessToken: string) => Promise<void>;
+  /**
+   * P-1184 (TRX-958): one last, bounded send of what is still queued, while the session can still
+   * sign it. Never after the logout: what is left then is deleted with the member's data.
+   */
+  flushBeforeSignOut?: () => Promise<unknown>;
   now?: () => number;
   /** Says who is signed in to the offline outbox (GAP-MOD00-59 (g)). */
   setOutboxMember: (id: string) => void;
@@ -133,6 +140,8 @@ export const createSessionClient = (deps: SessionDeps) => {
       const token = live
         ? accessToken
         : ((await refresh().catch(() => null))?.token ?? accessToken);
+      // P-1184 (TRX-958): before the session is revoked, never after.
+      if (deps.flushBeforeSignOut) await deps.flushBeforeSignOut().catch(() => undefined);
       if (token) {
         if (deps.forgetPushToken) await deps.forgetPushToken(token).catch(() => undefined);
         await deps.logout(token).catch(() => undefined);
@@ -188,6 +197,28 @@ export const unsignedApi = createMemberClient({
 
 const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
+/**
+ * `GET /v1/me` with a fresh access token (restore and sign-in); the answer also goes to the query
+ * cache through `noteFreshMe` (P-1101), so no screen asks for it again a moment later.
+ */
+export const readMe = async (accessToken: string, signal?: AbortSignal): Promise<SessionMember> => {
+  const { data } = await unsignedApi.GET('/v1/me', {
+    headers: bearer(accessToken),
+    ...(signal ? { signal } : {}),
+  });
+  const me = parseResponse(MeSchema, data);
+  // P-1101: the tabs' unread badge reads the same answer instead of fetching it again.
+  noteFreshMe(me);
+  return {
+    id: me.id,
+    status: me.status,
+    onboarding_step: me.onboarding_step,
+    onboarding_completed_at: me.onboarding_completed_at,
+    locale: me.locale,
+    first_name: me.first_name,
+  };
+};
+
 export const session = createSessionClient({
   readRefreshToken: () => secureStore.get(SECURE_KEYS.refreshToken),
   saveRefreshToken: (token) => secureStore.set(SECURE_KEYS.refreshToken, token),
@@ -198,21 +229,7 @@ export const session = createSessionClient({
     if (!data) throw clientError('bad_response');
     return parseResponse(TokenPairSchema, data);
   },
-  fetchMe: async (accessToken, signal) => {
-    const { data } = await unsignedApi.GET('/v1/me', {
-      headers: bearer(accessToken),
-      ...(signal ? { signal } : {}),
-    });
-    const me = parseResponse(MeSchema, data);
-    return {
-      id: me.id,
-      status: me.status,
-      onboarding_step: me.onboarding_step,
-      onboarding_completed_at: me.onboarding_completed_at,
-      locale: me.locale,
-      first_name: me.first_name,
-    };
-  },
+  fetchMe: readMe,
   logout: async (accessToken) => {
     await unsignedApi.POST('/v1/auth/logout', { headers: bearer(accessToken) });
   },
@@ -226,10 +243,27 @@ export const session = createSessionClient({
       body: { token },
     });
   },
+  flushBeforeSignOut: () => flushBeforeSignOut(),
   setOutboxMember: (id) => outbox.setMember(id),
   setLocale: (locale) => usePreferencesStore.getState().setLocale(locale),
   store: () => useSessionStore.getState(),
 });
 
 setAccessTokenRefresh(session.refreshAccessToken);
-setStandingRefusalHandler(() => void session.rereadMember());
+let standingRefused: () => void = () => undefined;
+
+/**
+ * What else a standing refusal refreshes (P-1102): set by the app's providers, which refetch the
+ * account status and entitlements at once. Returns the stop function.
+ */
+export const onStandingRefused = (handler: () => void): (() => void) => {
+  standingRefused = handler;
+  return () => {
+    if (standingRefused === handler) standingRefused = () => undefined;
+  };
+};
+
+setStandingRefusalHandler(() => {
+  standingRefused();
+  void session.rereadMember();
+});

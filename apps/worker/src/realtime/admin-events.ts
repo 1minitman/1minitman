@@ -81,6 +81,25 @@ export interface AdminEventRedis {
   close(): void;
 }
 
+/** The API's `ADMIN_QUEUE_COUNTS` and the support inbox's queue (P-1202, TRX-976). */
+export const QUEUE_COUNTS_EVENT = 'queue.counts';
+export const SUPPORT_QUEUE = 'support';
+
+/**
+ * The support inbox's `queue.counts` as the API's support events publish it to `ch:admin:all`
+ * (P-1202): a website ticket opened. A contact's ticket has no member and so no country: the
+ * permission is the ticket's (`cases.read` on channel `safety`, else `support.tickets`) and the
+ * scope is empty.
+ */
+export const supportQueueCountsMessage = (channel: 'web_form' | 'safety', at: Date) =>
+  JSON.stringify({
+    type: EventTypeSchema.parse(QUEUE_COUNTS_EVENT),
+    data: { queue: SUPPORT_QUEUE },
+    permission: channel === 'safety' ? 'cases.read' : 'support.tickets',
+    scope: {},
+    at: TimestampSchema.parse(at.toISOString()),
+  });
+
 export interface AdminEvents {
   /** `approval.decided` to one admin's open tabs, on every API instance. */
   approvalDecided(adminId: string, approvalId: string, status: string): Promise<void>;
@@ -88,6 +107,8 @@ export interface AdminEvents {
   escalationCreated(row: EscalationQueueRow, country: string | null): Promise<void>;
   /** `security.alert` for a new detection, on every API instance (`security.detect`, P-0846). */
   detectionRaised(detectionId: string, rule: string): Promise<void>;
+  /** The support inbox's `queue.counts` for a website ticket (`contact.route_submissions`, P-1202). */
+  supportQueueChanged(channel: 'web_form' | 'safety'): Promise<void>;
   close(): void;
 }
 
@@ -130,6 +151,12 @@ export const createAdminEvents = (
   async detectionRaised(detectionId, rule) {
     await withTimeout(
       redis.publish(ADMIN_ALL_CHANNEL, detectionAlertMessage(detectionId, rule, now())),
+      timeoutMs,
+    );
+  },
+  async supportQueueChanged(channel) {
+    await withTimeout(
+      redis.publish(ADMIN_ALL_CHANNEL, supportQueueCountsMessage(channel, now())),
       timeoutMs,
     );
   },

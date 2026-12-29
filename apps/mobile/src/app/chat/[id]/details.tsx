@@ -3,7 +3,7 @@ import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Image, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Pressable, ScrollView, Switch, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { CONVERSATIONS_KEY, FRESH_MATCHES_KEY, chatsCalls, rowTime } from '@/lib/chats';
@@ -13,7 +13,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import {
   SEARCH_MIN,
   mediaKey,
@@ -26,6 +26,8 @@ import {
 } from '@/lib/thread';
 import { useThread } from '@/lib/use-thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { handOffSheet } from '@/lib/safety';
+import { RemoteImage } from '@/components/remote-image';
 
 /** Search in this chat waits for a pause in typing, as D8's does. */
 const SEARCH_PAUSE_MS = 300;
@@ -58,7 +60,9 @@ export default function ChatDetailsScreen() {
   const online = useIsOnline();
   const warn = useHaptic('warning');
   const { id } = useLocalSearchParams<{ id: string }>();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
+  const me =
+    useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS }).data?.id ??
+    null;
   const list = useQuery({ queryKey: CONVERSATIONS_KEY, queryFn: () => chatsCalls.conversations() });
   const row = list.data?.items.find((item) => item.conversation_id === id) ?? null;
   const { thread, participant, closed, other, matchId } = useThread(id, me);
@@ -312,9 +316,9 @@ export default function ChatDetailsScreen() {
         ) : (
           <View className="flex-row flex-wrap gap-1">
             {shown.map((item) => (
-              <Image
+              <RemoteImage
                 key={item.id}
-                source={{ uri: item.url! }}
+                uri={item.url!}
                 className="h-24 w-24 rounded"
                 accessibilityLabel={fillMessage(t('chat.details.media.item'), {
                   time: rowTime(item.created_at, media.dataUpdatedAt, locale),
@@ -341,23 +345,25 @@ export default function ChatDetailsScreen() {
             label={fillMessage(t('chat.report'), { name })}
             variant="secondary"
             testID="details.report"
-            onPress={() =>
+            onPress={() => {
+              handOffSheet(otherId, { name });
               router.push({
                 pathname: '/report/[userId]',
-                params: { userId: otherId, context: 'chat_actions', name },
-              })
-            }
+                params: { userId: otherId, context: 'chat_actions' },
+              });
+            }}
           />
           <Button
             label={fillMessage(t('chat.block'), { name })}
             variant="secondary"
             testID="details.block"
-            onPress={() =>
+            onPress={() => {
+              handOffSheet(otherId, { name });
               router.push({
                 pathname: '/block/[userId]',
-                params: { userId: otherId, surface: 'chat_actions', name },
-              })
-            }
+                params: { userId: otherId, surface: 'chat_actions' },
+              });
+            }}
           />
         </View>
       ) : null}

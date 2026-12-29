@@ -2,6 +2,7 @@ import type { FieldError } from '@1minitman/contracts';
 import { CMS_INVESTOR_FIGURE_KINDS, type CmsWorkflowStep } from '@1minitman/contracts';
 import type { Database, Tx } from '@1minitman/db';
 import { sql, type SQL } from 'drizzle-orm';
+import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext, type AuditFn } from '../../admin-access';
 import { clearedByEdit, collectionIssues } from '../domain/collections';
 import {
@@ -715,7 +716,9 @@ export const publishFacts = async (
     const rows = (await tx.execute(sql`
       SELECT id::text AS id, kind, decorative, alt_text_key, consent_ref, is_real_member_or_model,
              expires_at, archived_at, status, licence, internal_only,
-             processed_at IS NOT NULL AS processed
+             source_story_id::text AS source_story_id,
+             processed_at IS NOT NULL AS processed,
+             jsonb_array_length(renditions) > 0 AS sanitised
         FROM media_library WHERE id = ANY(${`{${[...ids].join(',')}}`}::uuid[])`)) as unknown as Row[];
     for (const m of rows) {
       media.set(String(m.id), {
@@ -729,8 +732,10 @@ export const publishFacts = async (
         archivedAt: dateOrNull(m.archived_at),
         ready: m.status === 'ready',
         processed: m.processed === true,
+        sanitised: m.sanitised === true,
         licence: String(m.licence),
         internalOnly: m.internal_only === true,
+        sourceStoryId: (m.source_story_id as string | null) ?? null,
       });
     }
   }
@@ -830,6 +835,103 @@ const refuseSecondFeatured = async (
   }
 };
 
+/**
+ * An edit's write, without its audit row: the new fields, a new version, back to draft where B2
+ * says, and a save (or restore) revision. The caller writes the audit row (P-1187: a photo
+ * promotion writes its own single row).
+ */
+export const writeEdit = async (
+  tx: Tx,
+  context: AuditContext,
+  table: ContentTable,
+  row: Row,
+  fields: Row,
+  options: { forceDraft?: boolean; revision: 'save' | 'restore'; extra?: Row } = {
+    revision: 'save',
+  },
+): Promise<{ after: Row; status: ContentStatus }> => {
+  const status = options.forceDraft ? 'draft' : statusAfterEdit(row.status as ContentStatus);
+  const set: Row = {
+    ...fields,
+    // What the edit no longer keeps (a link check, a couple's text approval, a finance
+    // sign-off), on a save and on a restore alike (P-0854, P-0855).
+    ...clearedByEdit(table, row, fields),
+    version: Number(row.version) + 1,
+    updated_by: adminOf(context) ?? null,
+    // A review of the old text does not cover the new one (rule 3); a table with no locale has
+    // no review to clear (P-0854).
+    ...(LOCALISED_TABLES.has(table) ? { native_reviewed_by: null, native_reviewed_at: null } : {}),
+  };
+  await tx.execute(
+    sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,
+  );
+  const after = (await readRow(tx, table, String(row.id)))!;
+  await writeRevision(
+    tx,
+    table,
+    String(row.id),
+    options.revision,
+    status,
+    { ...editable(table, after), ...(options.extra ?? {}) },
+    adminOf(context),
+  );
+  return { after, status };
+};
+
+/**
+ * Locks a story and checks the caller's `ETag` (P-1187's photo routes): 404 without the story,
+ * 412 when it changed since it was read.
+ */
+export const lockStory = async (tx: Tx, id: string, token: string): Promise<Row> => {
+  try {
+    return await lockCurrent(tx, 'stories', id, token);
+  } catch (error) {
+    if (error instanceof Refused) {
+      throw new ProblemError(error.result.code, {
+        ...(error.result.detail ? { detail: error.result.detail } : {}),
+      });
+    }
+    throw error;
+  }
+};
+
+/**
+ * Rule b (P-1187, TRX-961): a story's photo_ids name only items promoted for that story
+ * (`media_library.source_story_id`, migration 0344) through `POST /cms/stories/{id}/photos`.
+ * Each other id is an issue on its own path; `storyId` null (a story being created) refuses all.
+ */
+export const foreignPhotoIssues = async (tx: Tx, storyId: string | null, photoIds: unknown) => {
+  const ids = (Array.isArray(photoIds) ? photoIds : []).filter(
+    (id): id is string => typeof id === 'string',
+  );
+  if (ids.length === 0) return [];
+  const promoted = new Set(
+    (
+      (await tx.execute(sql`
+        SELECT id::text AS id FROM media_library
+         WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])
+           AND source_story_id = ${storyId}::uuid`)) as unknown as { id: string }[]
+    ).map((r) => r.id),
+  );
+  return ids.flatMap((id, i) =>
+    promoted.has(id)
+      ? []
+      : [
+          contentIssue(
+            `photo_ids.${i}`,
+            'photo_not_promoted',
+            "Not a photo promoted from this story's share (POST /cms/stories/{id}/photos)",
+          ),
+        ],
+  );
+};
+
+/** Rule b as a refusal (422, each foreign id on its own path). */
+const refuseForeignPhotos = async (tx: Tx, storyId: string | null, photoIds: unknown) => {
+  const issues = await foreignPhotoIssues(tx, storyId, photoIds);
+  if (issues.length > 0) refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+};
+
 export const postgresCmsStore = (database: Database): CmsStore => {
   const db = database.db;
 
@@ -845,33 +947,7 @@ export const postgresCmsStore = (database: Database): CmsStore => {
       revision: 'save',
     },
   ): Promise<Row> => {
-    const status = options.forceDraft ? 'draft' : statusAfterEdit(row.status as ContentStatus);
-    const set: Row = {
-      ...fields,
-      // What the edit no longer keeps (a link check, a couple's text approval, a finance
-      // sign-off), on a save and on a restore alike (P-0854, P-0855).
-      ...clearedByEdit(table, row, fields),
-      version: Number(row.version) + 1,
-      updated_by: adminOf(context) ?? null,
-      // A review of the old text does not cover the new one (rule 3); a table with no locale has
-      // no review to clear (P-0854).
-      ...(LOCALISED_TABLES.has(table)
-        ? { native_reviewed_by: null, native_reviewed_at: null }
-        : {}),
-    };
-    await tx.execute(
-      sql`UPDATE ${tableSql(table)} SET ${updateSet(set)}, status = ${status}::content_status_t WHERE id = ${String(row.id)}::uuid`,
-    );
-    const after = (await readRow(tx, table, String(row.id)))!;
-    await writeRevision(
-      tx,
-      table,
-      String(row.id),
-      options.revision,
-      status,
-      { ...editable(table, after), ...(options.extra ?? {}) },
-      adminOf(context),
-    );
+    const { after, status } = await writeEdit(tx, context, table, row, fields, options);
     const change = diff(row, { ...fields, status, version: after.version });
     await audit({
       action:
@@ -927,6 +1003,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         const issues = collectionIssues(table, input, input);
         if (issues.length > 0)
           refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        // Rule b (P-1187): a new story has no promoted photos yet.
+        if (table === 'stories') await refuseForeignPhotos(tx, null, input.photo_ids);
         await refuseSecondFeatured(tx, table, null, input);
         const columns = Object.keys(input);
         const rows = (await tx.execute(sql`
@@ -970,6 +1048,10 @@ export const postgresCmsStore = (database: Database): CmsStore => {
         const issues = collectionIssues(table, { ...row, ...fields }, fields);
         if (issues.length > 0)
           refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
+        // Rule b (P-1187): photo_ids only names this story's promoted photos.
+        if (table === 'stories' && 'photo_ids' in fields) {
+          await refuseForeignPhotos(tx, id, fields.photo_ids);
+        }
         if (fields.is_featured === true) {
           await refuseSecondFeatured(tx, table, id, { ...row, ...fields });
         }
@@ -1163,6 +1245,8 @@ export const postgresCmsStore = (database: Database): CmsStore => {
           if (issues.length > 0)
             refuse({ ok: false, code: 'validation', errors: fieldErrorsOf(issues) });
         }
+        // Rule b (P-1187): a revision may name a photo since un-promoted (deleted).
+        if (table === 'stories') await refuseForeignPhotos(tx, id, fields.photo_ids);
         const after = await applyEdit(tx, audit, context, table, row, fields, {
           forceDraft: true,
           revision: 'restore',
@@ -1264,6 +1348,16 @@ export const postgresCmsStore = (database: Database): CmsStore => {
             UPDATE stories SET consent_status = 'withdrawn', withdrawn_at = now(),
                    status = 'archived'
              WHERE id = ${storyId}::uuid`);
+          // P-1054 (TRX-830, M10 stage 1): the couple's photos are archived with their consent,
+          // as stories.withdraw does, so they are not exported, granted or reused. P-1187: a photo
+          // promoted for the story counts even once dropped from photo_ids.
+          await tx.execute(sql`
+            UPDATE media_library m
+               SET archived_at = now(), version = m.version + 1, updated_at = now()
+              FROM stories s
+             WHERE s.id = ${storyId}::uuid
+               AND (m.id = s.image_id OR m.id = ANY (s.photo_ids) OR m.source_story_id = s.id)
+               AND m.archived_at IS NULL`);
           const after = (await readRow(tx, 'stories', storyId))!;
           if (live) {
             await writeRevision(

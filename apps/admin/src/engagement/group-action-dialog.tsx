@@ -1,4 +1,12 @@
-import { Button, Checkbox, Dialog, Field, TextArea } from '@1minitman/ui-web';
+import {
+  Button,
+  Checkbox,
+  Dialog,
+  Field,
+  TextArea,
+  useGroupError,
+  useInvalidSubmit,
+} from '@1minitman/ui-web';
 import { useState } from 'react';
 import { needsConfirmTick, reasonOk, type AdminGroupRow, type GroupAction } from '../lib/groups';
 import { t } from '../lib/i18n';
@@ -25,9 +33,14 @@ export function GroupActionDialog({
   const [shown, setShown] = useState(false);
   const tickNeeded = needsConfirmTick(action);
   const ok = reasonOk(reason) && (!tickNeeded || ticked);
+  // P-1079 (TRX-855): a refused confirm moves focus to the first field to fix; the tick's error
+  // is tied to the tick, so it is read there rather than announced on its own.
+  const { focusInvalid } = useInvalidSubmit();
+  const tickError = useGroupError(shown && !ticked ? 'missing' : undefined);
   const confirm = () => {
     setShown(true);
     if (ok) onConfirm(reason.trim());
+    else focusInvalid();
   };
   return (
     <Dialog
@@ -78,6 +91,7 @@ export function GroupActionDialog({
         <div className="mt-3">
           <label className="inline-flex items-center gap-2 text-body-sm font-bold">
             <Checkbox
+              {...tickError.group}
               checked={ticked}
               onChange={(event) => setTicked(event.target.checked)}
               data-testid="groups.remove_tick"
@@ -86,8 +100,8 @@ export function GroupActionDialog({
           </label>
           {shown && !ticked ? (
             <p
+              id={tickError.errorId}
               className="mt-1 text-body-sm text-error"
-              role="alert"
               data-testid="groups.tick_error"
             >
               {t('admin.groups.remove_tick_error')}

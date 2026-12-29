@@ -19,7 +19,7 @@ export const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal
         mb: Math.floor(refusal.limit / MB),
       });
     case 'too_long':
-      return fillMessage(t('pm1.upload.refused.too_long'), {
+      return fillMessage(t('pm1.upload.refused.too_long_seconds'), {
         seconds: Math.round(refusal.limit / 1000),
       });
     case 'unavailable':
@@ -35,9 +35,12 @@ export const refusalText = (t: ReturnType<typeof useTranslate>, refusal: Refusal
 export const UploadStatus = ({
   state,
   onDismiss,
+  onCancel,
 }: {
   state: UploadState;
   onDismiss: () => void;
+  /** P-1185 (TRX-959): while it is under way, a way to stop it (offline, or just too slow). */
+  onCancel?: () => void;
 }) => {
   const t = useTranslate();
   if (state.phase === 'refused' || state.phase === 'failed') {
@@ -63,7 +66,7 @@ export const UploadStatus = ({
         : state.phase === 'finishing'
           ? t('pm1.upload.finishing')
           : t('pm1.upload.done');
-  return (
+  const status = (
     <Text
       variant="body-sm"
       muted
@@ -73,5 +76,17 @@ export const UploadStatus = ({
     >
       {line}
     </Text>
+  );
+  if (!onCancel || state.phase === 'done') return status;
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      {status}
+      <Button
+        variant="ghost"
+        label={t('chat.cancel')}
+        onPress={onCancel}
+        testID="pm1.upload.cancel"
+      />
+    </View>
   );
 };

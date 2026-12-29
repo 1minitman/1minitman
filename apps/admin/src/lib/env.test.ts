@@ -17,6 +17,37 @@ describe('settings', () => {
   });
 });
 
+// P-1088: the console's own Sentry project; empty or absent turns reporting off.
+describe('error reporting settings', () => {
+  const base = { VITE_API_URL: 'http://localhost:4000' };
+
+  it('an empty or absent DSN and release mean off, never an error', () => {
+    for (const extra of [{}, { VITE_ADMIN_SENTRY_DSN: '', VITE_RELEASE: '' }]) {
+      const parsed = EnvSchema.safeParse({ ...base, ...extra });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.VITE_ADMIN_SENTRY_DSN).toBeUndefined();
+      expect(parsed.data?.VITE_RELEASE).toBeUndefined();
+    }
+  });
+
+  it('keeps a DSN and a release; refuses a DSN that is not a web address', () => {
+    const parsed = EnvSchema.safeParse({
+      ...base,
+      VITE_ADMIN_SENTRY_DSN: 'https://publickey@sentry.example.invalid/2',
+      VITE_RELEASE: 'abc123',
+    });
+    expect(parsed.data?.VITE_ADMIN_SENTRY_DSN).toBe('https://publickey@sentry.example.invalid/2');
+    expect(parsed.data?.VITE_RELEASE).toBe('abc123');
+    expect(EnvSchema.safeParse({ ...base, VITE_ADMIN_SENTRY_DSN: 'not a url' }).success).toBe(
+      false,
+    );
+    expect(
+      EnvSchema.safeParse({ ...base, VITE_ADMIN_SENTRY_DSN: 'ftp://sentry.example.invalid/2' })
+        .success,
+    ).toBe(false);
+  });
+});
+
 describe('showsDesignGallery', () => {
   it.each([
     ['local', true],

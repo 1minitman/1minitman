@@ -91,6 +91,19 @@
             "required": false,
             "name": "environment",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "any",
+                "trial_already_used",
+                "identity_unavailable"
+              ]
+            },
+            "required": false,
+            "name": "trial_flag",
+            "in": "query"
           }
         ],
         "responses": {
@@ -5996,6 +6009,17 @@
               null
             ]
           },
+          "trial_flag": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "trial_already_used",
+              "identity_unavailable",
+              null
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -6016,6 +6040,7 @@
           "scheduled_plan",
           "scheduled_change_at",
           "paused_reason",
+          "trial_flag",
           "created_at"
         ]
       },
@@ -6057,6 +6082,17 @@
                     null
                   ]
                 },
+                "trial_flag": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "trial_already_used",
+                    "identity_unavailable",
+                    null
+                  ]
+                },
                 "occurred_at": {
                   "type": "string",
                   "format": "date-time"
@@ -6066,6 +6102,7 @@
                 "event",
                 "from_plan",
                 "to_plan",
+                "trial_flag",
                 "occurred_at"
               ]
             }

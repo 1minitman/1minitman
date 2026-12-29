@@ -7,6 +7,7 @@ import { PROBE_TIMEOUT_FACTOR, redisProbe } from './probes';
 // as slow on an `up` check and the instance stays ready; at ten times the timeout it is down.
 
 const database: DependencyProbe = { name: 'database', ping: () => Promise.resolve() };
+const migrations: DependencyProbe = { name: 'migrations', ping: () => Promise.resolve() };
 const pongAfter = (ms: number) => ({
   send: () =>
     ms === Infinity
@@ -14,7 +15,7 @@ const pongAfter = (ms: number) => ({
       : new Promise<string>((resolve) => setTimeout(() => resolve('PONG'), ms)),
 });
 const readiness = (redis: { send: () => Promise<unknown> }, timeoutMs: number | (() => number)) =>
-  createCheckReadiness({ database, redis: redisProbe(redis, timeoutMs) })();
+  createCheckReadiness({ database, redis: redisProbe(redis, timeoutMs), migrations })();
 
 describe('the Redis readiness probe (P-1022)', () => {
   test('an answer within the command timeout is up, with no detail', async () => {
@@ -51,7 +52,7 @@ describe('the Redis readiness probe (P-1022)', () => {
     expect(probe.slowAfterMs?.()).toBe(20);
     timeout = 500;
     expect(probe.slowAfterMs?.()).toBe(500);
-    const report = await createCheckReadiness({ database, redis: probe })();
+    const report = await createCheckReadiness({ database, redis: probe, migrations })();
     expect(report.checks.redis.detail).toBeUndefined();
   });
 });

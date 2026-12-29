@@ -1,3 +1,4 @@
+import { ADMIN_NOTICE_LINKS } from '@1minitman/contracts';
 import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import { moderationCases } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
@@ -26,6 +27,7 @@ import type {
   CaseListItem,
   CaseListQuery,
   CasePage,
+  CaseLadder,
   CaseReasonList,
   CaseView,
   RestrictionPort,
@@ -591,6 +593,36 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
       };
     },
 
+    // P-1200 (TRX-974, GAP-MOD09-89): the ladder's suggestion for the case's member, per reason
+    // of `reasons()`, from `suggestLadderStep`: the function `decide` checks a sanction against
+    // (rule 26), so the panel and the decision cannot disagree. Rule 15 scope; no claim needed.
+    // A plain read, not audited (as A11's sanction options, P-0695).
+    async ladder(actor: CaseActor, caseId: string): Promise<CaseLadder> {
+      return database.db.transaction(async (tx) => {
+        await caseInScope(tx, actor, caseId);
+        const { version } = await readLadder(tx);
+        const memberId = (await sourceOf(tx, caseId)).subject_user_id;
+        if (!memberId) return { ladder_version: version, items: [] };
+        const rows = await tx.execute<{
+          code: string;
+          category: CaseLadder['items'][number]['category'];
+        }>(sql`
+          SELECT code, category FROM decision_reasons
+           WHERE domain = 'sanction' AND is_active
+           ORDER BY sort, code`);
+        const items: CaseLadder['items'] = [];
+        for (const row of rows) {
+          const suggestion = await suggestLadderStep(tx, memberId, row.code);
+          items.push({
+            reason_code: row.code,
+            category: row.category,
+            suggestion: suggestion ? { step: suggestion.step, prior: suggestion.prior } : null,
+          });
+        }
+        return { ladder_version: version, items };
+      });
+    },
+
     async detail(actor: CaseActor, caseId: string): Promise<CaseDetailView> {
       // Reads only: the plain admin pool, as A13's reads; every write and the `member.view` read
       // run in `withAuditedAdminTx` (MOD-01 rule 37).
@@ -684,7 +716,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
         await tx.execute(sql`
           INSERT INTO admin_notifications (admin_id, type, title, link, dedupe_key)
           VALUES (${adminId}::uuid, 'case.assigned', 'A case was assigned to you',
-                  ${`/safety/cases/${row.id}`}, ${`case.assigned:${row.id}:${adminId}`})`);
+                  ${ADMIN_NOTICE_LINKS.case(row.id)}, ${`case.assigned:${row.id}:${adminId}`})`);
         await audit({
           action: 'case.assign',
           targetType: 'moderation_case',
@@ -754,10 +786,14 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
               // P-0680 (TRX-460): a dismissal finds the automatic restriction wrong and lifts it.
               if (await heldAutomaticRestriction(tx, row.id)) {
                 if (!deps.restrictions.releaseAutomatic) {
-                  throw new ProblemError('dependency_unavailable', {
-                    detail:
-                      'This case holds an automatic restriction that cannot be lifted here yet.',
-                  });
+                  throw new ProblemError(
+                    'dependency_unavailable',
+                    {
+                      detail:
+                        'This case holds an automatic restriction that cannot be lifted here yet.',
+                    },
+                    { expected: true },
+                  );
                 }
                 const released = await deps.restrictions.releaseAutomatic(
                   tx,

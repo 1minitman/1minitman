@@ -1,9 +1,16 @@
+import { formatMediumDate, formatUsd, translate, type MessageKey } from '@1minitman/i18n';
+import { memberLocale } from './member-copy';
+
 // The invoice PDF (MOD-10-WRK-02, P-0526; TRX-313): one A4 page of plain text in the standard
 // Helvetica font, written here so no PDF library joins the worker. Only the 14 standard fonts
-// need no embedding; they cover Latin-1 (WinAnsi), so any other character prints as "?".
+// need no embedding; they use WinAnsi (Latin-1 and the Windows-1252 extras such as ’, œ and €),
+// so French prints as written and any other character prints as "?".
 // The layout is the owner's to refine; the content is what `invoices` holds [SQL invoices]: the
 // registered seller (never the TIN), the number, the date, the line, the amounts in US dollars
 // and how it was paid.
+// P-1083 (TRX-859; 1MM-STD-17 §6): the labels, product and kind names come from the `invoice.*`
+// catalogue keys in the member's locale (French falls back to English until it is reviewed), the
+// date is a medium date in the member's zone, and money is in the brand format.
 
 export interface InvoiceDocument {
   number: string;
@@ -16,55 +23,143 @@ export interface InvoiceDocument {
   creditUsdCents: number;
   totalUsdCents: number;
   billedVia: string;
+  /**
+   * The charge's product and kind (`products.code`, `transactions.kind`): the line is printed from
+   * them in the member's locale. Without them the stored English `lineDescription` is printed.
+   */
+  productCode?: string | null;
+  kind?: string | null;
+  /** The member's `users.locale` (English when absent or not one). */
+  locale?: string;
+  /** The member's `profiles.timezone`, for the date (default `Africa/Lagos`). */
+  timeZone?: string;
 }
 
-const BILLED_VIA: Record<string, string> = {
-  app_store: 'App Store',
-  google_play: 'Google Play',
-  flutterwave: 'Card or bank (Flutterwave)',
+/** Resolves an invoice catalogue key; the member's locale by default, a test may pass its own. */
+export type InvoiceTranslator = (key: MessageKey) => string;
+
+const BILLED_VIA_KEYS: Record<string, MessageKey> = {
+  app_store: 'invoice.billedVia.app_store',
+  google_play: 'invoice.billedVia.google_play',
+  flutterwave: 'invoice.billedVia.flutterwave',
+};
+const PRODUCT_KEYS: Record<string, MessageKey> = {
+  black_badge: 'invoice.product.black_badge',
+  premium_monthly: 'invoice.product.premium_monthly',
+  gold_monthly: 'invoice.product.gold_monthly',
+};
+const KIND_KEYS: Record<string, MessageKey> = {
+  purchase: 'invoice.kind.purchase',
+  renewal: 'invoice.kind.renewal',
+  upgrade: 'invoice.kind.upgrade',
+  trial_conversion: 'invoice.kind.trial_conversion',
 };
 
-/** US cents as "$9.75". */
+/** The catalogue word for `code` in `keys`, or the code itself when the catalogue has none. */
+const named = (keys: Record<string, MessageKey>, code: string, t: InvoiceTranslator): string =>
+  Object.hasOwn(keys, code) ? t(keys[code]!) : code;
+
+/** The invoice keys in a member's locale (`translate` falls back to English). */
+export const invoiceTranslator =
+  (locale: unknown): InvoiceTranslator =>
+  (key) =>
+    translate(memberLocale(locale), key);
+
+/** The printed line of a charge: the product and the kind of charge ("Gold, monthly (upgrade)"). */
+export const chargeLine = (
+  productCode: string,
+  kind: string,
+  t: InvoiceTranslator = invoiceTranslator('en'),
+): string => `${named(PRODUCT_KEYS, productCode, t)} (${named(KIND_KEYS, kind, t)})`;
+
+/** US cents as "$9.75", through the brand format (1MM-STD-17 §6, GAP-STD17-02); never negative. */
 export const dollars = (cents: number): string => {
   if (!Number.isInteger(cents) || cents < 0) throw new Error('an amount must be whole cents');
-  return `$${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
+  return formatUsd(cents);
 };
 
-/** A PDF string literal: Latin-1 only, with `\`, `(` and `)` escaped. */
+/**
+ * WinAnsi's characters outside Latin-1 (Windows-1252, 0x80 to 0x9F), by code point: French needs
+ * the curly apostrophe, the œ ligature and Ÿ, which Latin-1 lacks.
+ */
+const WIN_ANSI_EXTRAS: Record<number, number> = {
+  0x20ac: 0x80,
+  0x201a: 0x82,
+  0x0192: 0x83,
+  0x201e: 0x84,
+  0x2026: 0x85,
+  0x2020: 0x86,
+  0x2021: 0x87,
+  0x02c6: 0x88,
+  0x2030: 0x89,
+  0x0160: 0x8a,
+  0x2039: 0x8b,
+  0x0152: 0x8c,
+  0x017d: 0x8e,
+  0x2018: 0x91,
+  0x2019: 0x92,
+  0x201c: 0x93,
+  0x201d: 0x94,
+  0x2022: 0x95,
+  0x2013: 0x96,
+  0x2014: 0x97,
+  0x02dc: 0x98,
+  0x2122: 0x99,
+  0x0161: 0x9a,
+  0x203a: 0x9b,
+  0x0153: 0x9c,
+  0x017e: 0x9e,
+  0x0178: 0x9f,
+  // The narrow no-break space French formatting puts before ":" and in numbers: WinAnsi's no-break.
+  0x202f: 0xa0,
+};
+
+/** A PDF string literal in WinAnsi, with `\`, `(` and `)` escaped; any other character is "?". */
 export const pdfText = (value: string): string =>
   `(${[...value]
     .map((ch) => {
       const code = ch.codePointAt(0)!;
       if (ch === '\\' || ch === '(' || ch === ')') return `\\${ch}`;
+      const byte = WIN_ANSI_EXTRAS[code];
+      if (byte !== undefined) return `\\${byte.toString(8).padStart(3, '0')}`;
       if (code < 0x20 || (code > 0x7e && code < 0xa0) || code > 0xff) return '?';
       if (code > 0x7e) return `\\${code.toString(8).padStart(3, '0')}`;
       return ch;
     })
     .join('')})`;
 
-/** The printed lines: [size, text], top to bottom. */
-export const invoiceLines = (doc: InvoiceDocument): [number, string][] => [
-  [18, 'Receipt'],
-  [11, `Number: ${doc.number}`],
-  [11, `Date: ${doc.issuedAt.toISOString().slice(0, 10)}`],
+/** The printed lines: [size, text], top to bottom, in the member's locale unless `t` is given. */
+export const invoiceLines = (
+  doc: InvoiceDocument,
+  t: InvoiceTranslator = invoiceTranslator(doc.locale),
+): [number, string][] => [
+  [18, t('invoice.title')],
+  [11, `${t('invoice.number')} ${doc.number}`],
+  [11, `${t('invoice.date')} ${formatMediumDate(doc.issuedAt, doc.locale ?? 'en', doc.timeZone)}`],
   [11, ''],
   [11, doc.sellerName],
-  [11, `Registration number: ${doc.sellerRegNo}`],
+  [11, `${t('invoice.regNo')} ${doc.sellerRegNo}`],
   [11, doc.sellerAddress],
   [11, ''],
-  [11, doc.lineDescription],
-  [11, `Subtotal: ${dollars(doc.subtotalUsdCents)}`],
+  [
+    11,
+    doc.productCode && doc.kind ? chargeLine(doc.productCode, doc.kind, t) : doc.lineDescription,
+  ],
+  [11, `${t('invoice.subtotal')} ${dollars(doc.subtotalUsdCents)}`],
   ...(doc.creditUsdCents > 0
-    ? ([[11, `Credit: -${dollars(doc.creditUsdCents)}`]] as [number, string][])
+    ? ([[11, `${t('invoice.credit')} -${dollars(doc.creditUsdCents)}`]] as [number, string][])
     : []),
-  [12, `Total: ${dollars(doc.totalUsdCents)} (USD)`],
-  [11, `Paid through: ${BILLED_VIA[doc.billedVia] ?? doc.billedVia}`],
+  [12, `${t('invoice.total')} ${dollars(doc.totalUsdCents)} (USD)`],
+  [11, `${t('invoice.paidThrough')} ${named(BILLED_VIA_KEYS, doc.billedVia, t)}`],
 ];
 
 /** The whole file. Deterministic: the same invoice always gives the same bytes. */
-export const renderInvoicePdf = (doc: InvoiceDocument): Uint8Array => {
+export const renderInvoicePdf = (
+  doc: InvoiceDocument,
+  t: InvoiceTranslator = invoiceTranslator(doc.locale),
+): Uint8Array => {
   let y = 790;
-  const text = invoiceLines(doc)
+  const text = invoiceLines(doc, t)
     .map(([size, line]) => {
       const out = `BT /F1 ${size} Tf 56 ${y} Td ${pdfText(line)} Tj ET`;
       y -= size + 8;

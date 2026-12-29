@@ -14,7 +14,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { profileCalls, type Profile, type ProfilePatch } from '@/lib/profile';
-import { ME_KEY, settingsCalls, type Me } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls, type Me } from '@/lib/settings';
 import { useUpgradeFlow } from '@/lib/upgrade-flow';
 
 /** The contract's ceilings (`JobTitleSchema`, `EmployerSchema`). */
@@ -64,7 +64,7 @@ export default function Career() {
   const queryClient = useQueryClient();
   const online = useIsOnline() !== false;
   const flow = useUpgradeFlow('career');
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const industries = useQuery({ queryKey: INDUSTRIES_KEY, queryFn: enrichCalls.industries });
   const profile = me.data?.profile ?? null;
   const [edited, setEdited] = useState<Draft | null>(null);
@@ -197,7 +197,7 @@ export default function Career() {
                   accessibilityState={{ checked: on }}
                   accessibilityLabel={industry.label}
                   onPress={() => edit({ industryId: on ? null : industry.id })}
-                  className="min-h-11 flex-row items-center gap-3 rounded border border-border px-3"
+                  className="min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3"
                   testID={`p2.industry.${industry.slug}`}
                 >
                   <Text>{on ? '◉' : '○'}</Text>

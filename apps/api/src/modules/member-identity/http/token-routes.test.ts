@@ -4,7 +4,7 @@ import { createMemberGuards, currentMember, denyAllMemberAuthPorts } from '../..
 import { requestContext } from '../../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../../platform/http/problem';
 import { createRouter, type Router } from '../../../platform/http/router';
-import { createLogger } from '../../../platform/logger';
+import { createLogger, type Logger } from '../../../platform/logger';
 import {
   accessTokenIssuer,
   accessTokenKeysFromEnv,
@@ -73,6 +73,62 @@ describe('POST /v1/auth/refresh', () => {
       expect(res.status).toBe(401);
       expect(await res.json()).toMatchObject({ reason: refused });
     }
+  });
+
+  // P-1088 (1MM-STD-13 section 7.3): `token_reuse` is a warn line naming the session it ended,
+  // from refresh()'s own row; the id is never in the body, and no other refusal names one.
+  test('token_reuse logs at warn with the reused session id; the body does not carry it', async () => {
+    const lines: Array<{ level: string; message: string; fields: Record<string, unknown> }> = [];
+    const recording = (level: string): Logger => ({
+      debug: () => {},
+      info: (message, fields = {}) => void lines.push({ level: 'info', message, fields }),
+      warn: (message, fields = {}) => void lines.push({ level: 'warn', message, fields }),
+      error: (message, fields = {}) => void lines.push({ level: 'error', message, fields }),
+      child: () => recording(level),
+    });
+    const app = createRouter();
+    app.use('*', requestContext(recording('info')));
+    app.onError(errorHandler);
+    const v1 = createRouter().basePath('/v1') as Router;
+    const reuse = { refused: 'token_reuse' as const, sessionId: PAIR.sessionId };
+    mountTokenRoutes(v1, { tokens: { refresh: () => Promise.resolve(reuse) } });
+    app.route('/', v1);
+    const res = await app.request('/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'x' }),
+    });
+    expect(res.status).toBe(401);
+    expect(await res.text()).not.toContain(PAIR.sessionId);
+    expect(lines.filter((l) => l.message === 'request')).toEqual([
+      {
+        level: 'warn',
+        message: 'request',
+        fields: expect.objectContaining({
+          reason: 'token_reuse',
+          surface: 'member',
+          status: 401,
+          route: '/v1/auth/refresh',
+          session_id: PAIR.sessionId,
+        }),
+      },
+    ]);
+    // Positive control: an expired session is an info line with no id.
+    lines.length = 0;
+    const expired = createRouter().basePath('/v1') as Router;
+    mountTokenRoutes(expired, answering({ refused: 'session_expired' }));
+    const app2 = createRouter();
+    app2.use('*', requestContext(recording('info')));
+    app2.route('/', expired);
+    await app2.request('/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: 'x' }),
+    });
+    const [line] = lines.filter((l) => l.message === 'request');
+    expect(line?.level).toBe('info');
+    expect(line?.fields.reason).toBe('session_expired');
+    expect(line?.fields).not.toHaveProperty('session_id');
   });
 
   test('no body is a validation problem; no signing key is 503', async () => {

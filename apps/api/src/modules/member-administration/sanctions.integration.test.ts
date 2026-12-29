@@ -538,6 +538,28 @@ describe.skipIf(!url || !memberUrl)('A11 sanctions on PostgreSQL', () => {
     expect(await auditOf(id)).toEqual(['member.restriction.create', 'member.restriction.lift']);
   });
 
+  // P-1069 (TRX-845; P-1068 survey): a lift locks the member and the restriction row before it
+  // reads `lifted_at` (sanction-store.ts:285-308), and 0113's uq_credits_restriction_part backs the
+  // credit. Two lifts of one restriction at the same moment: one lifts and credits, one is 409.
+  test('two lifts of one restriction at once: one is 200 with its credit, the other 409; one billing_credits row (P-1069)', async () => {
+    const id = await member();
+    const restricted = await json(
+      await call(lead, `/members/${id}/restrictions`, { reason_code: 'harassment', reason }),
+    );
+    const lift = () =>
+      call(lead, `/members/${id}/restrictions/${restricted.id as string}/lift`, {
+        credit_days: 2,
+        reason: 'cleared on review',
+      });
+    const statuses = (await Promise.all([lift(), lift()])).map((res) => res.status);
+    const credits = await database.db.execute<{ days: number }>(sql`
+      SELECT days FROM billing_credits WHERE restriction_id = ${restricted.id as string}::uuid`);
+    expect({ statuses: statuses.sort(), credits: [...credits] }).toEqual({
+      statuses: [200, 409],
+      credits: [{ days: 2 }],
+    });
+  });
+
   test('a suspension never takes over or lifts a hide it did not make', async () => {
     const id = await member();
     await database.db.execute(sql`

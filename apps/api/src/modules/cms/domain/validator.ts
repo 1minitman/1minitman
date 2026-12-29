@@ -36,10 +36,20 @@ export interface MediaFacts {
    * renditions made) or re-checked its signature. Images and illustrations publish only then.
    */
   processed: boolean;
+  /**
+   * P-1054 (TRX-830, M9): the file has a cleaned copy (`renditions` not empty). A video publishes on
+   * the public site only then; nothing makes one yet (GAP-MOD04-04). Absent: read as not sanitised.
+   */
+  sanitised?: boolean;
   /** `licence` [SQL]: a story's photos are the couple's own (`owned`; P-0855, Q3). */
   licence?: string;
   /** `internal_only`: never on the public CDN; a gated investor file must be (P-0855, Q6). */
   internalOnly?: boolean;
+  /**
+   * `source_story_id` (0344, P-1187): the story the item was promoted for from its share's
+   * photos. A story's photo_ids name only its own promoted items (rule b). Absent: none.
+   */
+  sourceStoryId?: string | null;
 }
 
 /** One partner's confirmation of a story (`story_consents` [SQL]; P-0855). */
@@ -52,6 +62,13 @@ export interface StoryConsentFacts {
 
 /** The kinds re-encoded into renditions by `cms.media.process` (P-0857, TRX-631). */
 export const PROCESSED_MEDIA_KINDS: ReadonlySet<string> = new Set(['image', 'illustration']);
+
+/**
+ * P-1054 (TRX-830, M9; coordinator ruling 3, 26 Dec 2026): kinds the public site shows only once a
+ * cleaned copy exists, since the original may carry metadata (a video's GPS and device). Documents,
+ * investor documents included, still publish as they are.
+ */
+export const SANITISED_MEDIA_KINDS: ReadonlySet<string> = new Set(['video']);
 
 /** A section of the page being published, with the block it shows. */
 export interface SectionFacts {
@@ -329,6 +346,20 @@ export const rule6 = (facts: PublishFacts): ValidatorIssue[] => {
       out.push(
         issue(6, ref.path, 'media_unprocessed', 'The image has not been processed for the website'),
       );
+    } else if (
+      SANITISED_MEDIA_KINDS.has(media.kind) &&
+      media.sanitised !== true &&
+      facts.table !== 'investor_documents'
+    ) {
+      // P-1054 (M9): the public site never serves a video whose metadata was not stripped.
+      out.push(
+        issue(
+          6,
+          ref.path,
+          'media_unsanitised',
+          'The video has not been cleaned for the website (its metadata may show where it was made)',
+        ),
+      );
     }
     if (media.archivedAt || (media.expiresAt && media.expiresAt <= facts.now)) {
       out.push(
@@ -430,21 +461,39 @@ export const rule8 = (facts: PublishFacts): ValidatorIssue[] => {
       issue(8, 'approved_text_version', 'story_text', 'Both partners approved this text version'),
     );
   }
-  const refs: { id: unknown; path: string }[] = [
-    { id: row.image_id, path: 'image_id' },
-    ...storyPhotoIds(row).map((id, i) => ({ id, path: `photo_ids.${i}` })),
+  const refs: { id: unknown; path: string; photo: boolean }[] = [
+    { id: row.image_id, path: 'image_id', photo: false },
+    ...storyPhotoIds(row).map((id, i) => ({ id, path: `photo_ids.${i}`, photo: true })),
   ];
   for (const ref of refs) {
     if (typeof ref.id !== 'string') continue;
     const media = facts.media.get(ref.id);
     // A missing row is rule 6's issue.
-    if (media && (media.kind !== 'image' || media.licence !== 'owned' || !media.consentRef)) {
+    if (!media) continue;
+    // P-1187 (TRX-961, rule c; narrowed by the coordinator, 28 Dec 2026): only a promoted story
+    // photo (source_story_id set) carries the couple's release as a model release
+    // (`model_release`, model_release_ref = the story's consent_ref). Any other model-release item
+    // is not the couple's own photo; the image stays `owned` only.
+    const promoted = ref.photo && Boolean(media.sourceStoryId);
+    const licences = promoted ? ['owned', 'model_release'] : ['owned'];
+    if (media.kind !== 'image' || !licences.includes(media.licence ?? '') || !media.consentRef) {
       out.push(
         issue(
           8,
           ref.path,
           'story_media',
-          "The couple's own photo: an image, owned, with its consent reference",
+          "The couple's own photo: an image, owned or released, with its consent reference",
+        ),
+      );
+    }
+    // Rule b (P-1187): photo_ids name only photos promoted for this story from its share.
+    if (ref.photo && (media.sourceStoryId ?? null) !== (row.id ?? null)) {
+      out.push(
+        issue(
+          8,
+          ref.path,
+          'photo_not_promoted',
+          "Not a photo promoted from this story's share (POST /cms/stories/{id}/photos)",
         ),
       );
     }

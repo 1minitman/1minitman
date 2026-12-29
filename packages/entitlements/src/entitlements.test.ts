@@ -21,7 +21,7 @@ describe('entitlement values', () => {
     set['chat.open_conversations'] = null;
     expect(limitOf(set, 'chat.open_conversations')).toBe(Number.POSITIVE_INFINITY);
   });
-  test('schema v3.4 seeds 25 keys', () => {
-    expect(ENTITLEMENT_KEYS).toHaveLength(25);
+  test('schema v3.4 seeds 25 keys, and 0303 (P-1034) adds discovery.incognito', () => {
+    expect(ENTITLEMENT_KEYS).toHaveLength(26);
   });
 });

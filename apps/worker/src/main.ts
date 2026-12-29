@@ -1,9 +1,19 @@
-import { assertAppEnv, createDatabase } from '@1minitman/db';
+import { WORKER_HEARTBEAT_INTERVAL_MS } from '@1minitman/contracts';
+import { assertAppEnv, createDatabase, readVendorTimeoutSql } from '@1minitman/db';
+import { RedisClient } from 'bun';
 import { PgBoss } from 'pg-boss';
+import { alertChannelsFromEnv, warnOffChannels } from './alerts/channels';
+import { ALERT_POLL_INTERVAL_MS, deliverAlerts } from './alerts/deliver';
 import { loadEnv } from './config/env';
+import { WORKER_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
+import { FAILED_JOBS_POLL_INTERVAL_MS, reportFailedQueueJobs } from './platform/failed-jobs';
+import {
+  checkEscalateStaleness,
+  ESCALATE_STALE_POLL_INTERVAL_MS,
+} from './platform/escalate-staleness';
 import { createLogger, errorLabel } from './platform/logger';
 import { grantJobReads } from './platform/queue-grants';
 import { createSentryReporter } from './platform/reporter';
@@ -12,7 +22,8 @@ import {
   RUN_REQUEST_INTERVAL_MS,
   startPollLoop,
 } from './platform/run-requests';
-import { refreshPublishTimeout } from './platform/redis-timeouts';
+import { beat } from './platform/heartbeat';
+import { publishTimeoutMs, refreshPublishTimeout } from './platform/redis-timeouts';
 import { startRunner } from './platform/runner';
 import { createShutdown } from './platform/shutdown';
 import { MEDIA_POLL_INTERVAL_MS, pollMediaPipeline } from './media/poller';
@@ -103,6 +114,81 @@ const privacyEvidence = startPollLoop({
   pass: () => pollPrivacyEvidence({ database, queue: boss }),
 });
 
+// P-1087 (TRX-863): the heartbeat the API's /health/worker reads, and the external alerts. Both
+// need the API's Redis (required in production); without it neither runs, and outside local the
+// worker says so once.
+const redis = env.REDIS_URL ? new RedisClient(env.REDIS_URL) : null;
+const alertChannels = alertChannelsFromEnv(process.env, {
+  // `vendors.default.timeout_ms` (P-1005), read at each send.
+  timeoutMs: () => readVendorTimeoutSql(database.sql, 'vendors.default.timeout_ms'),
+});
+if (redis) {
+  warnOffChannels(env.APP_ENV, alertChannels.off, (message, fields) =>
+    logger.warn(message, fields),
+  );
+} else if (env.APP_ENV !== 'local') {
+  logger.warn('worker heartbeat and external alerts are off: REDIS_URL not set', {
+    missing: ['REDIS_URL'],
+  });
+}
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, WORKER_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
+const heartbeat = redis
+  ? startPollLoop({
+      name: 'worker_heartbeat',
+      intervalMs: WORKER_HEARTBEAT_INTERVAL_MS,
+      logger,
+      pass: () => beat(redis, { version: env.APP_VERSION, timeoutMs: publishTimeoutMs }),
+    })
+  : null;
+const alerts = redis
+  ? startPollLoop({
+      name: 'external_alerts',
+      intervalMs: ALERT_POLL_INTERVAL_MS,
+      logger,
+      pass: () =>
+        deliverAlerts({
+          sql: database.sql,
+          redis,
+          channels: alertChannels.channels,
+          appEnv: env.APP_ENV,
+          consoleOrigin: env.ADMIN_CONSOLE_ORIGIN,
+          logger,
+          redisTimeoutMs: publishTimeoutMs,
+        }),
+    })
+  : null;
+// P-1086 (TRX-862): jobs that failed without runAttempt (a timeout, a crash) raise job.failed.
+// pgboss.job is read through the queue login and never written; the notice is the worker's.
+const failedJobs = startPollLoop({
+  name: 'failed_jobs',
+  intervalMs: FAILED_JOBS_POLL_INTERVAL_MS,
+  logger,
+  pass: () =>
+    reportFailedQueueJobs({
+      queue: boss.getDb(),
+      database,
+      notifier: postgresFailureNotifier(database),
+      logger,
+    }),
+});
+// P-1089 (TRX-865): no completed checkin.escalate run for safety.escalate_stale_minutes alerts the
+// safety desk and the super admins, even when the job is switched off. pgboss.job is read only.
+const escalateStale = startPollLoop({
+  name: 'checkin_escalate_stale',
+  intervalMs: ESCALATE_STALE_POLL_INTERVAL_MS,
+  logger,
+  pass: () =>
+    checkEscalateStaleness({
+      queue: boss.getDb(),
+      sql: database.sql,
+      catalogue: postgresCatalogue(database),
+      logger,
+    }),
+});
+
 const shutdown = createShutdown({
   logger,
   steps: [
@@ -111,6 +197,13 @@ const shutdown = createShutdown({
     () => livenessTemplates.stop(),
     () => transcriptions.stop(),
     () => privacyEvidence.stop(),
+    () => failedJobs.stop(),
+    () => escalateStale.stop(),
+    async () => {
+      await heartbeat?.stop();
+      await alerts?.stop();
+      redis?.close();
+    },
     () => boss.stop({ graceful: true, timeout: 20_000 }),
     () => reporter.flush(2_000),
     () => database.close(),

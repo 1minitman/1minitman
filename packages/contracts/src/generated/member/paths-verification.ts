@@ -265,7 +265,7 @@ export interface paths {
         put?: never;
         /**
          * Send the phone code (B1)
-         * @description One account per number; VoIP numbers are refused (`validation`, field code `voip_blocked`).
+         * @description One account per number, checked at confirm once the code proved the number (P-1049: the start answers the same for a number another account holds). VoIP numbers are refused (`validation`, field code `voip_blocked`), and so are numbers of a country outside `sms.allowed_countries` (`validation`, field code `not_allowed`), before anything is counted.
          */
         post: {
             parameters: {
@@ -316,7 +316,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `number_in_use`: Number in use */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
                 409: {
                     headers: {
                         [name: string]: unknown;

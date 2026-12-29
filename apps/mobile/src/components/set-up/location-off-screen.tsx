@@ -42,7 +42,8 @@ export const HOME_ROUTE = '/specs';
  * OB3 · Location is off (M-OB3 board, MOD-03-MOB-05), an edge of the set-up flow. The overline,
  * title and body follow the cause; the numbered steps follow the platform; "Open settings"
  * opens this app's page in the system settings. "Use my city instead" (or "Keep approximate")
- * goes to C6 once C6 is in the link map. Back goes home when location was turned off later, and
+ * goes to C6 once C6 is in the link map; opened from C6 (cause `denied`, P-1192) it goes back to
+ * C6's city search. Back goes home when location was turned off later, and
  * back to C6 otherwise.
  */
 export const LocationOffScreen = ({
@@ -136,7 +137,9 @@ export const LocationOffScreen = ({
                 : 'auth.setUp.locationOff.useCity',
             )}
             variant="ghost"
-            onPress={() => router.push(city)}
+            onPress={() =>
+              cause === 'denied' && router.canGoBack() ? router.back() : router.push(city)
+            }
             testID="location.useCity"
           />
         ) : null}

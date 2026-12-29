@@ -1,11 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { call } from '../lib/problem';
-import { SUPPORT_POLL_MS, type SupportSearch, type SupportTicketDetail } from '../lib/support';
+import { supportPollMs, type SupportSearch, type SupportTicketDetail } from '../lib/support';
 
-// The A27 reads (MOD-14-ADM, P-0741). No admin realtime yet (GAP-MOD14-61): the inbox and an open
-// ticket read again on a timer, never while the tab is hidden, and at once when it comes back.
-// The API leaves out every ticket the admin may not see and answers 404 for it (rule 10).
+// The A27 reads (MOD-14-ADM, P-0741). While the inbox is live (P-1217, `support-live.ts`) the admin
+// stream's support events read them again; otherwise the inbox and an open ticket read again on a
+// timer (GAP-MOD14-61). Never while the tab is hidden, and at once when it comes back. The API
+// leaves out every ticket the admin may not see and answers 404 for it (rule 10).
 
 const POLLING = {
   refetchIntervalInBackground: false,
@@ -13,7 +14,7 @@ const POLLING = {
   retry: false,
 } as const;
 
-export const queueQuery = (search: SupportSearch, cursor?: string) =>
+export const queueQuery = (search: SupportSearch, cursor?: string, live = false) =>
   queryOptions({
     queryKey: ['support', 'queue', search, cursor ?? null],
     queryFn: () =>
@@ -22,7 +23,7 @@ export const queueQuery = (search: SupportSearch, cursor?: string) =>
           params: { query: { ...search, ...(cursor ? { cursor } : {}) } as never },
         }),
       ),
-    refetchInterval: SUPPORT_POLL_MS.queue,
+    refetchInterval: supportPollMs('queue', live),
     ...POLLING,
   });
 
@@ -47,10 +48,10 @@ export const replyMacrosQuery = queryOptions({
   retry: false,
 });
 
-export const ticketQuery = (id: string) =>
+export const ticketQuery = (id: string, live = false) =>
   queryOptions({
     queryKey: ['support', 'ticket', id],
     queryFn: () => readTicket(id),
-    refetchInterval: SUPPORT_POLL_MS.ticket,
+    refetchInterval: supportPollMs('ticket', live),
     ...POLLING,
   });

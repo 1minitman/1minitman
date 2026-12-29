@@ -173,5 +173,8 @@ export const createCredentialConfig = (database: Database): CredentialConfig => 
     passwordMinLength: () => readInt('auth.password_min_length', 1, MEMBER_PASSWORD_MAX_LENGTH),
     otpTtlMinutes: () => readInt('otp.ttl_minutes', 1, OTP_MAX_TTL_MINUTES),
     otpResendSeconds: () => readInt('otp.resend_seconds', 1, Number.MAX_SAFE_INTEGER),
+    // P-1050 (TRX-826): the wait past the account-wide wrong-password count. A missing or bad
+    // value reads as no wait: it must never stop a sign-in.
+    wrongPasswordDelayMs: () => readInt('login.wrong_password_delay_ms', 0, 30_000).catch(() => 0),
   };
 };

@@ -4,7 +4,7 @@ import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { createDeck } from './application/deck';
 import type { DeckCache } from './application/deck-ports';
-import type { DeckCandidate } from './domain/deck';
+import type { CachedDeck, DeckCandidate } from './domain/deck';
 import { postgresDeckReader } from './infrastructure/deck-reader';
 import { visibleToViewer } from './infrastructure/visibility';
 
@@ -16,6 +16,8 @@ import { visibleToViewer } from './infrastructure/visibility';
 const memberUrl = process.env.DATABASE_URL;
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const run = crypto.randomUUID().slice(0, 8);
+// P-1155: one spot in the Southern Ocean for the run, so cached pages pass the deck's own rules.
+const HERE = `SRID=4326;POINT(${-170 + Math.random() * 340} ${-55 - Math.random() * 5})`;
 
 describe.skipIf(!memberUrl || !adminUrl)(
   'the deck reader and visibility on PostgreSQL (MOD-07-API-02)',
@@ -48,21 +50,29 @@ describe.skipIf(!memberUrl || !adminUrl)(
     const reader = () => postgresDeckReader(database, () => Promise.resolve('2026-12-12'));
     let n = 0;
     const newMember = async (
-      options: { status?: string; verified?: boolean; city?: number | null; country?: string } = {},
+      options: {
+        status?: string;
+        verified?: boolean;
+        city?: number | null;
+        country?: string;
+        role?: string;
+        incognito?: boolean;
+      } = {},
     ) => {
       n += 1;
       const verified = options.verified ?? true;
       const [row] = await admin.db.execute<{ id: string }>(sql`
-      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country, is_verified, verified_at)
+      INSERT INTO users (email, first_name, last_name, status, onboarding_step, country, is_verified, verified_at, role)
       VALUES (${`deck.${run}.${n}@example.test`}, 'Synthetic', 'Member', ${options.status ?? 'active'}::account_status_t, 10,
-              ${options.country ?? 'NG'}, ${verified}, ${verified ? sql`now()` : null})
+              ${options.country ?? 'NG'}, ${verified}, ${verified ? sql`now()` : null},
+              ${options.role ?? 'BASIC'}::member_role_t)
       RETURNING id::text AS id`);
       const id = row!.id;
       members.push(id);
       await admin.db.execute(sql`
-      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id)
-      VALUES (${id}::uuid, ${`Dk${n}x`}, current_date - interval '30 years 2 days', 'woman', 'men', 'long_term',
-              ${options.city ?? null})`);
+      INSERT INTO profiles (user_id, nickname, birth_date, gender, interested_in, intention, city_id, incognito, location)
+      VALUES (${id}::uuid, ${`Dk${n}x`}, current_date - interval '30 years 2 days', 'woman', 'both', 'long_term',
+              ${options.city ?? null}, ${options.incognito ?? false}, ${HERE}::geography)`);
       return id;
     };
     const photo = async (memberId: string, status: string, moderation: string) => {
@@ -95,7 +105,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(
         sql`UPDATE profiles SET presence_pref = 'invisible' WHERE user_id = ${pending}::uuid`,
       );
-      const rows = await reader().cards(viewer, [ok, pending]);
+      const rows = await reader().cards(viewer, [ok, pending], 'for_you');
       const byId = new Map(rows.map((row) => [row.userId, row]));
       expect(byId.get(ok)).toMatchObject({
         nickname: `Dk${n - 1}x`,
@@ -105,7 +115,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
         invisible: false,
       });
       expect(byId.get(pending)).toMatchObject({ mainPhotoMediaId: null, invisible: true });
-      expect(await reader().cards(viewer, [])).toEqual([]);
+      expect(await reader().cards(viewer, [], 'for_you')).toEqual([]);
     });
 
     test('cards follow profiles_read: a hidden or blocked member’s row is not returned', async () => {
@@ -118,7 +128,22 @@ describe.skipIf(!memberUrl || !adminUrl)(
       await admin.db.execute(
         sql`INSERT INTO blocks (blocker_id, blocked_id, surface) VALUES (${blocker}::uuid, ${viewer}::uuid, 'spec_profile')`,
       );
-      expect(await reader().cards(viewer, [hidden, blocker])).toEqual([]);
+      expect(await reader().cards(viewer, [hidden, blocker], 'for_you')).toEqual([]);
+    });
+
+    test('P-1034: a cached card of a member now Incognito (Gold) who has not liked the viewer is dropped', async () => {
+      const viewer = await newMember();
+      const hidden = await newMember({ role: 'SUPER', incognito: true });
+      const liker = await newMember({ role: 'SUPER', incognito: true });
+      const lapsed = await newMember({ role: 'CLASSIC', incognito: true });
+      const plain = await newMember();
+      await admin.db.execute(sql`
+        INSERT INTO reactions (actor_id, target_id, kind, client_reaction_id)
+        VALUES (${liker}::uuid, ${viewer}::uuid, 'like', ${crypto.randomUUID()}::uuid)`);
+      const ids = (await reader().cards(viewer, [hidden, liker, lapsed, plain], 'for_you'))
+        .map((row) => row.userId)
+        .sort();
+      expect(ids).toEqual([liker, lapsed, plain].sort());
     });
 
     test('a cached page: a candidate banned, and one the viewer hid, since the cache was built are dropped', async () => {
@@ -132,10 +157,19 @@ describe.skipIf(!memberUrl || !adminUrl)(
         lastActive: 'today',
         distanceBand: String(i),
       }));
-      const store = new Map<string, DeckCandidate[]>();
+      const store = new Map<string, CachedDeck>();
       const cache: DeckCache = {
         get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
-        set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+        set: (_m, tab, deck) => (
+          store.set(tab, { ...deck, candidates: [...deck.candidates] }),
+          Promise.resolve()
+        ),
+        // P-1183: the remainder only over the list it was read from.
+        keep: (_m, tab, deck) => {
+          const current = store.get(tab)?.stamp === deck.stamp;
+          if (current) store.set(tab, { ...deck, candidates: [...deck.candidates] });
+          return Promise.resolve(current);
+        },
       };
       const served = new Set<string>();
       const deck = createDeck({
@@ -144,6 +178,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
         cache,
         served: {
           has: (_m, target) => Promise.resolve(served.has(target)),
+          which: (_m, targets) => Promise.resolve(new Set(targets.filter((t) => served.has(t)))),
           add: (_m, targets) => (targets.forEach((t) => served.add(t)), Promise.resolve()),
         },
         reader: reader(),

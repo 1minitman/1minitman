@@ -24,6 +24,8 @@ import { useIsOnline } from '@/lib/network';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useSessionStore } from '@/stores/session';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { LEGAL_NAME } from '@/components/legal/legal-document-screen';
+import { LEGAL_VIEW_KINDS, legalRoute } from '@/lib/legal';
 
 type FeatherName = ComponentProps<typeof Feather>['name'];
 const SEARCH_DEBOUNCE_MS = 350;
@@ -66,10 +68,13 @@ const HELP_QUERY_MAX = 100;
  * H1 Help & feedback (MOD-14-MOB-01, P-0718; plan §3.2 and §7). Search (debounced), topics and
  * popular articles open H1A; "Email us" uses config `contacts.help` (GAP-MOD14-10, TRX-035);
  * feedback (1–5 and up to 500 characters) goes through the outbox, so it is sent once, offline
- * too. "Chat with support" opens H1B (P-0878); the legal links (MOD-16) wait for their screens. Offline, what was read
- * stays on screen.
+ * too. "Chat with support" opens H1B (P-0878). Terms, Privacy Policy and Community Guidelines open
+ * LG1–LG3 (P-1193, TRX-967; read-only, P-1111), for every member, suspended or banned too; "Privacy &
+ * data" (LG6) waits for MOD-16. Offline, what was read stays on screen.
  */
 export default function Help() {
+  // P-1075: placeholders in fg-3 (4.5:1 or more on bg in both themes), as TextField does.
+  const placeholderColor = useThemeColor('fg-3');
   const t = useTranslate();
   const router = useRouter();
   const fg = useThemeColor('fg');
@@ -138,6 +143,8 @@ export default function Help() {
             value={typed}
             onChangeText={setTyped}
             placeholder={t('help.search')}
+            placeholderTextColor={placeholderColor}
+            maxFontSizeMultiplier={2}
             accessibilityLabel={t('help.search')}
             returnKeyType="search"
             className="min-h-touch rounded border border-border-strong px-3 text-16 text-fg"
@@ -270,6 +277,8 @@ export default function Help() {
                 value={text}
                 onChangeText={(next) => setText(next.slice(0, FEEDBACK_MAX))}
                 placeholder={t('help.feedback.placeholder')}
+                placeholderTextColor={placeholderColor}
+                maxFontSizeMultiplier={2}
                 accessibilityLabel={t('help.feedback.placeholder')}
                 className="min-h-[96px] rounded border border-border-strong p-3 text-16 text-fg"
                 testID="help.feedback.text"
@@ -290,6 +299,18 @@ export default function Help() {
               ) : null}
             </View>
           )}
+
+          <View className="gap-1" testID="help.legal">
+            {LEGAL_VIEW_KINDS.map((kind) => (
+              <Button
+                key={kind}
+                label={t(LEGAL_NAME[kind])}
+                variant="ghost"
+                onPress={() => router.push(legalRoute(kind) as Href)}
+                testID={`help.legal.${kind}`}
+              />
+            ))}
+          </View>
         </ScrollView>
       </KeyboardSafe>
     </SafeAreaView>

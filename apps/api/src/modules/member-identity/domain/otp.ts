@@ -54,6 +54,13 @@ export const verifyPolicyKey = (channel: OtpChannel): 'otp.verify.sms' | 'otp.ve
   channel === 'email' ? 'otp.verify.email' : 'otp.verify.sms';
 
 /**
+ * P-1051 (TRX-827): every code check from one address, all flows together (password reset, e-mail
+ * sign-up, phone sign-in, new device), counted on the route before the body is read, beside the
+ * per-code and per-destination counts above.
+ */
+export const OTP_VERIFY_IP_POLICY = 'otp.verify.ip';
+
+/**
  * The destination as it is compared and hashed: trimmed; an address lower-cased; a number without
  * spaces, dashes or parentheses. The same normalisation the rate limiter applies, so the hash
  * stored on the challenge is the subject its policies count.

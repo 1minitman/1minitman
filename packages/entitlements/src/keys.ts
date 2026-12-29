@@ -7,6 +7,8 @@ export const ENTITLEMENTS = {
   'discovery.international': 'bool',
   'discovery.international_countries': 'int',
   'discovery.rewind': 'bool',
+  /** Gold only (P-1034, TRX-810, migration 0303; ADR-0064): D17's Incognito switch. */
+  'discovery.incognito': 'bool',
   'react.like_somewhat': 'bool',
   'likes.see_who': 'bool',
   'likes.sort_filter': 'bool',

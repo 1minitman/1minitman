@@ -8,6 +8,7 @@
   "include": [
     "src",
     "vite.config.ts",
+    "deploy",
     "vitest.config.ts",
     "playwright.config.ts",
     "playwright.api.config.ts",

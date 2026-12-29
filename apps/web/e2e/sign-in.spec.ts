@@ -1,7 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { SITE_URL } from '../playwright.config';
 import { ME, mockMemberApi, noSession, problem, SIGNED_IN, type Seen } from './member-api';
-import { answerHealth, expectNoAxeViolations, expectNoHorizontalScroll, HEALTH } from './support';
+import {
+  answerHealth,
+  expectNoAxeFindings,
+  expectNoAxeViolations,
+  expectNoHorizontalScroll,
+  HEALTH,
+} from './support';
 
 /**
  * MOD-03-WEB-01a: sign-in on the billing web app in cookie mode (rule 11, rule 28). The API is a
@@ -138,6 +144,10 @@ test('X1: a lockout shows the pause and its countdown; back returns to L1', asyn
   await expect(page.getByTestId('locked.timer')).toHaveAccessibleName(
     'Time until you can try again',
   );
+  // P-1181 (P-1174 sweep, axe `aria-prohibited-attr`): the name sits on a timer, a role that
+  // may be named, so screen readers read it.
+  await expect(page.getByRole('timer', { name: 'Time until you can try again' })).toBeVisible();
+  await expectNoAxeFindings(page, ['aria-prohibited-attr']);
   await expectNoAxeViolations(page);
   await page.getByTestId('locked.back').click();
   await expect(page.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeVisible();

@@ -35,11 +35,25 @@ const EnvSchema = z
     /** Credentials for the `backups` bucket only, apart from the media ones (1MM-DB-05 13.1). */
     R2_BACKUPS_ACCESS_KEY_ID: optional,
     R2_BACKUPS_SECRET_ACCESS_KEY: optional,
+    /**
+     * P-1064 (TRX-840): signs each erasure-log entry (HMAC-SHA256); once set, the replay refuses
+     * entries without a valid signature. At least 32 characters; a secret, set per environment.
+     */
+    ERASURE_LOG_HMAC_KEY: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'ERASURE_LOG_HMAC_KEY needs at least 32 characters when set',
+    }),
+    /** During a rotation, the replaced key: still accepted by the replay, never used to sign. */
+    ERASURE_LOG_HMAC_KEY_PREVIOUS: optional.refine((v) => v === undefined || v.length >= 32, {
+      message: 'ERASURE_LOG_HMAC_KEY_PREVIOUS needs at least 32 characters when set',
+    }),
     // ---- exports.admin.build and exports.admin.purge (MOD-01-WRK-02, TRX-118): the console
     // exports bucket, with the media token the API signs download links with. Optional: without
     // them a queued export ends `failed` (`storage_not_configured`).
     R2_ACCESS_KEY_ID: optional,
     R2_SECRET_ACCESS_KEY: optional,
+    /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
+    R2_EVIDENCE_ACCESS_KEY_ID: optional,
+    R2_EVIDENCE_SECRET_ACCESS_KEY: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
     // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:
@@ -107,6 +121,28 @@ const EnvSchema = z
      * e-mail (P-0612, GAP-MOD11-07). Unset, that mail goes without the header and the run warns.
      */
     PUBLIC_API_URL: optional.pipe(z.url().optional()),
+    // The website deployer (MOD-15-OPS-01, P-1128, TRX-902; apps/worker/src/site). All optional:
+    // until every one is set (with PUBLIC_SITE_URL above and vendor_settings.cloudflare.zone_id),
+    // `site.publish` uses the placeholder, which keeps runs queued outside local, dev and test.
+    /** Fine-grained GitHub token: Actions read and write on this repository only. */
+    SITE_BUILD_GITHUB_TOKEN: optional,
+    /** `owner/name` of the repository holding the site-only workflow. */
+    SITE_BUILD_GITHUB_REPOSITORY: optional.refine(
+      (v) => v === undefined || /^[\w.-]+\/[\w.-]+$/.test(v),
+      { message: 'must be owner/name' },
+    ),
+    /** The workflow file (`site-publish.yml`). */
+    SITE_BUILD_WORKFLOW: optional,
+    /** The branch the workflow is dispatched on. */
+    SITE_BUILD_REF: optional,
+    /** Cloudflare token: Pages read and edit, Zone cache purge; not CLOUDFLARE_API_TOKEN. */
+    CLOUDFLARE_SITE_TOKEN: optional,
+    CLOUDFLARE_ACCOUNT_ID: optional,
+    /** The site's Pages project (`1minitman-<environment>-site`). */
+    CLOUDFLARE_PAGES_PROJECT_SITE: optional,
+    /** Cloudflare Access service token: the smoke test outside production. */
+    CF_ACCESS_CLIENT_ID: optional,
+    CF_ACCESS_CLIENT_SECRET: optional,
     // SMS and the inbox signal (MOD-11-WRK-01b, TRX-151). Termii stays optional everywhere, as on
     // the API: without it SMS rows stay queued. TERMII_SECRET_KEY is the API's (webhooks).
     /** Termii (OD-06): the API key. */
@@ -120,6 +156,15 @@ const EnvSchema = z
      * (GAP-MOD11-16). Required in production; elsewhere, without it, the badge rebuilds on read.
      */
     REDIS_URL: optional.pipe(z.url().optional()),
+    // External alerts (P-1087, TRX-863, TRX-097): the console notifications of priority 1, and
+    // `job.failed` and the safety alerts, go to the on-call alias and the team chat, never with
+    // their title or body. Each unset channel is off; outside local the worker warns at startup.
+    /** The on-call e-mail alias. Sent through Resend (RESEND_API_KEY). */
+    ALERTS_EMAIL_TO: optional.pipe(z.email().optional()),
+    /** `Name <address@domain>` of the alerts; EMAIL_FROM when unset. */
+    ALERTS_EMAIL_FROM: optional,
+    /** A team chat's incoming webhook: a JSON `{ "text": … }` POST. A secret: never logged. */
+    ALERTS_CHAT_WEBHOOK_URL: optional.pipe(z.url().optional()),
   })
   .superRefine((env, ctx) => {
     if (env.APP_ENV === 'production' && env.BACKUP_ENCRYPTION === 'keypair') {
@@ -174,6 +219,13 @@ const EnvSchema = z
               ? 'PUBLIC_SITE_URL'
               : 'PUBLIC_API_URL',
         ],
+        message: 'must use https outside local',
+      });
+    }
+    if (env.APP_ENV !== 'local' && env.ALERTS_CHAT_WEBHOOK_URL?.startsWith('http:')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ALERTS_CHAT_WEBHOOK_URL'],
         message: 'must use https outside local',
       });
     }

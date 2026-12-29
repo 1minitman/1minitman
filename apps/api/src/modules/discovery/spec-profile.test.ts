@@ -53,7 +53,7 @@ const reader = (over: Partial<SpecProfileReader> & { row?: SpecProfileRow | null
       calls.push('profile');
       return Promise.resolve(over.row === undefined ? ROW : over.row);
     },
-    photoIds: () => Promise.resolve(['m-main', 'm-unsignable', 'm-2']),
+    photoIds: () => Promise.resolve([M_MAIN, 'm-unsignable', M_2]),
     interests: () => Promise.resolve(['afrobeats', 'hiking']),
     sharedSpecKeys: () => Promise.resolve(['smoking:never', 'faith:christian']),
     config: () => Promise.resolve([5, 10, 25]),
@@ -64,13 +64,20 @@ const reader = (over: Partial<SpecProfileReader> & { row?: SpecProfileRow | null
 };
 
 const signer: CardPhotoSigner = {
-  sign: ({ mediaId }) =>
+  sign: ({ mediaId, variant }) =>
     Promise.resolve(
       mediaId === 'm-unsignable'
         ? null
-        : { url: `https://media.test/${mediaId}`, expiresAt: '2026-12-12T10:00:00Z' },
+        : {
+            url: `https://media.test/${mediaId}${variant ? `/${variant}` : ''}`,
+            expiresAt: '2026-12-12T10:00:00Z',
+          },
     ),
 };
+
+/** P-1106: a media id is a UUID in the contract. */
+const M_MAIN = '0190a8a4-0000-7000-9000-0000000000a1';
+const M_2 = '0190a8a4-0000-7000-9000-0000000000a2';
 
 /** `faith` needs consent; the target consents, the viewer only when `viewerConsents`. */
 const consent = (viewerConsents: boolean): SpecConsent => ({
@@ -199,7 +206,26 @@ describe('the spec profile service', () => {
       age: 29,
       is_verified: true,
       intention: 'long_term',
-      photo_urls: ['https://media.test/m-main', 'https://media.test/m-2'],
+      photo_urls: [`https://media.test/${M_MAIN}`, `https://media.test/${M_2}`],
+      // P-1106: in the order of photo_urls, the unsignable one left out of both.
+      photo_variants_list: [
+        {
+          media_id: M_MAIN,
+          ...{
+            avatar: `https://media.test/${M_MAIN}/avatar`,
+            card: `https://media.test/${M_MAIN}/card`,
+            full: `https://media.test/${M_MAIN}/full`,
+          },
+        },
+        {
+          media_id: M_2,
+          ...{
+            avatar: `https://media.test/${M_2}/avatar`,
+            card: `https://media.test/${M_2}/card`,
+            full: `https://media.test/${M_2}/full`,
+          },
+        },
+      ],
       interests: ['afrobeats', 'hiking'],
       bio: 'Hi',
       distance_band: '10',
@@ -270,6 +296,42 @@ describe('the spec profile service', () => {
   test('no distance gives no band', async () => {
     const far = specs({ reader: reader({ row: { ...ROW, distanceKm: null } }).reader });
     expect((await far.view(VIEWER, TARGET)).distance_band).toBeNull();
+  });
+
+  test('P-1106: photo_variants_list follows photo_urls; a photo processed before the named sizes keeps its URL with null sizes', async () => {
+    const legacy = '0190a8a4-0000-7000-9000-0000000000a3';
+    const profiles = createSpecProfiles({
+      reader: reader({
+        photoIds: () => Promise.resolve([M_2, 'm-unsignable', legacy, M_MAIN]),
+      }).reader,
+      signer: {
+        sign: (input) =>
+          input.mediaId === legacy && input.variant ? Promise.resolve(null) : signer.sign(input),
+      },
+      consent: consent(false),
+      restrictions: restrictions(false),
+    });
+    const profile = await profiles.view(VIEWER, TARGET);
+    expect(profile.photo_urls).toEqual([
+      `https://media.test/${M_2}`,
+      `https://media.test/${legacy}`,
+      `https://media.test/${M_MAIN}`,
+    ]);
+    expect(profile.photo_variants_list).toEqual([
+      {
+        media_id: M_2,
+        avatar: `https://media.test/${M_2}/avatar`,
+        card: `https://media.test/${M_2}/card`,
+        full: `https://media.test/${M_2}/full`,
+      },
+      { media_id: legacy, avatar: null, card: null, full: null },
+      {
+        media_id: M_MAIN,
+        avatar: `https://media.test/${M_MAIN}/avatar`,
+        card: `https://media.test/${M_MAIN}/card`,
+        full: `https://media.test/${M_MAIN}/full`,
+      },
+    ]);
   });
 });
 

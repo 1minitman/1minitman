@@ -48,7 +48,8 @@ export default function NewSignIn() {
         ? t('newSignIn.securedTitle')
         : null;
   // The outcome replaces the question: said once (iOS has no live regions).
-  useAnnounce(confirmation);
+  // "Was me" is said by its live-region line (P-1076); "not me" replaces the screen, so said here.
+  useAnnounce(outcome === 'not_me' ? confirmation : null);
 
   const answer = async (choice: SignInAnswer) => {
     if (busy || !id) return;

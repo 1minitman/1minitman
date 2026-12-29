@@ -5,6 +5,12 @@ import {
 } from './modules/network-rules';
 import { createTrafficStore } from './modules/network-traffic';
 import {
+  createWafReads,
+  createWafStore,
+  redisWafStatusCache,
+  wafReaderFromProcess,
+} from './modules/network-waf';
+import {
   createLiveSamplePublisher,
   createNetworkStream,
   LIVE_WATCH_SETTINGS,
@@ -61,6 +67,7 @@ import {
   postgresDeckReader,
   postgresSpecLedger,
   redisDeckCache,
+  redisDeckInvalidation,
   redisRefillQueue,
   resolverDeckEntitlements,
   specQuotaPort,
@@ -77,6 +84,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { API_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
 import {
   ADMIN_HELP_PAGE_SETTINGS,
@@ -88,8 +96,11 @@ import {
   ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   postgresSupportStore,
+  supportStreamEvents,
   supportTicketReassigner,
+  withSupportStreamEvents,
 } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
@@ -136,7 +147,12 @@ import { postgresAnalyticsReports } from './modules/analytics-reports';
 import { registerLadderExecutor } from './modules/safety-ladder';
 import { appealApprovalLink, createSafetyAppealsModule, mod05Lift } from './modules/safety-appeals';
 import { createQueueRegistry, moderationCaseReassigner } from './modules/review-queue';
-import { createRangeBreachCheck, dummyPasswordHash } from './platform/passwords';
+import {
+  configurePasswordHashing,
+  createRangeBreachCheck,
+  defaultHashPermits,
+  dummyPasswordHash,
+} from './platform/passwords';
 import { createFieldCipher, fieldKeySourceFromEnv } from './platform/crypto';
 import { postgresApplicationsStore, postgresApplyStore } from './modules/careers';
 import { postgresGrantsStore, postgresOpenStore } from './modules/investor-grants';
@@ -149,6 +165,7 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createCmsStoryPhotoService,
   createLinkChecker,
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
@@ -247,10 +264,14 @@ import {
   createMemberSetupModule,
   createOnboardingModule,
   createPasswordReset,
+  RESET_START_FLOOR_MS,
   resetSessionPorts,
   createRedisResetTokens,
   createResetStore,
   createPhoneSignInModule,
+  createSmsGate,
+  postgresNumberCountry,
+  postgresSmsCapAlert,
   createSessionTokens,
   createOAuthModule,
   createSignInMethodsModule,
@@ -321,7 +342,7 @@ import {
   ESCALATIONS_PAGE_SETTINGS,
   VENUES_PAGE_SETTINGS,
   createMeetups,
-  createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   createTrustedContacts,
   createSharePage,
   postgresShareStore,
@@ -337,7 +358,15 @@ import {
   postgresAdminEventsStore,
   escalationReassigner,
 } from './modules/meetups';
-import { createCheckReadiness, postgresProbe, redisProbe } from './modules/system';
+import {
+  createCheckReadiness,
+  createCheckWorker,
+  migrationsProbe,
+  postgresProbe,
+  redisProbe,
+  workerHeartbeatReader,
+  workerProbe,
+} from './modules/system';
 import { BODY_LIMIT_SETTINGS, MAX_BODY_BYTES } from './platform/body-limit';
 import { createLiveSettings, remoteConfigRead } from './platform/settings';
 import {
@@ -354,6 +383,7 @@ import { createCursorCodec } from './platform/pagination';
 import {
   clampDownloadSeconds,
   createR2Storage,
+  evidenceStorageFor,
   DEFAULT_DOWNLOAD_URL_SECONDS,
   DEFAULT_STORAGE_TIMEOUT_MS,
   r2ConfigFromEnv,
@@ -450,10 +480,15 @@ import {
   pendingRowWebhookQueue,
   postgresWebhookStore,
 } from './platform/webhooks';
+import { SERVER_IDLE_TIMEOUT_SECONDS } from './platform/http/server-timeouts';
 
 // Composition root: the only place that knows concrete infrastructure.
 const env = loadEnv();
 const logger = createLogger(env.LOG_LEVEL, { service: 'api', env: env.APP_ENV });
+// P-1151 (TRX-925): the Argon2id permits, before anything hashes (the dummy hash below).
+configurePasswordHashing({
+  permits: env.PASSWORD_HASH_CONCURRENCY ?? defaultHashPermits(),
+});
 // Sentry before anything else (MOD-00-API-09, DEC-003): tracing wraps the pools below, so one
 // trace joins a request to its queries (TRX-097). No DSN, no telemetry.
 const telemetry = createSentryTelemetry({
@@ -639,6 +674,8 @@ const memberRecovery = createPasswordReset({
   ...(sessionTokens
     ? { sessions: resetSessionPorts({ database, tokens: sessionTokens, logger }) }
     : {}),
+  // P-1051 (TRX-827): every start answers after the same least time, whether or not it mails.
+  startFloorMs: RESET_START_FLOOR_MS,
 });
 // Member sign-in (MOD-03-API-04) on the credential core (API-01) and the token service. The e-mail
 // code is N39 (P-0977); the phone codes wait for their template (GAP-MOD03-36) and answer 503. It shares the credential core above. The SIM-swap signal
@@ -715,22 +752,9 @@ registerBillingWebhooks({ env, webhooks, logger });
 
 // A trusted contact's YES / STOP reply by SMS (MOD-13-API-07, P-0586): `/webhooks/twilio-sms`, on
 // only with Twilio's auth token and the API's public URL (the signature covers the full URL);
-// otherwise 404, so nothing unsigned is ever taken. The worker applies the stored replies.
-if (env.TWILIO_AUTH_TOKEN && env.PUBLIC_API_URL) {
-  webhooks.register(
-    createTwilioSmsWebhookVendor({
-      authToken: env.TWILIO_AUTH_TOKEN,
-      publicApiUrl: env.PUBLIC_API_URL,
-    }),
-  );
-} else if (env.APP_ENV !== 'local') {
-  logger.warn('trusted-contact replies are off: Twilio webhook not configured', {
-    missing: [
-      ...(env.TWILIO_AUTH_TOKEN ? [] : ['TWILIO_AUTH_TOKEN']),
-      ...(env.PUBLIC_API_URL ? [] : ['PUBLIC_API_URL']),
-    ],
-  });
-}
+// otherwise 503 like every unconfigured vendor (P-1038), so nothing unsigned is ever taken. The
+// worker applies the stored replies.
+registerTwilioSmsWebhook({ env, webhooks, logger });
 
 // Admin access (MOD-01): the session cookie and pipeline (API-01, API-03) and sign-in (API-04).
 // Console export links (GAP-MOD01-05 (d)): signed in the `exports` bucket when storage is set.
@@ -762,6 +786,16 @@ const exportsStorage =
         digestTimeoutMs: vendorTimeout('vendors.r2.digest_timeout_ms'),
       })
     : null;
+// P-1055 (TRX-831; P-1052 M11): evidence (report and appeal screenshots, age-check documents,
+// privacy evidence) is signed with its own token when R2_EVIDENCE_* is set (both or neither, else
+// the API stops here); without it the media token signs it, as before.
+const evidence = evidenceStorageFor(env, exportsStorage, storageSettings.timeoutMs);
+const evidenceStorage = evidence.storage;
+if (exportsStorage && !evidence.ownToken && env.APP_ENV !== 'local') {
+  logger.warn('evidence is signed with the media token: no evidence token set', {
+    missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
+  });
+}
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],
@@ -909,6 +943,8 @@ onAuditCommitted((rows) => {
       .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
   }
 });
+// P-1202 (TRX-976): the support inbox's events on the admin stream.
+const supportEvents = supportStreamEvents(adminStream, logger);
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
     missing: ['ADMIN_CONSOLE_ORIGIN'],
@@ -919,6 +955,10 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
     missing: ['ADMIN_EDGE_SECRET'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, API_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 
 // Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
 // R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
@@ -1053,13 +1093,28 @@ const memberOnboarding = createOnboardingModule({
   outbox: notifications.outbox,
   logger,
 });
+// P-1155: a saved location, preferences or international countries drops the member's cached deck
+// lists, so the next page is built from what was saved. A Redis failure only logs.
+const deckChanged = redisDeckInvalidation(redis, {
+  timeoutMs: redisCommandTimeout,
+  onError: (error) =>
+    logger.warn('deck lists not dropped', {
+      error: error instanceof Error ? error.message : String(error),
+    }),
+});
 // Nickname, location, consents and the legal read (MOD-03-API-03c).
-const memberSetup = createMemberSetupModule({ database, logger, appEnv: env.APP_ENV });
+const memberSetup = createMemberSetupModule({
+  database,
+  logger,
+  appEnv: env.APP_ENV,
+  deckChanged,
+});
 
 // MOD-04-API-02: answers, partner preferences and the pool count (P-0385).
 const profilePreferences = createPreferencesService({
   store: postgresPreferencesStore(database),
   entitlements: memberEntitlements,
+  deckChanged,
 });
 // P-0407: signed GETs of processed media renditions (variants bucket only), for the member's own
 // slots; without storage the slots carry no URL.
@@ -1133,6 +1188,7 @@ const safetyAppeals = createSafetyAppealsModule({
   config: platformConfig.remoteConfig,
   registry: reviewQueues,
   ...(exportsStorage ? { storage: exportsStorage } : {}),
+  ...(evidenceStorage ? { evidenceStorage } : {}),
   lift: mod05Lift({
     signal: accountSignal,
     billing: noopBillingPort,
@@ -1172,7 +1228,8 @@ const safetyCases = createSafetyCasesModule({
 const caseExtras = createCaseExtras(
   adminDatabase,
   caseRestrictions,
-  exportsStorage ?? undefined,
+  // P-1055: the age-check ID links, signed with the evidence token.
+  evidenceStorage ?? undefined,
   storageSettings.linkSeconds,
 );
 // MOD-09-API-07 (P-0491): A14 reports and the frozen evidence viewer; evidence media is signed
@@ -1181,8 +1238,9 @@ const safetyReports = postgresSafetyReports({
   database: adminDatabase,
   config: platformConfig.remoteConfig,
   ...(variantSigner ? { signer: variantSigner } : {}),
-  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them.
-  ...(exportsStorage ? { storage: exportsStorage } : {}),
+  // P-0760: screenshots (kind evidence) are signed in `originals`, where media.process keeps them;
+  // P-1055: with the evidence token.
+  ...(evidenceStorage ? { storage: evidenceStorage } : {}),
 });
 // MOD-13-API-09: A15, the safety desk on the admin database; a write announces
 // `escalation.updated` on the admin hub after it commits.
@@ -1281,11 +1339,19 @@ const discoveryLikes = createLikes({
   onBadgeError,
   served: discoveryServedRecorder,
 });
+// P-1156: one presence reader for the match views and the deck, so a Redis without MGET is logged
+// once and both then read one key at a time.
+const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
+  logger.warn('redis refused a batched command; reading one key at a time', {
+    command,
+    error: error instanceof Error ? error.message : String(error),
+  }),
+);
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
@@ -1298,11 +1364,17 @@ const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
 const discoveryDeck = createDeck({
   candidates: postgresCandidateSource(database, deckEntitlements),
   consent: specConsent,
-  cache: redisDeckCache(redis, redisCommandTimeout),
+  // P-1183: a Redis without EVAL is logged once; the remainder is then compared and written apart.
+  cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
+    logger.warn('redis refused a scripted command; writing the deck list in two steps', {
+      command,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  ),
   served: discovery.servedSet,
-  reader: postgresDeckReader(database),
+  reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   restriction: postgresRestrictionCheck(database),
   entitlements: deckEntitlements,
   quota: specQuotaPort({
@@ -1317,6 +1389,14 @@ const discoveryDeck = createDeck({
     logger.warn('feed refill request failed', {
       error: error instanceof Error ? error.message : String(error),
     }),
+  // P-1150 (TRX-924): a read serves the page without the day's de-dup; a write answers 503.
+  onServedSetError: (error, step) =>
+    logger.warn(
+      step === 'read'
+        ? 'served set unavailable, deck served without the day de-dup'
+        : 'served set unavailable, deck page refused',
+      { error: error instanceof Error ? error.message : String(error) },
+    ),
 });
 
 // Google and Apple sign-in (MOD-03-API-06a) on the same core and sign-in step. The S2 code e-mail
@@ -1344,11 +1424,26 @@ const memberOAuth =
 if (phoneSignInBlocked(env.APP_ENV, simSwapSignal)) {
   logger.warn('phone sign-in is off in production: no SIM-swap vendor (GAP-MOD03-77)');
 }
+// P-1049/P-1051 (TRX-825, TRX-827): the countries a paid text may go to (`sms.allowed_countries`),
+// and the gate phone sign-in and trusted contacts send through (the allow-list, sms.country and
+// sms.global). The Black Badge phone step checks the same list itself.
+const smsAllowedCountries = async (): Promise<readonly string[]> => {
+  const value: unknown = await platformConfig.remoteConfig.getOr('sms.allowed_countries', []);
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+};
+const smsGate = createSmsGate({
+  countryOf: postgresNumberCountry(database),
+  allowedCountries: smsAllowedCountries,
+  limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+  // Coordinator, 26 Dec 2026: a reached cap is an ops notice (jobs.read holders), once a window.
+  capReached: postgresSmsCapAlert(database, logger),
+});
 const memberPhone = memberSignIn
   ? createPhoneSignInModule({
       database,
       core: credentialCore,
       signIn: memberSignIn,
+      smsGate,
       appEnv: env.APP_ENV,
       ...(simSwapSignal ? { simSwap: simSwapSignal } : {}),
       logger,
@@ -1441,6 +1536,8 @@ registerMessagingSocketEvents(gateway, {
   localeOf: postgresLocaleOf(database),
 });
 
+// P-1087 (TRX-863): the worker's Redis heartbeat, for GET /health/worker and /ready.
+const checkWorker = createCheckWorker(workerHeartbeatReader(redis, redisCommandTimeout));
 const app = createApp({
   env,
   logger,
@@ -1451,7 +1548,12 @@ const app = createApp({
   checkReadiness: createCheckReadiness({
     database: postgresProbe(database),
     redis: redisProbe(redis, redisCommandTimeout),
+    // P-1087 (TRX-863): the newest migration the code knows is applied.
+    migrations: migrationsProbe(database),
+    // For information only: never changes /ready's status or code.
+    worker: workerProbe(checkWorker),
   }),
+  checkWorker,
   surfaces: {
     rateLimits,
     auth: {
@@ -1482,6 +1584,10 @@ const app = createApp({
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
           cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
+          storyPhotoTypes: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.storyPhotoTypes,
+            [],
+          ),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
@@ -1656,6 +1762,13 @@ const app = createApp({
     networkIpRules: createIpRuleReads(adminDatabase),
     networkDetections: createDetectionStore(adminDatabase),
     networkTraffic: createTrafficStore(adminDatabase),
+    // MOD-17-API-06 (P-1120): the WAF page; the PLACEHOLDER reader until MOD-17-OPS-01's token.
+    networkWaf: createWafReads({
+      store: createWafStore(adminDatabase),
+      cache: redisWafStatusCache(redis, redisCommandTimeout),
+      reader: wafReaderFromProcess(env.APP_ENV),
+      logger,
+    }),
     networkLive,
     safetyReports: {
       reports: safetyReports,
@@ -1859,7 +1972,10 @@ const app = createApp({
     // MOD-13-API-06 (TRX-362): LG5, by token hash through 0142's definers.
     publicSharePage: createSharePage({ store: postgresShareStore(database) }),
     // MOD-13-API-05 (TRX-353): trusted contacts through migration 0165's definers.
-    memberTrustedContacts: createTrustedContacts({ store: postgresTrustedContactsStore(database) }),
+    memberTrustedContacts: createTrustedContacts({
+      store: postgresTrustedContactsStore(database),
+      smsGate,
+    }),
     // MOD-13-API-03 (TRX-340): meet-ups through migration 0154's definers.
     memberMeetups: createMeetups({
       store: postgresMeetupsStore(database),
@@ -1951,15 +2067,24 @@ const app = createApp({
       lookup: placeholderNumberLookup(env.APP_ENV),
       pending: redisPendingPhones(redis, redisCommandTimeout),
       tracking: { ensureDraft, markStepDone, readApplicationView },
+      limit: (policy, subject) => checkRateLimit(rateLimits, policy, subject, logger),
+      allowedCountries: smsAllowedCountries,
     }),
     ...(memberPhone ? { memberPhone } : {}),
     ...(memberSignInMethods ? { memberSignInMethods } : {}),
     memberPrompts,
     memberHelp: postgresHelpStore(database),
     memberHelpPageSize: listSetting['help.page_size'],
-    memberSupport: postgresSupportStore(database),
+    // P-1202 (GAP-MOD14-61): the staff inbox's events on the admin stream, after each commit.
+    memberSupport: withSupportStreamEvents(
+      postgresSupportStore(database),
+      supportEvents,
+      postgresSupportEventTicket(adminDatabase),
+      logger,
+    ),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
+        events: supportEvents,
         announcer: createSupportReplyAnnouncer({
           outbox: notifications.outbox,
           publish: (memberId, frame) =>
@@ -2028,6 +2153,7 @@ const app = createApp({
         // GAP-MOD10-35 (TRX-298): a production lapse only in production; testers see sandbox too.
         environments: env.APP_ENV === 'production' ? ['production'] : ['production', 'sandbox'],
       }),
+      deckChanged,
     }),
     memberActivity: createMemberActivity(database),
     // D16 read-all: as the worker after an inbox row (TRX-151 (3)), the cached count first.
@@ -2090,7 +2216,8 @@ const app = createApp({
     privacyEvidence: createPrivacyEvidenceService({
       database: adminDatabase,
       config: platformConfig.remoteConfig,
-      ...(exportsStorage ? { storage: exportsStorage } : {}),
+      // P-1055: privacy evidence moves with the evidence token.
+      ...(evidenceStorage ? { storage: evidenceStorage } : {}),
       appEnv: env.APP_ENV,
       logger,
     }),
@@ -2196,6 +2323,12 @@ const app = createApp({
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),
+      // P-1187 (TRX-961): a story share's photos copied within quarantine into the library.
+      storyPhotos: createCmsStoryPhotoService({
+        database: adminDatabase,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
       // MOD-15-API-06a (P-0854): journal categories and authors; rule 16's guarded link check.
       collections: postgresCmsCollectionsStore(adminDatabase),
       linkChecker: createLinkChecker(),
@@ -2218,6 +2351,8 @@ const server = Bun.serve({
   port: env.API_PORT,
   // The server's own cap, behind the per-surface limits of bodyLimits() (MOD-00-API-05).
   maxRequestBodySize: MAX_BODY_BYTES,
+  // P-1144: above the admin streams' heartbeat, which Bun's 10 s default cut (server-timeouts.ts).
+  idleTimeout: SERVER_IDLE_TIMEOUT_SECONDS,
   fetch: (request, bunServer) => app.fetch(request, bunServer),
   websocket: gateway.websocket,
 });

@@ -89,3 +89,14 @@ describe('OtpInput', () => {
     expect(screen.getByLabelText('6-digit code from your email')).toBeOnTheScreen();
   });
 });
+
+describe('OtpInput, screen readers (P-1076)', () => {
+  it('the input under the boxes is invisible but not alpha 0, so VoiceOver can reach it', async () => {
+    await render(
+      <OtpInput value="" onChangeText={() => {}} accessibilityLabel="6-digit code" testID="otp" />,
+    );
+    const input = screen.getByLabelText('6-digit code');
+    expect(input.props.className).toContain('opacity-[0.02]');
+    expect(input.props.className).not.toMatch(/(^| )opacity-0( |$)/);
+  });
+});

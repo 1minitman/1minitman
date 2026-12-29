@@ -269,7 +269,8 @@ redeploying the previous deployment.
 
 Names only, from `.env.example`. **TF** = set by Terraform as a plain variable. **Sealed** = added
 by the owner in the Railway dashboard (service, Variables, New variable, then the variable's menu,
-Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform.
+Seal); a sealed value can never be read back, not by the dashboard, the API or Terraform. **Var** = a plain
+variable (not a secret) added by the owner in the Railway dashboard.
 
 | Name                                                          | api | worker | How    | Value comes from                                                                                                                                                                            |
 | ------------------------------------------------------------- | --- | ------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -284,6 +285,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `R2_BUCKET_QUARANTINE`, `_ORIGINALS`, `_VARIANTS`, `_EXPORTS` | yes | yes    | TF     | `module.r2.bucket_names` (`staging-` prefix)                                                                                                                                                |
 | `R2_BUCKET_BACKUPS`                                           | yes | yes    | TF     | `module.r2.bucket_names`                                                                                                                                                                    |
 | `R2_BUCKET_INVOICES`                                          | yes | yes    | TF     | `module.r2.bucket_names` invoices (`staging-invoice-documents`, P-0515); the worker writes receipt PDFs (P-0526), the API signs their links (P-0510)                                        |
+| `R2_BUCKET_I18N_SNAPSHOTS`                                    | yes | yes    | TF     | `module.r2.bucket_names` i18n_snapshots (`staging-i18n-snapshots`, GAP-MOD02-17); translation snapshots: the API writes them, the worker checks them, with the media token (P-1169)         |
 | `BACKUP_ENCRYPTION`                                           |     | yes    | TF     | `keypair` (1MM-ADR-0082)                                                                                                                                                                    |
 | `BACKUP_PUBLIC_KEY`                                           |     | yes    | TF     | `backup_public_key`: public half of `pnpm --filter @1minitman/worker backup:keygen` (owner input)                                                                                           |
 | `DATABASE_URL`                                                | yes |        | Sealed | Neon direct host (`neon_host`), login in `app_api`                                                                                                                                          |
@@ -292,7 +294,7 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `ORIGIN_SHARED_SECRET`                                        | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_origin_secrets` for `envs/edge` and `TF_VAR_origin_shared_secret` for `envs/staging` (admin edge Worker, website maintenance Worker) |
 | `ADMIN_EDGE_SECRET`                                           | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in `TF_VAR_admin_edge_secret` for `envs/staging` (admin edge Worker, MOD-01-API-01)                                                             |
 | `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEY`                           | yes |        | Sealed | Ed25519 PEM pair, one line each with `\n` (`.env.example`); required, the API refuses to start without it (MOD-03-API-02)                                                                   |
-| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes | yes    | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets and the invoice documents bucket; the same value on both (P-0527)                                               |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`                    | yes | yes    | Sealed | R2 token, Object Read & Write on the four staging media and exports buckets, the invoice documents bucket and the translation snapshots bucket; the same value on both (P-0527, P-1169)     |
 | `SENTRY_DSN_API`                                              | yes |        | Sealed | Sentry project of the API (optional; empty turns Sentry off)                                                                                                                                |
 | `WORKER_DATABASE_URL`                                         |     | yes    | Sealed | Neon direct host, login in `app_worker` with BYPASSRLS                                                                                                                                      |
 | `QUEUE_DATABASE_URL`                                          |     | yes    | Sealed | Neon direct host (never the pooler), login in `app_queue`                                                                                                                                   |
@@ -301,13 +303,37 @@ Seal); a sealed value can never be read back, not by the dashboard, the API or T
 | `SENTRY_DSN_WORKER`                                           |     | yes    | Sealed | Sentry project of the worker (optional)                                                                                                                                                     |
 | `EMAIL_FROM`, `TERMII_SENDER_ID`, `TERMII_BASE_URL`           | yes | yes    | TF     | `email_from`, `termii_sender_id`, `termii_base_url` in `terraform.tfvars` ("Messaging vendors")                                                                                             |
 | `RESEND_API_KEY`                                              | yes | yes    | Sealed | Resend, API Keys: a key with **Sending access** on the staging domain only; the same key on both services                                                                                   |
-| `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                     |     | yes    | TF     | The first origin of the `admin` and `site` Pages projects (`module.pages`): e-mail links (GAP-MOD11-14)                                                                                     |
+| `ADMIN_CONSOLE_ORIGIN`, `PUBLIC_SITE_URL`                     | yes | yes    | TF     | The first origin of the `admin` and `site` Pages projects (`module.pages`): e-mail links (GAP-MOD11-14); on the API, passkeys, bootstrap links and template previews (P-1169)               |
 | `FIELD_ENCRYPTION_KEY`                                        | yes | yes    | Sealed | `openssl rand -base64 32`; the **same value** on both: the worker opens what the API seals (1MM-ADR-0083)                                                                                   |
 | `RESEND_WEBHOOK_SECRET`                                       | yes |        | Sealed | Resend, Webhooks, the staging endpoint, Signing secret (`whsec_…`)                                                                                                                          |
 | `TERMII_API_KEY`                                              | yes | yes    | Sealed | Termii dashboard, Settings, API: the API key; the same value on both services                                                                                                               |
 | `TERMII_SECRET_KEY`                                           | yes |        | Sealed | Termii dashboard, Settings, API: the Secret Key (webhook signatures)                                                                                                                        |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`                     | yes | yes    | Sealed | Twilio console, Account Info; the worker's one-time-code fallback (GAP-MOD02-33, TRX-158)                                                                                                   |
 | `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_FROM_NUMBER`          | yes | yes    | Sealed | Twilio, Messaging Services (`MG…`, preferred; production accepts only this) or a number                                                                                                     |
+| `ALERTS_EMAIL_TO`, `ALERTS_EMAIL_FROM`                        |     | yes    | Unset  | Owner item (P-1087): the on-call alias, and a sender on the Resend domain (else `EMAIL_FROM`); unset, alerts by e-mail are off and the worker warns at startup                              |
+| `ALERTS_CHAT_WEBHOOK_URL`                                     |     | yes    | Unset  | Owner item (P-1087): the team chat's incoming webhook (a secret: Sealed once set); unset, alerts by chat are off and the worker warns at startup                                            |
+| `PUBLIC_API_URL`                                              | yes | yes    | TF     | `https://<api_hostname>`, the API's public origin at the edge: the Twilio SMS webhook check (P-0586) and the `List-Unsubscribe` link of marketing mail (P-0612); P-1169                     |
+| `CMS_BUILD_TOKEN`                                             | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in the website build's env: the content export (MOD-15-API-07)                                                                                  |
+| `CMS_PREVIEW_SECRET`                                          | yes |        | Sealed | `openssl rand -hex 32`; signs CMS preview links, and the API alone holds it (MOD-15-API-07)                                                                                                 |
+| `REDIRECT_EVENTS_SECRET`                                      | yes |        | Sealed | `openssl rand -hex 32`; the same value goes in the website's Pages project env: `/get` and QR counts (MOD-15-API-10)                                                                        |
+| `PUBLIC_FORM_TOKEN_KEY`                                       | yes |        | Sealed | `openssl rand -base64 32`; signs website form tokens (MOD-14-API-05)                                                                                                                        |
+| `TRIAL_IDENTITY_KEY`                                          | yes | yes    | Sealed | `openssl rand -hex 32`; the keyed trial identity (P-0513); the same value on both services                                                                                                  |
+| `GOOGLE_OAUTH_WEB_CLIENT_ID`                                  | yes |        | Var    | Google Cloud console, Credentials: the web OAuth client ID (Google sign-in)                                                                                                                 |
+| `GOOGLE_OAUTH_IOS_CLIENT_ID`                                  | yes |        | Var    | Google Cloud console, Credentials: the iOS OAuth client ID                                                                                                                                  |
+| `GOOGLE_OAUTH_ANDROID_CLIENT_ID`                              | yes |        | Var    | Google Cloud console, Credentials: the Android OAuth client ID                                                                                                                              |
+| `APPLE_SERVICES_ID`, `APPLE_APP_BUNDLE_ID`                    | yes |        | Var    | Apple Developer, Identifiers: the Services ID (website) and the app's bundle id (iOS); Apple sign-in                                                                                        |
+| `REVENUECAT_WEBHOOK_AUTH`                                     | yes |        | Sealed | Owner item (GAP-MOD10-25): the Authorization value set on the RevenueCat webhook                                                                                                            |
+| `REVENUECAT_SECRET_API_KEY`                                   |     | yes    | Sealed | Owner item (GAP-MOD10-25): RevenueCat, API keys, a secret key; store billing sync                                                                                                           |
+| `FLUTTERWAVE_SECRET_KEY`                                      | yes | yes    | Sealed | Owner item (GAP-MOD10-25): Flutterwave dashboard, API keys; the same value on both services                                                                                                 |
+| `FLUTTERWAVE_WEBHOOK_HASH`                                    | yes |        | Sealed | Owner item (GAP-MOD10-25): Flutterwave, Webhooks, the secret hash                                                                                                                           |
+| `BILLING_WEB_URL`                                             | yes |        | Var    | Owner item (GAP-MOD10-25): where web checkout sends the member back                                                                                                                         |
+| `R2_EVIDENCE_ACCESS_KEY_ID`, `R2_EVIDENCE_SECRET_ACCESS_KEY`  | yes | yes    | Unset  | Owner item (P-1055): a separate R2 token for evidence, both or neither; unset, the media token signs evidence                                                                               |
+| `SITE_BUILD_GITHUB_TOKEN`                                     |     | yes    | Sealed | Fine-grained GitHub token, Actions read and write on this repository only: website publishing (P-1128)                                                                                      |
+| `SITE_BUILD_GITHUB_REPOSITORY`                                |     | yes    | Var    | `owner/name` of this repository                                                                                                                                                             |
+| `SITE_BUILD_WORKFLOW`, `SITE_BUILD_REF`                       |     | yes    | Var    | `site-publish.yml`, and the branch it is dispatched on                                                                                                                                      |
+| `CLOUDFLARE_SITE_TOKEN`                                       |     | yes    | Sealed | Cloudflare token: Pages read and edit, Zone cache purge; never Terraform's `CLOUDFLARE_API_TOKEN`                                                                                           |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_PAGES_PROJECT_SITE`      |     | yes    | Var    | The Cloudflare account id, and the site's Pages project (`1minitman-<environment>-site`)                                                                                                    |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`              |     | yes    | Sealed | `terraform output -raw access_header_check_client_id` and `_client_secret`: the site publish smoke behind Access                                                                            |
 
 Not set on Railway: `DATABASE_MIGRATION_URL` (the Neon owner's direct URL: a GitHub `staging`
 secret for `MOD-00-OPS-03`, and the owner's shell for the bootstrap), `PG_DUMP_PATH` (the worker
@@ -471,9 +497,10 @@ Terraform's Cloudflare token already has **Workers R2 Storage Edit**.
    `module.r2.cloudflare_r2_bucket.this["i18n_snapshots"]` (`staging-i18n-snapshots`), and no
    `cloudflare_r2_bucket_lifecycle` for it. Anything else: stop and report it. Then
    `terraform apply`.
-2. Nothing reads the bucket yet: publishing stays refused on staging (503) until
-   `MOD-02-API-followup-r2-snapshot-store` adds the API's R2 adapter, its
-   `R2_BUCKET_I18N_SNAPSHOTS` setting and the API token's reach to the bucket.
+2. Terraform gives the api and the worker `R2_BUCKET_I18N_SNAPSHOTS` (P-1169). The API writes
+   each snapshot and the worker's `i18n.publish` check reads it, both with the media token
+   (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), so that token must also reach
+   `staging-i18n-snapshots` (Object Read & Write); without it a publish fails at the write.
 
 ### Staff test mailbox (owner, P-0342)
 
@@ -541,6 +568,13 @@ data and never goes in the repository.
    `app_queue`. Without it the worker creates them as the login, and the next `pnpm db:roles` stops
    with a hint: connect as the queue login and run `REASSIGN OWNED BY <queue login> TO app_queue;`
    and the `ALTER ROLE` above.
+   Statement limits (P-1144): every `pnpm db:roles`, the deploy's own included, sets
+   `statement_timeout` on each login for this database only (member API 5 s, admin API 15 s,
+   worker 120 s; none for the migration, queue and backup logins). It needs the right to alter
+   those logins, which the role that created them has (the Neon owner). If the migration login
+   cannot (a dedicated migrator, GAP-MOD00-43 (c)), `db:roles` prints a warning per login and
+   carries on: then run, as the Neon owner, once per login,
+   `ALTER ROLE <login> IN DATABASE <database> SET statement_timeout = '<5000ms|15000ms|120000ms>';`.
 5. Add the sealed variables of the table to each service.
 6. Add the GitHub `staging` secrets and variables of "Continuous deployment" below. The first
    merge into `develop` then migrates, deploys and runs the smoke check. No repository is

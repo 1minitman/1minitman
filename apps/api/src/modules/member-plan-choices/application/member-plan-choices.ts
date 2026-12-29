@@ -103,6 +103,11 @@ const requireGoldFlow = async (tx: MemberPlanChoicesTx): Promise<void> => {
 export const createMemberPlanChoices = (deps: {
   store: MemberPlanChoicesStore;
   now?: () => Date;
+  /**
+   * P-1155: after saved international countries, the member's cached deck lists are dropped
+   * (discovery's `redisDeckInvalidation`). Never throws; absent, nothing to drop.
+   */
+  deckChanged?: (memberId: string) => Promise<void>;
 }) => {
   const now = deps.now ?? (() => new Date());
 
@@ -151,9 +156,13 @@ export const createMemberPlanChoices = (deps: {
       }
       const hideDays = await tx.hideExtrasDays();
       if (hideDays === null) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'lapse.hide_extras_days is not set',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'lapse.hide_extras_days is not set',
+          },
+          { expected: true },
+        );
       }
       const media = await tx.ownMedia(input.kept_media_ids);
       if (media.length !== input.kept_media_ids.length) throw new ProblemError('not_found');
@@ -183,17 +192,21 @@ export const createMemberPlanChoices = (deps: {
     });
 
   /** `PUT /v1/me/international` (GD2). */
-  const saveInternational = (
+  const saveInternational = async (
     memberId: string,
     countries: string[],
-  ): Promise<{ countries: string[] }> =>
-    deps.store.inTransaction(memberId, async (tx) => {
+  ): Promise<{ countries: string[] }> => {
+    const result = await deps.store.inTransaction(memberId, async (tx) => {
       await requireGoldFlow(tx);
       const cap = await tx.goldCountryCap();
       if (cap === null) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'discovery.international_countries is not set for Gold',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'discovery.international_countries is not set for Gold',
+          },
+          { expected: true },
+        );
       }
       if (countries.length > Math.min(cap, INTERNATIONAL_COUNTRIES_MAX)) {
         throw invalid(
@@ -217,6 +230,9 @@ export const createMemberPlanChoices = (deps: {
       await tx.completeGoldStep('international');
       return { countries: saved };
     });
+    await deps.deckChanged?.(memberId);
+    return result;
+  };
 
   /**
    * `GET /v1/me/international` (GD2 read-back; P-0922, TRX-697): the saved countries in order, an
@@ -240,9 +256,13 @@ export const createMemberPlanChoices = (deps: {
       await requireGoldFlow(tx);
       const months = await tx.briefingRefreshMonths();
       if (months === null) {
-        throw new ProblemError('dependency_unavailable', {
-          detail: 'gold.briefing_refresh_months is not set',
-        });
+        throw new ProblemError(
+          'dependency_unavailable',
+          {
+            detail: 'gold.briefing_refresh_months is not set',
+          },
+          { expected: true },
+        );
       }
       const ack =
         (await tx.liveBriefingAck(input.briefing_version)) ??

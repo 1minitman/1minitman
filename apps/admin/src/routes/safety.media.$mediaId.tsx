@@ -114,7 +114,9 @@ function Preview({ media, onExpired }: { media: MediaDetail; onExpired: () => vo
           className="absolute inset-0 grid place-items-center bg-sunken/40 p-4 text-center font-bold"
           data-testid="media.reveal"
         >
-          {t('admin.media.blurred')}
+          {/* P-1182: the label on its own solid chip; over the blurred picture its contrast
+              would depend on the picture. */}
+          <span className="rounded-sm bg-bg px-2 py-1 text-fg">{t('admin.media.blurred')}</span>
         </button>
       ) : null}
     </div>
@@ -257,7 +259,7 @@ function MediaPage() {
       />
       {refusal && open === null ? (
         <div className="mb-4" data-testid="media.refused">
-          <Notice tone="warning" title={t(refusal)} />
+          <Notice live tone="warning" title={t(refusal)} />
         </div>
       ) : null}
       {state === 'other' ? (
@@ -367,7 +369,7 @@ function MediaPage() {
         title={t('admin.media.approve_title')}
         confirmLabel={t('admin.media.approve')}
         busy={actions.busy}
-        notice={refusal ? <Notice tone="warning" title={t(refusal)} /> : undefined}
+        notice={refusal ? <Notice live tone="warning" title={t(refusal)} /> : undefined}
         onConfirm={(reason) => void decide('approve', reason)}
         onClose={close}
         testId="media.approve_dialog"
@@ -400,7 +402,7 @@ function MediaPage() {
         reasons={reasons.data ?? []}
         reasonsLoading={reasons.isPending}
         busy={actions.busy}
-        notice={refusal ? <Notice tone="warning" title={t(refusal)} /> : undefined}
+        notice={refusal ? <Notice live tone="warning" title={t(refusal)} /> : undefined}
         onConfirm={(reason, code) => void decide('reject', reason, code)}
         onClose={close}
         testId="media.reject_dialog"
@@ -412,7 +414,7 @@ function MediaPage() {
         busy={actions.busy}
         notice={
           refusal ? (
-            <Notice tone="warning" title={t(refusal)} />
+            <Notice live tone="warning" title={t(refusal)} />
           ) : (
             <Notice tone="info" title={t('admin.media.hide_main_note')} />
           )
@@ -428,7 +430,7 @@ function MediaPage() {
         busy={actions.busy}
         notice={
           refusal ? (
-            <Notice tone="warning" title={t(refusal)} />
+            <Notice live tone="warning" title={t(refusal)} />
           ) : (
             <Notice tone="info" title={t('admin.media.escalate_note')} />
           )

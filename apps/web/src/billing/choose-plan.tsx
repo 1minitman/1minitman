@@ -117,8 +117,11 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
         <>
           {failed ? (
             <div data-testid={`offer.${plan}.problem`}>
+              {/* P-1080 (TRX-856): the answer to Start; `live` for the info tone (an error is
+                  always announced). */}
               <Notice
                 tone={failed.reason === 'subscription_exists' ? 'info' : 'error'}
+                live
                 title={
                   failed.reason === 'subscription_exists'
                     ? t('web.billing.offer.exists')

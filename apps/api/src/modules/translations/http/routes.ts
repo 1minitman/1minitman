@@ -8,6 +8,7 @@ import {
   publicI18nCatalogueRoute,
 } from '@1minitman/contracts/routes';
 import type { Context } from 'hono';
+import { cacheFor } from '../../../platform/http/cache';
 import { currentAdmin, type AdminGuards } from '../../../platform/auth/admin';
 import { ProblemError } from '../../../platform/errors';
 import type { AppEnv } from '../../../platform/http/context';
@@ -145,11 +146,12 @@ export const mountTranslationAdminRoutes = (
 
   router.on('POST', '/i18n/publish', ...write);
   router.openapi(adminI18nPublishRoute, async (c) => {
-    const { locale, reason } = c.req.valid('json');
+    const { locale, reason, allow_mass_drop } = c.req.valid('json');
     const result = await translations.publish(
       authority(c, reason),
       currentAdmin(c).adminId,
       locale,
+      { allowMassDrop: allow_mass_drop === true },
     );
     return c.json(
       {
@@ -183,7 +185,7 @@ export const mountCatalogueRoute = (
   router.openapi(route, async (c) => {
     const catalogue = await translations.catalogue(c.req.valid('param').locale);
     c.header('ETag', catalogue.etag);
-    c.header('Cache-Control', CACHE_CONTROL);
+    cacheFor(c, CACHE_CONTROL);
     c.header('Vary', 'Accept-Encoding');
     if (matchesIfNoneMatch(c.req.header('if-none-match'), catalogue.etag)) {
       return c.body(null, 304);

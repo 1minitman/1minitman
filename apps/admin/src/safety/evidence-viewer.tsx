@@ -1,5 +1,5 @@
 import { Button, ConfirmDialog, Notice } from '@1minitman/ui-web';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { isStepUpCancelled, useStepUp } from '../auth/step-up';
 import { formatDayTime } from '../auth/format';
 import { api } from '../lib/api';
@@ -212,13 +212,22 @@ export function EvidenceViewer({
     };
   }, []);
 
+  // P-1079 (TRX-855): "Show" goes away once pressed, so focus moves to the content it uncovered
+  // rather than dropping to the page.
+  const content = useRef<HTMLDivElement>(null);
+  const [revealed, setRevealed] = useState(0);
+  useEffect(() => {
+    if (revealed > 0) content.current?.focus();
+  }, [revealed]);
+  const viewingId = useId();
+
   const mark = `${evidence.watermark.display_name} · ${formatDayTime(evidence.watermark.opened_at)}`;
   const block = (event: { preventDefault: () => void }) => event.preventDefault();
 
   return (
     <div className="mt-3" data-testid="evidence.viewer">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-body-sm text-fg-2">
+        <p id={viewingId} className="text-body-sm text-fg-2">
           {t('admin.evidence.viewing', {
             ref: evidence.ref,
             minutes: evidence.idle_close_minutes,
@@ -236,6 +245,10 @@ export function EvidenceViewer({
         data-testid="evidence.frame"
       >
         <div
+          ref={content}
+          role="group"
+          aria-labelledby={viewingId}
+          tabIndex={-1}
           className={blurred ? 'pointer-events-none blur-lg' : undefined}
           aria-hidden={blurred}
           data-testid="evidence.content"
@@ -258,7 +271,13 @@ export function EvidenceViewer({
         <Watermark text={mark} />
         {blurred ? (
           <div className="absolute inset-0 flex items-center justify-center">
-            <Button onClick={() => setBlurred(false)} data-testid="evidence.reveal">
+            <Button
+              onClick={() => {
+                setBlurred(false);
+                setRevealed((count) => count + 1);
+              }}
+              data-testid="evidence.reveal"
+            >
               {t('admin.evidence.reveal')}
             </Button>
           </div>

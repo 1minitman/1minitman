@@ -3,6 +3,7 @@ import { createDatabase, type Database } from '@1minitman/db';
 import postgres from 'postgres';
 import type { AuditContext, Scope } from '../admin-access';
 import { postgresHelpStore } from '../help';
+import { postgresSupportStore } from '../support';
 import {
   postgresAdminHelpStore,
   postgresFeedbackStore,
@@ -15,8 +16,8 @@ import {
 // workflow triggers, the member help centre (#530's store) reading the live revision; the
 // two-person rule for approval and publication; the safety category's reviewer; the native review
 // of pcm and fr; an edit returning a published article to draft with a new version; support macros
-// apart from the safety ones; feedback in the admin's scope with its weeks. Each write's audit row is
-// checked. Fixtures are written by the owner and removed afterwards (the audit log stays).
+// apart from the safety ones; feedback in the admin's scope with its weeks; "No, then a chat" per
+// article (P-1208, GAP-MOD14-63). Each write's audit row is checked. Fixtures are written by the owner and removed afterwards (the audit log stays).
 
 const adminUrl = process.env.ADMIN_DATABASE_URL;
 const memberUrl = process.env.DATABASE_URL;
@@ -48,6 +49,8 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
 
   afterAll(async () => {
     if (articles.length > 0) {
+      await owner`DELETE FROM support_tickets WHERE help_article_id = ANY(${literal(articles)}::uuid[])`;
+      await owner`DELETE FROM help_article_votes WHERE article_id = ANY(${literal(articles)}::uuid[])`;
       // Clean-up only: content_revisions is append-only (as in the member help suite).
       await owner.begin(async (tx) => {
         await tx`SET LOCAL session_replication_role = replica`;
@@ -59,7 +62,10 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     await owner`DELETE FROM help_categories WHERE key LIKE ${`t%_${run}`}`;
     await owner`DELETE FROM admin_macros WHERE name LIKE ${`t ${run} %`}`;
     await owner`DELETE FROM feedback WHERE screen_code = ${`t_${run}`}`;
-    if (users.length > 0) await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
+    if (users.length > 0) {
+      await owner`DELETE FROM support_client_ids WHERE user_id = ANY(${literal(users)}::uuid[])`;
+      await owner`DELETE FROM users WHERE id = ANY(${literal(users)}::uuid[])`;
+    }
     await owner.end();
     await admin.close();
     await member.close();
@@ -111,13 +117,14 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
   const draft = async (
     editor: string,
     name: string,
-    extra: { locale?: 'en' | 'pcm' | 'fr'; category?: string } = {},
+    extra: { locale?: 'en' | 'pcm' | 'fr'; category?: string; audience?: 'member' | 'staff' } = {},
   ) => {
     const row = await help().createArticle(actor(editor), {
       category_key: extra.category ?? category,
       slug: `t-${run}-${name}`,
       locale: extra.locale ?? 'en',
       title: `Article ${name}`,
+      ...(extra.audience ? { audience: extra.audience } : {}),
       summary: 'A short summary',
       steps: ['Open settings', 'Tap help'],
     });
@@ -441,6 +448,100 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     ]);
   });
 
+  test('staff help (P-1201): A27 writes and filters the audience; the staff reads serve live staff articles only, the member reads never', async () => {
+    const editor = await newAdmin('Ngozi');
+    const reviewer = await newAdmin('Obi');
+    const live = async (row: { id: string }) => {
+      await help().step(actor(editor), row.id, 'submit');
+      await help().step(actor(reviewer, 'content.review'), row.id, 'approve');
+      return help().step(actor(reviewer), row.id, 'publish');
+    };
+    const staff = await draft(editor, 'staff', { audience: 'staff' });
+    expect(staff).toMatchObject({ audience: 'staff', status: 'draft' });
+    const memberArticle = await draft(editor, 'member-default');
+    expect(memberArticle.audience).toBe('member');
+    const staffDraft = await draft(editor, 'staff-draft', { audience: 'staff' });
+    const staffGone = await draft(editor, 'staff-gone', { audience: 'staff' });
+
+    // A draft staff article is in A27 but not in the staff reads.
+    const staffIds = async () => (await help().staffArticles()).map((a) => a.id);
+    expect(await staffIds()).not.toContain(staff.id);
+    expect(await help().staffArticle(staff.id)).toBeNull();
+
+    const published = await live(staff);
+    await live(memberArticle);
+    await live(staffGone);
+    await help().step(actor(editor), staffGone.id, 'archive');
+    expect(published.audience).toBe('staff');
+
+    // A27's list filters by audience.
+    const listed = async (audience: 'member' | 'staff') =>
+      (await help().articles({ category, audience }, 50)).map((a) => [a.id, a.audience]);
+    expect(await listed('staff')).toEqual(
+      expect.arrayContaining([
+        [staff.id, 'staff'],
+        [staffDraft.id, 'staff'],
+        [staffGone.id, 'staff'],
+      ]),
+    );
+    // Other tests' articles share the category: every row is checked by its audience.
+    expect((await listed('staff')).every(([, audience]) => audience === 'staff')).toBe(true);
+    expect((await listed('staff')).map(([id]) => id)).not.toContain(memberArticle.id);
+    const members = await listed('member');
+    expect(members.every(([, audience]) => audience === 'member')).toBe(true);
+    expect(members.map(([id]) => id)).toContain(memberArticle.id);
+    for (const id of [staff.id, staffDraft.id, staffGone.id]) {
+      expect(members.map(([row]) => row)).not.toContain(id);
+    }
+
+    // The staff reads: the live staff article, from its live revision; never a draft, an archived
+    // article or a member article.
+    const ids = await staffIds();
+    expect(ids).toContain(staff.id);
+    for (const id of [staffDraft.id, staffGone.id, memberArticle.id]) expect(ids).not.toContain(id);
+    const read = await help().staffArticle(staff.id);
+    expect(read).toEqual({
+      id: staff.id,
+      slug: `t-${run}-staff`,
+      locale: 'en',
+      category_key: category,
+      title: 'Article staff',
+      summary: 'A short summary',
+      last_reviewed_at: expect.any(String),
+      steps: ['Open settings', 'Tap help'],
+      body_md: null,
+    });
+    for (const id of [staffDraft.id, staffGone.id, memberArticle.id]) {
+      expect(await help().staffArticle(id)).toBeNull();
+    }
+    expect(await help().staffArticle('00000000-0000-4000-8000-000000000000')).toBeNull();
+
+    // The member reads never see it.
+    const memberHelp = postgresHelpStore(member);
+    expect(await memberHelp.get(`t-${run}-staff`, 'en')).toBeNull();
+    const memberSlugs = (
+      await memberHelp.list({ locale: 'en', words: [], categoryKey: category }, 50)
+    ).map((a) => a.slug);
+    expect(memberSlugs).toContain(`t-${run}-member-default`);
+    expect(memberSlugs).not.toContain(`t-${run}-staff`);
+
+    // An edit that moves it to member is audited with the audience and serves nobody until it is
+    // published again as a member article.
+    const moved = await help().patchArticle(actor(editor), staff.id, '1', { audience: 'member' });
+    expect(moved).toMatchObject({ audience: 'member', status: 'draft', version: 2 });
+    expect(await help().staffArticle(staff.id)).toBeNull();
+    expect(await memberHelp.get(`t-${run}-staff`, 'en')).toBeNull();
+    await live(moved);
+    expect((await memberHelp.get(`t-${run}-staff`, 'en'))?.title).toBe('Article staff');
+    const [update] = await owner<{ before: unknown; after: unknown }[]>`
+      SELECT before, after FROM admin_audit_log
+       WHERE target_type = 'help_articles' AND target_id = ${staff.id}
+         AND action = 'help.article.update'`;
+    // Only changed fields are kept (DEC-054); the audience is a plain value.
+    expect(update!.before).toMatchObject({ audience: 'staff' });
+    expect(update!.after).toMatchObject({ audience: 'member' });
+  });
+
   test('support macros: create, change and delete with {nickname}; a name in use is 409; safety macros never seen', async () => {
     const manager = await newAdmin('Nneka');
     const ctx = actor(manager, 'macros.manage');
@@ -589,5 +690,54 @@ describe.skipIf(!adminUrl || !memberUrl || !ownerUrl)('help admin on PostgreSQL'
     expect(await store.weekly(NG, { screen })).toEqual([
       { week: '2026-W50', week_start: '2026-12-07', count: 2, average_rating: 3.5 },
     ]);
+  });
+
+  test('GAP-MOD14-63: an article’s helpful_no_then_chat counts its No votes followed by a chat, in the read and the list', async () => {
+    const editor = await newAdmin('Dayo');
+    const created = await draft(editor, 'nochat');
+    const other = await draft(editor, 'nochat-other');
+    expect(created.helpful_no_then_chat).toBe(0);
+    const [a, b, c, d] = [
+      await newMember('NG'),
+      await newMember('NG'),
+      await newMember('NG'),
+      await newMember('NG'),
+    ];
+    const votes: [string, string | null, boolean, boolean][] = [
+      [created.id, a, false, true], // counted
+      [created.id, b, false, false], // a No with no chat
+      [created.id, c, true, true], // a Yes is never counted, chat or not
+      [created.id, null, false, true], // a visitor's No then chat: counted
+      [other.id, a, false, true], // another article's
+    ];
+    for (const [article, user, helpful, chat] of votes) {
+      const hash = user ? null : new Uint8Array(32).fill(7);
+      await owner`
+        INSERT INTO help_article_votes (article_id, user_id, anon_device_hash, helpful, opened_chat)
+        VALUES (${article}::uuid, ${user}::uuid, ${hash}, ${helpful}, ${chat})`;
+    }
+    const count = async (id: string) => ({
+      read: (await help().article(id))!.helpful_no_then_chat,
+      list: (await help().articles({ category, status: 'draft' }, 50)).find((x) => x.id === id)!
+        .helpful_no_then_chat,
+    });
+    expect(await count(created.id)).toEqual({ read: 2, list: 2 });
+    expect(await count(other.id)).toEqual({ read: 1, list: 1 });
+
+    // The server's own mark: b opens a member chat from the article, b's No now counts.
+    await postgresSupportStore(member).open(b, {
+      clientId: crypto.randomUUID(),
+      body: 'The article did not help',
+      helpArticleId: created.id,
+    });
+    expect(await count(created.id)).toEqual({ read: 3, list: 3 });
+    // d, with no vote, opening a chat from it counts nothing.
+    await postgresSupportStore(member).open(d, {
+      clientId: crypto.randomUUID(),
+      body: 'Help',
+      helpArticleId: created.id,
+    });
+    expect(await count(created.id)).toEqual({ read: 3, list: 3 });
+    expect(await count(other.id)).toEqual({ read: 1, list: 1 });
   });
 });

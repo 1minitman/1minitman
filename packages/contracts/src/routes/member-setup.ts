@@ -55,9 +55,10 @@ export const locationRoute = createRoute({
   description:
     'C6 and OB3. During sign-up the city decides (GAP-MOD03-57): live saves; beta needs an ' +
     'invite (403 `invite_required`); waitlist, a city in no market, or no city within 50 km is ' +
-    '403 `market_waitlist` and nothing is saved. An active member’s move is always saved.',
+    '403 `market_waitlist` and nothing is saved. An active member’s move is always saved. ' +
+    '20 saves an hour per member (`member.location`; 429 `rate_limited`).',
   security: MEMBER_TOKEN_SECURITY,
-  [RATE_LIMIT_POLICY_EXTENSION]: null,
+  [RATE_LIMIT_POLICY_EXTENSION]: 'member.location',
   request: {
     body: { content: { 'application/json': { schema: LocationRequestSchema } }, required: true },
   },
@@ -69,6 +70,7 @@ export const locationRoute = createRoute({
       'market_waitlist',
       'illegal_state',
       'dependency_unavailable',
+      'rate_limited',
     ),
     200: {
       description: 'Saved.',

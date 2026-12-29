@@ -50,7 +50,6 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     effect_key: string | null;
     meetup_id: string | null;
     safety_verdict: string;
-    safety_flags: string[];
     created_at: string;
     cursor_key: string;
     deleted_at: string | null;
@@ -61,7 +60,7 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     sql`
     SELECT m.id::text AS id, m.sender_id::text AS sender_id, m.kind::text AS kind, m.body,
            m.reply_to_id::text AS reply_to_id, m.effect_key, m.meetup_id::text AS meetup_id,
-           m.safety_verdict::text AS safety_verdict, m.safety_flags,
+           m.safety_verdict::text AS safety_verdict,
            ${iso(sql`m.created_at`)} AS created_at, ${micros(sql`m.created_at`)} AS cursor_key,
            ${iso(sql`m.deleted_at`)} AS deleted_at,
            coalesce((SELECT json_agg(json_build_object(
@@ -92,7 +91,6 @@ const messagesOf = async (tx: Tx, conversationId: string, where: SQL, limit: num
     effectKey: r.effect_key,
     meetupId: r.meetup_id,
     safetyVerdict: r.safety_verdict,
-    safetyFlags: r.safety_flags,
     createdAt: r.created_at,
     cursorKey: r.cursor_key,
     deletedAt: r.deleted_at,
@@ -192,7 +190,10 @@ export const postgresChatReader = (database: Database): ChatReader => {
               FROM conversations c
               JOIN conversation_participants cp
                 ON cp.conversation_id = c.id AND cp.user_id = ${memberId}::uuid
-             WHERE c.state <> 'closed' AND cp.hidden_at IS NULL ${scope}
+             -- P-1145: closed_at IS NULL, not state <> 'closed' (the same rows by the conversations
+             -- CHECK): that predicate matches uq_conv_live_pair, which the planner then scans whole
+             -- under the member read policy (migration 0334).
+             WHERE c.closed_at IS NULL AND cp.hidden_at IS NULL ${scope}
           ), hits AS (
             SELECT m.id AS conversation_id, m.other, 'nickname' AS matched, NULL::uuid AS message_id,
                    NULL::text AS body, NULL::timestamptz AS message_created_at,

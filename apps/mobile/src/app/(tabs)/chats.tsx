@@ -2,8 +2,8 @@ import { CONVERSATION_SEARCH_MAX } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { memo, useEffect, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import {
@@ -28,6 +28,10 @@ import { useRequestsList } from '@/lib/use-requests';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { SEARCH_MIN, searchKey, threadCalls, type SearchHit } from '@/lib/thread';
 import { usePreferencesStore } from '@/stores/preferences';
+import { RemoteImage } from '@/components/remote-image';
+import { useFocusOnMount } from '@/lib/a11y-focus';
+import { avatar, avatarOf } from '@/lib/photo';
+import { useLoadState } from '@/lib/load-state';
 
 /**
  * D8 Chats with ES3 (MOD-08-MOB-01, P-0811). The fresh matches row (`GET /v1/matches`, with the
@@ -47,6 +51,8 @@ import { usePreferencesStore } from '@/stores/preferences';
 const SEARCH_PAUSE_MS = 300;
 
 export default function ChatsScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
@@ -167,9 +173,11 @@ export default function ChatsScreen() {
     );
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const pageLoad = useLoadState(page);
   const conversations = () => {
     if (searching) return results();
-    if (page.isPending) {
+    if (pageLoad.waiting) {
       return (
         <View className="gap-3" testID="chats.loading">
           <Skeleton className="h-16 w-full rounded" />
@@ -178,15 +186,15 @@ export default function ChatsScreen() {
         </View>
       );
     }
-    if (page.error && rows.length === 0) {
+    if (pageLoad.error && rows.length === 0) {
       return (
         <View className="gap-3">
-          <ErrorText testID="chats.error">{errorText(t, toAppError(page.error))}</ErrorText>
+          <ErrorText testID="chats.error">{errorText(t, pageLoad.error)}</ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="chats.retry"
-            onPress={() => void page.refetch()}
+            onPress={pageLoad.retry}
           />
         </View>
       );
@@ -231,7 +239,7 @@ export default function ChatsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D8">
       <ScrollView contentContainerClassName="grow px-4 pb-8">
-        <Text variant="h2" className="pt-2">
+        <Text ref={titleRef} variant="h2" className="pt-2" accessibilityRole="header">
           {t('chats.title')}
         </Text>
         {online === false && page.data ? (
@@ -311,8 +319,8 @@ const FreshTile = ({ match, now }: { match: FreshMatch; now: number }) => {
       testID={`chats.fresh.${match.id}`}
     >
       <View className="h-16 w-16 overflow-hidden rounded-full bg-border">
-        {match.other.photo_url ? (
-          <Image source={{ uri: match.other.photo_url }} className="h-full w-full" />
+        {avatarOf(match.other) ? (
+          <RemoteImage {...avatarOf(match.other)!} className="h-full w-full" />
         ) : null}
       </View>
       <Text variant="caption" numberOfLines={1}>
@@ -366,7 +374,17 @@ const SearchRow = ({ hit, now, locale }: { hit: SearchHit; now: number; locale: 
  * count, muted, read-only. A button read as one element with name, unread count and time
  * (PLAN §6); it opens the thread (D9), or H8 while it is still a request (P-0815).
  */
-const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; locale: string }) => {
+const ChatRowView = ({
+  row,
+  now,
+  locale,
+}: {
+  row: ConversationRow;
+  now: number;
+  locale: string;
+}) => {
+  // P-1104: the 256 px avatar size, cached by the photo's media id.
+  const rowAvatar = avatar(row.other_photo_url, row.other_photo_variants, row.other_photo_media_id);
   const t = useTranslate();
   const router = useRouter();
   const name = row.other_nickname ?? t('chats.hiddenMember');
@@ -389,8 +407,12 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
       testID={`chats.row.${row.conversation_id}`}
     >
       <View className="h-12 w-12 overflow-hidden rounded-full bg-border">
-        {row.other_photo_url ? (
-          <Image source={{ uri: row.other_photo_url }} className="h-full w-full" />
+        {rowAvatar ? (
+          <RemoteImage
+            {...rowAvatar}
+            className="h-full w-full"
+            testID={`chats.row.${row.conversation_id}.photo`}
+          />
         ) : null}
       </View>
       <View className="flex-1 gap-0.5">
@@ -435,3 +457,6 @@ const ChatRow = ({ row, now, locale }: { row: ConversationRow; now: number; loca
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const ChatRow = memo(ChatRowView);

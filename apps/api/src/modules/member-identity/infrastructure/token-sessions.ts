@@ -79,8 +79,14 @@ export interface SessionTokens {
    * lifetime is not configured.
    */
   startSession(tx: Tx, input: StartSessionInput): Promise<TokenPair>;
-  /** Rotates a refresh token; a refusal names the 401 code. */
-  refresh(refreshToken: string): Promise<TokenPair | { refused: RefreshRefusal }>;
+  /**
+   * Rotates a refresh token; a refusal names the 401 code. A `token_reuse` refusal names the
+   * session it ended (`sessionId`, from the token's own row), for the warn line of 1MM-STD-13
+   * section 7.3 (P-1088).
+   */
+  refresh(
+    refreshToken: string,
+  ): Promise<TokenPair | { refused: RefreshRefusal; sessionId?: string }>;
   /**
    * Ends sessions of a member inside the caller's transaction and returns their ids; call
    * `deny()` with them after the commit. `sessionIds` limits it to those; `except` keeps one.
@@ -131,6 +137,15 @@ const withTimeout = async <T>(
   } finally {
     clearTimeout(timer);
   }
+};
+
+/**
+ * P-1159 (TRX-933): `users.last_active_at` for the member of this transaction, written at most
+ * once in 15 minutes by `touch_member_activity()` (migration 0337), which reads the member from
+ * the transaction (`app.user_id`), never from an argument.
+ */
+export const touchMemberActivity = async (tx: Tx): Promise<void> => {
+  await tx.execute(sql`SELECT touch_member_activity()`);
 };
 
 /** Inserts a refresh token of the session, ending at most at the session's absolute end. */
@@ -211,6 +226,8 @@ export const createSessionTokens = (deps: {
   return {
     async startSession(tx, input) {
       const opened = await openSession(tx, input);
+      // P-1159 (TRX-933): a member who signs in is active now (at most once in 15 minutes).
+      await touchMemberActivity(tx);
       return pairOf(input.memberId, opened.sessionId, input.clientKind, opened.refresh);
     },
 
@@ -294,6 +311,8 @@ export const createSessionTokens = (deps: {
         await tx.execute(
           sql`UPDATE sessions SET last_used_at = now() WHERE id = ${row.session_id}::uuid`,
         );
+        // P-1159: an app in use refreshes about every 15 minutes (the access token's life).
+        await touchMemberActivity(tx);
         // The session's own kind, fixed at sign-in: a refresh never reads the request's mode.
         return { pair: pairOf(memberId, row.session_id, row.client_kind, next) };
       });
@@ -312,7 +331,9 @@ export const createSessionTokens = (deps: {
           });
         }
       }
-      return { refused: outcome.refused };
+      return outcome.reused
+        ? { refused: outcome.refused, sessionId: outcome.reused }
+        : { refused: outcome.refused };
     },
 
     async revoke(tx, input) {

@@ -210,6 +210,54 @@ describe.skipIf(!memberUrl || !ownerUrl)('meet-ups on PostgreSQL', () => {
     expect((await m.detail(host, ev.id)).going_count).toBe(2);
   });
 
+  // P-1069 (TRX-845; P-1068 survey): respond_meetup() locks the meet-up row before it counts who
+  // is going (0154:250, 318-321). Two members answer going at once for the last place.
+  test('RSVP capacity under a race: two going at once with one place left; one is going, the other is refused full (P-1069)', async () => {
+    const [host, c, d] = [await person(), await person(), await person()];
+    const [group] = await owner<{ id: string }[]>`
+      INSERT INTO groups (owner_id, name, status, guidelines_accepted_at)
+      VALUES (${host}, ${`Racers ${word}`}, 'active', now()) RETURNING id::text AS id`;
+    for (const [member, role] of [
+      [host, 'owner'],
+      [c, 'member'],
+      [d, 'member'],
+    ] as const) {
+      await owner`
+        INSERT INTO group_members (group_id, user_id, role, status, joined_at)
+        VALUES (${group!.id}, ${member}, ${role}::group_role_t, 'active', now())`;
+    }
+    const m = meetups();
+    // The creator is going, so a capacity of 2 leaves one place.
+    const ev = await m.create(host, {
+      kind: 'group',
+      title: 'Last place',
+      venue_id: venue,
+      starts_at: inHours(72),
+      group_id: group!.id,
+      capacity: 2,
+      join_rule: 'any_member',
+      share_with_trusted: false,
+    });
+    const outcomes = await Promise.allSettled(
+      [c, d].map((who) => m.respond(who, ev.id, { status: 'going', added_to_calendar: false })),
+    );
+    const refused = outcomes.filter((o) => o.status === 'rejected');
+    const [going] = await owner<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM meetup_rsvps WHERE meetup_id = ${ev.id}::uuid AND status = 'going'`;
+    expect({
+      fulfilled: outcomes.filter((o) => o.status === 'fulfilled').length,
+      refused: refused.map((o) => ({
+        code: (o.reason as { code?: string }).code,
+        detail: (o.reason as { details?: { detail?: string } }).details?.detail,
+      })),
+      going: going!.n,
+    }).toEqual({
+      fulfilled: 1,
+      refused: [{ code: 'illegal_state', detail: 'The event is full.' }],
+      going: 2,
+    });
+  });
+
   test('rule 29: cancelMeetupsForPair cancels the actor’s open dates with the other member only', async () => {
     const [a, b, c] = [await person(), await person(), await person()];
     const ab = await chat(a, b);

@@ -2,12 +2,11 @@ import { GROUP_NAME_MAX, GROUP_TOPICS } from '@1minitman/contracts';
 import { Button, Skeleton, Text, TextField } from '@1minitman/ui-native';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { memo, useEffect, useState, type ComponentRef } from 'react';
+import { Pressable, ScrollView, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { rowTime } from '@/lib/chats';
-import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import {
   GROUP_LIST_EVENTS,
@@ -26,6 +25,8 @@ import { useRefetchOnFocus } from '@/lib/intros';
 import { useIsOnline } from '@/lib/network';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useLoadState } from '@/lib/load-state';
 
 /** One list (mine, or the ones to discover), paged, kept current while the socket is down. */
 const useGroupsList = (query: GroupsQuery) => {
@@ -50,6 +51,8 @@ const useGroupsList = (query: GroupsQuery) => {
  * no distance is shown (ordering only, coordinator, 22 Dec 2026). Copy: GAP-MOD12-50.
  */
 export default function GroupsScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const queryClient = useQueryClient();
   const locale = usePreferencesStore((state) => state.locale);
@@ -86,8 +89,10 @@ export default function GroupsScreen() {
   const myGroups = (mine.data?.pages ?? []).flatMap((page) => page.items);
   const found = (discover.data?.pages ?? []).flatMap((page) => page.items);
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const discoverLoad = useLoadState(discover);
   const discoverBody = () => {
-    if (discover.isPending) {
+    if (discoverLoad.waiting) {
       return (
         <View className="gap-3" testID="groups.loading">
           <Skeleton className="h-16 w-full rounded" />
@@ -95,19 +100,19 @@ export default function GroupsScreen() {
         </View>
       );
     }
-    if (discover.error && found.length === 0) {
+    if (discoverLoad.error && found.length === 0) {
       // P-1013 (TRX-789) M6: groups turned off (404 `feature_disabled`, a flag race) say so with no
       // Retry, which could not succeed.
-      const featureOff = toAppError(discover.error).reason === 'feature_disabled';
+      const featureOff = discoverLoad.error.reason === 'feature_disabled';
       return (
         <View className="gap-3">
-          <ErrorText testID="groups.error">{errorText(t, toAppError(discover.error))}</ErrorText>
+          <ErrorText testID="groups.error">{errorText(t, discoverLoad.error)}</ErrorText>
           {featureOff ? null : (
             <Button
               label={t('common.retry')}
               variant="secondary"
               testID="groups.retry"
-              onPress={() => void discover.refetch()}
+              onPress={discoverLoad.retry}
             />
           )}
         </View>
@@ -116,12 +121,8 @@ export default function GroupsScreen() {
     if (found.length === 0) {
       // ES4: nothing nearby, or nothing matching the search (creating one waits for MOB-02).
       return (
-        <View
-          className="gap-1"
-          accessibilityLiveRegion="polite"
-          testID={searched ? 'groups.es4.search' : 'groups.es4.none'}
-        >
-          <Text variant="h3">
+        <View className="gap-1" testID={searched ? 'groups.es4.search' : 'groups.es4.none'}>
+          <Text variant="h3" accessibilityLiveRegion="polite">
             {searched
               ? fillMessage(t('groups.es4.search'), { query: searched })
               : t('groups.es4.none')}
@@ -153,7 +154,7 @@ export default function GroupsScreen() {
   return (
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D12">
       <ScrollView contentContainerClassName="grow gap-4 px-4 pb-8">
-        <Text variant="h2" className="pt-2" accessibilityRole="header">
+        <Text ref={titleRef} variant="h2" className="pt-2" accessibilityRole="header">
           {t('groups.title')}
         </Text>
         {online === false && discover.data ? (
@@ -199,7 +200,7 @@ export default function GroupsScreen() {
                   accessibilityRole="radio"
                   accessibilityState={{ checked: topic === key }}
                   className={`min-h-12 justify-center rounded-full px-3 ${
-                    topic === key ? 'bg-inverse-bg' : 'border border-border'
+                    topic === key ? 'bg-inverse-bg' : 'border border-border-strong'
                   }`}
                   onPress={() => {
                     select();
@@ -227,10 +228,10 @@ export default function GroupsScreen() {
  * (P-0868). No distance is shown. The icon is a generic one while the icon set is not
  * chosen (GAP-MOD12-26).
  */
-const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
+const GroupRowView = ({ group, mine = false }: { group: GroupCard; mine?: boolean }) => {
   const t = useTranslate();
   const router = useRouter();
-  const members = fillMessage(t('groups.members'), { count: group.member_count });
+  const members = fillMessage(t('groups.memberCount'), { count: group.member_count });
   const unread = mine && group.my && group.my.unread_count > 0 ? group.my.unread_count : 0;
   const pending = group.my?.status === 'pending_approval';
   const label = [
@@ -278,3 +279,6 @@ const GroupRow = ({ group, mine = false }: { group: GroupCard; mine?: boolean })
     </Pressable>
   );
 };
+
+/** P-1103 (survey P-1097 item 2a): redrawn only when its own props change. */
+const GroupRow = memo(GroupRowView);

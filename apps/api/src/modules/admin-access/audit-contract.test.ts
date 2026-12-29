@@ -1207,6 +1207,16 @@ const AUDIT_CONTRACT: Record<string, Row> = {
   // investor document's finance sign-off are one audited transaction each.
   ...cmsResource('/cms/stories', 'story', { proof: A29_STORIES }),
   'POST /admin/v1/cms/stories/{id}/withdraw': mod15('cms.story.withdraw', A29_STORIES),
+  // P-1187 (TRX-961): a share's photos promoted into its story (one row; a repeat that changes
+  // nothing writes none), and one removed before the story is published.
+  'POST /admin/v1/cms/stories/{id}/photos': mod15(
+    'cms.story.photos_promote',
+    'cms/story-photos.integration.test.ts',
+  ),
+  'DELETE /admin/v1/cms/stories/{id}/photos/{mediaId}': mod15(
+    'cms.story.photos_unpromote',
+    'cms/story-photos.integration.test.ts',
+  ),
   ...cmsResource('/cms/careers', 'job', { localised: false, proof: A29_STORIES }),
   ...cmsResource('/cms/investors', 'investor_document', { localised: false, proof: A29_STORIES }),
   'POST /admin/v1/cms/investors/{id}/finance-signoff': mod15(
@@ -1722,6 +1732,50 @@ const MEMBER_VIEW_READ_AUDITS: Record<string, Row> = {
   ),
 };
 
+/**
+ * P-1042 (TRX-818; survey P-1040, THR-55): the reads outside Member 360 that show a member's case,
+ * report, appeal, escalation, dispute, media or member-filtered billing write `member.view` naming
+ * each member shown; a refusal or an unknown id writes none. Each row names a plain test; the proofs
+ * are checked whatever the module.
+ */
+const SAFETY_REPORTS = '../safety-reports/safety-reports.integration.test.ts › ';
+const memberView = (module: Row['module'], proof: string): Row => ({
+  module,
+  writes: [[], ['member.view']],
+  proof,
+});
+const BILLING_LIST_PROOF = `${BILLING}P-1042: billing lists filtered by user_id write member.view naming the member`;
+const MEMBER_VIEW_READ_AUDITS: Record<string, Row> = {
+  'GET /admin/v1/cases/{id}': memberView(
+    'MOD-09',
+    '../safety-cases/safety-cases.integration.test.ts › the list filters and the detail: member.view is written for the subject',
+  ),
+  'GET /admin/v1/reports/{id}': memberView(
+    'MOD-09',
+    `${SAFETY_REPORTS}P-1042 (TRX-818) M4: each detail open writes member.view for the reporter and the reported member; a 404 writes none`,
+  ),
+  'GET /admin/v1/appeals/{id}': memberView(
+    'MOD-09',
+    '../safety-appeals/safety-appeals.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member; the list and a 404 write none',
+  ),
+  'GET /admin/v1/escalations/{id}': memberView(
+    'MOD-13',
+    '../meetups/escalations.integration.test.ts › P-1042 (TRX-818) M4: each detail open writes member.view for the member and the other member of a date; the queue and a 404 write none',
+  ),
+  'GET /admin/v1/billing/disputes/{id}': memberView(
+    'MOD-10',
+    '../billing/disputes.integration.test.ts › P-1042: opening a dispute or building its pack writes member.view for the member',
+  ),
+  'GET /admin/v1/billing/subscriptions': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/billing/transactions': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/billing/invoices': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/trials': memberView('MOD-10', BILLING_LIST_PROOF),
+  'GET /admin/v1/media/{id}': memberView(
+    'MOD-11',
+    '../media-moderation/moderation.integration.test.ts › detail: the media, its cases, a preview of the reviewed rendition; 404 out of scope',
+  ),
+};
+
 /** Every write under `/admin/v1` in the built admin document, as `METHOD /path{template}`. */
 const adminWrites = (doc: { paths?: Record<string, unknown> }): string[] =>
   Object.entries(doc.paths ?? {})
@@ -1795,7 +1849,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A34's export request (P-0965).
     // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
     // Plus MOD-15-API-06's investor document grant and its revocation (P-0871).
-    expect(writes.length).toBe(371);
+    // Plus P-1187's story photo promotion and removal.
+    expect(writes.length).toBe(373);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

@@ -35,10 +35,19 @@
   "site.banner.dismiss": "Dismiss announcement",
   "site.banner.offline": "You’re offline. Pages you opened are still here.",
   "site.banner.status": "Status",
+  "site.banner.until_time": "{time} WAT (UTC+1), {day}",
   "site.forms.paused": "Forms are paused for now. Try again later.",
   "site.forms.paused_until": "Forms are paused until {time}. Try again then.",
   "site.language.label": "Language: {language}",
   "site.language.untranslated": "(English)",
   "site.language.suggest": "Read this in {language}?",
-  "site.language.suggest_dismiss": "No, thanks"
+  "site.language.suggest_dismiss": "No, thanks",
+  "site.home.title": "1minitman · Meet real people who won't waste your time",
+  "site.home.description": "1minitman is a dating app for people who are serious: verified members, matched on intentions, and a 1-Minute Intro that respects your time.",
+  "site.home.headline": "Meet real people who won't waste your time.",
+  "site.home.image1Alt": "Two people meeting, drawn in a single ink line",
+  "site.home.image2Alt": "Two people meeting, drawn in a single ink line",
+  "site.header.homeLabel": "1minitman home",
+  "site.header.navLabel": "Main",
+  "site.footer.navLabel": "Legal"
 }

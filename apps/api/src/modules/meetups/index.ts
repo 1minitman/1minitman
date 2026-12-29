@@ -9,6 +9,7 @@ export { createMeetups, type Meetups } from './application/meetups';
 export {
   classifyReply,
   createTwilioSmsWebhookVendor,
+  registerTwilioSmsWebhook,
   TWILIO_SMS_WEBHOOK_PATH,
 } from './infrastructure/twilio-sms-webhook';
 export type { MeetupsStore } from './application/meetup-ports';

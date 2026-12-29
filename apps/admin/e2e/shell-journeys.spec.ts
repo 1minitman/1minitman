@@ -129,16 +129,17 @@ test.describe('navigation', () => {
 });
 
 test.describe('focus order', () => {
-  test('at 1280 px: skip link, brand, search, palette, shortcuts, bell, user menu, navigation, page', async ({
+  test('at 1280 px: skip link, brand, search, palette, shortcuts, help, bell, user menu, navigation, page', async ({
     page,
   }) => {
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 8)).toEqual([
+    expect(await tabOrder(page, 9)).toEqual([
       'Skip to content',
       'shell.brand.home',
       'shell.search',
       'shell.palette.open',
       'shell.shortcuts.open',
+      'shell.help',
       'shell.bell',
       'shell.user.open',
       'shell.nav.group.overview',
@@ -153,16 +154,17 @@ test.describe('focus order', () => {
     expect(await page.evaluate(() => !!document.activeElement?.closest('main'))).toBe(true);
   });
 
-  test('at 375 px: skip link, Menu, brand, palette, bell, user menu, then the page', async ({
+  test('at 375 px: skip link, Menu, brand, palette, help, bell, user menu, then the page', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 375, height: 800 });
     await openShell(page, '/account/preferences');
-    expect(await tabOrder(page, 6)).toEqual([
+    expect(await tabOrder(page, 7)).toEqual([
       'Skip to content',
       'shell.menu.open',
       'shell.brand.home',
       'shell.palette.open',
+      'shell.help',
       'shell.bell',
       'shell.user.open',
     ]);
@@ -245,6 +247,22 @@ test.describe('reflow', () => {
     await expect(palette).toBeVisible();
     const box = (await palette.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+  });
+
+  test('at 320 px the overview status wraps inside <main> (P-1080 (TRX-856))', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openShell(page, '/overview');
+    const status = page.getByTestId('overview.status.api');
+    await expect(status).toContainText('Running');
+    // <main> scrolls on its own, so a too-wide line shows there and not as page scroll.
+    expect(
+      await page.evaluate(() => {
+        const main = document.getElementById('main')!;
+        return main.scrollWidth <= main.clientWidth;
+      }),
+    ).toBe(true);
+    const box = (await status.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(320);
   });
 });
@@ -336,6 +354,22 @@ test.describe('reduced motion', () => {
     await page.getByTestId('shell.palette.open').click();
     await expect(page.getByTestId('shell.palette')).toBeVisible();
     await check('command palette');
+  });
+
+  test('with reduced motion the navigation group chevron turns without a transition (P-1080 (TRX-856))', async ({
+    page,
+  }) => {
+    const chevronTransition = () =>
+      page
+        .getByTestId('shell.nav.group.members')
+        .locator('svg')
+        .last()
+        .evaluate((element) => getComputedStyle(element).transitionProperty);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openShell(page);
+    expect(await chevronTransition()).not.toBe('none');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await expect.poll(chevronTransition).toBe('none');
   });
 });
 

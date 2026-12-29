@@ -26,6 +26,11 @@ import { strengthPlanOf } from './profile';
 export interface PreferencesServiceDeps {
   store: PreferencesStore;
   entitlements: EntitlementResolver;
+  /**
+   * P-1155: after saved preferences, the member's cached deck lists are dropped (discovery's
+   * `redisDeckInvalidation`). Never throws; absent, nothing to drop.
+   */
+  deckChanged?: (memberId: string) => Promise<void>;
 }
 
 export interface OwnAnswers {
@@ -122,7 +127,7 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
       memberId: string,
       input: PreferencesDocument,
     ): Promise<PreferencesDocument> {
-      return deps.store.inTransaction(memberId, async (tx) => {
+      const saved = await deps.store.inTransaction(memberId, async (tx) => {
         const [catalogue, languages, writer] = await Promise.all([
           tx.catalogue(),
           tx.knownLanguages(input.languages),
@@ -133,6 +138,8 @@ export const createPreferencesService = (deps: PreferencesServiceDeps) => {
         await tx.completeUpgradeSteps(PREFERENCES_STEP);
         return (await tx.preferences()) ?? DEFAULT_PREFERENCES;
       });
+      await deps.deckChanged?.(memberId);
+      return saved;
     },
 
     /** `GET /v1/me/preferences` (GAP-MOD07-44): what the PUT answers, or the defaults. */

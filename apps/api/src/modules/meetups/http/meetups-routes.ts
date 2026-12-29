@@ -13,6 +13,7 @@ import { currentMember, type MemberGuards } from '../../../platform/auth/member'
 import { ProblemError } from '../../../platform/errors';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
+import { rateLimit, type RateLimits } from '../../../platform/rate-limit';
 import type { Meetups } from '../application/meetups';
 
 // EV3, EV4 and GC5's meet-up routes (MOD-13-API-03, P-0555), EV5's check-in and "I need help"
@@ -22,6 +23,8 @@ import type { Meetups } from '../application/meetups';
 export interface MeetupsRoutesDeps {
   guards: MemberGuards;
   idempotency: IdempotencyStore;
+  /** P-1050 (TRX-826): `safety.help` on the help request; absent (unit tests), uncapped. */
+  rateLimits?: RateLimits;
   /** Absent (documents, tests of other modules): the routes answer 503. */
   meetups?: Meetups;
 }
@@ -49,6 +52,9 @@ export const mountMeetupsRoutes = (router: Router, deps: MeetupsRoutesDeps): Rou
     member,
   );
   router.on('POST', '/safety/help', member);
+  // P-1050 (TRX-826): the help request (an escalation and a notice each) is capped per member,
+  // as its contract and seeded policy always said (`safety.help`).
+  if (deps.rateLimits) router.on('POST', '/safety/help', rateLimit(deps.rateLimits, 'safety.help'));
 
   router.openapi(meetupCreateRoute, async (c) =>
     c.json((await need().create(currentMember(c).memberId, c.req.valid('json'))) as never, 201),

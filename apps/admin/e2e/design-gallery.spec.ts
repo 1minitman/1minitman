@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { WIDTHS, violations } from './support/axe';
+import { WIDTHS, ruleFindings, violations } from './support/axe';
 import { fontsReady } from './support/fonts';
 
 const openGallery = async (
@@ -76,6 +76,17 @@ test.describe('accessibility', () => {
   }
 });
 
+// P-1181 (P-1174 sweep, axe best practice `empty-table-header`): at phone widths the table's
+// header row is hidden and the select-all box with it; its column header keeps a name.
+test('P-1181: the selection column header keeps a name at 390 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openGallery(page);
+  const header = page.getByRole('columnheader').first();
+  await expect(header.getByRole('checkbox')).toBeHidden();
+  await expect(header).toHaveText(/^Select all \d+ on this page$/);
+  expect(await ruleFindings(page, ['empty-table-header'])).toEqual([]);
+});
+
 test.describe('keyboard only', () => {
   test('data table: arrows move, Space selects, Enter opens the drawer, Esc returns focus to the row', async ({
     page,
@@ -109,8 +120,25 @@ test.describe('keyboard only', () => {
 
     await page.getByRole('button', { name: 'Columns' }).focus();
     await page.keyboard.press('Enter');
-    await page.getByRole('menuitemcheckbox', { name: 'City' }).focus();
+    // Opening from the keyboard focuses the first item that can change (Member cannot be hidden).
+    const city = page.getByRole('menuitemcheckbox', { name: 'City' });
+    await expect(city).toBeFocused();
+    // P-1216 (TRX-990): the menu moves focus for an arrow key in a timer, so each step waits for
+    // focus to land. Without the waits a later key could reach the item the timer then left.
+    // P-1080 (TRX-856): the item the arrow keys reach draws the 2 px focus ring.
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemcheckbox', { name: 'Plan' })).toBeFocused();
+    const focusedRing = await page.evaluate(() => {
+      const item = document.activeElement!;
+      return { role: item.getAttribute('role'), shadow: getComputedStyle(item).boxShadow };
+    });
+    expect(focusedRing.role).toBe('menuitemcheckbox');
+    expect(focusedRing.shadow).toContain('inset');
+    expect(focusedRing.shadow).toContain('0px 0px 0px 2px');
+    await page.keyboard.press('ArrowUp');
+    await expect(city).toBeFocused();
     await page.keyboard.press('Enter');
+    await expect(city).toHaveAttribute('aria-checked', 'false');
     await page.keyboard.press('Escape');
     await expect(page.getByRole('columnheader', { name: 'City' })).toHaveCount(0);
   });
@@ -132,6 +160,9 @@ test.describe('keyboard only', () => {
     await page.keyboard.press('Enter');
     await expect(rows).toHaveCount(5);
     await expect(page.getByRole('button', { name: /^Remove filter/ })).toHaveCount(0);
+    // P-1108: and the search stays empty after its wait.
+    await expect(page.getByRole('searchbox', { name: 'Search members' })).toHaveValue('');
+    await expect(rows).toHaveCount(5);
   });
 
   test('form: a failed submit focuses the first invalid field and lists the failures; a valid one saves', async ({

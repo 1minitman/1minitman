@@ -588,7 +588,8 @@ including those no application role may read, so:
    project is limited to named people with MFA, and every restore is recorded as an incident or
    drill entry (**Recommendation**).
 
-Erasure and backups are covered in [1MM-DB-06](1MM-DB-06-DATA-PROTECTION.md) section 10.
+Erasure and backups are covered in [1MM-DB-06](1MM-DB-06-DATA-PROTECTION.md) section 10; the
+restore runbook's re-erasure step is section 13.3.
 
 ### 13.2 What to monitor
 
@@ -620,6 +621,57 @@ ORDER BY xact_age DESC;
 
 Admin sign-in failures are an application signal, not a database one: `admin_login_attempts`,
 `admin_security_alerts` and policy `admin.login` ([MOD-01](../execution/1MM-EXE-MOD-01-ADMIN-ACCESS-AND-GOVERNANCE.md)).
+
+### 13.3 Restore and re-erasure (P-1060, TRX-836)
+
+A restore brings back members erased after the backup was taken. They must be erased again before
+the database serves traffic ([1MM-DB-06](1MM-DB-06-DATA-PROTECTION.md) section 10.2). The list
+is kept outside the database: `erasure.run` writes one object per executed erasure to the
+`backups` bucket, under `erasure-log/` (the deletion id, the member id and the time; no other
+member data). `account_deletions.erasure_logged_at` records the write; a failed write is retried
+on the next run.
+
+1. Choose the dump. Restore it into an EMPTY database in an isolated environment with
+   `apps/worker/src/cli/restore-dump.ts` (section 13.1 item 3).
+2. Note the dump's time (its key in the bucket says the day; the dump job's log, the minute).
+3. Run `apps/worker/src/cli/replay-erasures.ts --since <the dump's time> --dry-run` against it
+   (`RESTORE_DATABASE_URL`, `APP_ENV` and the `backups` bucket settings). It changes nothing and
+   prints what a real run would do: `wouldReplay`, the members it would erase again. Check that
+   number is plausible for the time since the dump, and that `beforeDump` is 0 (see below).
+4. Before the database serves traffic, run the same command without `--dry-run`. It erases again
+   every member logged after the dump who is not a tombstone, then runs every purge once. Legal
+   holds still apply.
+5. Check the counts it prints. `failed` must be 0. A held erasure counts as failed: confirm the
+   hold is live before the database serves traffic.
+6. Record the restore as an incident or drill entry (section 13.1 item 4), with the counts.
+
+`--since` is required. An entry dated before the dump for a member the restored database holds
+live is never acted on: the dump would already hold that member erased, so the entry is suspect
+(anyone with the `backups` token can write to the bucket). It is counted in `beforeDump` and in
+`failed`, and needs a person to look before the database serves traffic.
+
+The replay is safe to run twice: a second run finds every logged member a tombstone.
+
+Residual risks, both owner items:
+
+- The log's lifecycle rule. Entries must outlive the oldest backup (the monthly copies, 12 months),
+  so about 400 days is proposed. The rule is set on the bucket (OPS-01).
+- A token for the log alone. An R2 token is scoped to a bucket, not to a prefix, so the log uses
+  the `backups` token. A separate bucket with its own token would narrow that access.
+- Signed entries (P-1064, TRX-840). Anyone holding the `backups` token could write an entry that
+  names a member. With `ERASURE_LOG_HMAC_KEY` set on the worker, each entry carries an HMAC of its
+  fields, and the replay refuses any entry without a valid one (`unsigned`, `badSignature`, both
+  counted in `failed`). Setting the key on each hosted environment is an owner item. Entries
+  written before the key was set are unsigned: after setting it, re-sign them by clearing the
+  mark (`UPDATE account_deletions SET erasure_logged_at = NULL WHERE status = 'executed'`), and the
+  next `erasure.run` writes each one again, signed. Until the key is set, the replay relies on
+  `--since` and the dry run, and the worker warns on every run that its entries are unsigned.
+- Rotating the key: set the new key as `ERASURE_LOG_HMAC_KEY` and the old one as
+  `ERASURE_LOG_HMAC_KEY_PREVIOUS` (accepted by the replay, never used to sign), re-sign the entries
+  by clearing the mark as above, and remove the old key only once every entry is re-signed and no
+  restore is under way. The key and the `backups` token sit in the same worker environment, so
+  whoever can read that environment can still sign an entry; the key guards against a leaked or
+  misused bucket token, not a compromised worker.
 
 ## 14. Checklist for a change that touches roles, grants or policies
 

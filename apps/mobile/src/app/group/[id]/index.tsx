@@ -35,10 +35,11 @@ import { errorText, useTranslate } from '@/lib/i18n';
 import { uuidv7 } from '@/lib/id';
 import { useIsOnline } from '@/lib/network';
 import { ENTITLEMENTS_KEY, profileCalls } from '@/lib/profile';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import { useGroupRoom } from '@/lib/use-group-room';
 import { usePreferencesStore } from '@/stores/preferences';
 import { KeyboardSafe } from '@/components/keyboard-safe';
+import { handOffSheet } from '@/lib/safety';
 
 const length = (text: string) => Array.from(text.trim()).length;
 
@@ -60,7 +61,8 @@ const POST_BLOCK_KEYS = {
  * otherwise the reason shows in its place. Long press: one reaction from `groups.reaction_set`
  * (hidden while it is unset, GAP-MOD12-36), Reply, Copy (written, never read), Delete (own, or as
  * the owner or an admin) and Report (someone else's: `group_message`, from `chat_actions`;
- * coordinator, 23 Dec 2026). Opening reads the room up to its newest message, which clears the
+ * coordinator, 23 Dec 2026), and Block {name} (someone else's: H4 with surface `group`; store S18,
+ * P-1194; the server then hides the pair from each other in Groups, rule 19). Opening reads the room up to its newest message, which clears the
  * unread count D12 shows. Anyone not an active member sees the group's description and rules and
  * Join (`public`), Request to join (`ask`, then "Request sent"), or that it is invite-only; never
  * its messages (coordinator, 23 Dec 2026). Not here: pinning and the other admin
@@ -73,7 +75,9 @@ export default function GroupRoomScreen() {
   const locale = usePreferencesStore((state) => state.locale);
   const online = useIsOnline();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me }).data?.id ?? null;
+  const me =
+    useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS }).data?.id ??
+    null;
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
   const { detail, messages, pinned, items, member, refreshLists } = useGroupRoom(id);
   const textMax = useConfig(
@@ -89,6 +93,11 @@ export default function GroupRoomScreen() {
   const [composerError, setComposerError] = useState<string | null>(null);
   const [actionsFor, setActionsFor] = useState<GroupMessage | null>(null);
   const [actionFailed, setActionFailed] = useState<string | null>(null);
+  // P-1103: the same function on every render, so a memoised row redraws only for its own data.
+  const openActions = useCallback((target: Parameters<typeof setActionsFor>[0]) => {
+    setActionFailed(null);
+    setActionsFor(target);
+  }, []);
   const [joining, setJoining] = useState(false);
   const [joinError, setJoinError] = useState<string | null>(null);
   const marked = useRef<string | null>(null);
@@ -271,7 +280,7 @@ export default function GroupRoomScreen() {
         </Text>
         {group ? (
           <Text variant="caption" muted numberOfLines={1} testID="group.subtitle">
-            {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.members'), {
+            {`${t(`groups.topic.${group.topic}`)} · ${fillMessage(t('groups.memberCount'), {
               count: group.member_count,
             })}`}
           </Text>
@@ -523,7 +532,14 @@ export default function GroupRoomScreen() {
         }
         renderItem={({ item: row }) =>
           'pending' in row ? (
-            <PendingRow pending={row.pending} onRetry={(again) => void deliver(again)} />
+            <PendingRow
+              pending={row.pending}
+              onRetry={(again) => void deliver(again)}
+              // P-1184 (TRX-958): a message that failed can be deleted, as in D9 (ES6).
+              onDelete={(gone) =>
+                setPending((all) => all.filter((other) => other.clientMsgId !== gone.clientMsgId))
+              }
+            />
           ) : (
             <GroupMessageRow
               item={row.item}
@@ -531,10 +547,7 @@ export default function GroupRoomScreen() {
               senderName={senderOf(row.item)}
               time={rowTime(row.item.created_at, messages.dataUpdatedAt, locale)}
               quoted={quoteOf(row.item.reply_to_id)}
-              onActions={(target) => {
-                setActionFailed(null);
-                setActionsFor(target);
-              }}
+              onActions={openActions}
             />
           )
         }
@@ -553,7 +566,7 @@ export default function GroupRoomScreen() {
                   key={emoji}
                   accessibilityRole="button"
                   accessibilityLabel={fillMessage(t('chat.reactWith'), { emoji })}
-                  className="rounded-full bg-surface px-3 py-2"
+                  className="min-h-touch justify-center rounded-full bg-surface px-3 py-2"
                   testID={`group.react.${emoji}`}
                   onPress={() => react(actionsFor, emoji)}
                 >
@@ -601,6 +614,7 @@ export default function GroupRoomScreen() {
               onPress={() => {
                 const target = actionsFor;
                 setActionsFor(null);
+                handOffSheet(target.sender_id ?? '', { name: target.sender_nickname ?? '' });
                 router.push({
                   pathname: '/report/[userId]',
                   params: {
@@ -608,8 +622,23 @@ export default function GroupRoomScreen() {
                     context: 'chat_actions',
                     subjectType: 'group_message',
                     subjectId: target.id,
-                    name: target.sender_nickname ?? '',
                   },
+                });
+              }}
+            />
+          ) : null}
+          {actionsFor.sender_id !== null && actionsFor.sender_id !== me ? (
+            <Button
+              label={fillMessage(t('chat.block'), { name: senderOf(actionsFor) })}
+              variant="secondary"
+              testID="group.block"
+              onPress={() => {
+                const target = actionsFor;
+                setActionsFor(null);
+                handOffSheet(target.sender_id ?? '', { name: target.sender_nickname ?? '' });
+                router.push({
+                  pathname: '/block/[userId]',
+                  params: { userId: target.sender_id ?? '', surface: 'group' },
                 });
               }}
             />

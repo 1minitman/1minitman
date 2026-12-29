@@ -21,6 +21,7 @@ import {
   storeNameKey,
   trialStage,
   type MemberBilling,
+  usePurchaseLinkOut,
 } from '@/lib/billing';
 import { useConfig } from '@/lib/config';
 import { toAppError } from '@/lib/errors';
@@ -28,6 +29,8 @@ import { fillMessage } from '@/lib/format';
 import { useRefetchOnFocus } from '@/lib/intros';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
+import { useCaptureProtection } from '@/lib/capture-protection';
+import { useLoadState } from '@/lib/load-state';
 
 type Notice = { text: string; action: string | null; onPress: (() => void) | null };
 
@@ -43,6 +46,8 @@ type Notice = { text: string; action: string | null; onPress: (() => void) | nul
  * Restore purchases waits for the store SDK. From D17's Plan row; read again on focus.
  */
 export default function PlanAndBilling() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const locale = usePreferencesStore((state) => state.locale);
@@ -52,6 +57,7 @@ export default function PlanAndBilling() {
   const webApp = useConfig(BILLING_WEB_APP_KEY, z.url().nullable(), null);
   const go = (route: string) => () => router.push(route as Href);
   const open = (url: string) => () => void Linking.openURL(url).catch(() => undefined);
+  const cardLink = usePurchaseLinkOut();
 
   const noticeOf = (data: MemberBilling): Notice | null => {
     const subscription = data.subscription;
@@ -94,17 +100,21 @@ export default function PlanAndBilling() {
     }
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const billingLoad = useLoadState(billing);
   const body = () => {
-    if (billing.isPending) return <Skeleton className="h-24 w-full rounded" />;
+    if (billingLoad.waiting) return <Skeleton className="h-24 w-full rounded" />;
     if (!billing.data) {
       return (
         <View className="gap-2">
-          <ErrorText testID="billing.error">{errorText(t, toAppError(billing.error))}</ErrorText>
+          <ErrorText testID="billing.error">
+            {errorText(t, billingLoad.error ?? toAppError(billing.error))}
+          </ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="billing.retry"
-            onPress={() => void billing.refetch()}
+            onPress={billingLoad.retry}
           />
         </View>
       );
@@ -134,10 +144,9 @@ export default function PlanAndBilling() {
           <View
             className="gap-2 rounded border border-border p-3"
             accessibilityRole="summary"
-            accessibilityLiveRegion="polite"
             testID={`bl1.notice.${data.banner}`}
           >
-            <Text>{notice.text}</Text>
+            <Text accessibilityLiveRegion="polite">{notice.text}</Text>
             {notice.action && notice.onPress ? (
               <Button
                 label={notice.action}
@@ -166,14 +175,19 @@ export default function PlanAndBilling() {
         {cardLine ? (
           <View className="gap-1" testID="bl1.card">
             <Text>{cardLine}</Text>
-            {webApp ? (
+            {/* P-1110: entering card details is a payment link; only while the link-out is allowed. */}
+            {cardLink ? (
               <Button
                 label={t('billing.card.change')}
                 variant="ghost"
                 testID="bl1.card.change"
-                onPress={open(webApp)}
+                onPress={open(cardLink)}
               />
-            ) : null}
+            ) : (
+              <Text muted testID="bl1.card.manageOnWeb">
+                {t('billing.payment.manageOnWeb')}
+              </Text>
+            )}
           </View>
         ) : null}
         <Button

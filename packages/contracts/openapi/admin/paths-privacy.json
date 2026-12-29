@@ -4800,7 +4800,8 @@
           "user",
           "report",
           "conversation",
-          "contact_submission"
+          "contact_submission",
+          "job_application"
         ]
       },
       "LegalHoldStatus": {

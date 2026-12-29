@@ -1,5 +1,7 @@
-import { enqueueNotification, type Database } from '@1minitman/db';
+import { enqueueNotification, type Database, type Tx } from '@1minitman/db';
 import type { AppLocale } from '@1minitman/contracts';
+import type { ARGUMENT_LINE_COPY } from '@1minitman/i18n';
+import { renderCopy } from '@1minitman/messaging';
 import { sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import type { FieldCipher } from '../../../platform/crypto';
@@ -15,6 +17,18 @@ import { addressHash, newToken, tokenHash } from '../../newsletter';
 // mailed (W08, sealed in the outbox row) and stored only as its hash. While either address has a
 // pending link, nothing is written or sent and the answer is a decoy shaped like a real one (review
 // of #895, H2). No address, name or token is ever logged.
+//
+// P-1179 (TRX-953, GAP-MOD15-30; coordinator, 28 Dec 2026): up to 3 photos, each an unattached
+// `story_photo` upload whose scan is `clean` (409 `media_not_ready` while pending; 422 for one
+// that is not a story photo, unknown, infected or already used), locked before the definer runs
+// and attached to the share's `contact_submissions` row after it (so the scan, `web_uploads.purge`,
+// `contact.retention`, the legal hold and `stories.withdraw` all find them). A suppressed share
+// attaches nothing: its photos stay orphans and `web_uploads.purge` deletes them after 24 h. Each
+// partner's W08 says how many photos there are (`w08.photos`, a placeholder, GAP-MOD15-38), so a
+// confirmation covers them.
+
+/** The photos line of W08 (`ARGUMENT_LINE_COPY`, migration 0343). */
+export const PHOTOS_LINE_KEY = 'w08.photos' satisfies keyof typeof ARGUMENT_LINE_COPY;
 
 /** The column each partner's address is sealed for, per consent row. */
 export const EMAIL_COLUMN = 'story_consents.email_enc';
@@ -32,6 +46,8 @@ export interface StoryShareInput {
   city: string;
   howYouMet: string;
   consents: { text: true; photos: boolean; firstNames: boolean; social: boolean };
+  /** P-1179: `story_photo` uploads, at most 3, none twice; only with `consents.photos`. */
+  photoIds: readonly string[];
   locale: AppLocale;
   ipPrefix: string | null;
 }
@@ -62,6 +78,69 @@ const isInvalid = (error: unknown) => {
   return code === '22023' || code === '23514' || code === '22P02' || code === '22001';
 };
 
+const photosRefused = (message: string) =>
+  new ProblemError('validation', {
+    errors: [{ path: 'photo_ids', code: 'not_allowed', message }],
+  });
+
+/**
+ * Locks the share's photos and checks each: a `story_photo` upload, unattached and clean. An
+ * unknown, other-purpose, infected, wrong-type or used one is 422; a pending one 409.
+ */
+const lockPhotos = async (tx: Pick<Tx, 'execute'>, ids: readonly string[]) => {
+  if (ids.length === 0) return;
+  const rows = (await tx.execute(sql`
+    SELECT id::text AS id, purpose, scan_status AS "scanStatus",
+           attached_to_id IS NOT NULL AS attached
+      FROM web_uploads WHERE id = ANY(${`{${ids.join(',')}}`}::uuid[])
+     ORDER BY id
+       FOR UPDATE`)) as unknown as {
+    id: string;
+    purpose: string;
+    scanStatus: 'pending' | 'clean' | 'infected' | 'rejected_type';
+    attached: boolean;
+  }[];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const id of ids) {
+    const row = byId.get(id);
+    if (!row || row.purpose !== 'story_photo') throw photosRefused('A photo was not found');
+    if (row.attached) throw photosRefused('A photo is already used');
+    if (row.scanStatus === 'infected' || row.scanStatus === 'rejected_type') {
+      throw photosRefused('A photo could not be accepted');
+    }
+    if (row.scanStatus !== 'clean') throw new ProblemError('media_not_ready');
+  }
+};
+
+/**
+ * W08's `photos`: empty without photos; else a space and `w08.photos` for the count, in the
+ * share's locale or else English. Without that copy no partner could be told: 503, nothing written.
+ */
+const photosLine = async (
+  tx: Pick<Tx, 'execute'>,
+  locale: AppLocale,
+  count: number,
+): Promise<string> => {
+  if (count === 0) return '';
+  const [row] = (await tx.execute(sql`
+    SELECT value, is_icu, locale::text AS locale FROM i18n_strings
+     WHERE key = ${PHOTOS_LINE_KEY} AND status = 'published'
+       AND locale IN (${locale}::app_locale, 'en')
+     ORDER BY (locale = ${locale}::app_locale) DESC LIMIT 1`)) as unknown as {
+    value: string;
+    is_icu: boolean;
+    locale: string;
+  }[];
+  const rendered =
+    row &&
+    renderCopy(
+      { value: row.value, isIcu: row.is_icu, locale: row.locale },
+      { count: String(count) },
+    );
+  if (!rendered?.ok) throw new ProblemError('dependency_unavailable');
+  return ` ${rendered.text}`;
+};
+
 export const postgresStoryStore = (database: Database, cipher: FieldCipher | null): StoryStore => ({
   async share(input, logger) {
     // Without a field key nothing could be sealed or sent: refused, as no partner could confirm.
@@ -77,6 +156,8 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
           p2: string;
         }[];
         const { id, p1, p2 } = ids!;
+        await lockPhotos(tx, input.photoIds);
+        const photos = await photosLine(tx, input.locale, input.photoIds.length);
         const tokens = { [p1]: newToken(), [p2]: newToken() };
         const payload = await cipher.encrypt(
           PAYLOAD_COLUMN,
@@ -121,6 +202,15 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
           // A reference from the real sequence, which no submission holds (0262).
           return { reference: row!.reference };
         }
+        if (input.photoIds.length > 0) {
+          const list = `{${input.photoIds.join(',')}}`;
+          await tx.execute(sql`
+            UPDATE web_uploads
+               SET attached_to_type = 'contact_submissions', attached_to_id = ${id}::uuid
+             WHERE id = ANY(${list}::uuid[]) AND attached_to_id IS NULL`);
+          await tx.execute(sql`
+            UPDATE contact_submissions SET attachment_ids = ${list}::uuid[] WHERE id = ${id}::uuid`);
+        }
         for (const [partnerId, email] of [
           [p1, email1],
           [p2, email2],
@@ -140,6 +230,8 @@ export const postgresStoryStore = (database: Database, cipher: FieldCipher | nul
               token_enc: Buffer.from(
                 await cipher.encrypt(TOKEN_COLUMN, partnerId, utf8(tokens[partnerId]!)),
               ).toString('base64'),
+              // P-1179: the photos line, or empty; the confirmation covers what this states.
+              photos,
             },
             dedupeKey: `story_partner_confirm:${partnerId}`,
           });

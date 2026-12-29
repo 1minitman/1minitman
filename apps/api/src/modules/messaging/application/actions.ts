@@ -138,10 +138,18 @@ export const createConversationActions = (deps: ConversationActionsDeps) => {
       });
     },
 
-    /** The sender's delete; a repeat is a no-op. 404 also when the caller is not the sender. */
+    /**
+     * The sender's delete; a repeat is a no-op. 404 also when the caller is not the sender. A
+     * blocked pair, a closed conversation or one the caller hid answers 409
+     * `conversation_not_live`, as a send does there, and announces nothing (P-1032, migration 0301).
+     */
     async deleteMessage(memberId: string, messageId: string) {
       const deleted = await deps.store.deleteMessage(memberId, messageId);
-      if (!deleted.ok) throw new ProblemError('not_found');
+      if (!deleted.ok) {
+        throw new ProblemError(
+          deleted.refusal === 'not_live' ? 'conversation_not_live' : 'not_found',
+        );
+      }
       if (!deleted.deleted) return;
       const other = await deps.store.otherMember(memberId, deleted.conversationId);
       await announce(other ? [other, memberId] : [memberId], 'message.deleted', {

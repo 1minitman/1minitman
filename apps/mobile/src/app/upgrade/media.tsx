@@ -13,9 +13,10 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { slotsOf, type SlotKind } from '@/lib/profile';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import { flowOf, useUpgradeFlow } from '@/lib/upgrade-flow';
 import { useMediaUpload } from '@/lib/use-media-upload';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /** No limit (null) shows the slots taken and one more to add. */
 const capOf = (limit: number | null | undefined, taken: number) =>
@@ -34,13 +35,15 @@ const capOf = (limit: number | null | undefined, taken: number) =>
  * on PM1.
  */
 export default function UpgradeMedia() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const queryClient = useQueryClient();
   const online = useIsOnline() !== false;
   const plan = flowOf(useLocalSearchParams<{ plan?: string }>().plan) ?? 'premium';
   const flow = useUpgradeFlow('media');
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const adding = useMediaUpload(() => void queryClient.invalidateQueries({ queryKey: ME_KEY }));
   const screen = plan === 'gold' ? 'GD4' : 'P4';
 
@@ -68,7 +71,13 @@ export default function UpgradeMedia() {
         ) : (
           <>
             <Text muted>{t('upgrade.media.lead')}</Text>
-            {adding.state ? <UploadStatus state={adding.state} onDismiss={adding.dismiss} /> : null}
+            {adding.state ? (
+              <UploadStatus
+                state={adding.state}
+                onDismiss={adding.dismiss}
+                onCancel={adding.cancel}
+              />
+            ) : null}
             <View className="gap-2">
               <Text variant="label" muted testID="media.photos.count">
                 {counted('photo', photos.length)}
@@ -98,6 +107,11 @@ export default function UpgradeMedia() {
               />
             </View>
             <FlowError failed={flow.failed} retry={flow.retry} />
+            {flow.payUnavailable ? (
+              <Text muted testID="media.payUnavailable">
+                {t('billing.purchase.unavailable')}
+              </Text>
+            ) : null}
             {flow.pay ? (
               <Button
                 label={t('upgrade.media.pay')}

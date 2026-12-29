@@ -71,7 +71,7 @@ export default function Restricted() {
                   <Text testID="as1.cleared">{t('as1.cleared.body')}</Text>
                   {data.credited_days > 0 ? (
                     <Text testID="as1.credit">
-                      {fillMessage(t('as1.cleared.credit'), { days: data.credited_days })}
+                      {fillMessage(t('as1.cleared.creditDays'), { days: data.credited_days })}
                     </Text>
                   ) : null}
                 </View>
@@ -89,7 +89,7 @@ export default function Restricted() {
                   ) : null}
                   {appeal ? (
                     <Text testID="as1.sent">
-                      {fillMessage(t('as1.side.sent'), {
+                      {fillMessage(t('as1.side.sentWithin'), {
                         ref: appeal.public_ref,
                         hours: data.appeal_reply_hours,
                       })}
@@ -103,7 +103,7 @@ export default function Restricted() {
                       title={t('as1.side.title')}
                       sendLabel={t('as1.side.send')}
                       disabled={online === false}
-                      send={(text) => standingCalls.appeal(restriction.id, text)}
+                      send={(text, key) => standingCalls.appeal(restriction.id, text, key)}
                       onSent={(made) => {
                         setSent(made);
                         void queryClient.invalidateQueries({ queryKey: STANDING_KEY });

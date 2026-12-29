@@ -52,6 +52,8 @@ export const parseLimits = (values: {
   evidenceTypes: unknown;
   /** P-0859 (0260): a job application's CV. */
   cvTypes?: unknown;
+  /** P-1179 (0343): a story share's photo; JPEG only until images are re-encoded (DEC-036). */
+  storyPhotoTypes?: unknown;
 }): WebUploadLimits => ({
   maxBytes: Math.min(whole(values.maxBytes, WEB_UPLOAD_BYTES_CEILING), WEB_UPLOAD_BYTES_CEILING),
   urlTtlSeconds: Math.min(
@@ -62,6 +64,7 @@ export const parseLimits = (values: {
     contact_attachment: typeList(values.contactTypes),
     safety_evidence: typeList(values.evidenceTypes),
     cv: typeList(values.cvTypes),
+    story_photo: typeList(values.storyPhotoTypes),
   },
 });
 
@@ -77,9 +80,17 @@ export const pdfRefused = (
   purpose === 'safety_evidence' &&
   mimeType === 'application/pdf';
 
-/**
- * The form whose pipeline guards an upload: the safety report stays open in maintenance; a CV is
- * the job application's (P-0859).
- */
-export const formOf = (purpose: WebUploadPurpose): 'contact' | 'safety_report' | 'careers_apply' =>
-  purpose === 'safety_evidence' ? 'safety_report' : purpose === 'cv' ? 'careers_apply' : 'contact';
+/** The public form whose pipeline guards an upload of each purpose. */
+const FORM_OF = {
+  contact_attachment: 'contact',
+  // The safety report stays open in maintenance.
+  safety_evidence: 'safety_report',
+  // P-0859: a CV is the job application's.
+  cv: 'careers_apply',
+  // P-1179 (GAP-MOD15-30): a story photo is the story share's ([WEB W27]).
+  story_photo: 'story_submission',
+} as const satisfies Record<WebUploadPurpose, string>;
+
+/** The form whose pipeline guards an upload (`FORM_OF`). */
+export const formOf = (purpose: WebUploadPurpose): (typeof FORM_OF)[WebUploadPurpose] =>
+  FORM_OF[purpose];

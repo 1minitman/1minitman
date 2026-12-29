@@ -300,20 +300,45 @@ describe('the publish validator: each branch of each rule (reviewer mutants, P-0
     expect(at({ expiresAt: new Date('2026-12-15T12:00:00Z') })).toEqual(['6:media_expired']);
     expect(at({ expiresAt: new Date('2026-12-15T12:00:01Z') })).toEqual([]);
     expect(at({ altTextKey: null, decorative: true })).toEqual([]);
-    expect(at({ kind: 'video', altTextKey: null })).toEqual([]);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: true })).toEqual([]);
     // P-0769 (Q1): an upload that has not passed its complete check never publishes.
     expect(at({ ready: false })).toEqual(['6:media_not_ready']);
     // P-0857 (TRX-631): a ready image or illustration publishes only once processed; other kinds
     // are not re-encoded, and an upload not ready is named for that alone.
     expect(at({ processed: false })).toEqual(['6:media_unprocessed']);
     expect(at({ kind: 'illustration', processed: false })).toEqual(['6:media_unprocessed']);
-    expect(at({ kind: 'video', altTextKey: null, processed: false })).toEqual([]);
+    expect(at({ kind: 'video', altTextKey: null, processed: false, sanitised: true })).toEqual([]);
     expect(at({ ready: false, processed: false })).toEqual(['6:media_not_ready']);
     const og = (id: string) => base({ row: { ...base().row, og_image_id: id } });
     expect(validatePublish(og('0190a000-0000-7000-8000-000000000009'))).toEqual([
       expect.objectContaining({ rule: 6, path: 'og_image_id', reason: 'media_missing' }),
     ]);
     expect(codes(og(M1))).toEqual([]);
+  });
+
+  // P-1054 (TRX-830, M9; coordinator ruling 3): the public site shows a video only once a cleaned
+  // copy exists; documents, investor documents included, publish as they are.
+  test('a public-site video is refused at publish until sanitised; a document is not', () => {
+    const at = (values: Partial<MediaFacts>) =>
+      codes(base({ sections: [header, feature(M1)], media: new Map([media(M1, values)]) }));
+    expect(at({ kind: 'video', altTextKey: null })).toEqual(['6:media_unsanitised']);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: false })).toEqual([
+      '6:media_unsanitised',
+    ]);
+    expect(at({ kind: 'video', altTextKey: null, sanitised: true })).toEqual([]);
+    expect(at({ kind: 'document', altTextKey: null })).toEqual([]);
+    // Not ready is named for that alone.
+    expect(at({ kind: 'video', altTextKey: null, ready: false })).toEqual(['6:media_not_ready']);
+    const doc = (kind: string) =>
+      base({
+        table: 'investor_documents',
+        sections: undefined,
+        row: { kind: 'update', visibility: 'gated', file_id: M1 },
+        approver: { legal: true, safety: false },
+        media: new Map([media(M1, { kind, altTextKey: null, internalOnly: true })]),
+      });
+    expect(codes(doc('document'))).toEqual([]);
+    expect(codes(doc('video'))).toEqual([]);
   });
 
   test('rule 7: a figure with no source', () => {
@@ -554,6 +579,36 @@ describe('the publish validator: stories, careers and investors (P-0855)', () =>
     expect(codes(with_(P2, { licence: 'commercial' }))).toEqual(['8:story_media']);
     // No consent reference: rule 6 (a person's photo) and rule 8 both refuse it.
     expect(codes(with_(P2, { consentRef: null }))).toEqual(['6:media_consent', '8:story_media']);
+  });
+
+  test("P-1187 (rules b, c): photo_ids name only the story's promoted photos, released by the couple", () => {
+    const STORY = '0190a000-0000-7000-8000-0000000000b1';
+    const OTHER = '0190a000-0000-7000-8000-0000000000b2';
+    const released = { licence: 'model_release', consentRef: 'release-1' };
+    const photo = (values: Partial<MediaFacts>) =>
+      story({ id: STORY }, { media: new Map([media(P1, own), media(P2, values)]) });
+    // Promoted for this story, under the couple's release: passes.
+    expect(codes(photo({ ...released, sourceStoryId: STORY }))).toEqual([]);
+    expect(codes(photo({ ...own, sourceStoryId: STORY }))).toEqual([]);
+    // Not promoted, or promoted for another story: refused on its path.
+    expect(codes(photo({ ...own }))).toEqual(['8:photo_not_promoted']);
+    // A model release accepted only on a promoted story photo (coordinator, 28 Dec 2026): one
+    // without source_story_id is not the couple's own photo either.
+    expect(codes(photo({ ...released, sourceStoryId: null }))).toEqual([
+      '8:story_media',
+      '8:photo_not_promoted',
+    ]);
+    expect(codes(photo({ ...released }))).toEqual(['8:story_media', '8:photo_not_promoted']);
+    expect(codes(photo({ ...released, sourceStoryId: OTHER }))).toEqual(['8:photo_not_promoted']);
+    // The story's image is not a photo: a model release is not the couple's own image there.
+    expect(
+      codes(
+        story(
+          { id: STORY, photo_ids: [] },
+          { media: new Map([media(P1, { ...released, sourceStoryId: STORY })]) },
+        ),
+      ),
+    ).toEqual(['8:story_media']);
   });
 
   test("#851: the couple's names show only with their first_names scope", () => {

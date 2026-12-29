@@ -12,6 +12,8 @@ import { useHaptic } from '@/lib/haptics';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
 import { blockCalls, blockSurfaceOf, noteBlocked, noteUnblocked, type Block } from '@/lib/safety';
+import { handOffSheet, useHandedSheet } from '@/lib/safety';
+import { forgetMember } from '@/lib/forget-member';
 
 /**
  * H4 Block (MOD-09-MOB-01, P-0747, TRX-524; plan §7 row 2): a sheet. Confirm ("Block {name}",
@@ -27,10 +29,11 @@ export default function BlockSheet() {
   const online = useIsOnline() !== false;
   const warn = useHaptic('warning');
   const select = useHaptic('selection');
-  const params = useLocalSearchParams<{ userId?: string; surface?: string; name?: string }>();
+  const params = useLocalSearchParams<{ userId?: string; surface?: string }>();
   const surface = blockSurfaceOf(params.surface);
   const userId = typeof params.userId === 'string' ? params.userId : null;
-  const name = typeof params.name === 'string' && params.name.trim() ? params.name.trim() : null;
+  // From the screen that opened H4, never from the link (P-1045): a link says "this member".
+  const name = useHandedSheet(userId)?.name?.trim() || null;
   const [block, setBlock] = useState<Block | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -50,7 +53,9 @@ export default function BlockSheet() {
       noteBlocked(userId);
       setBlock(made);
       setUndoOpen(true);
-      // The pair stop seeing each other at once: every list read again.
+      // The pair stop seeing each other at once: nothing of theirs stays cached (P-1044), and
+      // every list is read again.
+      forgetMember(queryClient, [userId]);
       void queryClient.invalidateQueries();
     } catch (thrown) {
       say(thrown);
@@ -145,17 +150,13 @@ export default function BlockSheet() {
           <Button
             label={t('h4.blockAndReport')}
             variant="secondary"
-            onPress={() =>
+            onPress={() => {
+              handOffSheet(userId, { name, alsoBlock: true });
               router.replace({
                 pathname: '/report/[userId]',
-                params: {
-                  userId,
-                  context: 'block_sheet',
-                  alsoBlock: '1',
-                  ...(name ? { name } : {}),
-                },
-              })
-            }
+                params: { userId, context: 'block_sheet' },
+              });
+            }}
             disabled={busy}
             testID="h4.blockAndReport"
           />

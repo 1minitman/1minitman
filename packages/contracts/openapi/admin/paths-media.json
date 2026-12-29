@@ -1360,7 +1360,8 @@
               "active",
               "hidden",
               "rejected",
-              "deleted"
+              "deleted",
+              "failed"
             ]
           },
           "moderation_status": {
@@ -1656,7 +1657,8 @@
               "active",
               "hidden",
               "rejected",
-              "deleted"
+              "deleted",
+              "failed"
             ]
           },
           "moderation_status": {
@@ -1978,7 +1980,8 @@
               "active",
               "hidden",
               "rejected",
-              "deleted"
+              "deleted",
+              "failed"
             ]
           },
           "moderation_status": {

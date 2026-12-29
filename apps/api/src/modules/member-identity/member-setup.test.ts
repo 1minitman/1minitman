@@ -5,6 +5,11 @@ import { requestContext } from '../../platform/http/middleware';
 import { errorHandler, notFoundHandler } from '../../platform/http/problem';
 import { createRouter, type Router } from '../../platform/http/router';
 import { createLogger } from '../../platform/logger';
+import {
+  createMemoryRateLimiter,
+  type RateLimitPolicy,
+  type RateLimits,
+} from '../../platform/rate-limit';
 import type { AbuseRuleEvaluator } from './application/abuse-rules';
 import {
   createMemberSetup,
@@ -221,6 +226,8 @@ const harness = (options: Options = {}) => {
       });
     },
   };
+  /** P-1155: members whose cached deck lists were dropped. */
+  const dropped: string[] = [];
   const setup = createMemberSetup({
     store,
     legal: {
@@ -265,8 +272,9 @@ const harness = (options: Options = {}) => {
     abuse,
     inviteCodeHash: (code) => `h:${code.trim().toUpperCase()}`,
     ...(options.realClock ? {} : { now: () => NOW }),
+    deckChanged: (memberId) => (dropped.push(memberId), Promise.resolve()),
   });
-  return { setup, state, evaluated };
+  return { setup, state, evaluated, dropped };
 };
 
 describe('rules', () => {
@@ -459,6 +467,15 @@ describe('location', () => {
     expect((await problemOf(noProfile.setup.setLocation(CALLER, gps()))).code).toBe(
       'illegal_state',
     );
+    expect([...early.dropped, ...noProfile.dropped]).toEqual([]);
+  });
+
+  test('P-1155: a saved location drops the member’s cached deck lists', async () => {
+    const h = harness({ nearest: 1, account: { status: 'active' } });
+    expect(h.dropped).toEqual([]);
+    await h.setup.setLocation(CALLER, gps());
+    expect(h.state.location).not.toBeNull();
+    expect(h.dropped).toEqual([MEMBER]);
   });
 });
 
@@ -925,7 +942,28 @@ describe('routes', () => {
     accountStatus: { statusOf: () => Promise.resolve('onboarding') },
   });
 
-  const appWith = (setup?: MemberSetup, signedIn = true) => {
+  /** `member.location` (migration 0301) in memory: `max` an hour per member. */
+  const locationLimits = (max = 20): RateLimits => ({
+    policies: {
+      get: (key) =>
+        key === 'member.location'
+          ? ({
+              key,
+              scope: 'account',
+              maxRequests: max,
+              windowSeconds: 3600,
+              lockoutSeconds: null,
+              algorithm: 'sliding_window',
+              isActive: true,
+            } as RateLimitPolicy)
+          : undefined,
+      reload: () => Promise.resolve(),
+      loaded: true,
+    },
+    limiter: createMemoryRateLimiter(),
+  });
+
+  const appWith = (setup?: MemberSetup, signedIn = true, rateLimits = locationLimits()) => {
     const app = createRouter();
     app.use('*', requestContext(createLogger('error')));
     app.onError(errorHandler);
@@ -933,6 +971,7 @@ describe('routes', () => {
     const v1 = createRouter().basePath('/v1') as Router;
     mountMemberSetupRoutes(v1, {
       guards: createMemberGuards(ports(signedIn)),
+      rateLimits,
       ...(setup ? { setup } : {}),
     });
     app.route('/', v1);
@@ -991,6 +1030,20 @@ describe('routes', () => {
       precise_ok: true,
     });
     expect(await none.json()).toEqual({ city: null, market_status: null });
+  });
+
+  test('PUT /me/location is limited by member.location: the 21st save within the hour is 429 rate_limited (P-1032)', async () => {
+    const h = harness({ nearest: 1 });
+    const app = appWith(h.setup);
+    const gps = { source: 'gps', latitude: 6.5, longitude: 3.4, precise_ok: false };
+    for (let i = 1; i <= 20; i++) {
+      expect((await call(app, 'PUT', '/me/location', gps)).status).toBe(200);
+    }
+    const refused = await call(app, 'PUT', '/me/location', gps);
+    expect(refused.status).toBe(429);
+    expect(((await refused.json()) as { reason: string }).reason).toBe('rate_limited');
+    // The other setup routes are not counted.
+    expect((await call(app, 'PUT', '/me/nickname', { nickname: 'Ade' })).status).toBe(204);
   });
 
   test('POST /consents answers 201 and keeps a valid IP and the user agent', async () => {

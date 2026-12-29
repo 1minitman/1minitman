@@ -250,6 +250,9 @@ export const dealbreakerOptions = async (tx: Tx, memberId: string) => {
 
 const GENDER_OF_SHOW_ME = { men: ['man'], women: ['woman'], both: ['man', 'woman'] } as const;
 
+/** The smallest distance band (km): the deck and the count never search a smaller radius. */
+const MIN_RADIUS_KM = 2;
+
 /**
  * The members the saved preferences match (TRX-202), counted up to `limit`. Hard filters only:
  * not the member, no block either way, active and shown (not hidden, not incognito), the
@@ -272,12 +275,15 @@ export const countMatches = async (tx: Tx, memberId: string, query: CountQuery) 
     query.dealbreakers.length > 0
       ? sql`AND ${dealbreakerMatchCountSql(sql`me.user_id`, sql`ARRAY[c.user_id]`)} = 1`
       : sql``;
+  // P-1032 (TRX-808, MOD-07 rule 15): never below the smallest distance band, as
+  // discovery_candidates() (migration 0301); the saved value is left as it is.
+  const radiusKm = Math.max(p.max_distance_km, MIN_RADIUS_KM);
   const place = query.international
     ? sql``
     : sql`AND c.country IS NOT DISTINCT FROM me.country
           AND CASE WHEN me.location IS NOT NULL
                    THEN c.location IS NOT NULL
-                        AND ST_DWithin(c.location, me.location, ${p.max_distance_km * 1000})
+                        AND ST_DWithin(c.location, me.location, ${radiusKm * 1000})
                    ELSE c.city_id IS NOT NULL AND c.city_id = me.city_id END`;
   const [row] = await rows<{ n: number }>(
     tx,

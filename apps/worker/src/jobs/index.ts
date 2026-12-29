@@ -15,6 +15,7 @@ import {
   webhooksRetry,
 } from './billing-jobs';
 import { waitlistNotifyLaunch } from './waitlist-notify-launch';
+import { webhooksScrub } from './webhooks-scrub';
 import { billingDisputesSync } from './billing-disputes-sync';
 import { billingSync } from './billing-sync';
 import { badgeAutodecide } from './badge-autodecide';
@@ -27,6 +28,9 @@ import { safetyLocationPurge } from './safety-location-purge';
 import { abuseAutoRestrict } from './abuse-auto-restrict';
 import { statsRefresh } from './stats-refresh';
 import { checkinDue, checkinEscalate } from './checkin-jobs';
+import { safetyEscalationsUnacked } from './safety-escalations-unacked';
+import { sloEvaluate } from './slo-evaluate';
+import { opsChecks } from './ops-checks';
 import { dmExpire } from './dm-expire';
 import { introExpire } from './intro-expire';
 import { auditVerifyChain } from './audit-verify-chain';
@@ -38,6 +42,7 @@ import { casesReleaseStale } from './cases-release-stale';
 import { createLivenessPurge, livenessVendorFromProcess } from './liveness-purge';
 import { authDeviceChallengesExpire } from './auth-device-challenges-expire';
 import { authOnboardingPurge } from './auth-onboarding-purge';
+import { evidenceFreeze } from './evidence-freeze';
 import { evidencePurge } from './evidence-purge';
 import { createBackupsDump } from './backups-dump';
 import { createExportsAdminBuild } from './exports-admin-build';
@@ -46,6 +51,7 @@ import { createExportBuild } from './export-build';
 import { deletionRemind } from './deletion-remind';
 import { holdsReview } from './holds-review';
 import { createErasureRun } from './erasure-run';
+import { erasureLogFromProcess } from '../erasure/log';
 import { sensitiveErase } from './sensitive-erase';
 import { createExportsPurge } from './exports-purge';
 import { createI18nPublishCheck, snapshotSourceForRun } from './i18n-publish';
@@ -74,19 +80,28 @@ import {
 } from '../retention/time-purges';
 import type { RetentionPart } from '../retention/parts';
 import { appealEvidenceRetentionPart } from '../retention/appeal-evidence';
+import { ageCheckIdRetentionPart } from '../retention/age-check-ids';
+import { cmsArchivedMediaPart } from '../retention/cms-media';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
-import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
+import {
+  unsubscribeTokensRetentionPart,
+  waitlistUnsubscribeTokensRetentionPart,
+} from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
 import { partitionsEnsure } from './partitions-ensure';
 import { ipRollupsPurge } from './ip-rollups-purge';
+import { createIpRulesSync } from './ip-rules-sync';
+import { ipAccessRulesFromProcess, securityEventsFromProcess } from '../edge/placeholders';
+import { createEdgeImport } from './edge-import';
+import { siteDeployerFromProcess } from '../site/placeholders';
 import { partitionsRetain } from './partitions-retain';
 import { securityDetect } from './security-detect';
 import { restrictionsExpire } from './restrictions-expire';
-import { createVendorHealth } from './vendor-health';
+import { createVendorHealth, probeRedisFromEnv } from './vendor-health';
 import { cooldownsPurge } from './cooldowns-purge';
 import { groupInvitesExpire } from './group-invites-expire';
 import { waitlistPurge } from './waitlist-purge';
@@ -98,7 +113,7 @@ import { siteRebuild } from './site-rebuild';
 import { createCmsMediaProcess } from './cms-media-process';
 import { mediaExpiry } from './media-expiry';
 import { postgresFailureNotifier } from '../platform/failure-notifier';
-import { storiesWithdraw } from './stories-withdraw';
+import { createStoriesWithdraw } from './stories-withdraw';
 import { careersClose } from './careers-close';
 import { createApplicationsPurge } from './applications-purge';
 import { newsletterPurge } from './newsletter-purge';
@@ -124,8 +139,22 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
-  reportEvidenceRetentionPart(),
-  appealEvidenceRetentionPart(),
+  // P-1178 (TRX-952): waitlist unsubscribe links past their life.
+  waitlistUnsubscribeTokensRetentionPart(),
+  // P-1063: each row's frozen copy goes with it (the evidence token's originals).
+  reportEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  appealEvidenceRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
+  // P-1053 (TRX-829): an age check's ID, retention.age_check_id_days (365) after the decision.
+  ageCheckIdRetentionPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   // MOD-16-WRK-03 part B (P-0736): DB-06 §5's time-based rules, each its owner's.
   authRecordsRetentionPart(),
   notificationHistoryRetentionPart(),
@@ -139,6 +168,15 @@ export const retentionParts: RetentionPart[] = [
   // MOD-12-WRK-01 (P-0765): deleted groups after 30 days, invites after 90 ([DD §7]).
   deletedGroupsRetentionPart(),
   groupInvitesRetentionPart(),
+  // P-1070 (TRX-846): CMS media, a withdrawn story's photos after
+  // retention.story_withdrawn_media_hours (24) and other archived items after
+  // retention.cms_archived_media_days (unset until counsel sets it).
+  // GAP-MOD15-34 (P-1128): and its copy on the website CDN, by prefix.
+  cmsArchivedMediaPart({
+    storage: mediaStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+    site: siteDeployerFromProcess,
+  }),
 ];
 
 /**
@@ -151,6 +189,9 @@ export const jobs: JobDefinition[] = [
   createMediaProcess({
     storage: mediaStorageFromProcess,
     providers: placeholderProvidersFromProcess,
+    // P-1054 (TRX-830, M5): production requires a measured clip or recording length.
+    appEnv: process.env.APP_ENV ?? 'local',
+    notifier: postgresFailureNotifier,
   }) as JobDefinition,
   // P-0759 (TRX-536): privacy request evidence, cleaned as member evidence (PLACEHOLDER providers).
   createPrivacyEvidenceProcess({
@@ -171,8 +212,9 @@ export const jobs: JobDefinition[] = [
   waitlistPurge,
   betaInvitesExpire,
   shareLinksExpire,
-  // MOD-15-WRK-01a (P-0853, TRX-627): the website publish pipeline. No deployer is configured
-  // until MOD-15-OPS-01, so queued runs wait (coordinator, 22 Dec 2026).
+  // MOD-15-WRK-01a (P-0853, TRX-627): the website publish pipeline. MOD-15-OPS-01 (P-1128): the
+  // Cloudflare Pages deployer once its settings exist; until then the placeholder, which keeps
+  // queued runs waiting outside local, dev and test (coordinator, 27 Dec 2026).
   contentSchedule,
   siteRebuild,
   sitePublish,
@@ -186,7 +228,11 @@ export const jobs: JobDefinition[] = [
   }) as JobDefinition,
   mediaExpiry,
   // MOD-15-WRK-02b (P-0858, TRX-632): withdrawn stories offline within 24 h, closed jobs archived.
-  storiesWithdraw,
+  // P-1179 (TRX-953): with the photos a withdrawn or declined story share attached.
+  createStoriesWithdraw({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   careersClose,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,
@@ -196,6 +242,11 @@ export const jobs: JobDefinition[] = [
   // MOD-17-WRK-02a (P-0846): detections from the configured rules (off until set).
   securityDetect,
   ipRollupsPurge,
+  // MOD-17-WRK-01 (P-1120, TRX-894): deny rules of scope all to Cloudflare's IP Access Rules,
+  // through the PLACEHOLDER port until MOD-17-OPS-01 (read when each run starts).
+  createIpRulesSync({ edge: ipAccessRulesFromProcess }),
+  // P-1121 (TRX-895): Cloudflare's security events into edge_security_events, every 15 minutes.
+  createEdgeImport({ events: securityEventsFromProcess }),
   // Settings are read when the job runs, so a worker without them still starts.
   createBackupsDump({
     settings: backupSettingsForRun,
@@ -210,6 +261,8 @@ export const jobs: JobDefinition[] = [
   billingGrace,
   billingTrialReminder,
   webhooksRetry,
+  // P-1037 (TRX-813): old and unverified webhook bodies emptied, daily (0305).
+  webhooksScrub,
   // MOD-10-API-08b (P-0520): Flutterwave chargebacks, hourly, with the due alerts.
   billingDisputesSync,
   // MOD-10-WRK-02 (P-0526, TRX-313): reconciliation, role drift, the lapse purge, the GD3
@@ -240,11 +293,18 @@ export const jobs: JobDefinition[] = [
   // MOD-13-WRK-02 (P-0564, TRX-349): the safety check-in at its time, and the missed check-in.
   checkinDue,
   checkinEscalate,
+  // P-1086 (TRX-862): an escalation unacknowledged after safety.ack_alert_minutes alerts the desk.
+  safetyEscalationsUnacked,
+  // P-1089 (TRX-865): the availability burn and the 5xx spike; MFA gaps and DEFAULT partitions.
+  sloEvaluate,
+  opsChecks,
   // Member auth (MOD-03-WRK-01).
   authDeviceChallengesExpire,
   authOnboardingPurge,
   // Evidence uploads nothing uses, once media.evidence_unattached_days is set (P-0505, GAP-MOD04-28).
   evidencePurge,
+  // P-1063 (TRX-839; GAP-MOD09-101): report and appeal evidence frozen into copies of their own.
+  evidenceFreeze,
   // Console exports (MOD-01-WRK-02): settings read when each job runs.
   createExportsAdminBuild({ storage: exportStorageFromProcess, cipher: fieldCipherFromProcess }),
   createExportsAdminPurge({
@@ -260,6 +320,8 @@ export const jobs: JobDefinition[] = [
   createErasureRun({
     media: mediaStorageFromProcess,
     exports: exportStorageFromProcess,
+    // P-1060 (TRX-836): the erasure log in the backups bucket, read at run time.
+    log: erasureLogFromProcess,
     // Read at run time, with no default: a missing APP_ENV must not read as `local` (fail closed).
     appEnv: () => process.env.APP_ENV,
   }),
@@ -278,8 +340,9 @@ export const jobs: JobDefinition[] = [
   // Outbox e-mail (MOD-11-WRK-01a, TRX-149): settings read when each run starts.
   createNotificationsDeliver({ settings: deliverySettingsFromProcess }),
   // MOD-02-WRK-01 (TRX-153): vendor probes and the OTP failover; the snapshot integrity check,
-  // whose bucket or directory is read when each run starts.
-  createVendorHealth({ fetcher: fetch }),
+  // whose bucket or directory is read when each run starts. Redis (REDIS_URL, the API's) is
+  // pinged on each run when it is set (P-1096).
+  createVendorHealth({ fetcher: fetch, redis: probeRedisFromEnv }),
   createI18nPublishCheck({ source: snapshotSourceForRun }),
   // The shared stale-claim release of every review queue (MOD-04-API-05, TRX-206; R16, R29).
   casesReleaseStale,

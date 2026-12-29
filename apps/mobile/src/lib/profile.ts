@@ -11,6 +11,7 @@ import {
 import type { z } from 'zod';
 import { api, parseResponse } from './api';
 import type { Me } from './settings';
+import { dateLocale } from '@/lib/format';
 
 /**
  * D14 My profile (MOD-04-MOB-01, P-0663): what the screen derives from `GET /v1/me`. The member,
@@ -54,7 +55,7 @@ export const missingInPlanOrder = (hint: readonly StrengthElement[]): StrengthEl
 
 export type MeEntitlements = z.infer<typeof MeEntitlementsSchema>;
 export type SlotKind = MediaSlot['kind'];
-export type SlotBadge = 'main' | 'checking' | 'rejected' | 'waiting';
+export type SlotBadge = 'main' | 'checking' | 'rejected' | 'failed' | 'waiting';
 
 export const ENTITLEMENTS_KEY = ['me', 'entitlements'] as const;
 
@@ -174,10 +175,13 @@ export const slotCap = (entitlements: MeEntitlements, kind: SlotKind): number | 
 
 /**
  * A slot's badge: MAIN for the main photo; CHECKING while the file is in quarantine or processing
- * or its face check is pending; rejected when moderation refused it. Otherwise none.
+ * or its face check is pending; rejected when moderation refused it; failed when processing gave up
+ * (P-1054, TRX-830: the server's `failed`, never an endless CHECKING). Otherwise none.
  */
 export const slotBadge = (slot: MediaSlot): SlotBadge | null => {
   if (slot.moderation_status === 'rejected') return 'rejected';
+  // Its face check and moderation stay pending: processing never finished, so it is not checking.
+  if (slot.status === 'failed') return 'failed';
   if (
     slot.status === 'quarantine' ||
     slot.status === 'processing' ||
@@ -218,7 +222,7 @@ export const orderOf = (photos: readonly MediaSlot[], clips: readonly MediaSlot[
 
 /** A day as the member reads it, e.g. "9 January" (PM1's next nickname change). */
 export const dayOf = (iso: string, locale: string): string =>
-  new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : locale, {
+  new Intl.DateTimeFormat(dateLocale(locale), {
     day: 'numeric',
     month: 'long',
     timeZone: 'UTC',

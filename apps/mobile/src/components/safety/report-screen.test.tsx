@@ -6,7 +6,7 @@ import { useConfigStore } from '@/lib/config';
 import { CONFIG } from '@/lib/config.test-support';
 import { AppError } from '@/lib/errors';
 import { useNetworkStore } from '@/lib/network';
-import { reportCalls } from '@/lib/safety';
+import { clearBlockedHere, handOffSheet, reportCalls } from '@/lib/safety';
 
 // H3 (P-0748) with mocked calls and router. Synthetic ids, names and references.
 const USER = '0190f0f0-0000-7000-8000-0000000000b1';
@@ -21,6 +21,8 @@ jest.mock('@/lib/sentry', () => ({ reportError: jest.fn() }));
 // The upload pipeline has its own tests: here "add" hands back the next evidence id at once.
 let mockShotCount = 0;
 let mockShotState: unknown = null;
+let mockShotBusy = false;
+const mockShotCancel = jest.fn();
 let mockLateDone: (() => void) | null = null;
 jest.mock('@/lib/use-media-upload', () => ({
   useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
@@ -28,7 +30,8 @@ jest.mock('@/lib/use-media-upload', () => ({
     mockLateDone = () => onDone({ media_id: '0190f0f0-0000-7000-8000-00000000e009' });
     return {
       state: mockShotState,
-      busy: false,
+      busy: mockShotBusy,
+      cancel: mockShotCancel,
       start: async () => {
         mockShotCount += 1;
         onDone({ media_id: `0190f0f0-0000-7000-8000-00000000e00${mockShotCount}` });
@@ -81,10 +84,14 @@ beforeEach(() => {
   calls.report.mockReset();
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
   useNetworkStore.setState({ online: true });
-  mockParams = { userId: USER, context: 'spec_profile', name: 'Tunde' };
+  mockParams = { userId: USER, context: 'spec_profile' };
+  // The screen that opened H3 hands over the name (P-1045); links are tested below.
+  clearBlockedHere();
+  handOffSheet(USER, { name: 'Tunde' });
   calls.reasons.mockResolvedValue(REASONS);
   mockShotCount = 0;
   mockShotState = null;
+  mockShotBusy = false;
 });
 
 test('step 1: the reasons as radios; the 1-hour line is text, on its reasons only', async () => {
@@ -209,7 +216,8 @@ test('a retry after a failure reuses the same Idempotency-Key', async () => {
 });
 
 test('from H4: also-block preset, and Done leaves for Chats', async () => {
-  mockParams = { userId: USER, context: 'block_sheet', name: 'Tunde', alsoBlock: '1' };
+  mockParams = { userId: USER, context: 'block_sheet' };
+  handOffSheet(USER, { name: 'Tunde', alsoBlock: true });
   calls.report.mockResolvedValue({ public_ref: 'R-9', status: 'open' } as never);
   await show();
   await toDetails();
@@ -282,6 +290,16 @@ describe('screenshots (P-0749)', () => {
     expect(calls.report.mock.calls[0]?.[0].screenshotIds).toHaveLength(2);
   });
 
+  test('P-1185: a screenshot under way can be stopped', async () => {
+    mockShotState = { phase: 'uploading', progress: 0.1 };
+    mockShotBusy = true;
+    await show();
+    await toDetails();
+    expect(screen.getByTestId('h3.shots.uploading')).toBeOnTheScreen();
+    await press('h3.shots.cancel');
+    expect(mockShotCancel).toHaveBeenCalledTimes(1);
+  });
+
   test('a key above the contract ceiling still stops at five (P-1027)', async () => {
     useConfigStore.setState({ config: CONFIG({ config: { 'reports.screenshots_max': 7 } }) });
     await show();
@@ -346,4 +364,30 @@ describe('guards (P-0783)', () => {
     await press('h3.send');
     expect(calls.report.mock.calls[0]?.[0].screenshotIds).toHaveLength(5);
   });
+});
+
+test('from a link: its name and alsoBlock are ignored; neutral wording, nothing ticked (P-1045)', async () => {
+  clearBlockedHere();
+  mockParams = { userId: USER, context: 'block_sheet', name: 'Someone Else', alsoBlock: '1' };
+  await show();
+  expect(screen.queryByText(/Someone Else/)).toBeNull();
+  expect(screen.getByText('Report this person')).toBeOnTheScreen();
+  await toDetails();
+  expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(false);
+});
+
+test('a hand-off is used once: a later link for the same member ticks nothing (reviewer, #1039)', async () => {
+  clearBlockedHere();
+  handOffSheet(USER, { name: 'Tunde', alsoBlock: true });
+  mockParams = { userId: USER, context: 'block_sheet' };
+  await show();
+  await toDetails();
+  expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(true);
+  await screen.unmount();
+  // The same member, from a link later in the launch.
+  mockParams = { userId: USER, context: 'block_sheet', alsoBlock: '1', name: 'Tunde' };
+  await show();
+  expect(screen.getByText('Report this person')).toBeOnTheScreen();
+  await toDetails();
+  expect(screen.getByTestId('h3.alsoBlock').props.value).toBe(false);
 });

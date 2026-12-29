@@ -11,6 +11,7 @@
   "admin.help.column_status": "Status",
   "admin.help.column_helpful": "Helpful",
   "admin.help.column_views": "Views",
+  "admin.help.column_no_then_chat": "No, then chat",
   "admin.help.column_updated": "Changed",
   "admin.help.category": "Category",
   "admin.help.any": "Any",
@@ -18,6 +19,7 @@
   "admin.help.live_while_editing": "Members still see the published version until this one is published.",
   "admin.help.no_answers": "No answers yet",
   "admin.help.helpful_value": "{percent}% ({yes} yes, {no} no)",
+  "admin.help.no_then_chat_value": "{count} of {no}",
   "admin.help.load_failed": "The articles could not be loaded.",
   "admin.help.empty": "No help articles yet.",
   "admin.help.empty_filtered": "No articles match these filters.",
@@ -103,7 +105,7 @@
   "admin.help.last_reviewed": "Last reviewed",
   "admin.help.native_review": "Native review",
   "admin.help.native_pending": "Not yet done",
-  "admin.help.no_chat_count": "How many members answered No and then opened a chat is not counted yet.",
+  "admin.help.no_then_chat_note": "No, then chat: of the No answers, those followed by a support chat opened from this article.",
   "admin.help.workflow": "Review and publishing",
   "admin.help.no_actions": "Nothing for you to do on this article now.",
   "admin.help.action_submit": "Send for review",
@@ -130,5 +132,10 @@
   "admin.help.status_approved": "Approved",
   "admin.help.status_scheduled": "Scheduled",
   "admin.help.status_published": "Published",
-  "admin.help.status_archived": "Archived"
+  "admin.help.status_archived": "Archived",
+  "admin.help.audience": "Audience",
+  "admin.help.audience_member": "Members",
+  "admin.help.audience_staff": "Staff",
+  "admin.help.audience_hint": "Members read it in the app and on the website; staff read it under Help in the console. A published article moved to the other audience is shown to no one until it is published again.",
+  "admin.help.audience_republish": "Republish to apply: the new audience takes effect when the article is published again. Until then, if it is live, no one sees it."
 }

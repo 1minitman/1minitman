@@ -22,6 +22,7 @@ import { fillMessage } from '@/lib/format';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
 import { useRefetchOnFocus } from '@/lib/intros';
+import { useCaptureProtection } from '@/lib/capture-protection';
 
 /**
  * BL3 "Before you go" (MOD-10-MOB-03, P-0899): why they are leaving (the board's reasons), Keep my
@@ -31,6 +32,8 @@ import { useRefetchOnFocus } from '@/lib/intros';
  * path. Coming back, the plan is read again and, once it is ending, BL4 shows.
  */
 export default function CancelPlan() {
+  // Payment screen: no screenshots, no app-switcher snapshot (P-1044, STD-12 section 3.4).
+  useCaptureProtection('payment');
   const t = useTranslate();
   const router = useRouter();
   const select = useHaptic('selection');

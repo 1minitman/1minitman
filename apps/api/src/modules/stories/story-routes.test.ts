@@ -9,9 +9,10 @@ import {
   createMemoryRateLimiter,
   createPolicyStore,
   staticPolicySource,
+  type RateLimitPolicy,
 } from '../../platform/rate-limit';
 import { createFormTokens, mountFormTokenRoute, type PublicFormDeps } from '../public-forms';
-import { mountStoryRoutes, type StoryStore } from '.';
+import { mountStoryRoutes, STORY_PARTNER_MAIL_POLICY, type StoryStore } from '.';
 
 // `POST /public/v1/stories/submissions` and `POST /public/v1/stories/confirm` (MOD-15-API-09 part
 // b, P-0913; TRX-688) on the public pipelines; the store is a stub (the definers and the outbox
@@ -21,9 +22,9 @@ const SITE = 'https://1minitman.test';
 const T0 = 1_797_000_000_000;
 const TOKEN = 'a'.repeat(43);
 
-const setup = async (store?: StoryStore) => {
+const setup = async (store?: StoryStore, seeded: RateLimitPolicy[] = []) => {
   let now = T0;
-  const policies = createPolicyStore(staticPolicySource([]));
+  const policies = createPolicyStore(staticPolicySource(seeded));
   await policies.reload();
   const forms: PublicFormDeps = {
     siteConfig: {
@@ -110,6 +111,7 @@ describe('POST /public/v1/stories/submissions (P-0913)', () => {
         city: 'Lagos',
         howYouMet: 'At a friend’s wedding.',
         consents: { text: true, photos: false, firstNames: true, social: false },
+        photoIds: [],
         locale: 'en',
         ipPrefix: null,
       },
@@ -142,9 +144,62 @@ describe('POST /public/v1/stories/submissions (P-0913)', () => {
     expect(calls).toEqual([]);
   });
 
+  test('P-1179: photos go to the store with the photos consent; without it, twice or more than 3 they are 422 and the store is never asked', async () => {
+    const { store, calls } = recording(() => Promise.resolve({ reference: 'W-100002' }));
+    const { share } = await setup(store);
+    const photo = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+    const withPhotos = { text: true, photos: true, first_names: true, social: false };
+    const ok = await share(
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3)] }),
+    );
+    expect(ok.status).toBe(202);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        consents: { text: true, photos: true, firstNames: true, social: false },
+        photoIds: [photo(1), photo(2), photo(3)],
+      }),
+    ]);
+    // Never dropped silently: photos without the consent are refused (coordinator, 28 Dec 2026).
+    const unticked = await share(body({ photo_ids: [photo(1)] }));
+    expect(unticked.status).toBe(422);
+    expect(await unticked.json()).toMatchObject({
+      errors: [{ path: 'photo_ids', code: 'not_allowed' }],
+    });
+    for (const bad of [
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(1)] }),
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3), photo(4)] }),
+      body({ consents: withPhotos, photo_ids: ['not-a-uuid'] }),
+    ]) {
+      expect((await share(bad)).status).toBe(422);
+    }
+    expect(calls).toHaveLength(1);
+    // The consent alone, with no photo, is a share like any other.
+    expect((await share(body({ consents: withPhotos, photo_ids: [] }))).status).toBe(202);
+  });
+
   test('no store wired: 503 after the pipeline', async () => {
     const { share } = await setup();
     expect((await share(body())).status).toBe(503);
+  });
+
+  test('stories.partner_mail (P-1051): shares up to the limit reach the store; one over is 429 and mails nobody', async () => {
+    const { store, calls } = recording(() => Promise.resolve({ reference: 'W-100001' }));
+    const { share } = await setup(store, [
+      {
+        key: STORY_PARTNER_MAIL_POLICY,
+        scope: 'ip',
+        maxRequests: 2,
+        windowSeconds: 86400,
+        lockoutSeconds: null,
+        algorithm: 'sliding_window',
+        isActive: true,
+        failClosed: true,
+      },
+    ]);
+    const statuses = [];
+    for (let i = 0; i < 3; i += 1) statuses.push((await share(body())).status);
+    expect(statuses).toEqual([202, 202, 429]);
+    expect(calls).toHaveLength(2);
   });
 });
 
@@ -192,6 +247,39 @@ describe('POST /public/v1/stories/confirm (P-0913)', () => {
       expect((await partner(bad)).status).toBe(422);
     }
     expect(calls).toEqual([]);
+  });
+
+  test('P-1179: photos go to the store with the photos consent; without it, twice or more than 3 they are 422 and the store is never asked', async () => {
+    const { store, calls } = recording(() => Promise.resolve({ reference: 'W-100002' }));
+    const { share } = await setup(store);
+    const photo = (n: number) => `00000000-0000-7000-8000-00000000000${n}`;
+    const withPhotos = { text: true, photos: true, first_names: true, social: false };
+    const ok = await share(
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3)] }),
+    );
+    expect(ok.status).toBe(202);
+    expect(calls).toEqual([
+      expect.objectContaining({
+        consents: { text: true, photos: true, firstNames: true, social: false },
+        photoIds: [photo(1), photo(2), photo(3)],
+      }),
+    ]);
+    // Never dropped silently: photos without the consent are refused (coordinator, 28 Dec 2026).
+    const unticked = await share(body({ photo_ids: [photo(1)] }));
+    expect(unticked.status).toBe(422);
+    expect(await unticked.json()).toMatchObject({
+      errors: [{ path: 'photo_ids', code: 'not_allowed' }],
+    });
+    for (const bad of [
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(1)] }),
+      body({ consents: withPhotos, photo_ids: [photo(1), photo(2), photo(3), photo(4)] }),
+      body({ consents: withPhotos, photo_ids: ['not-a-uuid'] }),
+    ]) {
+      expect((await share(bad)).status).toBe(422);
+    }
+    expect(calls).toHaveLength(1);
+    // The consent alone, with no photo, is a share like any other.
+    expect((await share(body({ consents: withPhotos, photo_ids: [] }))).status).toBe(202);
   });
 
   test('no store wired: 503 after the pipeline', async () => {

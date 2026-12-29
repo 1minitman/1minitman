@@ -34,9 +34,11 @@ export class ErrorBoundary extends Component<Props, State> {
         data-testid="web.error.fallback"
         className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 p-6"
       >
-        <p role="alert" className="text-[20px] leading-[28px] font-bold">
-          {t('common.pageCrashed')}
-        </p>
+        {/* P-1181: the message is the page's h1 (axe `page-has-heading-one`), inside the alert
+            so it is still announced. */}
+        <div role="alert">
+          <h1 className="text-[20px] leading-[28px] font-bold">{t('common.pageCrashed')}</h1>
+        </div>
         <div>
           <Button data-testid="web.error.retry" onClick={() => window.location.reload()}>
             {t('common.retry')}

@@ -5,6 +5,7 @@ import { Alert } from 'react-native';
 import DirectSpecScreen from '@/app/direct-spec/[userId]';
 import RequestScreen from '@/app/messages/[id]';
 import RequestsScreen from '@/app/messages/requests';
+import { rulePackCalls, type AbuseRulePack } from '@/lib/abuse-rule-pack';
 import { chatsCalls } from '@/lib/chats';
 import { discoveryCalls } from '@/lib/discovery';
 import { AppError } from '@/lib/errors';
@@ -95,8 +96,25 @@ const row = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+// D11 reads the client rule pack (P-1194); the hook calls this object, so the stand-in goes on it.
+const pack = jest.spyOn(rulePackCalls, 'pack');
+const NOTE_RULES: AbuseRulePack = {
+  version: 'v1',
+  rules: [
+    {
+      key: 'contact_details',
+      kind: 'keyword',
+      pattern: 'whatsapp',
+      applies_to: ['dm_note'],
+      locales: [],
+    },
+    { key: 'spam_words', kind: 'keyword', pattern: 'crypto', applies_to: ['dm_note'], locales: [] },
+  ],
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
+  pack.mockResolvedValue({ version: 'v0', rules: [] });
   mockBus.clear();
   mockIds = 0;
   jest.spyOn(Date, 'now').mockReturnValue(NOW);
@@ -204,6 +222,29 @@ describe('D11 Direct Spec', () => {
     expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(/contact details/i);
   });
 
+  // P-1194 (GAP-MOD09-12): what the API would refuse is said as it is typed, and not sent.
+  it('a note the rule pack refuses says why and cannot be sent', async () => {
+    pack.mockResolvedValue(NOTE_RULES);
+    await open(<DirectSpecScreen />);
+    await write('my WhatsApp is open');
+    expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(
+      'Remove contact details from Your note.',
+    );
+    expect(screen.getByTestId('d11.send').props.accessibilityState?.disabled).toBe(true);
+    await send();
+    expect(calls.send).not.toHaveBeenCalled();
+
+    await write('want some crypto?');
+    expect(screen.getByTestId('d11-msg.error')).toHaveTextContent(
+      "This wasn't sent because it may break our safety rules. Edit it and try again.",
+    );
+    await write('Hi Tunde');
+    expect(screen.queryByTestId('d11-msg.error')).toBeNull();
+    calls.send.mockResolvedValue({} as never);
+    await send();
+    expect(calls.send).toHaveBeenCalledTimes(1);
+  });
+
   it('an edited note is a new Direct Spec with a new key', async () => {
     calls.send
       .mockRejectedValueOnce(problem('safety_filter', 422))
@@ -288,11 +329,39 @@ describe('H7 Message requests', () => {
     const invalidate = jest.spyOn(client, 'invalidateQueries');
     await fireEvent.press(accept);
     await flush();
-    expect(calls.accept).toHaveBeenCalledWith(inbox(1).id);
+    expect(calls.accept).toHaveBeenCalledWith(inbox(1).id, expect.any(String));
     expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${inbox(1).conversation_id}`);
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(
       expect.arrayContaining([['requests'], ['chats', 'conversations']]),
     );
+  });
+
+  it('P-1168: Accept again after a lost answer keeps its key, so the first answer comes back', async () => {
+    calls.accept
+      .mockRejectedValueOnce(
+        new AppError({
+          reason: 'timeout',
+          status: null,
+          requestId: null,
+          retry: 'backoff',
+          fields: [],
+          upsell: null,
+          until: null,
+          retryAfterSeconds: null,
+        }),
+      )
+      .mockResolvedValueOnce({ conversation_id: inbox(1).conversation_id });
+    await open(<RequestsScreen />);
+    await fireEvent.press(screen.getByTestId(`requests.accept.${inbox(1).id}`));
+    await flush();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByTestId(`requests.accept.${inbox(1).id}`));
+    await flush();
+    expect(calls.accept.mock.calls).toEqual([
+      [inbox(1).id, 'key-1'],
+      [inbox(1).id, 'key-1'],
+    ]);
+    expect(mockRouter.push).toHaveBeenCalledWith(`/chat/${inbox(1).conversation_id}`);
   });
 
   it('Accept past the fair-use mark shows the notice before the chat', async () => {
@@ -350,7 +419,7 @@ describe('H7 Message requests', () => {
       alert.mock.calls[0]![2]!.find((button) => button.style === 'destructive')!.onPress!(),
     );
     await flush();
-    expect(calls.decline).toHaveBeenCalledWith(inbox(1).id);
+    expect(calls.decline).toHaveBeenCalledWith(inbox(1).id, expect.any(String));
   });
 
   it('offline Accept and Decline are off', async () => {
@@ -378,13 +447,13 @@ describe('H8 one request', () => {
     await fireEvent.press(screen.getByTestId('h8.block'));
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: SENDER, surface: 'dm_thread', name: 'Bisi' },
+      params: { userId: SENDER, surface: 'dm_thread' },
     });
     // Report the sender from the request (P-0879): H3 from dm_thread, about the person.
     await fireEvent.press(screen.getByTestId('h8.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: SENDER, context: 'dm_thread', name: 'Bisi' },
+      params: { userId: SENDER, context: 'dm_thread' },
     });
   });
 

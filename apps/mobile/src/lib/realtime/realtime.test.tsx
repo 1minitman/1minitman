@@ -26,6 +26,7 @@ const fakeSocket = () => {
     stop: jest.fn(),
     networkChanged: jest.fn(),
     send: jest.fn(),
+    notify: jest.fn(),
   } satisfies SocketClient;
 };
 
@@ -68,6 +69,20 @@ test('signed in and in front: started; background pauses, front resumes; offline
   expect(socket.networkChanged.mock.calls).toEqual([[false], [true]]);
 });
 
+test('P-1165: a new connection while online reaches it as a switch; the first known type does not', async () => {
+  const socket = fakeSocket();
+  useNetworkStore.setState({ online: true, type: null });
+  await show(socket);
+  await act(async () => useNetworkStore.setState({ type: 'wifi' }));
+  expect(socket.networkChanged).not.toHaveBeenCalled();
+  await act(async () => useNetworkStore.setState({ type: 'cellular' }));
+  expect(socket.networkChanged.mock.calls).toEqual([[true, true]]);
+  // Offline then back on another connection: the online change says it all, once.
+  await act(async () => useNetworkStore.setState({ online: false, type: 'none' }));
+  await act(async () => useNetworkStore.setState({ online: true, type: 'wifi' }));
+  expect(socket.networkChanged.mock.calls).toEqual([[true, true], [false], [true]]);
+});
+
 test('signing out stops it; signed out, it never starts', async () => {
   const socket = fakeSocket();
   await show(socket);
@@ -83,8 +98,14 @@ test('resync refetches; a sanction refetches the standing and entitlements', asy
   const client = new QueryClient();
   const invalidate = jest.spyOn(client, 'invalidateQueries');
   await show(socket, client);
+  client.setQueryData(['chats', 'conversations'], []);
+  client.setQueryData(['me', 'settings'], {});
+  client.setQueryData(['discovery', 'deck', 'for-you'], []);
   await act(async () => socket.bus.emit('resync', undefined));
-  expect(invalidate).toHaveBeenCalledWith();
+  // P-1102: the socket's reads, not the member's settings or the deck.
+  expect(client.getQueryState(['chats', 'conversations'])?.isInvalidated).toBe(true);
+  expect(client.getQueryState(['me', 'settings'])?.isInvalidated).toBe(false);
+  expect(client.getQueryState(['discovery', 'deck', 'for-you'])?.isInvalidated).toBe(false);
   invalidate.mockClear();
   await act(async () => socket.bus.emit('account.restricted', { status: 'restricted' }));
   expect(invalidate.mock.calls).toEqual([

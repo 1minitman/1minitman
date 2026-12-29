@@ -10,6 +10,7 @@ import {
   TextArea,
   useToast,
   type DataTableColumn,
+  useInvalidSubmit,
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
@@ -312,9 +313,14 @@ function BanPanel({
   const [tried, setTried] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  // P-1079 (TRX-855): a refused send moves focus to the first field to fix.
+  const { scopeRef, focusInvalid } = useInvalidSubmit();
   const send = async () => {
     setTried(true);
-    if ((banning && !banReasonOk(banReason)) || !reasonOk(reason)) return;
+    if ((banning && !banReasonOk(banReason)) || !reasonOk(reason)) {
+      focusInvalid();
+      return;
+    }
     const outcome = banning
       ? await actions.banDevice(device.fingerprint_hash, banReason, reason.trim())
       : await actions.unbanDevice(device.fingerprint_hash, reason.trim());
@@ -332,15 +338,17 @@ function BanPanel({
 
   return (
     <section
+      ref={scopeRef}
       className="mt-6 max-w-2xl rounded border border-border p-4"
       aria-labelledby="devices-ban-title"
       data-testid="devices.panel"
     >
-      <h3 id="devices-ban-title" className="mb-1 text-heading-sm font-bold">
+      {/* P-1080 (TRX-856): an h2, the first level under the page's h1. */}
+      <h2 id="devices-ban-title" className="mb-1 text-heading-sm font-bold">
         {t(banning ? 'admin.risk.ban_title' : 'admin.risk.unban_title', {
           device: shortHash(device.fingerprint_hash),
         })}
-      </h3>
+      </h2>
       <p className="mb-4 text-body-sm text-fg-2">
         {t(banning ? 'admin.risk.ban_body' : 'admin.risk.unban_body', {
           count: device.linked_users,

@@ -112,6 +112,8 @@ describe.skipIf(!memberUrl || !adminUrl)(
       const challengeId = crypto.randomUUID();
       const pending = new Map<string, unknown>();
       const step = createPhoneStep({
+        limit: () => Promise.resolve({ outcome: 'allowed' as const }),
+        allowedCountries: () => Promise.resolve(['NG']),
         otp: {
           issue: () =>
             Promise.resolve({

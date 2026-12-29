@@ -1,9 +1,10 @@
 import { Button, Skeleton, Text } from '@1minitman/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Pressable, View, type Text as NativeText } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { MeButton } from '@/components/discovery/me-button';
 import { SpecCardView } from '@/components/discovery/spec-card';
 import { ErrorText } from '@/components/feedback';
 import { FirstRunCoach } from '@/components/set-up/first-run-coach';
@@ -17,6 +18,7 @@ import {
   type OfferedTab,
   type ReactionKind,
   type SpecCard,
+  nextDeckPhotos,
 } from '@/lib/discovery';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
@@ -27,6 +29,10 @@ import { useDeckStore } from '@/stores/deck';
 import { useMenuStore } from '@/stores/menu';
 import { StatusChip } from '@/components/status/status-chip';
 import { UndoToast } from '@/components/undo-toast';
+import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useDataSaver } from '@/lib/data-saver';
+import { prefetchPhotos } from '@/lib/image-cache';
+import { useLoadState } from '@/lib/load-state';
 
 /** Fetch the next page when this many cards are left (10 are served a page, rule 13). */
 const PREFETCH_AT = 3;
@@ -47,6 +53,8 @@ type Notice = { kind: 'undo'; card: SpecCard; until: string } | { kind: 'queued'
  * with the next reaction; with no card left it shows the error with Try again, not ES1.
  */
 export default function SpecsScreen() {
+  // P-1076: the screen's title takes the screen reader's focus when it opens.
+  const titleRef = useFocusOnMount<ComponentRef<typeof NativeText>>();
   const t = useTranslate();
   const router = useRouter();
   const online = useIsOnline();
@@ -124,6 +132,14 @@ export default function SpecsScreen() {
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const card = queue[0] ?? null;
+  // P-1104 (survey P-1097 item 3a; STD-03 section 9.2 Deck): the next cards' photos are fetched
+  // to the disk cache while this one shows, so a swipe does not wait on the network for them.
+  // P-1186 (TRX-960): with data saver on, nothing is fetched ahead; each card loads its own photo.
+  const dataSaver = useDataSaver();
+  const upcoming = dataSaver ? '' : nextDeckPhotos(queue).join('\n');
+  useEffect(() => {
+    if (upcoming) prefetchPhotos(upcoming.split('\n'));
+  }, [upcoming]);
 
   const onReact = async (kind: ReactionKind) => {
     if (!card || busy) return;
@@ -175,11 +191,13 @@ export default function SpecsScreen() {
     }
   };
 
-  const error = deck.error ? toAppError(deck.error) : null;
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const deckLoad = useLoadState(deck);
+  const error = deckLoad.error;
   const quota = deck.data?.quota;
 
   const body = () => {
-    if (deck.isPending) {
+    if (deckLoad.waiting) {
       return (
         <View className="gap-3" testID="deck.loading">
           <Skeleton className="aspect-[3/4] w-full rounded" />
@@ -217,7 +235,7 @@ export default function SpecsScreen() {
             label={t('common.retry')}
             variant="secondary"
             testID="deck.retry"
-            onPress={() => void deck.refetch()}
+            onPress={deckLoad.retry}
           />
         </View>
       );
@@ -271,7 +289,9 @@ export default function SpecsScreen() {
         <View className="gap-2" testID="deck.openingSoon">
           <Text variant="h3">{t('deck.openingSoon.title')}</Text>
           <Text muted>
-            {fillMessage(t('deck.openingSoon.body'), { count: data.opening_soon.waitlist_count })}
+            {fillMessage(t('deck.openingSoon.waiting'), {
+              count: data.opening_soon.waitlist_count,
+            })}
           </Text>
         </View>
       );
@@ -283,22 +303,12 @@ export default function SpecsScreen() {
       return (
         <View className="gap-2" testID="deck.scarcity">
           <Text variant="h3" testID="deck.scarcity.left">
-            {fillMessage(
-              t(scarcity.specs_left === 1 ? 'deck.scarcity.left.one' : 'deck.scarcity.left.other'),
-              {
-                count: scarcity.specs_left,
-              },
-            )}
+            {fillMessage(t('deck.scarcity.left'), {
+              count: scarcity.specs_left,
+            })}
           </Text>
           <Text muted testID="deck.scarcity.joined">
-            {fillMessage(
-              t(
-                scarcity.joined_this_week === 1
-                  ? 'deck.scarcity.joined.one'
-                  : 'deck.scarcity.joined.other',
-              ),
-              { count: scarcity.joined_this_week, city },
-            )}
+            {fillMessage(t('deck.scarcity.joined'), { count: scarcity.joined_this_week, city })}
           </Text>
           {/* D1·F pre-set to the suggested distance (P-0732, GAP-MOD07-44). */}
           {scarcity.suggested_distance_km ? (
@@ -338,8 +348,15 @@ export default function SpecsScreen() {
     <SafeAreaView className="flex-1 bg-bg" testID="screen.D1">
       <RestrictedBanner />
       <View className="flex-1 px-4">
-        <View className="flex-row items-center justify-between pt-2">
-          <Text variant="h2">{t('deck.title')}</Text>
+        {/* P-1076 (1MM-STD-03 section 7.1: rows wrap): at the largest text size the controls go
+            to a second line instead of off the screen. */}
+        <View
+          className="flex-row flex-wrap items-center justify-between gap-x-2 pt-2"
+          testID="specs.header"
+        >
+          <Text ref={titleRef} variant="h2" accessibilityRole="header">
+            {t('deck.title')}
+          </Text>
           <StatusChip />
           {/* D1·F (P-0732). */}
           <Button
@@ -351,11 +368,8 @@ export default function SpecsScreen() {
               router.push('/filters');
             }}
           />
-          {/* Until the header photo is built, this opens the menu (D3). */}
-          <Button
-            label={t('menu.open')}
-            variant="ghost"
-            testID="specs.menu"
+          {/* P-1191: the header photo, nickname, plan and verified mark; it opens the menu (D3). */}
+          <MeButton
             onPress={() => {
               tap();
               showMenu();
@@ -369,7 +383,7 @@ export default function SpecsScreen() {
               accessibilityRole="tab"
               accessibilityState={{ selected: tab === name }}
               onPress={() => setTab(name)}
-              className={`min-h-11 justify-center rounded px-3 ${tab === name ? 'bg-inverse-bg' : 'border border-border'}`}
+              className={`min-h-11 justify-center rounded px-3 ${tab === name ? 'bg-inverse-bg' : 'border border-border-strong'}`}
               testID={`deck.tab.${name}`}
             >
               <Text className={tab === name ? 'text-inverse-fg' : 'text-fg'}>
@@ -409,10 +423,11 @@ export default function SpecsScreen() {
       ) : notice ? (
         <View
           className="flex-row items-center justify-between gap-3 border-t border-border px-4 py-3"
-          accessibilityLiveRegion="polite"
           testID={`deck.notice.${notice.kind}`}
         >
-          <Text className="shrink">{t(`deck.notice.${notice.kind}`)}</Text>
+          <Text className="shrink" accessibilityLiveRegion="polite">
+            {t(`deck.notice.${notice.kind}`)}
+          </Text>
         </View>
       ) : null}
       {/* C8: the first-run coach over My Specs, once (MOD-03-MOB-05). */}

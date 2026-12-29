@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AuthHeader } from '@/components/auth/auth-header';
 import { ErrorText, useAnnounce } from '@/components/feedback';
 import { useConfigSection } from '@/lib/config';
-import { ME_KEY, settingsCalls } from '@/lib/settings';
+import { FRESH_ME_MS, ME_KEY, settingsCalls } from '@/lib/settings';
 import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, firstFieldErrorText, useTranslate } from '@/lib/i18n';
@@ -37,7 +37,7 @@ export default function International() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const online = useIsOnline() !== false;
-  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me });
+  const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
   const rows = internationalRows(useConfigSection('countries'), me.data?.country);
   const saved = useQuery({ queryKey: INTERNATIONAL_KEY, queryFn: upgradeCalls.international });
   const entitlements = useQuery({ queryKey: ENTITLEMENTS_KEY, queryFn: profileCalls.entitlements });
@@ -137,7 +137,7 @@ export default function International() {
                     accessibilityHint={row.selectable ? undefined : t('upgrade.gd2.openingSoon')}
                     disabled={disabled}
                     onPress={() => toggle(row.iso2)}
-                    className={`min-h-11 flex-row items-center gap-3 rounded border border-border px-3 ${disabled ? 'opacity-50' : ''}`}
+                    className={`min-h-11 flex-row items-center gap-3 rounded border border-border-strong px-3 ${disabled ? 'opacity-50' : ''}`}
                     testID={`gd2.country.${row.iso2}`}
                   >
                     <Text>{on ? '☑' : '☐'}</Text>

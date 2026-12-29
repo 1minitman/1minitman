@@ -3,6 +3,7 @@ import { useAudioPlayer } from 'expo-audio';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
 import { ErrorText } from '@/components/feedback';
+import { MicrophonePrimer } from '@/components/microphone-primer';
 import { refusalText } from '@/components/profile/upload-status';
 import { useConfigStore } from '@/lib/config';
 import { isAppError, toAppError } from '@/lib/errors';
@@ -20,6 +21,7 @@ const seconds = (ms: number) => Math.floor(ms / 1000);
  * and Stop) for as long as the microphone is in use; leaving the app stops it. Then Play, Record
  * again or Save: the recording is uploaded as `voice_prompt` and saved as the slot's answer,
  * trying again while the upload is still being processed. Denied access says how to allow it.
+ * P-1192 (TRX-966): before the system prompt, the microphone primer.
  */
 export const VoiceAnswer = ({
   position,
@@ -89,7 +91,13 @@ export const VoiceAnswer = ({
   const cap = seconds(capMs);
   return (
     <View className="gap-2" testID="pm8.voice">
-      {recorder.phase === 'recording' ? (
+      {recorder.phase === 'primer' ? (
+        <MicrophonePrimer
+          testID="pm8.voice.primer"
+          onAllow={() => void recorder.allow()}
+          onNotNow={recorder.notNow}
+        />
+      ) : recorder.phase === 'recording' ? (
         <View
           className="flex-row items-center gap-3 rounded bg-surface p-3"
           accessibilityLiveRegion="polite"

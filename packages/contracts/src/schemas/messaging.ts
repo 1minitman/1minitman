@@ -1,5 +1,10 @@
 import { z } from '@hono/zod-openapi';
-import { MatchViewSchema, SpecCardSchema } from './discovery';
+import {
+  MatchViewSchema,
+  photoVariantFields,
+  PhotoVariantsSchema,
+  SpecCardSchema,
+} from './discovery';
 import { CursorSchema } from './primitives';
 import { boundedText } from './text';
 
@@ -349,8 +354,9 @@ export const MessageReactionSchema = z
 
 /**
  * A message as a participant reads it. A deleted message keeps its row with `body` null and
- * `deleted_at` set. `safety_verdict` `warned` with `safety_flags` drives the receiver's D9 warning
- * (rule 14). Member text is rendered as text, never auto-linked (rule 23).
+ * `deleted_at` set. `safety_verdict` `warned` drives the receiver's D9 warning (rule 14);
+ * `safety_flags` is always empty (P-1032). Member text is rendered as text, never auto-linked
+ * (rule 23).
  */
 export const MessageSchema = z
   .object({
@@ -363,7 +369,10 @@ export const MessageSchema = z
     effect_key: EffectKeySchema.nullable(),
     meetup_id: z.uuid().nullable(),
     safety_verdict: z.enum(STORED_SAFETY_VERDICTS),
-    safety_flags: z.array(z.string()),
+    safety_flags: z.array(z.string()).meta({
+      description:
+        'Always empty, for the sender and the receiver alike (P-1032, TRX-808): the filter’s rule keys are its internals. The receiver’s warning is `safety_verdict` `warned`.',
+    }),
     attachments: z.array(MessageAttachmentSchema).max(MESSAGE_ATTACHMENTS_MAX),
     reactions: z.array(MessageReactionSchema),
     created_at: z.iso.datetime(),
@@ -487,6 +496,9 @@ export const ConversationRowSchema = z
     /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
     other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
+    /** P-1106: the photo's media id and named sizes, both null when `other_photo_url` is. */
+    other_photo_media_id: z.uuid().nullable().optional(),
+    other_photo_variants: PhotoVariantsSchema.nullable().optional(),
     last_message_at: z.iso.datetime().nullable(),
     last_message_preview: z.string().nullable(),
     unread_count: z.number().int().nonnegative(),
@@ -516,6 +528,9 @@ export const ConversationSearchHitSchema = z
     /** Null when the other member's profile is hidden or blocked: a placeholder (TRX-255). */
     other_nickname: z.string().nullable(),
     other_photo_url: z.url().nullable(),
+    /** P-1106: as on `ConversationRow`. */
+    other_photo_media_id: z.uuid().nullable().optional(),
+    other_photo_variants: PhotoVariantsSchema.nullable().optional(),
     /** `nickname` when the other member's name matched; `message` for a message body. */
     matched: z.enum(['nickname', 'message']),
     message_id: z.uuid().nullable(),
@@ -566,6 +581,7 @@ export const ThreadOtherSchema = z
     user_id: z.uuid(),
     nickname: z.string().nullable(),
     photo_url: z.url().nullable(),
+    ...photoVariantFields,
     is_verified: z.boolean(),
   })
   .openapi('ThreadOther');

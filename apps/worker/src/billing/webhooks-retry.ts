@@ -8,14 +8,21 @@ import type { FailureNotifier } from '../platform/failure-notifier';
 // `webhooks.retry_backoff_seconds` after each attempt (60, 120, 240, 480 s by default).
 // - A refusal `billing.sync` marked `permanent` in the attempt log (an unknown member, a transfer
 //   for an admin, an unknown product, …) can never pass: it is never retried and stays `failed`
-//   for an admin (A19 replay).
+//   for an admin (A19 replay). The `job.failed` console notification is raised once for it
+//   (P-1038, TRX-814, L7), so a refusal no longer sits unseen until someone opens A19.
 // - After `webhooks.retry_max_attempts` attempts the event stays `failed` and the `job.failed`
 //   console notification is raised once for it (its dedupe key holds the event's id).
-// Billing providers only (coordinator, D5): the other providers' events are left alone
-// (GAP-MOD10-68). Only correctly signed events are ever touched.
+// P-1038 (L3) adds Resend and Twilio to the billing providers (coordinator, D5, GAP-MOD10-68), with
+// the same bounds: their consumers are safe to run again. `notifications.deliver` takes a Resend
+// event back from `received` and re-applies it (the suppression upsert keeps a row already
+// written; a failed write is undone in its savepoint). `take_trusted_reply()` marks a Twilio reply
+// failed only for an unreadable payload, before it writes anything; any other error rolls its one
+// transaction back and leaves the row `received`. So a retried event fails again (unreadable,
+// alerted at the cap) or applies once.
+// Only correctly signed events are ever touched; Termii receipts are stored `ignored` (L2).
 
-/** The providers whose failed events this job retries. */
-export const RETRY_PROVIDERS = ['revenuecat', 'flutterwave'] as const;
+/** The providers whose failed events this job retries (the names `webhook_events` stores). */
+export const RETRY_PROVIDERS = ['revenuecat', 'flutterwave', 'resend', 'twilio'] as const;
 /** Events considered per run. */
 export const RETRY_BATCH = 100;
 
@@ -32,6 +39,8 @@ export interface RetryOutcome {
   exhausted: number;
   /** Marked permanent by `billing.sync`: never retried. */
   permanent: number;
+  /** Of those, alerted in this run (once per event, P-1038). */
+  refused: number;
 }
 
 /** A whole number within the key's bounds, or the job fails (never a guess). */
@@ -65,7 +74,7 @@ export const retryFailedWebhooks = async (
   const now = clock();
   const maxAttempts = await setting(database, MAX_ATTEMPTS_KEY);
   const backoff = await setting(database, BACKOFF_KEY);
-  const outcome: RetryOutcome = { requeued: 0, exhausted: 0, permanent: 0 };
+  const outcome: RetryOutcome = { requeued: 0, exhausted: 0, permanent: 0, refused: 0 };
 
   const scoped = onlyEvents
     ? database.sql`AND id = ANY(${[...onlyEvents]}::uuid[])`
@@ -109,6 +118,26 @@ export const retryFailedWebhooks = async (
       reason: 'retries_exhausted',
     });
     outcome.exhausted += 1;
+  }
+
+  // P-1038 (L7): a permanent refusal is alerted once too, by the same notification and dedupe key
+  // (an event is either at the cap or refused, so one key per event is enough).
+  const refused = await database.sql<{ id: string }[]>`
+    SELECT id::text AS id FROM webhook_events
+     WHERE status = 'failed' AND signature_valid
+       AND provider = ANY(${[...RETRY_PROVIDERS]}::text[])
+       AND COALESCE((attempt_log -> -1 ->> 'permanent')::boolean, false) ${scoped}
+       AND NOT EXISTS (SELECT 1 FROM admin_notifications n
+                        WHERE n.dedupe_key = 'job.failed:webhooks.retry:' || webhook_events.id::text)
+     ORDER BY received_at, id
+     LIMIT ${RETRY_BATCH}`;
+  for (const { id } of refused) {
+    await deps.notifier.jobFailed({
+      job: 'webhooks.retry',
+      jobId: id,
+      reason: 'permanent_refusal',
+    });
+    outcome.refused += 1;
   }
 
   const [permanent] = await database.sql<{ n: number }[]>`

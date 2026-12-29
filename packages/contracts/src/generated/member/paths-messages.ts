@@ -239,7 +239,7 @@ export interface paths {
         post?: never;
         /**
          * Delete my message (D9)
-         * @description Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`.
+         * @description Sets `deleted_at`; a repeat is a no-op. 404 also when the caller is not the sender. Sends `message.deleted`. 409 `conversation_not_live` when the conversation is closed or hidden for the caller, or either member has blocked the other, as a send answers there (P-1032); nothing is sent then.
          */
         delete: {
             parameters: {
@@ -286,7 +286,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state */
+                /** @description `onboarding_incomplete`: Onboarding incomplete; `deletion_state`: Deletion state; `conversation_not_live`: Conversation not live */
                 409: {
                     headers: {
                         [name: string]: unknown;

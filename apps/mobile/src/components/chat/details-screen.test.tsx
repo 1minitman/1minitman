@@ -145,7 +145,7 @@ describe('D10 details', () => {
     await fireEvent.press(screen.getByTestId('details.block'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: TUNDE, surface: 'chat_actions', name: 'Tunde' },
+      params: { userId: TUNDE, surface: 'chat_actions' },
     });
   });
 
@@ -268,9 +268,9 @@ describe('D10 details', () => {
       has_more: false,
     });
     await open();
-    expect(screen.getByTestId(`details.media.${item(1, null).id}`).props.source).toEqual({
-      uri: 'https://media.example.test/a.webp',
-    });
+    expect(screen.getByTestId(`details.media.${item(1, null).id}`).props.source).toEqual([
+      { uri: 'https://media.example.test/a.webp' },
+    ]);
     expect(screen.queryByTestId(`details.media.${item(2, null).id}`)).toBeNull();
   });
 
@@ -279,12 +279,12 @@ describe('D10 details', () => {
     await fireEvent.press(screen.getByTestId('details.report'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/report/[userId]',
-      params: { userId: OTHER, context: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, context: 'chat_actions' },
     });
     await fireEvent.press(screen.getByTestId('details.block'));
     expect(mockRouter.push).toHaveBeenLastCalledWith({
       pathname: '/block/[userId]',
-      params: { userId: OTHER, surface: 'chat_actions', name: 'Amaka' },
+      params: { userId: OTHER, surface: 'chat_actions' },
     });
   });
 

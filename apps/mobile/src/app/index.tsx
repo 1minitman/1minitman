@@ -1,4 +1,4 @@
-import { Redirect } from 'expo-router';
+import { Redirect, type Href } from 'expo-router';
 import { useState } from 'react';
 import { z } from 'zod';
 import { Offline } from '@/components/entry/offline';
@@ -7,6 +7,7 @@ import { StartFailed } from '@/components/entry/start-failed';
 import { Ob1Blocking, UpdateRecommended } from '@/components/ob1/ob1-screen';
 import { FALLBACK_ROUTE, destinationFor, routeFor } from '@/lib/auth/guards';
 import { useBootstrap } from '@/lib/bootstrap';
+import { markStarted, takePendingLink } from '@/lib/cold-start';
 import { recheckConfig, useConfig, useConfigStore } from '@/lib/config';
 import { DEFAULT_SNOOZE_DAYS, ob1StateOf, snooze, snoozed } from '@/lib/version-gate';
 import { useSessionStore } from '@/stores/session';
@@ -53,7 +54,12 @@ export default function Entry() {
         />
       );
     }
-    return <Redirect href={routeFor(destinationFor(member)) ?? FALLBACK_ROUTE} />;
+    // P-1045: the start-up has run; a link that started the app continues there, for a member
+    // whose account opens the app (anyone else goes where their status sends them first).
+    markStarted();
+    const destination = destinationFor(member);
+    const link = destination.area === 'home' ? takePendingLink() : null;
+    return <Redirect href={(link ?? routeFor(destination) ?? FALLBACK_ROUTE) as Href} />;
   }
   return <Splash />;
 }

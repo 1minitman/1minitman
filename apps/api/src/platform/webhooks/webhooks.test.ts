@@ -3,11 +3,20 @@ import { requestContext } from '../http/middleware';
 import { errorHandler, notFoundHandler } from '../http/problem';
 import { createRouter, type Router } from '../http/router';
 import { createLogger, type Logger } from '../logger';
+import type { SurfaceDeps } from '../../surfaces';
+import { createWebhooksRouter } from '../../surfaces';
+import {
+  createMemoryRateLimiter,
+  createPolicyStore,
+  staticPolicySource,
+  type RateLimitPolicy,
+  type RateLimits,
+} from '../rate-limit';
 import { createFakeVendor, FAKE_SIGNATURE_HEADER, signFake } from './fake-vendor';
-import { createWebhookIntake, type WebhookQueue } from './intake';
-import { mountWebhookRoutes } from './routes';
+import { createWebhookIntake, type WebhookIntake, type WebhookQueue } from './intake';
+import { mountWebhookRoutes, WEBHOOKS_INBOUND_POLICY } from './routes';
 import { createMemoryWebhookStore, type StoredWebhookEvent, type WebhookStore } from './store';
-import { constantTimeEqual, type WebhookVendor } from './vendor';
+import { constantTimeEqual, unconfiguredVendor, type WebhookVendor } from './vendor';
 
 // MOD-00 plan §4.3 rule 11 and the response table of 1MM-STD-13 §4.7, against a fake vendor and
 // an in-memory store. The PostgreSQL store is covered in webhooks.integration.test.ts.
@@ -255,6 +264,133 @@ describe('webhook intake: rule 11 and 1MM-STD-13 §4.7', () => {
     expect((await post(app, body)).status).toBe(200);
     expect((await post(app, body, signFake(SECRET, body), 'fake-two')).status).toBe(200);
     expect(store.rows.size).toBe(2);
+  });
+});
+
+describe('P-1038 (TRX-814): inbound webhook hardening', () => {
+  test('L1: an invalid signature keeps the row but stores the payload as {}, never the unverified body', async () => {
+    const { app, store } = setup();
+    const body = event('evt_forged_body', 'thing.happened', { phone: '+2348030000601' });
+    expect((await post(app, body, signFake('wrong-secret', body))).status).toBe(401);
+    const rows = [...store.rows.values()];
+    expect(rows).toEqual([
+      {
+        id: expect.any(String) as unknown as string,
+        provider: 'carrier',
+        eventId: 'evt_forged_body',
+        eventType: 'thing.happened',
+        signatureValid: false,
+        payload: {},
+        status: 'ignored',
+      },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain('2348030000601');
+  });
+
+  /** The webhook routes with a `webhooks.inbound` policy of `max` a minute per address. */
+  const limited = (max: number) => {
+    const policy: RateLimitPolicy = {
+      key: WEBHOOKS_INBOUND_POLICY,
+      scope: 'ip',
+      maxRequests: max,
+      windowSeconds: 60,
+      lockoutSeconds: null,
+      algorithm: 'sliding_window',
+      isActive: true,
+    };
+    const rateLimits: RateLimits = {
+      policies: createPolicyStore(staticPolicySource([policy])),
+      limiter: createMemoryRateLimiter(),
+    };
+    return rateLimits;
+  };
+  const appWith = async (intake: WebhookIntake, rateLimits: RateLimits, viaSurfaces = false) => {
+    await rateLimits.policies.reload();
+    const app = createRouter();
+    app.use('*', requestContext(createLogger('error')));
+    app.onError(errorHandler);
+    app.notFound(notFoundHandler);
+    app.route(
+      '/',
+      viaSurfaces
+        ? createWebhooksRouter({ webhooks: intake, rateLimits } as unknown as SurfaceDeps)
+        : mountWebhookRoutes(createRouter().basePath('/webhooks') as Router, intake, rateLimits),
+    );
+    return app;
+  };
+  const from = (app: Router, ip: string, body: string, path = 'fake') =>
+    app.request(`/webhooks/${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': ip,
+        [FAKE_SIGNATURE_HEADER]: signFake(SECRET, body),
+      },
+      body,
+    });
+
+  test('L1: webhooks.inbound counts every POST /webhooks/* per address; over it, 429 rate_limited', async () => {
+    const { intake } = setup();
+    const app = await appWith(intake, limited(2));
+    const statuses = [];
+    statuses.push((await from(app, '192.0.2.10', event('evt_rl_1'))).status);
+    // An unknown path counts too: the limit is before the vendor is looked up.
+    statuses.push((await from(app, '192.0.2.10', event('evt_rl_2'), 'nobody')).status);
+    const over = await from(app, '192.0.2.10', event('evt_rl_3'));
+    expect([...statuses, over.status]).toEqual([200, 404, 429]);
+    expect(await reasonOf(over)).toBe('rate_limited');
+    // Another address has its own count.
+    expect((await from(app, '192.0.2.11', event('evt_rl_4'))).status).toBe(200);
+  });
+
+  test('L1: the app mounts the webhook routes with the policy (createWebhooksRouter)', async () => {
+    const { intake } = setup();
+    const app = await appWith(intake, limited(1), true);
+    expect((await from(app, '192.0.2.20', event('evt_app_1'))).status).toBe(200);
+    expect((await from(app, '192.0.2.20', event('evt_app_2'))).status).toBe(429);
+  });
+
+  test('L9: an unconfigured vendor answers 503 dependency_unavailable, stores nothing, names no vendor', async () => {
+    const store = createMemoryWebhookStore();
+    const intake = createWebhookIntake({
+      store,
+      queue: { enqueue: () => Promise.resolve() },
+      logger: createLogger('error'),
+    });
+    intake.register(unconfiguredVendor('resend', 'resend'));
+    // A vendor whose own port says it is not available (RevenueCat, Flutterwave without a secret).
+    intake.register({
+      ...createFakeVendor({ secret: SECRET, path: 'other' }),
+      available: () => false,
+    });
+    const app = await appWith(intake, limited(100));
+    const answer = async (path: string) => {
+      const res = await from(app, '192.0.2.30', event('evt_off'), path);
+      const { request_id: _id, ...body } = (await res.json()) as Record<string, unknown>;
+      return { status: res.status, body };
+    };
+    const unconfigured = await answer('resend');
+    expect(unconfigured.status).toBe(503);
+    expect(unconfigured.body.reason).toBe('dependency_unavailable');
+    // The same answer whichever vendor; nothing but the route template names a path.
+    expect(unconfigured).toEqual(await answer('other'));
+    expect(JSON.stringify(unconfigured.body).toLowerCase()).not.toContain('resend');
+    expect(store.rows.size).toBe(0);
+  });
+});
+
+describe('unconfiguredVendor()', () => {
+  test('P-1038 L9: never available, verifies nothing, reads nothing, handles nothing', () => {
+    const vendor = unconfiguredVendor('termii', 'termii');
+    const request = { rawBody: new TextEncoder().encode(event('evt_x')), headers: new Headers() };
+    expect([vendor.provider, vendor.path, vendor.available?.()]).toEqual([
+      'termii',
+      'termii',
+      false,
+    ]);
+    expect(vendor.verify(request)).toBe(false);
+    expect(vendor.parse(request)).toBeNull();
+    expect(vendor.handles('sms.delivered')).toBe(false);
   });
 });
 

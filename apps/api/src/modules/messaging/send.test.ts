@@ -107,7 +107,6 @@ const harness = (
               effectKey: null,
               meetupId: null,
               safetyVerdict: 'clean',
-              safetyFlags: [],
               createdAt: T,
               cursorKey: '1',
               deletedAt: null,
