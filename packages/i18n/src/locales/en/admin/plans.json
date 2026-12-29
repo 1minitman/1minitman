@@ -122,5 +122,9 @@
   "admin.plans.trial_active": "Running",
   "admin.plans.trial_ended": "Ended",
   "admin.plans.trial_converted": "Converted {at}",
-  "admin.plans.trial_cancelled": "Cancelled {at}"
+  "admin.plans.trial_cancelled": "Cancelled {at}",
+  "admin.plans.waiting": "Change waiting for approval",
+  "admin.plans.price_waiting_title": "A change to this price is waiting for approval",
+  "admin.plans.matrix_waiting_title": "A change to the matrix is waiting for approval",
+  "admin.plans.waiting_body": "A second admin approves or rejects it. Until then no other change can be sent."
 }

@@ -19,6 +19,7 @@ import {
   Loading,
   ReasonField,
   SentNotices,
+  ViewRequest,
   useSent,
   type SentRequest,
 } from '../access/rbac-ui';
@@ -78,7 +79,10 @@ function Entitlements() {
     ? matrixChanges(matrix, drafts)
     : { changes: [], invalid: [] };
   const over = changes.length > MAX_MATRIX_CHANGES;
-  const canSend = changes.length > 0 && invalid.length === 0 && !over;
+  // P-1253 (TRX-1027; GAP-MOD10-123): a change to the matrix already waiting for a second admin:
+  // said and linked, and no second one is drafted or sent until it is decided.
+  const waiting = matrix?.pending_approval_id ?? null;
+  const canSend = changes.length > 0 && invalid.length === 0 && !over && waiting === null;
 
   const stop = () => {
     setEditing(false);
@@ -103,7 +107,11 @@ function Entitlements() {
           </Button>
         </span>
       ) : (
-        <Button onClick={() => setEditing(true)} data-testid="entitlements.edit">
+        <Button
+          disabled={waiting !== null}
+          onClick={() => setEditing(true)}
+          data-testid="entitlements.edit"
+        >
           {t('admin.plans.edit_matrix')}
         </Button>
       )
@@ -136,6 +144,14 @@ function Entitlements() {
         />
       ) : (
         <>
+          {query.data.pending_approval_id ? (
+            <div className="mb-4" data-testid="entitlements.waiting">
+              <Notice tone="info" title={t('admin.plans.matrix_waiting_title')}>
+                <p>{t('admin.plans.waiting_body')}</p>
+                <ViewRequest id={query.data.pending_approval_id} />
+              </Notice>
+            </div>
+          ) : null}
           <p className="mb-2 text-body-sm text-fg-2" data-testid="entitlements.version">
             {t('admin.plans.matrix_version', { version: query.data.version })}
           </p>

@@ -13,6 +13,7 @@ import { defineKeysetList, type ListPage } from '../../../platform/pagination';
 import { ProblemError } from '../../../platform/errors';
 import { withAuditedAdminTx, type AuditContext } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
+import { MATRIX_UPDATE_ACTION, PRICE_CLOSE_ACTION, PRICE_CREATE_ACTION } from './billing-executors';
 
 // Admin billing reads (MOD-10-API-10a, P-0523; [ADM A19], [ADM A21], [ADM A22], [ADM A23];
 // TRX-311). On the admin login (BYPASSRLS, every column): nothing here writes billing data. The
@@ -824,7 +825,15 @@ export const createAdminBillingStore = (database: Database) => {
                  products.plan_code::text AS plan, prices.version,
                  prices.provider::text AS provider, prices.provider_product_id,
                  prices.amount_usd_cents, prices.interval::text AS interval, prices.trial_days,
-                 prices.valid_from, prices.valid_to, prices.is_active
+                 prices.valid_from, prices.valid_to, prices.is_active,
+                 -- P-1253 (TRX-1027; GAP-MOD10-123): the newest waiting request that would change
+                 -- this row (a close of it, or a new version replacing it while open), not expired.
+                 (SELECT a.id::text FROM admin_approvals a
+                   WHERE a.status = 'pending' AND a.expires_at > now() AND a.target_type = 'prices'
+                     AND ((a.action = ${PRICE_CLOSE_ACTION} AND a.target_id = prices.id::text)
+                       OR (a.action = ${PRICE_CREATE_ACTION} AND prices.valid_to IS NULL
+                           AND a.target_id = products.code || '/' || prices.provider::text))
+                   ORDER BY a.requested_at DESC LIMIT 1) AS pending_approval_id
             FROM prices JOIN products ON products.id = prices.product_id
            WHERE ${history ? sql`true` : sql`prices.valid_to IS NULL`}
            ORDER BY products.code, prices.provider, prices.version DESC`,
@@ -842,6 +851,7 @@ export const createAdminBillingStore = (database: Database) => {
           valid_from: iso(p.valid_from),
           valid_to: isoOrNull(p.valid_to),
           is_active: Boolean(p.is_active),
+          pending_approval_id: (p.pending_approval_id ?? null) as string | null,
         })),
       })),
 
@@ -861,6 +871,15 @@ export const createAdminBillingStore = (database: Database) => {
         );
         const values: Record<string, Record<string, unknown>> = {};
         for (const c of cells) (values[c.role as string] ??= {})[c.key as string] = c.value;
+        // P-1253 (TRX-1027; GAP-MOD10-123): a change to the matrix already waiting, not expired.
+        const [pending] = await rows(
+          tx,
+          sql`
+          SELECT id::text AS id FROM admin_approvals
+           WHERE action = ${MATRIX_UPDATE_ACTION} AND target_type = 'role_entitlements'
+             AND status = 'pending' AND expires_at > now()
+           ORDER BY requested_at DESC LIMIT 1`,
+        );
         return {
           version: num(version?.version ?? 0),
           entitlements: keys.map((k) => ({
@@ -869,6 +888,7 @@ export const createAdminBillingStore = (database: Database) => {
             description: k.description as string,
           })),
           values,
+          pending_approval_id: (pending?.id ?? null) as string | null,
         };
       }),
 

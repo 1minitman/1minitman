@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { violations } from './support/axe';
 import { GOOD_CODE, fakeConsoleApi, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
-import { PREMIUM_APP_STORE, answerPlans } from './support/plans';
+import { PREMIUM_APP_STORE, WAITING_APPROVAL, answerPlans } from './support/plans';
 import { mockSystem } from './support/shell';
 
 // Admin spec A21 (MOD-10-ADM-03, P-1209): the plans read-only; the price versions, current or every
@@ -240,5 +240,39 @@ test.describe('A21 plans and prices (P-1209)', () => {
     const keys = console.keys('POST /admin/v1/prices');
     expect(keys[0]).toBeTruthy();
     expect(keys[1]).toBe(keys[0]);
+  });
+
+  // P-1253 (TRX-1027; GAP-MOD10-123): a change already waiting for a second admin.
+  test('a price with a change waiting: the row says so and links to it, and the form sends no second one', async ({
+    page,
+  }) => {
+    await mockSystem(page);
+    const console = await fakeConsoleApi(page, { permissions: MANAGE });
+    answerPlans(console, { price: PREMIUM_APP_STORE });
+    await page.goto('/revenue/prices');
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const waiting = page.getByTestId('plans.waiting');
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting).toContainText('Change waiting for approval');
+    await expect(waiting.getByTestId('rbac.view-request')).toHaveAttribute(
+      'href',
+      `/access/approvals/${WAITING_APPROVAL}`,
+    );
+    // The other open versions still offer Close.
+    await expect(page.getByTestId('plans.close')).toHaveCount(3);
+
+    await page.getByTestId('plans.new').click();
+    await page.getByTestId('plans.field_product').selectOption('premium_monthly');
+    await page.getByTestId('plans.field_provider').selectOption('app_store');
+    await expect(page.getByTestId('plans.price_waiting')).toContainText(
+      'A change to this price is waiting for approval',
+    );
+    await expect(page.getByTestId('plans.send')).toBeDisabled();
+    expect(console.sent('POST /admin/v1/prices')).toEqual([]);
+    // Another provider of the same product has nothing waiting.
+    await page.getByTestId('plans.field_provider').selectOption('flutterwave');
+    await expect(page.getByTestId('plans.price_waiting')).toHaveCount(0);
+    await expect(page.getByTestId('plans.send')).toBeEnabled();
+    expect(await violations(page)).toEqual([]);
   });
 });

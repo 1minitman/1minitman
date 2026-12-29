@@ -32,11 +32,21 @@ const price = (over: { id: string } & Record<string, unknown>) => ({
   valid_from: '2026-12-01T09:00:00.000Z',
   valid_to: null as string | null,
   is_active: true,
+  pending_approval_id: null as string | null,
   ...over,
 });
 
-export const answerPlans = (console: FakeConsole) => {
-  const prices = [
+/** P-1253 (TRX-1027): the request a waiting price or matrix change names. */
+export const WAITING_APPROVAL = '0191a2b3-c4d5-7e6f-8a9b-931253000001';
+
+/** P-1253: a price version, or the matrix, with a change already waiting for approval. */
+export interface PlansWaiting {
+  price?: string;
+  matrix?: boolean;
+}
+
+export const answerPlans = (console: FakeConsole, waiting: PlansWaiting = {}) => {
+  const listed = [
     price({
       id: PREMIUM_OLD,
       amount_usd_cents: 200,
@@ -69,6 +79,9 @@ export const answerPlans = (console: FakeConsole) => {
       trial_days: 0,
     }),
   ];
+  const prices = listed.map((item) =>
+    item.id === waiting.price ? { ...item, pending_approval_id: WAITING_APPROVAL } : item,
+  );
   const accepted = (n: number) => ({
     status: 202,
     json: {
@@ -99,7 +112,10 @@ export const answerPlans = (console: FakeConsole) => {
     });
   }
   // P-1225 (TRX-999): the entitlement matrix, a few keys of each type and the three read-only ones.
-  console.answer('GET /admin/v1/entitlements/matrix', () => ({ status: 200, json: MATRIX }));
+  console.answer('GET /admin/v1/entitlements/matrix', () => ({
+    status: 200,
+    json: { ...MATRIX, pending_approval_id: waiting.matrix ? WAITING_APPROVAL : null },
+  }));
   console.answer('PUT /admin/v1/entitlements/matrix', (body, state) => {
     const refused = permitted(state, 'plans.manage');
     if (refused) return refused;

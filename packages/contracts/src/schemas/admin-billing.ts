@@ -574,6 +574,13 @@ export const AdminPricesSchema = z
         valid_from: at,
         valid_to: atOrNull,
         is_active: z.boolean(),
+        /**
+         * P-1253 (TRX-1027; GAP-MOD10-123): the newest request waiting for a second admin that
+         * would change this row, else null: a close of this version, or, on an open version, a new
+         * version of its product and provider. One past its `expires_at` no longer counts. The
+         * console says so, links to it and sends no second one.
+         */
+        pending_approval_id: uuid.nullable(),
       }),
     ),
   })
@@ -588,6 +595,11 @@ export const AdminEntitlementMatrixSchema = z
     ),
     /** role → entitlement key → value. */
     values: z.record(z.string(), z.record(z.string(), z.unknown())),
+    /**
+     * P-1253 (TRX-1027; GAP-MOD10-123): the newest change to the matrix waiting for a second
+     * admin, not past its `expires_at`, else null. The console says so and sends no second one.
+     */
+    pending_approval_id: uuid.nullable(),
   })
   .openapi('AdminEntitlementMatrix');
 
