@@ -5,7 +5,7 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 51 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // GAP-MOD02-10: 56 (P-1016, the console's own wording for API refusals; P-1056, A35's
   // fail-closed switch; P-1201, A27's audience and staff help; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
@@ -59,6 +59,12 @@ export const PLACEHOLDER_COPY = {
   'admin.staff_help.not_found': 'GAP-MOD02-10',
   'admin.staff_help.steps': 'GAP-MOD02-10',
   'admin.staff_help.reviewed': 'GAP-MOD02-10',
+  // P-1203 (TRX-977): A19's flagged store trials (GAP-MOD10-41)
+  'admin.billing.column_trial_flag': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_any': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
+  'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',
