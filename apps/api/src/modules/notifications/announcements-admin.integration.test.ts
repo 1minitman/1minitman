@@ -365,7 +365,7 @@ describe.skipIf(!url)('the admin announcement API on PostgreSQL', () => {
       code: 'illegal_state',
       details: { cause: 'approval_required' },
     });
-    expect(
+    await expect(
       withAdminTx(database, (tx) =>
         tx.execute(sql`UPDATE in_app_announcements SET status = 'published' WHERE id = ${id}`),
       ),
@@ -418,7 +418,7 @@ describe.skipIf(!url)('the admin announcement API on PostgreSQL', () => {
   test('the executor publishes only a draft', async () => {
     const id = await create();
     expect((await patch(id, { status: 'published' })).status).toBe(200);
-    expect(
+    await expect(
       withAdminTx(database, (tx) =>
         publishExecutor.execute(tx, {
           targetId: id,

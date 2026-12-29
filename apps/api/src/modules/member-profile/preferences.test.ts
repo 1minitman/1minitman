@@ -323,7 +323,7 @@ describe('the service', () => {
   test('a refused answer writes nothing and recomputes nothing', async () => {
     const { store, calls } = fakeStore();
     const service = createPreferencesService({ store, entitlements: entitlements({}) });
-    expect(service.saveAnswers(MEMBER, { nope: ['x'] })).rejects.toBeInstanceOf(ProblemError);
+    await expect(service.saveAnswers(MEMBER, { nope: ['x'] })).rejects.toBeInstanceOf(ProblemError);
     await Promise.resolve();
     expect(calls.replaced).toEqual([]);
     expect(calls.strength).toBe(0);

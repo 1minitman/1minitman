@@ -599,11 +599,13 @@ describe('the match read', () => {
     // list (reviewer, #451); one it does not gets 403.
     const basic = matchReader({ role: () => Promise.resolve('BASIC') });
     expect((await views(basic.reader).fresh(ME)).items).toHaveLength(0);
-    expect(views(basic.reader, [ADA], false, false).fresh(ME)).rejects.toMatchObject({
+    await expect(views(basic.reader, [ADA], false, false).fresh(ME)).rejects.toMatchObject({
       code: 'entitlement',
       details: { entitlement: 'intro.one_minute', upsell: 'B0' },
     });
-    expect(views(reader).fresh(ME, 'not-a-cursor')).rejects.toMatchObject({ code: 'validation' });
+    await expect(views(reader).fresh(ME, 'not-a-cursor')).rejects.toMatchObject({
+      code: 'validation',
+    });
   });
 
   test('the match cursor: our own format only', () => {

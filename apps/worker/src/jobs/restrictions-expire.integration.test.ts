@@ -52,7 +52,7 @@ describe('the worker account signal', () => {
       { del: () => new Promise(() => {}), publish: () => Promise.resolve(1), close: () => {} },
       10,
     );
-    expect(slow.changed('m1', 'active')).rejects.toThrow('timed out');
+    await expect(slow.changed('m1', 'active')).rejects.toThrow('timed out');
     expect(accountSignalFromEnv({})).toBeNull();
     const fake = {
       del: () => Promise.resolve(1),

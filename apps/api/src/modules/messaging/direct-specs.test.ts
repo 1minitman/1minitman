@@ -314,16 +314,22 @@ describe('sending a Direct Spec', () => {
 
   test('below Gold, a note too long, or a note the filter blocks: refused before anything is written', async () => {
     const free = harness({ entitlements: { 'direct_specs.per_week': 0 } });
-    expect(free.service.send(ME, { target_id: ADA, note: NOTE }, 'en')).rejects.toMatchObject({
-      code: 'entitlement',
-      details: { entitlement: 'direct_specs.per_week', upsell: 'D15?plan=gold' },
-    });
+    await expect(free.service.send(ME, { target_id: ADA, note: NOTE }, 'en')).rejects.toMatchObject(
+      {
+        code: 'entitlement',
+        details: { entitlement: 'direct_specs.per_week', upsell: 'D15?plan=gold' },
+      },
+    );
     const short = harness({ config: { 'direct_spec.note_max': 5 } });
-    expect(short.service.send(ME, { target_id: ADA, note: NOTE }, 'en')).rejects.toMatchObject({
+    await expect(
+      short.service.send(ME, { target_id: ADA, note: NOTE }, 'en'),
+    ).rejects.toMatchObject({
       code: 'validation',
     });
     const blocked = harness({ blocked: true });
-    expect(blocked.service.send(ME, { target_id: ADA, note: NOTE }, 'en')).rejects.toMatchObject({
+    await expect(
+      blocked.service.send(ME, { target_id: ADA, note: NOTE }, 'en'),
+    ).rejects.toMatchObject({
       code: 'safety_filter',
     });
     for (const h of [free, short, blocked])
@@ -347,7 +353,7 @@ describe('sending a Direct Spec', () => {
     ];
     for (const [result, problem] of cases) {
       const { service, calls } = harness({ send: () => result });
-      expect(
+      await expect(
         service.send(ME, { target_id: ADA, note: NOTE, prompt_answer_id: REQ }, 'en'),
       ).rejects.toMatchObject(problem);
       await Promise.resolve();
@@ -428,7 +434,7 @@ describe('the requests list', () => {
       has_more: false,
       next_cursor: null,
     });
-    expect(service.list(ME, { list: 'pending', cursor: 'not-ours' })).rejects.toMatchObject({
+    await expect(service.list(ME, { list: 'pending', cursor: 'not-ours' })).rejects.toMatchObject({
       code: 'validation',
     });
   });
@@ -468,7 +474,7 @@ describe('answering a request', () => {
     const under = harness({ openedToday: 3 });
     expect(await under.service.accept(ME, REQ)).toEqual({ conversation_id: CONV });
     const free = harness({ entitlements: { 'chat.full': false } });
-    expect(free.service.accept(ME, REQ)).rejects.toMatchObject({
+    await expect(free.service.accept(ME, REQ)).rejects.toMatchObject({
       code: 'entitlement',
       details: { entitlement: 'chat.full', upsell: 'D15' },
     });
@@ -481,7 +487,7 @@ describe('answering a request', () => {
       ['conversation_limit', 'conversation_limit'],
     ] as const) {
       const { service } = harness({ accept: () => ({ ok: false, refusal }) });
-      expect(service.accept(ME, REQ)).rejects.toMatchObject({ code });
+      await expect(service.accept(ME, REQ)).rejects.toMatchObject({ code });
     }
   });
 
@@ -505,9 +511,9 @@ describe('answering a request', () => {
     await lost.service.decline(ME, REQ);
     expect(lost.calls.some((c) => c.kind === 'publish')).toBe(false);
     const late = harness({ decline: () => ({ ok: false, refusal: 'not_pending' }) });
-    expect(late.service.decline(ME, REQ)).rejects.toMatchObject({ code: 'not_pending' });
+    await expect(late.service.decline(ME, REQ)).rejects.toMatchObject({ code: 'not_pending' });
     const none = harness({ decline: () => ({ ok: false, refusal: 'not_found' }) });
-    expect(none.service.decline(ME, REQ)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(none.service.decline(ME, REQ)).rejects.toMatchObject({ code: 'not_found' });
   });
 });
 

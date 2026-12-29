@@ -50,7 +50,7 @@ describe('policy store', () => {
     });
     await store.reload();
     fail = true;
-    expect(store.reload()).rejects.toThrow('db down');
+    await expect(store.reload()).rejects.toThrow('db down');
     await Bun.sleep(0);
     expect(store.get('a.b')).toBeDefined();
     fail = false;
@@ -59,7 +59,7 @@ describe('policy store', () => {
 
   test('the first load failing leaves the store unloaded (the API does not start)', async () => {
     const store = createPolicyStore({ load: () => Promise.reject(new Error('db down')) });
-    expect(store.reload()).rejects.toThrow('db down');
+    await expect(store.reload()).rejects.toThrow('db down');
     await Bun.sleep(0);
     expect(store.loaded).toBe(false);
   });

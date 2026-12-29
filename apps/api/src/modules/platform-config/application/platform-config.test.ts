@@ -132,7 +132,7 @@ describe('remote config', () => {
       },
       logger,
     });
-    expect(config.remoteConfig.publicValues()).rejects.toThrow('db down');
+    await expect(config.remoteConfig.publicValues()).rejects.toThrow('db down');
   });
 });
 

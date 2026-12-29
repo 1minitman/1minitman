@@ -133,7 +133,7 @@ describe('the close service', () => {
     await quiet.closer.unmatch(ME, MATCH);
     expect(quiet.frames).toEqual([]);
     const stranger = harness({ unmatch: { ok: false, refusal: 'not_participant' } });
-    expect(stranger.closer.unmatch(ME, MATCH)).rejects.toMatchObject({ code: 'not_found' });
+    await expect(stranger.closer.unmatch(ME, MATCH)).rejects.toMatchObject({ code: 'not_found' });
     expect(stranger.frames).toEqual([]);
   });
 

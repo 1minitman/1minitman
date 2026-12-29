@@ -40,7 +40,8 @@ describe('launch:audit (P-0971)', () => {
     const result = run({ LAUNCH_AUDIT_DATABASE_URL: ownerUrl ?? '' }, ['--expect', EXAMPLE]);
     const lines = result.out.split('\n').filter((line) => /^(PASS|FAIL) {2}/.test(line));
     expect(lines).toHaveLength(7);
-    expect([0, 1]).toContain(result.code);
+    // Bun 1.5 types exitCode as number | null (null: killed by a signal), which is neither 0 nor 1.
+    expect([0, 1]).toContain(result.code ?? -1);
     expect(result.out).toMatch(/launch audit: (all passed|\d+ failed)/);
   });
 

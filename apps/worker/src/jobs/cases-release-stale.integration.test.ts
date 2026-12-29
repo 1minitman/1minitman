@@ -40,7 +40,7 @@ describe('the release steps', () => {
         return Promise.resolve(1);
       },
     };
-    expect(
+    await expect(
       runReleaseSteps(database, [step('broken', new Error('boom')), later], { logger }),
     ).rejects.toThrow('boom');
     await Bun.sleep(0);
