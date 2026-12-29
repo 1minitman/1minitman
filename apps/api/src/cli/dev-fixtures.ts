@@ -9,13 +9,18 @@ import { handoffLink, seedMember, type SeedIdentity } from './dev-member-seed';
 import {
   STANDINGS,
   cleanStates,
+  NO_SCARCITY_THRESHOLD,
   restoreSharedRows,
+  SCARCITY_KEY,
   seedBillingStage,
+  seedCapped,
   seedGold,
   seedHelpArticle,
   seedIncomingSomewhat,
   seedInternational,
   seedIntro,
+  seedIntroReply,
+  seedNoScarcity,
   seedOpenGroup,
   seedPassword,
   seedRequest,
@@ -67,7 +72,7 @@ const FIRST_CHAT_MESSAGE = 'Hello from the dev fixtures.';
 const FIRST_GROUP_MESSAGE = 'Welcome to the dev fixtures group.';
 
 const USAGE =
-  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled|grace|trialing] [--pending-media | --photos 2..6] [--plan gold] [--password <8-64 chars>] [--standing restricted|suspended] [--spotlight] [--international] [--help-article] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like] [--incoming-somewhat] [--intro] [--request] [--open-group]] | --clean';
+  'usage: dev-fixtures [--member <address>@example.test] [--partner <address>@example.test] [--billing active|cancelled|grace|trialing] [--pending-media | --photos 2..6] [--plan gold | --capped] [--no-scarcity] [--password <8-64 chars>] [--standing restricted|suspended] [--spotlight] [--international] [--help-article] [--tag <a-z0-9, 1-12> [--candidates 1..10] [--incoming-like] [--incoming-somewhat] [--intro] [--intro-reply] [--request] [--open-group]] | --clean';
 
 /** P-0997: `--billing grace|trialing` start from P-0931's active plan. */
 export const BILLING_STAGES = ['grace', 'trialing'] as const;
@@ -424,6 +429,9 @@ export const runDevFixtures = async (
     intro?: boolean;
     request?: boolean;
     'open-group'?: boolean;
+    capped?: boolean;
+    'no-scarcity'?: boolean;
+    'intro-reply'?: boolean;
     clean?: boolean;
   };
   try {
@@ -448,6 +456,9 @@ export const runDevFixtures = async (
         intro: { type: 'boolean' },
         request: { type: 'boolean' },
         'open-group': { type: 'boolean' },
+        capped: { type: 'boolean' },
+        'no-scarcity': { type: 'boolean' },
+        'intro-reply': { type: 'boolean' },
         clean: { type: 'boolean' },
       },
       strict: true,
@@ -502,16 +513,21 @@ export const runDevFixtures = async (
       values['incoming-somewhat'] ||
       values.intro ||
       values.request ||
+      values['intro-reply'] ||
       values['open-group'],
     );
   if ((needsTag && tag === undefined) || (tag !== undefined && !TAG_PATTERN.test(tag))) {
     io.err(
-      `refused: --candidates, --incoming-like, --incoming-somewhat, --intro, --request and --open-group need --tag (a-z, 0-9, 1 to 12)\n${USAGE}`,
+      `refused: --candidates, --incoming-like, --incoming-somewhat, --intro, --intro-reply, --request and --open-group need --tag (a-z, 0-9, 1 to 12)\n${USAGE}`,
     );
     return 2;
   }
   if (values.plan !== undefined && values.plan !== 'gold') {
     io.err(`refused: --plan takes gold\n${USAGE}`);
+    return 2;
+  }
+  if (values.capped && values.plan !== undefined) {
+    io.err(`refused: --capped makes the member Free, so not with --plan\n${USAGE}`);
     return 2;
   }
   const password = values.password;
@@ -556,6 +572,7 @@ export const runDevFixtures = async (
       const cleaned = await cleanStates(local, memberId);
       io.err(
         `clean: ${member} ${memberId}; rows with ${cleaned.helpers} helpers removed; ` +
+          (cleaned.capped ? 'capped count restored; ' : '') +
           `restored: ${restored.join(', ') || 'nothing shared'}`,
       );
       return 0;
@@ -630,6 +647,18 @@ export const runDevFixtures = async (
     if (tag !== undefined && values.intro) {
       const intro = await seedIntro(local, { tag, memberId, now: now() });
       io.err(`intro ${intro.sessionId} match ${intro.matchId} with ${intro.helper}`);
+    }
+    // P-1228 (TRX-1002): `--intro-reply` needs the `--intro` of this tag live (the member started it).
+    if (tag !== undefined && values['intro-reply']) {
+      io.err(`intro reply in ${await seedIntroReply(local, { tag, memberId })}`);
+    }
+    if (values.capped) {
+      const capped = await seedCapped(local, memberId, now());
+      io.err(`capped: verified Free, ${capped.cap} specs viewed on ${capped.day}`);
+    }
+    if (values['no-scarcity']) {
+      await seedNoScarcity(local);
+      io.err(`no scarcity: ${SCARCITY_KEY} = ${NO_SCARCITY_THRESHOLD}`);
     }
     if (tag !== undefined && values.request) {
       io.err(`request from ${await seedRequest(local, { tag, memberId, now: now() })}`);

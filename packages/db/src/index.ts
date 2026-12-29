@@ -436,6 +436,12 @@ export {
   type EscalationQueueRow,
   type EscalationRowRaw,
 } from './escalation-rows';
+export {
+  ADMIN_QUEUE_CHANNEL,
+  listenForQueueChanges,
+  type QueueChangeListener,
+  type QueueChangeListenerOptions,
+} from './queue-changes';
 
 // MOD-15-API-08b (P-0645): the A29 waitlist filters, shared by the admin API and the worker.
 export {

@@ -1,4 +1,5 @@
 import {
+  type AdminMe,
   ADMIN_CASE_CLAIMED,
   ADMIN_CASE_UPDATED,
   ADMIN_QUEUE_COUNTS,
@@ -9,8 +10,9 @@ import {
 
 // P-1247 (TRX-1021): what A14's case and report pages and A13's media queue read again on the
 // admin stream's case events. Since P-1236 the stream sends each admin the events for the rows
-// their reads show, in any scope. A new case or upload is not announced yet (P-1248), so the pages
-// keep their 30-second timers; the events make an admin's claim, release or decision show at once.
+// their reads show, in any scope. P-1248 (TRX-1022): a new case or upload is announced too
+// (`queue.counts` from migration 0347 through the worker), so while the stream is live the lists
+// keep only a slow safety poll, for a notification lost in a reconnect.
 
 /** The stream events the review pages read again on. */
 export const REVIEW_STREAM_EVENTS = [ADMIN_CASE_CLAIMED, ADMIN_CASE_UPDATED, ADMIN_QUEUE_COUNTS];
@@ -68,4 +70,42 @@ export const reviewRefreshOf = (type: string, raw: string): ReviewRefresh | unde
     caseIds: event.case_ids ?? [],
     mediaId: event.media_id ?? null,
   };
+};
+
+/**
+ * P-1248 (TRX-1022; coordinator, 29 Dec 2026): the review lists' timers. Live, a safety poll for a
+ * notification lost while the worker's listener reconnected; otherwise as before P-1247.
+ */
+export const REVIEW_POLL_MS = { live: 120_000, down: 30_000 } as const;
+
+export const reviewPollMs = (live: boolean): number =>
+  live ? REVIEW_POLL_MS.live : REVIEW_POLL_MS.down;
+
+type Permissions = AdminMe['permissions'] | undefined;
+type Scope = AdminMe['permissions'][number]['scopes'][number];
+
+const scopesOf = (permissions: Permissions, key: string): Scope[] =>
+  (permissions ?? []).find((p) => p.key === key)?.scopes ?? [];
+
+/** Whether `inner` is no wider than `outer`: global covers all, else each scope is held in both. */
+const covered = (inner: Scope[], outer: Scope[]) =>
+  outer.some((scope) => scope.kind === 'global') ||
+  inner.every((scope) =>
+    outer.some((other) => other.kind === scope.kind && other.value === scope.value),
+  );
+
+/**
+ * Whether a review list is live for this admin: the stream's events for its queues reach them for
+ * every row the list shows. A14's cases and A13's media are sent to their own permission, so
+ * holding it in any scope is enough (P-1236). A14's reports are read under `reports.read`, but their
+ * cases' events go to `cases.read`: live only when every report scope is covered by a case scope.
+ */
+export const reviewLiveFor = (
+  page: 'cases' | 'reports' | 'media',
+  permissions: Permissions,
+): boolean => {
+  if (page === 'cases') return scopesOf(permissions, 'cases.read').length > 0;
+  if (page === 'media') return scopesOf(permissions, 'media.moderate').length > 0;
+  const reports = scopesOf(permissions, 'reports.read');
+  return reports.length > 0 && covered(reports, scopesOf(permissions, 'cases.read'));
 };

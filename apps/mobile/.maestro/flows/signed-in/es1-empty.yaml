@@ -1,0 +1,48 @@
+# P-1228 (TRX-1002): ES1, the empty deck. The runner turns the scarcity card off for the journey
+# (dev-fixtures --no-scarcity: on a local stack the city always has few new members, and D1 shows
+# that card instead of ES1). The member passes every card D1 serves today, as a member would, and
+# D1 says everyone who matches was seen, with the filters it used.
+appId: ${APP_ID}
+name: ES1 · the empty deck
+tags:
+  - signed-in
+  - discovery
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+# The deck loads after D1 shows: a card, or already the empty deck.
+- extendedWaitUntil:
+    visible:
+      id: 'deck\.card|deck\.empty'
+    timeout: 30000
+# Each card is passed by a left swipe (as a member may): on a small screen (iPhone 16e) the
+# reaction bar sits partly under the tab bar, where a tap lands on the tab (reported, P-1228).
+- repeat:
+    times: 30
+    while:
+      visible:
+        id: 'deck.card'
+    commands:
+      - swipe:
+          from:
+            id: 'deck.card'
+          direction: LEFT
+      - waitForAnimationToEnd:
+          timeout: 3000
+- extendedWaitUntil:
+    visible:
+      id: 'deck.empty'
+    timeout: 30000
+# The server's own ES1 (its reason and the filters it used) comes with the next read of the deck:
+# a cold start reads it (when the last card goes, D1 shows ES1 without them; reported, P-1228).
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'deck.empty'
+    timeout: 60000
+- assertVisible:
+    id: 'deck.empty.filters'
+- takeScreenshot: es1-empty
