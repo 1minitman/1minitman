@@ -32,7 +32,6 @@ import { dataTableLabels } from '../lib/labels';
 import { call } from '../lib/problem';
 import { PageHeader } from '../shell/page-header';
 import { supportCrumbs } from '../support/support-ui';
-import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A27 `/support/feedback` (MOD-14-ADM, P-0744; MOD-14-API-04, P-0572): what members
@@ -67,7 +66,7 @@ function Feedback() {
   const search = useValidSearch(Route);
   const { me, holds } = useHolds();
   const backwards = datesBackwards(search);
-  const [cursors, setCursors] = useCursorStack(search);
+  const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useQuery({
     ...pageQuery(search, cursor),
@@ -82,6 +81,7 @@ function Feedback() {
     setShownFor({ screen: search.screen, version: search.version });
     setScreen(search.screen ?? '');
     setVersion(search.version ?? '');
+    setCursors([]);
   }
   const countries = me ? scopedCountries(me.permissions) : null;
   const page = query.data;

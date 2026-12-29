@@ -17,7 +17,6 @@ import {
   type ModerationTab,
   type PromptItem,
 } from '../lib/media-moderation';
-import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { useModerationActions, type ModerationOutcome } from '../safety/media-actions';
 import { MediaCard, mediaKindLabel } from '../safety/media-card';
@@ -59,7 +58,7 @@ function MediaQueue() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
   const tab = tabOf(search);
-  const [cursors, setCursors] = useCursorStack(search);
+  const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...mediaQueueQuery(search, cursor), placeholderData: keepPreviousData });
   const reasons = useQuery(rejectReasonsQuery());
@@ -76,6 +75,7 @@ function MediaQueue() {
     setShownFor({ label: search.label, country: search.country });
     setLabel(search.label ?? '');
     setCountry(search.country ?? '');
+    setCursors([]);
     setSelected(new Set());
     setBulkRefusal(null);
   }

@@ -30,7 +30,6 @@ import { reportStatusLabel } from '../safety/report-labels';
 import { reportListQuery } from '../safety/report-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
-import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A14 `/safety/reports` (MOD-09-ADM-02, P-0791; MOD-09 plan §3.2): every report the
@@ -49,7 +48,7 @@ const PAGE_SIZE = 50;
 function Reports() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
-  const [cursors, setCursors] = useCursorStack(search);
+  const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...reportListQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];
@@ -62,6 +61,7 @@ function Reports() {
     setShownFor(search.public_ref);
     setRef(search.public_ref ?? '');
     setRefInvalid(false);
+    setCursors([]);
   }
 
   const update = (next: Record<string, unknown>) => {

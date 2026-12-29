@@ -31,13 +31,12 @@ const open = async (
   page: Page,
   path = '/safety/media',
   initial: Partial<Omit<FakeState, 'calls'>> = {},
-  paging: { pageSize?: number } = {},
 ) => {
   await mockSystem(page);
   await servePreviews(page);
   const console = await fakeConsoleApi(page, { permissions: REVIEWER, ...initial });
   answerRbac(console);
-  const fake = answerMediaModeration(console, paging);
+  const fake = answerMediaModeration(console);
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await fontsReady(page);
@@ -141,48 +140,6 @@ test.describe('media review (A13, P-0891)', () => {
     await expect(page.getByTestId('media.label_filter')).toHaveValue('');
     await expect(page.getByTestId('media.country_filter')).toHaveValue('');
     await expect(page.getByTestId('media.card')).toHaveCount(6);
-  });
-
-  test('Back to an earlier tab starts it from its first page, never with the other tab’s cursor (P-1238)', async ({
-    page,
-  }) => {
-    const { console } = await open(page, '/safety/media?tab=face_match', {}, { pageSize: 2 });
-    /** The cursor of each queue read sent since call number `from` (null: the first page). */
-    const cursorsSince = (from: number) =>
-      console.state.calls
-        .slice(from)
-        .filter((call) => call.path === '/admin/v1/media/queue')
-        .map((call) => new URLSearchParams(call.query).get('cursor'));
-    await expect(card(page, MANUAL)).toBeVisible();
-    // The Media tab is a link: it pushes a history entry. Page forward there.
-    await page.getByTestId('media.tab_media').click();
-    await expect(page).toHaveURL((url) => url.pathname === '/safety/media' && url.search === '');
-    await expect(page.getByTestId('media.card')).toHaveCount(2);
-    await expect(card(page, NUDITY)).toBeVisible();
-    await page.getByTestId('media.next').click();
-    await expect(card(page, MANUAL)).toBeVisible();
-    await expect(card(page, NUDITY)).toHaveCount(0);
-    await console.settled();
-    expect(cursorsSince(0).at(-1)).toBe('media:2');
-    // Back: the face-match tab from its first page; no request carries the Media tab's cursor.
-    const before = console.state.calls.length;
-    await page.goBack();
-    await expect(page).toHaveURL((url) => url.searchParams.get('tab') === 'face_match');
-    await expect(page.getByTestId('media.tab_face_match')).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByTestId('media.card')).toHaveCount(1);
-    await expect(card(page, MANUAL)).toBeVisible();
-    await expect(page.getByTestId('media.previous')).toHaveCount(0);
-    await console.settled();
-    expect(cursorsSince(before).filter((cursor) => cursor !== null)).toEqual([]);
-    // Forward: the Media tab from its first page too.
-    const back = console.state.calls.length;
-    await page.goForward();
-    await expect(page).toHaveURL((url) => url.search === '');
-    await expect(page.getByTestId('media.card')).toHaveCount(2);
-    await expect(card(page, NUDITY)).toBeVisible();
-    await expect(page.getByTestId('media.previous')).toBeDisabled();
-    await console.settled();
-    expect(cursorsSince(back).filter((cursor) => cursor !== null)).toEqual([]);
   });
 
   test('the face-match state and the upload range filter the grid and stay in the URL (P-0985)', async ({
