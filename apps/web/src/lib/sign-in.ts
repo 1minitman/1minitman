@@ -58,9 +58,9 @@ export const codeMessage = (problem: ApiProblem, channel: CodeChannel) =>
     : problemMessage(problem);
 
 /**
- * Where a signed-in member lands. The web app is billing only (OD-15), and billing is not built
- * yet: every status sees the same page, and a status other than active or restricted also sees
- * where to read it (GAP-MOD03-83, provisional).
+ * Where a signed-in member lands. The web app is billing only (OD-15): every status sees the same
+ * billing page (`home.tsx`), and a status other than active or restricted also sees where to read
+ * it (GAP-MOD03-83, provisional).
  */
 export const needsAccountStatusNote = (status: AccountStatus) =>
   status !== 'active' && status !== 'restricted';

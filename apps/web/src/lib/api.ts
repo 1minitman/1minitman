@@ -7,10 +7,10 @@ import { createSession, type FetchLike } from './session';
 const client = { platform: 'web', version: __APP_VERSION__ } as const;
 
 /**
- * Where MOD-02-WEB-03 plugs in: a wrapper round every request the app sends, refreshes
- * included, for the maintenance and read-only rules. It wraps the bare `fetch`, inside the
- * session, so a request it refuses is never refreshed and resent. Until then it passes
- * everything through.
+ * A wrapper round every request the app sends, refreshes included, for the maintenance and
+ * read-only rules: MOD-02-WEB-03 (P-0257, #260) installs it in `maintenance/store.ts`. It wraps
+ * the bare `fetch`, inside the session, so a request it refuses is never refreshed and resent.
+ * Until one is installed it passes everything through.
  */
 export type RequestGuard = (next: FetchLike) => FetchLike;
 let guard: RequestGuard = (next) => next;
