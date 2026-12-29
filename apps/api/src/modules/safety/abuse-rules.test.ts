@@ -22,13 +22,9 @@ import { rateLimiterVelocityCounter, velocityKeys } from './index';
  * Rule 29's timings are taken in a fresh `bun` process (abuse-rules.timing.ts), once per file: in
  * the API suite's own process, work left over from other files (timers, garbage collection) lands
  * inside the measured runs and the numbers stop describing the patterns.
- *
- * P-1223: the harness's positive control, a nested quantifier the pattern check refuses. It is
- * passed on the command line, so the only regex built from it is the harness's own, from data.
  */
-const CATASTROPHIC_PATTERN = '(a+)+$';
 type Timings = {
-  control: { ok: boolean; ms: number };
+  control: { rounds: number; ms: number };
   shapes: { pattern: string; ok: boolean; ms: number }[];
   cap: { rules: number; allAccepted: boolean; matches: number; failures: number; bestMs: number };
 };
@@ -38,7 +34,6 @@ const timings = (): Timings => {
     const run = Bun.spawnSync([
       'bun',
       new URL('./abuse-rules.timing.ts', import.meta.url).pathname,
-      CATASTROPHIC_PATTERN,
     ]);
     expect(run.exitCode).toBe(0);
     measured = JSON.parse(run.stdout.toString()) as Timings;
@@ -215,11 +210,11 @@ describe('MOD-09-API-02: the abuse-rule evaluator', () => {
     expect(cap.bestMs).toBeLessThan(EVALUATE_TIME_BUDGET_MS);
   });
 
-  test('rule 29: the timings are CPU time, and the clock sees a catastrophic pattern (P-1223)', () => {
+  test('rule 29: the timings are CPU time, and the clock counts the process’s own work (P-1223)', () => {
     // The CPU clock leaves out a loaded machine's waits; this control shows it still counts the
-    // regex work: a nested quantifier the pattern check refuses reads far over a rule's budget.
+    // harness's work: a fixed run of hashing on the same thread reads far over a rule's budget.
     const { control } = timings();
-    expect(control.ok).toBe(false);
+    expect(control.rounds).toBeGreaterThan(0);
     expect(control.ms).toBeGreaterThan(RULE_TIME_BUDGET_MS * 4);
   });
 

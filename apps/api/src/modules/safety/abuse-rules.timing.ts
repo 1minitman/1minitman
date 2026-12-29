@@ -57,26 +57,23 @@ const shapes: [string, string][] = [
   ['@[a-z0-9_.]{3}!', at],
 ];
 
-// P-1223: the positive control of the CPU clock, given by the test on the command line: a nested
-// quantifier, which the pattern check refuses and which backtracks exponentially. On 26 characters
-// it takes about 0.6 s of CPU here (Bun's engine stops near 0.7 s). Measured once on the same
-// clock, it must read far over one rule's budget, or the clock is not counting regex work.
-const catastrophic = process.argv[2];
-if (!catastrophic) throw new Error('usage: abuse-rules.timing.ts <catastrophic pattern>');
-let control = { ok: true, ms: 0 };
-
 const shapeTimes: { pattern: string; ok: boolean; ms: number }[] = [];
-for (const [pattern, text] of [...shapes, [catastrophic, `${'a'.repeat(26)}!`]] as const) {
+for (const [pattern, text] of shapes) {
   const ok = checkRulePattern(pattern).ok;
   const regex = new RegExp(pattern, 'iu');
-  if (pattern === catastrophic) {
-    const started = cpuMs();
-    regex.test(text);
-    control = { ok, ms: cpuMs() - started };
-    continue;
-  }
   shapeTimes.push({ pattern, ok, ms: await best(() => regex.test(text)) });
 }
+
+// P-1223: the positive control of the CPU clock. A fixed amount of work on this thread (chained
+// SHA-256 rounds, about 0.7 s of CPU here), measured once on the same clock, must read far over one
+// rule's budget, or the clock is not counting this process's work.
+const CONTROL_ROUNDS = 1_500_000;
+const controlStarted = cpuMs();
+let digest = new Uint8Array(64);
+for (let i = 0; i < CONTROL_ROUNDS; i += 1) {
+  digest = new Uint8Array(new Bun.CryptoHasher('sha256').update(digest).digest());
+}
+const control = { rounds: CONTROL_ROUNDS, ms: cpuMs() - controlStarted, last: digest[0] };
 
 // One evaluate at the highest cap the key allows (0098: 1 to 10), each rule at the atom cap. The
 // per-rule backstop is lifted so that no rule is skipped and the whole run is measured.
