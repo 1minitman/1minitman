@@ -1,5 +1,4 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { checkRulePattern } from '@1minitman/contracts';
 import { createDatabase, withAdminTx, type Database } from '@1minitman/db';
 import {
   adminMfaFactors,
@@ -234,17 +233,14 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
       ...keyword({ kind: 'regex', pattern: '(a+)+$' }),
     });
     expect(res.status).toBe(422);
-    // P-1206 (TRX-980; GAP-MOD09-91): the refusal's reason and position, as checkRulePattern has them.
-    const refused = checkRulePattern('(a+)+$');
-    expect(refused.ok).toBe(false);
-    const where = refused.ok ? {} : { reason: refused.reason, position: refused.position };
-    expect(where).toEqual({ reason: 'nested_quantifier', position: 0 });
+    // P-1206 (TRX-980; GAP-MOD09-91): the refusal's reason and position.
     expect((await json(res)).errors).toEqual([
       {
         path: 'pattern',
         code: 'invalid_format',
         message: 'Refused (nested_quantifier) at position 0',
-        ...where,
+        reason: 'nested_quantifier',
+        position: 0,
       },
     ]);
     // A keyword error carries neither.
@@ -675,11 +671,14 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
     });
     expect(catastrophic.status).toBe(422);
     expect((await json(catastrophic)).errors).toEqual([
-      expect.objectContaining({
+      {
         path: 'draft.pattern',
         code: 'invalid_format',
         message: 'Refused (nested_quantifier) at position 0',
-      }),
+        // P-1206 (TRX-980): the new rule's dry run carries the reason and position too.
+        reason: 'nested_quantifier',
+        position: 0,
+      },
     ]);
     // Over the length cap the body itself is refused.
     expect(

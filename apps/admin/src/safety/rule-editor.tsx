@@ -56,8 +56,9 @@ const FIELD_LABELS: Record<RuleField, MessageKey> = {
 // One form for a new rule and a change: every save is an approval request, and while one is
 // waiting no other change is offered (Q2). Rule 29's check runs here, as the API runs it, before
 // anything is sent; a server refusal of the pattern shows its reason and position the same way
-// (P-1206, TRX-980), or the field code's text when the server gives neither. The dry run is offered on a stored rule only (Q1, GAP-MOD09-90); its sample is
-// sent once and never kept, and no matched text is shown (rule 31).
+// (P-1206, TRX-980), or the field code's text when the server gives neither. The dry run tries a
+// stored rule (Q1, GAP-MOD09-90) or a new rule as the form holds it (P-1205); its sample is sent
+// once and never kept, and no matched text is shown (rule 31).
 
 export function RuleForm({
   rule,
@@ -373,18 +374,6 @@ export function RulePending({ approvalId }: { approvalId: string }) {
   );
 }
 
-/**
- * The API names a refused draft field under `draft.` (`draft.pattern`); the form names it alone.
- * P-1205 found the dry run's refusal never reached the form because of it (P-1021's fake said
- * `pattern`).
- */
-const asFormProblem = (problem: ApiProblem): ApiProblem => ({
-  ...problem,
-  errors: problem.errors.map((error) =>
-    error.path.startsWith('draft.') ? { ...error, path: error.path.slice('draft.'.length) } : error,
-  ),
-});
-
 export function RuleDryRun({
   rule,
   draft,
@@ -423,7 +412,7 @@ export function RuleDryRun({
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));
-    else if (outcome.kind === 'invalid' && onRefused?.(asFormProblem(outcome.problem))) {
+    else if (outcome.kind === 'invalid' && onRefused?.(outcome.problem)) {
       setError(t('admin.rules.test_pattern_refused'));
     } else if (outcome.kind !== 'cancelled') setError(problemMessage(outcome.problem));
   };

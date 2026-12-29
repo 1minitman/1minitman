@@ -368,7 +368,15 @@ describe('the service', () => {
       .catch((error: unknown) => error);
     expect((refused as ProblemError).code).toBe('validation');
     expect((refused as ProblemError).details).toMatchObject({
-      errors: [{ path: 'draft.pattern', message: 'Refused (nested_quantifier) at position 0' }],
+      errors: [
+        {
+          path: 'draft.pattern',
+          message: 'Refused (nested_quantifier) at position 0',
+          // P-1206 (TRX-980): the new rule's dry run carries the reason and position too.
+          reason: 'nested_quantifier',
+          position: 0,
+        },
+      ],
     });
     expect(reads).toBe(0);
     // Over the length cap is refused the same way.
@@ -380,7 +388,14 @@ describe('the service', () => {
       } as never)
       .catch((error: unknown) => error);
     expect((long as ProblemError).details).toMatchObject({
-      errors: [{ path: 'draft.pattern', message: 'Refused (too_long) at position 512' }],
+      errors: [
+        {
+          path: 'draft.pattern',
+          message: 'Refused (too_long) at position 512',
+          reason: 'too_long',
+          position: 512,
+        },
+      ],
     });
     expect(reads).toBe(0);
   });

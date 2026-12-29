@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { GOOD_CODE } from './support/console-api';
 import { answerApprovals } from './support/approvals';
-import { violations } from './support/axe';
 import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { violations } from './support/axe';
 import { fontsReady } from './support/fonts';
@@ -444,13 +443,16 @@ test.describe('abuse rules (A17, P-0792)', () => {
             path: 'draft.pattern',
             code: 'invalid_format',
             message: 'Refused (nested_quantifier) at position 4',
+            // P-1206 (TRX-980): the API names the reason and position here too.
+            reason: 'nested_quantifier',
+            position: 4,
           },
         ],
       }),
     );
     await page.getByTestId('rule.test_run').click();
     await expect(page.getByTestId('rule.pattern')).toHaveAccessibleDescription(
-      /Check Pattern: it isn.t in the right format\./,
+      /This pattern can.t be used: a repeated group holds another repeat \(at character 5\)\./,
     );
     await expect(page.getByTestId('rule.test_error')).toHaveText(
       'The pattern was refused. The reason is under the pattern.',
