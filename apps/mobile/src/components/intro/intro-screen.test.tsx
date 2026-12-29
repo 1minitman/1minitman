@@ -304,6 +304,21 @@ test('the session’s own events, focus and resume read it again; other sessions
   expect(calls.open).toHaveBeenCalledTimes(3);
 });
 
+test('P-1234: their message arriving (intro.message, ids only) shows it while the minute runs', async () => {
+  await open();
+  expect(screen.getByTestId('intro.theirMessage')).toHaveTextContent(
+    "Amaka hasn't sent a message yet.",
+  );
+  calls.open.mockResolvedValue(sessionFixture({ messages: [message(OTHER, 'Hello you')] }));
+  await act(() => mockBus.emit('intro.message', { intro_session_id: 'another' }));
+  await flush();
+  expect(calls.open).toHaveBeenCalledTimes(1);
+  await act(() => mockBus.emit('intro.message', { intro_session_id: SID }));
+  await flush();
+  expect(calls.open).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId('intro.theirMessage')).toHaveTextContent('Hello you');
+});
+
 test('ended: MF3 takes over', async () => {
   calls.open.mockResolvedValue(sessionFixture({ status: 'ended' }));
   await open();

@@ -348,6 +348,45 @@ describe.skipIf(!memberUrl || !adminUrl)('intro open and message on PostgreSQL',
     );
   });
 
+  test('P-1234 (GAP-MOD08-19): a sent message tells the other member alone, by id only; a refused one tells nobody', async () => {
+    double = presenceDouble();
+    const i = await live();
+    frames.length = 0;
+    await service().message(i.a, i.id, { kind: 'text', body: 'Hello there' }, 'en');
+    expect(frames).toEqual([
+      { userId: i.b, type: 'intro.message', data: { intro_session_id: i.id } },
+    ]);
+    // Never the text: the other member reads the session again.
+    expect(JSON.stringify(frames)).not.toContain('Hello there');
+    frames.length = 0;
+    expect(await refusal(service().message(i.a, i.id, { kind: 'text', body: 'Again' }, 'en'))).toBe(
+      'already_sent',
+    );
+    expect(frames).toEqual([]);
+    // The other way round: the sender's partner is told.
+    await service().message(i.b, i.id, { kind: 'text', body: 'Hi back' }, 'en');
+    expect(frames).toEqual([
+      { userId: i.a, type: 'intro.message', data: { intro_session_id: i.id } },
+    ]);
+  });
+
+  test('P-1234: a frame that cannot be published does not fail the send (best effort, after the commit)', async () => {
+    double = presenceDouble();
+    const i = await live();
+    const failing = createIntroService({
+      database,
+      entitlements,
+      abuse,
+      presence: double.presence,
+      publish: () => Promise.reject(new Error('relay down')),
+      logger,
+      signMedia: chatMediaSigning(variants),
+    });
+    const sent = await failing.message(i.a, i.id, { kind: 'text', body: 'Still sent' }, 'en');
+    expect(sent).toMatchObject({ intro_session_id: i.id, sender_id: i.a, body: 'Still sent' });
+    expect((await service().open(i.b, i.id)).messages.map((m) => m.body)).toEqual(['Still sent']);
+  });
+
   test('a member outside the pair cannot send an intro message: not_found, nothing written; a participant can (P-1020)', async () => {
     double = presenceDouble();
     const i = await live();

@@ -26,8 +26,17 @@ export type IntroDecision = 'keep' | 'move_on';
 
 export const introKey = (sessionId: string) => ['intro', 'session', sessionId] as const;
 
-/** The socket events about one session; each carries `intro_session_id`. */
-export const INTRO_EVENTS = ['intro.opened', 'intro.started', 'intro.ended', 'intro.decided'];
+/**
+ * The socket events about one session; each carries `intro_session_id`. P-1234: `intro.message`
+ * (ids only) says the other member sent theirs; the session is read again.
+ */
+export const INTRO_EVENTS = [
+  'intro.opened',
+  'intro.started',
+  'intro.message',
+  'intro.ended',
+  'intro.decided',
+];
 
 /** `intro.voice_max_seconds`: the seeded default (range 5–20). */
 export const INTRO_VOICE_MAX_DEFAULT = 20;
