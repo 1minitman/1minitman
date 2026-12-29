@@ -5,7 +5,13 @@ import { readWholeSetting } from '../config/settings';
 import { PROCESSED_KIND_LIST, releaseRawUpload } from '../jobs/media-process';
 import type { Logger } from '../platform/logger';
 import type { RetentionCounts, RetentionPart } from '../retention/parts';
-import type { MediaStorage, MediaTargets } from './settings';
+import {
+  deleteEvidenceObject,
+  evidenceTargetsOf,
+  type EvidenceTargets,
+  type MediaStorage,
+  type MediaTargets,
+} from './settings';
 
 // The media part of `retention.purge` (MOD-04-WRK-02, TRX-207; MOD-04 plan §3.1, §4.2;
 // [TR §16.1]): soft-deleted media past `purge_after`, and prompt answers removed more than 30 days
@@ -129,7 +135,21 @@ interface AssetRow {
   id: string;
   storage_key: string;
   variants: unknown;
+  kind: string;
 }
+
+/**
+ * The media targets, with the evidence targets an `evidence` asset's clean copy is deleted through
+ * (P-1258, TRX-1032: the evidence token and bucket, and the media `originals` while a copy from
+ * before the bucket was set may remain); absent, the media ones.
+ */
+export type PurgeTargets = MediaTargets & { evidence?: EvidenceTargets };
+
+/** A ready storage's targets for the purge. */
+export const purgeTargetsOf = (storage: {
+  targets: MediaTargets;
+  evidence?: EvidenceTargets;
+}): PurgeTargets => ({ ...storage.targets, evidence: evidenceTargetsOf(storage) });
 
 /**
  * One asset, in its own transaction: the row is claimed (`FOR UPDATE SKIP LOCKED`) and still due,
@@ -139,20 +159,29 @@ interface AssetRow {
  */
 const purgeAsset = async (
   database: Database,
-  targets: MediaTargets,
+  targets: PurgeTargets,
   id: string,
   due: SQL,
   signal?: AbortSignal,
 ): Promise<boolean> =>
   withWorkerTx(database, async (tx) => {
     const [row] = (await tx.execute(sql`
-      SELECT m.id::text AS id, m.storage_key, m.variants FROM media_assets m
+      SELECT m.id::text AS id, m.storage_key, m.variants, m.kind::text AS kind FROM media_assets m
        WHERE m.id = ${id}::uuid AND ${due} AND ${notHeld}
        FOR UPDATE SKIP LOCKED`)) as unknown as AssetRow[];
     if (!row) return false;
     const options = signal ? { signal } : {};
     await deleteObject(targets.quarantine, row.storage_key, options);
-    await deleteObject(targets.originals, row.storage_key, options);
+    if (row.kind === 'evidence') {
+      await deleteEvidenceObject(
+        targets.evidence ?? targets,
+        'originals',
+        row.storage_key,
+        options,
+      );
+    } else {
+      await deleteObject(targets.originals, row.storage_key, options);
+    }
     // The raw query hands jsonb back as text.
     const variants: unknown =
       typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
@@ -166,7 +195,7 @@ const purgeAsset = async (
 /** Purges every due asset, batch by batch; stops when a batch purges nothing. */
 const purgeAssets = async (
   database: Database,
-  targets: MediaTargets,
+  targets: PurgeTargets,
   due: SQL,
   signal?: AbortSignal,
 ) => {
@@ -334,7 +363,7 @@ export const sweepRawUploads = async (
  */
 export const purgeMemberMedia = (
   database: Database,
-  targets: MediaTargets,
+  targets: PurgeTargets,
   memberId: string,
   signal?: AbortSignal,
 ) =>
@@ -396,12 +425,12 @@ export const runMediaPurge = async (
     await softDeleteDays(database),
     signal,
   );
-  const assets = await purgeAssets(database, storage.targets, softDeletedDue(now), signal);
-  const flagged = await purgeAssets(database, storage.targets, flaggedDue(now), signal);
+  const assets = await purgeAssets(database, purgeTargetsOf(storage), softDeletedDue(now), signal);
+  const flagged = await purgeAssets(database, purgeTargetsOf(storage), flaggedDue(now), signal);
   const rawUploads = await sweepRawUploads(database, storage.targets, signal);
   const voiceAnswers = await purgeAssets(
     database,
-    storage.targets,
+    purgeTargetsOf(storage),
     removedVoiceDue(cutoff),
     signal,
   );

@@ -105,7 +105,7 @@ export const ManagePlan = () => {
       // P-0942 (review of #912): a cancel after Keep clears "Done. Your plan renews…".
       keep.reset();
       setKeepKey(crypto.randomUUID());
-      // Closed, so a later Keep leaves "Cancel my plan" to open it again, not the panel.
+      // Closed, so a later Keep leaves "Manage my plan" to open it again, not the panel.
       setOpen(false);
       setSettle({ until: Date.now() + SETTLE_FOR_MS, kind: 'cancel' });
     },

@@ -18,18 +18,16 @@ tags:
     visible:
       id: 'deck\.card|deck\.empty'
     timeout: 30000
-# Each card is passed by a left swipe (as a member may): on a small screen (iPhone 16e) the
-# reaction bar sits partly under the tab bar, where a tap lands on the tab (reported, P-1228).
+# Each card is passed by a tap on Pass: since P-1249 the reaction bar always sits above the tab
+# bar, also on a small screen (on an iPhone 16e it had been under it, where a tap hit the tab).
 - repeat:
     times: 30
     while:
       visible:
         id: 'deck.card'
     commands:
-      - swipe:
-          from:
-            id: 'deck.card'
-          direction: LEFT
+      - tapOn:
+          id: 'deck.react.pass'
       - waitForAnimationToEnd:
           timeout: 3000
 - extendedWaitUntil:

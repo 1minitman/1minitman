@@ -14,6 +14,16 @@ const EnvSchema = z
     APP_VERSION: z.string().default('0.1.0'),
     /** Business data, as the app_worker role (no schema changes). */
     WORKER_DATABASE_URL: z.url(),
+    /**
+     * P-1271 (TRX-1045): connections in the worker's (`WORKER_DATABASE_URL`) pool, per process. Optional: 4 (the value
+     * before it was a setting). A whole number from 1 to 100; sized per instance against the
+     * database's connection limit (P-1269).
+     */
+    WORKER_DATABASE_POOL_MAX: z
+      .string()
+      .optional()
+      .transform((value) => (value?.trim() ? Number(value.trim()) : 4))
+      .pipe(z.number().int().min(1).max(100)),
     /** pg-boss queue, as the app_queue role: owns the pgboss schema and nothing else. Direct connection. */
     QUEUE_DATABASE_URL: z.url(),
     LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
@@ -54,6 +64,9 @@ const EnvSchema = z
     /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
     R2_EVIDENCE_ACCESS_KEY_ID: optional,
     R2_EVIDENCE_SECRET_ACCESS_KEY: optional,
+    // P-1258 (TRX-1032; GAP-MOD04-57): the evidence bucket for evidence's clean copies; empty keeps
+    // them in originals. Set it before any evidence is written, or run `evidence:copy` first.
+    R2_BUCKET_EVIDENCE: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
     // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:

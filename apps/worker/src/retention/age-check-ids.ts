@@ -3,7 +3,19 @@ import { deleteObject } from '@1minitman/storage';
 import { sql } from 'drizzle-orm';
 import { bounded, EVIDENCE_DELETE_TIMEOUT_MS } from '../jobs/evidence-purge';
 import { variantKeys } from '../media/purge';
-import type { MediaStorage, MediaTargets } from '../media/settings';
+import {
+  deleteEvidenceObject,
+  evidenceTargetsOf,
+  type EvidenceTargets,
+  type MediaStorage,
+  type MediaTargets,
+} from '../media/settings';
+
+/**
+ * The media targets (variants), with the evidence targets for the ID's own file when they differ
+ * (P-1258, TRX-1032: the evidence token and bucket); absent, the media ones.
+ */
+export type AgeCheckIdTargets = MediaTargets & { evidence?: EvidenceTargets };
 import type { JobContext } from '../platform/job';
 import { readAgeCheckIdDays } from './age-check-id-days';
 import { releaseEvidenceAssets } from './evidence-release';
@@ -83,7 +95,7 @@ interface Claimed {
 /** One request in its own transaction; answers whether its ID was taken and its asset released. */
 const purgeOne = (
   database: Database,
-  targets: MediaTargets,
+  targets: AgeCheckIdTargets,
   id: string,
   due: ReturnType<typeof dueOf>,
   timeoutMs: number,
@@ -104,8 +116,15 @@ const purgeOne = (
       const key = row.storage_key;
       const remove = (target: MediaTargets[keyof MediaTargets], objectKey: string) =>
         bounded((bound) => deleteObject(target, objectKey, { signal: bound }), timeoutMs, signal);
-      await remove(targets.quarantine, key);
-      await remove(targets.originals, key);
+      // P-1258 (TRX-1032): the file itself with the evidence targets, both buckets it may be in.
+      const evidence = targets.evidence ?? targets;
+      for (const bucket of ['quarantine', 'originals'] as const) {
+        await bounded(
+          (bound) => deleteEvidenceObject(evidence, bucket, key, { signal: bound }),
+          timeoutMs,
+          signal,
+        );
+      }
       // The raw query hands jsonb back as text.
       const variants: unknown =
         typeof row.variants === 'string' ? JSON.parse(row.variants) : row.variants;
@@ -117,7 +136,7 @@ const purgeOne = (
 /** Takes every due ID, batch by batch, until a batch takes nothing or the signal aborts. */
 export const purgeAgeCheckIds = async (
   database: Database,
-  targets: MediaTargets,
+  targets: AgeCheckIdTargets,
   {
     signal,
     batchSize = AGE_CHECK_ID_BATCH,
@@ -185,10 +204,14 @@ export const ageCheckIdRetentionPart = (deps: AgeCheckIdPartDeps): RetentionPart
         `retention.purge age-check-ids is not configured: set ${storage.missing.join(', ')}`,
       );
     }
-    const counts = await purgeAgeCheckIds(context.database, storage.targets, {
-      ...deps.options,
-      ...(context.signal ? { signal: context.signal } : {}),
-    });
+    const counts = await purgeAgeCheckIds(
+      context.database,
+      { ...storage.targets, evidence: evidenceTargetsOf(storage) },
+      {
+        ...deps.options,
+        ...(context.signal ? { signal: context.signal } : {}),
+      },
+    );
     return { ...counts };
   },
 });

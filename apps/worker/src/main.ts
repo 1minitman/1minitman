@@ -52,7 +52,7 @@ const database = createDatabase({
   url: env.WORKER_DATABASE_URL,
   surface: 'worker',
   appEnv: env.APP_ENV,
-  max: 4,
+  max: env.WORKER_DATABASE_POOL_MAX,
   applicationName: 'worker',
 });
 // TRX-056: in production the worker login must carry app.env = 'production' as a role setting.

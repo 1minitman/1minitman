@@ -1,4 +1,5 @@
 import { Button, Text } from '@1minitman/ui-native';
+import { ComposerTool } from './composer-tool';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { UploadStatus } from '@/components/profile/upload-status';
@@ -19,12 +20,15 @@ export const ImageAttach = ({
   disabled,
   onAdd,
   onRemove,
+  compact = false,
 }: {
   images: readonly string[];
   max: number;
   disabled: boolean;
   onAdd: (mediaId: string) => void;
   onRemove: (index: number) => void;
+  /** P-1249: the add button as an icon, in the composer's one tool row (keyboard up). */
+  compact?: boolean;
 }) => {
   const t = useTranslate();
   const upload = useMediaUpload((asset) => onAdd(asset.media_id));
@@ -45,13 +49,23 @@ export const ImageAttach = ({
           ))}
         </View>
       ) : null}
-      <Button
-        label={t('chat.image.add')}
-        variant="ghost"
-        testID="chat.image.add"
-        disabled={disabled || full || upload.busy}
-        onPress={() => void upload.start('chat_image')}
-      />
+      {compact ? (
+        <ComposerTool
+          icon="image"
+          label={t('chat.image.add')}
+          testID="chat.image.add"
+          disabled={disabled || full || upload.busy}
+          onPress={() => void upload.start('chat_image')}
+        />
+      ) : (
+        <Button
+          label={t('chat.image.add')}
+          variant="ghost"
+          testID="chat.image.add"
+          disabled={disabled || full || upload.busy}
+          onPress={() => void upload.start('chat_image')}
+        />
+      )}
       {full ? (
         <Text variant="caption" muted testID="chat.image.full">
           {fillMessage(t('chat.image.full'), { max })}

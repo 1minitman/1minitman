@@ -319,3 +319,23 @@ describe('PASSWORD_HASH_CONCURRENCY (P-1151)', () => {
     }
   });
 });
+
+describe('database pool sizes (P-1271)', () => {
+  test("unset or empty keeps today's sizes: member 10, admin 5", () => {
+    const env = loadEnv(base);
+    expect([env.DATABASE_POOL_MAX, env.ADMIN_DATABASE_POOL_MAX]).toEqual([10, 5]);
+    const empty = loadEnv({ ...base, DATABASE_POOL_MAX: ' ', ADMIN_DATABASE_POOL_MAX: '' });
+    expect([empty.DATABASE_POOL_MAX, empty.ADMIN_DATABASE_POOL_MAX]).toEqual([10, 5]);
+  });
+
+  test('a whole number from 1 to 100 for each', () => {
+    const env = loadEnv({ ...base, DATABASE_POOL_MAX: ' 20 ', ADMIN_DATABASE_POOL_MAX: '1' });
+    expect([env.DATABASE_POOL_MAX, env.ADMIN_DATABASE_POOL_MAX]).toEqual([20, 1]);
+    expect(loadEnv({ ...base, DATABASE_POOL_MAX: '100' }).DATABASE_POOL_MAX).toBe(100);
+    for (const name of ['DATABASE_POOL_MAX', 'ADMIN_DATABASE_POOL_MAX']) {
+      for (const bad of ['0', '101', '2.5', 'ten', '-1']) {
+        expect(() => loadEnv({ ...base, [name]: bad })).toThrow(name);
+      }
+    }
+  });
+});

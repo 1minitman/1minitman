@@ -824,8 +824,9 @@ apply this root, and `infra.yml` never runs it: the owner applies it by hand. CI
 job checks it without credentials (`validate`, and `terraform test` with mocked providers).
 
 Nothing here is decided: every owner decision is listed in the pull request that added this root
-(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) waits for the code to name it; until then
-the API uses the media token for evidence, with a warning.
+(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) is named by `R2_BUCKET_EVIDENCE` on the
+API and the worker (P-1258); this root does not create it yet (an owner step). Until it is set,
+evidence stays in the originals bucket and the services warn at start.
 
 ### Owner checklist, production
 
@@ -855,6 +856,12 @@ a file that is never committed.
 6. **Railway sealed variables.** Every row of "Variables, production" whose source is Railway
    sealed, on each service it names; then the bootstrap of "One-time bootstrap (owner)" with
    `APP_ENV=production` and the `app_environment` row `'production'`.
+   **Evidence bucket (P-1258, GAP-MOD04-57), if production uses one:** create the bucket and its
+   token (scoped to it and to quarantine), and set `R2_BUCKET_EVIDENCE` (with
+   `R2_EVIDENCE_ACCESS_KEY_ID` and `R2_EVIDENCE_SECRET_ACCESS_KEY`) on the API and the worker
+   **before any evidence is written**, that is before launch. Setting it later needs
+   `pnpm --filter @1minitman/worker evidence:copy --bucket <name>` first (a dry run, then
+   `--apply`), as on staging (docs/operations/1MM-OPS-HOSTED-SETTINGS.md, item 1 of section 13).
 7. **GitHub `production` environment.** Settings, Environments, `production`: Required reviewers
    (every job of the production deploy waits for an approval), Deployment branches and tags,
    **Selected branches**, `production` only. Then its secrets and variables (the GitHub rows of
@@ -865,6 +872,75 @@ a file that is never committed.
    switches"). The next merge into `production` then migrates, deploys, waits until `/health`
    at `PUBLIC_API_URL` reports the commit, and uploads the Pages apps, each job after its
    approval.
+
+### Database first steps, production (owner)
+
+P-1267 (TRX-1041; launch survey P-1255 item 7, B16). In this order, by the owner, once, on the
+production database, after steps 1 to 6 of the checklist above and before step 9. Each step ends
+with a read-back; stop at the first one that does not match. Run every command from a clean
+checkout of the commit `production` will deploy. Agents never run any of it. Addresses and
+passwords come from the password manager into the shell, never a file.
+
+1. **Schema and roles.** `export APP_ENV=production DATABASE_MIGRATION_URL=<Neon owner direct
+URL>`, then `pnpm db:migrate` and `pnpm db:roles` (as staging's bootstrap step 3).
+   Read back: `pnpm db:status` lists nothing pending, and
+   `SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1;` equals `LATEST_MIGRATION` in
+   `packages/db/src/generated/migrations.ts` at that commit.
+2. **The environment row.** As the Neon owner:
+   `INSERT INTO app_environment (env) VALUES ('production') ON CONFLICT (id) DO UPDATE SET env = EXCLUDED.env, set_at = now();`
+   Read back: `SELECT env, set_at, app_env() FROM app_environment;` shows `production` twice.
+   The services refuse to start against a database marked for another environment.
+3. **Logins, and the bypass check.** Create the five logins as staging's bootstrap step 4 (one
+   generated password each; `BYPASSRLS` for the admin API, worker and backup logins only; the
+   queue login's `ALTER ROLE … SET role = 'app_queue'`), then run `pnpm db:roles` again.
+   Read back, as the Neon owner:
+
+   ```sql
+   SELECT g.rolname AS grp, r.rolname AS login, r.rolbypassrls AS bypass
+     FROM pg_roles r
+     JOIN pg_auth_members m ON m.member = r.oid
+     JOIN pg_roles g ON g.oid = m.roleid
+    WHERE r.rolcanlogin
+      AND g.rolname IN ('app_api', 'app_admin_api', 'app_worker', 'app_queue', 'app_backup')
+    ORDER BY 1;
+   ```
+
+   One login per group, and `bypass` is `false` for `app_api` and `app_queue`, `true` for the
+   other three. A member-API login that bypasses row-level security would let any member query
+   read every row: stop and fix it before anything else runs. Then the statement limits:
+   `SELECT r.rolname, s.setconfig FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database());`
+   shows `statement_timeout` 5000ms, 15000ms and 120000ms on the member API, admin API and worker
+   logins.
+
+4. **Seeds.** The catalogues, remote-config keys and permissions are seeded by the migrations
+   themselves; nothing else is seeded on production (`pnpm db:seed:legal-drafts` refuses it: the
+   legal texts are published from the console, under approval). Read back:
+   `SELECT count(*) FROM remote_config;` equals the number of keys in
+   `packages/db/src/generated/remote-config-keys.ts` at that commit, and
+   `SELECT count(*) FROM admin_permissions;` is not 0.
+5. **The first admins.** `bun src/cli/bootstrap-admins.ts --env production …` in `apps/api`, as
+   staging's bootstrap step 8. Read back: the two super-admin invites and the break-glass invite
+   it printed; nobody else can sign in to the console yet.
+6. **Translations: import.** With the API service's production settings injected and no local
+   file read: `railway run --service api --environment production -- bun apps/api/src/cli/i18n-bundle.ts import`
+   (not `pnpm i18n:import`, whose script loads `.env.development`). It inserts the keys the
+   database lacks (English `published`, Naija and French `draft`), never overwrites a row, and
+   writes nothing if any entry is bad. Read back:
+   `SELECT locale, status, count(*) FROM i18n_strings GROUP BY 1, 2 ORDER BY 1, 2;` shows English
+   `published` equal to the bundle's English key count, and Naija and French as drafts.
+7. **Translations: publish.** In the console (A25, `/comms/translations`), publish English, with
+   a reason; Naija and French only once reviewed. Read back:
+   `SELECT locale, version, strings_count, published_at FROM i18n_publishes ORDER BY published_at DESC;`
+   shows English version 1 with the step 6 count, and `GET <PUBLIC_API_URL>/v1/i18n/en` answers
+   that version. Until a locale is published the apps show their bundled strings. A fresh import
+   leaves nothing `reviewed`, so the console offers this first publish only with P-1273 (TRX-1047:
+   "Publish" for a locale whose published rows are not in a live snapshot yet); without it, stop
+   here and ask for it rather than reviewing strings to make the button appear.
+8. **Translations: export check.** `railway run --service api --environment production -- bun apps/api/src/cli/i18n-bundle.ts export --check`
+   exits 0: the bundle at that commit equals the published catalogue. Exit 1 lists the
+   differences; nothing is written with `--check`.
+9. **The launch-state audit.** `LAUNCH_AUDIT_DATABASE_URL=<production URL> pnpm --filter @1minitman/api launch:audit --expect <your copy of launch-audit.expect.example.json>`
+   (read-only, MOD-19-QA-06) exits 0.
 
 ### Variables, production
 
