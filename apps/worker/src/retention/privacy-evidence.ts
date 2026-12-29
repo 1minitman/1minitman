@@ -1,5 +1,4 @@
 import { withWorkerTx, type Database } from '@1minitman/db';
-import { deleteObject } from '@1minitman/storage';
 import { sql, type SQL } from 'drizzle-orm';
 import {
   bounded,
@@ -7,7 +6,12 @@ import {
   EVIDENCE_PURGE_DAYS_KEY,
   parseEvidencePurgeDays,
 } from '../jobs/evidence-purge';
-import type { MediaStorage, MediaTargets } from '../media/settings';
+import {
+  deleteEvidenceObject,
+  evidenceTargetsOf,
+  type EvidenceTargets,
+  type MediaStorage,
+} from '../media/settings';
 import type { JobContext } from '../platform/job';
 import type { RetentionCounts, RetentionPart } from './parts';
 
@@ -102,7 +106,7 @@ const held = sql`((r.user_id IS NOT NULL AND has_legal_hold('user', r.user_id))
 /** One file in its own transaction; answers which rule deleted it, or null. */
 const purgeOne = (
   database: Database,
-  targets: MediaTargets,
+  targets: EvidenceTargets,
   id: string,
   rule: { closed: SQL; due: SQL },
   timeoutMs: number,
@@ -115,9 +119,11 @@ const purgeOne = (
        WHERE e.id = ${id}::uuid AND ${rule.due} AND NOT ${held}
        FOR UPDATE OF e SKIP LOCKED`)) as unknown as { storage_key: string; closed: boolean }[];
     if (!row) return null;
-    for (const target of [targets.quarantine, targets.originals]) {
+    // P-1258 (TRX-1032): with the evidence token and in the evidence bucket when they are set,
+    // and from the media `originals` too while a copy from before may remain there.
+    for (const bucket of ['quarantine', 'originals'] as const) {
       await bounded(
-        (bound) => deleteObject(target, row.storage_key, { signal: bound }),
+        (bound) => deleteEvidenceObject(targets, bucket, row.storage_key, { signal: bound }),
         timeoutMs,
         signal,
       );
@@ -132,7 +138,7 @@ const purgeOne = (
 /** Deletes every due file, batch by batch, until a batch deletes nothing or the signal aborts. */
 export const purgePrivacyEvidence = async (
   database: Database,
-  targets: MediaTargets,
+  targets: EvidenceTargets,
   {
     signal,
     batchSize = PRIVACY_EVIDENCE_BATCH,
@@ -204,7 +210,7 @@ export const privacyEvidenceRetentionPart = (deps: PrivacyEvidencePartDeps): Ret
         `retention.purge privacy-evidence is not configured: set ${storage.missing.join(', ')}`,
       );
     }
-    const counts = await purgePrivacyEvidence(context.database, storage.targets, {
+    const counts = await purgePrivacyEvidence(context.database, evidenceTargetsOf(storage), {
       ...deps.options,
       ...(context.signal ? { signal: context.signal } : {}),
     });

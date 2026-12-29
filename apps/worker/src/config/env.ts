@@ -64,6 +64,9 @@ const EnvSchema = z
     /** P-1055 (TRX-831): the evidence token (the clean copy of evidence); both or neither. */
     R2_EVIDENCE_ACCESS_KEY_ID: optional,
     R2_EVIDENCE_SECRET_ACCESS_KEY: optional,
+    // P-1258 (TRX-1032; GAP-MOD04-57): the evidence bucket for evidence's clean copies; empty keeps
+    // them in originals. Set it before any evidence is written, or run `evidence:copy` first.
+    R2_BUCKET_EVIDENCE: optional,
     R2_BUCKET_EXPORTS: optional,
     // MOD-04-WRK-01: uploads are read from quarantine; processed renditions go to variants.
     // intro.audio.purge (MOD-08-WRK-02, TRX-269) reads quarantine and originals too, with no default:

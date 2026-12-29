@@ -1,4 +1,4 @@
-import type { ObjectTarget } from '@1minitman/storage';
+import { deleteObject, type ObjectTarget } from '@1minitman/storage';
 import { bucketName } from '../config/buckets';
 import { loadEnv, type WorkerEnv } from '../config/env';
 
@@ -13,9 +13,15 @@ export interface MediaTargets {
 
 /**
  * P-1055 (TRX-831; P-1052 M11): where evidence is read and its clean copy written, with the
- * evidence token (`R2_EVIDENCE_*`) when one is set; absent, the media targets are used.
+ * evidence token (`R2_EVIDENCE_*`) when one is set; absent, the media token. P-1258 (TRX-1032;
+ * GAP-MOD04-57): its `originals` is the evidence bucket (`R2_BUCKET_EVIDENCE`) when one is set;
+ * uploads stay in `quarantine`. `previousOriginals` is then the media `originals`, where evidence
+ * written before the bucket was set (and copied by `evidence:copy`, never moved) may still be: a
+ * deletion of evidence removes it from both.
  */
-export type EvidenceTargets = Pick<MediaTargets, 'quarantine' | 'originals'>;
+export type EvidenceTargets = Pick<MediaTargets, 'quarantine' | 'originals'> & {
+  previousOriginals?: ObjectTarget;
+};
 
 export type MediaStorage =
   | { ok: true; targets: MediaTargets; evidence?: EvidenceTargets }
@@ -34,6 +40,7 @@ type MediaEnv = Partial<
     | 'R2_BUCKET_QUARANTINE'
     | 'R2_BUCKET_ORIGINALS'
     | 'R2_BUCKET_VARIANTS'
+    | 'R2_BUCKET_EVIDENCE'
   >
 >;
 
@@ -74,23 +81,44 @@ export const mediaStorageFromEnv = (env: MediaEnv): MediaStorage => {
     bucket,
   });
   const evidenceToken =
-    evidenceId && evidenceSecret ? { id: evidenceId, secret: evidenceSecret } : null;
+    evidenceId && evidenceSecret ? { id: evidenceId, secret: evidenceSecret } : undefined;
+  const evidenceBucket = env.R2_BUCKET_EVIDENCE ?? '';
+  const targets = {
+    quarantine: target(buckets.quarantine!),
+    originals: target(buckets.originals!),
+    variants: target(buckets.variants!),
+  };
   return {
     ok: true,
-    targets: {
-      quarantine: target(buckets.quarantine!),
-      originals: target(buckets.originals!),
-      variants: target(buckets.variants!),
+    targets,
+    evidence: {
+      quarantine: target(buckets.quarantine!, evidenceToken),
+      originals: target(evidenceBucket || buckets.originals!, evidenceToken),
+      ...(evidenceBucket ? { previousOriginals: targets.originals } : {}),
     },
-    ...(evidenceToken
-      ? {
-          evidence: {
-            quarantine: target(buckets.quarantine!, evidenceToken),
-            originals: target(buckets.originals!, evidenceToken),
-          },
-        }
-      : {}),
   };
+};
+
+/** A ready storage's evidence targets (a hand-built storage without them: the media targets). */
+export const evidenceTargetsOf = (storage: {
+  targets: MediaTargets;
+  evidence?: EvidenceTargets;
+}): EvidenceTargets => storage.evidence ?? storage.targets;
+
+/**
+ * P-1258 (TRX-1032): deletes an evidence object from a bucket it may be in. `originals` means the
+ * evidence bucket and, when one is set, the media `originals` too, where a copy written before it
+ * was set may remain (`evidence:copy` copies, never moves). A missing object counts as deleted.
+ */
+export const deleteEvidenceObject = async (
+  evidence: EvidenceTargets,
+  bucket: 'quarantine' | 'originals',
+  key: string,
+  options: Parameters<typeof deleteObject>[2] = {},
+): Promise<void> => {
+  if (bucket === 'quarantine') return deleteObject(evidence.quarantine, key, options);
+  await deleteObject(evidence.originals, key, options);
+  if (evidence.previousOriginals) await deleteObject(evidence.previousOriginals, key, options);
 };
 
 /** The same from the process environment, read when a job runs. */

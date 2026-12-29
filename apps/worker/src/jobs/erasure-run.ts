@@ -7,7 +7,7 @@ import { TOMBSTONE_RULED, unsignedCounselRows } from '../erasure/manifest';
 import { eraseMemberRows, type StepCounts } from '../erasure/steps';
 import type { ExportStorage } from '../exports/settings';
 import { freezeEvidence } from '../evidence/freeze';
-import { purgeMemberMedia } from '../media/purge';
+import { purgeMemberMedia, purgeTargetsOf } from '../media/purge';
 import type { MediaStorage } from '../media/settings';
 import {
   jobFailedKey,
@@ -202,7 +202,7 @@ const eraseOne = async (
     }
   }
   const mediaPurged = deps.media.ok
-    ? await purgeMemberMedia(database, deps.media.targets, member, signal)
+    ? await purgeMemberMedia(database, purgeTargetsOf(deps.media), member, signal)
     : 0;
   return { kind: 'executed', counts: result.counts, media: mediaPurged, exports: deletedKeys.size };
 };

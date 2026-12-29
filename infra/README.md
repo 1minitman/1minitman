@@ -604,6 +604,23 @@ from the shell only: `STAGING_API_URL`, `STAGING_ORIGIN_URL`, `R2_ACCOUNT_ID`, `
 `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_QUARANTINE`. It exits 1 when a check fails.
 Agents never run it: it calls hosted services.
 
+**Production (P-1257).** `pnpm smoke:production --production`
+(`apps/api/src/cli/production-smoke.ts`) is the read-only half of the staging check, for
+production: every request is a GET, it signs nobody in, writes and sends nothing, and reads no
+secret, so the R2 presign checks are left out. It asks `/health` first and stops unless it says
+`production` (on `SMOKE_EXPECTED_VERSION`, else `GITHUB_SHA`, when set); then `/ready` through
+Cloudflare (also with a forged `X-Origin-Secret`), a fresh worker heartbeat on the commit, the
+origin lock's 404 for `/ready`, `/health`, `/health/worker` and forged Cloudflare headers, and
+`GET /v1/config`, `GET /public/v1/config` and `GET /public/v1/plans` read against their contracts.
+Inputs from the shell only: `SMOKE_TARGET=production`, `PRODUCTION_API_URL` and
+`PRODUCTION_ORIGIN_URL` (`envs/production` output `api_origin_url`). It refuses, with exit 2 and
+before any request, without both `SMOKE_TARGET=production` and `--production`, or for an address
+that is not `https://`, is local, reserved or an IP, names another environment (`staging`, `dev`,
+`preview` and the like), is the other address's host, or is a `STAGING_*_URL` host. It exits 1
+when a check fails. The owner runs it after a production deploy; agents never run it. Running it
+from the production deploy workflow is a separate owner item (an owner-OK pull request), not part
+of this check.
+
 ## Messaging vendors (`MOD-11-OPS-01`)
 
 E-mail leaves through Resend and SMS through Termii [OD-06]; push goes through Expo to APNs and
@@ -807,8 +824,9 @@ apply this root, and `infra.yml` never runs it: the owner applies it by hand. CI
 job checks it without credentials (`validate`, and `terraform test` with mocked providers).
 
 Nothing here is decided: every owner decision is listed in the pull request that added this root
-(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) waits for the code to name it; until then
-the API uses the media token for evidence, with a warning.
+(P-1136, D1 to D22). The evidence bucket (GAP-MOD04-57) is named by `R2_BUCKET_EVIDENCE` on the
+API and the worker (P-1258); this root does not create it yet (an owner step). Until it is set,
+evidence stays in the originals bucket and the services warn at start.
 
 ### Owner checklist, production
 
@@ -838,6 +856,12 @@ a file that is never committed.
 6. **Railway sealed variables.** Every row of "Variables, production" whose source is Railway
    sealed, on each service it names; then the bootstrap of "One-time bootstrap (owner)" with
    `APP_ENV=production` and the `app_environment` row `'production'`.
+   **Evidence bucket (P-1258, GAP-MOD04-57), if production uses one:** create the bucket and its
+   token (scoped to it and to quarantine), and set `R2_BUCKET_EVIDENCE` (with
+   `R2_EVIDENCE_ACCESS_KEY_ID` and `R2_EVIDENCE_SECRET_ACCESS_KEY`) on the API and the worker
+   **before any evidence is written**, that is before launch. Setting it later needs
+   `pnpm --filter @1minitman/worker evidence:copy --bucket <name>` first (a dry run, then
+   `--apply`), as on staging (docs/operations/1MM-OPS-HOSTED-SETTINGS.md, item 1 of section 13).
 7. **GitHub `production` environment.** Settings, Environments, `production`: Required reviewers
    (every job of the production deploy waits for an approval), Deployment branches and tags,
    **Selected branches**, `production` only. Then its secrets and variables (the GitHub rows of

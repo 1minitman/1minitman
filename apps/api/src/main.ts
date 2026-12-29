@@ -798,6 +798,13 @@ if (exportsStorage && !evidence.ownToken && env.APP_ENV !== 'local') {
     missing: ['R2_EVIDENCE_ACCESS_KEY_ID', 'R2_EVIDENCE_SECRET_ACCESS_KEY'],
   });
 }
+// P-1258 (TRX-1032; GAP-MOD04-57): without an evidence bucket, evidence's clean copies share
+// `originals` with profile media, so the evidence token cannot be scoped to evidence alone.
+if (exportsStorage && !evidence.ownBucket && env.APP_ENV !== 'local') {
+  logger.warn('evidence is kept in the originals bucket: no evidence bucket set', {
+    missing: ['R2_BUCKET_EVIDENCE'],
+  });
+}
 if (!exportsStorage) {
   logger.warn('console export links are off: storage not set', {
     missing: ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY'],

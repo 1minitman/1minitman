@@ -42,11 +42,11 @@ export interface StagingSmokeOptions {
 }
 
 /** The type of every not-found problem document (1MM-STD-13); Railway's own 404 is plain text. */
-const PROBLEM_CONTENT_TYPE = 'application/problem+json';
+export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
 /** A client-supplied origin secret the edge must overwrite, and a documentation-range address. */
-const FORGED_SECRET = 'forged-by-the-smoke-check-not-the-real-secret';
-const FORGED_CLIENT_IP = '192.0.2.10';
+export const FORGED_SECRET = 'forged-by-the-smoke-check-not-the-real-secret';
+export const FORGED_CLIENT_IP = '192.0.2.10';
 
 /** The expiry test signs for one second and waits past it, with room for clock skew. */
 const SHORT_LIFE_SECONDS = 1;
@@ -62,7 +62,8 @@ const WORKER_REQUEST_TIMEOUT_MS = 10_000;
 /** How much of the reported version a failure shows. */
 const VERSION_SHOWN = 12;
 
-const joinUrl = (base: string, path: string) => new URL(path, `${trimTrailingSlashes(base)}/`);
+export const joinUrl = (base: string, path: string) =>
+  new URL(path, `${trimTrailingSlashes(base)}/`);
 
 /** The fields of a `/health/worker` answer the smoke reads; anything else is dropped. */
 const readBeat = (text: string): { status?: unknown; version?: string; age?: number } => {
@@ -82,9 +83,93 @@ const readBeat = (text: string): { status?: unknown; version?: string; age?: num
 };
 
 /** A version as a detail shows it: the first 12 characters, anything unusual masked. */
-const shownVersion = (version: string) => version.slice(0, VERSION_SHOWN).replace(/[^\w.-]/g, '?');
+export const shownVersion = (version: string) =>
+  version.slice(0, VERSION_SHOWN).replace(/[^\w.-]/g, '?');
 
-const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Reads the body (releasing the connection) and checks the status. */
+export const expectStatus = async (res: Response, status: number) => {
+  const body = await res.text();
+  if (res.status !== status) throw new Error(`expected ${status}, got ${res.status}`);
+  return body;
+};
+
+/** The origin lock's answer: 404 `not_found` as a problem document, not the host's own 404. */
+export const expectOriginRefusal = async (res: Response) => {
+  const body = await expectStatus(res, 404);
+  const type = res.headers.get('content-type') ?? '';
+  if (!type.startsWith(PROBLEM_CONTENT_TYPE)) {
+    throw new Error(`404 without ${PROBLEM_CONTENT_TYPE}: not the origin lock`);
+  }
+  const reason = (JSON.parse(body) as { reason?: unknown }).reason;
+  if (reason !== 'not_found') throw new Error(`404 with reason ${String(reason)}`);
+  return '404 not_found from the origin lock';
+};
+
+/** The worker check's name, as both smoke checks show it. */
+export const workerBeatName = (expectedVersion: string | undefined) =>
+  `edge: the worker on ${expectedVersion?.slice(0, 7) ?? 'any version'} beat within ${WORKER_HEARTBEAT_STALE_SECONDS} s`;
+
+/**
+ * Polls `/health/worker` through the edge until a fresh beat on `expectedVersion` (any version when
+ * unset), and answers what it saw; throws when none came in time. Shared by the staging and
+ * production smoke checks (P-1257).
+ */
+export const waitForWorkerBeat = async (options: {
+  apiUrl: string;
+  fetch: FetchLike;
+  sleep: (ms: number) => Promise<void>;
+  now: () => number;
+  expectedVersion: string | undefined;
+  workerWaitMs?: number;
+  workerPollMs?: number;
+}): Promise<string> => {
+  const { expectedVersion, sleep, now } = options;
+  const doFetch = options.fetch;
+  const waitMs = options.workerWaitMs ?? WORKER_WAIT_MS;
+  const pollMs = options.workerPollMs ?? WORKER_POLL_MS;
+  const deadline = now() + waitMs;
+  let last: { version: string; age: string } | undefined;
+  for (;;) {
+    try {
+      // `no-store`, not `no-cache`: the P-1116 guard (cache-guard.test.ts) allows no other
+      // literal value beside the header name anywhere in the API source.
+      const res = await doFetch(joinUrl(options.apiUrl, 'health/worker'), {
+        headers: { 'Cache-Control': 'no-store' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
+      });
+      const beat = readBeat(await res.text());
+      if (beat.version !== undefined || beat.age !== undefined) {
+        last = {
+          version: beat.version === undefined ? 'none' : shownVersion(beat.version),
+          age: beat.age === undefined ? 'unknown' : `${beat.age} s`,
+        };
+      }
+      if (
+        res.status === 200 &&
+        beat.status === 'up' &&
+        beat.age !== undefined &&
+        beat.age <= WORKER_HEARTBEAT_STALE_SECONDS &&
+        beat.version !== undefined &&
+        (expectedVersion === undefined || beat.version === expectedVersion)
+      ) {
+        return `version ${shownVersion(beat.version)}, age ${beat.age} s`;
+      }
+    } catch {
+      // A network error or a timed-out request: the worker may still be starting.
+    }
+    const left = deadline - now();
+    if (left <= 0) break;
+    await sleep(Math.min(pollMs, left));
+  }
+  throw new Error(
+    last === undefined
+      ? `no heartbeat in ${waitMs / 1000} s`
+      : `no matching heartbeat in ${waitMs / 1000} s; last version ${last.version}, age ${last.age}`,
+  );
+};
 
 export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<SmokeCheck[]> => {
   const doFetch: FetchLike = options.fetch ?? fetch;
@@ -104,25 +189,6 @@ export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<Smo
   const get = (base: string, path: string, headers: Record<string, string> = {}) =>
     doFetch(joinUrl(base, path), { headers, redirect: 'manual' });
 
-  const expectStatus = async (res: Response, status: number) => {
-    // Drain the body so the connection is released.
-    const body = await res.text();
-    if (res.status !== status) throw new Error(`expected ${status}, got ${res.status}`);
-    return body;
-  };
-
-  /** The origin lock's answer: 404 `not_found` as a problem document, not the host's own 404. */
-  const expectOriginRefusal = async (res: Response) => {
-    const body = await expectStatus(res, 404);
-    const type = res.headers.get('content-type') ?? '';
-    if (!type.startsWith(PROBLEM_CONTENT_TYPE)) {
-      throw new Error(`404 without ${PROBLEM_CONTENT_TYPE}: not the origin lock`);
-    }
-    const reason = (JSON.parse(body) as { reason?: unknown }).reason;
-    if (reason !== 'not_found') throw new Error(`404 with reason ${String(reason)}`);
-    return '404 not_found from the origin lock';
-  };
-
   // ---- Through Cloudflare (gate item 6, first half)
   await check('edge: /ready is 200', async () => {
     await expectStatus(await get(options.apiUrl, 'ready'), 200);
@@ -140,52 +206,8 @@ export const runStagingSmoke = async (options: StagingSmokeOptions): Promise<Smo
   // A 503, a network error or another version (the old worker still beating during the rollout)
   // keeps polling; only the version and the age are ever reported, never the body's other text.
   const expectedVersion = options.expectedVersion?.trim() || undefined;
-  await check(
-    `edge: the worker on ${expectedVersion?.slice(0, 7) ?? 'any version'} beat within ${WORKER_HEARTBEAT_STALE_SECONDS} s`,
-    async () => {
-      const waitMs = options.workerWaitMs ?? WORKER_WAIT_MS;
-      const pollMs = options.workerPollMs ?? WORKER_POLL_MS;
-      const deadline = now() + waitMs;
-      let last: { version: string; age: string } | undefined;
-      for (;;) {
-        try {
-          // `no-store`, not `no-cache`: the P-1116 guard (cache-guard.test.ts) allows no other
-          // literal value beside the header name anywhere in the API source.
-          const res = await doFetch(joinUrl(options.apiUrl, 'health/worker'), {
-            headers: { 'Cache-Control': 'no-store' },
-            redirect: 'manual',
-            signal: AbortSignal.timeout(WORKER_REQUEST_TIMEOUT_MS),
-          });
-          const beat = readBeat(await res.text());
-          if (beat.version !== undefined || beat.age !== undefined) {
-            last = {
-              version: beat.version === undefined ? 'none' : shownVersion(beat.version),
-              age: beat.age === undefined ? 'unknown' : `${beat.age} s`,
-            };
-          }
-          if (
-            res.status === 200 &&
-            beat.status === 'up' &&
-            beat.age !== undefined &&
-            beat.age <= WORKER_HEARTBEAT_STALE_SECONDS &&
-            beat.version !== undefined &&
-            (expectedVersion === undefined || beat.version === expectedVersion)
-          ) {
-            return `version ${shownVersion(beat.version)}, age ${beat.age} s`;
-          }
-        } catch {
-          // A network error or a timed-out request: the worker may still be starting.
-        }
-        const left = deadline - now();
-        if (left <= 0) break;
-        await sleep(Math.min(pollMs, left));
-      }
-      throw new Error(
-        last === undefined
-          ? `no heartbeat in ${waitMs / 1000} s`
-          : `no matching heartbeat in ${waitMs / 1000} s; last version ${last.version}, age ${last.age}`,
-      );
-    },
+  await check(workerBeatName(expectedVersion), () =>
+    waitForWorkerBeat({ ...options, fetch: doFetch, sleep, now, expectedVersion }),
   );
 
   // ---- At the origin directly (gate item 6, second half; GAP-MOD00-37 (b))
