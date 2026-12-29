@@ -1,7 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { answer, refusal, renderWithQueries } from '../test-support/render';
+import { answer, pageShow, refusal, renderWithQueries } from '../test-support/render';
 import { ChoosePlan } from './choose-plan';
 
 // P-1243 (TRX-1017; REP-011): the plan offers (MOD-10-WEB-01b, P-0905) in jsdom, the API module
@@ -105,6 +105,37 @@ describe('ChoosePlan', () => {
     expect(api.POST).toHaveBeenCalledTimes(1);
     open(await answer(200, { checkout_url: CHECKOUT, tx_ref: '1mm-ref-9' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT));
+  });
+
+  // P-1246 (TRX-1020): Back from the checkout may restore the page from the back-forward cache
+  // with Start still busy; Start is ready again and a press asks for the same attempt.
+  it('restored from the back-forward cache: Start is ready again and sends the same key', async () => {
+    reads({});
+    api.POST.mockReturnValue(answer(200, { checkout_url: CHECKOUT, tx_ref: '1mm-ref-9' }));
+    renderWithQueries(<ChoosePlan />);
+    const start = await screen.findByRole('button', { name: 'Start Gold' });
+    await userEvent.click(start);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT));
+    expect(start).toHaveAttribute('aria-busy', 'true');
+    // An ordinary page show changes nothing.
+    act(() => pageShow(false));
+    expect(start).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(start);
+    expect(api.POST).toHaveBeenCalledTimes(1);
+    act(() => pageShow(true));
+    await waitFor(() => expect(start).not.toHaveAttribute('aria-busy'));
+    expect(start).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(start);
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
+    const keys = api.POST.mock.calls.map(
+      ([, request]) =>
+        (request as { params: { header: Record<string, string> } }).params.header[
+          'idempotency-key'
+        ],
+    );
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
+    expect(sessionStorage.getItem('1minitman.billing.goldCheckoutKey')).toBe(keys[0]);
   });
 
   it('a plan with no web price says so and offers no Start', async () => {

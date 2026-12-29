@@ -21,3 +21,16 @@ export const answer = (status: number, body?: unknown) =>
 /** A problem document's body (1MM-STD-13 §2.1), as far as the app reads it. */
 export const refusal = (status: number, reason: string) =>
   answer(status, { status, reason, title: reason, type: `about:blank#${reason}` });
+
+/**
+ * P-1246 (TRX-1020): the browser shows the page (`pageshow`); `persisted` is true when it comes
+ * back from the back-forward cache. jsdom may lack `PageTransitionEvent`, so a plain event
+ * carries the flag then.
+ */
+export const pageShow = (persisted: boolean) => {
+  const event =
+    typeof PageTransitionEvent === 'function'
+      ? new PageTransitionEvent('pageshow', { persisted })
+      : Object.assign(new Event('pageshow'), { persisted });
+  window.dispatchEvent(event);
+};
