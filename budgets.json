@@ -19,5 +19,11 @@
       "abis": ["arm64-v8a", "armeabi-v7a"],
       "downloadMb": 30
     }
+  },
+  "admin": {
+    "dist": "apps/admin/dist",
+    "entryJsKb": 470,
+    "jsKb": 880,
+    "cssKb": 20
   }
 }
