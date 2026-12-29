@@ -1,5 +1,6 @@
 import {
   adminAbuseRuleCreateRoute,
+  adminAbuseRuleDraftTestRoute,
   adminAbuseRuleHitsRoute,
   adminAbuseRuleListRoute,
   adminAbuseRulePatchRoute,
@@ -41,7 +42,7 @@ export const mountRuleRoutes = (router: Router, deps: RuleRoutesDeps): Router =>
   router.on('GET', ['/abuse-rules', '/abuse-rules/:id/hits'], read);
   router.on(
     'POST',
-    '/abuse-rules/:id/test',
+    ['/abuse-rules/test', '/abuse-rules/:id/test'],
     read,
     rateLimit(deps.rateLimits, ABUSE_RULE_TEST_POLICY),
   );
@@ -92,6 +93,14 @@ export const mountRuleRoutes = (router: Router, deps: RuleRoutesDeps): Router =>
     const id = c.req.valid('param').id;
     const { counts, ...result } = await rules.test(id, c.req.valid('json'));
     await rules.recordTest(auditContextFrom(c, { permissionKey: CASES_READ }), id, counts);
+    return c.json(result as never, 200);
+  });
+
+  // GAP-MOD09-90 (P-1205, TRX-979): the new-rule form's dry run. The audit row has no target.
+  router.openapi(adminAbuseRuleDraftTestRoute, async (c) => {
+    const rules = service();
+    const { counts, ...result } = await rules.testDraft(c.req.valid('json'));
+    await rules.recordTest(auditContextFrom(c, { permissionKey: CASES_READ }), null, counts);
     return c.json(result as never, 200);
   });
 

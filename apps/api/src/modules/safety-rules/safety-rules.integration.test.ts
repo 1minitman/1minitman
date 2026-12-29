@@ -47,6 +47,8 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
   let lead: Who;
   let second: Who;
   let reader: Who;
+  /** No `cases.read`: the dry run is refused (P-1205). */
+  let outsider: Who;
 
   const makeAdmin = async (label: string, permissions: string[]): Promise<Who> => {
     const adminId = await withAdminTx(database, async (tx) => {
@@ -116,6 +118,7 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
     lead = await makeAdmin('lead', manage);
     second = await makeAdmin('second', manage);
     reader = await makeAdmin('reader', ['cases.read']);
+    outsider = await makeAdmin('outsider', ['approvals.decide']);
     const base = testAppDeps();
     // The policies as stored, so 0107's `admin.abuse_rule_test` is the one applied.
     const policies = createPolicyStore(postgresPolicySource(database));
@@ -559,5 +562,110 @@ describe.skipIf(!url)('A17 abuse rules on PostgreSQL', () => {
       (await call(lead, 'POST', `/abuse-rules/${id}/test`, { sample: 'x', surface: 'status_note' }))
         .status,
     ).toBe(429);
+    // P-1205: the new-rule dry run spends the same allowance.
+    expect(
+      (
+        await call(lead, 'POST', '/abuse-rules/test', {
+          sample: 'x',
+          surface: 'status_note',
+          draft: { kind: 'keyword', pattern: 'x', action: 'flag', applies_to: ['status_note'] },
+        })
+      ).status,
+    ).toBe(429);
+  });
+
+  // GAP-MOD09-90 (P-1205, TRX-979): a rule not yet saved, tried before it is sent for approval.
+  test('P-1205: a new rule is tried on a sample; nothing is kept but counts; a catastrophic pattern never runs', async () => {
+    const draftAudits = async () =>
+      database.db.execute<{ after: Json | null; target_type: string | null }>(sql`
+        SELECT after, target_type FROM admin_audit_log
+         WHERE action = 'abuse_rule.test' AND target_id IS NULL AND admin_id = ${second.adminId}::uuid
+         ORDER BY id`);
+    const failures = async () =>
+      (
+        await database.db.execute<{ n: number }>(sql`
+          SELECT count(*)::int AS n FROM abuse_rule_failures`)
+      )[0]!.n;
+    const failuresBefore = await failures();
+    const auditsBefore = (await draftAudits()).length;
+    const tried = await call(second, 'POST', '/abuse-rules/test', {
+      sample: `hello ${token} there`,
+      surface: 'status_note',
+      draft: {
+        kind: 'keyword',
+        pattern: token,
+        action: 'warn_receiver',
+        applies_to: ['status_note'],
+      },
+    });
+    expect(tried.status).toBe(200);
+    // No live rule here holds this run's token, so only the draft matches.
+    expect(await json(tried)).toEqual({
+      rule: 'warn_receiver',
+      rule_set: 'warn_receiver',
+      matched_rule_keys: [],
+    });
+    const elsewhere = await call(second, 'POST', '/abuse-rules/test', {
+      sample: `hello ${token} there`,
+      surface: 'status_note',
+      draft: { kind: 'keyword', pattern: token, action: 'flag', applies_to: ['bio'] },
+    });
+    expect(await json(elsewhere)).toEqual({
+      rule: 'flag',
+      rule_set: 'no_match',
+      matched_rule_keys: [],
+    });
+    // The coordinator's condition: a known catastrophic pattern is refused (422 on draft.pattern)
+    // before any evaluation: no audit row (the run never happened) and no failure recorded.
+    const catastrophic = await call(second, 'POST', '/abuse-rules/test', {
+      sample: `${'a'.repeat(1999)}!`,
+      surface: 'status_note',
+      draft: { kind: 'regex', pattern: '(a+)+$', action: 'flag', applies_to: ['status_note'] },
+    });
+    expect(catastrophic.status).toBe(422);
+    expect((await json(catastrophic)).errors).toEqual([
+      expect.objectContaining({
+        path: 'draft.pattern',
+        code: 'invalid_format',
+        message: 'Refused (nested_quantifier) at position 0',
+      }),
+    ]);
+    // Over the length cap the body itself is refused.
+    expect(
+      (
+        await call(second, 'POST', '/abuse-rules/test', {
+          sample: 'x',
+          surface: 'status_note',
+          draft: {
+            kind: 'keyword',
+            pattern: 'x'.repeat(2001),
+            action: 'flag',
+            applies_to: ['status_note'],
+          },
+        })
+      ).status,
+    ).toBe(422);
+    const audits = await draftAudits();
+    expect(audits.length - auditsBefore).toBe(2);
+    expect(audits.slice(auditsBefore).map((row) => row.target_type)).toEqual([
+      'abuse_rules',
+      'abuse_rules',
+    ]);
+    expect(audits.slice(auditsBefore).map((row) => row.after)).toEqual([
+      { sample_length: token.length + 12, matched_rules: 1 },
+      { sample_length: token.length + 12, matched_rules: 0 },
+    ]);
+    expect(JSON.stringify(audits.map((row) => row.after))).not.toContain(token);
+    expect(await failures()).toBe(failuresBefore);
+    // Staff who cannot read cases cannot try one.
+    expect(
+      (
+        await call(outsider, 'POST', '/abuse-rules/test', {
+          sample: 'x',
+          surface: 'status_note',
+          draft: { kind: 'keyword', pattern: 'x', action: 'flag', applies_to: ['status_note'] },
+        })
+      ).status,
+    ).toBe(403);
   });
 });

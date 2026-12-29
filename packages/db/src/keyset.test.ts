@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { and, sql, type SQL } from 'drizzle-orm';
-import { bigint, integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { bigint, integer, PgDialect, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { createDatabase, type Database } from './client';
 import {
   isKeysetId,
@@ -11,6 +11,7 @@ import {
   keysetKey,
   keysetPage,
   keysetPlan,
+  splitKeysetLeadKey,
   type KeysetPosition,
   type KeysetSort,
 } from './keyset';
@@ -114,6 +115,153 @@ describe('keysetPlan', () => {
     expect(() => keysetPlan({ sort: nullable, id: t.id, limit: 25, position: bad })).toThrow(
       RangeError,
     );
+  });
+});
+
+describe('P-1211: a sort with a lead key (GAP-MOD04-26)', () => {
+  const t = pgTable('t', {
+    id: uuid().primaryKey(),
+    n: integer().notNull(),
+    at: timestamp('at', { withTimezone: true }),
+  });
+  const dialect = new PgDialect();
+  const ID = '0193b1f4-7c2a-7d3e-8f00-000000000001';
+  const render = (plan: ReturnType<typeof keysetPlan>) => ({
+    where: plan.where ? dialect.sqlToQuery(plan.where) : null,
+    orderBy: plan.orderBy.map((part) => dialect.sqlToQuery(part).sql),
+    key: dialect.sqlToQuery(plan.key).sql,
+  });
+  const queue: KeysetSort = {
+    lead: { column: t.n, kind: 'integer', direction: 'desc' },
+    column: t.at,
+    kind: 'timestamp',
+    direction: 'asc',
+  };
+  const epoch = (p: number) =>
+    `(timestamptz 'epoch' + ($${p}::bigint / 1000000) * interval '1 second' + ($${p + 1}::bigint % 1000000) * interval '1 microsecond')`;
+
+  // Captured from the helper before P-1211: sorts without a lead build the same SQL, byte for byte.
+  test.each([
+    [
+      'integer asc, next',
+      { column: t.n, kind: 'integer', direction: 'asc' },
+      '3',
+      'next',
+      '("t"."n", "t"."id") > ($1::bigint, $2::uuid)',
+      ['"t"."n" asc', '"t"."id" asc'],
+      '("t"."n")::text',
+    ],
+    [
+      'integer asc, prev',
+      { column: t.n, kind: 'integer', direction: 'asc' },
+      '3',
+      'prev',
+      '("t"."n", "t"."id") < ($1::bigint, $2::uuid)',
+      ['"t"."n" desc', '"t"."id" desc'],
+      '("t"."n")::text',
+    ],
+    [
+      'timestamp desc, next',
+      { column: t.at, kind: 'timestamp', direction: 'desc' },
+      '1764151200123456',
+      'next',
+      `("t"."at", "t"."id") < (${epoch(1)}, $3::uuid)`,
+      ['"t"."at" desc', '"t"."id" desc'],
+      '((extract(epoch from "t"."at") * 1000000)::bigint)::text',
+    ],
+    [
+      'nulls last, keyed row, next',
+      { column: t.at, kind: 'timestamp', direction: 'desc', nulls: 'last' },
+      '1764151200123456',
+      'next',
+      `("t"."at" IS NULL OR ("t"."at", "t"."id") < (${epoch(1)}, $3::uuid))`,
+      ['"t"."at" desc nulls last', '"t"."id" desc'],
+      '((extract(epoch from "t"."at") * 1000000)::bigint)::text',
+    ],
+    [
+      'nulls last, NULL row, prev',
+      { column: t.at, kind: 'timestamp', direction: 'desc', nulls: 'last' },
+      null,
+      'prev',
+      '("t"."at" IS NOT NULL OR "t"."id" > $1::uuid)',
+      ['"t"."at" asc nulls first', '"t"."id" asc'],
+      '((extract(epoch from "t"."at") * 1000000)::bigint)::text',
+    ],
+  ] as const)('%s: unchanged', (_, sort, key, toward, where, orderBy, keySql) => {
+    const plan = render(
+      keysetPlan({
+        sort: sort as KeysetSort,
+        id: t.id,
+        limit: 5,
+        position: { key, id: ID, toward },
+      }),
+    );
+    expect(plan.where?.sql).toBe(where);
+    expect(plan.orderBy).toEqual([...orderBy]);
+    expect(plan.key).toBe(keySql);
+  });
+
+  test('the order is lead, column, id; the condition spells the mixed directions out', () => {
+    const first = render(keysetPlan({ sort: queue, id: t.id, limit: 5 }));
+    expect(first.where).toBeNull();
+    expect(first.orderBy).toEqual(['"t"."n" desc', '"t"."at" asc', '"t"."id" asc']);
+    expect(first.key).toBe(
+      `("t"."n")::text || ',' || ((extract(epoch from "t"."at") * 1000000)::bigint)::text`,
+    );
+    const next = render(
+      keysetPlan({
+        sort: queue,
+        id: t.id,
+        limit: 5,
+        position: { key: '5,1764151200123456', id: ID, toward: 'next' },
+      }),
+    );
+    expect(next.where?.sql).toBe(
+      `("t"."n" < $1::bigint OR ("t"."n" = $2::bigint AND ("t"."at", "t"."id") > (${epoch(3)}, $5::uuid)))`,
+    );
+    expect(next.where?.params).toEqual(['5', '5', '1764151200123456', '1764151200123456', ID]);
+    const prev = render(
+      keysetPlan({
+        sort: queue,
+        id: t.id,
+        limit: 5,
+        position: { key: '5,1764151200123456', id: ID, toward: 'prev' },
+      }),
+    );
+    expect(prev.where?.sql).toBe(
+      `("t"."n" > $1::bigint OR ("t"."n" = $2::bigint AND ("t"."at", "t"."id") < (${epoch(3)}, $5::uuid)))`,
+    );
+    expect(prev.orderBy).toEqual(['"t"."n" asc', '"t"."at" desc', '"t"."id" desc']);
+  });
+
+  test.each([
+    ['5,1764151200123456', true],
+    ['-3,0', true],
+    ['5', false],
+    ['1764151200123456', false],
+    ['5,', false],
+    [',1', false],
+    ['5,1,2', false],
+    ['x,1', false],
+    ['5,1 OR 1=1', false],
+    ['1 OR 1=1,5', false],
+  ] as const)('a lead key %p is well formed: %p', (key, ok) => {
+    expect(splitKeysetLeadKey('integer', 'timestamp', key) !== undefined).toBe(ok);
+    expect(isKeysetSortKey(queue, key)).toBe(ok);
+    const position = { key, id: ID, toward: 'next' as const };
+    if (ok) expect(keysetPlan({ sort: queue, id: t.id, limit: 2, position }).where).toBeDefined();
+    else
+      expect(() => keysetPlan({ sort: queue, id: t.id, limit: 2, position })).toThrow(RangeError);
+  });
+
+  test('a lead sort takes no null key and is never nullable', () => {
+    expect(isKeysetSortKey(queue, null)).toBe(false);
+    expect(splitKeysetLeadKey('integer', 'timestamp', 5)).toBeUndefined();
+    expect(() => keysetPlan({ sort: { ...queue, nulls: 'last' }, id: t.id, limit: 2 })).toThrow(
+      RangeError,
+    );
+    // A single key of the column alone is still one for a sort without a lead.
+    expect(isKeysetSortKey({ ...queue, lead: undefined }, '1764151200123456')).toBe(true);
   });
 });
 
@@ -478,6 +626,71 @@ describe.skipIf(!ready)('keyset pages on PostgreSQL', () => {
         .toSQL().sql;
       expect(query).toContain('order by');
       expect(query).not.toMatch(/null/i);
+    });
+  });
+
+  describe('P-1211: a lead key in its own direction (GAP-MOD04-26)', () => {
+    // 23 rows: n repeats (0–4) and created_at repeats within each n, so pages cross the lead's
+    // boundaries and ties in both keys are broken by the id.
+    test.each([
+      [
+        'lead desc, timestamp asc (the case queue order)',
+        { direction: 'desc', column: 'timestamp', columnDirection: 'asc' },
+        sql`n desc, created_at asc, id asc`,
+      ],
+      [
+        'lead asc, timestamp desc',
+        { direction: 'asc', column: 'timestamp', columnDirection: 'desc' },
+        sql`n asc, created_at desc, id desc`,
+      ],
+      [
+        'lead desc, text desc',
+        { direction: 'desc', column: 'text', columnDirection: 'desc' },
+        sql`n desc, name desc, id desc`,
+      ],
+    ] as const)('%s: every row once, forwards and backwards', async (_, s, order) => {
+      const sort: KeysetSort = {
+        lead: { column: items.n, kind: 'integer', direction: s.direction },
+        column: s.column === 'timestamp' ? items.createdAt : items.name,
+        kind: s.column,
+        direction: s.columnDirection,
+      };
+      for (const limit of [1, 2, 3, 5]) {
+        const seen = await rolledBack(async (tx) => {
+          await seed(tx);
+          return { walked: await walk(tx, sort, limit), all: await expected(tx, order) };
+        });
+        expect(seen.all).toHaveLength(23);
+        expect(seen.walked.forward.flat()).toEqual(seen.all);
+        expect(seen.walked.forward.length).toBe(Math.ceil(23 / limit));
+        expect(seen.walked.backward).toEqual(seen.walked.forward.slice(0, -1));
+      }
+    });
+
+    test('the key carries both values, and the filter still combines', async () => {
+      const sort: KeysetSort = {
+        lead: { column: items.n, kind: 'integer', direction: 'desc' },
+        column: items.createdAt,
+        kind: 'timestamp',
+        direction: 'asc',
+      };
+      const seen = await rolledBack(async (tx) => {
+        await seed(tx);
+        const keys = await tx
+          .select({ n: items.n, key: keysetKey(sort) })
+          .from(items)
+          .orderBy(sql`n desc, created_at asc, id asc`)
+          .limit(1);
+        const filter = sql`${items.name} = 'Ada'`;
+        return {
+          keys,
+          walked: await walk(tx, sort, 2, filter),
+          all: await expected(tx, sql`n desc, created_at asc, id asc`, filter),
+        };
+      });
+      expect(seen.keys[0]!.key).toMatch(new RegExp(`^${seen.keys[0]!.n},\\d+$`));
+      expect(seen.walked.forward.flat()).toEqual(seen.all);
+      expect(seen.walked.backward).toEqual(seen.walked.forward.slice(0, -1));
     });
   });
 

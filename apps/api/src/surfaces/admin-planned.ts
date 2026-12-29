@@ -18,6 +18,7 @@ import {
   adminAbuseRuleCreateRoute,
   adminAbuseRulePatchRoute,
   adminAbuseRuleTestRoute,
+  adminAbuseRuleDraftTestRoute,
   adminAbuseRuleHitsRoute,
   adminMacroCreateRoute,
   adminMacroDeleteRoute,
@@ -78,6 +79,7 @@ const BUILT: ReadonlySet<(typeof ADMIN_SAFETY_ROUTES)[number]> = new Set([
   adminAbuseRuleCreateRoute,
   adminAbuseRulePatchRoute,
   adminAbuseRuleTestRoute,
+  adminAbuseRuleDraftTestRoute,
   adminAbuseRuleHitsRoute,
   // MOD-09-API-09c (P-0501): A17 reason codes and A14 safety macros.
   adminSanctionReasonListRoute,

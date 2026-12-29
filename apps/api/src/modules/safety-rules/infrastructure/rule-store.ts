@@ -327,7 +327,7 @@ export const postgresRuleStore = (
       audit({
         action: 'abuse_rule.test',
         targetType: 'abuse_rules',
-        targetId: ruleId,
+        targetId: ruleId ?? undefined,
         after: counts,
         plain: ['sample_length', 'matched_rules'],
       }),

@@ -1,0 +1,37 @@
+# P-1196 (TRX-970): H7 to H8 to D9. The runner's fixtures (--request) leave a Gold helper's
+# pending Direct Spec to the member. H7 lists it; opening it shows H8 with the sender's note and
+# its actions; Accept makes it a chat, and H8 hands over to D9.
+appId: ${APP_ID}
+name: H8 · open a message request and accept it
+tags:
+  - signed-in
+  - requests
+---
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D1'
+    timeout: 90000
+- openLink: oneminitman://messages/requests
+- runFlow: ../onboarding/accept-open-link.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'requests.list.pending'
+    timeout: 15000
+- tapOn:
+    id: 'requests\.open\..*'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.H8'
+    timeout: 15000
+- assertVisible:
+    id: 'h8.block'
+- assertVisible:
+    id: 'h8.report'
+- tapOn:
+    id: 'requests\.accept\..*'
+- extendedWaitUntil:
+    visible:
+      id: 'screen.D9'
+    timeout: 20000
+- takeScreenshot: request-accept
