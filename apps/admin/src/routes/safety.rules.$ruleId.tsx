@@ -21,6 +21,7 @@ import {
   type AbuseRuleHits,
   type RuleDraft,
 } from '../lib/abuse-rules';
+import { useCursorStack } from '../lib/cursor-stack';
 import { t } from '../lib/i18n';
 import type { ApiProblem } from '../lib/problem';
 import { dataTableLabels } from '../lib/labels';
@@ -231,7 +232,7 @@ type Hit = AbuseRuleHits['items'][number];
 
 function RuleHits({ rule, canOpenMembers }: { rule: AbuseRule; canOpenMembers: boolean }) {
   const [days, setDays] = useState<number>(30);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack({ rule: rule.id, days });
   const query = useQuery({
     ...ruleHitsQuery(rule.id, days, cursors.at(-1)),
     placeholderData: keepPreviousData,

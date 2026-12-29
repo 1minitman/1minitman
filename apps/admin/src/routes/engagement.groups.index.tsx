@@ -33,6 +33,7 @@ import {
 } from '../lib/groups';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
@@ -64,7 +65,7 @@ function Groups() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
   const tab = groupTab(search);
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...groupListQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];

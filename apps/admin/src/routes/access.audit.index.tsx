@@ -44,6 +44,7 @@ import { dataTableLabels, dateRangeLabels, filterBarLabels } from '../lib/labels
 import { ApiError } from '../lib/problem';
 import { shortId } from '../lib/rbac';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A07 `/access/audit` (MOD-01-ADM-05a), boards A07a and A07e. The range is required
@@ -109,7 +110,7 @@ function AuditLog() {
   // "Last 24 hours" is counted from when the page (or the range) was chosen, so the query and
   // its pages stay one search; Refresh moves it on.
   const [at, setAt] = useState(() => new Date());
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(search);
   const range: DateRangeValue =
     search.range === 'custom' && search.from && search.to
       ? { preset: 'custom', from: search.from, to: search.to }
@@ -168,7 +169,7 @@ function AuditLog() {
       setCursor(undefined);
       setAt(new Date());
     });
-  }, [following]);
+  }, [following, setCursor]);
 
   const refusal = query.error instanceof ApiError ? rangeRefusal(query.error.problem) : undefined;
   const rows = query.data?.items ?? [];

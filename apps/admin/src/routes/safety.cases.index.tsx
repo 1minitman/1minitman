@@ -38,6 +38,7 @@ import { useCaseClaims, type ClaimAction } from '../safety/case-claims';
 import { caseQueueQuery } from '../safety/case-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A14 `/safety/cases` (MOD-09-ADM-01a, P-0788; MOD-09 plan §3.2, rules 13–15): one
@@ -66,7 +67,7 @@ function CaseQueue() {
   const myId = me?.admin.id;
   const canClaim = holds('cases.claim');
   const canOpenMember = holds('users.read');
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...caseQueueQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];

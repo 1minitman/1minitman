@@ -13,6 +13,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { LoadFailed, Loading, ReasonField } from '../access/rbac-ui';
 import { formatDayTime } from '../auth/format';
+import { useCursorStack } from '../lib/cursor-stack';
 import { t } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { problemMessage } from '../lib/problem';
@@ -75,7 +76,7 @@ export function LinksTab({
 }
 
 function LinkList({ user, canReview }: { user: string; canReview: boolean }) {
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(user);
   const [reviewing, setReviewing] = useState<IdentityLink | null>(null);
   const [saved, setSaved] = useState<IdentityLink | null>(null);
   const query = useQuery({

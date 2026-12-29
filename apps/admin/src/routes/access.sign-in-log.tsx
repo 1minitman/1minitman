@@ -47,6 +47,7 @@ import {
 } from '../lib/sign-in-log';
 import { remoteKeyQuery } from '../platform/config-queries';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A03 board A03e `/access/sign-in-log` (MOD-01-ADM-followup-sign-in-log, P-0373):
@@ -110,7 +111,7 @@ function SignInLog() {
   const [{ zone, label: zoneLabel }] = useState(ownZone);
   // A period is counted from when it was chosen, so the query and its pages stay one search.
   const [at, setAt] = useState(() => new Date());
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(search);
   const period = search.period ?? '24h';
   const meaning = readSearchText(search.q, names);
   const sendable =

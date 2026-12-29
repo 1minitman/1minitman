@@ -32,6 +32,7 @@ import {
   type AdminGroupMember,
   type MemberRoleFilter,
 } from '../lib/group-detail';
+import { useCursorStack } from '../lib/cursor-stack';
 import { actionsFor, ownerTier, renameShown, type GroupAction } from '../lib/groups';
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
@@ -74,7 +75,7 @@ function GroupDetail() {
   const query = useQuery({ ...groupDetailQuery(groupId), enabled: valid });
   const admins = useQuery({ ...groupAdminsQuery(groupId), enabled: valid && query.isSuccess });
   const [role, setRole] = useState<MemberRoleFilter>('all');
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack({ groupId, role });
   const members = useQuery({
     ...groupMembersQuery(groupId, role, cursors.at(-1)),
     enabled: valid && query.isSuccess,

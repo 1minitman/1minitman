@@ -9,7 +9,6 @@ import {
 } from '@1minitman/ui-web';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, createFileRoute } from '@tanstack/react-router';
-import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { LoadFailed, Loading } from '../access/rbac-ui';
 import { isRuleFiltered, ruleSearch, type AbuseRule, type RuleSearch } from '../lib/abuse-rules';
@@ -19,6 +18,7 @@ import { ruleActionLabel, ruleKindLabel } from '../safety/rule-labels';
 import { ruleListQuery } from '../safety/rule-queries';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A17 `/safety/rules` (MOD-09-ADM-04, P-0792; MOD-09 plan §4.3, rules 28–31): the
@@ -37,7 +37,7 @@ function Rules() {
   const navigate = Route.useNavigate();
   const search = useValidSearch(Route);
   const { holds } = useHolds();
-  const [cursors, setCursors] = useState<string[]>([]);
+  const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
   const query = useQuery({ ...ruleListQuery(search, cursor), placeholderData: keepPreviousData });
   const rows = query.data?.items ?? [];

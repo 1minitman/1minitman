@@ -35,6 +35,7 @@ import {
 import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels, filterBarLabels } from '../lib/labels';
 import { PageHeader } from '../shell/page-header';
+import { usePageCursor } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
 
 // Admin spec A08 `/access/admins` (MOD-01-ADM-06a), read only. Every filter and the sort are URL
@@ -61,7 +62,7 @@ function Admins() {
   const { me, holds } = useHolds();
   const roles = useQuery({ ...rolesQuery, enabled: holds('roles.read') });
   const roleNames = new Map((roles.data?.items ?? []).map((role) => [role.key, role.name]));
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor(search);
   const query = useQuery({
     ...adminsListQuery(search, cursor),
     enabled: me !== undefined,

@@ -145,7 +145,12 @@ export const servePreviews = (page: Page) =>
     route.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }),
   );
 
-export const answerMediaModeration = (console: FakeConsole) => {
+/**
+ * `pageSize`: the queue answers that many items a page, with a `next_cursor` (P-1238). A cursor
+ * belongs to the tab it was read on: sent with another tab's query, it is refused (422), as an API
+ * refuses a cursor that is not its own. Without it every item comes on one page.
+ */
+export const answerMediaModeration = (console: FakeConsole, paging: { pageSize?: number } = {}) => {
   const media: Media[] = [
     make({
       media_id: NUDITY,
@@ -234,10 +239,23 @@ export const answerMediaModeration = (console: FakeConsole) => {
 
   console.answer('GET /admin/v1/media/queue', (_body, _state, _path, query) => {
     const tab = query.get('tab') ?? 'media';
-    const page = (items: unknown[]) => ({
-      status: 200,
-      json: { items, next_cursor: null, prev_cursor: null, has_more: false },
-    });
+    const page = (items: unknown[]) => {
+      const size = paging.pageSize ?? items.length;
+      const cursor = query.get('cursor');
+      const [owner, at] = cursor ? cursor.split(':') : [tab, '0'];
+      if (owner !== tab) return problem(422, 'validation');
+      const start = Number(at);
+      const more = start + size < items.length;
+      return {
+        status: 200,
+        json: {
+          items: items.slice(start, start + size),
+          next_cursor: more ? `${tab}:${start + size}` : null,
+          prev_cursor: null,
+          has_more: more,
+        },
+      };
+    };
     if (tab === 'group_avatars') return page([]);
     if (tab === 'prompts') {
       // As the API (P-0985): a prompt has no face, so the filter is refused there.
