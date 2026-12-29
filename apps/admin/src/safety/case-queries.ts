@@ -3,8 +3,10 @@ import { api } from '../lib/api';
 import { caseQuery, type CaseSearch } from '../lib/case-queue';
 import { call } from '../lib/problem';
 
-// A14's reads (MOD-09-ADM-01a, P-0788). No admin realtime yet (as GAP-MOD14-61): the queue reads
-// again every 30 seconds, never while the tab is hidden, and at once when it comes back.
+// A14's reads (MOD-09-ADM-01a, P-0788). The queue reads again every 30 seconds, never while the
+// tab is hidden, and at once when it comes back; the admin stream's case events read it and an open
+// case again at once (P-1247, `safety/review-live.ts`). The timer stays until a new case is
+// announced on the stream (P-1248).
 
 export const CASE_QUEUE_POLL_MS = 30_000;
 
