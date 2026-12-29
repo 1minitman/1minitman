@@ -228,6 +228,20 @@ export function tokenHeaders(site, env) {
   return { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
 }
 
+/**
+ * The host to check, as given on the command line: an http(s) address with its scheme. A bare host
+ * name (for example a deployment variable set to `admin.example.org`) is refused with a clear
+ * message rather than failing later as an invalid URL.
+ */
+export function siteFrom(value) {
+  if (!/^https?:\/\/[^/\s]+/i.test(value ?? '')) {
+    throw new Error(
+      `the host to check must be an address with its scheme, such as https://admin.example.org, not "${value}"`,
+    );
+  }
+  return value;
+}
+
 /** EXPECTED_API_ORIGIN as an origin, or undefined when it is not set. Throws on anything else. */
 export function apiOriginFrom(env) {
   const value = env.EXPECTED_API_ORIGIN;
@@ -256,6 +270,7 @@ if (import.meta.url === new URL(process.argv[1], 'file://').href) {
   let requestHeaders;
   let apiOrigin;
   try {
+    siteFrom(site);
     requestHeaders = tokenHeaders(site, process.env);
     apiOrigin = apiOriginFrom(process.env);
   } catch (error) {

@@ -197,6 +197,16 @@ jobs:
               missing=1
             fi
           done
+          # The addresses the header check visits must carry their scheme (https://…): a bare host
+          # name would otherwise fail later as an invalid URL, or pass unnoticed where the check is
+          # skipped.
+          for name in VITE_API_URL PUBLIC_API_URL PUBLIC_SITE_URL ADMIN_CONSOLE_ORIGIN WEB_APP_ORIGIN; do
+            value="${!name}"
+            if [ -n "$value" ] && [[ ! "$value" =~ ^https?:// ]]; then
+              echo "::error::${name} in the '${ENVIRONMENT}' environment must start with https://, not '${value}'."
+              missing=1
+            fi
+          done
           exit "$missing"
       - run: pnpm install --frozen-lockfile
       # The build scripts load .env.development (dotenv -e). An empty file means only this job's

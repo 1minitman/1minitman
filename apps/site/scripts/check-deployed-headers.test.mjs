@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import {
+  siteFrom,
   apiOriginFrom,
   check,
   compare,
@@ -115,6 +116,20 @@ test('the expected API origin is read from the environment and must be an origin
     /must be an origin/,
   );
   assert.throws(() => apiOriginFrom({ EXPECTED_API_ORIGIN: '*' }), /must be an origin/);
+});
+
+test('the host to check must carry its scheme; a bare host name is refused by name', () => {
+  assert.equal(siteFrom('https://admin.example.org'), 'https://admin.example.org');
+  assert.equal(siteFrom('http://localhost:4321'), 'http://localhost:4321');
+  for (const bad of [
+    'admin.example.org',
+    'staging.app.example.org',
+    '',
+    undefined,
+    'ftp://x.org',
+  ]) {
+    assert.throws(() => siteFrom(bad), /must be an address with its scheme, such as https:/);
+  }
 });
 
 test('a service token is sent to an https site only, and never by halves', () => {
