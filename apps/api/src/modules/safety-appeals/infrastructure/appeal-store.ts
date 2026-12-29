@@ -3,10 +3,11 @@ import { appeals } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
 import { ProblemError } from '../../../platform/errors';
 import { defineKeysetList } from '../../../platform/pagination/keyset-list';
+import { linkHeaders } from '../../../platform/storage/link-headers';
 import { DEFAULT_DOWNLOAD_URL_SECONDS, type ObjectStorage } from '../../../platform/storage/port';
 import { withAuditedAdminTx, type Scope } from '../../admin-access';
 import { recordMemberView } from '../../member-administration';
-import { signEvidenceOriginal, variantKeyOf } from '../../member-profile';
+import { signEvidenceOriginal } from '../../member-profile';
 import { claimCases, decideCases } from '../../review-queue';
 import { CASE_HISTORY_SETTINGS } from '../../safety-cases/infrastructure/case-store';
 import type {
@@ -269,53 +270,71 @@ const notifyMember = (tx: Tx, row: Row) =>
  * own `evidence` uploads (`ownEvidence`), which `media.process` cleans into `originals` and gives
  * no renditions, so they are signed there once processed. Anything else is signed as A13 signs it:
  * `review`, else `original`, in variants; never the raw upload.
- *
- * P-1043 (TRX-819; survey P-1040): anything else is signed only from a rendition whose key is in
- * the member's own `u/<user>/<media>/` layout, with a media type (`variantKeyOf`, the report
- * evidence path's check), so a stored key naming another member's object is never signed. The
- * asset's moderation status does not matter (coordinator ruling, 26 Dec 2026): a reviewer still
- * sees a photo its owner deleted or a moderator rejected or hid; one with no rendition yet has
- * nothing to sign. GAP-MOD09-101: this is the live asset, not a frozen copy (P-1063).
  */
-export const signedAppealMedia = (
+const signed = (
   item: {
     media_id: string;
     user_id: string;
     kind: string;
     status: string;
     storage_key: string;
+    mime_type?: string | null;
     variants: Record<string, { key?: unknown }> | null;
+    frozen_state?: string | null;
+    frozen_key?: string | null;
+    frozen_mime?: string | null;
   },
   storage: Pick<ObjectStorage, 'presignDownload'> | undefined,
   seconds: number,
+  /** P-1055 (TRX-831): evidence is signed with the evidence token; the media one without it. */
+  evidenceStorage: Pick<ObjectStorage, 'presignDownload'> | undefined = storage,
 ) => {
-  const none = { media_id: item.media_id, url: null, url_expires_at: null };
-  if (!storage) return none;
+  // P-1063 (GAP-MOD09-101): the frozen copy first, in `originals` with the evidence store, at the
+  // same life and with the type it was copied as; it outlives the live upload.
+  if (item.frozen_state === 'copied' && item.frozen_key && evidenceStorage) {
+    const copy = evidenceStorage.presignDownload(
+      { bucket: 'originals', key: item.frozen_key },
+      { expiresInSeconds: seconds, ...linkHeaders(item.frozen_mime) },
+    );
+    return {
+      media_id: item.media_id,
+      url: copy.url,
+      url_expires_at: copy.expiresAt.toISOString(),
+      frozen: true,
+    };
+  }
+  const none = { media_id: item.media_id, url: null, url_expires_at: null, frozen: false };
   if (item.kind === 'evidence') {
+    if (!evidenceStorage) return none;
     const link = signEvidenceOriginal(
-      storage,
+      evidenceStorage,
       {
         mediaId: item.media_id,
         userId: item.user_id,
         kind: item.kind,
         status: item.status,
         storageKey: item.storage_key,
+        mimeType: item.mime_type ?? null,
       },
       seconds,
     );
     return link
-      ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at }
+      ? { media_id: item.media_id, url: link.url, url_expires_at: link.expires_at, frozen: false }
       : none;
   }
-  const rendition =
-    variantKeyOf(item.variants?.review, item.user_id, item.media_id) ??
-    variantKeyOf(item.variants?.original, item.user_id, item.media_id);
-  if (!rendition) return none;
+  if (!storage) return none;
+  const rendition = item.variants?.review ?? item.variants?.original;
+  if (!rendition || typeof rendition.key !== 'string') return none;
   const link = storage.presignDownload(
     { bucket: 'variants', key: rendition.key },
-    { expiresInSeconds: seconds, responseContentType: rendition.mime },
+    { expiresInSeconds: seconds },
   );
-  return { media_id: item.media_id, url: link.url, url_expires_at: link.expiresAt.toISOString() };
+  return {
+    media_id: item.media_id,
+    url: link.url,
+    url_expires_at: link.expiresAt.toISOString(),
+    frozen: false,
+  };
 };
 
 export interface AppealStoreDeps {
@@ -323,6 +342,8 @@ export interface AppealStoreDeps {
   lift: LiftPort;
   credits: CreditPort;
   storage?: Pick<ObjectStorage, 'presignDownload'>;
+  /** P-1055: the evidence token's store; `storage` signs evidence without it. */
+  evidenceStorage?: Pick<ObjectStorage, 'presignDownload'>;
   /** Reads `storage.download_url_seconds` for an evidence link (P-0995); 300 s without it. */
   linkSeconds?: () => Promise<number>;
   /** `cases.history_items`, read per detail (P-1007); else 50. */
@@ -522,10 +543,14 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           // would leave it for a ban that stands. Until the unban carries it, a ban overturn that
           // owes paid days is refused, and the rollback withdraws the approval request too.
           if (days > 0) {
-            throw new ProblemError('dependency_unavailable', {
-              detail:
-                'Paid days owed for an overturned ban are credited when the unban runs; that is not available yet.',
-            });
+            throw new ProblemError(
+              'dependency_unavailable',
+              {
+                detail:
+                  'Paid days owed for an overturned ban are credited when the unban runs; that is not available yet.',
+              },
+              { expected: true },
+            );
           }
           // Rule 25: a ban's overturn goes through the unban approval; the appeal waits for it.
           await tx.execute(sql`
@@ -584,12 +609,17 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           kind: string;
           status: string;
           storage_key: string;
+          mime_type: string;
           variants: Record<string, { key?: unknown }> | null;
+          frozen_state: string | null;
+          frozen_key: string | null;
+          frozen_mime: string | null;
         }>(sql`
           SELECT e.id, e.caption, e.media_id::text AS media_id, m.user_id::text AS user_id,
+                 e.frozen_state, e.frozen_key, e.frozen_mime,
                  m.kind::text AS kind,
                  CASE WHEN m.deleted_at IS NULL THEN m.status::text ELSE 'deleted' END AS status,
-                 m.storage_key, m.variants
+                 m.storage_key, m.mime_type, m.variants
             FROM appeal_evidence e JOIN media_assets m ON m.id = e.media_id
            WHERE e.appeal_id = ${row.id}::uuid ORDER BY e.created_at, e.id`);
         const [me] = await tx.execute<{ display_name: string }>(sql`
@@ -600,7 +630,7 @@ export const postgresAppealStore = (deps: AppealStoreDeps): AppealStore => {
           items: items.map((item) => ({
             id: item.id,
             caption: item.caption,
-            media: signedAppealMedia(item, deps.storage, seconds),
+            media: signed(item, deps.storage, seconds, deps.evidenceStorage ?? deps.storage),
           })),
           watermark: { display_name: me?.display_name ?? '', opened_at: new Date().toISOString() },
           idle_close_minutes: idleMinutes,

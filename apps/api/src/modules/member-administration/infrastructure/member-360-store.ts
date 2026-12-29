@@ -169,7 +169,6 @@ const MEMBER_ROW_IDS: Record<MemberRowAuditTarget, (id: SQL) => SQL> = {
   legal_holds: (id) =>
     sql`SELECT klh.id::text FROM legal_holds klh
          WHERE klh.scope_kind = 'user' AND klh.scope_id = ${id}`,
-  invoices: (id) => sql`SELECT kin.id::text FROM invoices kin WHERE kin.user_id = ${id}`,
   media_asset: (id) => sql`SELECT kma.id::text FROM media_assets kma WHERE kma.user_id = ${id}`,
   moderation_case: (id) =>
     sql`SELECT kmc.id::text FROM moderation_cases kmc WHERE kmc.subject_user_id = ${id}`,
@@ -646,6 +645,8 @@ export const SECTION_SPECS: {
       sources: ['sessions'],
       columns: cols([
         sql`s.device_id::text AS device_id`,
+        // P-1210 (GAP-MOD03-110): beside the device, the client that started the session.
+        sql`s.client_kind`,
         sql`s.auth_method`,
         at(sql`s.created_at`, 'created_at'),
         at(sql`s.last_used_at`, 'last_used_at'),

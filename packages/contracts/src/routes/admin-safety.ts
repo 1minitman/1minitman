@@ -24,6 +24,7 @@ import {
   AdminCaseClaimSchema,
   AdminCaseDecideSchema,
   AdminCaseDetailSchema,
+  AdminCaseLadderSchema,
   AdminCaseListQuerySchema,
   AdminCaseReasonListSchema,
   AdminCasePageSchema,
@@ -66,7 +67,10 @@ import {
 } from '../schemas/admin-safety';
 import { IdempotencyHeadersSchema, IfMatchHeadersSchema } from '../schemas/headers';
 import { ETagSchema } from '../schemas/primitives';
-import { SanctionsLadderSchema, SanctionsLadderWriteSchema } from '../schemas/sanctions-ladder';
+import {
+  AdminSanctionsLadderSchema,
+  SanctionsLadderWriteSchema,
+} from '../schemas/sanctions-ladder';
 import {
   ADMIN_PERMISSION_EXTENSION,
   ADMIN_SESSION_PROBLEMS,
@@ -124,7 +128,7 @@ export const adminCaseListRoute = createRoute({
   path: '/cases',
   summary: 'The moderation queue',
   description:
-    'Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country. A row carries no `subject.country` and no chargeback `dispute` block (P-1043): the detail answers them.',
+    'Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country.',
   request: { query: AdminCaseListQuerySchema },
   responses: {
     ...problemResponses(...READ),
@@ -138,10 +142,24 @@ export const adminCaseReasonsRoute = createRoute({
   path: '/cases/reasons',
   summary: 'The reasons a case decision may give',
   description:
-    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.',
+    'P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion per reason is `GET /cases/{id}/ladder` (P-1200). A plain read, not audited.',
   responses: {
     ...problemResponses(...READ),
     200: { description: 'The reasons.', content: body(AdminCaseReasonListSchema) },
+  },
+});
+
+export const adminCaseLadderRoute = createRoute({
+  ...common(CASES, 'cases.claim'),
+  method: 'get',
+  path: '/cases/{id}/ladder',
+  summary: 'The ladder’s suggestion for a case, per reason',
+  description:
+    'P-1200 (TRX-974, GAP-MOD09-89): for each active `sanction` reason, what the sanctions ladder suggests for the case’s member (rule 26): the step and how many earlier sanctions of the category count. The same suggestion `POST /cases/{id}/decide` checks the decision against, so a decision on it needs no `off_ladder_reason`. Rule 15 scope (404 outside it); no claim needed. `items` is empty when the case has no member. A plain read, not audited.',
+  request: { params: AdminSafetyIdParamsSchema },
+  responses: {
+    ...problemResponses(...READ, 'not_found'),
+    200: { description: 'The suggestions.', content: body(AdminCaseLadderSchema) },
   },
 });
 
@@ -309,7 +327,7 @@ export const adminAgeCheckDocumentRoute = createRoute({
   path: '/age-checks/{id}/document',
   summary: 'Open the ID a member sent for an age check',
   description:
-    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
+    'GAP-MOD09-23, GAP-MOD09-61: a signed link to the member’s ID in `originals`, valid for 5 minutes. These may be minors’ documents, so the permission is its own: a reason and a step-up within 5 minutes (403 `reauth_required`). Only while the request holds a sent ID (409 `illegal_state`) that has been processed (409 `media_not_ready`; a raw upload is never signed); 503 without storage. The ID is kept after the decision for `retention.age_check_id_days` (12 months, DB-06) and opens in that time; then `retention.purge` deletes it, and the route answers 404 `not_found` (P-1053). Each open writes `age_check.document.view`. Answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(
@@ -445,7 +463,7 @@ export const adminReportEvidenceRoute = createRoute({
   path: '/reports/{id}/evidence',
   summary: 'Open a report’s frozen evidence',
   description:
-    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A frozen profile shows only allow-listed profile fields, never contact details, the birth date or a location (P-1043).',
+    'Rule 16: the report’s `report_evidence` rows only, never live messages; needs a reason and a step-up within 5 minutes (403 `reauth_required`). Each open writes `report.evidence.view`; if that row cannot be written, 503 `dependency_unavailable` and no evidence. Rule 17: answered with `Cache-Control: no-store`; no `Idempotency-Key`, so nothing is kept for a replay. A screenshot or reported media item links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one, so it outlives the live asset (P-1063, GAP-MOD09-101); until then, to the live asset.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found', 'dependency_unavailable'),
@@ -595,7 +613,7 @@ export const adminAppealEvidenceRoute = createRoute({
   path: '/appeals/{id}/evidence',
   summary: 'Open an appeal’s screenshots',
   description:
-    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. A link is signed only from a rendition stored in the member’s own layout, whatever the asset’s moderation status (rejected, hidden or deleted still shows); an item with no such rendition answers `url` null (P-1043). The media is the live asset, not a frozen copy (GAP-MOD09-101; the frozen copy is P-1063). Answered with `Cache-Control: no-store`.',
+    'Gated like reported evidence ([DD §9]): a reason and a step-up within 5 minutes (403 `reauth_required`); each open writes `appeal.evidence.view`. Answered with `Cache-Control: no-store`. Each screenshot links to its frozen copy (`media.frozen` true) once `evidence.freeze` has made one (P-1063, GAP-MOD09-101); until then, to the live upload.',
   request: { params: AdminSafetyIdParamsSchema, body: json(AdminEvidenceOpenSchema) },
   responses: {
     ...problemResponses(...READ, 'not_found'),
@@ -622,7 +640,7 @@ export const adminSanctionsLadderGetRoute = createRoute({
     200: {
       description: 'The ladder.',
       headers: z.object({ ETag: ETagSchema }),
-      content: body(SanctionsLadderSchema),
+      content: body(AdminSanctionsLadderSchema),
     },
   },
 });
@@ -869,6 +887,7 @@ export const adminRiskIpsRoute = createRoute({
 export const ADMIN_SAFETY_ROUTES = [
   adminCaseListRoute,
   adminCaseReasonsRoute,
+  adminCaseLadderRoute,
   adminCaseGetRoute,
   adminCaseClaimNextRoute,
   adminCaseClaimRoute,

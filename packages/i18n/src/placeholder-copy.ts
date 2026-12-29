@@ -5,9 +5,9 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 26 (P-1016, the console's own wording for API refusals; English only; P-1043
-  // adds the export link's life, now at most an hour and set by a key, so without a number)
-  'admin.audit_export.link_life': 'GAP-MOD02-10',
+  // GAP-MOD02-10: 59 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
+  // P-1203, A19's flagged store trials; English only)
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -33,8 +33,45 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
   'admin.common.problem_verification_required': 'GAP-MOD02-10',
   'admin.common.problem_window_closed': 'GAP-MOD02-10',
-  // GAP-MOD10-15: 25
+  'admin.help.column_no_then_chat': 'GAP-MOD02-10',
+  'admin.help.no_then_chat_value': 'GAP-MOD02-10',
+  'admin.help.no_then_chat_note': 'GAP-MOD02-10',
+  'admin.rate_limits.change_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.column_if_down': 'GAP-MOD02-10',
+  'admin.rate_limits.error_unchanged': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_allow': 'GAP-MOD02-10',
+  'admin.rate_limits.if_down_refuse': 'GAP-MOD02-10',
+  // P-1201 (TRX-975): A27's audience and the console's staff help page (UIU-035)
+  'admin.shell.shortcuts': 'GAP-MOD02-10',
+  'admin.help.audience': 'GAP-MOD02-10',
+  'admin.help.audience_member': 'GAP-MOD02-10',
+  'admin.help.audience_staff': 'GAP-MOD02-10',
+  'admin.help.audience_hint': 'GAP-MOD02-10',
+  'admin.help.audience_republish': 'GAP-MOD02-10',
+  'admin.staff_help.title': 'GAP-MOD02-10',
+  'admin.staff_help.description': 'GAP-MOD02-10',
+  'admin.staff_help.caption': 'GAP-MOD02-10',
+  'admin.staff_help.column_article': 'GAP-MOD02-10',
+  'admin.staff_help.column_language': 'GAP-MOD02-10',
+  'admin.staff_help.column_reviewed': 'GAP-MOD02-10',
+  'admin.staff_help.open': 'GAP-MOD02-10',
+  'admin.staff_help.open_label': 'GAP-MOD02-10',
+  'admin.staff_help.empty': 'GAP-MOD02-10',
+  'admin.staff_help.load_failed': 'GAP-MOD02-10',
+  'admin.staff_help.article': 'GAP-MOD02-10',
+  'admin.staff_help.article_failed': 'GAP-MOD02-10',
+  'admin.staff_help.not_found': 'GAP-MOD02-10',
+  'admin.staff_help.steps': 'GAP-MOD02-10',
+  'admin.staff_help.reviewed': 'GAP-MOD02-10',
+  // P-1203 (TRX-977): A19's flagged store trials (GAP-MOD10-41)
+  'admin.billing.column_trial_flag': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_any': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
+  'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
+  'compare.discovery_incognito': 'GAP-MOD10-15',
   'compare.chat_full': 'GAP-MOD10-15',
   'compare.chat_message_effects': 'GAP-MOD10-15',
   'compare.chat_open_conversations': 'GAP-MOD10-15',
@@ -105,6 +142,84 @@ export const PLACEHOLDER_COPY = {
   'opt.kids.prefer_not': 'GAP-MOD02-15',
   'opt.kids_want.prefer_not': 'GAP-MOD02-15',
   'opt.smoke.prefer_not': 'GAP-MOD02-15',
+  // GAP-MOD10-120: 18 (P-1083, the invoice PDF's wording; ours, not the owner's)
+  'invoice.billedVia.app_store': 'GAP-MOD10-120',
+  'invoice.billedVia.flutterwave': 'GAP-MOD10-120',
+  'invoice.billedVia.google_play': 'GAP-MOD10-120',
+  'invoice.credit': 'GAP-MOD10-120',
+  'invoice.date': 'GAP-MOD10-120',
+  'invoice.kind.purchase': 'GAP-MOD10-120',
+  'invoice.kind.renewal': 'GAP-MOD10-120',
+  'invoice.kind.trial_conversion': 'GAP-MOD10-120',
+  'invoice.kind.upgrade': 'GAP-MOD10-120',
+  'invoice.number': 'GAP-MOD10-120',
+  'invoice.paidThrough': 'GAP-MOD10-120',
+  'invoice.product.black_badge': 'GAP-MOD10-120',
+  'invoice.product.gold_monthly': 'GAP-MOD10-120',
+  'invoice.product.premium_monthly': 'GAP-MOD10-120',
+  'invoice.regNo': 'GAP-MOD10-120',
+  'invoice.subtotal': 'GAP-MOD10-120',
+  'invoice.title': 'GAP-MOD10-120',
+  'invoice.total': 'GAP-MOD10-120',
+  // GAP-MOD15-35: 7 (P-1084, the website's own wording: meta description, image alts, landmark labels;
+  // P-1175, the maintenance time's zone pattern "{time} WAT (UTC+1), {day}")
+  'site.banner.until_time': 'GAP-MOD15-35',
+  'site.footer.navLabel': 'GAP-MOD15-35',
+  'site.header.homeLabel': 'GAP-MOD15-35',
+  'site.header.navLabel': 'GAP-MOD15-35',
+  'site.home.description': 'GAP-MOD15-35',
+  'site.home.image1Alt': 'GAP-MOD15-35',
+  'site.home.image2Alt': 'GAP-MOD15-35',
+  // GAP-MOD10-121: 4 (P-1090, the billing web app's own wording: service status and title)
+  'web.status.checking': 'GAP-MOD10-121',
+  'web.status.running': 'GAP-MOD10-121',
+  'web.status.unreachable': 'GAP-MOD10-121',
+  'web.title': 'GAP-MOD10-121',
+  // GAP-STD17-05: 17 (P-1085, the singular forms of member-facing counts, ours: "1 member",
+  // "1 day"; the plural wording is the existing copy)
+  'as1.cleared.creditDays': 'GAP-STD17-05',
+  'as1.side.sentWithin': 'GAP-STD17-05',
+  'billing.lapse.tally.photos': 'GAP-STD17-05',
+  'billing.lapse.tally.photos.any': 'GAP-STD17-05',
+  'billing.lapse.tally.clips': 'GAP-STD17-05',
+  'billing.lapse.tally.clips.any': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations': 'GAP-STD17-05',
+  'billing.lapse.tally.conversations.any': 'GAP-STD17-05',
+  'billing.trial.offerDays': 'GAP-STD17-05',
+  'chat.image.countLabel': 'GAP-STD17-05',
+  'deck.openingSoon.waiting': 'GAP-STD17-05',
+  'filters.count.aboutSpecs': 'GAP-STD17-05',
+  'groups.memberCount': 'GAP-STD17-05',
+  'h6.appeal.sentWithin': 'GAP-STD17-05',
+  'likesFilter.applyCount': 'GAP-STD17-05',
+  'pm1.upload.refused.too_long_seconds': 'GAP-STD17-05',
+  'requests.daysLeftCount': 'GAP-STD17-05',
+  // GAP-MOD10-122: 2 (P-1110, the words when the app offers no web purchase or payment link)
+  'billing.purchase.unavailable': 'GAP-MOD10-122',
+  'billing.payment.manageOnWeb': 'GAP-MOD10-122',
+  // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
+  'legal.version': 'GAP-MOD16-68',
+  'legal.versionEffective': 'GAP-MOD16-68',
+  // GAP-MOD03-118: 1 (P-1184, the notice for changes a sign-out deleted unsent)
+  'offline.dropped.signOut': 'GAP-MOD03-118',
+  // GAP-MOD07-52: 6 (P-1189, D17's DISCOVERY rows: the section, Show distance and Incognito)
+  'settings.discovery': 'GAP-MOD07-52',
+  'settings.showDistance': 'GAP-MOD07-52',
+  'settings.showDistanceHint': 'GAP-MOD07-52',
+  'settings.incognito': 'GAP-MOD07-52',
+  'settings.incognitoHint': 'GAP-MOD07-52',
+  'settings.incognitoGold': 'GAP-MOD07-52',
+  // GAP-MOD03-119: 2 (P-1186, D17's data saver switch: its label and hint)
+  'settings.dataSaver': 'GAP-MOD03-119',
+  'settings.dataSaverHint': 'GAP-MOD03-119',
+  // GAP-MOD15-38: 1 (P-1179, W08's line on how many photos a shared story includes)
+  'w08.photos': 'GAP-MOD15-38',
+  // GAP-MOD08-70: 4 (P-1192, the microphone primer before the system prompt and Open Settings after a
+  // refusal, in PM8, D9 and MF2)
+  'voice.primer.body': 'GAP-MOD08-70',
+  'voice.primer.allow': 'GAP-MOD08-70',
+  'voice.primer.notNow': 'GAP-MOD08-70',
+  'voice.openSettings': 'GAP-MOD08-70',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -113,5 +228,27 @@ export type PlaceholderGap =
   | 'GAP-MOD09-94'
   | 'GAP-MOD09-47'
   | 'GAP-MOD02-15'
+  // P-1085: plural forms of member-facing counts, raised by api-coordinator on 26 Dec 2026.
+  | 'GAP-STD17-05'
+  // P-1110: in-app purchase unavailable wording, raised by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-122'
+  // P-1111: the legal viewer's version lines, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD16-68'
+  // P-1184: the sign-out's unsent-changes notice, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD03-118'
+  // P-1189: D17's DISCOVERY rows, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD07-52'
+  // P-1186: D17's data saver switch, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD03-119'
+  // P-1179: W08's story photos line, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD15-38'
+  // P-1192: the microphone primer and Open Settings, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD08-70'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
-  | 'GAP-MOD02-10';
+  | 'GAP-MOD02-10'
+  // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-120'
+  // P-1084: the website's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD15-35'
+  // P-1090: the billing web app's own wording, ruled by api-coordinator on 26 Dec 2026.
+  | 'GAP-MOD10-121';
