@@ -39,6 +39,7 @@ import { Route as PlatformRemoteConfigRouteImport } from './routes/platform.remo
 import { Route as PlatformVendorsRouteImport } from './routes/platform.vendors'
 import { Route as PlatformWebhooksRouteImport } from './routes/platform.webhooks'
 import { Route as RevenueDriftRouteImport } from './routes/revenue.drift'
+import { Route as RevenueEntitlementsRouteImport } from './routes/revenue.entitlements'
 import { Route as RevenueInvoicesRouteImport } from './routes/revenue.invoices'
 import { Route as RevenueOffersRouteImport } from './routes/revenue.offers'
 import { Route as RevenuePlansRouteImport } from './routes/revenue.plans'
@@ -257,6 +258,11 @@ const PlatformWebhooksRoute = PlatformWebhooksRouteImport.update({
 const RevenueDriftRoute = RevenueDriftRouteImport.update({
   id: '/revenue/drift',
   path: '/revenue/drift',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RevenueEntitlementsRoute = RevenueEntitlementsRouteImport.update({
+  id: '/revenue/entitlements',
+  path: '/revenue/entitlements',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RevenueInvoicesRoute = RevenueInvoicesRouteImport.update({
@@ -649,6 +655,7 @@ export interface FileRoutesByFullPath {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
+  '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
@@ -750,6 +757,7 @@ export interface FileRoutesByTo {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
+  '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
@@ -852,6 +860,7 @@ export interface FileRoutesById {
   '/platform/vendors': typeof PlatformVendorsRoute
   '/platform/webhooks': typeof PlatformWebhooksRoute
   '/revenue/drift': typeof RevenueDriftRoute
+  '/revenue/entitlements': typeof RevenueEntitlementsRoute
   '/revenue/invoices': typeof RevenueInvoicesRoute
   '/revenue/offers': typeof RevenueOffersRoute
   '/revenue/plans': typeof RevenuePlansRoute
@@ -955,6 +964,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/revenue/drift'
+    | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
@@ -1056,6 +1066,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/revenue/drift'
+    | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
@@ -1157,6 +1168,7 @@ export interface FileRouteTypes {
     | '/platform/vendors'
     | '/platform/webhooks'
     | '/revenue/drift'
+    | '/revenue/entitlements'
     | '/revenue/invoices'
     | '/revenue/offers'
     | '/revenue/plans'
@@ -1259,6 +1271,7 @@ export interface RootRouteChildren {
   PlatformVendorsRoute: typeof PlatformVendorsRoute
   PlatformWebhooksRoute: typeof PlatformWebhooksRoute
   RevenueDriftRoute: typeof RevenueDriftRoute
+  RevenueEntitlementsRoute: typeof RevenueEntitlementsRoute
   RevenueInvoicesRoute: typeof RevenueInvoicesRoute
   RevenueOffersRoute: typeof RevenueOffersRoute
   RevenuePlansRoute: typeof RevenuePlansRoute
@@ -1541,6 +1554,13 @@ declare module '@tanstack/react-router' {
       path: '/revenue/drift'
       fullPath: '/revenue/drift'
       preLoaderRoute: typeof RevenueDriftRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/revenue/entitlements': {
+      id: '/revenue/entitlements'
+      path: '/revenue/entitlements'
+      fullPath: '/revenue/entitlements'
+      preLoaderRoute: typeof RevenueEntitlementsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/revenue/invoices': {
@@ -2059,6 +2079,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformVendorsRoute: PlatformVendorsRoute,
   PlatformWebhooksRoute: PlatformWebhooksRoute,
   RevenueDriftRoute: RevenueDriftRoute,
+  RevenueEntitlementsRoute: RevenueEntitlementsRoute,
   RevenueInvoicesRoute: RevenueInvoicesRoute,
   RevenueOffersRoute: RevenueOffersRoute,
   RevenuePlansRoute: RevenuePlansRoute,

@@ -45,6 +45,15 @@ describe('toProblem', () => {
     expect(toProblem(409, { reason: 'illegal_state', limit: 'x' }).limit).toBeUndefined();
   });
 
+  it('reads the read-only matrix keys a change named (A21, P-1209)', () => {
+    const problem = toProblem(422, {
+      reason: 'validation',
+      read_only_keys: ['discovery.specs_per_day', 7, 'spotlight.priority'],
+    });
+    expect(problem.readOnlyKeys).toEqual(['discovery.specs_per_day', 'spotlight.priority']);
+    expect('readOnlyKeys' in toProblem(422, { reason: 'validation' })).toBe(false);
+  });
+
   it('keeps field errors and drops codes it does not know', () => {
     const problem = toProblem(422, {
       reason: 'validation',

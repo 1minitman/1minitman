@@ -32,7 +32,11 @@ test.describe('A21 plans and prices (P-1209)', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Plans');
     await expect(page.getByTestId('plans.name')).toHaveText(['Free', 'Premium', 'Gold']);
     await expect(page.getByTestId('plans.table')).toContainText('CLASSIC');
-    await expect(page.getByTestId('plans.tabs').getByRole('link')).toHaveText(['Plans', 'Prices']);
+    await expect(page.getByTestId('plans.tabs').getByRole('link')).toHaveText([
+      'Plans',
+      'Prices',
+      'Entitlements',
+    ]);
     await expect(
       page.getByTestId('plans.tabs').getByRole('link', { name: 'Plans' }),
     ).toHaveAttribute('aria-current', 'page');

@@ -4,7 +4,8 @@ import { permitted, problem, type FakeConsole } from './console-api';
 // on the App Store at version 2 ($2.50, 3 trial days, version 1 closed), Premium on Flutterwave
 // still `TBD:` ("Not set"), Gold on Google Play ($9.75) and the Black Badge on the App Store. A new
 // version or a close answers 202 with an approval, as the API's routes do; closing a closed version
-// is 409. Made-up data.
+// is 409. The entitlement matrix (P-1225, TRX-999) answers 202, or 422 naming read-only keys.
+// Made-up data.
 
 export const PREMIUM_APP_STORE = '0191a2b3-c4d5-7e6f-8a9b-920000000002';
 export const PREMIUM_OLD = '0191a2b3-c4d5-7e6f-8a9b-920000000001';
@@ -96,5 +97,49 @@ export const answerPlans = (console: FakeConsole) => {
       return accepted(2);
     });
   }
+  // P-1225 (TRX-999): the entitlement matrix, a few keys of each type and the three read-only ones.
+  console.answer('GET /admin/v1/entitlements/matrix', () => ({ status: 200, json: MATRIX }));
+  console.answer('PUT /admin/v1/entitlements/matrix', (body, state) => {
+    const refused = permitted(state, 'plans.manage');
+    if (refused) return refused;
+    const keys = ((body as { changes?: { key: string }[] } | null)?.changes ?? []).map(
+      (change) => change.key,
+    );
+    const readOnly = [...new Set(keys.filter((key) => READ_ONLY.includes(key)))].sort();
+    if (readOnly.length > 0) return problem(422, 'validation', { read_only_keys: readOnly });
+    return accepted(3);
+  });
   return { prices };
+};
+
+const READ_ONLY = ['discovery.specs_per_day', 'spotlight.turns_per_week', 'spotlight.priority'];
+const row = (...values: unknown[]) =>
+  Object.fromEntries(
+    ['BASIC', 'PENDING_REVIEW', 'ACTIVE', 'CLASSIC', 'SUPER'].map((r, i) => [r, values[i]]),
+  );
+const cells: Record<string, unknown[]> = {
+  'discovery.specs_per_day': [25, 25, 50, null, null],
+  'chat.read_receipts': [false, false, false, false, true],
+  'chat.open_conversations': [0, 0, 0, 20, null],
+  'media.photos_max': [1, 3, 3, 6, 20],
+  'spotlight.turns_per_week': [0, 0, 0, 3, 3],
+  'spotlight.priority': [false, false, false, false, true],
+};
+const byRole = Object.entries(cells).map(([key, values]) => [key, row(...values)] as const);
+export const MATRIX = {
+  version: 7,
+  entitlements: [
+    { key: 'discovery.specs_per_day', value_type: 'int_or_unlimited', description: 'Daily specs' },
+    { key: 'chat.read_receipts', value_type: 'bool', description: 'Read receipts' },
+    { key: 'chat.open_conversations', value_type: 'int_or_unlimited', description: 'Open chats' },
+    { key: 'media.photos_max', value_type: 'int', description: 'Photos at most' },
+    { key: 'spotlight.turns_per_week', value_type: 'int', description: 'Spotlight turns a week' },
+    { key: 'spotlight.priority', value_type: 'bool', description: 'Spotlight priority' },
+  ],
+  values: Object.fromEntries(
+    ['BASIC', 'PENDING_REVIEW', 'ACTIVE', 'CLASSIC', 'SUPER'].map((role) => [
+      role,
+      Object.fromEntries(byRole.map(([key, values]) => [key, values[role]])),
+    ]),
+  ),
 };
