@@ -4,6 +4,7 @@ import {
   APP_LOCALES,
   RULE_ACTIONS,
   RULE_KINDS,
+  RULE_PATTERN_REFUSALS,
   checkRulePattern,
   type AdminAbuseRuleHitsSchema,
   type AdminAbuseRuleSchema,
@@ -177,6 +178,30 @@ export const patternProblem = (kind: RuleKind, pattern: string): RuleProblem | n
     ? null
     : { field: 'pattern', kind: 'refused', reason: check.reason, position: check.position };
 };
+
+/** The paths a pattern refusal comes on: a save's `pattern`, the dry run's `draft.pattern`. */
+export const isPatternPath = (path: string) => path === 'pattern' || path === 'draft.pattern';
+
+/**
+ * P-1206 (TRX-980; GAP-MOD09-91, GAP-MOD09-99): the server's refusal of a regex pattern as the
+ * console's own check words it, when its field error carries a known `reason` and a `position`;
+ * null otherwise, so the field code's words are shown instead.
+ */
+export const serverPatternProblem = (error: {
+  path: string;
+  reason?: string;
+  position?: number;
+}): RuleProblem | null =>
+  isPatternPath(error.path) &&
+  error.position !== undefined &&
+  (RULE_PATTERN_REFUSALS as readonly string[]).includes(error.reason ?? '')
+    ? {
+        field: 'pattern',
+        kind: 'refused',
+        reason: error.reason as RulePatternRefusal,
+        position: error.position,
+      }
+    : null;
 
 /** What the form still needs before it can be sent, in the form's order. */
 export const draftProblems = (draft: RuleDraft, isNew: boolean): RuleProblem[] => {
