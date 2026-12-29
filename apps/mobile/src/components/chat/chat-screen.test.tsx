@@ -85,14 +85,27 @@ jest.mock('@/components/chat/voice-note', () => {
     ),
   };
 });
-const mockUpload: { onDone: ((asset: { media_id: string }) => void) | null; start: jest.Mock } = {
+const mockUpload: {
+  onDone: ((asset: { media_id: string }) => void) | null;
+  start: jest.Mock;
+  cancel: jest.Mock;
+  state: unknown;
+} = {
   onDone: null,
   start: jest.fn(),
+  cancel: jest.fn(),
+  state: null,
 };
 jest.mock('@/lib/use-media-upload', () => ({
   useMediaUpload: (onDone: (asset: { media_id: string }) => void) => {
     mockUpload.onDone = onDone;
-    return { state: null, busy: false, start: mockUpload.start, dismiss: jest.fn() };
+    return {
+      state: mockUpload.state,
+      busy: mockUpload.state !== null,
+      start: mockUpload.start,
+      cancel: mockUpload.cancel,
+      dismiss: jest.fn(),
+    };
   },
 }));
 jest.mock('@/lib/effects', () => ({
@@ -793,6 +806,17 @@ describe('D9 photos (P-0817)', () => {
       expect.objectContaining({ body: '', images: ['m1', 'm3'] }),
     );
     expect(screen.queryByTestId('chat.images')).toBeNull();
+  });
+
+  it('P-1185: a photo under way can be stopped from its row', async () => {
+    mockUpload.state = { phase: 'uploading', progress: 0.3 };
+    try {
+      await open();
+      await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+      expect(mockUpload.cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      mockUpload.state = null;
+    }
   });
 
   it('the photo limit stops more being added', async () => {

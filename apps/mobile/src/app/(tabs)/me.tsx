@@ -10,26 +10,21 @@ import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { useIsOnline } from '@/lib/network';
-import { mainPhoto, missingInPlanOrder, tierOf, type Tier } from '@/lib/profile';
+import { mainPhoto, missingInPlanOrder, tierOf } from '@/lib/profile';
 import { FRESH_ME_MS, ME_KEY, SETTINGS_KEY, settingsCalls } from '@/lib/settings';
-import { RemoteImage } from '@/components/remote-image';
+import { RING_COLOUR, TierAvatar } from '@/components/profile/tier-avatar';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useLoadState } from '@/lib/load-state';
 
 const AVATAR = 112;
-const RING_COLOUR = {
-  basic: 'tier-basic',
-  blackBadge: 'tier-black-badge',
-  premium: 'tier-premium',
-  gold: 'tier-gold',
-} as const satisfies Record<Tier, string>;
 
 /**
  * D14 My profile (MOD-04-MOB-01, P-0663): the main photo in its tier ring, the nickname, the tier
  * name, and profile strength with what is missing, from `GET /v1/me`. The gear opens D17
  * Settings. Loading shows a skeleton, a failed read says so with a retry, and offline shows the
- * cached profile. Edit profile opens PM1 (P-0664). Hidden for now: "Preview as others"
- * (no self-preview endpoint, GAP-MOD04-44), and the D15 / BL1 plan entries until those screens
- * exist (GAP-MOD04-45). The photo is a `RemoteImage` (expo-image, P-1044), whose cache
+ * cached profile. Edit profile opens PM1 (P-0664). A paid member's plan entry opens BL1 (P-1190,
+ * GAP-MOD04-45); a free member's D15 entry waits for D15 (MOD-10-MOB-01). Hidden for now:
+ * "Preview as others" (no self-preview endpoint, GAP-MOD04-44). The photo is a `RemoteImage` (expo-image, P-1044), whose cache
  * the app can empty.
  */
 export default function MyProfile() {
@@ -39,6 +34,7 @@ export default function MyProfile() {
   const router = useRouter();
   const online = useIsOnline();
   const me = useQuery({ queryKey: ME_KEY, queryFn: settingsCalls.me, staleTime: FRESH_ME_MS });
+  const meLoad = useLoadState(me);
   const settings = useQuery({ queryKey: SETTINGS_KEY, queryFn: settingsCalls.settings });
 
   const header = (
@@ -59,7 +55,8 @@ export default function MyProfile() {
     </View>
   );
 
-  if (me.isPending) {
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  if (meLoad.waiting) {
     return (
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D14">
         {header}
@@ -77,12 +74,14 @@ export default function MyProfile() {
       <SafeAreaView className="flex-1 bg-bg px-4" testID="screen.D14">
         {header}
         <View className="mt-6 gap-3">
-          <ErrorText testID="me.error">{errorText(t, toAppError(me.error))}</ErrorText>
+          <ErrorText testID="me.error">
+            {errorText(t, meLoad.error ?? toAppError(me.error))}
+          </ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="me.retry"
-            onPress={() => void me.refetch()}
+            onPress={meLoad.retry}
           />
         </View>
       </SafeAreaView>
@@ -106,11 +105,13 @@ export default function MyProfile() {
         ) : null}
 
         <View className="mt-6 items-center">
-          <Avatar
+          <TierAvatar
             uri={photo?.url ?? null}
             ring={settings.data?.show_plan_ring ? RING_COLOUR[tier] : null}
             dashed={tier === 'basic'}
             label={t(photo ? 'me.photo' : 'me.photo.none')}
+            size={AVATAR}
+            testID="me"
           />
           <Text variant="title" className="mt-3" testID="me.nickname">
             {profile?.nickname ?? me.data.first_name ?? ''}
@@ -126,6 +127,14 @@ export default function MyProfile() {
             testID="me.edit"
             onPress={() => router.push('/profile/edit')}
           />
+          {me.data.plan !== 'free' ? (
+            <Button
+              label={t('settings.plan')}
+              variant="ghost"
+              testID="me.plan"
+              onPress={() => router.push('/billing')}
+            />
+          ) : null}
         </View>
 
         {profile ? (
@@ -160,53 +169,3 @@ export default function MyProfile() {
     </SafeAreaView>
   );
 }
-
-/** The main photo, or the blank avatar, inside the tier ring when the member shows it. */
-const Avatar = ({
-  uri,
-  ring,
-  dashed,
-  label,
-}: {
-  uri: string | null;
-  ring: (typeof RING_COLOUR)[Tier] | null;
-  dashed: boolean;
-  label: string;
-}) => {
-  const ringColour = useThemeColor(ring ?? 'border');
-  const blank = useThemeColor('border');
-  return (
-    <View
-      testID="me.avatar"
-      accessibilityLabel={label}
-      style={{
-        width: AVATAR + 8,
-        height: AVATAR + 8,
-        borderRadius: (AVATAR + 8) / 2,
-        borderWidth: ring ? 3 : 0,
-        borderStyle: dashed ? 'dashed' : 'solid',
-        borderColor: ringColour,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      {uri ? (
-        <RemoteImage
-          uri={uri}
-          testID="me.photo"
-          style={{ width: AVATAR, height: AVATAR, borderRadius: AVATAR / 2 }}
-        />
-      ) : (
-        <View
-          testID="me.photo.none"
-          style={{
-            width: AVATAR,
-            height: AVATAR,
-            borderRadius: AVATAR / 2,
-            backgroundColor: blank,
-          }}
-        />
-      )}
-    </View>
-  );
-};

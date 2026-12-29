@@ -7,7 +7,6 @@ import { Pressable, ScrollView, View, type Text as NativeText } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
 import { rowTime } from '@/lib/chats';
-import { toAppError } from '@/lib/errors';
 import { fillMessage } from '@/lib/format';
 import {
   GROUP_LIST_EVENTS,
@@ -27,6 +26,7 @@ import { useIsOnline } from '@/lib/network';
 import { realtime, useRealtimePoll } from '@/lib/realtime/realtime';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useFocusOnMount } from '@/lib/a11y-focus';
+import { useLoadState } from '@/lib/load-state';
 
 /** One list (mine, or the ones to discover), paged, kept current while the socket is down. */
 const useGroupsList = (query: GroupsQuery) => {
@@ -89,8 +89,10 @@ export default function GroupsScreen() {
   const myGroups = (mine.data?.pages ?? []).flatMap((page) => page.items);
   const found = (discover.data?.pages ?? []).flatMap((page) => page.items);
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const discoverLoad = useLoadState(discover);
   const discoverBody = () => {
-    if (discover.isPending) {
+    if (discoverLoad.waiting) {
       return (
         <View className="gap-3" testID="groups.loading">
           <Skeleton className="h-16 w-full rounded" />
@@ -98,19 +100,19 @@ export default function GroupsScreen() {
         </View>
       );
     }
-    if (discover.error && found.length === 0) {
+    if (discoverLoad.error && found.length === 0) {
       // P-1013 (TRX-789) M6: groups turned off (404 `feature_disabled`, a flag race) say so with no
       // Retry, which could not succeed.
-      const featureOff = toAppError(discover.error).reason === 'feature_disabled';
+      const featureOff = discoverLoad.error.reason === 'feature_disabled';
       return (
         <View className="gap-3">
-          <ErrorText testID="groups.error">{errorText(t, toAppError(discover.error))}</ErrorText>
+          <ErrorText testID="groups.error">{errorText(t, discoverLoad.error)}</ErrorText>
           {featureOff ? null : (
             <Button
               label={t('common.retry')}
               variant="secondary"
               testID="groups.retry"
-              onPress={() => void discover.refetch()}
+              onPress={discoverLoad.retry}
             />
           )}
         </View>

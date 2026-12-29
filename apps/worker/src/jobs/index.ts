@@ -85,7 +85,10 @@ import { cmsArchivedMediaPart } from '../retention/cms-media';
 import { reportEvidenceRetentionPart } from '../retention/report-evidence';
 import { privacyEvidenceRetentionPart } from '../retention/privacy-evidence';
 import { createPrivacyEvidenceProcess } from './privacy-evidence-process';
-import { unsubscribeTokensRetentionPart } from '../notifications/unsubscribe-tokens-retention';
+import {
+  unsubscribeTokensRetentionPart,
+  waitlistUnsubscribeTokensRetentionPart,
+} from '../notifications/unsubscribe-tokens-retention';
 import { placeholderTranscriber } from '../media/transcriber';
 import { deliverySettingsFromProcess } from '../notifications/settings';
 import { createNotificationsDeliver } from './notifications-deliver';
@@ -110,7 +113,7 @@ import { siteRebuild } from './site-rebuild';
 import { createCmsMediaProcess } from './cms-media-process';
 import { mediaExpiry } from './media-expiry';
 import { postgresFailureNotifier } from '../platform/failure-notifier';
-import { storiesWithdraw } from './stories-withdraw';
+import { createStoriesWithdraw } from './stories-withdraw';
 import { careersClose } from './careers-close';
 import { createApplicationsPurge } from './applications-purge';
 import { newsletterPurge } from './newsletter-purge';
@@ -136,6 +139,8 @@ export const retentionParts: RetentionPart[] = [
     appEnv: process.env.APP_ENV ?? 'local',
   }),
   unsubscribeTokensRetentionPart(),
+  // P-1178 (TRX-952): waitlist unsubscribe links past their life.
+  waitlistUnsubscribeTokensRetentionPart(),
   // P-1063: each row's frozen copy goes with it (the evidence token's originals).
   reportEvidenceRetentionPart({
     storage: mediaStorageFromProcess,
@@ -223,7 +228,11 @@ export const jobs: JobDefinition[] = [
   }) as JobDefinition,
   mediaExpiry,
   // MOD-15-WRK-02b (P-0858, TRX-632): withdrawn stories offline within 24 h, closed jobs archived.
-  storiesWithdraw,
+  // P-1179 (TRX-953): with the photos a withdrawn or declined story share attached.
+  createStoriesWithdraw({
+    storage: webUploadStorageFromProcess,
+    appEnv: process.env.APP_ENV ?? 'local',
+  }),
   careersClose,
   // MOD-11-API-07 (P-0559): the website newsletter's 7- and 30-day deletions.
   newsletterPurge,

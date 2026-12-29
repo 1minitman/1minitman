@@ -84,6 +84,7 @@ import { INBOX_CHANGED_EVENT } from '@1minitman/contracts';
 import { RedisClient } from 'bun';
 import { createApp } from './app';
 import { loadEnv } from './config/env';
+import { API_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { HELP_PAGE_SETTINGS, postgresHelpStore } from './modules/help';
 import {
   ADMIN_HELP_PAGE_SETTINGS,
@@ -95,8 +96,11 @@ import {
   ADMIN_SUPPORT_PAGE_SETTINGS,
   createSupportReplyAnnouncer,
   postgresAdminSupportStore,
+  postgresSupportEventTicket,
   postgresSupportStore,
+  supportStreamEvents,
   supportTicketReassigner,
+  withSupportStreamEvents,
 } from './modules/support';
 import { createPromptsModule } from './modules/profile-prompts';
 import {
@@ -161,6 +165,7 @@ import {
 } from './modules/catalogues';
 import {
   createCmsMediaService,
+  createCmsStoryPhotoService,
   createLinkChecker,
   postgresCmsCollectionsStore,
   postgresCmsSettingsStore,
@@ -933,6 +938,8 @@ onAuditCommitted((rows) => {
       .catch((error: unknown) => logger.warn('audit.appended not published', { error }));
   }
 });
+// P-1202 (TRX-976): the support inbox's events on the admin stream.
+const supportEvents = supportStreamEvents(adminStream, logger);
 if (!env.ADMIN_CONSOLE_ORIGIN) {
   logger.warn('admin passkeys are off: ADMIN_CONSOLE_ORIGIN not set', {
     missing: ['ADMIN_CONSOLE_ORIGIN'],
@@ -943,6 +950,10 @@ if (env.APP_ENV !== 'local' && !env.ADMIN_EDGE_SECRET) {
     missing: ['ADMIN_EDGE_SECRET'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, API_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 
 // Translations (MOD-02-API-08): publish snapshots go to the R2 bucket when
 // R2_BUCKET_I18N_SNAPSHOTS is set (P-0346), else to a directory (TRX-129). On a hosted service
@@ -1323,11 +1334,19 @@ const discoveryLikes = createLikes({
   onBadgeError,
   served: discoveryServedRecorder,
 });
+// P-1156: one presence reader for the match views and the deck, so a Redis without MGET is logged
+// once and both then read one key at a time.
+const discoveryPresence = redisPresence(redis, redisCommandTimeout, (command, error) =>
+  logger.warn('redis refused a batched command; reading one key at a time', {
+    command,
+    error: error instanceof Error ? error.message : String(error),
+  }),
+);
 const discoveryMatchViews = createMatchViews({
   reader: postgresMatchReader(database),
   signer: cardPhotoSigner,
   consent: specConsent,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   badge: unreadBadge,
   entitlements: memberEntitlements,
   onBadgeError,
@@ -1340,11 +1359,17 @@ const deckEntitlements = resolverDeckEntitlements(memberEntitlements);
 const discoveryDeck = createDeck({
   candidates: postgresCandidateSource(database, deckEntitlements),
   consent: specConsent,
-  cache: redisDeckCache(redis, redisCommandTimeout),
+  // P-1183: a Redis without EVAL is logged once; the remainder is then compared and written apart.
+  cache: redisDeckCache(redis, redisCommandTimeout, (command, error) =>
+    logger.warn('redis refused a scripted command; writing the deck list in two steps', {
+      command,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  ),
   served: discovery.servedSet,
   reader: postgresDeckReader(database, undefined, deckEntitlements.dealbreakers),
   signer: cardPhotoSigner,
-  presence: redisPresence(redis, redisCommandTimeout),
+  presence: discoveryPresence,
   restriction: postgresRestrictionCheck(database),
   entitlements: deckEntitlements,
   quota: specQuotaPort({
@@ -1554,6 +1579,10 @@ const app = createApp({
           contactTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.contactTypes, []),
           evidenceTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.evidenceTypes, []),
           cvTypes: await platformConfig.remoteConfig.getOr(WEB_UPLOAD_KEYS.cvTypes, []),
+          storyPhotoTypes: await platformConfig.remoteConfig.getOr(
+            WEB_UPLOAD_KEYS.storyPhotoTypes,
+            [],
+          ),
         }),
       store: postgresWebUploadStore(database),
       ...(exportsStorage ? { storage: exportsStorage } : {}),
@@ -2041,9 +2070,16 @@ const app = createApp({
     memberPrompts,
     memberHelp: postgresHelpStore(database),
     memberHelpPageSize: listSetting['help.page_size'],
-    memberSupport: postgresSupportStore(database),
+    // P-1202 (GAP-MOD14-61): the staff inbox's events on the admin stream, after each commit.
+    memberSupport: withSupportStreamEvents(
+      postgresSupportStore(database),
+      supportEvents,
+      postgresSupportEventTicket(adminDatabase),
+      logger,
+    ),
     adminSupport: {
       store: postgresAdminSupportStore(adminDatabase, {
+        events: supportEvents,
         announcer: createSupportReplyAnnouncer({
           outbox: notifications.outbox,
           publish: (memberId, frame) =>
@@ -2279,6 +2315,12 @@ const app = createApp({
       media: createCmsMediaService({
         database: adminDatabase,
         config: platformConfig.remoteConfig,
+        ...(exportsStorage ? { storage: exportsStorage } : {}),
+        logger,
+      }),
+      // P-1187 (TRX-961): a story share's photos copied within quarantine into the library.
+      storyPhotos: createCmsStoryPhotoService({
+        database: adminDatabase,
         ...(exportsStorage ? { storage: exportsStorage } : {}),
         logger,
       }),

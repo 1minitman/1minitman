@@ -1,14 +1,51 @@
-import { LAST_ACTIVE_BUCKETS, type DeckCandidate } from '../domain/deck';
+import { LAST_ACTIVE_BUCKETS, type CachedDeck, type DeckCandidate } from '../domain/deck';
 import type { DeckCache, DeckTab, PresenceReader } from '../application/deck-ports';
 import { isActiveNow } from '../application/presence';
 import type { Presence } from '../domain/status';
 import { flooredTimeout } from '../../../platform/redis-timeouts';
 import type { LiveNumber } from '../../../platform/settings';
+import { isUnknownCommand, type OnUnsupportedCommand } from './redis-unknown-command';
 
 // Redis side of the deck (MOD-07-API-02; [DD §14]): `feed:{user_id}:{tab}` holds the ranked
-// candidates for 15 minutes; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
+// candidates; `presence:{user_id}` (MOD-00's transport, 120 s) says who is present.
+//
+// P-1183 (TRX-957): the list is `v2:<stamp>:<day>:<builtAt ms>:<JSON>` and is kept up to 24 hours
+// (the deck serves it only on the local day it was built for, and queues a refill once it is older
+// than rule 13's 15 minutes). The deck writes its remainder back only while the stored list still
+// carries the stamp it read (`KEEP_SCRIPT`), so a refill written in between is never overwritten.
+// apps/worker/src/jobs/feed-refill.ts writes the same format.
 
-export const DECK_CACHE_TTL_SECONDS = 15 * 60;
+export const DECK_CACHE_TTL_SECONDS = 24 * 60 * 60;
+const DECK_FORMAT = 'v2';
+const DECK_HEADER = /^v2:([0-9a-f-]{36}):(\d{4}-\d{2}-\d{2}):(\d{1,15}):/;
+
+/** The stored value's prefix up to its stamp: the compare-and-set compares exactly this. */
+const stampPrefix = (stamp: string) => `${DECK_FORMAT}:${stamp}:`;
+
+export const encodeDeck = (deck: CachedDeck): string =>
+  `${stampPrefix(deck.stamp)}${deck.day}:${deck.builtAt}:${JSON.stringify(deck.candidates)}`;
+
+/** Null for anything that is not a whole v2 list (an older format is rebuilt, never served). */
+export const decodeDeck = (raw: string | null): CachedDeck | null => {
+  if (!raw) return null;
+  const header = DECK_HEADER.exec(raw);
+  if (!header) return null;
+  try {
+    const value: unknown = JSON.parse(raw.slice(header[0].length));
+    if (!Array.isArray(value) || !value.every(isCandidate)) return null;
+    return { stamp: header[1]!, day: header[2]!, builtAt: Number(header[3]), candidates: value };
+  } catch {
+    return null;
+  }
+};
+
+/** Replaces the list, keeping its TTL, only while it is still the one stamped ARGV[1]. */
+export const KEEP_SCRIPT = `local cur = redis.call('GET', KEYS[1])
+if cur and string.sub(cur, 1, string.len(ARGV[1])) == ARGV[1] then
+  redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+  return 1
+end
+return 0`;
 export const DECK_REDIS_TIMEOUT_MS = 300;
 
 export const deckCacheKey = (memberId: string, tab: DeckTab) => `feed:${memberId}:${tab}`;
@@ -61,52 +98,73 @@ const isCandidate = (value: unknown): value is DeckCandidate => {
 
 /**
  * A list that does not parse is treated as absent: the deck is rebuilt, never served from junk (a
- * list cached before P-0621, with timestamps and kilometres, is rebuilt so).
+ * list cached before P-0621, with timestamps and kilometres, or before P-1183, as a bare array, is
+ * rebuilt so).
+ *
+ * A server that refuses EVAL as unknown is reported once through `onUnsupported`; `keep` then
+ * compares and writes in two commands for the life of the process (a refill landing between them
+ * can be overwritten, which costs one refill, never a repeat: the served set still de-dups).
  */
 export const redisDeckCache = (
-  redis: DeckRedis,
+  redis: DeckRedis & { send(command: string, args: string[]): Promise<unknown> },
   timeoutMs: LiveNumber = DECK_REDIS_TIMEOUT_MS,
-): DeckCache => ({
-  async get(memberId, tab) {
-    const raw = await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs);
-    if (!raw) return null;
-    try {
-      const value: unknown = JSON.parse(raw);
-      return Array.isArray(value) && value.every(isCandidate) ? value : null;
-    } catch {
-      return null;
-    }
-  },
-  async set(memberId, tab, candidates) {
-    await timed(
-      redis.set(
-        deckCacheKey(memberId, tab),
-        JSON.stringify(candidates),
-        'EX',
-        DECK_CACHE_TTL_SECONDS,
-      ),
-      timeoutMs,
-    );
-  },
-  async rebuiltRecently(memberId, tab) {
-    try {
-      return Boolean(await timed(redis.exists(deckRebuiltKey(memberId, tab)), timeoutMs));
-    } catch {
-      // Unreadable: rebuilt as before.
-      return false;
-    }
-  },
-  async markRebuilt(memberId, tab) {
-    try {
+  onUnsupported?: OnUnsupportedCommand,
+): DeckCache => {
+  let evalUnsupported = false;
+  const keepInTwo = async (key: string, prefix: string, value: string) => {
+    const current = await timed(redis.get(key), timeoutMs);
+    if (!current?.startsWith(prefix)) return false;
+    await timed(redis.send('SET', [key, value, 'KEEPTTL']), timeoutMs);
+    return true;
+  };
+  return {
+    async get(memberId, tab) {
+      return decodeDeck(await timed(redis.get(deckCacheKey(memberId, tab)), timeoutMs));
+    },
+    async set(memberId, tab, deck) {
       await timed(
-        redis.set(deckRebuiltKey(memberId, tab), '1', 'EX', DECK_REBUILT_SECONDS),
+        redis.set(deckCacheKey(memberId, tab), encodeDeck(deck), 'EX', DECK_CACHE_TTL_SECONDS),
         timeoutMs,
       );
-    } catch {
-      // A marker not written only allows one more rebuild.
-    }
-  },
-});
+    },
+    async keep(memberId, tab, deck) {
+      const key = deckCacheKey(memberId, tab);
+      const prefix = stampPrefix(deck.stamp);
+      const value = encodeDeck(deck);
+      if (evalUnsupported) return keepInTwo(key, prefix, value);
+      try {
+        const written = await timed(
+          redis.send('EVAL', [KEEP_SCRIPT, '1', key, prefix, value]),
+          timeoutMs,
+        );
+        return written === 1;
+      } catch (error) {
+        if (!isUnknownCommand(error)) throw error;
+        evalUnsupported = true;
+        onUnsupported?.('EVAL', error);
+        return keepInTwo(key, prefix, value);
+      }
+    },
+    async rebuiltRecently(memberId, tab) {
+      try {
+        return Boolean(await timed(redis.exists(deckRebuiltKey(memberId, tab)), timeoutMs));
+      } catch {
+        // Unreadable: rebuilt as before.
+        return false;
+      }
+    },
+    async markRebuilt(memberId, tab) {
+      try {
+        await timed(
+          redis.set(deckRebuiltKey(memberId, tab), '1', 'EX', DECK_REBUILT_SECONDS),
+          timeoutMs,
+        );
+      } catch {
+        // A marker not written only allows one more rebuild.
+      }
+    },
+  };
+};
 
 /**
  * P-1155: drops the member's cached lists and rebuild markers on every tab, after a save that
@@ -137,12 +195,18 @@ export const redisDeckInvalidation =
  * Present when `presence:{user_id}` holds `online` (TRX-238's `isActiveNow`: never `away` or `dnd`).
  * P-0618: it read only whether the key existed, so away and do-not-disturb members showed as active
  * on the deck's cards and the match views. A Redis failure shows nobody as present.
+ *
+ * P-1156: with `send`, every id is read in one MGET. A server that refuses MGET as unknown is
+ * reported once through `onUnsupported`, and the reader then sends one GET per id for the life of
+ * the process; any other MGET failure shows nobody as present.
  */
 export const redisPresence = (
-  redis: DeckRedis,
+  redis: DeckRedis & { send?(command: string, args: string[]): Promise<unknown> },
   timeoutMs: LiveNumber = DECK_REDIS_TIMEOUT_MS,
-): PresenceReader => ({
-  async present(ids) {
+  onUnsupported?: OnUnsupportedCommand,
+): PresenceReader => {
+  let batchUnsupported = false;
+  const eachOf = async (ids: readonly string[]) => {
     const present = new Set<string>();
     for (const id of ids) {
       try {
@@ -153,5 +217,26 @@ export const redisPresence = (
       }
     }
     return present;
-  },
-});
+  };
+  return {
+    async present(ids) {
+      if (ids.length === 0) return new Set<string>();
+      if (!redis.send || batchUnsupported) return eachOf(ids);
+      let values: unknown;
+      try {
+        values = await timed(redis.send('MGET', ids.map(presenceKey)), timeoutMs);
+      } catch (error) {
+        if (!isUnknownCommand(error)) return new Set<string>();
+        batchUnsupported = true;
+        onUnsupported?.('MGET', error);
+        return eachOf(ids);
+      }
+      const present = new Set<string>();
+      if (!Array.isArray(values) || values.length !== ids.length) return present;
+      ids.forEach((id, i) => {
+        if (isActiveNow(values[i] as Presence | null)) present.add(id);
+      });
+      return present;
+    },
+  };
+};

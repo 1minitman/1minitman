@@ -101,6 +101,15 @@ REVOKE ALL ON email_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
 -- links in `retention.purge` (P-0612); it still issues links only through the definer. Removing a
 -- member needs no grant: the ON DELETE CASCADE runs as the table's owner.
 GRANT SELECT, DELETE ON email_unsubscribe_tokens TO app_worker;
+-- Waitlist unsubscribe links (migration 0342, P-1178): the same shape. Hashes are reached only
+-- through issue_waitlist_unsubscribe_token and waitlist_unsubscribe; the worker reads them and
+-- deletes expired links in `retention.purge`.
+REVOKE ALL ON waitlist_unsubscribe_tokens FROM app_api, app_admin_api, app_worker;
+GRANT SELECT, DELETE ON waitlist_unsubscribe_tokens TO app_worker;
+-- Pending rejoins (same migration): reached only through waitlist_join and waitlist_confirm; the
+-- worker removes expired ones in `retention.purge`.
+REVOKE ALL ON waitlist_rejoins FROM app_api, app_admin_api, app_worker;
+GRANT SELECT, DELETE ON waitlist_rejoins TO app_worker;
 -- Trust signals are never shown to members (MOD-09 rule 33, migration 0098, TRX-275): the member
 -- API only writes them; the admin API and the worker read them.
 REVOKE SELECT, UPDATE, DELETE ON trust_signals FROM app_api;
@@ -200,7 +209,8 @@ REVOKE SELECT (body, transcript) ON intro_messages FROM app_admin_api;
 REVOKE SELECT (note) ON dm_requests FROM app_admin_api;
 REVOKE SELECT (last_message_preview) ON conversations FROM app_admin_api;
 GRANT SELECT (conversation_id, id, created_at, sender_id, kind, reply_to_id, effect_key, meetup_id,
-              safety_flags, safety_verdict, edited_at, deleted_at) ON messages TO app_admin_api;
+              safety_flags, safety_verdict, edited_at, deleted_at, media_released_at)
+  ON messages TO app_admin_api;
 GRANT SELECT (id, intro_session_id, sender_id, kind, media_id, duration_ms, safety_verdict, kept,
               delete_after, created_at) ON intro_messages TO app_admin_api;
 GRANT SELECT (id, conversation_id, sender_id, recipient_id, kind, group_id, status, is_cross_border,
@@ -452,6 +462,10 @@ GRANT EXECUTE ON FUNCTION waitlist_count_outside(iso_country) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_join(uuid, text, sha256_hash, bytea, integer, text, text,
   app_locale, boolean, sha256_hash, text, text, text, text, sha256_hash, text) TO app_api;
 GRANT EXECUTE ON FUNCTION waitlist_confirm(sha256_hash) TO app_api;
+-- P-1178 (TRX-952, migration 0342): the worker issues waitlist unsubscribe links; the public route
+-- marks an entry unsubscribed only through waitlist_unsubscribe.
+GRANT EXECUTE ON FUNCTION issue_waitlist_unsubscribe_token(uuid, sha256_hash) TO app_worker;
+GRANT EXECUTE ON FUNCTION waitlist_unsubscribe(sha256_hash) TO app_api;
 -- P-1051 (TRX-827, migration 0321): the ops notice when a paid-text cap is reached; app_api still
 -- holds nothing on admin_notifications.
 GRANT EXECUTE ON FUNCTION raise_sms_cap_alert(text, text, timestamptz) TO app_api;

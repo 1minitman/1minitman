@@ -4,7 +4,12 @@ import { createHash } from 'node:crypto';
 import type { MemberPrincipal, ReauthMethod } from '../../../platform/auth';
 import { ProblemError } from '../../../platform/errors';
 import type { Logger } from '../../../platform/logger';
-import { dummyPasswordHash, verifyPassword } from '../../../platform/passwords';
+import {
+  dummyPasswordHash,
+  hashBusyProblem,
+  passwordHashingFull,
+  verifyPassword,
+} from '../../../platform/passwords';
 import { fingerprintHash, type DeviceDetails, type IntegrityVerdict } from '../domain/device';
 import type { SessionRevokeReason } from '@1minitman/db/schema';
 import type { CodeEmailSender, IntegrityVerifier } from './credential-ports';
@@ -106,11 +111,14 @@ export interface MemberSignInDeps {
 export interface PasswordCheck {
   verify(password: string, hash: string): Promise<boolean>;
   dummyHash(): Promise<string>;
+  /** P-1171: true when a check would be refused at once (the limiter's queue is full). */
+  full?(): boolean;
 }
 
 const argon2PasswordCheck: PasswordCheck = {
   verify: verifyPassword,
   dummyHash: dummyPasswordHash,
+  full: () => passwordHashingFull('member'),
 };
 
 export interface LoginInput {
@@ -192,6 +200,10 @@ export const createMemberSignIn = (deps: MemberSignInDeps) => {
 
   /** `POST /v1/auth/password/login` (L1). */
   const login = async (input: LoginInput): Promise<SignInOutcome> => {
+    // P-1171 (TRX-945): a full limiter refuses before anything else, the address not yet read, so
+    // the answer is the same for every input and a burst of retries costs no database work. A
+    // refusal is not an attempt: nothing is recorded or counted toward lockout.
+    if (passwords.full?.()) throw hashBusyProblem();
     const email = normaliseEmail(input.email);
     const fingerprint = deviceHash(input.deviceId);
     await refuseBannedDevice(deps.deviceBans, fingerprint);

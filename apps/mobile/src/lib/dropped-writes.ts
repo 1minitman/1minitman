@@ -22,9 +22,23 @@ export interface DroppedWrite {
 
 interface DroppedWritesState {
   dropped: DroppedWrite[];
+  /**
+   * P-1184 (TRX-958): how many queued changes a sign-out deleted unsent (`flushBeforeSignOut`).
+   * Only a count: it outlives the sign-out, so it names no member and nothing they wrote.
+   */
+  unsentAtSignOut: number;
 }
 
-export const useDroppedWritesStore = create<DroppedWritesState>()(() => ({ dropped: [] }));
+export const useDroppedWritesStore = create<DroppedWritesState>()(() => ({
+  dropped: [],
+  unsentAtSignOut: 0,
+}));
+
+/** A sign-out deleted `count` queued changes it could not send. */
+export const noteUnsentAtSignOut = (count: number): void =>
+  useDroppedWritesStore.setState((state) => ({
+    unsentAtSignOut: state.unsentAtSignOut + count,
+  }));
 
 /** An `onDropped` for a sender whose writes the member is told about here. */
 export const recordDropped =
@@ -38,4 +52,5 @@ export const recordDropped =
     }));
 
 /** The member has read the notice. */
-export const clearDropped = (): void => useDroppedWritesStore.setState({ dropped: [] });
+export const clearDropped = (): void =>
+  useDroppedWritesStore.setState({ dropped: [], unsentAtSignOut: 0 });

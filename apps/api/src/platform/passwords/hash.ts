@@ -32,6 +32,12 @@ export const configurePasswordHashing = (next: HashLimiter | { permits: number }
   limiter = 'run' in next ? next : createHashLimiter(next);
 };
 
+/**
+ * P-1171 (TRX-945): true when a hash or check on `lane` would be refused at once. Asked first, by
+ * a route that would otherwise read the database before its check.
+ */
+export const passwordHashingFull = (lane: HashLane = 'member'): boolean => limiter.full(lane);
+
 /** The `admin` lane keeps a permit of its own; members, codes and tools use `member`. */
 export const hashPassword = (password: string, lane: HashLane = 'member'): Promise<string> =>
   limiter.run(lane, () =>

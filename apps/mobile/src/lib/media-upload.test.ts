@@ -5,6 +5,7 @@ import {
   isPassThroughKind,
   limitsFromConfig,
   photoResize,
+  OFFLINE_WAIT_MS,
   RETRY_DELAYS_MS,
   toHex,
   uploadMedia,
@@ -248,6 +249,88 @@ describe('uploadMedia', () => {
     const ports = portsWith({ online });
     expect((await run(ports)).last.phase).toBe('done');
     expect(ports.waitOnline).toHaveBeenCalledTimes(1);
+  });
+
+  test('P-1185: offline for longer than OFFLINE_WAIT_MS, it fails as no_connection and lets the wait go', async () => {
+    let waitSignal: AbortSignal | undefined;
+    const ports = portsWith({
+      online: jest.fn(() => false),
+      waitOnline: jest.fn((signal?: AbortSignal) => {
+        waitSignal = signal;
+        return new Promise<void>(() => undefined);
+      }),
+    });
+    const { last } = await run(ports);
+    expect(last).toMatchObject({ phase: 'failed', error: { reason: 'no_connection' } });
+    expect(ports.sleep).toHaveBeenCalledWith(OFFLINE_WAIT_MS, expect.any(AbortSignal));
+    expect(waitSignal?.aborted).toBe(true);
+    expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('P-1185: back online within OFFLINE_WAIT_MS, it goes on', async () => {
+    const online = jest.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const ports = portsWith({
+      online,
+      sleep: jest.fn(() => new Promise<void>(() => undefined)),
+    });
+    expect((await run(ports)).last.phase).toBe('done');
+  });
+
+  test('P-1185: Cancel while waiting for the connection stops it, and nothing more is reported', async () => {
+    const stop = new AbortController();
+    const ports = portsWith({
+      online: jest.fn(() => false),
+      waitOnline: jest.fn(
+        (signal?: AbortSignal) =>
+          new Promise<void>((_, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      ),
+      sleep: jest.fn(() => new Promise<void>(() => undefined)),
+    });
+    const states: UploadState[] = [];
+    const going = uploadMedia(
+      PHOTO,
+      LIMITS,
+      ports,
+      (state) => states.push(state),
+      undefined,
+      stop.signal,
+    );
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const seen = states.length;
+    stop.abort();
+    expect((await going).phase).toBe('failed');
+    expect(states).toHaveLength(seen);
+    expect(ports.requestUpload).not.toHaveBeenCalled();
+  });
+
+  test('P-1185: Cancel during the PUT stops it there: no finish, nothing more reported', async () => {
+    const stop = new AbortController();
+    const put = jest.fn(
+      (_upload: unknown, _bytes: unknown, _progress: unknown, signal?: AbortSignal) =>
+        new Promise<void>((_, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          stop.abort();
+        }),
+    );
+    const ports = portsWith({ put: put as never });
+    const states: UploadState[] = [];
+    const last = await uploadMedia(
+      PHOTO,
+      LIMITS,
+      ports,
+      (state) => states.push(state),
+      undefined,
+      stop.signal,
+    );
+    expect(last.phase).toBe('failed');
+    expect(put.mock.calls[0]?.[3]).toBe(stop.signal);
+    expect(states.map((state) => state.phase)).not.toContain('failed');
+    expect(states.map((state) => state.phase)).not.toContain('finishing');
+    expect(ports.complete).not.toHaveBeenCalled();
+    expect(ports.sleep).not.toHaveBeenCalled();
   });
 
   test('after four waits it gives up with the network error', async () => {

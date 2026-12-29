@@ -1,4 +1,5 @@
 {
   "w08.title": "Confirm your 1minitman story",
-  "w08.body": "Your partner shared your story with us. Confirm you’re happy for it to be used: {link}"
+  "w08.body": "Your partner shared your story with us.{photos} Confirm you’re happy for it to be used: {link}",
+  "w08.photos": "{count, plural, one {It includes # photo, and confirming agrees to it being used too.} other {It includes # photos, and confirming agrees to them being used too.}}"
 }

@@ -35,7 +35,11 @@ const store = (overrides: Partial<ReactionStore> = {}): ReactionStore => ({
 const service = (s: ReactionStore, enqueued: EnqueueNotification[] = []) =>
   createReactions({
     store: s,
-    servedSet: { has: () => Promise.resolve(true), add: () => Promise.resolve() },
+    servedSet: {
+      has: () => Promise.resolve(true),
+      which: (_m, ids) => Promise.resolve(new Set(ids)),
+      add: () => Promise.resolve(),
+    },
     pendingCapture: noPendingActionCapture,
     restrictionCheckFor: () => ({ restrictedFrom: () => Promise.resolve(false) }),
     outbox: {

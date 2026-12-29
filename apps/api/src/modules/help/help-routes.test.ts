@@ -52,9 +52,8 @@ const recording = (rows = 3) => {
     get: (slug, locale) => {
       calls.push(['get', slug, locale]);
       if (slug !== 'article-001') return Promise.resolve(null);
-      const { id: _id, ...rest } = summary(1);
       return Promise.resolve({
-        ...rest,
+        ...summary(1),
         steps: [],
         body_md: null,
         cta_label_key: null,
@@ -149,7 +148,10 @@ describe('help routes', () => {
       next_cursor: string | null;
     };
     expect(last.next_cursor).toBeNull();
-    expect((await app.request('/v1/help/articles/article-001?locale=pcm')).status).toBe(200);
+    const one = await app.request('/v1/help/articles/article-001?locale=pcm');
+    expect(one.status).toBe(200);
+    // P-1215 (TRX-989): the article's id, for the ticket H1A opens from it.
+    expect(((await one.json()) as { id: string }).id).toBe(summary(1).id);
     expect(calls.at(-1)).toEqual(['get', 'article-001', 'pcm']);
     expect((await app.request('/v1/help/articles/article-404')).status).toBe(404);
     expect((await app.request('/v1/help/articles/NOT_A_SLUG')).status).toBe(422);

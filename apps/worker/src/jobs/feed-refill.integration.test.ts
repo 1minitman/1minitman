@@ -5,11 +5,15 @@ import { databaseTestsReady, locked, migrationUrl, workerUrl } from '../platform
 import { recordingLogger } from '../platform/test-support';
 import {
   FEED_CACHE_TTL_SECONDS,
+  FEED_REFILL_BUDGET_MS,
+  FEED_REFILL_CONCURRENCY,
   FEED_REFILL_RECENT_SECONDS,
   FEED_REFILL_SET,
   createFeedRefill,
   feedCacheKey,
   feedRefilledKey,
+  feedServedKey,
+  inLanes,
   parseRefillRequest,
   refillFeeds,
   refillRedisFromEnv,
@@ -22,8 +26,8 @@ import {
 // an in-memory stand-in for the few commands the job sends. Members sit at a random spot in the
 // Southern Ocean, so the viewer's 10 km hold only this file's members.
 
-/** SPOP, SADD and SET (EX, NX) as Redis answers them. */
-const memoryRedis = (failSet: ReadonlySet<string> = new Set()) => {
+/** SPOP, SADD, SMISMEMBER and SET (EX, NX) as Redis answers them. */
+const memoryRedis = (failSet: ReadonlySet<string> = new Set(), failServed = false) => {
   const sets = new Map<string, Set<string>>();
   const values = new Map<string, { value: string; seconds: number }>();
   let closed = false;
@@ -41,6 +45,11 @@ const memoryRedis = (failSet: ReadonlySet<string> = new Set()) => {
         rest.forEach((value) => set.add(value));
         sets.set(key!, set);
         return Promise.resolve(rest.length);
+      }
+      if (command === 'SMISMEMBER') {
+        if (failServed) return Promise.reject(new Error('served set timed out'));
+        const set = sets.get(key!) ?? new Set<string>();
+        return Promise.resolve(rest.map((value) => (set.has(value) ? 1 : 0)));
       }
       if (command === 'SET') {
         if (failSet.has(key!)) return Promise.reject(new Error('redis write failed'));
@@ -87,24 +96,38 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     return id;
   };
 
-  test('a request is `<member>:<tab>:<0|1>` for a sourced tab; anything else is not one', () => {
+  /** P-1183: the day a request names, and the stored list as the deck reads it. */
+  const DAY = '2026-12-28';
+  const STORED = new RegExp(`^v2:([0-9a-f-]{36}):${DAY}:(\\d+):`);
+  const listOf = (value: string) => {
+    const header = STORED.exec(value);
+    expect(header).not.toBeNull();
+    return JSON.parse(value.slice(header![0].length)) as { userId: string }[];
+  };
+
+  test('a request is `<member>:<tab>:<0|1>:<day>` for a sourced tab (P-1183); anything else is not one', () => {
     const id = '0190a000-0000-7000-8000-000000000622';
-    expect(parseRefillRequest(`${id}:for_you:0`)).toEqual({
+    expect(parseRefillRequest(`${id}:for_you:0:${DAY}`)).toEqual({
       memberId: id,
       tab: 'for_you',
       dealbreakers: false,
+      day: DAY,
     });
-    expect(parseRefillRequest(`${id}:international:1`)).toEqual({
+    expect(parseRefillRequest(`${id}:international:1:2026-12-29`)).toEqual({
       memberId: id,
       tab: 'international',
       dealbreakers: true,
+      day: '2026-12-29',
     });
     for (const junk of [
-      `${id}:nearby:0`,
-      `${id}:for_you:2`,
+      `${id}:nearby:0:${DAY}`,
+      `${id}:for_you:2:${DAY}`,
       `${id}:for_you`,
+      // Queued before P-1183 (no day): dropped, the deck builds that list itself.
+      `${id}:for_you:0`,
       `${id}:for_you:0:x`,
-      'x:for_you:0',
+      `${id}:for_you:0:${DAY}:x`,
+      `x:for_you:0:${DAY}`,
       7,
       null,
     ]) {
@@ -117,16 +140,21 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     const near = await member('man', 'women', 0.5);
     const recent = await member('woman', 'men', 0);
     const { redis, sets, values } = memoryRedis();
-    sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:0`, `${recent}:for_you:0`, 'junk']));
+    sets.set(
+      FEED_REFILL_SET,
+      new Set([`${viewer}:for_you:0:${DAY}`, `${recent}:for_you:0:${DAY}`, 'junk']),
+    );
     values.set(feedRefilledKey(recent, 'for_you'), { value: '1', seconds: 30 });
     const outcome = await refillFeeds(worker, redis);
     expect(outcome).toEqual({ rebuilt: 1, recent: 1, dropped: 1 });
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(0);
     const list = values.get(feedCacheKey(viewer, 'for_you'))!;
-    // The deck's own 15 minutes (DECK_CACHE_TTL_SECONDS), as a literal so a changed constant shows.
-    expect(list.seconds).toBe(900);
-    expect(FEED_CACHE_TTL_SECONDS).toBe(900);
-    const cached = JSON.parse(list.value) as Record<string, unknown>[];
+    // P-1183: the deck's own day (DECK_CACHE_TTL_SECONDS), as a literal so a changed constant shows.
+    expect(list.seconds).toBe(86_400);
+    expect(FEED_CACHE_TTL_SECONDS).toBe(86_400);
+    const cached = listOf(list.value) as unknown as Record<string, unknown>[];
+    // Built now, under a stamp of its own (the deck's remainder never replaces it).
+    expect(Math.abs(Number(STORED.exec(list.value)![2]) - Date.now())).toBeLessThan(60_000);
     expect(cached.filter((c) => c.userId === near)).toEqual([
       { userId: near, spotlight: false, sharedSpecs: [], lastActive: 'today', distanceBand: '2' },
     ]);
@@ -134,20 +162,35 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
       FEED_REFILL_RECENT_SECONDS,
     );
     // Asked again within the minute: skipped, the list untouched.
-    sets.get(FEED_REFILL_SET)!.add(`${viewer}:for_you:0`);
+    sets.get(FEED_REFILL_SET)!.add(`${viewer}:for_you:0:${DAY}`);
     expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 0, recent: 1, dropped: 0 });
     expect(values.has(feedCacheKey(recent, 'for_you'))).toBe(false);
   });
 
-  test('a batch is bounded, and an aborted run puts what it did not reach back', async () => {
+  test('P-1183: a run drains the queue pop by pop, stops at its time budget with the rest put back, and an aborted run puts what it did not reach back', async () => {
+    // The coordinator's figures (28 Dec 2026), as literals so a changed constant shows.
+    expect(FEED_REFILL_BUDGET_MS).toBe(45_000);
+    expect(FEED_REFILL_CONCURRENCY).toBe(3);
     const viewers = [
       await member('woman', 'men', 0),
       await member('woman', 'men', 0),
       await member('woman', 'men', 0),
     ];
+    const queued = () => new Set(viewers.map((id) => `${id}:for_you:0:${DAY}`));
+    // Pops of two: all three rebuilt in one run, the queue left empty.
+    const drained = memoryRedis();
+    drained.sets.set(FEED_REFILL_SET, queued());
+    expect((await refillFeeds(worker, drained.redis, { batchSize: 2 })).rebuilt).toBe(3);
+    expect(drained.sets.get(FEED_REFILL_SET)?.size).toBe(0);
+    // A clock 10 s on at every look, budget 45 s, one at a time: the run starts at 0, pops at 10,
+    // rebuilds at 20 and 30, pops again at 40 and finds the budget gone at 50: one is put back.
+    let tick = 0;
+    const now = () => tick++ * 10_000;
     const { redis, sets } = memoryRedis();
-    sets.set(FEED_REFILL_SET, new Set(viewers.map((id) => `${id}:for_you:0`)));
-    expect((await refillFeeds(worker, redis, { batchSize: 2 })).rebuilt).toBe(2);
+    sets.set(FEED_REFILL_SET, queued());
+    expect(
+      await refillFeeds(worker, redis, { batchSize: 2, concurrency: 1, budgetMs: 45_000, now }),
+    ).toEqual({ rebuilt: 2, recent: 0, dropped: 0 });
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(1);
     const stopped = new AbortController();
     stopped.abort();
@@ -159,12 +202,61 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
     expect(sets.get(FEED_REFILL_SET)?.size).toBe(1);
   });
 
+  test('P-1183: the stored list leaves out members served today; a served set that fails, or holds everyone, leaves the list as built', async () => {
+    const viewer = await member('woman', 'men', 0);
+    const shown = await member('man', 'women', 0.5);
+    const unseen = await member('man', 'women', 0.6);
+    const logger = recordingLogger();
+    const listFor = async (served: string[], failServed = false) => {
+      const { redis, sets, values } = memoryRedis(new Set(), failServed);
+      sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:0:${DAY}`]));
+      sets.set(feedServedKey(viewer, DAY), new Set(served));
+      expect((await refillFeeds(worker, redis, { logger })).rebuilt).toBe(1);
+      return listOf(values.get(feedCacheKey(viewer, 'for_you'))!.value).map((c) => c.userId);
+    };
+    const all = await listFor([]);
+    expect(all).toContain(shown);
+    expect(all).toContain(unseen);
+    const kept = await listFor([shown]);
+    expect(kept).not.toContain(shown);
+    expect(kept).toContain(unseen);
+    expect(kept).toHaveLength(all.length - 1);
+    // Another day's served set is not today's.
+    expect(feedServedKey(viewer, DAY)).toBe(`feed:served:${viewer}:${DAY}`);
+    // Unreadable: stored as built, and said so.
+    expect(logger.lines).toEqual([]);
+    expect(await listFor([shown], true)).toEqual(all);
+    expect(logger.lines.map((line) => line.message)).toEqual([
+      'feed refill: served set unavailable, list stored as built',
+    ]);
+    // Everyone served: stored as built, so the deck still says seen_all_today.
+    expect(await listFor(all)).toEqual(all);
+  });
+
+  test('P-1183: inLanes runs every item, never more than its lanes at once', async () => {
+    let running = 0;
+    let most = 0;
+    const done: number[] = [];
+    await inLanes([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      running += 1;
+      most = Math.max(most, running);
+      await Bun.sleep(n % 3);
+      done.push(n);
+      running -= 1;
+    });
+    expect(most).toBe(3);
+    expect(done.toSorted((a, b) => a - b)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    const one: number[] = [];
+    await inLanes([], 3, async (n: number) => void one.push(n));
+    expect(one).toEqual([]);
+  });
+
   test('a request that fails does not cost the rest of the pop: the next one is rebuilt, the failure counted', async () => {
     const failing = await member('woman', 'men', 0);
     const good = await member('woman', 'men', 0);
     const { redis, sets, values } = memoryRedis(new Set([feedCacheKey(failing, 'for_you')]));
     // A set keeps no order: both are popped in one batch, whichever comes first.
-    sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0`, `${good}:for_you:0`]));
+    sets.set(FEED_REFILL_SET, new Set([`${failing}:for_you:0:${DAY}`, `${good}:for_you:0:${DAY}`]));
     expect(await refillFeeds(worker, redis)).toEqual({ rebuilt: 1, recent: 0, dropped: 1 });
     expect(values.has(feedCacheKey(good, 'for_you'))).toBe(true);
     expect(values.has(feedCacheKey(failing, 'for_you'))).toBe(false);
@@ -187,11 +279,9 @@ describe.skipIf(!databaseTestsReady)('feed.refill on PostgreSQL (P-0622)', () =>
                        SELECT ${viewer}, id, set_key FROM options WHERE set_key = ${set}`;
       const listFor = async (flag: '0' | '1') => {
         const { redis, sets, values } = memoryRedis();
-        sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:${flag}`]));
+        sets.set(FEED_REFILL_SET, new Set([`${viewer}:for_you:${flag}:${DAY}`]));
         await refillFeeds(worker, redis);
-        return (
-          JSON.parse(values.get(feedCacheKey(viewer, 'for_you'))!.value) as { userId: string }[]
-        ).map((c) => c.userId);
+        return listOf(values.get(feedCacheKey(viewer, 'for_you'))!.value).map((c) => c.userId);
       };
       expect((await listFor('0')).includes(misses)).toBe(true);
       expect((await listFor('1')).includes(misses)).toBe(false);

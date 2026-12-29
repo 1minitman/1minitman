@@ -67,6 +67,8 @@ type Reason = {
   is_active: boolean;
   sort: number;
   etag: string;
+  /** P-1204 (GAP-MOD09-93): the change waiting for approval, if any. */
+  pending_approval_id: string | null;
 };
 
 const reason = (over: Partial<Reason> & Pick<Reason, 'code' | 'category'>): Reason => ({
@@ -76,13 +78,20 @@ const reason = (over: Partial<Reason> & Pick<Reason, 'code' | 'category'>): Reas
   is_active: true,
   sort: 0,
   etag: `etag-${over.code}`,
+  pending_approval_id: null,
   ...over,
 });
 
-export const answerSafetySanctions = (console: FakeConsole, options: { seeded?: boolean } = {}) => {
+export const answerSafetySanctions = (
+  console: FakeConsole,
+  /** `pending`: P-1204, changes already waiting for approval when the page opens. */
+  options: { seeded?: boolean; pending?: { ladder?: boolean; reasons?: string[] } } = {},
+) => {
   const ladder = {
     version: options.seeded ? 1 : 7,
     categories: options.seeded ? seededLadder() : completeLadder(),
+    // P-1204 (GAP-MOD09-93): a change waiting for approval, if any; an accepted one sets it.
+    pending_approval_id: (options.pending?.ladder ? LADDER_APPROVAL : null) as string | null,
   };
   const reasons: Reason[] = [
     reason({
@@ -101,6 +110,9 @@ export const answerSafetySanctions = (console: FakeConsole, options: { seeded?: 
     }),
     reason({ code: 'old_rudeness', category: 'harass', is_active: false, sort: 20 }),
   ];
+  for (const item of reasons) {
+    if (options.pending?.reasons?.includes(item.code)) item.pending_approval_id = REASON_APPROVAL;
+  }
   const state = { macroUsesIt: false };
   const accepted = (id: string) => ({
     status: 202,
@@ -112,6 +124,7 @@ export const answerSafetySanctions = (console: FakeConsole, options: { seeded?: 
     if (fake.calls.at(-1)?.ifMatch !== `"${ladder.version}"`) {
       return problem(412, 'precondition_failed');
     }
+    ladder.pending_approval_id = LADDER_APPROVAL;
     return accepted(LADDER_APPROVAL);
   });
 
@@ -130,6 +143,7 @@ export const answerSafetySanctions = (console: FakeConsole, options: { seeded?: 
         return problem(412, 'precondition_failed');
       }
       if (state.macroUsesIt) return problem(409, 'illegal_state');
+      item.pending_approval_id = REASON_APPROVAL;
       return accepted(REASON_APPROVAL);
     });
   }

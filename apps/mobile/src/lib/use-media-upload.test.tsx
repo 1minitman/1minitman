@@ -26,6 +26,60 @@ const hook = async (deps: Partial<MediaUploadDeps>, onDone = jest.fn()) => {
   return { onDone, ...(await renderHook(() => useMediaUpload(onDone, deps), { wrapper })) };
 };
 
+describe('useMediaUpload: Cancel (P-1185, TRX-959)', () => {
+  test('stops the upload, clears the row at once, and another can start; the stopped run reaches nothing', async () => {
+    let first: {
+      onState: (s: UploadState) => void;
+      signal: AbortSignal;
+      finish: () => void;
+    } | null = null;
+    const upload = jest
+      .fn()
+      .mockImplementationOnce(
+        (_p, _l, _ports, onState: (s: UploadState) => void, _plan, signal: AbortSignal) =>
+          new Promise<UploadState>((resolve) => {
+            onState({ phase: 'uploading', progress: 0.2 });
+            first = { onState, signal, finish: () => resolve(DONE) };
+          }),
+      )
+      .mockImplementationOnce(async (_p, _l, _ports, onState: (s: UploadState) => void) => {
+        onState(DONE);
+        return DONE;
+      });
+    const { result, onDone } = await hook({
+      pick: jest.fn(async () => PICKED),
+      limits: async () => LIMITS,
+      upload: upload as never,
+    });
+    let started: Promise<void> | undefined;
+    await act(async () => {
+      started = result.current.start('photo');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(result.current.busy).toBe(true);
+
+    await act(async () => result.current.cancel());
+    expect(first!.signal.aborted).toBe(true);
+    expect(result.current.state).toBeNull();
+    expect(result.current.busy).toBe(false);
+
+    // Another file at once, while the stopped run has not ended yet.
+    await act(() => result.current.start('photo'));
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    // The stopped run ending late changes nothing.
+    await act(async () => {
+      first!.onState({ phase: 'failed', error: {} as never });
+      first!.finish();
+      await started;
+    });
+    // The second run's answer stands; the first run's late failure never shows.
+    expect(result.current.state).toEqual(DONE);
+    expect(onDone).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('useMediaUpload (P-0668)', () => {
   test('picks, uploads with the limits, reports each state, and reads the member again', async () => {
     const upload = jest.fn(async (_p, _l, _ports, onState: (s: UploadState) => void) => {
@@ -39,7 +93,14 @@ describe('useMediaUpload (P-0668)', () => {
       upload: upload as never,
     });
     await act(() => result.current.start('photo'));
-    expect(upload).toHaveBeenCalledWith(PICKED, LIMITS, {}, expect.any(Function), undefined);
+    expect(upload).toHaveBeenCalledWith(
+      PICKED,
+      LIMITS,
+      {},
+      expect.any(Function),
+      undefined,
+      expect.any(AbortSignal),
+    );
     expect(result.current.state).toEqual(DONE);
     expect(onDone).toHaveBeenCalledTimes(1);
   });
@@ -52,7 +113,14 @@ describe('useMediaUpload (P-0668)', () => {
       upload: upload as never,
     });
     await act(() => result.current.start('photo', 'gold'));
-    expect(upload).toHaveBeenCalledWith(PICKED, LIMITS, {}, expect.any(Function), 'gold');
+    expect(upload).toHaveBeenCalledWith(
+      PICKED,
+      LIMITS,
+      {},
+      expect.any(Function),
+      'gold',
+      expect.any(AbortSignal),
+    );
   });
 
   test('a cancelled picker changes nothing', async () => {
@@ -132,6 +200,7 @@ describe('the limits come from the config store (P-0783)', () => {
       {},
       expect.any(Function),
       undefined,
+      expect.any(AbortSignal),
     );
     const { unsignedApi } = jest.requireMock<{ unsignedApi: { GET: jest.Mock } }>('./auth/session');
     expect(unsignedApi.GET).not.toHaveBeenCalled();

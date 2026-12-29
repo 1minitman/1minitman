@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { violations } from './support/axe';
+import { ruleFindings, violations } from './support/axe';
 import { fakeConsoleApi, problem, type FakeState } from './support/console-api';
 import { fontsReady } from './support/fonts';
 import {
@@ -390,6 +390,24 @@ test.describe('media review (A13, P-0891)', () => {
     await expect(text.getByTestId('prompt.refused')).toHaveCount(0);
     expect(console.sent(op)).toHaveLength(1);
   });
+
+  // P-1182 (TRX-956, P-1174 sweep): the "Press to reveal" label lies over a blurred picture,
+  // whose colours no token controls, so axe could only mark its contrast for review. The label
+  // sits on its own solid chip, which axe can measure, in both themes, on the grid and the page.
+  for (const theme of ['light', 'dark'] as const) {
+    test(`the reveal label's contrast is measurable and passes in ${theme}`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('mm-theme', value), theme);
+      await open(page);
+      const reveal = `[data-testid="media.card"][data-media-id="${NUDITY}"] [data-testid="media.reveal"]`;
+      await expect(page.locator(reveal)).toBeVisible();
+      expect(await ruleFindings(page, ['color-contrast'], { include: reveal })).toEqual([]);
+      await page.goto(`/safety/media/${NUDITY}`);
+      await expect(page.getByTestId('media.reveal')).toBeVisible();
+      expect(
+        await ruleFindings(page, ['color-contrast'], { include: '[data-testid="media.reveal"]' }),
+      ).toEqual([]);
+    });
+  }
 
   test('no accessibility violations on the grid, a media page and the prompts', async ({
     page,

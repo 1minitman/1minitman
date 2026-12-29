@@ -4,7 +4,7 @@ import { withSharedTablesLock } from '@1minitman/db/test-support';
 import { sql } from 'drizzle-orm';
 import { createDeck } from './application/deck';
 import type { DeckCache } from './application/deck-ports';
-import type { DeckCandidate } from './domain/deck';
+import type { CachedDeck, DeckCandidate } from './domain/deck';
 import { postgresDeckReader } from './infrastructure/deck-reader';
 import { visibleToViewer } from './infrastructure/visibility';
 
@@ -157,10 +157,19 @@ describe.skipIf(!memberUrl || !adminUrl)(
         lastActive: 'today',
         distanceBand: String(i),
       }));
-      const store = new Map<string, DeckCandidate[]>();
+      const store = new Map<string, CachedDeck>();
       const cache: DeckCache = {
         get: (_m, tab) => Promise.resolve(store.get(tab) ?? null),
-        set: (_m, tab, list) => (store.set(tab, [...list]), Promise.resolve()),
+        set: (_m, tab, deck) => (
+          store.set(tab, { ...deck, candidates: [...deck.candidates] }),
+          Promise.resolve()
+        ),
+        // P-1183: the remainder only over the list it was read from.
+        keep: (_m, tab, deck) => {
+          const current = store.get(tab)?.stamp === deck.stamp;
+          if (current) store.set(tab, { ...deck, candidates: [...deck.candidates] });
+          return Promise.resolve(current);
+        },
       };
       const served = new Set<string>();
       const deck = createDeck({
@@ -169,6 +178,7 @@ describe.skipIf(!memberUrl || !adminUrl)(
         cache,
         served: {
           has: (_m, target) => Promise.resolve(served.has(target)),
+          which: (_m, targets) => Promise.resolve(new Set(targets.filter((t) => served.has(t)))),
           add: (_m, targets) => (targets.forEach((t) => served.add(t)), Promise.resolve()),
         },
         reader: reader(),

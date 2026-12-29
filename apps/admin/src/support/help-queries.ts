@@ -68,3 +68,21 @@ export const helpTranslationsQuery = (
     },
     retry: false,
   });
+
+// P-1201 (TRX-975; coordinator, 28 Dec 2026, ruling 1): staff help, for every signed-in admin.
+// The live staff articles, whole (a short list), and one with its steps and body, both from their
+// live revision.
+
+export const staffHelpArticlesQuery = queryOptions({
+  queryKey: ['staff-help', 'articles'],
+  queryFn: () => call(api.GET('/admin/v1/help/staff-articles')),
+  retry: false,
+});
+
+export const staffHelpArticleQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['staff-help', 'article', id],
+    queryFn: () =>
+      call(api.GET('/admin/v1/help/staff-articles/{id}', { params: { path: { id } } })),
+    retry: false,
+  });

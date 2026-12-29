@@ -26,6 +26,7 @@ import type {
   CaseDetailView,
   CaseListQuery,
   CasePage,
+  CaseLadder,
   CaseReasonList,
   CaseView,
   RestrictionPort,
@@ -577,6 +578,36 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
       return {
         items: rows.map((row) => ({ ...row, allowed_actions: caseReasonDecisions(row) })),
       };
+    },
+
+    // P-1200 (TRX-974, GAP-MOD09-89): the ladder's suggestion for the case's member, per reason
+    // of `reasons()`, from `suggestLadderStep`: the function `decide` checks a sanction against
+    // (rule 26), so the panel and the decision cannot disagree. Rule 15 scope; no claim needed.
+    // A plain read, not audited (as A11's sanction options, P-0695).
+    async ladder(actor: CaseActor, caseId: string): Promise<CaseLadder> {
+      return database.db.transaction(async (tx) => {
+        await caseInScope(tx, actor, caseId);
+        const { version } = await readLadder(tx);
+        const memberId = (await sourceOf(tx, caseId)).subject_user_id;
+        if (!memberId) return { ladder_version: version, items: [] };
+        const rows = await tx.execute<{
+          code: string;
+          category: CaseLadder['items'][number]['category'];
+        }>(sql`
+          SELECT code, category FROM decision_reasons
+           WHERE domain = 'sanction' AND is_active
+           ORDER BY sort, code`);
+        const items: CaseLadder['items'] = [];
+        for (const row of rows) {
+          const suggestion = await suggestLadderStep(tx, memberId, row.code);
+          items.push({
+            reason_code: row.code,
+            category: row.category,
+            suggestion: suggestion ? { step: suggestion.step, prior: suggestion.prior } : null,
+          });
+        }
+        return { ladder_version: version, items };
+      });
     },
 
     async detail(actor: CaseActor, caseId: string): Promise<CaseDetailView> {

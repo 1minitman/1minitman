@@ -1,7 +1,9 @@
 // W06 (MOD-02-WEB-02): reading the config, keeping the last good copy, picking the one banner,
 // pausing forms, dismissals and the help-article limit.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { formattingLocale } from '../../../../packages/i18n/src/format.ts';
 import {
   bannerToShow,
   CONFIG_KEY,
@@ -19,11 +21,20 @@ import {
   savedConfig,
 } from './site-config.ts';
 
+const siteCatalogue = JSON.parse(
+  readFileSync(
+    new URL('../../../../packages/i18n/src/locales/en/site.json', import.meta.url),
+    'utf8',
+  ),
+);
+
 const COPY = {
   offline: 'You’re offline. Pages you opened are still here.',
   pausedUntil: 'Forms are paused until {time}. Try again then.',
   paused: 'Forms are paused for now. Try again later.',
   status: 'Status',
+  untilTime: '{time} WAT (UTC+1), {day}',
+  formatLocale: 'en-NG',
 };
 const NOW = new Date('2026-12-10T12:00:00Z');
 
@@ -169,13 +180,46 @@ test('text in the page language, else English; links only to this site or https'
   }
 });
 
-test('times as the board shows them, in WAT', () => {
-  assert.equal(formatUntil('2026-11-22T02:00:00Z', 'en'), '03:00 WAT (UTC+1), Sun 22 Nov 2026');
-  assert.equal(formatUntil('2026-11-22T22:30:00Z', 'pcm'), '23:30 WAT (UTC+1), Sun 22 Nov 2026');
-  assert.match(
-    formatUntil('2026-11-22T02:00:00Z', 'fr'),
-    /^03:00 WAT \(UTC\+1\), dim\. 22 nov\. 2026$/,
+// P-1175 (P-1081 S-7): the time goes through the formatting-locale map in packages/i18n
+// (1MM-STD-17 §6: en → en-NG, fr → fr, pcm → en-NG) and the catalogue's pattern; nothing is
+// built by hand here.
+test('times in WAT, formatted for en, fr and pcm through the packages/i18n locale map', () => {
+  const pattern = siteCatalogue['site.banner.until_time'];
+  assert.equal(pattern, '{time} WAT (UTC+1), {day}');
+  const at = (locale, iso = '2026-11-22T02:00:00Z') =>
+    formatUntil(iso, formattingLocale(locale), pattern);
+  assert.equal(formattingLocale('en'), 'en-NG');
+  assert.equal(formattingLocale('pcm'), 'en-NG');
+  assert.equal(formattingLocale('fr'), 'fr');
+  assert.equal(at('en'), '03:00 WAT (UTC+1), Sun, 22 Nov 2026');
+  assert.equal(at('pcm', '2026-11-22T22:30:00Z'), '23:30 WAT (UTC+1), Sun, 22 Nov 2026');
+  assert.match(at('fr'), /^03:00 WAT \(UTC\+1\), dim\. 22 nov\. 2026$/);
+  // Each part is exactly what Intl writes for the mapped locale.
+  for (const locale of ['en', 'fr', 'pcm']) {
+    const day = new Intl.DateTimeFormat(formattingLocale(locale), {
+      timeZone: 'Africa/Lagos',
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date('2026-11-22T02:00:00Z'));
+    assert.ok(at(locale).endsWith(day), `${locale}: ${at(locale)}`);
+  }
+  // A translated pattern may put the parts in its own order; the code fills it, never builds it.
+  assert.equal(
+    formatUntil('2026-11-22T02:00:00Z', 'fr', '{day} à {time} (WAT, UTC+1)'),
+    'dim. 22 nov. 2026 à 03:00 (WAT, UTC+1)',
   );
+});
+
+test('the banner hands the page its pattern and mapped locale; the lib names no zone or locale', () => {
+  const banner = readFileSync(new URL('../components/SiteBanner.astro', import.meta.url), 'utf8');
+  assert.ok(banner.includes("data-copy-until-time={t('site.banner.until_time')}"));
+  assert.ok(banner.includes('data-format-locale={formattingLocale(locale)}'));
+  const lib = readFileSync(new URL('./site-config.ts', import.meta.url), 'utf8');
+  for (const literal of ["'en-GB'", "'fr-FR'", 'WAT (UTC+1), ${']) {
+    assert.ok(!lib.includes(literal), `no ${literal} in site-config.ts`);
+  }
 });
 
 test('no config, no banner; a stored banner shows in the page language with its link', () => {
@@ -247,7 +291,7 @@ test('maintenance: its own message, else the paused line with the time, and the 
   assert.equal(withTime.kind, 'maintenance');
   assert.equal(
     withTime.message,
-    'Forms are paused until 03:00 WAT (UTC+1), Sun 22 Nov 2026. Try again then.',
+    'Forms are paused until 03:00 WAT (UTC+1), Sun, 22 Nov 2026. Try again then.',
   );
   assert.equal(withTime.linkLabel, 'Status');
   assert.equal(withTime.linkTarget, 'https://status.example.com/');
@@ -283,16 +327,16 @@ test('with maintenance off, a stored maintenance or offer banner shows like any 
 test('forms pause in maintenance with the reason, except the exempt ones (OD-32)', () => {
   const on = readConfig(config({ maintenance: { enabled: true, until: '2026-11-22T02:00:00Z' } }));
   assert.equal(
-    formPause(on, 'contact', 'en', COPY),
-    'Forms are paused until 03:00 WAT (UTC+1), Sun 22 Nov 2026. Try again then.',
+    formPause(on, 'contact', COPY),
+    'Forms are paused until 03:00 WAT (UTC+1), Sun, 22 Nov 2026. Try again then.',
   );
-  assert.equal(formPause(on, 'safety_report', 'en', COPY), null);
-  assert.equal(formPause(readConfig(config()), 'contact', 'en', COPY), null);
-  assert.equal(formPause(null, 'contact', 'en', COPY), null);
+  assert.equal(formPause(on, 'safety_report', COPY), null);
+  assert.equal(formPause(readConfig(config()), 'contact', COPY), null);
+  assert.equal(formPause(null, 'contact', COPY), null);
   const noTime = readConfig(
     config({ maintenance: { enabled: true, message: { en: 'Upgrading.' } } }),
   );
-  assert.equal(formPause(noTime, 'contact', 'en', COPY), COPY.paused);
+  assert.equal(formPause(noTime, 'contact', COPY), COPY.paused);
 });
 
 test('dismissals last the visit, once per id; storage that fails loses them quietly', () => {

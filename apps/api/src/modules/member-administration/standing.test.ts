@@ -23,6 +23,7 @@ import {
 } from './domain/standing';
 import { createAccountSignal, entitlementCacheKey } from './infrastructure/account-signal';
 import { mountStandingRoutes, STANDING_STATUSES } from './http/member-standing-routes';
+import { createMemoryIdempotencyStore } from '../../platform/idempotency';
 
 // MOD-05-API-07 (P-0394): standing, appeals (rule 19), the account signal and TRX-005's
 // allow-list, without a database. The PostgreSQL side is standing.integration.test.ts.
@@ -411,6 +412,7 @@ describe('routes and TRX-005', () => {
     const v1 = createRouter().basePath('/v1') as Router;
     mountStandingRoutes(v1, {
       guards: createMemberGuards(ports),
+      idempotency: createMemoryIdempotencyStore(),
       standing: services.standing,
       appeals: services.appeals,
     });
@@ -419,12 +421,38 @@ describe('routes and TRX-005', () => {
   };
   const get = (app: ReturnType<typeof appWith>, token = 'good') =>
     app.request('/v1/me/account-status', { headers: { authorization: `Bearer ${token}` } });
-  const post = (app: ReturnType<typeof appWith>, body: unknown) =>
+  const post = (app: ReturnType<typeof appWith>, body: unknown, key?: string) =>
     app.request('/v1/appeals', {
       method: 'POST',
-      headers: { authorization: 'Bearer good', 'content-type': 'application/json' },
+      headers: {
+        authorization: 'Bearer good',
+        'content-type': 'application/json',
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
       body: JSON.stringify(body),
     });
+
+  test('P-1172: an appeal takes an optional Idempotency-Key; a keyed retry gets the first appeal', async () => {
+    const app = appWith('restricted');
+    const body = { restriction_id: R1, text: 'Please look again.' };
+    const key = crypto.randomUUID();
+    const first = await post(app, body, key);
+    expect(first.status).toBe(201);
+    const again = await post(app, body, key);
+    expect(again.status).toBe(201);
+    expect(await again.json()).toEqual(await first.json());
+    // With no key a second appeal is refused as before.
+    const bare = await post(app, body);
+    expect(bare.status).toBe(409);
+    expect(await bare.json()).toMatchObject({ reason: 'already_requested' });
+    // No token: refused by the guard before the key is looked at.
+    const anonymous = await app.request('/v1/appeals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'idempotency-key': key },
+      body: JSON.stringify(body),
+    });
+    expect(anonymous.status).toBe(401);
+  });
 
   test('every status but deleted reaches both routes (suspended and banned included)', async () => {
     expect(STANDING_STATUSES).not.toContain('deleted');
@@ -564,7 +592,10 @@ describe('routes and TRX-005', () => {
     app.use('*', requestContext(createLogger('error')));
     app.onError(errorHandler);
     const v1 = createRouter().basePath('/v1') as Router;
-    mountStandingRoutes(v1, { guards: createMemberGuards(ports) });
+    mountStandingRoutes(v1, {
+      guards: createMemberGuards(ports),
+      idempotency: createMemoryIdempotencyStore(),
+    });
     app.route('/', v1);
     expect((await get(app as never)).status).toBe(503);
     expect((await post(app as never, { restriction_id: R1, text: 'x' })).status).toBe(503);

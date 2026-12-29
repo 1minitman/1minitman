@@ -42,9 +42,25 @@ describe('OB3 · Location is off', () => {
       ),
     ).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Open app settings' })).toBeOnTheScreen();
-    // C6 is in the link map: "Use my city instead" opens its city search.
+    // P-1192: opened from C6, "Use my city instead" goes back to C6's city search.
+    await fireEvent.press(screen.getByRole('button', { name: 'Use my city instead' }));
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it('denied with nothing to go back to: "Use my city instead" opens C6 from the link map', async () => {
+    mockRouter.canGoBack.mockReturnValueOnce(false);
+    await render(<LocationOffScreen cause="denied" platform="android" />);
     await fireEvent.press(screen.getByRole('button', { name: 'Use my city instead' }));
     expect(mockRouter.push).toHaveBeenCalledWith('/location');
+    expect(mockRouter.back).not.toHaveBeenCalled();
+  });
+
+  it('turned off later: "Use my city instead" opens C6, never back', async () => {
+    await render(<LocationOffScreen cause="off" platform="android" />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Use my city instead' }));
+    expect(mockRouter.push).toHaveBeenCalledWith('/location');
+    expect(mockRouter.back).not.toHaveBeenCalled();
   });
 
   it('turned off later, on iOS: the paused words; Back goes home', async () => {

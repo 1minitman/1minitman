@@ -32,3 +32,50 @@ export const unsubscribeTokensRetentionPart = (): RetentionPart => ({
     return { expired_links: deleted };
   },
 });
+
+/** A pending rejoin's life: `waitlist.purge`'s unconfirmed-entry life, as `waitlist_confirm` reads it. */
+export const WAITLIST_REJOIN_DAYS = 7;
+
+/**
+ * MOD-15's part (P-1178; TRX-952; GAP-MOD15-24): waitlist unsubscribe links past `expires_at` (0342,
+ * the same `notifications.unsubscribe_token_days`), and pending rejoins older than
+ * WAITLIST_REJOIN_DAYS, which `waitlist_confirm` no longer accepts. Issuing drops the entry's own
+ * expired links; this removes the rest. Neither changes anything any more, so nothing is lost.
+ */
+export const waitlistUnsubscribeTokensRetentionPart = (): RetentionPart => ({
+  name: 'waitlist.unsubscribe_tokens',
+  owner: 'MOD-15',
+  async run({ database, signal }) {
+    let deleted = 0;
+    for (;;) {
+      if (signal?.aborted) break;
+      const removed = await withWorkerTx(database, async (tx) => {
+        const rows = (await tx.execute(sql`
+          DELETE FROM waitlist_unsubscribe_tokens
+           WHERE token_hash IN (SELECT token_hash FROM waitlist_unsubscribe_tokens
+                                 WHERE expires_at <= now()
+                                 LIMIT ${UNSUBSCRIBE_PURGE_BATCH})
+          RETURNING 1`)) as unknown as unknown[];
+        return rows.length;
+      });
+      deleted += removed;
+      if (removed < UNSUBSCRIBE_PURGE_BATCH) break;
+    }
+    let rejoins = 0;
+    for (;;) {
+      if (signal?.aborted) break;
+      const removed = await withWorkerTx(database, async (tx) => {
+        const rows = (await tx.execute(sql`
+          DELETE FROM waitlist_rejoins
+           WHERE entry_id IN (SELECT entry_id FROM waitlist_rejoins
+                               WHERE created_at <= now() - make_interval(days => ${WAITLIST_REJOIN_DAYS})
+                               LIMIT ${UNSUBSCRIBE_PURGE_BATCH})
+          RETURNING 1`)) as unknown as unknown[];
+        return rows.length;
+      });
+      rejoins += removed;
+      if (removed < UNSUBSCRIBE_PURGE_BATCH) break;
+    }
+    return { expired_links: deleted, expired_rejoins: rejoins };
+  },
+});
