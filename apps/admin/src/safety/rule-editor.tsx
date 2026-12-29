@@ -368,12 +368,25 @@ export function RulePending({ approvalId }: { approvalId: string }) {
   );
 }
 
+/**
+ * The API names a refused draft field under `draft.` (`draft.pattern`); the form names it alone.
+ * P-1205 found the dry run's refusal never reached the form because of it (P-1021's fake said
+ * `pattern`).
+ */
+const asFormProblem = (problem: ApiProblem): ApiProblem => ({
+  ...problem,
+  errors: problem.errors.map((error) =>
+    error.path.startsWith('draft.') ? { ...error, path: error.path.slice('draft.'.length) } : error,
+  ),
+});
+
 export function RuleDryRun({
   rule,
   draft,
   onRefused,
 }: {
-  rule: AbuseRule;
+  /** The stored rule; none for a new rule, which is tried as the form holds it (P-1205). */
+  rule?: AbuseRule;
   draft: RuleDraft;
   /**
    * P-1021 (X8 (k)): hands a 422 on the draft's fields to the form above; true when the form
@@ -383,7 +396,9 @@ export function RuleDryRun({
 }) {
   const actions = useRuleActions();
   const [sample, setSample] = useState('');
-  const [surface, setSurface] = useState<RuleSurface>(rule.applies_to[0] ?? 'message');
+  const [surface, setSurface] = useState<RuleSurface>(
+    rule?.applies_to[0] ?? draft.applies_to[0] ?? 'message',
+  );
   const [locale, setLocale] = useState<RuleLocale | ''>('');
   const [result, setResult] = useState<AbuseRuleTestResult | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -403,7 +418,7 @@ export function RuleDryRun({
     const outcome = await actions.dryRun(rule, draft, sample, surface, locale);
     if (outcome.kind === 'result') setResult(outcome.result);
     else if (outcome.kind === 'limited') setError(t('admin.rules.test_limited'));
-    else if (outcome.kind === 'invalid' && onRefused?.(outcome.problem)) {
+    else if (outcome.kind === 'invalid' && onRefused?.(asFormProblem(outcome.problem))) {
       setError(t('admin.rules.test_pattern_refused'));
     } else if (outcome.kind !== 'cancelled') setError(problemMessage(outcome.problem));
   };

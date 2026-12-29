@@ -1014,6 +1014,7 @@ const AUDIT_CONTRACT: Record<string, Row> = {
     ['abuse_rule.update.request'],
   ),
   'POST /admin/v1/abuse-rules/{id}/test': mod09(['abuse_rule.test']),
+  'POST /admin/v1/abuse-rules/test': mod09(['abuse_rule.test']),
   // MOD-09 A17 reason codes (MOD-09-API-09c, TRX-290): every change is an approval request
   // (GAP-MOD09-72); A14 safety macros are audited edits.
   'POST /admin/v1/sanctions/reasons': {
@@ -1806,7 +1807,8 @@ describe('the App. E audit contract (MOD-01 API gate item 3)', () => {
     // Plus A11's "Ask to re-verify" (P-0967, MOD-06 rule 23).
     // Plus MOD-15-API-06's investor document grant and its revocation (P-0871).
     // Plus P-1187's story photo promotion and removal.
-    expect(writes.length).toBe(373);
+    // Plus MOD-09's new-rule dry run (P-1205).
+    expect(writes.length).toBe(374);
     expect(Object.keys(AUDIT_CONTRACT).sort()).toEqual(writes);
   });
 

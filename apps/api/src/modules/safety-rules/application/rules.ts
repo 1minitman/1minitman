@@ -4,6 +4,7 @@ import type { Logger } from '../../../platform/logger';
 import { outcomeOf, patternProblem, RULE_CREATE, RULE_DISABLE, RULE_UPDATE } from '../domain/rules';
 import type {
   RuleCreateInput,
+  RuleDraftTestInput,
   RuleHitsPage,
   RuleHitsQuery,
   RuleListQuery,
@@ -35,6 +36,8 @@ export interface SafetyRules {
   create(input: RuleCreateInput, ask: RequestApproval): Promise<unknown>;
   update(id: string, input: RulePatchInput, ask: RequestApproval): Promise<unknown>;
   test(id: string, input: RuleTestInput): Promise<RuleTestResult & { counts: TestCounts }>;
+  /** GAP-MOD09-90 (P-1205, TRX-979): a rule not yet saved, before it is sent for approval. */
+  testDraft(input: RuleDraftTestInput): Promise<RuleTestResult & { counts: TestCounts }>;
   recordTest: RuleStore['recordTest'];
 }
 
@@ -67,6 +70,25 @@ const asRule = (view: RuleView, draft?: RuleTestInput['draft']): AbuseRule => ({
   version: view.version,
   threshold: view.threshold,
 });
+
+/**
+ * The draft's stand-in id and key in a dry run. The key cannot be a real rule's
+ * (`ck_abuse_rules_key` allows only a-z, 0-9, `_` and `.`), so the draft is told apart from the live
+ * rules by it.
+ */
+const DRAFT_KEY = '(draft)';
+const DRAFT_ID = '00000000-0000-0000-0000-000000000000';
+
+type Draft = NonNullable<RuleTestInput['draft']>;
+
+/** Whether a draft would run on this surface and locale. */
+const draftApplies = (draft: Draft, surface: string, locale: string) =>
+  (draft.applies_to as readonly string[]).includes(surface) &&
+  (draft.locales.length === 0 || (draft.locales as readonly string[]).includes(locale));
+
+/** The rule with the live set's regex cap (rule 29), as the source would read it. */
+const capped = (rule: AbuseRule, live: AbuseRule[]): AbuseRule =>
+  live[0]?.regexCap === undefined ? rule : { ...rule, regexCap: live[0].regexCap };
 
 /** A dry-run evaluator over a fixed rule list: nothing is ever recorded. */
 const dryRun = (rules: AbuseRule[], logger: Logger) =>
@@ -108,22 +130,46 @@ export const createSafetyRules = (deps: SafetyRulesDeps): SafetyRules => ({
     // The live set of the surface and locale, with the draft in place of the stored rule.
     const live = await deps.source.activeRules(input.surface, locale);
     const appliesHere = input.draft
-      ? input.draft.applies_to.includes(input.surface) &&
-        (input.draft.locales.length === 0 ||
-          (input.draft.locales as readonly string[]).includes(locale))
+      ? draftApplies(input.draft, input.surface, locale)
       : live.some((r) => r.id === stored.id);
     const others = live.filter((r) => r.id !== stored.id);
     const set = appliesHere
-      ? [
-          ...others,
-          live[0]?.regexCap === undefined ? rule : { ...rule, regexCap: live[0].regexCap },
-        ].sort((a, b) => a.key.localeCompare(b.key))
+      ? [...others, capped(rule, live)].sort((a, b) => a.key.localeCompare(b.key))
       : others;
     const all = await dryRun(set, deps.logger).evaluate(check, { record: false });
     return {
       rule: outcomeOf(alone.matches),
       rule_set: outcomeOf(all.matches),
       matched_rule_keys: all.matches.map((match) => match.key),
+      counts: { sample_length: input.sample.length, matched_rules: all.matches.length },
+    };
+  },
+
+  async testDraft(input) {
+    // TRX-979: the same rule-29 refusal as a saved rule (compile, complexity, length), before the
+    // pattern is compiled or run on the sample.
+    refusePattern(input.draft, 'draft.pattern');
+    const { draft } = input;
+    const rule: AbuseRule = {
+      id: DRAFT_ID,
+      key: DRAFT_KEY,
+      kind: draft.kind,
+      pattern: draft.pattern ?? null,
+      action: draft.action,
+    };
+    const locale = input.locale ?? 'en';
+    const check = { surface: input.surface, text: input.sample, locale };
+    const alone = await dryRun([rule], deps.logger).evaluate(check, { record: false });
+    // The live set with the draft added last: a new rule past the surface's regex cap is the one
+    // that waits, as it would once approved, and never pushes a live rule out of the run.
+    const live = await deps.source.activeRules(input.surface, locale);
+    const set = draftApplies(draft, input.surface, locale) ? [...live, capped(rule, live)] : live;
+    const all = await dryRun(set, deps.logger).evaluate(check, { record: false });
+    const liveMatches = all.matches.filter((match) => match.key !== DRAFT_KEY);
+    return {
+      rule: outcomeOf(alone.matches),
+      rule_set: outcomeOf(all.matches),
+      matched_rule_keys: liveMatches.map((match) => match.key),
       counts: { sample_length: input.sample.length, matched_rules: all.matches.length },
     };
   },

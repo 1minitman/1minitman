@@ -156,6 +156,33 @@ export const answerSafetyRules = (console: FakeConsole) => {
     return writeRefusal(sent) ?? accepted(NEW_APPROVAL);
   });
 
+  // GAP-MOD09-90 (P-1205): a new rule's dry run. The draft alone; the live set with the draft
+  // added where it applies; only live rules named (the draft has no key yet).
+  console.answer('POST /admin/v1/abuse-rules/test', (body, fake) => {
+    if (state.testReauth && !fake.recentlyVerified) {
+      return problem(403, 'reauth_required', { permission: 'abuse_rules.read' });
+    }
+    if (state.testLimited) return problem(429, 'rate_limited');
+    const sent = body as {
+      sample: string;
+      surface: string;
+      draft: { pattern?: string; action: string; applies_to: string[] };
+    };
+    const own = matches(sent.draft.pattern, sent.sample)
+      ? (OUTCOME[sent.draft.action] ?? 'no_match')
+      : 'no_match';
+    const here = sent.draft.applies_to.includes(sent.surface) ? own : 'no_match';
+    const live = rules.filter((other) => other.is_active && matches(other.pattern, sent.sample));
+    return {
+      status: 200,
+      json: {
+        rule: own,
+        rule_set: here !== 'no_match' ? here : live.length > 0 ? 'flag' : 'no_match',
+        matched_rule_keys: live.map((other) => other.key),
+      },
+    };
+  });
+
   for (const id of [...rules.map((item) => item.id), GONE_RULE]) {
     console.answer(`PATCH /admin/v1/abuse-rules/${id}`, (body, fake, path) => {
       const item = find(path);
