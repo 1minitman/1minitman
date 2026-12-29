@@ -27,6 +27,7 @@ import {
 import { SignOutOthers } from '../auth/sign-out-others';
 import { isStepUpCancelled, needsStepUp, useStepUp } from '../auth/step-up';
 import { api } from '../lib/api';
+import { usePageCursor } from '../lib/cursor-stack';
 import { t } from '../lib/i18n';
 import { useActionKey } from '../lib/idempotency';
 import { dataTableLabels, errorStateLabels } from '../lib/labels';
@@ -87,7 +88,7 @@ function Sessions() {
   // Live only by default (admin spec A03); "any" sends no filter.
   const [status, setStatus] = useState<Status | 'any'>('live');
   const [adminId, setAdminId] = useState<string>();
-  const [cursor, setCursor] = useState<string>();
+  const [cursor, setCursor] = usePageCursor({ status, adminId });
   const [ending, setEnding] = useState<Ending>();
 
   const own = useQuery({
