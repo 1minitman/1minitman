@@ -15,13 +15,14 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // P-1207 adds A09's four orders; P-1225 adds the matrix's step-up action, over-the-limit warning and
 // read-only refusal; P-1242 adds the billing web app's older copy gaps: GAP-MOD10-108, its
 // `web.billing.*` wording, GAP-MOD10-111, the Free and Premium taglines, and GAP-MOD03-83 and
-// GAP-MOD03-85, the web sign-in's and reset's provisional lines).
+// GAP-MOD03-85, the web sign-in's and reset's provisional lines, and GAP-MOD03-86, the web
+// Google and Apple sign-in's link lines).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('320 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(320);
+  test('322 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(322);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
@@ -43,6 +44,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD10-111': 2,
       'GAP-MOD03-83': 5,
       'GAP-MOD03-85': 1,
+      'GAP-MOD03-86': 2,
       'GAP-STD17-05': 17,
       'GAP-MOD03-118': 1,
       'GAP-MOD03-119': 2,

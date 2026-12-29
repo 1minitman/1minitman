@@ -316,6 +316,10 @@ export const PLACEHOLDER_COPY = {
   'web.auth.status.useApp': 'GAP-MOD03-83',
   // GAP-MOD03-85: 1 (MOD-03-WEB-01b, the reset's "signed in on this device" line)
   'web.auth.passwordUpdated.body': 'GAP-MOD03-85',
+  // GAP-MOD03-86: 2 (MOD-03-WEB-01c, the web app's Google and Apple sign-in built from the mobile
+  // boards; coordinator, 29 Dec 2026: member-facing wording that is not board text is a placeholder)
+  'web.auth.link.note': 'GAP-MOD03-86',
+  'web.auth.notLinked.body': 'GAP-MOD03-86',
   // GAP-STD17-05: 17 (P-1085, the singular forms of member-facing counts, ours: "1 member",
   // "1 day"; the plural wording is the existing copy)
   'as1.cleared.creditDays': 'GAP-STD17-05',
@@ -397,4 +401,5 @@ export type PlaceholderGap =
   | 'GAP-MOD10-108'
   | 'GAP-MOD10-111'
   | 'GAP-MOD03-83'
-  | 'GAP-MOD03-85';
+  | 'GAP-MOD03-85'
+  | 'GAP-MOD03-86';
