@@ -11,17 +11,17 @@ import { PLACEHOLDER_COPY } from './placeholder-copy';
 // switch; P-1179 adds GAP-MOD15-38, W08's story photos line; P-1189 adds GAP-MOD07-52, D17's
 // DISCOVERY rows; P-1192 adds GAP-MOD08-70, the microphone primer; P-1201 adds A27's audience and
 // the console's staff help to GAP-MOD02-10; P-1208 adds A27's "No, then chat" count to it; P-1203
-// adds A19's flagged store trials to it).
+// adds A19's flagged store trials to it; P-1207 adds A09's four orders to it).
 describe('the placeholder copy register (P-0951)', () => {
   const keys = Object.keys(PLACEHOLDER_COPY);
   const catalogue = en as Record<string, string>;
 
-  test('193 keys, each in the en catalogue with words', () => {
-    expect(keys).toHaveLength(193);
+  test('197 keys, each in the en catalogue with words', () => {
+    expect(keys).toHaveLength(197);
     expect(keys.filter((key) => !catalogue[key]?.trim())).toEqual([]);
   });
 
-  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines and 4 microphone primer lines', () => {
+  test('per gap: 26 compare.* (P-1034 adds Incognito), 9 sanction.*, 4 age-check, 30 seeded keys with no source copy, 25 console refusals, 5 A35 fail-closed words, 21 A27 audience and staff help words (the republish note, ruling (1)), 3 A27 "No, then chat" words, 5 A19 flagged-trial words, 4 A09 orders, 18 invoice labels, 7 website labels (P-1175 adds the maintenance time pattern), 4 billing web labels, 17 singular count forms, 2 no-web-purchase lines, 2 legal viewer version lines, 1 sign-out unsent notice, 2 data saver switch lines, 1 story photos line, 6 D17 discovery lines and 4 microphone primer lines', () => {
     const count: Record<string, number> = {};
     for (const gap of Object.values(PLACEHOLDER_COPY)) count[gap] = (count[gap] ?? 0) + 1;
     expect(count).toEqual({
@@ -29,7 +29,7 @@ describe('the placeholder copy register (P-0951)', () => {
       'GAP-MOD09-94': 9,
       'GAP-MOD09-47': 4,
       'GAP-MOD02-15': 30,
-      'GAP-MOD02-10': 60,
+      'GAP-MOD02-10': 64,
       'GAP-MOD10-120': 18,
       'GAP-MOD10-122': 2,
       'GAP-MOD16-68': 2,
