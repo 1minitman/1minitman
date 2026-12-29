@@ -172,10 +172,7 @@ function TranslationList({ entries }: { entries: TranslationEntry[] }) {
       ) : (
         <TranslationTable
           rows={pageRows(shown, at)}
-          caption={t(
-            entries.length === 1 ? 'admin.translations.caption_one' : 'admin.translations.caption',
-            { shown: shown.length, count: entries.length },
-          )}
+          caption={t('admin.translations.caption', { shown: shown.length, count: entries.length })}
           sort={sort}
           onSortChange={(next) => {
             setSort(next);
@@ -312,10 +309,7 @@ function PublishDialog({
     if (outcome.published.length > 0) {
       toast.show({
         tone: 'success',
-        message: t(
-          changed === 1 ? 'admin.translations.published_one' : 'admin.translations.published',
-          { count: changed },
-        ),
+        message: t('admin.translations.published', { count: changed }),
       });
     }
     for (const failure of outcome.failed) {
@@ -334,10 +328,7 @@ function PublishDialog({
       onOpenChange={(next) => {
         if (!next && !publish.isPending) onClose();
       }}
-      title={t(
-        count === 1 ? 'admin.translations.publish_title_one' : 'admin.translations.publish_title',
-        { count },
-      )}
+      title={t('admin.translations.publish_title', { count })}
       description={t('admin.translations.publish_body', { list: publishListText(entries) })}
       reason={{
         label: t('admin.sessions.reason'),

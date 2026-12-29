@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { refused } from '@/components/sign-up/test-errors';
-import type { AppError } from '@/lib/errors';
+import { clientError, type AppError } from '@/lib/errors';
 import { AppealForm } from './appeal-form';
 
 // P-1012 (TRX-788, X2): a 422 on the appeal's text says what is wrong with it.
@@ -58,5 +58,25 @@ describe('AppealForm: the appeal is over (P-1028, TRX-804, M12)', () => {
     expect(onEnded).toHaveBeenCalledWith(reason);
     expect(screen.getByTestId('appeal.error')).toHaveTextContent(words);
     expect(screen.getByTestId('appeal.error')).not.toHaveTextContent(/undo/);
+  });
+});
+
+describe('AppealForm: one Idempotency-Key per appeal (P-1168)', () => {
+  it('the same text again keeps its key; an edited text is a new appeal with a new key', async () => {
+    const send = jest
+      .fn()
+      .mockRejectedValueOnce(clientError('timeout'))
+      .mockRejectedValueOnce(clientError('timeout'))
+      .mockRejectedValueOnce(clientError('timeout'));
+    await renderForm(send);
+    await fireEvent.changeText(screen.getByTestId('appeal.text'), 'My side');
+    await act(async () => fireEvent.press(screen.getByTestId('appeal.send')));
+    await act(async () => fireEvent.press(screen.getByTestId('appeal.send')));
+    await fireEvent.changeText(screen.getByTestId('appeal.text'), 'My side, again');
+    await act(async () => fireEvent.press(screen.getByTestId('appeal.send')));
+    const keys = send.mock.calls.map(([, key]) => key as string);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+    expect(send.mock.calls.map(([text]) => text)).toEqual(['My side', 'My side', 'My side, again']);
   });
 });

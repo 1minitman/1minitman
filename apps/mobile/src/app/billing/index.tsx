@@ -30,6 +30,7 @@ import { useRefetchOnFocus } from '@/lib/intros';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useCaptureProtection } from '@/lib/capture-protection';
+import { useLoadState } from '@/lib/load-state';
 
 type Notice = { text: string; action: string | null; onPress: (() => void) | null };
 
@@ -99,17 +100,21 @@ export default function PlanAndBilling() {
     }
   };
 
+  // P-1167: offline or a load that runs long ends in the error state, never an endless skeleton.
+  const billingLoad = useLoadState(billing);
   const body = () => {
-    if (billing.isPending) return <Skeleton className="h-24 w-full rounded" />;
+    if (billingLoad.waiting) return <Skeleton className="h-24 w-full rounded" />;
     if (!billing.data) {
       return (
         <View className="gap-2">
-          <ErrorText testID="billing.error">{errorText(t, toAppError(billing.error))}</ErrorText>
+          <ErrorText testID="billing.error">
+            {errorText(t, billingLoad.error ?? toAppError(billing.error))}
+          </ErrorText>
           <Button
             label={t('common.retry')}
             variant="secondary"
             testID="billing.retry"
-            onPress={() => void billing.refetch()}
+            onPress={billingLoad.retry}
           />
         </View>
       );

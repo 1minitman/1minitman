@@ -13,7 +13,7 @@
         "x-admin-permission": "cases.read",
         "x-rate-limit-policy": null,
         "summary": "The moderation queue",
-        "description": "Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country.",
+        "description": "Rule 13: `priority` desc then `sla_due_at` asc by default. Rule 15: a queue-scoped reviewer sees their queue’s unclaimed cases and their own claims; a country-scoped admin, that country. A row carries no `subject.country` and no chargeback `dispute` block (P-1043): the detail answers them.",
         "parameters": [
           {
             "schema": {
@@ -289,7 +289,7 @@
         "x-admin-permission": "cases.claim",
         "x-rate-limit-policy": null,
         "summary": "The reasons a case decision may give",
-        "description": "P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion is not here (GAP-MOD09-89). A plain read, not audited.",
+        "description": "P-0807 (TRX-582): the active `sanction` reason codes in `sort` order, each with `allowed_actions`, the decisions the server accepts with it (rule 15: a `minor` reason is never a warning, restriction or suspension; a restriction or suspension needs the reason’s member message; dismiss, escalate and ban take any). Open to a holder of `cases.claim` (a reviewer decides without `sanctions.manage`), `macros.manage` (the safety macro editor, P-0819) or `reports.action` (a report’s resolution code, P-0827, TRX-601); any one. The ladder’s suggestion per reason is `GET /cases/{id}/ladder` (P-1200). A plain read, not audited.",
         "responses": {
           "200": {
             "description": "The reasons.",
@@ -297,6 +297,143 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminCaseReasonList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required; `reauth_required`: Re-authentication required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission",
+              "reauth_required"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/v1/cases/{id}/ladder": {
+      "get": {
+        "tags": [
+          "Admin safety: cases"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-admin-permission": "cases.claim",
+        "x-rate-limit-policy": null,
+        "summary": "The ladder’s suggestion for a case, per reason",
+        "description": "P-1200 (TRX-974, GAP-MOD09-89): for each active `sanction` reason, what the sanctions ladder suggests for the case’s member (rule 26): the step and how many earlier sanctions of the category count. The same suggestion `POST /cases/{id}/decide` checks the decision against, so a decision on it needs no `off_ladder_reason`. Rule 15 scope (404 outside it); no claim needed. `items` is empty when the case has no member. A plain read, not audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The suggestions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCaseLadder"
                 }
               }
             }
@@ -2192,7 +2329,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/AdminCase"
+              "$ref": "#/components/schemas/AdminCaseListItem"
             }
           },
           "next_cursor": {
@@ -2224,7 +2361,7 @@
           "has_more"
         ]
       },
-      "AdminCase": {
+      "AdminCaseListItem": {
         "type": "object",
         "properties": {
           "id": {
@@ -2274,39 +2411,6 @@
           "overdue": {
             "type": "boolean"
           },
-          "subject": {
-            "type": "object",
-            "properties": {
-              "user_id": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "uuid"
-              },
-              "nickname": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "country": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "erased": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "user_id",
-              "nickname",
-              "country",
-              "erased"
-            ]
-          },
           "source_table": {
             "type": "string"
           },
@@ -2338,54 +2442,6 @@
               "public_ref",
               "reason_key",
               "severity"
-            ]
-          },
-          "dispute": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "dispute_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "provider_dispute_id": {
-                "type": "string"
-              },
-              "transaction_id": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "amount_usd_cents": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "status": {
-                "type": "string",
-                "enum": [
-                  "needs_response",
-                  "under_review",
-                  "won",
-                  "lost",
-                  "closed"
-                ]
-              },
-              "closed_at": {
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "dispute_id",
-              "provider_dispute_id",
-              "transaction_id",
-              "amount_usd_cents",
-              "status",
-              "closed_at"
             ]
           },
           "suggestion": {
@@ -2499,6 +2555,32 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "erased": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "user_id",
+              "nickname",
+              "erased"
+            ]
           }
         },
         "required": [
@@ -2509,11 +2591,9 @@
           "country",
           "sla_due_at",
           "overdue",
-          "subject",
           "source_table",
           "source_id",
           "report",
-          "dispute",
           "suggestion",
           "claimed_by",
           "claimed_at",
@@ -2521,8 +2601,10 @@
           "decided_at",
           "escalated_at",
           "pending_approval_id",
-          "created_at"
-        ]
+          "created_at",
+          "subject"
+        ],
+        "description": "A case as the queue shows it: no `subject.country` and no `dispute`; `GET /cases/{id}` answers them."
       },
       "AdminCaseReasonList": {
         "type": "object",
@@ -2600,6 +2682,73 @@
           "is_permanent",
           "allowed_actions"
         ]
+      },
+      "AdminCaseLadder": {
+        "type": "object",
+        "properties": {
+          "ladder_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "reason_code": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "minor",
+                    "fake",
+                    "harass",
+                    "photos",
+                    "money",
+                    "offline",
+                    "contact_details",
+                    "other",
+                    "abuse_rule",
+                    "chargeback",
+                    "ban_evasion"
+                  ]
+                },
+                "suggestion": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "step": {
+                      "$ref": "#/components/schemas/SanctionsLadderStep"
+                    },
+                    "prior": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "step",
+                    "prior"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "reason_code",
+                "category",
+                "suggestion"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ladder_version",
+          "items"
+        ],
+        "additionalProperties": false
       },
       "AdminCaseDetail": {
         "type": "object",
@@ -3083,6 +3232,306 @@
           "watchers",
           "watching",
           "age_check"
+        ]
+      },
+      "AdminCase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "report",
+              "badge_review",
+              "media_review",
+              "face_mismatch_review",
+              "group_review",
+              "appeal",
+              "restriction_review",
+              "safety_escalation",
+              "abuse_rule_hit",
+              "payment_risk"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "claimed",
+              "awaiting_member",
+              "decided",
+              "closed"
+            ]
+          },
+          "priority": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sla_due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "subject": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "nickname": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "country": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "erased": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "user_id",
+              "nickname",
+              "country",
+              "erased"
+            ]
+          },
+          "source_table": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "report": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "public_ref": {
+                "type": "string",
+                "pattern": "^R-[1-9][0-9]{0,18}$"
+              },
+              "reason_key": {
+                "type": "string",
+                "pattern": "^[a-z_]{2,40}$"
+              },
+              "severity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              }
+            },
+            "required": [
+              "public_ref",
+              "reason_key",
+              "severity"
+            ]
+          },
+          "dispute": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "dispute_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "provider_dispute_id": {
+                "type": "string"
+              },
+              "transaction_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "amount_usd_cents": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "needs_response",
+                  "under_review",
+                  "won",
+                  "lost",
+                  "closed"
+                ]
+              },
+              "closed_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "dispute_id",
+              "provider_dispute_id",
+              "transaction_id",
+              "amount_usd_cents",
+              "status",
+              "closed_at"
+            ]
+          },
+          "suggestion": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "restrict"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              },
+              "reason_code": {
+                "type": "string",
+                "enum": [
+                  "chargeback"
+                ]
+              }
+            },
+            "required": [
+              "action",
+              "source",
+              "reason_code"
+            ]
+          },
+          "claimed_by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "admin_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "admin_id",
+              "display_name"
+            ]
+          },
+          "claimed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "warn",
+              "hide_content",
+              "remove_content",
+              "approve_media",
+              "reject_media",
+              "restrict",
+              "lift_restriction",
+              "suspend",
+              "unsuspend",
+              "ban",
+              "unban",
+              "approve_badge",
+              "badge_needs_fix",
+              "reject_badge",
+              "approve_group",
+              "remove_group",
+              "dismiss",
+              "escalate",
+              "refund",
+              "credit_days",
+              "request_age_check",
+              null
+            ]
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "escalated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pending_approval_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "priority",
+          "country",
+          "sla_due_at",
+          "overdue",
+          "subject",
+          "source_table",
+          "source_id",
+          "report",
+          "dispute",
+          "suggestion",
+          "claimed_by",
+          "claimed_at",
+          "decision",
+          "decided_at",
+          "escalated_at",
+          "pending_approval_id",
+          "created_at"
         ]
       },
       "AdminCaseClaimNext": {

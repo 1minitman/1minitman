@@ -26,8 +26,8 @@ export const splitPlaces = (message: string): { text: string; place?: string }[]
 
 /**
  * A5, how to join (board M-A5): e-mail, Google or Apple, the privacy promise, the terms line and
- * the way to sign in. A choice whose screen is not built yet is not shown, and Terms and Privacy
- * Policy are plain words until their pages exist (`AUTH_LINKS`, GAP-MOD03-91). While
+ * the way to sign in. A choice whose screen is not built yet is not shown. Terms and Privacy
+ * Policy open LG1 and LG2 in the app (P-1111; `AUTH_LINKS`, GAP-MOD03-91). While
  * `registration.open` is off, sign-ups are paused: A5 says so and offers no way to join, only the
  * way to sign in (P-0946, the behaviour half of GAP-MOD03-09).
  */
@@ -135,6 +135,7 @@ export const SignUpStart = ({ links = AUTH_LINKS }: SignUpStartProps) => {
                 accessibilityRole="link"
                 className="font-title text-fg-2"
                 onPress={() => go(href)}
+                testID={`signUp.link.${part.place}`}
               >
                 {word}
               </Text>

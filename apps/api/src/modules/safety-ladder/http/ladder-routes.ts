@@ -10,7 +10,12 @@ import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { approvalAccepted, auditContextFrom, type ApprovalEngine } from '../../admin-access';
 import { LADDER_KEY } from '../domain/ladder';
-import { LADDER_ACTION, LADDER_PERMISSION, readLadder } from '../infrastructure/ladder-store';
+import {
+  LADDER_ACTION,
+  LADDER_PERMISSION,
+  pendingLadderChange,
+  readLadder,
+} from '../infrastructure/ladder-store';
 
 // `/admin/v1/sanctions/ladder` (MOD-09-API-08, P-0494; rules 26–27; [ADM A16]; TRX-284). The read
 // sends the ladder `version` as its ETag; a change names it in If-Match and is always an approval
@@ -36,9 +41,12 @@ export const mountLadderRoutes = (router: Router, deps: LadderRoutesDeps): Route
   };
 
   router.openapi(adminSanctionsLadderGetRoute, async (c) => {
-    const ladder = await readLadder(database().db);
+    const { db } = database();
+    const ladder = await readLadder(db);
+    // P-1204 (GAP-MOD09-93): with the change already waiting, if any, so A16 sends no second one.
+    const pending_approval_id = await pendingLadderChange(db);
     setETag(c, String(ladder.version));
-    return c.json(ladder as never, 200);
+    return c.json({ ...ladder, pending_approval_id } as never, 200);
   });
 
   router.openapi(adminSanctionsLadderPutRoute, async (c) => {

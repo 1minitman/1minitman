@@ -2548,7 +2548,7 @@ export interface paths {
         };
         /**
          * Member 360: the devices and sessions tab
-         * @description Device and session addresses and user agents masked; `password_credentials` gives `set_at`, `breach_checked_at` and `must_change` only; push tokens show their last four characters. Writes one `member.tab.view` audit row. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
+         * @description Device and session addresses and user agents masked; each session shows `client_kind` (`web` or `app`, the client that started it; sessions from before P-0517 read `app`); `password_credentials` gives `set_at`, `breach_checked_at` and `must_change` only; push tokens show their last four characters. Writes one `member.tab.view` audit row. Each section returns its newest 25 rows and `next_cursor`; `?section=` returns that section only and `&cursor=` its next page. Every table read is one §3.2 lists for the tab (rule 6); personal fields are masked (rule 3). A member outside the admin’s scope, unknown or erased is 404 (rule 2).
          */
         get: {
             parameters: {

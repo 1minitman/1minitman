@@ -9,6 +9,11 @@ import {
 } from '../../admin-access';
 import type { AgentReply, SupportReplyAnnouncer } from '../application/reply-announcer';
 import {
+  noSupportStreamEvents,
+  type SupportEventTicket,
+  type SupportStreamEvents,
+} from '../application/stream-events';
+import {
   SAFETY_TICKET_PERMISSION,
   SUPPORT_TICKETS_PERMISSION,
   ticketPermission,
@@ -224,12 +229,23 @@ type Exec = Pick<Tx, 'execute'>;
  */
 const ticketIn = async (tx: Exec, actor: AdminReader, id: string, lock = false) => {
   const [row] = (await tx.execute(sql`
-    SELECT ${TICKET_COLUMNS}, ${micros(sql`t.updated_at`)} AS version
+    SELECT ${TICKET_COLUMNS}, ${micros(sql`t.updated_at`)} AS version,
+           u.country::text AS member_country
       FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
      WHERE t.id = ${id}::uuid AND ${visibleTo(actor)}
-     ${lock ? sql`FOR UPDATE OF t` : sql``}`)) as unknown as (AdminTicket & { version: string })[];
+     ${lock ? sql`FOR UPDATE OF t` : sql``}`)) as unknown as Locked[];
   return row ?? null;
 };
+
+/** A ticket as `ticketIn` reads it: its version and its member's country (P-1202), never returned. */
+type Locked = AdminTicket & { version: string; member_country: string | null };
+
+/** The ticket as the admin stream's events name it (P-1202). */
+const eventTicket = (ticket: Locked): SupportEventTicket => ({
+  id: ticket.id,
+  channel: ticket.channel,
+  country: ticket.member_country,
+});
 
 const messageOf = async (tx: Exec, id: string) => {
   const [row] = (await tx.execute(sql`
@@ -239,13 +255,19 @@ const messageOf = async (tx: Exec, id: string) => {
   return row!;
 };
 
-const strip = ({ version: _version, ...ticket }: AdminTicket & { version: string }) => ticket;
+const strip = ({ version: _version, member_country: _country, ...ticket }: Locked) => ticket;
 
 export const postgresAdminSupportStore = (
   database: Database,
-  deps: { announcer: SupportReplyAnnouncer; escalation?: SupportEscalation },
+  deps: {
+    announcer: SupportReplyAnnouncer;
+    escalation?: SupportEscalation;
+    /** P-1202: the admin stream's support events, sent after each commit. */
+    events?: SupportStreamEvents;
+  },
 ): AdminSupportStore => {
   const escalation = deps.escalation ?? unwiredSupportEscalation;
+  const events = deps.events ?? noSupportStreamEvents;
   const write = <T>(
     actor: AdminActor,
     fn: (tx: Tx, audit: Parameters<Parameters<typeof withAuditedAdminTx>[2]>[1]) => Promise<T>,
@@ -311,8 +333,10 @@ export const postgresAdminSupportStore = (
 
     async reply(actor, id, body) {
       let announce: AgentReply | null = null;
+      let replied: Locked | null = null;
       const message = await write(actor, async (tx, audit) => {
         const ticket = await open(tx, actor, id);
+        replied = ticket;
         if (ticket.status === 'closed' || ticket.merged_into_id)
           throw new ProblemError('ticket_closed');
         const [row] = (await tx.execute(sql`
@@ -347,12 +371,20 @@ export const postgresAdminSupportStore = (
         return message;
       });
       if (announce) await deps.announcer.afterCommit(announce);
+      const ticket = replied as Locked | null;
+      if (ticket) {
+        await events.messageNew(eventTicket(ticket), message.id, 'agent');
+        // Rule 8: the ticket now waits for the member.
+        if (ticket.status !== 'pending_member') await events.queueChanged(eventTicket(ticket));
+      }
       return message;
     },
 
-    note: (actor, id, body) =>
-      write(actor, async (tx, audit) => {
+    async note(actor, id, body) {
+      let noted: Locked | null = null;
+      const message = await write(actor, async (tx, audit) => {
         const ticket = await open(tx, actor, id);
+        noted = ticket;
         const [row] = (await tx.execute(sql`
           INSERT INTO support_messages (ticket_id, author_kind, author_admin_id, body, is_internal_note)
           VALUES (${id}::uuid, 'agent', ${actor.adminId}::uuid, ${body}, true)
@@ -366,7 +398,12 @@ export const postgresAdminSupportStore = (
           plain: ['message_id'],
         });
         return messageOf(tx, row!.id);
-      }),
+      });
+      // Only to holders of the ticket's own permission, as every support event (rule 5).
+      const ticket = noted as Locked | null;
+      if (ticket) await events.messageNew(eventTicket(ticket), message.id, 'note');
+      return message;
+    },
 
     async patch(actor, id, version, change) {
       const changed = (ticket: AdminTicket): Record<string, unknown> => {
@@ -396,11 +433,13 @@ export const postgresAdminSupportStore = (
       if (Object.keys(changed(current)).length === 0) {
         return { ticket: strip(current), version: current.version };
       }
-      return write(actor, async (tx, audit) => {
+      let patched: { ticket: Locked; diff: Record<string, unknown> } | null = null;
+      const result = await write(actor, async (tx, audit) => {
         const ticket = await open(tx, actor, id);
         if (ticket.version !== version) throw new ProblemError('precondition_failed');
         if (ticket.merged_into_id) throw new ProblemError('ticket_closed');
         const diff = changed(ticket);
+        patched = { ticket, diff };
         if (typeof diff.assigned_admin_id === 'string') {
           const [assignee] = (await tx.execute(sql`
             SELECT EXISTS (SELECT 1 FROM admin_users
@@ -472,10 +511,23 @@ export const postgresAdminSupportStore = (
         const now = (await ticketIn(tx, actor, id))!;
         return { ticket: strip(now), version: now.version };
       });
+      const done = patched as { ticket: Locked; diff: Record<string, unknown> } | null;
+      if (done) {
+        const target = eventTicket(done.ticket);
+        if ('assigned_admin_id' in done.diff) {
+          await events.ticketAssigned(
+            target,
+            (done.diff.assigned_admin_id as string | null) ?? null,
+          );
+        }
+        if ('status' in done.diff) await events.queueChanged(target);
+      }
+      return result;
     },
 
-    merge: (actor, id, targetId) =>
-      write(actor, async (tx, audit) => {
+    async merge(actor, id, targetId) {
+      let merged: Locked | null = null;
+      const target = await write(actor, async (tx, audit) => {
         if (id === targetId) {
           throw new ProblemError('validation', {
             errors: [
@@ -522,8 +574,14 @@ export const postgresAdminSupportStore = (
           after: { merged_into_id: targetId, status: 'closed' },
           plain: ['merged_into_id', 'status'],
         });
+        merged = source;
         return strip((await ticketIn(tx, actor, targetId))!);
-      }),
+      });
+      // The source closed (rule 9): the queue's counts moved.
+      const source = merged as Locked | null;
+      if (source) await events.queueChanged(eventTicket(source));
+      return target;
+    },
 
     escalate: (actor, id) =>
       write(actor, async (tx, audit) => {
@@ -573,3 +631,18 @@ export const supportTicketReassigner: QueueReassigner = {
     return rows.length;
   },
 };
+
+/**
+ * P-1202: a ticket's channel and its member's country, for the admin stream's events on a member's
+ * own message (`withSupportStreamEvents`); read on the admin pool, after the member's commit. Null
+ * when the ticket is gone.
+ */
+export const postgresSupportEventTicket =
+  (database: Database) =>
+  async (ticketId: string): Promise<SupportEventTicket | null> => {
+    const [row] = (await database.db.execute(sql`
+      SELECT t.id::text AS id, t.channel::text AS channel, u.country::text AS country
+        FROM support_tickets t LEFT JOIN users u ON u.id = t.user_id
+       WHERE t.id = ${ticketId}::uuid`)) as unknown as SupportEventTicket[];
+    return row ?? null;
+  };

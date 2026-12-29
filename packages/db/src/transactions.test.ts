@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
-import { createDatabase, type Database } from './client';
+import { createDatabase, STATEMENT_TIMEOUT_MS, type Database } from './client';
 import { databaseReady, withSharedTablesLock } from './test-env';
 import {
   TransactionContextError,
@@ -43,6 +43,23 @@ describe('transaction helpers refuse the wrong pool or a bad member id', () => {
       await expect(withMemberTx(pools.member, bad, noop)).rejects.toBeInstanceOf(
         TransactionContextError,
       );
+    }
+  });
+
+  test('P-1144: each pool carries its surface statement limit, and refuses a bad one', () => {
+    expect(pools.member.statementTimeoutMs).toBe(5_000);
+    expect(pools.admin.statementTimeoutMs).toBe(15_000);
+    expect(pools.worker.statementTimeoutMs).toBe(120_000);
+    expect(STATEMENT_TIMEOUT_MS).toEqual({ member: 5_000, admin: 15_000, worker: 120_000 });
+    for (const bad of [0, -1, 1.5]) {
+      expect(() =>
+        createDatabase({
+          url: 'postgres://x@127.0.0.1:1/none',
+          surface: 'member',
+          appEnv: 'local',
+          statementTimeoutMs: bad,
+        }),
+      ).toThrow(/statementTimeoutMs/);
     }
   });
 
@@ -297,6 +314,60 @@ describe.skipIf(!ready)('row-level security context on PostgreSQL', () => {
         }),
       ).rejects.toBe(sentinel);
       expect(await versionOf()).toBe(before);
+    });
+  });
+
+  // P-1144 (TRX-918): the helpers set the pool's statement limit for their own transaction only.
+  describe.skipIf(!ready)('statement limit inside the transaction helpers (P-1144)', () => {
+    const pool = (
+      surface: Database['surface'],
+      url: string | undefined,
+      statementTimeoutMs?: number,
+    ) =>
+      createDatabase({
+        url: url ?? '',
+        surface,
+        appEnv: 'local',
+        max: 1,
+        ...(statementTimeoutMs === undefined ? {} : { statementTimeoutMs }),
+      });
+    const setting = async (tx: Tx) =>
+      (await rows<{ v: string }>(tx, sql`SELECT current_setting('statement_timeout') AS v`))[0]?.v;
+    const id = crypto.randomUUID();
+
+    test('each helper runs with its pool limit, and the limit ends with the transaction', async () => {
+      const member = pool('member', urls.member, 250);
+      const admin = pool('admin', urls.admin, 300);
+      const worker = pool('worker', urls.worker, 350);
+      try {
+        expect(await withMemberTx(member, id, setting)).toBe('250ms');
+        expect(await withAdminTx(admin, setting)).toBe('300ms');
+        expect(await withWorkerTx(worker, setting)).toBe('350ms');
+        // Outside a helper the connection is back to its login's default, not the helper's value.
+        const [after] = await member.sql`SELECT current_setting('statement_timeout') AS v`;
+        expect(after?.v).not.toBe('250ms');
+      } finally {
+        await Promise.all([member.close(), admin.close(), worker.close()]);
+      }
+    });
+
+    test('a statement past the limit is cancelled with SQLSTATE 57014; one within it is not', async () => {
+      const member = pool('member', urls.member, 200);
+      try {
+        // Control: well inside the limit.
+        await withMemberTx(member, id, (tx) => tx.execute(sql`SELECT pg_sleep(0.01)`));
+        let code: unknown;
+        try {
+          await withMemberTx(member, id, (tx) => tx.execute(sql`SELECT pg_sleep(2)`));
+        } catch (error) {
+          let e: unknown = error;
+          while (e && typeof e === 'object' && !('code' in e) && 'cause' in e) e = e.cause;
+          code = (e as { code?: unknown } | undefined)?.code;
+        }
+        expect(code).toBe('57014');
+      } finally {
+        await member.close();
+      }
     });
   });
 });

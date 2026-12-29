@@ -5,6 +5,7 @@ import { z } from 'zod';
 import type { ApprovalExecutor, ApprovalRegistry } from '../../admin-access';
 import { CATALOGUES } from '../domain/definitions';
 import { lockRow, valueOf } from './catalogue-repository';
+import { queueLanguageSiteBuild } from './site-rebuild';
 
 // The catalogue changes that need four eyes (MOD-02-API-07; GAP-MOD02-16 decision 7, TRX-130),
 // registered with the MOD-01 approval engine: a language becoming or ceasing to be an app locale
@@ -47,12 +48,15 @@ export const languageAppLocaleExecutor: ApprovalExecutor<AppLocaleChange> = {
     }
     return null;
   },
-  async execute(tx, { targetId, change }) {
+  async execute(tx, { targetId, change, requestedBy }) {
     const before = await lockRow(tx, languages, targetId!);
     await tx.execute(
       sql`UPDATE languages SET is_app_locale = ${change.is_app_locale} WHERE code = ${targetId}`,
     );
     const after = await lockRow(tx, languages, targetId!);
+    // P-1176 (GAP-MOD15-36): an app language is on the website, so the approved change is built
+    // into it, queued here as an approved site setting is (P-0853).
+    await queueLanguageSiteBuild(tx, before, after!, requestedBy);
     return { before, after, plain: languages.columns };
   },
 };

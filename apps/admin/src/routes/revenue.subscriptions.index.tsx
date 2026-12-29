@@ -10,6 +10,7 @@ import {
   isFiltered,
   SUBSCRIPTION_STATUSES,
   subscriptionSearch,
+  TRIAL_FLAG_FILTERS,
   type AdminSubscription,
   type SubscriptionSearch,
 } from '../lib/billing';
@@ -17,7 +18,13 @@ import { t, type MessageKey } from '../lib/i18n';
 import { dataTableLabels } from '../lib/labels';
 import { useValidSearch } from '../lib/route-search';
 import { subscriptionListQuery } from '../revenue/billing-queries';
-import { EnvironmentBadge, MemberCell, providerLabel, StatusCell } from '../revenue/ledger-cells';
+import {
+  EnvironmentBadge,
+  MemberCell,
+  providerLabel,
+  StatusCell,
+  TrialFlagBadge,
+} from '../revenue/ledger-cells';
 import { LedgerTabs } from '../revenue/ledger-tabs';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
@@ -82,6 +89,11 @@ function Subscriptions() {
       id: 'status',
       header: t('admin.billing.column_status'),
       cell: (item) => <StatusCell status={item.status} />,
+    },
+    {
+      id: 'trial_flag',
+      header: t('admin.billing.column_trial_flag'),
+      cell: (item) => (item.trial_flag ? <TrialFlagBadge flag={item.trial_flag} /> : '—'),
     },
     {
       id: 'period_end',
@@ -173,6 +185,22 @@ function Subscriptions() {
             {BILLING_ENVIRONMENTS.map((value) => (
               <option key={value} value={value}>
                 {t(`admin.billing.environment_${value}` as MessageKey)}
+              </option>
+            ))}
+          </Select>
+        </label>
+        <label className="inline-flex items-center gap-2 text-body-sm font-bold">
+          {t('admin.billing.column_trial_flag')}
+          <Select
+            value={search.trial_flag ?? ''}
+            frameClassName="w-56"
+            data-testid="billing.trial_flag_filter"
+            onChange={(event) => setFilter('trial_flag', event.target.value)}
+          >
+            <option value="">{t('admin.cases.any')}</option>
+            {TRIAL_FLAG_FILTERS.map((value) => (
+              <option key={value} value={value}>
+                {t(`admin.billing.trial_flag_${value}` as MessageKey)}
               </option>
             ))}
           </Select>

@@ -138,9 +138,10 @@ export const specQuotaPort = (deps: QuotaPortDeps): QuotaPort => ({
 export const FEED_REFILL_SET = 'feed:refill';
 
 /**
- * `feed.refill`'s queue: `SADD feed:refill <member>:<tab>:<0|1>`, the flag being the member's
- * deal-breaker entitlement now (the worker has no entitlement resolver, and the list it builds is
- * for this member's next minute). A set, so a member's tab waits once however often it is asked.
+ * `feed.refill`'s queue: `SADD feed:refill <member>:<tab>:<0|1>:<local day>`, the flag being the
+ * member's deal-breaker entitlement now (the worker has no entitlement resolver, and the list it
+ * builds is for this member's next minute), the day the one the list is for (P-1183: the worker
+ * stamps it on the list). A set, so a member's tab waits once however often it is asked.
  */
 export const redisRefillQueue = (deps: {
   redis: Pick<RedisClient, 'send'>;
@@ -149,12 +150,12 @@ export const redisRefillQueue = (deps: {
   prefix?: string;
   timeoutMs?: number;
 }): RefillQueue => ({
-  async request(memberId, tab) {
+  async request(memberId, tab, localDay) {
     const flag = (await deps.entitlements.dealbreakers(memberId)) ? '1' : '0';
     await within(
       deps.redis.send('SADD', [
         (deps.prefix ?? '') + FEED_REFILL_SET,
-        `${memberId}:${tab}:${flag}`,
+        `${memberId}:${tab}:${flag}:${localDay}`,
       ]),
       deps.timeoutMs ?? SERVED_TIMEOUT_MS,
       'refill queue',

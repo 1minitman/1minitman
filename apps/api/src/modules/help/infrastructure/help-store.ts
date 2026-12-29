@@ -8,6 +8,9 @@ import { sql, type SQL } from 'drizzle-orm';
 //   row, which may hold an edit in review. Live means a live revision, not archived (archiving
 //   clears it) and not past `unpublish_at`. A locale with no live article falls back to `en`,
 //   marked `fallback`. The counters and the view count are the row's.
+// * Audience (TRX-108; P-1201, TRX-975, 0345): members and visitors read member articles only, by
+//   the row and its live snapshot (an older snapshot has no audience and is a member's), so a staff
+//   article is never listed, found, read, voted on or named as related: it answers as a missing one.
 // * Search (TRX-085 interim, coordinator 15 Dec 2026): accents are folded on both sides with
 //   translate() (Yoruba and Igbo dotted letters, acute, grave and other marks, and their combining
 //   forms), so `Ọ` matches `o`; it cannot use `idx_help_search`, so a page is capped at 20. The
@@ -36,6 +39,8 @@ export interface HelpArticleSummary {
 }
 
 export interface HelpArticle extends HelpArticleSummary {
+  /** The served row's id (P-1215, TRX-989): a support ticket opened from it carries it. */
+  id: string;
   steps: unknown[];
   body_md: string | null;
   cta_label_key: string | null;
@@ -99,7 +104,10 @@ const likeWord = (word: string) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}
 const iso = (column: SQL) =>
   sql`to_char((${column})::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 
-/** The live article rows of a locale and `en`, one per slug, the locale's first. */
+/** A member article (P-1201): the row and its live snapshot `r` both say so. */
+const MEMBER_ONLY = sql`a.audience = 'member' AND coalesce(r.data ->> 'audience', 'member') = 'member'`;
+
+/** The live member article rows of a locale and `en`, one per slug, the locale's first. */
 const picked = (locale: HelpLocale, slug?: string) => sql`
   SELECT DISTINCT ON (a.slug)
          a.id, a.slug, a.locale::text AS locale, a.helpful_yes, a.helpful_no, r.data
@@ -107,6 +115,7 @@ const picked = (locale: HelpLocale, slug?: string) => sql`
     JOIN content_revisions r ON r.id = a.live_revision_id
    WHERE a.status <> 'archived'
      AND (a.unpublish_at IS NULL OR a.unpublish_at > now())
+     AND ${MEMBER_ONLY}
      AND a.locale IN (${locale}, 'en')
      ${slug ? sql`AND a.slug = ${slug}` : sql``}
    ORDER BY a.slug, (a.locale = ${locale}) DESC`;
@@ -150,9 +159,11 @@ export const postgresHelpStore = (database: Database): HelpStore => ({
              COALESCE(p.data -> 'applies_to_plans', '[]'::jsonb) AS applies_to_plans,
              COALESCE(p.data -> 'platforms', '["all"]'::jsonb) AS platforms,
              ARRAY(SELECT DISTINCT a.slug FROM help_articles a
+                      JOIN content_revisions r ON r.id = a.live_revision_id
                     WHERE a.id IN (SELECT jsonb_array_elements_text(COALESCE(p.data -> 'related_ids', '[]'::jsonb))::uuid)
-                      AND a.live_revision_id IS NOT NULL AND a.status <> 'archived'
+                      AND a.status <> 'archived'
                       AND (a.unpublish_at IS NULL OR a.unpublish_at > now())
+                      AND ${MEMBER_ONLY}
                     ORDER BY a.slug) AS related,
              (SELECT (rc.value #>> '{}')::int FROM remote_config rc
                WHERE rc.key = 'help.min_votes_for_rate') AS min_votes
@@ -167,7 +178,7 @@ export const postgresHelpStore = (database: Database): HelpStore => ({
     await database.db.execute(
       sql`UPDATE help_articles SET view_count = view_count + 1 WHERE id = ${row.id}::uuid`,
     );
-    const { id: _id, helpful_yes, helpful_no, min_votes, ...article } = row;
+    const { helpful_yes, helpful_no, min_votes, ...article } = row;
     // GAP-MOD14-21: with the key unset no rating is shown; below it neither.
     return min_votes !== null && helpful_yes + helpful_no >= min_votes
       ? { ...article, rating: { helpful_yes, helpful_no } }

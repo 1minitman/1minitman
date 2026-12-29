@@ -22,6 +22,7 @@ import { fillMessage } from '@/lib/format';
 import { errorText, useTranslate } from '@/lib/i18n';
 import { usePreferencesStore } from '@/stores/preferences';
 import { useCaptureProtection } from '@/lib/capture-protection';
+import { useIsOnline } from '@/lib/network';
 
 /**
  * BL7 the Premium trial (MOD-10-MOB-03, P-0899; coordinator, 23 Dec 2026): the offer when
@@ -43,6 +44,8 @@ export default function Trial() {
   // P-1110: starting or keeping a plan on the web only while the link-out is allowed.
   const webApp = usePurchaseLinkOut();
   const [busy, setBusy] = useState(false);
+  // P-1167 (N7): cancelling needs the server (or the store), so offline it is off with the reason.
+  const offline = useIsOnline() === false;
   const [failure, setFailure] = useState<string | null>(null);
 
   const stage = trialStage(eligibility.data, eligibility.dataUpdatedAt);
@@ -116,9 +119,14 @@ export default function Trial() {
             label={t('billing.trial.cancel')}
             variant="secondary"
             testID="bl7.cancel"
-            disabled={busy || (storeTrial && !billing.data?.store_manage_url)}
+            disabled={busy || offline || (storeTrial && !billing.data?.store_manage_url)}
             onPress={() => void cancel()}
           />
+          {offline ? (
+            <Text variant="body-sm" muted testID="bl7.offline">
+              {t('error.no_connection')}
+            </Text>
+          ) : null}
         </View>
       );
     }

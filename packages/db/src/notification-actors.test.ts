@@ -39,6 +39,8 @@ const OTHER_ARGUMENTS: readonly NotificationArgument[] = [
   'minutes',
   'reference',
   'role',
+  // P-1179: W08's photos line (a count of photos, never a name).
+  'photos',
   'link',
 ];
 

@@ -5,6 +5,7 @@ import { PgBoss } from 'pg-boss';
 import { alertChannelsFromEnv, warnOffChannels } from './alerts/channels';
 import { ALERT_POLL_INTERVAL_MS, deliverAlerts } from './alerts/deliver';
 import { loadEnv } from './config/env';
+import { WORKER_OPTIONAL_FEATURES, warnOffFeatures } from './config/off-features';
 import { jobs, pendingJobs } from './jobs';
 import { postgresCatalogue } from './platform/catalogue';
 import { postgresFailureNotifier } from './platform/failure-notifier';
@@ -130,6 +131,10 @@ if (redis) {
     missing: ['REDIS_URL'],
   });
 }
+// P-1163 (TRX-937): each optional feature that is off says so once, outside local (names only).
+warnOffFeatures(env.APP_ENV, WORKER_OPTIONAL_FEATURES, process.env, (message, fields) =>
+  logger.warn(message, fields),
+);
 const heartbeat = redis
   ? startPollLoop({
       name: 'worker_heartbeat',

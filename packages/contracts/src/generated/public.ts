@@ -1006,6 +1006,181 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/v1/waitlist/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The unsubscribe link of a waitlist e-mail: to the website's page */
+        get: {
+            parameters: {
+                query?: {
+                    token?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description To `{PUBLIC_SITE_URL}/waitlist/unsubscribe`, with the token when it is well formed. Nothing changes. */
+                303: {
+                    headers: {
+                        /** @description The website's waitlist unsubscribe page. */
+                        Location: string;
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /** Leave the waitlist from the link in a waitlist e-mail */
+        post: {
+            parameters: {
+                query?: {
+                    /** @description The token from the unsubscribe link of a waitlist e-mail. */
+                    token?: components["schemas"]["WaitlistUnsubscribeToken"];
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["WaitlistUnsubscribeRequest"];
+                    "application/x-www-form-urlencoded": components["schemas"]["EmailOneClickBody"];
+                    "multipart/form-data": components["schemas"]["EmailOneClickBody"];
+                };
+            };
+            responses: {
+                /** @description Received, the same for every token. `Cache-Control: no-store`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["WaitlistUnsubscribed"];
+                    };
+                };
+                /** @description `bad_request`: Bad request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `ip_blocked`: IP blocked */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `unsupported_media_type`: Unsupported media type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `rate_limited`: Too many requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/public/v1/consent-receipts": {
         parameters: {
             query?: never;
@@ -1486,7 +1661,7 @@ export interface paths {
         put?: never;
         /**
          * A presigned upload into quarantine for a website form attachment
-         * @description The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43).
+         * @description The file is scanned before any form may attach it (rule 20). In production a PDF of safety evidence is refused (422) until the PDF sanitiser exists (GAP-MOD04-43). A story photo (`story_photo`, P-1179) runs the story share pipeline (`story_submission`) and is a JPEG (`web_uploads.mime_types.story_photo`) until images are re-encoded (DEC-036, GAP-MOD14-37).
          */
         post: {
             parameters: {
@@ -2295,7 +2470,7 @@ export interface paths {
         put?: never;
         /**
          * Share a couple’s story
-         * @description A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Photos are not taken yet (GAP-MOD15-30). Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.
+         * @description A story share ([WEB W27]) through the public form pipeline (`story_submission`), stored as a contact submission of kind `story` with one consent row per partner. Each partner gets W08 with their own link to confirm or decline, good for `stories.confirm_token_days` (7, [WEB §3.12]); neither is confirmed by sending the form. While either address already has a pending link, nothing is stored or sent and the answer is the same 202 with a reference shaped like a real one, so the form cannot be used to mail an address repeatedly or to learn whether it is in a story. Up to 3 clean `story_photo` uploads may come with it, only when the photos consent is ticked (P-1179, GAP-MOD15-30); they are attached to the submission and each partner’s W08 states how many there are. Nothing is published from here: an editor writes the story. Answers the `W-n` reference only.
          */
         post: {
             parameters: {
@@ -2346,7 +2521,7 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
-                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown */
+                /** @description `idempotency_key_reused`: Idempotency-Key reused; `idempotency_in_progress`: Request in progress; `cooldown`: Cooldown; `media_not_ready`: Media not ready */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -3442,6 +3617,19 @@ export interface components {
             /** @description From the confirmation e-mail (W01). */
             token: string;
         };
+        WaitlistUnsubscribed: {
+            /** @enum {string} */
+            status: "received";
+        };
+        /** @description The token from the unsubscribe link of a waitlist e-mail. */
+        WaitlistUnsubscribeToken: string;
+        WaitlistUnsubscribeRequest: {
+            token: components["schemas"]["WaitlistUnsubscribeToken"];
+        };
+        EmailOneClickBody: {
+            /** @enum {string} */
+            "List-Unsubscribe": "One-Click";
+        };
         ConsentReceiptCreate: {
             /**
              * Format: uuid
@@ -3564,7 +3752,7 @@ export interface components {
             bytes: number;
         };
         /** @enum {string} */
-        WebUploadPurpose: "contact_attachment" | "safety_evidence" | "cv";
+        WebUploadPurpose: "contact_attachment" | "safety_evidence" | "cv" | "story_photo";
         ContactReceipt: {
             /** @description `W-n` for a contact submission, `SR-n` for a safety report. */
             reference: string;
@@ -3692,6 +3880,8 @@ export interface components {
             city: string;
             how_you_met: string;
             consents: components["schemas"]["StoryConsents"];
+            /** @description P-1179 (GAP-MOD15-30, [WEB W27]): up to 3 photos from `POST /public/v1/uploads` (purpose `story_photo`), each unused, clean and listed once. Only with `consents.photos` (422 otherwise); a file not yet clean is 409 `media_not_ready`. Each partner’s W08 states how many photos the story includes. */
+            photo_ids?: string[];
             /** @enum {string} */
             locale: "en" | "pcm" | "fr";
         };
@@ -3745,10 +3935,6 @@ export interface components {
         EmailUnsubscribeToken: string;
         EmailUnsubscribeRequest: {
             token: components["schemas"]["EmailUnsubscribeToken"];
-        };
-        EmailOneClickBody: {
-            /** @enum {string} */
-            "List-Unsubscribe": "One-Click";
         };
         /** @description The plans, plus the active compare rows by `sort`; a row whose feature flag is off is left out. */
         PublicPlanList: {

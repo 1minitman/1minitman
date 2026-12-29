@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { WIDTHS, violations } from './support/axe';
+import { WIDTHS, ruleFindings, violations } from './support/axe';
 import {
   CODES,
   GOOD_CODE,
@@ -1057,6 +1057,49 @@ test.describe('accessibility', () => {
       await page.goto('/invite/old-token');
       await expect(page.getByTestId('invite.problem')).toBeVisible();
       expect(await violations(page)).toEqual([]);
+    });
+  }
+
+  // P-1181 (P-1174 sweep, axe best practice `region`): on all seven pages before sign-in the
+  // environment badge is in the banner and the "authorised staff only" line in the contentinfo,
+  // so no content sits outside a landmark.
+  for (const width of [1280, 390]) {
+    test(`P-1181: the pages before sign-in keep all content in landmarks at ${width} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      const expectLandmarks = async (path: RegExp) => {
+        await expect(page).toHaveURL(path);
+        await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+        await expect(page.getByRole('banner')).toHaveCount(1);
+        await expect(page.getByRole('main')).toHaveCount(1);
+        await expect(page.getByRole('contentinfo')).toHaveText(
+          'Authorised staff only. Every action is recorded.',
+        );
+        expect(await ruleFindings(page, ['region'])).toEqual([]);
+      };
+      await open(page, '/sign-in', { session: 'none', factors: [totpFactor()] });
+      await expectLandmarks(/\/sign-in$/);
+      await fillSignIn(page);
+      await expectLandmarks(/\/sign-in\/mfa$/);
+
+      await page.goto('/invite/good-token');
+      await expectLandmarks(/\/enrol\/password$/);
+      await page.getByTestId('password.new').fill(GOOD_PASSWORD);
+      await page.getByTestId('password.submit').click();
+      await expectLandmarks(/\/enrol\/mfa$/);
+      await page.getByTestId('factor.app.label').fill('Phone');
+      await page.getByTestId('factor.app.start').click();
+      await expect(page.getByTestId('factor.qr')).toBeVisible();
+      await page.getByTestId('factor.code').fill(GOOD_CODE);
+      await page.getByTestId('factor.confirm').click();
+      await expectLandmarks(/\/enrol\/recovery-codes$/);
+
+      await page.goto('/invite/old-token');
+      await expect(page.getByTestId('invite.problem')).toBeVisible();
+      await expectLandmarks(/\/invite\/old-token$/);
+      await page.goto('/signed-out?reason=access-changed');
+      await expectLandmarks(/\/signed-out/);
     });
   }
 

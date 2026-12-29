@@ -9,7 +9,13 @@ export type SetUpLink = 'welcome' | 'help' | 'terms' | 'privacy' | 'guidelines' 
 
 export type SetUpLinks = Partial<Record<SetUpLink, string>>;
 
-export const SETUP_LINKS: SetUpLinks = { location: '/location' };
+export const SETUP_LINKS: SetUpLinks = {
+  location: '/location',
+  // LG1–LG3, read-only (P-1111, TRX-885).
+  terms: '/legal/terms',
+  privacy: '/legal/privacy',
+  guidelines: '/legal/guidelines',
+};
 
 /** The route a link opens, or null while its screen is not built yet. */
 export const setUpLinkFor = (link: SetUpLink, links: SetUpLinks = SETUP_LINKS) =>

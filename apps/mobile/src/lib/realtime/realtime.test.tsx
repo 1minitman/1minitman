@@ -26,6 +26,7 @@ const fakeSocket = () => {
     stop: jest.fn(),
     networkChanged: jest.fn(),
     send: jest.fn(),
+    notify: jest.fn(),
   } satisfies SocketClient;
 };
 
@@ -66,6 +67,20 @@ test('signed in and in front: started; background pauses, front resumes; offline
   await act(async () => useNetworkStore.setState({ online: false }));
   await act(async () => useNetworkStore.setState({ online: true }));
   expect(socket.networkChanged.mock.calls).toEqual([[false], [true]]);
+});
+
+test('P-1165: a new connection while online reaches it as a switch; the first known type does not', async () => {
+  const socket = fakeSocket();
+  useNetworkStore.setState({ online: true, type: null });
+  await show(socket);
+  await act(async () => useNetworkStore.setState({ type: 'wifi' }));
+  expect(socket.networkChanged).not.toHaveBeenCalled();
+  await act(async () => useNetworkStore.setState({ type: 'cellular' }));
+  expect(socket.networkChanged.mock.calls).toEqual([[true, true]]);
+  // Offline then back on another connection: the online change says it all, once.
+  await act(async () => useNetworkStore.setState({ online: false, type: 'none' }));
+  await act(async () => useNetworkStore.setState({ online: true, type: 'wifi' }));
+  expect(socket.networkChanged.mock.calls).toEqual([[true, true], [false], [true]]);
 });
 
 test('signing out stops it; signed out, it never starts', async () => {

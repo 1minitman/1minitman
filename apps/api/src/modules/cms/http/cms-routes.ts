@@ -6,6 +6,7 @@ import {
   adminCmsInvestorDocumentRoutes,
   adminCmsJobRoutes,
   adminCmsJournalArticleRoutes,
+  adminCmsPageQrRoute,
   adminCmsPageRoutes,
   adminCmsPressRoutes,
   adminCmsSectionsGetRoute,
@@ -21,6 +22,7 @@ import type { AppEnv } from '../../../platform/http/context';
 import type { Router } from '../../../platform/http/router';
 import { idempotent, type IdempotencyStore } from '../../../platform/idempotency';
 import { auditContextFrom } from '../../admin-access';
+import { campaignQrSvg, campaignQrUrl, QR_URL_MAX } from '../domain/campaign-qr';
 import type { ContentTable } from '../domain/content';
 import {
   type CmsStore,
@@ -42,6 +44,8 @@ export interface CmsAdminDeps {
   idempotency: IdempotencyStore;
   /** Absent (documents, tests of other modules): every route refuses with 503. */
   store?: CmsStore;
+  /** `PUBLIC_SITE_URL`, the base of a campaign QR's short URL (P-1177). Absent: that route is 503. */
+  siteUrl?: string;
 }
 
 const down = (): Promise<never> => Promise.reject(new ProblemError('dependency_unavailable'));
@@ -263,6 +267,35 @@ export const mountCmsAdminRoutes = (router: Router, deps: CmsAdminDeps): Router 
     if (!result) throw new ProblemError('not_found');
     setETag(c, String(result.page.etag));
     return c.json(result as never, 200);
+  });
+
+  // The campaign QR export [WEB W40] (P-1177, TRX-951; GAP-MOD15-07). A read: not audited.
+  router.on('GET', '/cms/pages/:id/qr', guards.requireAdmin('content.manage'));
+  router.openapi(adminCmsPageQrRoute, async (c) => {
+    const page = await store.get('site_pages', c.req.valid('param').id);
+    if (!page) throw new ProblemError('not_found');
+    const code = typeof page.campaign_code === 'string' ? page.campaign_code : '';
+    if (!code) {
+      throw new ProblemError('illegal_state', { detail: 'The page has no campaign_code.' });
+    }
+    if (!deps.siteUrl) throw new ProblemError('dependency_unavailable');
+    const url = campaignQrUrl(deps.siteUrl, code);
+    if (url.length > QR_URL_MAX) {
+      throw new ProblemError('validation', {
+        errors: [
+          {
+            path: 'campaign_code',
+            code: 'too_long',
+            message: `The QR URL would be ${url.length} characters; at most ${QR_URL_MAX}`,
+          },
+        ],
+      });
+    }
+    return c.body(campaignQrSvg(url), 200, {
+      'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="qr-${code}.svg"`,
+    }) as never;
   });
 
   router.on(

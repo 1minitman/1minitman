@@ -1,6 +1,7 @@
 import { size } from '@1minitman/tokens';
 import { Button, PairMark, Text, useThemeColor } from '@1minitman/ui-native';
 import Feather from '@expo/vector-icons/Feather';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -10,7 +11,7 @@ import { appInfo } from '@/lib/app-info';
 import { toAppError } from '@/lib/errors';
 import { useHaptic } from '@/lib/haptics';
 import { useTranslate } from '@/lib/i18n';
-import { askForPush, pushToken } from '@/lib/permissions/notifications';
+import { PUSH_ACCESS_KEY, askForPush, pushToken } from '@/lib/permissions/notifications';
 import { registerPushToken } from '@/lib/sign-up/setup-calls';
 
 /** Where C7 returns when it was not opened from another screen: My Specs. */
@@ -64,7 +65,7 @@ const Sample = ({
 /**
  * C7 · Notifications (M-C7 board, MOD-03-MOB-05): the push primer. Not part of sign-up: push is
  * asked in context at the first match (MOD-11 rule 11), so it has no progress bar and D5 opens it
- * (through the link map, once D5 exists). "Turn on notifications" asks the system, then registers
+ * ("Get notified when … replies", P-1192) while push has never been asked. "Turn on notifications" asks the system, then registers
  * this device's token with what was allowed (`POST /v1/me/push-tokens`; a refusal is registered
  * too, so NT1 can say "Off in phone settings"). Without a token (GAP-MOD03-106) nothing is
  * registered. "Not now" and Back return where it was opened from. The plan's discreet-mode
@@ -77,6 +78,7 @@ export const NotificationsScreen = ({
 }) => {
   const t = useTranslate();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const tap = useHaptic('selection');
   const fg = useThemeColor('fg');
   const [saving, setSaving] = useState(false);
@@ -93,6 +95,8 @@ export const NotificationsScreen = ({
     setFormError(null);
     try {
       const permission = await askForPush();
+      // P-1192: the system has answered, so D5 (under this screen) reads it again and drops its link.
+      void queryClient.invalidateQueries({ queryKey: PUSH_ACCESS_KEY });
       const token = await pushToken();
       if (token && platform) {
         await registerPushToken({ token, platform, os_permission: permission });

@@ -43,6 +43,7 @@ const mockUpload = {
   state: null as UploadState | null,
   busy: false,
   start: jest.fn(),
+  cancel: jest.fn(),
   dismiss: jest.fn(),
 };
 jest.mock('@/lib/use-media-upload', () => ({ useMediaUpload: () => mockUpload }));
@@ -157,6 +158,9 @@ describe('PM1 Edit profile', () => {
     mockUpload.busy = true;
     await withQueries();
     expect(await screen.findByTestId('pm1.upload.uploading')).toHaveTextContent('Uploading… 42%');
+    // P-1185 (TRX-959): it can be stopped from its row.
+    await fireEvent.press(screen.getByTestId('pm1.upload.cancel'));
+    expect(mockUpload.cancel).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByTestId('pm1.empty.photo.0'));
     expect(mockUpload.start).not.toHaveBeenCalled();
     expect(screen.getByTestId('pm1.empty.photo.0').props.accessibilityState).toEqual({
@@ -292,7 +296,10 @@ describe('PM1 Edit profile', () => {
       await fireEvent.press(screen.getByTestId(row));
       expect(mockRouter.push).toHaveBeenLastCalledWith('/profile/about');
     }
-    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(3);
+    // P3 (P-1190): Partner preferences opens P3, as from D17.
+    await fireEvent.press(screen.getByTestId('pm1.partnerPreferences'));
+    expect(mockRouter.push).toHaveBeenLastCalledWith('/upgrade/preferences');
+    expect(screen.getAllByText('›', { includeHiddenElements: true })).toHaveLength(4);
   });
 
   it('a verified member has Lifestyle and Career, noted while Premium is not held (P-0924)', async () => {

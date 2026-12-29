@@ -17,7 +17,11 @@ import { usePreferencesStore } from '@/stores/preferences';
 type Rule = 'adult' | 'terms' | 'guidelines';
 const RULES: readonly Rule[] = ['adult', 'terms', 'guidelines'];
 
-/** A legal page's name: a link while its screen exists (link map), else plain words. */
+/**
+ * A legal page's name: a link to LG1–LG3 while its screen exists (link map, P-1111), else plain
+ * words. Inside a checkbox row a screen reader does not reach it, so the row also offers each
+ * document as an action (`RuleRow`'s `documents`).
+ */
 const LegalName = ({ link, label }: { link: SetUpLink; label: string }) => {
   const router = useRouter();
   const route = setUpLinkFor(link);
@@ -42,6 +46,7 @@ const RuleRow = ({
   label,
   hint,
   testID,
+  documents = [],
 }: {
   checked: boolean;
   onToggle: () => void;
@@ -49,14 +54,28 @@ const RuleRow = ({
   label: string;
   hint: string;
   testID: string;
+  /** The documents the row names, each a screen-reader action that opens it (P-1111). */
+  documents?: readonly { link: SetUpLink; label: string }[];
 }) => {
   const inverse = useThemeColor('bg');
+  const router = useRouter();
+  const opens = documents.flatMap((document) => {
+    const route = setUpLinkFor(document.link);
+    return route ? [{ name: document.link, label: document.label, route }] : [];
+  });
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ checked }}
+      accessibilityActions={
+        opens.length > 0 ? opens.map(({ name, label: text }) => ({ name, label: text })) : undefined
+      }
+      onAccessibilityAction={(event) => {
+        const open = opens.find((item) => item.name === event.nativeEvent.actionName);
+        if (open) router.push(open.route);
+      }}
       onPress={onToggle}
       className={`flex-row items-start gap-3 rounded-sm p-4 ${
         checked ? 'border-2 border-fg' : 'border border-border-strong'
@@ -210,6 +229,10 @@ export const RulesScreen = () => {
           }
           label={termsLabel}
           hint={t('auth.setUp.rules.termsHint')}
+          documents={[
+            { link: 'terms', label: terms },
+            { link: 'privacy', label: privacy },
+          ]}
           testID="rules.terms"
         />
         <RuleRow
@@ -223,6 +246,7 @@ export const RulesScreen = () => {
           }
           label={guidelinesLabel}
           hint={t('auth.setUp.rules.guidelinesHint')}
+          documents={[{ link: 'guidelines', label: guidelines }]}
           testID="rules.guidelines"
         />
       </View>

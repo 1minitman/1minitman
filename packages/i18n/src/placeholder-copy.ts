@@ -5,8 +5,11 @@
  * owner's text replaces it (those gaps block production). Replacing a key's text removes it here.
  */
 export const PLACEHOLDER_COPY = {
-  // GAP-MOD02-10: 30 (P-1016, the console's own wording for API refusals; P-1056, A35's
-  // fail-closed switch; English only)
+  // GAP-MOD02-10: 66 (P-1016, the console's own wording for API refusals; P-1056, A35's
+  // fail-closed switch; P-1201, A27's audience and staff help; P-1208, A27's "No, then chat" count;
+  // P-1203, A19's flagged store trials; P-1043, the export link's life, now at most an hour and set
+  // by a key, so without a number; P-1209, A21's price warnings and approval notice; English only)
+  'admin.audit_export.link_life': 'GAP-MOD02-10',
   'admin.common.problem_already_decided': 'GAP-MOD02-10',
   'admin.common.problem_already_paid': 'GAP-MOD02-10',
   'admin.common.problem_already_requested': 'GAP-MOD02-10',
@@ -32,11 +35,49 @@ export const PLACEHOLDER_COPY = {
   'admin.common.problem_trial_already_used': 'GAP-MOD02-10',
   'admin.common.problem_verification_required': 'GAP-MOD02-10',
   'admin.common.problem_window_closed': 'GAP-MOD02-10',
+  'admin.help.column_no_then_chat': 'GAP-MOD02-10',
+  'admin.help.no_then_chat_value': 'GAP-MOD02-10',
+  'admin.help.no_then_chat_note': 'GAP-MOD02-10',
   'admin.rate_limits.change_if_down': 'GAP-MOD02-10',
   'admin.rate_limits.column_if_down': 'GAP-MOD02-10',
   'admin.rate_limits.error_unchanged': 'GAP-MOD02-10',
   'admin.rate_limits.if_down_allow': 'GAP-MOD02-10',
   'admin.rate_limits.if_down_refuse': 'GAP-MOD02-10',
+  // P-1201 (TRX-975): A27's audience and the console's staff help page (UIU-035)
+  'admin.shell.shortcuts': 'GAP-MOD02-10',
+  'admin.help.audience': 'GAP-MOD02-10',
+  'admin.help.audience_member': 'GAP-MOD02-10',
+  'admin.help.audience_staff': 'GAP-MOD02-10',
+  'admin.help.audience_hint': 'GAP-MOD02-10',
+  'admin.help.audience_republish': 'GAP-MOD02-10',
+  'admin.staff_help.title': 'GAP-MOD02-10',
+  'admin.staff_help.description': 'GAP-MOD02-10',
+  'admin.staff_help.caption': 'GAP-MOD02-10',
+  'admin.staff_help.column_article': 'GAP-MOD02-10',
+  'admin.staff_help.column_language': 'GAP-MOD02-10',
+  'admin.staff_help.column_reviewed': 'GAP-MOD02-10',
+  'admin.staff_help.open': 'GAP-MOD02-10',
+  'admin.staff_help.open_label': 'GAP-MOD02-10',
+  'admin.staff_help.empty': 'GAP-MOD02-10',
+  'admin.staff_help.load_failed': 'GAP-MOD02-10',
+  'admin.staff_help.article': 'GAP-MOD02-10',
+  'admin.staff_help.article_failed': 'GAP-MOD02-10',
+  'admin.staff_help.not_found': 'GAP-MOD02-10',
+  'admin.staff_help.steps': 'GAP-MOD02-10',
+  'admin.staff_help.reviewed': 'GAP-MOD02-10',
+  // P-1203 (TRX-977): A19's flagged store trials (GAP-MOD10-41)
+  'admin.billing.column_trial_flag': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_any': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_trial_already_used': 'GAP-MOD02-10',
+  'admin.billing.trial_flag_identity_unavailable': 'GAP-MOD02-10',
+  'admin.billing.store_trial_flagged': 'GAP-MOD02-10',
+  // P-1209 (MOD-10-ADM-03): A21's "Not set" store id, lower-amount warning and approval notice
+  'admin.plans.not_set': 'GAP-MOD02-10',
+  'admin.plans.tbd_warning': 'GAP-MOD02-10',
+  'admin.plans.lower_warning': 'GAP-MOD02-10',
+  'admin.plans.approval_note': 'GAP-MOD02-10',
+  'admin.plans.step_up_create': 'GAP-MOD02-10',
+  'admin.plans.step_up_close': 'GAP-MOD02-10',
   // GAP-MOD10-15: 26
   'compare.calls_audio_video': 'GAP-MOD10-15',
   'compare.discovery_incognito': 'GAP-MOD10-15',
@@ -129,7 +170,9 @@ export const PLACEHOLDER_COPY = {
   'invoice.subtotal': 'GAP-MOD10-120',
   'invoice.title': 'GAP-MOD10-120',
   'invoice.total': 'GAP-MOD10-120',
-  // GAP-MOD15-35: 6 (P-1084, the website's own wording: meta description, image alts, landmark labels)
+  // GAP-MOD15-35: 7 (P-1084, the website's own wording: meta description, image alts, landmark labels;
+  // P-1175, the maintenance time's zone pattern "{time} WAT (UTC+1), {day}")
+  'site.banner.until_time': 'GAP-MOD15-35',
   'site.footer.navLabel': 'GAP-MOD15-35',
   'site.header.homeLabel': 'GAP-MOD15-35',
   'site.header.navLabel': 'GAP-MOD15-35',
@@ -163,6 +206,29 @@ export const PLACEHOLDER_COPY = {
   // GAP-MOD10-122: 2 (P-1110, the words when the app offers no web purchase or payment link)
   'billing.purchase.unavailable': 'GAP-MOD10-122',
   'billing.payment.manageOnWeb': 'GAP-MOD10-122',
+  // GAP-MOD16-68: 2 (P-1111, the legal viewer's version and effective-date lines)
+  'legal.version': 'GAP-MOD16-68',
+  'legal.versionEffective': 'GAP-MOD16-68',
+  // GAP-MOD03-118: 1 (P-1184, the notice for changes a sign-out deleted unsent)
+  'offline.dropped.signOut': 'GAP-MOD03-118',
+  // GAP-MOD07-52: 6 (P-1189, D17's DISCOVERY rows: the section, Show distance and Incognito)
+  'settings.discovery': 'GAP-MOD07-52',
+  'settings.showDistance': 'GAP-MOD07-52',
+  'settings.showDistanceHint': 'GAP-MOD07-52',
+  'settings.incognito': 'GAP-MOD07-52',
+  'settings.incognitoHint': 'GAP-MOD07-52',
+  'settings.incognitoGold': 'GAP-MOD07-52',
+  // GAP-MOD03-119: 2 (P-1186, D17's data saver switch: its label and hint)
+  'settings.dataSaver': 'GAP-MOD03-119',
+  'settings.dataSaverHint': 'GAP-MOD03-119',
+  // GAP-MOD15-38: 1 (P-1179, W08's line on how many photos a shared story includes)
+  'w08.photos': 'GAP-MOD15-38',
+  // GAP-MOD08-70: 4 (P-1192, the microphone primer before the system prompt and Open Settings after a
+  // refusal, in PM8, D9 and MF2)
+  'voice.primer.body': 'GAP-MOD08-70',
+  'voice.primer.allow': 'GAP-MOD08-70',
+  'voice.primer.notNow': 'GAP-MOD08-70',
+  'voice.openSettings': 'GAP-MOD08-70',
 } as const satisfies Record<string, PlaceholderGap>;
 
 /** The copy gaps a placeholder may wait on. */
@@ -175,6 +241,18 @@ export type PlaceholderGap =
   | 'GAP-STD17-05'
   // P-1110: in-app purchase unavailable wording, raised by api-coordinator on 26 Dec 2026.
   | 'GAP-MOD10-122'
+  // P-1111: the legal viewer's version lines, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD16-68'
+  // P-1184: the sign-out's unsent-changes notice, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD03-118'
+  // P-1189: D17's DISCOVERY rows, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD07-52'
+  // P-1186: D17's data saver switch, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD03-119'
+  // P-1179: W08's story photos line, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD15-38'
+  // P-1192: the microphone primer and Open Settings, raised by api-coordinator on 28 Dec 2026.
+  | 'GAP-MOD08-70'
   // P-1016: the console's own wording (English only), ruled by api-coordinator on 25 Dec 2026.
   | 'GAP-MOD02-10'
   // P-1083: the invoice PDF's wording, ruled by api-coordinator on 26 Dec 2026.

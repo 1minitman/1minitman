@@ -199,6 +199,8 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
       const body = (await read.json()) as Record<string, unknown>;
       expect(body.version).toBe(1);
       expect(body).not.toHaveProperty('step_shape');
+      // P-1204 (GAP-MOD09-93): nothing waiting yet.
+      expect(body.pending_approval_id).toBeNull();
 
       // No If-Match: 428; a stale one: 412; a ladder that breaks rule 27: 422.
       expect((await call(lead, 'PUT', { ladder: ladder(1), reason })).status).toBe(428);
@@ -215,6 +217,11 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
       const { approval_id: approvalId } = (await asked.json()) as { approval_id: string };
       // Asked, not done.
       expect((await stored()).version).toBe(1);
+      // P-1204 (GAP-MOD09-93): the read names the change waiting, so A16 sends no second one.
+      const waiting = async () =>
+        ((await (await call(lead, 'GET')).json()) as { pending_approval_id: string | null })
+          .pending_approval_id;
+      expect(await waiting()).toBe(approvalId);
       const actor = (who: Who) => ({
         caller: { ip: '203.0.113.9', userAgent: 'ladder-test' },
         adminId: who.adminId,
@@ -233,6 +240,8 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         { action: 'ban' },
       ]);
       expect((await call(lead, 'GET')).headers.get('etag')).toBe('"2"');
+      // Approved and done: nothing waits.
+      expect(await waiting()).toBeNull();
       const audit = await database.db.execute<{ action: string }>(sql`
         SELECT action FROM admin_audit_log WHERE target_id = ${LADDER_KEY}
            AND admin_id IN (${lead.adminId}::uuid, ${second.adminId}::uuid) ORDER BY id`);
@@ -240,6 +249,15 @@ describe.skipIf(!url)('the sanctions ladder on PostgreSQL', () => {
         'sanctions.ladder.update.request',
         'sanctions.ladder.update',
       ]);
+      // One past its expiry can no longer be approved, so it does not count as waiting.
+      const late = await call(lead, 'PUT', { ladder: ladder(2), reason }, '"2"');
+      expect(late.status).toBe(202);
+      const lateId = ((await late.json()) as { approval_id: string }).approval_id;
+      expect(await waiting()).toBe(lateId);
+      await database.db.execute(sql`
+        UPDATE admin_approvals SET expires_at = now() - interval '1 second'
+         WHERE id = ${lateId}::uuid`);
+      expect(await waiting()).toBeNull();
     });
   });
 

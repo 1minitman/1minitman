@@ -1,5 +1,6 @@
 import {
   CONTENT_STATUSES,
+  HELP_AUDIENCES,
   HELP_CATEGORY_KEY_PATTERN,
   HELP_I18N_KEY_PATTERN,
   HELP_PLANS,
@@ -8,6 +9,8 @@ import {
   type AdminHelpArticleSchema,
   type AdminHelpArticleSummarySchema,
   type AdminHelpCategorySchema,
+  type AdminStaffHelpArticleSchema,
+  type AdminStaffHelpArticleSummarySchema,
 } from '@1minitman/contracts';
 import type { z } from 'zod';
 
@@ -16,6 +19,8 @@ import type { z } from 'zod';
 // draft → in review → (native review for pcm and fr) → approved → published → archived. The API
 // holds every rule (the last editor cannot approve or publish; a safety article needs
 // content.review_safety); the console says so before the agent presses, never instead.
+// P-1201 (TRX-975, TRX-108): each article is for members (the app, the website) or for staff (the
+// console's Help page, every signed-in admin); A27 writes and filters the audience.
 
 export type HelpCategory = z.infer<typeof AdminHelpCategorySchema>;
 export type HelpArticleSummary = z.infer<typeof AdminHelpArticleSummarySchema>;
@@ -24,8 +29,11 @@ export type ContentStatus = (typeof CONTENT_STATUSES)[number];
 export type HelpLocale = 'en' | 'pcm' | 'fr';
 export type HelpPlan = (typeof HELP_PLANS)[number];
 export type HelpPlatform = (typeof HELP_PLATFORMS)[number];
+export type HelpAudience = (typeof HELP_AUDIENCES)[number];
+export type StaffHelpArticleSummary = z.infer<typeof AdminStaffHelpArticleSummarySchema>;
+export type StaffHelpArticle = z.infer<typeof AdminStaffHelpArticleSchema>;
 
-export { CONTENT_STATUSES, HELP_PLANS, HELP_PLATFORMS };
+export { CONTENT_STATUSES, HELP_AUDIENCES, HELP_PLANS, HELP_PLATFORMS };
 export const HELP_LOCALES: readonly HelpLocale[] = ['en', 'pcm', 'fr'];
 
 /** The articles page's URL filters. */
@@ -33,6 +41,7 @@ export interface HelpSearch {
   status?: ContentStatus;
   category?: string;
   locale?: HelpLocale;
+  audience?: HelpAudience;
 }
 
 export const helpSearch = (raw: Record<string, unknown>): HelpSearch => {
@@ -44,6 +53,9 @@ export const helpSearch = (raw: Record<string, unknown>): HelpSearch => {
     search.category = raw.category;
   }
   if (HELP_LOCALES.includes(raw.locale as HelpLocale)) search.locale = raw.locale as HelpLocale;
+  if (HELP_AUDIENCES.includes(raw.audience as HelpAudience)) {
+    search.audience = raw.audience as HelpAudience;
+  }
   return search;
 };
 
@@ -135,6 +147,7 @@ export interface ArticleForm {
   slug: string;
   locale: HelpLocale;
   title: string;
+  audience: HelpAudience;
   summary: string;
   /** One step a line, as the editor shows them. */
   steps: string;
@@ -154,6 +167,7 @@ export const emptyArticleForm = (over: Partial<ArticleForm> = {}): ArticleForm =
   slug: '',
   locale: 'en',
   title: '',
+  audience: 'member',
   summary: '',
   steps: '',
   body: '',
@@ -172,6 +186,7 @@ export const articleForm = (article: HelpArticle): ArticleForm => ({
   slug: article.slug,
   locale: article.locale,
   title: article.title,
+  audience: article.audience,
   summary: article.summary ?? '',
   steps: article.steps.filter((step): step is string => typeof step === 'string').join('\n'),
   body: article.body_md ?? '',
@@ -244,6 +259,7 @@ const orNull = (text: string) => text.trim() || null;
 const articleFields = (form: ArticleForm) => ({
   category_key: form.category,
   title: form.title.trim(),
+  audience: form.audience,
   summary: orNull(form.summary),
   steps: stepsOf(form.steps),
   body_md: orNull(form.body),
@@ -274,6 +290,7 @@ export const articlePatch = (article: HelpArticle, form: ArticleForm) => {
   const was: Record<keyof typeof fields, unknown> = {
     category_key: article.category_key,
     title: article.title,
+    audience: article.audience,
     summary: article.summary,
     steps: article.steps,
     body_md: article.body_md,

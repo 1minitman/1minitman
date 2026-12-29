@@ -6316,6 +6316,174 @@
         }
       }
     },
+    "/admin/v1/cms/pages/{id}/qr": {
+      "get": {
+        "tags": [
+          "Admin CMS"
+        ],
+        "security": [
+          {
+            "adminSession": []
+          }
+        ],
+        "x-rate-limit-policy": null,
+        "summary": "A campaign page's printable QR code",
+        "description": "An SVG of the QR code for the page's campaign, to print. It encodes `{PUBLIC_SITE_URL}/get?src=qr&campaign={campaign_code}`, so a scan goes through `/get` and is counted as `qr_scan{campaign}` [WEB W40]; the URL is printed under the code. Error correction M, a quiet zone of 4 modules, Ink on Paper [WEB W07]. Any status: a poster is printed before its page publishes. A page with no `campaign_code` is 409 `illegal_state`; a URL longer than 100 characters (the site URL is too long) is 422; no site URL configured is 503. Served as an attachment, `qr-{campaign_code}.svg`, never cached. Not audited: a read of public content.",
+        "x-admin-permission": "content.manage",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The QR code.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "required": true
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "description": "attachment; filename=\"qr-{campaign_code}.svg\""
+                },
+                "required": true,
+                "description": "attachment; filename=\"qr-{campaign_code}.svg\""
+              }
+            },
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthenticated`: Not signed in; `session_expired`: Session expired",
+            "x-problem-codes": [
+              "unauthenticated",
+              "session_expired"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required",
+            "x-problem-codes": [
+              "suspended",
+              "password_change_required",
+              "mfa_enrolment_required",
+              "ip_not_allowed",
+              "device_required",
+              "permission"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_found`: Not found",
+            "x-problem-codes": [
+              "not_found"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`illegal_state`: Illegal state",
+            "x-problem-codes": [
+              "illegal_state"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: Validation failed",
+            "x-problem-codes": [
+              "validation"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "423": {
+            "description": "`locked`: Locked",
+            "x-problem-codes": [
+              "locked"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "`internal`: Internal error",
+            "x-problem-codes": [
+              "internal"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`dependency_unavailable`: Dependency unavailable",
+            "x-problem-codes": [
+              "dependency_unavailable"
+            ],
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/v1/cms/preview-links": {
       "post": {
         "tags": [
@@ -9388,6 +9556,20 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "`true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178)."
+            },
+            "required": false,
+            "description": "`true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178).",
+            "name": "unsubscribed",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "minLength": 1,
               "maxLength": 200
             },
@@ -12252,248 +12434,6 @@
         ],
         "additionalProperties": false
       },
-      "AdminCmsMedia": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "image",
-              "illustration",
-              "svg",
-              "video",
-              "document",
-              "font",
-              "zip"
-            ]
-          },
-          "mime_type": {
-            "type": "string"
-          },
-          "bytes": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "width": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "height": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "alt_text_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "decorative": {
-            "type": "boolean"
-          },
-          "caption_key": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "credit": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licence": {
-            "type": "string",
-            "enum": [
-              "CC0",
-              "CC-BY",
-              "commercial",
-              "owned",
-              "model_release"
-            ]
-          },
-          "licence_url": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "licence_ref": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "consent_ref": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "model_release_ref": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "is_real_member_or_model": {
-            "type": "boolean"
-          },
-          "focal_point": {
-            "type": [
-              "object",
-              "null"
-            ],
-            "properties": {
-              "x": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
-              },
-              "y": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 1
-              }
-            },
-            "required": [
-              "x",
-              "y"
-            ]
-          },
-          "dark_variant_id": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "renditions": {
-            "type": "array",
-            "items": {}
-          },
-          "internal_only": {
-            "type": "boolean"
-          },
-          "expires_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "archived_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "uploading",
-              "ready",
-              "rejected"
-            ]
-          },
-          "processed_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "processing_attempts": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 3
-          },
-          "last_error": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "version": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "etag": {
-            "type": "string"
-          },
-          "uploaded_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "usage_count": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "How many content fields name the item."
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "mime_type",
-          "bytes",
-          "width",
-          "height",
-          "alt_text_key",
-          "decorative",
-          "caption_key",
-          "credit",
-          "source_url",
-          "licence",
-          "licence_url",
-          "licence_ref",
-          "consent_ref",
-          "model_release_ref",
-          "is_real_member_or_model",
-          "focal_point",
-          "dark_variant_id",
-          "renditions",
-          "internal_only",
-          "expires_at",
-          "archived_at",
-          "status",
-          "processed_at",
-          "processing_attempts",
-          "last_error",
-          "version",
-          "etag",
-          "uploaded_by",
-          "created_at",
-          "updated_at",
-          "usage_count"
-        ]
-      },
       "AdminCmsMediaComplete": {
         "type": "object",
         "properties": {
@@ -13205,6 +13145,14 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "unsubscribed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the person left the list by the link in a waitlist e-mail (P-1178); no waitlist mail or invite reaches them while set. A fresh join clears it."
           }
         },
         "required": [
@@ -13220,7 +13168,8 @@
           "created_at",
           "confirmed_at",
           "invited_at",
-          "notified_at"
+          "notified_at",
+          "unsubscribed_at"
         ]
       },
       "WaitlistStatus": {
@@ -13317,6 +13266,14 @@
               "to": {
                 "type": "string",
                 "format": "date-time"
+              },
+              "unsubscribed": {
+                "type": "string",
+                "enum": [
+                  "true",
+                  "false"
+                ],
+                "description": "`true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178)."
               }
             },
             "default": {},
@@ -13327,6 +13284,11 @@
             "enum": [
               "csv"
             ]
+          },
+          "include_unsubscribed": {
+            "type": "boolean",
+            "default": false,
+            "description": "Entries that left the list are left out unless this is true (P-1178); the reason says why they are needed. `filters.unsubscribed` = `true` needs it."
           },
           "reason": {
             "type": "string",

@@ -253,17 +253,23 @@ export interface UploadPorts {
     /** P4, GD4 (P-0924): the plan being upgraded to (P-0886); its cap applies. */
     upgrade_plan?: UpgradePlan;
   }) => Promise<MediaUpload>;
-  /** The `PUT` to the presigned URL; rejects on a network failure or a non-2xx answer. */
+  /**
+   * The `PUT` to the presigned URL; rejects on a network failure or a non-2xx answer, and stops
+   * when `signal` aborts (P-1185).
+   */
   put: (
     upload: MediaUpload,
     bytes: ArrayBuffer,
     onProgress: (sent: number) => void,
+    signal?: AbortSignal,
   ) => Promise<void>;
   /** `POST /v1/media/{id}/complete`. */
   complete: (mediaId: string) => Promise<MediaAssetState>;
   online: () => boolean;
-  waitOnline: () => Promise<void>;
-  sleep: (ms: number) => Promise<void>;
+  /** Resolves when the phone is back online; rejects, and stops listening, when `signal` aborts. */
+  waitOnline: (signal?: AbortSignal) => Promise<void>;
+  /** Resolves after `ms`; rejects early when `signal` aborts. */
+  sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   now: () => number;
 }
 
@@ -277,21 +283,64 @@ export type UploadState =
 
 export const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000] as const;
 
+/**
+ * P-1185 (TRX-959; P-1127 survey N6): the longest an upload waits for the connection to come back.
+ * After it the upload fails as `no_connection`, so the row says so with its way out instead of
+ * "uploading" for as long as the phone is offline, and another file can be added.
+ */
+export const OFFLINE_WAIT_MS = 60_000;
+
 /** A rejection that is not the API's: the `PUT` or the network failed before an answer. */
 const asAppError = (thrown: unknown): AppError =>
   thrown instanceof AppError ? thrown : clientError('no_connection');
 
+/** Thrown when the member cancels (P-1185): the run stops at its next step. */
+class Cancelled extends Error {}
+const stopIfCancelled = (signal?: AbortSignal) => {
+  if (signal?.aborted) throw new Cancelled();
+};
+
+/**
+ * Waits for the connection, at most `OFFLINE_WAIT_MS`, and no longer than the member wants: a
+ * cancel stops the wait at once. Either way the network listener and the timer are let go.
+ */
+const waitForConnection = async (ports: UploadPorts, signal?: AbortSignal): Promise<void> => {
+  const done = new AbortController();
+  const stop = () => done.abort();
+  signal?.addEventListener('abort', stop);
+  try {
+    await Promise.race([
+      ports.waitOnline(done.signal),
+      ports.sleep(OFFLINE_WAIT_MS, done.signal).then(() => {
+        throw clientError('no_connection');
+      }),
+    ]);
+  } catch (thrown) {
+    stopIfCancelled(signal);
+    throw thrown;
+  } finally {
+    done.abort();
+    signal?.removeEventListener('abort', stop);
+  }
+};
+
 /** Runs `step`, again after each delay while it fails with something worth trying again. */
-const withRetry = async <T>(ports: UploadPorts, step: () => Promise<T>): Promise<T> => {
+const withRetry = async <T>(
+  ports: UploadPorts,
+  step: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> => {
   for (let attempt = 0; ; attempt += 1) {
-    if (!ports.online()) await ports.waitOnline();
+    stopIfCancelled(signal);
+    if (!ports.online()) await waitForConnection(ports, signal);
     try {
       return await step();
     } catch (thrown) {
+      stopIfCancelled(signal);
       const error = asAppError(thrown);
       const delay = RETRY_DELAYS_MS[attempt];
       if (error.retry !== 'backoff' || delay === undefined) throw error;
-      await ports.sleep(delay);
+      await ports.sleep(delay, signal).catch(() => stopIfCancelled(signal));
     }
   }
 };
@@ -299,7 +348,9 @@ const withRetry = async <T>(ports: UploadPorts, step: () => Promise<T>): Promise
 /**
  * Uploads one picked file, reporting each state to `onState`. Resolves with the last state:
  * `done` with the asset (a photo or clip in its slot, `processing` until the check ends),
- * `refused` before any call, or `failed` with the API's or the network's error.
+ * `refused` before any call, or `failed` with the API's or the network's error. P-1185: when
+ * `signal` aborts (the member cancelled) the run stops at its next step, a `PUT` under way
+ * included, and nothing more is reported; it resolves as `failed` for a caller still waiting.
  */
 export const uploadMedia = async (
   picked: PickedFile,
@@ -307,9 +358,10 @@ export const uploadMedia = async (
   ports: UploadPorts,
   onState: (state: UploadState) => void = () => {},
   upgradePlan?: UpgradePlan,
+  signal?: AbortSignal,
 ): Promise<UploadState> => {
   const report = (state: UploadState) => {
-    onState(state);
+    if (!signal?.aborted) onState(state);
     return state;
   };
   report({ phase: 'preparing' });
@@ -347,33 +399,40 @@ export const uploadMedia = async (
       ...(upgradePlan ? { upgrade_plan: upgradePlan } : {}),
     };
 
-    let upload = await withRetry(ports, () => ports.requestUpload(declare));
+    let upload = await withRetry(ports, () => ports.requestUpload(declare), signal);
     let resent = false;
     let reasked = false;
     for (;;) {
       report({ phase: 'uploading', progress: 0 });
       try {
-        await withRetry(ports, async () => {
-          // A URL past its time is asked for again: the same hash keeps the same asset.
-          if (Date.parse(upload.expires_at) <= ports.now()) {
-            upload = await ports.requestUpload(declare);
-          }
-          await ports.put(upload, bytes, (sent) =>
-            onState({ phase: 'uploading', progress: Math.min(1, sent / size) }),
-          );
-        });
+        await withRetry(
+          ports,
+          async () => {
+            // A URL past its time is asked for again: the same hash keeps the same asset.
+            if (Date.parse(upload.expires_at) <= ports.now()) {
+              upload = await ports.requestUpload(declare);
+            }
+            await ports.put(
+              upload,
+              bytes,
+              (sent) => report({ phase: 'uploading', progress: Math.min(1, sent / size) }),
+              signal,
+            );
+          },
+          signal,
+        );
       } catch (thrown) {
         // The store refused the URL (a device clock behind the expiry): one fresh URL, then on.
         if (asAppError(thrown).status === 403 && !reasked) {
           reasked = true;
-          upload = await withRetry(ports, () => ports.requestUpload(declare));
+          upload = await withRetry(ports, () => ports.requestUpload(declare), signal);
           continue;
         }
         throw thrown;
       }
       report({ phase: 'finishing' });
       try {
-        const asset = await withRetry(ports, () => ports.complete(upload.media_id));
+        const asset = await withRetry(ports, () => ports.complete(upload.media_id), signal);
         return report({ phase: 'done', asset });
       } catch (thrown) {
         const error = asAppError(thrown);

@@ -4132,6 +4132,122 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/cms/pages/{id}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A campaign page's printable QR code
+         * @description An SVG of the QR code for the page's campaign, to print. It encodes `{PUBLIC_SITE_URL}/get?src=qr&campaign={campaign_code}`, so a scan goes through `/get` and is counted as `qr_scan{campaign}` [WEB W40]; the URL is printed under the code. Error correction M, a quiet zone of 4 modules, Ink on Paper [WEB W07]. Any status: a poster is printed before its page publishes. A page with no `campaign_code` is 409 `illegal_state`; a URL longer than 100 characters (the site URL is too long) is 422; no site URL configured is 503. Served as an attachment, `qr-{campaign_code}.svg`, never cached. Not audited: a read of public content.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The QR code. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        /** @description attachment; filename="qr-{campaign_code}.svg" */
+                        "Content-Disposition": string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "image/svg+xml": string;
+                    };
+                };
+                /** @description `unauthenticated`: Not signed in; `session_expired`: Session expired */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `suspended`: Account suspended; `password_change_required`: Password change required; `mfa_enrolment_required`: Second factor required; `ip_not_allowed`: IP not allowed; `device_required`: Trusted device required; `permission`: Permission required */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `not_found`: Not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `illegal_state`: Illegal state */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `validation`: Validation failed */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `locked`: Locked */
+                423: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `internal`: Internal error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description `dependency_unavailable`: Dependency unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/cms/preview-links": {
         parameters: {
             query?: never;
@@ -6157,6 +6273,8 @@ export interface paths {
                     status?: components["schemas"]["WaitlistStatus"];
                     from?: string;
                     to?: string;
+                    /** @description `true`: only entries that left the list; `false`: only those still on it; absent: both (P-1178). */
+                    unsubscribed?: "true" | "false";
                     cursor?: string;
                     limit?: number;
                 };

@@ -24,8 +24,10 @@ import type {
   CaseDecidedHook,
   CaseDecideInput,
   CaseDetailView,
+  CaseListItem,
   CaseListQuery,
   CasePage,
+  CaseLadder,
   CaseReasonList,
   CaseView,
   RestrictionPort,
@@ -238,6 +240,18 @@ const toView = (row: ViewRow): CaseView => ({
   pending_approval_id: row.pending_approval_id,
   created_at: row.created_at,
 });
+
+/**
+ * A row of the list (P-1043 (TRX-819); survey P-1040): the view without the subject's country and
+ * the chargeback `dispute` block, which the queue never shows; the detail and the writes keep them.
+ */
+export const caseListItem = (row: ViewRow): CaseListItem => {
+  const { subject, dispute: _dispute, ...rest } = toView(row);
+  return {
+    ...rest,
+    subject: { user_id: subject.user_id, nickname: subject.nickname, erased: subject.erased },
+  };
+};
 
 const viewOf = async (tx: Tx, caseId: string): Promise<CaseView> => {
   const [row] = await tx.execute<ViewRow>(sql`
@@ -558,7 +572,7 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
            ${page.where ? sql`AND ${page.where}` : sql``}
          ORDER BY ${sql.join(page.orderBy, sql`, `)}
          LIMIT ${page.fetch}`);
-      return page.toResponse([...rows], toView);
+      return page.toResponse([...rows], caseListItem);
     },
 
     /** Rule 15 404s; opening a case with a subject writes `member.view` [ADM §1.3]. */
@@ -577,6 +591,36 @@ export const postgresCaseStore = (deps: CaseStoreDeps): CaseStore => {
       return {
         items: rows.map((row) => ({ ...row, allowed_actions: caseReasonDecisions(row) })),
       };
+    },
+
+    // P-1200 (TRX-974, GAP-MOD09-89): the ladder's suggestion for the case's member, per reason
+    // of `reasons()`, from `suggestLadderStep`: the function `decide` checks a sanction against
+    // (rule 26), so the panel and the decision cannot disagree. Rule 15 scope; no claim needed.
+    // A plain read, not audited (as A11's sanction options, P-0695).
+    async ladder(actor: CaseActor, caseId: string): Promise<CaseLadder> {
+      return database.db.transaction(async (tx) => {
+        await caseInScope(tx, actor, caseId);
+        const { version } = await readLadder(tx);
+        const memberId = (await sourceOf(tx, caseId)).subject_user_id;
+        if (!memberId) return { ladder_version: version, items: [] };
+        const rows = await tx.execute<{
+          code: string;
+          category: CaseLadder['items'][number]['category'];
+        }>(sql`
+          SELECT code, category FROM decision_reasons
+           WHERE domain = 'sanction' AND is_active
+           ORDER BY sort, code`);
+        const items: CaseLadder['items'] = [];
+        for (const row of rows) {
+          const suggestion = await suggestLadderStep(tx, memberId, row.code);
+          items.push({
+            reason_code: row.code,
+            category: row.category,
+            suggestion: suggestion ? { step: suggestion.step, prior: suggestion.prior } : null,
+          });
+        }
+        return { ladder_version: version, items };
+      });
     },
 
     async detail(actor: CaseActor, caseId: string): Promise<CaseDetailView> {

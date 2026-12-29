@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ScrollView, View, AccessibilityInfo } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ErrorText } from '@/components/feedback';
+import { useKeyedAction } from '@/lib/action-key';
 import { CountdownRing } from '@/components/intro/countdown-ring';
 import { useConfig } from '@/lib/config';
 import { toAppError, type AppError } from '@/lib/errors';
@@ -80,6 +81,9 @@ export default function IntroScreen() {
     INTRO_VOICE_MAX_DEFAULT,
   );
   const [sendError, setSendError] = useState<string | null>(null);
+  // P-1168: one key per message (its text or its voice note), kept when the member tries again, so
+  // a message that landed while its answer was lost comes back as sent, not as `already_sent`.
+  const keyed = useKeyedAction();
   const [now, setNow] = useState(() => Date.now());
   const warned = useRef(false);
 
@@ -217,7 +221,9 @@ export default function IntroScreen() {
     setSending(true);
     setSendError(null);
     try {
-      const sent = await introCalls.sendText(data.id, body);
+      const sent = await keyed(`text:${data.id}:${body}`, (key) =>
+        introCalls.sendText(data.id, body, key),
+      );
       queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
         old ? { ...old, messages: [...old.messages, sent] } : old,
       );
@@ -241,7 +247,9 @@ export default function IntroScreen() {
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
-          const sent = await introCalls.sendVoice(data.id, mediaId);
+          const sent = await keyed(`voice:${data.id}:${mediaId}`, (key) =>
+            introCalls.sendVoice(data.id, mediaId, key),
+          );
           queryClient.setQueryData<IntroSession>(introKey(data.id), (old) =>
             old ? { ...old, messages: [...old.messages, sent] } : old,
           );

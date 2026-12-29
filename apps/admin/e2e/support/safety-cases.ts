@@ -150,7 +150,7 @@ const DETAIL_EXTRAS = {
 export const answerSafetyCases = (
   console: FakeConsole,
   /** P-0872: the chargeback review cases, and the `chargeback` reason, only when a test asks. */
-  options: { chargebackCases?: boolean; chargebackReason?: boolean } = {},
+  options: { chargebackCases?: boolean; chargebackReason?: boolean; ladder?: boolean } = {},
 ) => {
   const me = { admin_id: ADMIN_ID, display_name: 'Ada Admin' };
   const other = { admin_id: OTHER_ADMIN, display_name: 'Tobi' };
@@ -267,10 +267,15 @@ export const answerSafetyCases = (
     if (claimed === 'unclaimed') items = items.filter((item) => item.claimed_by === null);
     const overdue = query.get('overdue');
     if (overdue) items = items.filter((item) => String(item.overdue) === overdue);
+    // P-1043 (TRX-819): as the API, a list row carries no `subject.country` and no `dispute`.
+    const rows = ordered(items, query.get('sort')).map(({ subject, dispute: _dispute, ...row }) => {
+      const { country: _country, ...listed } = subject as Record<string, unknown>;
+      return { ...row, subject: listed };
+    });
     return {
       status: 200,
       json: {
-        items: ordered(items, query.get('sort')),
+        items: rows,
         next_cursor: null,
         prev_cursor: null,
         has_more: false,
@@ -339,6 +344,31 @@ export const answerSafetyCases = (
       },
     };
   });
+  // P-1200 (GAP-MOD09-89): the ladder's suggestion per reason, only when a test asks; otherwise
+  // the read is a 404 and the panel decides as before (a 422 off the ladder asks why).
+  if (options.ladder) {
+    for (const item of cases) {
+      console.answer(`GET /admin/v1/cases/${item.id}/ladder`, () => ({
+        status: 200,
+        json: {
+          ladder_version: 3,
+          items: [
+            {
+              reason_code: 'harassment',
+              category: 'harass',
+              suggestion: { step: { action: 'suspend', duration_hours: 72 }, prior: 1 },
+            },
+            {
+              reason_code: 'minor',
+              category: 'minor',
+              suggestion: { step: { action: 'ban' }, prior: 0 },
+            },
+            { reason_code: 'quiet_note', category: 'other', suggestion: null },
+          ],
+        },
+      }));
+    }
+  }
   console.answer('GET /admin/v1/cases/reasons', () => ({
     status: 200,
     json: { items: options.chargebackReason ? [...CASE_REASONS, CHARGEBACK_REASON] : CASE_REASONS },

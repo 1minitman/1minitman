@@ -1,10 +1,36 @@
 // MOD-07-API-02 (P-0428, TRX-233): the deck's pure rules (MOD-07 plan rules 13, 15, 16, 17). No
 // clock, database or framework.
 
-/** Rule 13: 50 candidates cached, 10 served, refilled when fewer than 15 are left. */
+/**
+ * Rule 13: 50 candidates cached, 10 served. P-1183 (TRX-957, coordinator 28 Dec 2026): refilled in
+ * the background when a page leaves fewer than three pages unserved (was 15; three pages after the
+ * load measure showed lists emptying before a two-page refill landed), so the next list is ready
+ * before it is needed.
+ */
 export const DECK_CACHE_SIZE = 50;
 export const DECK_PAGE_SIZE = 10;
-export const DECK_REFILL_BELOW = 15;
+export const DECK_REFILL_BELOW = 3 * DECK_PAGE_SIZE;
+/**
+ * Rule 13's 15-minute freshness, kept by a background refill (P-1183, stale-while-revalidate): a
+ * list older than this is still served, and a refill is queued. Exclusions stay live through
+ * `deck_recheck()` on every page (P-1155), so only newly eligible members wait for the refill.
+ */
+export const DECK_FRESH_SECONDS = 15 * 60;
+
+/** A cached list as the deck keeps it (P-1183): its build stamp, local day and build time. */
+export interface CachedDeck<T = DeckCandidate> {
+  candidates: readonly T[];
+  /** Unique per build: the deck's remainder never replaces a list built after it was read. */
+  stamp: string;
+  /** The member's local day it was built for; another day's list is not served. */
+  day: string;
+  /** Epoch milliseconds. */
+  builtAt: number;
+}
+
+/** Past rule 13's freshness: still served, and refilled in the background. */
+export const isStale = (builtAt: number, now: number): boolean =>
+  now - builtAt >= DECK_FRESH_SECONDS * 1000;
 
 /** Seeded `discovery.distance_bands_km` (migration 0066) and `discovery.scarcity_threshold`. */
 export const DEFAULT_DISTANCE_BANDS_KM = [2, 5, 10, 25, 50, 100] as const;

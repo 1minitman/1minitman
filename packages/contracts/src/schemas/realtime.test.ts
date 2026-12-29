@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  ADMIN_SUPPORT_MESSAGE_NEW,
+  ADMIN_SUPPORT_QUEUE,
+  ADMIN_SUPPORT_TICKET_ASSIGNED,
+  AdminQueueCountsDataSchema,
+  AdminSupportMessageNewDataSchema,
+  AdminSupportTicketAssignedDataSchema,
   AdminConfigChangedDataSchema,
   AdminStreamEventSchema,
   AuthFrameSchema,
@@ -88,6 +94,46 @@ describe('realtime envelopes', () => {
     expect(AdminStreamEventSchema.safeParse({ type: 'queue.counts', data: {} }).success).toBe(
       false,
     );
+  });
+
+  test('P-1202: the admin support events carry ids and states only, never text', () => {
+    const ticket = '0190a000-0000-7000-8000-000000001202';
+    const message = '0190a000-0000-7000-8000-000000001203';
+    for (const kind of ['member', 'agent', 'note'] as const) {
+      expect(
+        AdminSupportMessageNewDataSchema.safeParse({ ticket_id: ticket, message_id: message, kind })
+          .success,
+      ).toBe(true);
+    }
+    expect(
+      AdminSupportMessageNewDataSchema.safeParse({
+        ticket_id: ticket,
+        message_id: message,
+        kind: 'member',
+        body: 'Hello',
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminSupportMessageNewDataSchema.safeParse({
+        ticket_id: ticket,
+        message_id: message,
+        kind: 'visitor',
+      }).success,
+    ).toBe(false);
+    expect(
+      AdminSupportTicketAssignedDataSchema.safeParse({ ticket_id: ticket, assignee_admin_id: null })
+        .success,
+    ).toBe(true);
+    expect(
+      AdminSupportTicketAssignedDataSchema.safeParse({ ticket_id: ticket, assignee_admin_id: 'x' })
+        .success,
+    ).toBe(false);
+    // The same names as the plan's (§4.2); queue.counts is the shared event with the support queue.
+    expect([ADMIN_SUPPORT_MESSAGE_NEW, ADMIN_SUPPORT_TICKET_ASSIGNED]).toEqual([
+      'support.message.new',
+      'support.ticket.assigned',
+    ]);
+    expect(AdminQueueCountsDataSchema.safeParse({ queue: ADMIN_SUPPORT_QUEUE }).success).toBe(true);
   });
 
   test('inbox.changed is a server frame that carries nothing about the row', () => {

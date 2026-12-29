@@ -54,11 +54,16 @@ export interface DirectSpecSend {
 export interface RequestsCalls {
   send: (spec: DirectSpecSend) => Promise<DmRequest>;
   list: (list: RequestList, cursor?: string | null) => Promise<RequestsPage>;
-  accept: (requestId: string) => Promise<RequestAccepted>;
-  decline: (requestId: string) => Promise<void>;
+  /** P-1168: `key` is the action's `Idempotency-Key`, so a retry gets the first answer back. */
+  accept: (requestId: string, key?: string) => Promise<RequestAccepted>;
+  decline: (requestId: string, key?: string) => Promise<void>;
 }
 
 const id = (value: string) => ({ path: { id: value } });
+const keyed = (value: string, key?: string) => ({
+  ...id(value),
+  ...(key ? { header: { 'idempotency-key': key } } : {}),
+});
 
 export const createRequestsCalls = (client: RequestsClient): RequestsCalls => ({
   send: async (spec) =>
@@ -84,13 +89,13 @@ export const createRequestsCalls = (client: RequestsClient): RequestsCalls => ({
         })
       ).data,
     ),
-  accept: async (requestId) =>
+  accept: async (requestId, key) =>
     parseResponse(
       RequestAcceptedSchema,
-      (await client.POST('/v1/requests/{id}/accept', { params: id(requestId) })).data,
+      (await client.POST('/v1/requests/{id}/accept', { params: keyed(requestId, key) })).data,
     ),
-  decline: async (requestId) => {
-    await client.POST('/v1/requests/{id}/decline', { params: id(requestId) });
+  decline: async (requestId, key) => {
+    await client.POST('/v1/requests/{id}/decline', { params: keyed(requestId, key) });
   },
 });
 

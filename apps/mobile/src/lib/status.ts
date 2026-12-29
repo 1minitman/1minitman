@@ -4,6 +4,7 @@ import { api, parseResponse } from './api';
 import type { SignedClient } from './auth/security';
 import { useNetworkStore } from './network';
 import { recordDropped } from './dropped-writes';
+import { clientError } from './errors';
 import { outbox as appOutbox, type Outbox } from './outbox';
 
 /**
@@ -45,7 +46,11 @@ export const noteOf = (draft: string): string | null => (draft.trim() ? draft.tr
 
 export type SaveOutcome = { sent: StatusSaved } | { queued: true };
 
-/** Sends now when online (refusals reach the caller); offline, queues it. */
+/**
+ * Sends now when online (refusals reach the caller); offline, queues it. P-1184 (TRX-958): when the
+ * outbox does not keep it (full, the device could not save it, or nobody known to be signed in),
+ * it is not "queued": the no-connection error reaches the caller, as an unsent save would.
+ */
 export const saveStatus = async (
   presence: Presence,
   note: string | null,
@@ -53,7 +58,7 @@ export const saveStatus = async (
   box: Outbox = appOutbox,
 ): Promise<SaveOutcome> => {
   if (useNetworkStore.getState().online === false) {
-    box.enqueue(STATUS_KIND, { presence, note });
+    if (box.enqueue(STATUS_KIND, { presence, note }) === null) throw clientError('no_connection');
     return { queued: true };
   }
   return { sent: await calls.save(presence, note) };
