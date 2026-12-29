@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { setPublished } from '../lib/i18n';
 import { renderWithQueries } from '../test-support/render';
@@ -31,6 +31,18 @@ describe('Frame', () => {
         body
       </Frame>,
     );
+    expect(screen.getByTestId('frame.wordmark')).toHaveTextContent('Published name');
+    expect(document.title).toBe('Sign in · Published name');
+  });
+
+  test('P-1254: a catalogue published while the page is open updates the tab title too', () => {
+    renderWithQueries(
+      <Frame title="Sign in" step="sign-in">
+        body
+      </Frame>,
+    );
+    expect(document.title).toBe('Sign in · 1minitman');
+    act(() => setPublished({ 'brand.name': 'Published name' }));
     expect(screen.getByTestId('frame.wordmark')).toHaveTextContent('Published name');
     expect(document.title).toBe('Sign in · Published name');
   });
