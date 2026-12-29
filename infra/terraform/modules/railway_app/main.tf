@@ -25,7 +25,8 @@ resource "railway_project" "this" {
 
 locals {
   environment_id = railway_project.this.default_environment.id
-  regions        = [{ region = var.region, num_replicas = var.num_replicas }]
+  api_regions    = [{ region = var.region, num_replicas = var.num_replicas }]
+  worker_regions = [{ region = var.region, num_replicas = var.worker_num_replicas }]
 
   # One Dockerfile for both services. Railway passes service variables to the build as arguments
   # the Dockerfile declares with ARG.
@@ -38,7 +39,7 @@ resource "railway_service" "api" {
   name                       = "api"
   dockerfile_path            = local.dockerfile_path
   project_id                 = railway_project.this.id
-  regions                    = local.regions
+  regions                    = local.api_regions
   restart_policy_type        = "ON_FAILURE"
   restart_policy_max_retries = 5
 }
@@ -47,7 +48,7 @@ resource "railway_service" "worker" {
   name                       = "worker"
   dockerfile_path            = local.dockerfile_path
   project_id                 = railway_project.this.id
-  regions                    = local.regions
+  regions                    = local.worker_regions
   restart_policy_type        = "ON_FAILURE"
   restart_policy_max_retries = 5
 }

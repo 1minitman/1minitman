@@ -52,13 +52,24 @@ variable "railway_region" {
 }
 
 variable "railway_replicas" {
-  description = "Replicas of each Railway service in railway_region. Owner input (D4)."
+  description = "Replicas of the api service in railway_region. Owner input (D4)."
   type        = number
   default     = 1
 
   validation {
     condition     = var.railway_replicas >= 1 && floor(var.railway_replicas) == var.railway_replicas
     error_message = "railway_replicas is a whole number, at least 1."
+  }
+}
+
+variable "railway_worker_replicas" {
+  description = "Replicas of the worker service in railway_region; 1 unless chosen deliberately (P-1270, P-1269). Owner input (D4)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.railway_worker_replicas >= 1 && floor(var.railway_worker_replicas) == var.railway_worker_replicas
+    error_message = "railway_worker_replicas is a whole number, at least 1."
   }
 }
 
