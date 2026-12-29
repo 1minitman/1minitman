@@ -1,6 +1,7 @@
-import type { Tx } from '@1minitman/db';
+import type { KeysetSort, Tx } from '@1minitman/db';
 import { CASE_PRIORITY } from '@1minitman/db/schema';
 import { sql, type SQL } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { QueueReassigner } from '../../admin-access';
 import type { Scope } from '../../admin-access';
 
@@ -44,6 +45,25 @@ const CASE_COLUMNS = sql`id, kind::text AS kind, status::text AS status, priorit
  * `idx_cases_queue`.
  */
 export const CASE_QUEUE_ORDER: SQL = sql`priority DESC, sla_due_at ASC, id ASC`;
+
+/** `CASE_QUEUE_ORDER` on a named table, for a query that joins `moderation_cases` to others. */
+export const caseQueueOrderOf = (table: string): SQL =>
+  sql`${sql.identifier(table)}.priority DESC, ${sql.identifier(table)}.sla_due_at ASC, ${sql.identifier(table)}.id ASC`;
+
+/**
+ * `CASE_QUEUE_ORDER` as a keyset sort (P-1211, GAP-MOD04-26): `priority` desc first, then
+ * `sla_due_at` asc, then the list's id asc, so a list pages in the order claim-next takes cases
+ * and an escalated case (at `CASE_PRIORITY.highest`) heads it. Its cursor carries both keys.
+ */
+export const caseQueueSort = (columns: {
+  priority: AnyPgColumn | SQL;
+  slaDueAt: AnyPgColumn | SQL;
+}): KeysetSort => ({
+  lead: { column: columns.priority, kind: 'integer', direction: 'desc' },
+  column: columns.slaDueAt,
+  kind: 'timestamp',
+  direction: 'asc',
+});
 
 /** The open (queued or claimed) cases of one source row, locked for the transaction. */
 export const openCasesFor = (

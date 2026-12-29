@@ -12,7 +12,8 @@ import { createCursorCodec } from './cursor';
 
 /*
  * One keyset list of the API: the sorts a route declares (each an indexed column, NOT NULL unless
- * the sort says `nulls: 'last'`) and the cursor that pages it. Usage in a handler:
+ * the sort says `nulls: 'last'`; a `lead` key, P-1211, is read first) and the cursor that pages
+ * it. Usage in a handler:
  *
  *   const page = users.plan(query);                    // query: listQuerySchema(...) output
  *   const rows = await tx.select({ ...columns, cursor_key: page.key }).from(t)
@@ -73,6 +74,7 @@ export const defineKeysetList = <S extends string>(args: {
       idKind,
       formerly: args.formerly?.[query.sort as S],
       nulls: sort.nulls,
+      lead: sort.lead?.kind,
     });
     const position = codec.decode(query.cursor);
     const plan = keysetPlan({ sort, id: args.id, idKind, limit: query.limit, position });

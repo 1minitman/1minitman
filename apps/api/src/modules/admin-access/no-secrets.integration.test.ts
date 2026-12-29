@@ -473,6 +473,8 @@ export const NO_SUCCESS: Record<string, string> = {
   'POST /abuse-rules': A17_RULE_WRITE,
   'PATCH /abuse-rules/{id}': A17_RULE_WRITE,
   'POST /abuse-rules/{id}/test': A17_RULE_WRITE,
+  'POST /abuse-rules/test':
+    'a MOD-09 A17 new-rule dry run (P-1205): it needs a sample, a surface and a whole draft rule in the body, which the scan’s empty body does not carry (422); its answer carries outcomes and live rule keys only, never the sample, session, factor or credential data (safety-rules.integration.test.ts drives it to success)',
   'POST /sanctions/reasons': CATALOGUE_WRITE,
   'PATCH /sanctions/reasons/{code}': CATALOGUE_WRITE,
   'POST /macros': CATALOGUE_WRITE,

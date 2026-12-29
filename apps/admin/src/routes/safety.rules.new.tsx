@@ -3,15 +3,16 @@ import { Link, createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useHolds } from '../access/rbac-queries';
 import { SentNotices, type SentRequest } from '../access/rbac-ui';
-import { emptyDraft, type RuleDraft } from '../lib/abuse-rules';
+import type { ApiProblem } from '../lib/problem';
+import { emptyDraft, hasPattern, type RuleDraft } from '../lib/abuse-rules';
 import { t } from '../lib/i18n';
-import { RuleForm } from '../safety/rule-editor';
+import { RuleDryRun, RuleForm } from '../safety/rule-editor';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
 
 // Admin spec A17 `/safety/rules/new` (MOD-09-ADM-04, P-0792; rules 28–30): a new abuse rule, sent
-// for approval (abuse_rules.manage). It cannot be dry-run until it exists, which is once a second
-// admin approves it (coordinator Q1, 22 Dec 2026; GAP-MOD09-90): the page says so.
+// for approval (abuse_rules.manage). GAP-MOD09-90 (P-1205, TRX-979): it is tried on a sample as the
+// form holds it, before it is sent, on `POST /admin/v1/abuse-rules/test`.
 
 export const Route = createFileRoute('/safety/rules/new')({ component: NewRule });
 
@@ -19,6 +20,7 @@ function NewRule() {
   const { holds } = useHolds();
   const [draft, setDraft] = useState<RuleDraft>(emptyDraft);
   const [sent, setSent] = useState<SentRequest[]>([]);
+  const [tried, setTried] = useState<ApiProblem | undefined>();
   const crumbs = [
     ...breadcrumbsFor('/safety/rules').map((crumb) =>
       crumb.to ? crumb : { ...crumb, to: '/safety/rules' },
@@ -50,18 +52,34 @@ function NewRule() {
           </Button>
         </p>
       ) : null}
-      <div className="mb-4" data-testid="rule.new_untested">
-        <Notice tone="info" title={t('admin.rules.new_untested')} />
-      </div>
-      <div className="max-w-2xl">
+      <div className="grid gap-4 lg:grid-cols-2">
         <RuleForm
           draft={draft}
-          onDraft={setDraft}
+          onDraft={(next) => {
+            setTried(undefined);
+            setDraft(next);
+          }}
           onSent={(request) => {
             setSent((list) => [request, ...list]);
             setDraft(emptyDraft());
           }}
+          tried={tried}
         />
+        {/* The dry run is a `cases.read` route, as on a stored rule's page. */}
+        {holds('cases.read') ? (
+          <div>
+            <RuleDryRun
+              draft={draft}
+              onRefused={(problem) => {
+                if (!hasPattern(draft.kind) || !problem.errors.some((e) => e.path === 'pattern')) {
+                  return false;
+                }
+                setTried(problem);
+                return true;
+              }}
+            />
+          </div>
+        ) : null}
       </div>
     </>
   );

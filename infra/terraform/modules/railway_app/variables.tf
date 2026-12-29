@@ -19,6 +19,17 @@ variable "region" {
   type        = string
 }
 
+variable "num_replicas" {
+  description = "Replicas of each service in the region. 1 unless the environment asks for more (production: railway_replicas)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.num_replicas >= 1 && floor(var.num_replicas) == var.num_replicas
+    error_message = "num_replicas is a whole number, at least 1."
+  }
+}
+
 variable "api_hostname" {
   description = "Public API host name (proxied by Cloudflare), attached to the api service as a custom domain."
   type        = string

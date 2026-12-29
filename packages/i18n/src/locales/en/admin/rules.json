@@ -8,7 +8,6 @@
   "admin.rules.open": "Open",
   "admin.rules.new": "New rule",
   "admin.rules.new_description": "A new rule starts only when a second admin approves it.",
-  "admin.rules.new_untested": "A new rule can be tested once it’s approved. Test it from its page then.",
   "admin.rules.no_manage": "Adding a rule needs the abuse rules permission.",
   "admin.rules.back": "Back to the rules",
   "admin.rules.rule": "Abuse rule",
