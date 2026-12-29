@@ -87,7 +87,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgis/postgis:16-3.4
+        # Tag for readers, digest decides (P-1125): change both together.
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
         env:
           POSTGRES_USER: minitman
           POSTGRES_PASSWORD: minitman
@@ -97,7 +98,7 @@ jobs:
           --health-cmd "pg_isready -U minitman -d minitman"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"
@@ -212,7 +213,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgis/postgis:16-3.4
+        # Tag for readers, digest decides (P-1125): change both together.
+        image: postgis/postgis:16-3.4@sha256:44126d872ac91993766c341e369c539e8196614321765d36a6f1bab0419a5fa5
         env:
           POSTGRES_USER: minitman
           POSTGRES_PASSWORD: minitman
@@ -222,7 +224,7 @@ jobs:
           --health-cmd "pg_isready -U minitman -d minitman"
           --health-interval 5s --health-timeout 5s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports: ['6379:6379']
         options: >-
           --health-cmd "redis-cli ping"
