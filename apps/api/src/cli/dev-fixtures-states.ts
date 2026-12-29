@@ -1,6 +1,7 @@
 import {
   createDatabase,
   settleAccountStatus,
+  sendIntroMessage,
   unhideProfile,
   withMemberTx,
   type SanctionAccountStatus,
@@ -10,8 +11,10 @@ import { setMemberRoleForTest } from '@1minitman/db/test-support';
 import { entitlementCacheKey } from '@1minitman/entitlements';
 import { sql } from 'drizzle-orm';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { memberLocalDay, quotaKey } from '../modules/discovery';
 import { introPresenceKey, INTRO_PRESENCE_SECONDS } from '../modules/messaging';
 import { hashPassword } from '../platform/passwords';
+import { userChannel } from '../platform/realtime';
 import { seedMember, type SeedIdentity } from './dev-member-seed';
 import type { LocalConnections } from './local-tools';
 
@@ -191,6 +194,100 @@ export const seedIntro = async (
   return { helper, sessionId, matchId: session!.match };
 };
 
+/** `--intro-reply`'s text: visibly made up (the repo is public). */
+export const INTRO_REPLY_TEXT = 'Hello from the dev fixtures intro.';
+
+/**
+ * P-1228 (TRX-1002) `--intro-reply`: the `--intro` helper of this tag sends their one message into
+ * their live intro with the member, through `send_intro_message()` as the API does, and the member
+ * is told as the API tells them (`intro.message`, ids only, P-1234). Refused unless that intro is
+ * live (the member started it): the journeys runner calls it once D6's clock is running.
+ */
+export const seedIntroReply = async (
+  local: LocalConnections,
+  input: { tag: string; memberId: string },
+): Promise<string> => {
+  const [helper] = await local.owner<{ id: string }[]>`
+    SELECT id::text AS id FROM users WHERE lower(email) = ${helperAddress('intro', input.tag)}`;
+  if (!helper) throw new Error(`no intro helper for tag ${input.tag}: run --intro first`);
+  const [session] = await local.owner<{ id: string }[]>`
+    SELECT id::text AS id FROM intro_sessions
+     WHERE status = 'live'
+       AND ((user_a = ${input.memberId} AND user_b = ${helper.id})
+         OR (user_b = ${input.memberId} AND user_a = ${helper.id}))`;
+  if (!session) throw new Error('the intro is not live: the member must start it first');
+  const sent = await withMemberTx(local.member, helper.id, (tx) =>
+    sendIntroMessage(tx, {
+      sessionId: session.id,
+      senderId: helper.id,
+      kind: 'text',
+      body: INTRO_REPLY_TEXT,
+      mediaId: null,
+      durationMs: null,
+      safetyVerdict: 'clean',
+    }),
+  );
+  if (!sent.ok) throw new Error(`the intro reply was refused: ${sent.refusal}`);
+  await local.redis.send('PUBLISH', [
+    userChannel(input.memberId),
+    JSON.stringify({ type: 'intro.message', data: { intro_session_id: session.id } }),
+  ]);
+  return session.id;
+};
+
+/**
+ * P-1228 (TRX-1002) `--capped`: AS6, the daily spec cap. Premium and Gold have none
+ * (`daily_spec_cap()` is NULL), so the member is made verified Free (ACTIVE) as `--plan` changes
+ * the plan (`--clean` puts Premium back), and today's `specs_viewed` (the member's local day) is
+ * set to that cap; the quota cache key goes, so the deck reads the ledger. The count it replaced
+ * is kept (`UNDO`, written once) and `--clean` restores exactly that.
+ */
+export const seedCapped = async (local: LocalConnections, memberId: string, now: Date) => {
+  await setMemberRoleForTest(
+    memberId,
+    { role: 'ACTIVE', plan: 'free', verified: true },
+    local.ownerUrl,
+  );
+  await dropEntitlements(local, memberId);
+  const day = await withMemberTx(local.member, memberId, (tx) => memberLocalDay(tx, memberId, now));
+  const [cap] = await local.owner<{ cap: number | null }[]>`
+    SELECT daily_spec_cap('ACTIVE'::member_role_t) AS cap`;
+  if (cap?.cap === null || cap?.cap === undefined) throw new Error('ACTIVE has no daily spec cap');
+  const [before] = await local.owner<{ count: number }[]>`
+    SELECT count FROM usage_counters
+     WHERE user_id = ${memberId} AND metric = 'specs_viewed' AND period_start = ${day}::date`;
+  await keepUndo(local, cappedUndoKey(memberId), { day, count: before?.count ?? null });
+  await local.owner`
+    INSERT INTO usage_counters (user_id, metric, period_start, period_kind, count, limit_snapshot)
+    VALUES (${memberId}, 'specs_viewed', ${day}::date, 'day', ${cap.cap}, ${cap.cap})
+    ON CONFLICT (user_id, metric, period_start)
+      DO UPDATE SET count = EXCLUDED.count, limit_snapshot = EXCLUDED.limit_snapshot,
+                    updated_at = now()`;
+  await local.redis.del(quotaKey(memberId, day));
+  return { day, cap: cap.cap };
+};
+
+/** `--capped`'s undo: today's count as it was (null: no row). */
+const restoreCapped = async (local: LocalConnections, memberId: string) => {
+  const undo = await takeUndo<{ day: string; count: number | null }>(
+    local,
+    cappedUndoKey(memberId),
+  );
+  if (!undo) return false;
+  if (undo.count === null) {
+    await local.owner`
+      DELETE FROM usage_counters
+       WHERE user_id = ${memberId} AND metric = 'specs_viewed' AND period_start = ${undo.day}::date`;
+  } else {
+    await local.owner`
+      UPDATE usage_counters SET count = ${undo.count}, updated_at = now()
+       WHERE user_id = ${memberId} AND metric = 'specs_viewed' AND period_start = ${undo.day}::date`;
+  }
+  await local.redis.del(quotaKey(memberId, undo.day));
+  await local.redis.del(cappedUndoKey(memberId));
+  return true;
+};
+
 /** `--request`: a Gold helper's Direct Spec to the member (H7), through `send_direct_spec()`. */
 export const seedRequest = async (
   local: LocalConnections,
@@ -252,7 +349,10 @@ const UNDO = {
   spotlight: `${UNDO_PREFIX}spotlight`,
   international: `${UNDO_PREFIX}international`,
   helpArticle: `${UNDO_PREFIX}help-article`,
+  scarcity: `${UNDO_PREFIX}scarcity`,
 } as const;
+/** Per member: `--capped`'s count. */
+const cappedUndoKey = (memberId: string) => `${UNDO_PREFIX}capped:${memberId}`;
 const keepUndo = (local: LocalConnections, key: string, value: unknown) =>
   local.redis.send('SET', [key, JSON.stringify(value), 'NX']);
 const takeUndo = async <T>(local: LocalConnections, key: string): Promise<T | null> => {
@@ -283,6 +383,26 @@ export const seedSpotlight = async (local: LocalConnections, memberId: string) =
              now() - interval '5 minutes', now() + interval '55 minutes', 'live', 1
         FROM profiles p WHERE p.user_id = ${memberId}`;
   });
+};
+
+/** The config key `--no-scarcity` sets, and the value it sets. */
+export const SCARCITY_KEY = 'discovery.scarcity_threshold';
+export const NO_SCARCITY_THRESHOLD = 1;
+
+/**
+ * P-1228 (TRX-1002) `--no-scarcity`: ES1, the empty deck. D1 shows the scarcity card instead
+ * whenever the city's verified joins this week are below `discovery.scarcity_threshold`, always so
+ * on a local stack; at 1 (the least the API reads) the card shows only for a city where nobody
+ * joined. A shared row: the value it replaced is kept (`UNDO`, written once) for `--clean`.
+ */
+export const seedNoScarcity = async (local: LocalConnections) => {
+  const [before] = await local.owner<{ value: string }[]>`
+    SELECT value::text AS value FROM remote_config WHERE key = ${SCARCITY_KEY}`;
+  if (!before) throw new Error(`no ${SCARCITY_KEY} in this database`);
+  await keepUndo(local, UNDO.scarcity, before.value);
+  await local.owner`
+    UPDATE remote_config SET value = ${JSON.stringify(NO_SCARCITY_THRESHOLD)}::text::jsonb
+     WHERE key = ${SCARCITY_KEY}`;
 };
 
 /** `--international`: GH open to international discovery and a launch market (GD2 lists it). */
@@ -334,6 +454,13 @@ export const restoreSharedRows = async (local: LocalConnections): Promise<string
        WHERE iso2 = ${INTERNATIONAL_COUNTRY}`;
     await local.redis.del(UNDO.international);
     restored.push(INTERNATIONAL_COUNTRY);
+  }
+  const scarcity = await takeUndo<string>(local, UNDO.scarcity);
+  if (scarcity !== null) {
+    await local.owner`
+      UPDATE remote_config SET value = ${scarcity}::text::jsonb WHERE key = ${SCARCITY_KEY}`;
+    await local.redis.del(UNDO.scarcity);
+    restored.push(SCARCITY_KEY);
   }
   if (await takeUndo<boolean>(local, UNDO.helpArticle)) {
     await local.owner`DELETE FROM help_articles WHERE slug = ${HELP_ARTICLE_SLUG} AND locale = 'en'`;
@@ -432,6 +559,8 @@ export const cleanStates = async (local: LocalConnections, memberId: string) => 
                    OR (target_id = ${memberId} AND actor_id = ANY(${helpers}::uuid[]))`;
     }
   });
+  // P-1228: `--capped`'s count put back (its role goes back to Premium just below).
+  const capped = await restoreCapped(local, memberId);
   await setMemberRoleForTest(
     memberId,
     { role: 'CLASSIC', plan: 'premium', verified: true, grant: { source: 'badge' } },
@@ -440,5 +569,5 @@ export const cleanStates = async (local: LocalConnections, memberId: string) => 
   await local.owner`
     DELETE FROM entitlement_grants WHERE user_id = ${memberId} AND source = 'admin_comp'`;
   await dropEntitlements(local, memberId);
-  return { helpers: helpers.length };
+  return { helpers: helpers.length, capped };
 };

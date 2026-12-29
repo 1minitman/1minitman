@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { answer, refusal, renderWithQueries } from '../test-support/render';
+import { answer, pageShow, refusal, renderWithQueries } from '../test-support/render';
 import { BadgeCard } from './badge-card';
 
 // P-1243 (TRX-1017; REP-011): the Black Badge card (MOD-10-WEB-01a, P-0903) in jsdom, the API
@@ -60,6 +60,36 @@ describe('BadgeCard', () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT));
     // Still busy while the browser leaves for the checkout.
     expect(button).toHaveAttribute('aria-busy', 'true');
+  });
+
+  // P-1246 (TRX-1020): Back from the checkout may restore the page from the back-forward cache
+  // with Pay still busy; Pay is ready again and a press asks for the same attempt.
+  it('restored from the back-forward cache: Pay is ready again and sends the same key', async () => {
+    api.GET.mockReturnValue(answer(200, DUE));
+    api.POST.mockReturnValue(answer(200, { checkout_url: CHECKOUT, tx_ref: '1mm-ref-1' }));
+    renderWithQueries(<BadgeCard />);
+    const button = await pay();
+    await userEvent.click(button);
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(CHECKOUT));
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    // An ordinary page show changes nothing.
+    act(() => pageShow(false));
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(button);
+    expect(api.POST).toHaveBeenCalledTimes(1);
+    act(() => pageShow(true));
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-busy'));
+    expect(button).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(button);
+    await waitFor(() => expect(api.POST).toHaveBeenCalledTimes(2));
+    const keys = api.POST.mock.calls.map(
+      ([, request]) =>
+        (request as { params: { header: Record<string, string> } }).params.header[
+          'idempotency-key'
+        ],
+    );
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it.each([

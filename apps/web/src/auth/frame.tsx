@@ -44,16 +44,12 @@ export const Frame = ({ title, lead, step, back, children, ...rest }: FrameProps
     >
       <div className="flex items-center gap-3">
         <BrandMark className="h-10 w-auto" />
-        <span className="text-[20px] font-extrabold tracking-[-0.04em]">1minitman</span>
+        <span className="text-h3 font-extrabold">1minitman</span>
       </div>
       <MaintenanceBanner />
       {back}
       <div className="flex flex-col gap-2">
-        <h1
-          ref={heading}
-          tabIndex={-1}
-          className="text-[32px] leading-[38px] font-extrabold tracking-[-0.03em] outline-none"
-        >
+        <h1 ref={heading} tabIndex={-1} className="text-h1 outline-none">
           {title}
         </h1>
         {lead ? <p className="text-fg-2">{lead}</p> : null}

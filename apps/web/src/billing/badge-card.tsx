@@ -6,6 +6,7 @@ import { attemptKey, badgeStateOf, type BadgeState } from '../lib/billing';
 import { isHttpsUrl } from '../lib/billing-account';
 import { t } from '../lib/i18n';
 import { problemMessage } from '../lib/problem';
+import { useOnRestoredFromCache } from '../lib/use-restored-from-cache';
 
 // MOD-10-WEB-01a (P-0903; TRX-678): B9 on the web. The card reads `GET /v1/badge` and offers Pay
 // only when a payment is due; otherwise one status line (coordinator, 23 Dec 2026). No amount is
@@ -62,6 +63,13 @@ export const BadgeCard = () => {
     starting.current = true;
     pay.mutate();
   };
+  // P-1246 (TRX-1020): Back from the checkout can restore this page from the back-forward cache
+  // with Pay still busy and the latch set; Pay is made ready again. The attempt key stays, so a
+  // new press gets the same attempt.
+  useOnRestoredFromCache(() => {
+    starting.current = false;
+    pay.reset();
+  });
 
   const failure = pay.error as { reason?: string; status?: number } | null;
   const alreadyPaid = failure?.reason === 'already_paid';

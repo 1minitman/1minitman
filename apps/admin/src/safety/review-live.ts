@@ -1,11 +1,14 @@
-import type { QueryClient } from '@tanstack/react-query';
-import { REVIEW_STREAM_EVENTS, reviewRefreshOf } from '../lib/review-refresh';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
+import { REVIEW_STREAM_EVENTS, reviewLiveFor, reviewRefreshOf } from '../lib/review-refresh';
+import { meQuery } from '../lib/session';
+import { useStreamConnected } from '../lib/stream-state';
 
 // P-1247 (TRX-1021): A14's case queue and case view, its reports, and A13's media queue and media
 // view read again on the admin stream's case events (`case.claimed`, `case.updated`,
 // `queue.counts`), so another reviewer's claim or decision shows at once. Each time the stream
-// (re)connects they read once: events sent while it was down are not replayed. Their 30-second
-// timers and the read on focus stay, because a new case or upload is not announced yet (P-1248).
+// (re)connects they read once: events sent while it was down are not replayed. P-1248: new cases
+// and uploads are announced too, so while live the lists keep only a 120-second safety poll; the
+// read on focus stays.
 
 /** Passes the stream's case events to the review pages' reads (one stream per tab, session watch). */
 export const listenForReviewQueues = (
@@ -38,4 +41,11 @@ export const listenForReviewQueues = (
       if (refresh.mediaId) invalidate(['safety', 'media', 'detail', refresh.mediaId]);
     });
   }
+};
+
+/** Whether a review list is live for this admin in this tab now (P-1248). */
+export const useReviewLive = (page: 'cases' | 'reports' | 'media'): boolean => {
+  const connected = useStreamConnected();
+  const me = useQuery(meQuery);
+  return connected && reviewLiveFor(page, me.data?.permissions);
 };

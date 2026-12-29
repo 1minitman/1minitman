@@ -32,6 +32,7 @@ import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
 import { useCursorStack } from '../lib/cursor-stack';
 import { useValidSearch } from '../lib/route-search';
+import { useReviewLive } from '../safety/review-live';
 
 // Admin spec A14 `/safety/reports` (MOD-09-ADM-02, P-0791; MOD-09 plan §3.2): every report the
 // admin's scope reaches, newest first (or by deadline or severity), with the filters in the URL
@@ -51,7 +52,11 @@ function Reports() {
   const search = useValidSearch(Route);
   const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
-  const query = useQuery({ ...reportListQuery(search, cursor), placeholderData: keepPreviousData });
+  const live = useReviewLive('reports');
+  const query = useQuery({
+    ...reportListQuery(search, cursor, live),
+    placeholderData: keepPreviousData,
+  });
   const rows = query.data?.items ?? [];
   const page = query.data;
   const [ref, setRef] = useState(search.public_ref ?? '');

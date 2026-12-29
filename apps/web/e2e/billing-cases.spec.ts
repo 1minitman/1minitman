@@ -71,8 +71,10 @@ const sent = (seen: Seen[], route: string) =>
  * live API answers in under two seconds), until the page says the payment is slow.
  */
 const pastTheMinute = async (page: Page, seen: Seen[]) => {
-  // Only this loop moves the clock from here, so no check starts while another is answered.
-  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 10);
+  // Only this loop moves the clock from here, so no check starts while another is answered. The
+  // pause is set a second ahead: a busy machine can take longer than a few milliseconds between
+  // reading the page's time and pausing, and a pause in the past is refused (P-1246).
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   const slow = page.getByTestId('return.slow');
   for (let step = 0; step < POLL_FOR_MS / POLL_EVERY_MS + 5; step += 1) {
     if ((await slow.count()) > 0) break;

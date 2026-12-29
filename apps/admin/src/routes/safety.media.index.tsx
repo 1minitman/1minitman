@@ -26,6 +26,7 @@ import { mediaQueueQuery, rejectReasonsQuery } from '../safety/media-queries';
 import { PromptRow } from '../safety/prompt-row';
 import { PageHeader } from '../shell/page-header';
 import { breadcrumbsFor } from '../shell/page-title';
+import { useReviewLive } from '../safety/review-live';
 
 // Admin spec A13 `/safety/media` (MOD-04-ADM-01, P-0891; MOD-04 plan rules 16–21): Flagged media,
 // Face-match reviews, Prompts and Group avatars, oldest first as the API orders them, filtered by
@@ -61,7 +62,11 @@ function MediaQueue() {
   const tab = tabOf(search);
   const [cursors, setCursors] = useCursorStack(search);
   const cursor = cursors.at(-1);
-  const query = useQuery({ ...mediaQueueQuery(search, cursor), placeholderData: keepPreviousData });
+  const live = useReviewLive('media');
+  const query = useQuery({
+    ...mediaQueueQuery(search, cursor, live),
+    placeholderData: keepPreviousData,
+  });
   const reasons = useQuery(rejectReasonsQuery());
   const actions = useModerationActions();
   const [blur, setBlur] = useState(true);

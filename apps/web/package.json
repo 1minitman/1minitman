@@ -24,6 +24,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@1minitman/tokens": "workspace:*",
     "@axe-core/playwright": "catalog:",
     "@playwright/test": "catalog:",
     "@tailwindcss/vite": "catalog:",

@@ -133,7 +133,7 @@ describe('BL2 (P-0904)', () => {
   });
 });
 
-describe('links that leave the app (review of #874)', () => {
+describe('links that leave the app (review of pull request 874)', () => {
   test('only https', () => {
     expect(isHttpsUrl('https://checkout.example.test/pay/1')).toBe(true);
     expect(isHttpsUrl('http://checkout.example.test/pay/1')).toBe(false);

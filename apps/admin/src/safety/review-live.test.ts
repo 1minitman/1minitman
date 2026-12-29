@@ -1,5 +1,13 @@
+import { CASE_KINDS } from '@1minitman/contracts';
 import { describe, expect, it, vi } from 'vitest';
-import { reviewRefreshOf } from '../lib/review-refresh';
+import {
+  MEDIA_QUEUES,
+  REVIEW_POLL_MS,
+  reviewLiveFor,
+  reviewPollMs,
+  reviewRefreshOf,
+  SAFETY_QUEUES,
+} from '../lib/review-refresh';
 import { caseQuery1, caseQueueQuery, CASE_QUEUE_POLL_MS } from './case-queries';
 import { mediaDetailQuery, mediaQueueQuery, MEDIA_QUEUE_POLL_MS } from './media-queries';
 import { reportListQuery, REPORT_LIST_POLL_MS } from './report-queries';
@@ -143,19 +151,80 @@ describe('listenForReviewQueues', () => {
   });
 });
 
-describe('the timers stay (P-1248 announces new cases)', () => {
-  it('cases, reports and media still read every 30 seconds, and on focus', () => {
+describe('the queues (P-1247 review)', () => {
+  it('A14’s and A13’s queues are case kinds the contract knows (prompts is A13’s tab, not a kind)', () => {
+    const kinds: readonly string[] = CASE_KINDS;
+    for (const queue of SAFETY_QUEUES) expect(kinds).toContain(queue);
+    for (const queue of MEDIA_QUEUES.filter((q) => q !== 'prompts')) expect(kinds).toContain(queue);
+    expect(SAFETY_QUEUES.filter((q) => MEDIA_QUEUES.includes(q))).toEqual([]);
+  });
+});
+
+describe('the timers (P-1248): a 120-second safety poll while live, 30 seconds otherwise', () => {
+  it('each list polls by whether it is live; focus reads it again either way', () => {
+    expect(REVIEW_POLL_MS).toEqual({ live: 120_000, down: 30_000 });
+    expect(reviewPollMs(true)).toBe(120_000);
+    expect(reviewPollMs(false)).toBe(30_000);
     expect(CASE_QUEUE_POLL_MS).toBe(30_000);
     expect(REPORT_LIST_POLL_MS).toBe(30_000);
     expect(MEDIA_QUEUE_POLL_MS).toBe(30_000);
-    expect(caseQueueQuery({} as never).refetchInterval).toBe(CASE_QUEUE_POLL_MS);
-    expect(reportListQuery({} as never).refetchInterval).toBe(REPORT_LIST_POLL_MS);
-    expect(caseQueueQuery({} as never).refetchOnWindowFocus).toBe(true);
+    expect(caseQueueQuery({} as never).refetchInterval).toBe(30_000);
+    expect(caseQueueQuery({} as never, undefined, true).refetchInterval).toBe(120_000);
+    expect(reportListQuery({} as never).refetchInterval).toBe(30_000);
+    expect(reportListQuery({} as never, undefined, true).refetchInterval).toBe(120_000);
+    expect(caseQueueQuery({} as never, undefined, true).refetchOnWindowFocus).toBe(true);
+    const media = (live: boolean) =>
+      (mediaQueueQuery({} as never, undefined, live).refetchInterval as (q: unknown) => number)({
+        state: { data: { items: [] } },
+      });
+    expect(media(false)).toBe(30_000);
+    expect(media(true)).toBe(120_000);
     // The keys the listener reads are the pages' own.
     expect(caseQueueQuery({} as never).queryKey.slice(0, 2)).toEqual(['safety', 'cases']);
     expect(caseQuery1(CASE).queryKey).toEqual(['safety', 'case', CASE]);
     expect(reportListQuery({} as never).queryKey.slice(0, 2)).toEqual(['safety', 'reports']);
     expect(mediaQueueQuery({} as never).queryKey.slice(0, 3)).toEqual(['safety', 'media', 'queue']);
     expect(mediaDetailQuery(MEDIA).queryKey).toEqual(['safety', 'media', 'detail', MEDIA]);
+  });
+});
+
+describe('reviewLiveFor', () => {
+  type Permissions = Parameters<typeof reviewLiveFor>[1];
+  const held = (key: string, scopes: { kind: string; value: string | null }[]) => ({
+    key,
+    is_sensitive: false,
+    requires_reason: false,
+    requires_approval: false,
+    requires_reauth: false,
+    scopes,
+  });
+  const of = (...list: ReturnType<typeof held>[]) => list as unknown as Permissions;
+  const GLOBAL = { kind: 'global', value: null };
+  const NG = { kind: 'country', value: 'NG' };
+  const GH = { kind: 'country', value: 'GH' };
+
+  it('cases and media: their own permission, in any scope', () => {
+    expect(reviewLiveFor('cases', of(held('cases.read', [NG])))).toBe(true);
+    expect(reviewLiveFor('cases', of(held('reports.read', [GLOBAL])))).toBe(false);
+    expect(reviewLiveFor('media', of(held('media.moderate', [GH])))).toBe(true);
+    expect(reviewLiveFor('media', of())).toBe(false);
+    expect(reviewLiveFor('cases', undefined)).toBe(false);
+  });
+
+  it('reports: only when every report scope is covered by a cases.read scope (their events go there)', () => {
+    expect(reviewLiveFor('reports', of(held('reports.read', [NG]), held('cases.read', [NG])))).toBe(
+      true,
+    );
+    expect(
+      reviewLiveFor('reports', of(held('reports.read', [NG, GH]), held('cases.read', [GLOBAL]))),
+    ).toBe(true);
+    expect(
+      reviewLiveFor('reports', of(held('reports.read', [NG, GH]), held('cases.read', [NG]))),
+    ).toBe(false);
+    expect(
+      reviewLiveFor('reports', of(held('reports.read', [GLOBAL]), held('cases.read', [NG]))),
+    ).toBe(false);
+    expect(reviewLiveFor('reports', of(held('reports.read', [NG])))).toBe(false);
+    expect(reviewLiveFor('reports', of(held('cases.read', [GLOBAL])))).toBe(false);
   });
 });

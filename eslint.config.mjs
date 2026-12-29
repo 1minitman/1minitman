@@ -57,7 +57,12 @@ const arbitraryTypeMessage =
  */
 const designTokensOnly = {
   name: '1minitman/design-tokens-only',
-  files: ['apps/admin/**/*.{ts,tsx}', 'packages/ui-web/**/*.{ts,tsx}', 'apps/site/**/*.ts'],
+  files: [
+    'apps/admin/**/*.{ts,tsx}',
+    'apps/web/**/*.{ts,tsx}',
+    'packages/ui-web/**/*.{ts,tsx}',
+    'apps/site/**/*.ts',
+  ],
   rules: {
     'no-restricted-syntax': [
       'error',

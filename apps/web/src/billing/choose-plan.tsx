@@ -16,6 +16,7 @@ import {
 import { lookup, t } from '../lib/i18n';
 import { ApiError, call, problemMessage, problemOf, retryUnlessRefused } from '../lib/problem';
 import { trialLive } from '../lib/billing-trial';
+import { useOnRestoredFromCache } from '../lib/use-restored-from-cache';
 import { billingQuery } from './plan-card';
 import { trialQuery } from './trial-query';
 
@@ -77,6 +78,13 @@ const Offer = ({ plan, row }: { plan: PaidPlan; row: PlanRow | undefined }) => {
     starting.current = true;
     start.mutate();
   };
+  // P-1246 (TRX-1020): Back from the checkout can restore this page from the back-forward cache
+  // with Start still busy and the latch set; Start is made ready again. The attempt key stays, so
+  // a new press gets the same attempt.
+  useOnRestoredFromCache(() => {
+    starting.current = false;
+    start.reset();
+  });
 
   if (!allowed) return null;
   const refusal = upgrade.error ? problemOf(upgrade.error) : null;
