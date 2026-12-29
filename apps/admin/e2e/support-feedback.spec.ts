@@ -90,6 +90,35 @@ test.describe('member feedback (A27, P-0744)', () => {
     await expect(ratings(page)).toHaveCount(4);
   });
 
+  test('Back and Forward bring the screen and version fields with the URL (P-1235)', async ({
+    page,
+  }) => {
+    await open(page, '/support/feedback?screen=D1&version=1.4.0');
+    await expect(page.getByTestId('feedback.filter_screen')).toHaveValue('D1');
+    await expect(page.getByTestId('feedback.filter_version')).toHaveValue('1.4.0');
+    await expect(ratings(page)).toHaveText(['5 of 5', '4 of 5']);
+    // The nav link pushes a history entry without the filters (the filters themselves replace).
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Feedback' })
+      .click();
+    await expect(page).toHaveURL(
+      (url) => url.pathname === '/support/feedback' && url.search === '',
+    );
+    await expect(ratings(page)).toHaveCount(4);
+    await page.goBack();
+    await expect(page).toHaveURL(/screen=D1/);
+    await expect(page.getByTestId('feedback.filter_screen')).toHaveValue('D1');
+    await expect(page.getByTestId('feedback.filter_version')).toHaveValue('1.4.0');
+    await expect(ratings(page)).toHaveText(['5 of 5', '4 of 5']);
+    await expect.poll(() => lastQuery(page)).toEqual({ screen: 'D1', version: '1.4.0' });
+    await page.goForward();
+    await expect(page).toHaveURL((url) => url.search === '');
+    await expect(page.getByTestId('feedback.filter_screen')).toHaveValue('');
+    await expect(page.getByTestId('feedback.filter_version')).toHaveValue('');
+    await expect(ratings(page)).toHaveCount(4);
+  });
+
   test('a To day before the From day says so and asks for nothing', async ({ page }) => {
     const console = await open(page, '/support/feedback?from=2026-12-10&to=2026-12-01');
     await expect(page.getByTestId('feedback.backwards')).toBeVisible();

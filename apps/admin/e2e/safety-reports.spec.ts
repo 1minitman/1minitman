@@ -85,6 +85,27 @@ test.describe('reports (A14, P-0791)', () => {
     await expect(page.getByTestId('reports.find_invalid')).toBeVisible();
   });
 
+  test('Back and Forward bring the reference field with the URL (P-1235)', async ({ page }) => {
+    await open(page, '/safety/reports?public_ref=R-1043');
+    await expect(page.getByTestId('reports.find')).toHaveValue('R-1043');
+    await expect(refs(page)).toHaveText(['R-1043']);
+    // The nav link pushes a history entry without the reference (the filters themselves replace).
+    await page
+      .getByRole('navigation', { name: 'Main' })
+      .getByRole('link', { name: 'Reports' })
+      .click();
+    await expect(page).toHaveURL((url) => url.pathname === '/safety/reports' && url.search === '');
+    await expect(refs(page)).toHaveText(['R-1042', 'R-1043', 'R-1044']);
+    await page.goBack();
+    await expect(page).toHaveURL(/public_ref=R-1043/);
+    await expect(page.getByTestId('reports.find')).toHaveValue('R-1043');
+    await expect(refs(page)).toHaveText(['R-1043']);
+    await page.goForward();
+    await expect(page).toHaveURL((url) => url.search === '');
+    await expect(page.getByTestId('reports.find')).toHaveValue('');
+    await expect(refs(page)).toHaveText(['R-1042', 'R-1043', 'R-1044']);
+  });
+
   test('a report: its details, the case link; the case header links back to it', async ({
     page,
   }) => {
