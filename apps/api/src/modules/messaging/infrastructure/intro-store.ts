@@ -393,7 +393,7 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
 
     message: async (memberId, sessionId, input, locale) => {
       await requireIntro(memberId);
-      return withMemberTx(deps.database, memberId, async (tx) => {
+      const result = await withMemberTx(deps.database, memberId, async (tx) => {
         const row = await readSession(tx, memberId, sessionId);
         if (!messageOpen(state(row), new Date())) throw new ProblemError('conversation_not_live');
         // Rule 20: nothing goes to a member who blocked the sender or was blocked by them, nor once
@@ -519,20 +519,34 @@ export const createIntroService = (deps: IntroServiceDeps): IntroService => {
         }
         const m = sent.message;
         const urls = await deps.signMedia(tx, memberId, m.mediaId ? [m.mediaId] : []);
-        return withUrl(
-          {
-            id: m.id,
-            intro_session_id: m.introSessionId,
-            sender_id: m.senderId,
-            kind: m.kind as IntroMessageView['kind'],
-            body: m.body,
-            media_id: m.mediaId,
-            duration_ms: m.durationMs,
-            created_at: new Date(m.createdAt).toISOString(),
-          },
-          urls,
-        );
+        return {
+          other: row.user_a === memberId ? row.user_b : row.user_a,
+          view: withUrl(
+            {
+              id: m.id,
+              intro_session_id: m.introSessionId,
+              sender_id: m.senderId,
+              kind: m.kind as IntroMessageView['kind'],
+              body: m.body,
+              media_id: m.mediaId,
+              duration_ms: m.durationMs,
+              created_at: new Date(m.createdAt).toISOString(),
+            },
+            urls,
+          ),
+        };
       });
+      // P-1234 (TRX-1008; GAP-MOD08-19, coordinator 29 Dec 2026): the other member is told a
+      // message arrived, by id only (no text, as the support events); their client reads the
+      // session again.
+      await send([
+        {
+          userId: result.other,
+          type: 'intro.message',
+          data: { intro_session_id: result.view.intro_session_id },
+        },
+      ]);
+      return result.view;
     },
 
     decide: async (memberId, sessionId, decision) => {

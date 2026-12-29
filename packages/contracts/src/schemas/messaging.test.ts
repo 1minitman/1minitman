@@ -10,10 +10,12 @@ import {
   DirectSpecRequestSchema,
   INTRO_DECIDED_EVENT,
   INTRO_ENDED_EVENT,
+  INTRO_MESSAGE_EVENT,
   IntroDecidedDataSchema,
   IntroDecisionRequestSchema,
   IntroDecisionResultSchema,
   IntroEndedDataSchema,
+  IntroMessageEventDataSchema,
   IntroMessageRequestSchema,
   IntroSkipResultSchema,
   MatchSummarySchema,
@@ -282,6 +284,7 @@ describe('realtime payloads (§4.2)', () => {
     expect(Object.keys(MESSAGING_SERVER_EVENTS)).toEqual([
       'intro.opened',
       'intro.started',
+      'intro.message',
       'intro.ended',
       'intro.decided',
       'message.new',
@@ -294,6 +297,12 @@ describe('realtime payloads (§4.2)', () => {
       'conversation.closed',
       'call.incoming',
     ]);
+  });
+
+  test(`${INTRO_MESSAGE_EVENT}: ids only, never the text (P-1234, GAP-MOD08-19)`, () => {
+    expect(ok(IntroMessageEventDataSchema, { intro_session_id: ID })).toBe(true);
+    expect(ok(IntroMessageEventDataSchema, { intro_session_id: ID, body: 'Hi' })).toBe(false);
+    expect(ok(IntroMessageEventDataSchema, { intro_session_id: 'x' })).toBe(false);
   });
 
   test(`${INTRO_ENDED_EVENT}: the agreed payload (P-0440, P-0441)`, () => {

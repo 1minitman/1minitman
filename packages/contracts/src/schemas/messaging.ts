@@ -765,6 +765,14 @@ export const IntroStartedDataSchema = z.strictObject({
   untimed: z.boolean(),
 });
 
+/**
+ * P-1234 (TRX-1008): the other member sent their intro message. Ids only, no text (as the support
+ * events): the client reads the session again (`POST /v1/intros/{id}/open`). Resolves the open
+ * point of GAP-MOD08-19 (coordinator, 29 Dec 2026: id-only event).
+ */
+export const INTRO_MESSAGE_EVENT = 'intro.message';
+export const IntroMessageEventDataSchema = z.strictObject({ intro_session_id: z.uuid() });
+
 /** Time is up (D6 "time up"); MF3 opens with `decide_by`. */
 export const INTRO_ENDED_EVENT = 'intro.ended';
 export const IntroEndedDataSchema = z.strictObject({
@@ -876,6 +884,7 @@ export const MESSAGING_CLIENT_EVENTS = {
 export const MESSAGING_SERVER_EVENTS = {
   [INTRO_OPENED_EVENT]: IntroOpenedDataSchema,
   [INTRO_STARTED_EVENT]: IntroStartedDataSchema,
+  [INTRO_MESSAGE_EVENT]: IntroMessageEventDataSchema,
   [INTRO_ENDED_EVENT]: IntroEndedDataSchema,
   [INTRO_DECIDED_EVENT]: IntroDecidedDataSchema,
   [MESSAGE_NEW_EVENT]: MessageNewDataSchema,
